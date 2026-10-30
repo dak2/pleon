@@ -25,7 +25,7 @@ What exists today:
 | Closed-world checks | A name-based list of forbidden calls (`eval`, `define_method`, `load`, ...). Not run on any source |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
 | MIR | Instruction, block and function definitions. No construction from source, no optimization passes |
-| Code generation | Symbol name mangling only. LLVM is not a dependency yet |
+| Code generation | Symbol name mangling only. Cranelift is not a dependency yet |
 | Linking | A wrapper that runs `cc` (or `$CC`) on object files and the runtime. Nothing calls it yet |
 | Runtime | Three C-ABI functions: `pleo_rt_init`, `pleo_rt_puts_i64`, `pleo_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
@@ -38,7 +38,7 @@ The only dependency is `clap`. `cargo test` runs 6 unit tests.
 - **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Each `.rb` becomes one `.o`; type-check results and object files are cached separately in `.pleo-cache/`, not next to the sources.
 - **Sound types, no run-time type checks.** Generated code trusts the checked types. Types are inferred inside method bodies only; `untyped` left in a declaration is a compile error. Run-time checks remain only for what types can't rule out, such as Integer overflow.
 - **Predictable performance.** Pleo never silently falls back to a slow dynamic path.
-- **LLVM inside, system linker outside.** Like `rustc`, `pleo` bundles LLVM and emits object files itself; your system `cc` links them. No LLVM install needed.
+- **Cranelift inside, system linker outside.** `pleo` emits object files itself through Cranelift; your system `cc` links them. Ruby-aware optimizations happen in Pleo's MIR. No LLVM needed.
 - **Same source runs on CRuby.** RBS does not change how CRuby runs your program, so the reference for correctness is "same output as CRuby".
 
 Like Spinel, Pleo assumes a closed world. These are compile errors:
@@ -99,7 +99,7 @@ Pleo compiles the `.rb` sources and takes type declarations only from `.rbs` fil
 
 | Command | What it will do |
 | --- | --- |
-| `pleo build [ENTRY] [-o OUT] [--release]` | Type-check, compile with LLVM, link an executable |
+| `pleo build [ENTRY] [-o OUT] [--release]` | Type-check, compile with Cranelift, link an executable |
 | `pleo run [ENTRY] [-- ARGS...]` | Build, then run |
 | `pleo check [ENTRY]` | Type-check only |
 
@@ -129,8 +129,8 @@ HIR -> MIR             Build HIR from the AST plus the type table, lower to
     |                  Dispatch, boxing and overflow checks become explicit;
     |                  Ruby-level optimizations run here.
     v
-codegen                Translate MIR to LLVM IR through inkwell and emit
-    |                  one object file per .rb file (src/codegen.rs).
+codegen                Translate MIR to Cranelift IR and emit one object
+    |                  file per .rb file (src/codegen.rs).
     v
 Object files (.o)
     |
@@ -143,7 +143,7 @@ Native binary          Standalone executable; depends only on system C libraries
 
 Each .rb file is a separate compilation unit. Because other files are seen only through their RBS declarations, changing a method body re-runs check and codegen for that file alone, then relinks.
 
-- Ruby-level optimizations (block inlining, devirtualization, unboxing) run on MIR, because LLVM cannot know that a value is a Ruby block or always an Integer.
+- Ruby-level optimizations (block inlining, devirtualization, unboxing) run on MIR, because no backend can know that a value is a Ruby block or always an Integer.
 - Run-time representation: `Integer` is `i64` (overflow raises), `Float` is `f64`, `bool` is `i8`, objects are pointers, `C | nil` is a nullable pointer, other unions and interfaces are 64-bit tagged values.
 - Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleo itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
 

@@ -39,20 +39,21 @@ end
 
 - **RBS type checking comes first.** Every program is type-checked against its RBS before any code is generated. Code generation trusts the result, so the checker must be sound.
 - **Written in Rust.** The compiler and the runtime are Rust.
-- **LLVM is bundled; linking is not.** Like `rustc`, `pleo` links one pinned LLVM statically and emits native object files (`.o`, Mach-O or ELF) itself. Linking is left to the target's system `cc` and linker, which already own libc, the crt files and the macOS SDK. Users need no LLVM installed.
+- **Cranelift generates code; MIR optimizes.** `pleo` emits native object files (`.o`, Mach-O or ELF) itself through Cranelift, a code generator written in Rust, so it builds with `cargo` alone and needs no LLVM. Cranelift optimizes only lightly, so performance comes from MIR passes that use Ruby-level knowledge (devirtualization, inlining, escape analysis, unboxing).
+- **Linking is the system's.** Linking is left to the target's system `cc` and linker, which already own libc, the crt files and the macOS SDK.
 
 ## Overall structure
 
-One Cargo package, split into modules by responsibility. Dependencies flow one way, top to bottom: the type checker does not know about LLVM, and code generation does not know Ruby syntax.
+One Cargo package, split into modules by responsibility. Dependencies flow one way, top to bottom: the type checker does not know about Cranelift, and code generation does not know Ruby syntax.
 
 | Module | Responsibility | Main dependencies |
 | --- | --- | --- |
-| `src/main.rs` | Commands (`build` / `run` / `check`). `build` does type checking, LLVM code generation and linking in one go; `check` only type-checks. Config loading, progress output | All modules |
+| `src/main.rs` | Commands (`build` / `run` / `check`). `build` does type checking, code generation and linking in one go; `check` only type-checks. Config loading, progress output | All modules |
 | `src/front.rs` | Source loading, require graph, checks for constraints C1–C6 | `ruby-prism` |
 | `src/types.rs` | Internal type representation, conversion from `sig/` and core RBS to types, class layout computation | `ruby-rbs` |
 | `src/check.rs` | Type checker. Produces diagnostics and the type-information table, and records the RBS declarations it referred to for the cache | `types` |
 | `src/mir.rs` | Builds HIR from the AST and the type table, lowers it to MIR. MIR definitions and optimization passes | `types` |
-| `src/codegen.rs` | MIR → LLVM IR, object file emission | `inkwell` (LLVM) |
+| `src/codegen.rs` | MIR → Cranelift IR, object file emission | `cranelift-*` |
 | `src/link.rs` | Glue unit generation, linker invocation, signing. Always uses the target's system linker through `cc` (or `$CC`) | `codegen` |
 | `src/runtime.rs` | GC, core data structures, exceptions, I/O. The package's library target, built as a `staticlib` per target and shipped with the compiler | `std` only |
 
@@ -85,7 +86,7 @@ If the body of b.rb changes, only b.o is rebuilt; the rest is just relinked.
 
 A unit's key is a BLAKE3 hash over the source hash, the hash of the RBS declarations the unit referred to, the compiler version, the target and the optimization options. "Referred RBS declarations" are recorded during type checking, so unrelated RBS changes do not invalidate the cache. The cache has two levels: level 1 holds check results (the type table and the set of referred declarations), level 2 holds `.o` files. `check` uses level 1, `build` uses both.
 
-The cache lives in `<project root>/.pleo-cache/<debug|release>/`, with one `.o` per `.rb` under `obj/`, never next to the sources. Release builds cache LLVM bitcode per unit instead of native code. At link time `pleo` merges the units' bitcode in process, runs the LTO pipeline and emits one `.o`, which brings back inlining across units. The system linker never sees bitcode, so its LTO plugin version does not matter.
+The cache lives in `<project root>/.pleo-cache/<debug|release>/`, with one `.o` per `.rb` under `obj/`, never next to the sources. Release builds also cache each unit's optimized MIR, so small methods from other units can be inlined at the MIR level without whole-program LTO.
 
 **Separating interface from body**
 
@@ -172,15 +173,15 @@ These rules close holes that passing the checker alone does not. If any one is m
 **Commands**
 
 ```
-pleo build app.rb   # type check → MIR → LLVM → link
+pleo build app.rb   # type check → MIR → Cranelift → link
 pleo check app.rb   # type check only (for editors and early CI stages)
 ```
 
 ## Intermediate representation (MIR)
 
-MIR is SSA with types and run-time representations fully decided. It uses block arguments (blocks take arguments instead of φ functions), in a form that lowers almost one-to-one to LLVM IR (block arguments become phi nodes). Every Ruby-specific decision (dispatch strategy, boxing, overflow handling) is made explicit in MIR and none is left to code generation.
+MIR is SSA with types and run-time representations fully decided. It uses block arguments (blocks take arguments instead of φ functions), in a form that lowers one-to-one to Cranelift IR, which also uses block parameters. Every Ruby-specific decision (dispatch strategy, boxing, overflow handling) is made explicit in MIR and none is left to code generation.
 
-The pipeline is "AST + type table → HIR → MIR → LLVM IR", and MIR is introduced from M0. There is no shortcut that generates LLVM IR directly from the AST and table. The table only gives types; Ruby-specific decisions remain, such as whether to inline a block, whether to keep a value unboxed and which dispatch strategy to use. MIR is where those decisions and the Ruby-level optimizations that LLVM cannot do (block inlining, escape analysis, devirtualization) live.
+The pipeline is "AST + type table → HIR → MIR → Cranelift IR", and MIR is introduced from M0. There is no shortcut that generates Cranelift IR directly from the AST and table. The table only gives types; Ruby-specific decisions remain, such as whether to inline a block, whether to keep a value unboxed and which dispatch strategy to use. MIR is where those decisions and the Ruby-level optimizations that no backend can do (block inlining, escape analysis, devirtualization) live.
 
 **Main instructions**
 
@@ -228,19 +229,19 @@ b_ovf:
 
 **Optimization passes and priority**
 
-MIR is where performance is won. Neither LLVM nor gcc knows "this is a Ruby block" or "this value is always an Integer", so optimizations that use that knowledge can only happen in MIR. They are added in the order of the table below, biggest effect first.
+MIR is where performance is won. Cranelift optimizes only lightly, and no backend knows "this is a Ruby block" or "this value is always an Integer", so optimizations that use that knowledge can only happen in MIR. They are added in the order of the table below, biggest effect first.
 
 | Priority | Optimization | What it does | How settled types help | When |
 | --- | --- | --- | --- | --- |
 | 1 | Block inlining | Lowers `yield` with a known callee (`each`, `map`, `times`, ...) into a simple loop | Callee and block types are known, so expansion is unambiguous | M2 |
 | 2 | Devirtualization | Turns calls on classes without subclasses into direct calls without the vtable | The class hierarchy is fixed from RBS, so the target is known in the closed world | M2 |
 | 3 | Unboxing and monomorphization | Makes `Array[Integer]` a contiguous i64 region, specializes generics per type argument | Types come from declarations rather than inference, so they never widen to poly | M1 (numbers), M3 (generics) |
-| 4 | Small method inlining | Inlines short methods within a unit. Across units only in release builds, through in-process LTO | Combined with devirtualization, more calls qualify | M2 (within unit), M3 (across units) |
+| 4 | Small method inlining | Inlines short methods within a unit. Across units only in release builds, using cached MIR | Combined with devirtualization, more calls qualify | M2 (within unit), M3 (across units) |
 | 5 | Escape analysis | Places objects and closure environments that do not escape the method on the stack | Object layout is fixed from RBS | M3 |
 | 6 | Check elimination | Removes checks on additions that cannot overflow and array accesses known in range, via range analysis | Integer is known to be i64 | M3 |
 | 7 | Constant folding, dead code elimination, loop-invariant code motion | General optimizations. Hoists non-mutating calls such as `array_len` out of loops | Side effects of a call are known from its resolved method | From M1 on |
 
-Machine-level optimizations such as vectorization and instruction scheduling are LLVM's job, and MIR does not duplicate them.
+Register allocation, instruction selection and simple cleanups (GVN, LICM, constant folding) are Cranelift's job. Cranelift does not vectorize or unroll loops; MIR takes on the ones that matter for Ruby code when benchmarks show the need.
 
 ## Value representation and object model
 
@@ -281,16 +282,18 @@ Within a unit, vtable slot numbers are referenced as "method name symbols" and r
 
 ## Code generation
 
-Code generation translates each unit's MIR functions into one LLVM module (through `inkwell`) and emits one object file. MIR stays backend-agnostic: no LLVM type leaves `src/codegen.rs`. An LLVM `Context` is not `Send`, so units, not functions, are generated in parallel.
+Code generation translates each unit's MIR functions into Cranelift IR and emits one object file per unit through `cranelift-object`. MIR stays backend-agnostic: no Cranelift type leaves `src/codegen.rs`. Units are generated in parallel.
 
-- **Translation:** One LLVM function per MIR function and one basic block per MIR block. MIR block arguments become phi nodes. `iadd.ovf` lowers to `llvm.sadd.with.overflow.i64` plus a branch.
-- **Target:** Host triple, generic CPU, PIC. One LLVM major version is pinned and linked statically into `pleo`, so users need no LLVM installed.
+Not LLVM: bundling it makes `pleo` tens of MB and its build needs an LLVM install, while its extra optimizations matter less once MIR does the Ruby-specific ones.
+
+- **Translation:** One Cranelift function per MIR function and one block per reachable MIR block, in reverse postorder. MIR block arguments become Cranelift block parameters. `iadd.ovf` lowers to `sadd_overflow` plus a branch.
+- **Target:** Host triple, baseline CPU features, PIC.
 - **Calling convention:** The runtime boundary uses the C calling convention (`extern "C"` on the Rust side). Ruby methods use the same convention with `self` as the first argument. Blocks are passed as a pair of function pointer and environment pointer.
 - **Exceptions:** In v1, raising sets a thread-local pending exception and returns to the caller. The caller checks with `check_exc` and branches to a `rescue` block or the function exit. The branch is cheap and needs no platform-specific unwinding. Moving to zero-cost unwinding (`invoke` and landing pads) is considered later.
-- **Stack maps:** Safepoints (where GC may run) are limited to runtime allocation functions and calls to functions that may allocate. Live GC pointers at safepoints are recorded with LLVM statepoints (`gc.statepoint`) or a shadow stack; to be decided in M2.
+- **Stack maps:** Safepoints (where GC may run) are limited to runtime allocation functions and calls to functions that may allocate. Live GC pointers at safepoints are recorded with Cranelift's user stack maps or a shadow stack; to be decided in M2.
 - **Symbols:** Ruby methods get a symbol name that uniquely encodes `Class#name`. Monomorphized generics include type arguments in the name and are emitted as weak symbols so the linker deduplicates them.
-- **Debug info:** Each MIR instruction carries its position in the original `.rb`, emitted as LLVM debug locations through inkwell's `DebugInfoBuilder`, which produces DWARF.
-- **Optimization level:** debug uses `OptimizationLevel::None` with no passes; release runs the `default<O2>` pipeline per unit, then in-process LTO at link time.
+- **Debug info:** Each MIR instruction carries its position in the original `.rb`, attached as Cranelift source locations and written as DWARF line info with `gimli`.
+- **Optimization level:** debug uses Cranelift's `opt_level=none`; release runs the MIR passes, then `opt_level=speed`.
 
 ## Runtime
 
@@ -347,11 +350,11 @@ The index's CI verifies that each registered SHA exists, matches the manifest ve
 
 ## Distribution
 
-Like `rustc` installed by rustup, `pleo` ships as a prebuilt binary with LLVM linked in. Users need the release archive and the target's system C toolchain (Xcode Command Line Tools on macOS, `cc` and libc headers on Linux), nothing else: no Rust, no LLVM.
+`pleo` ships as a prebuilt binary with Cranelift built in. Users need the release archive and the target's system C toolchain (Xcode Command Line Tools on macOS, `cc` and libc headers on Linux), nothing else: no Rust, no LLVM.
 
 - **Archive:** One `.tar.gz` per host target, holding `bin/pleo` and `lib/libpleo_runtime.a`. `pleo` finds the runtime in `../lib` relative to its own (symlink-resolved) path.
 - **Targets:** macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc).
-- **LLVM build:** Release CI builds `pleo` against one pinned LLVM release, static, with only the AArch64 and X86 targets and with zlib, zstd, libxml2 and terminfo turned off, so the binary depends only on libc (and, on Linux, a statically linked libstdc++).
+- **Build:** Release CI runs `cargo build --release` per target. `pleo` is pure Rust, so it depends only on libc.
 - **Channels:** GitHub Releases (archives plus SHA-256 checksums) and a Homebrew tap whose formula installs the archive.
 
 ## Test strategy
@@ -390,7 +393,7 @@ Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a pr
 - Differential tests against `ruby` pass in CI on macOS arm64 and Linux x86_64.
 - The README Status table is updated.
 
-M0 is built backend first in five PRs: (1) MIR → LLVM → `.o` → link for hand-built MIR, plus CI; (2) Prism parsing and subset validation; (3) a type table with built-in `Integer` and `puts`; (4) lowering to MIR; (5) CLI wiring and differential tests.
+M0 is built backend first in five PRs: (1) MIR → Cranelift → `.o` → link for hand-built MIR, plus CI; (2) Prism parsing and subset validation; (3) a type table with built-in `Integer` and `puts`; (4) lowering to MIR; (5) CLI wiring and differential tests.
 
 ## Key risks and mitigations
 
@@ -399,8 +402,8 @@ M0 is built backend first in five PRs: (1) MIR → LLVM → `.o` → link for ha
 | Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Pleo and move them upstream |
 | Core RBS is inaccurate or incomplete | Correct code is rejected, or gets a wrong representation | Ship overriding RBS and send fixes to ruby/rbs |
 | The burden of writing RBS keeps people away | Few users | Make rbs-inline the default and point to `rbs prototype rb` for generating skeletons |
-| LLVM makes builds slow and the `pleo` binary large | Slow debug builds, large downloads | Per-file `.o` caching, no passes in debug builds, one pinned LLVM linked statically, only the AArch64 and x86_64 targets built in. Add a faster debug backend only if measured build times hurt |
+| Cranelift's output is slower than LLVM's | Hot loops lose to optimizing compilers | Do the Ruby-specific optimizations in MIR first and measure against CRuby + YJIT nightly. MIR is backend-agnostic, so an optional LLVM backend for release builds stays possible |
 | Stack maps and GC disagree | Memory corruption at run time | Always run a GC stress mode (GC on every allocation) in CI |
-| No inlining across units | Call overhead of small methods remains | Release builds run LTO in process on cached bitcode |
+| No inlining across units | Call overhead of small methods remains | Release builds inline small methods across units from cached MIR |
 | The checker's rules are strict enough that existing RBS fails | A barrier to adoption | Rejections from S1–S3 come with reasoned diagnostics, and the list of strictness rules is published. Core is absorbed by the overriding RBS |
 | The type checker grows and stalls the compiler | M1 and M2 slip | Limit it to the subset without metaprogramming |
