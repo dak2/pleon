@@ -24,9 +24,9 @@ What exists today:
 | Type checking | Types the M0 subset with built-in `Integer#+ - *` and `Kernel#puts`; no RBS yet. Produces the type table and call resolutions |
 | Closed-world checks | Rejects anything outside the M0 subset (Integer literals, `+ - *`, parentheses, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
-| MIR | Instructions, a text printer and a validator. No construction from source, no optimization passes |
-| Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR only |
-| Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested on hand-built MIR only |
+| MIR | Lowered from the AST and type table, with a text printer and a validator. No optimization passes |
+| Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR and on lowered `tests/programs`, compared with their expected output |
+| Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested the same way as code generation |
 | Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
 

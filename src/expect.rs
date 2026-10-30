@@ -38,3 +38,12 @@ pub fn assert_expect(path: &Path, actual: &str) -> Result<(), String> {
         path.display()
     ))
 }
+
+pub fn assert_no_orphans(dir: &str, ext: &str) {
+    let orphans: Vec<_> = files(dir, ext)
+        .into_iter()
+        .filter(|p| !p.with_extension("rb").is_file())
+        .map(|p| rel(&p))
+        .collect();
+    assert!(orphans.is_empty(), "no .rb for {orphans:?}");
+}
