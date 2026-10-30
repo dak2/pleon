@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleo-lockup-dark.svg">
-    <img src="docs/assets/pleo-lockup-light.svg" alt="Pleo" height="80">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleo-dark.svg">
+    <img src="docs/assets/pleo-light.svg" alt="Pleo" height="96">
   </picture>
 </h1>
 
