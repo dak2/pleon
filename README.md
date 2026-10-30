@@ -147,32 +147,6 @@ Each .rb file is a separate compilation unit. Because other files are seen only 
 - Run-time representation: `Integer` is `i64` (overflow raises), `Float` is `f64`, `bool` is `i8`, objects are pointers, `C | nil` is a nullable pointer, other unions and interfaces are 64-bit tagged values.
 - Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleo itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
 
-## Source layout
-
-One Cargo package. `src/main.rs` is the `pleo` command; the compiler is split into modules:
-
-| File | Responsibility |
-| --- | --- |
-| `src/front.rs` | Source loading, require graph, closed-world checks |
-| `src/types.rs` | Type representation, RBS conversion, class layout |
-| `src/check.rs` | Interface to the type checker; the type table |
-| `src/mir.rs` | HIR/MIR construction and optimizations |
-| `src/codegen.rs` | MIR → LLVM IR → object files |
-| `src/link.rs` | Linking through the system `cc` |
-| `src/runtime.rs` | Runtime linked into every generated executable. Built as the package's library, `libpleo_runtime.a` |
-
-## Roadmap
-
-| Milestone | Goal |
-| --- | --- |
-| M0 | Vertical slice: `puts 1 + 2` becomes an executable on macOS arm64 and Linux x86_64 |
-| M1 | Typed numeric subset: Integer / Float / bool / nil, methods, control flow |
-| M2 | Objects and GC: classes, vtables, blocks, String / Array / Hash |
-| M3 | Incremental builds and practical features: caching, exceptions, unions, generics |
-| M4 | Packages and distribution: index, cross builds, Homebrew tap |
-
-Parallel track: name/definition resolution in the upstream [`ruby-rbs`](https://github.com/ruby/rbs/tree/master/rust) crate.
-
 ## Installation
 
 Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleo will not require Rust or LLVM; it links with your system `cc`.
