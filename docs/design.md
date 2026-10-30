@@ -1,0 +1,377 @@
+# Hercynite: Detailed Design and Roadmap for an RBS-Driven Ruby AOT Compiler
+
+Oct 30, 2026 · @dak2
+
+See [requirements.md](requirements.md) for the requirements. This document sets the design decisions that meet them and the order of implementation.
+
+The input is Ruby source plus `.rbs` files under `sig/` that declare its types. With rbs-inline annotations, the `.rbs` files rbs-inline generates are the input as is; the compiler itself does not read annotations. `.rbs` files do not affect how CRuby runs, so the same source runs unchanged on CRuby.
+
+```ruby
+# lib/point.rb
+class Point
+  attr_reader :x, :y
+
+  def initialize(x, y)
+    @x = x
+    @y = y
+  end
+
+  def dist2(other)
+    dx = x - other.x
+    dy = y - other.y
+    dx * dx + dy * dy
+  end
+end
+```
+
+```rbs
+# sig/point.rbs
+class Point
+  attr_reader x: Integer
+  attr_reader y: Integer
+
+  def initialize: (Integer x, Integer y) -> void
+  def dist2: (Point other) -> Integer
+end
+```
+
+## Overall structure
+
+One Cargo package, split into modules by responsibility. Dependencies flow one way, top to bottom: the type checker does not know about Cranelift, and code generation does not know Ruby syntax.
+
+| Module | Responsibility | Main dependencies |
+| --- | --- | --- |
+| `src/main.rs` | Commands (`build` / `run` / `check`). `build` does type checking, Cranelift code generation and linking in one go; `check` only type-checks. Config loading, progress output | All modules |
+| `src/front.rs` | Source loading, require graph, checks for constraints C1–C6 | `ruby-prism` |
+| `src/types.rs` | Internal type representation, conversion from `sig/` and core RBS to types, class layout computation | `ruby-rbs` |
+| `src/check.rs` | Type checker. Produces diagnostics and the type-information table, and records the RBS declarations it referred to for the cache | `types` |
+| `src/mir.rs` | Builds HIR from the AST and the type table, lowers it to MIR. MIR definitions and optimization passes | `types` |
+| `src/codegen.rs` | MIR → Cranelift IR, object file emission | `cranelift-*`, `object` |
+| `src/link.rs` | Glue unit generation, linker invocation, signing. v1 uses the system linker (through `cc`). Linker calls are abstracted so a bundled lld or an own linker can replace it later | `codegen` |
+| `src/runtime.rs` | GC, core data structures, exceptions, I/O. The package's library target, built as a `staticlib` per target and shipped with the compiler | `std` only |
+
+The build cache (M3) and package management (M4) get their own modules when work on them starts.
+
+## Compilation units and incremental builds
+
+A compilation unit is one `.rb` file of the app, or one package. Each unit is checked and compiled independently, taking only the whole program's RBS as input and never looking at other units' implementations. Information that concerns the whole program (class IDs, vtables, symbol tables, unit initialization order) is generated just before linking as a "glue unit".
+
+```
+a.rb ─► a.o ┐
+b.rb ─► b.o ├─► cc ◄─ runtime .a ─► executable
+c.rb ─► c.o ┤
+ glue.o ────┘   (class IDs, vtable slots, init order)
+```
+
+If the body of b.rb changes, only b.o is rebuilt; the rest is just relinked.
+
+**What gets rebuilt**
+
+| Change | Rebuilt |
+| --- | --- |
+| Only method bodies in an `.rb` | That unit |
+| Adding or removing methods | That unit and the glue unit (vtable renumbering) |
+| A declaration in `.rbs` | Units that refer to that declaration, and the glue unit |
+| An instance variable declaration | Units that touch that class or its subclasses (layout changes) |
+| Updating a dependency package | That package, and units that use it if its public interface changed |
+
+**Cache key**
+
+A unit's key is a BLAKE3 hash over the source hash, the hash of the RBS declarations the unit referred to, the compiler version, the target and the optimization options. "Referred RBS declarations" are recorded during type checking, so unrelated RBS changes do not invalidate the cache. The cache has two levels: level 1 holds check results (the type table and the set of referred declarations), level 2 holds `.o` files. `check` uses level 1, `build` uses both.
+
+**Separating interface from body**
+
+The `.rbs` file is the file's interface. Other units depend only on the hash of the `.rbs` declarations they referred to, never on the contents of the `.rb`. Changing only a method body leaves the `.rbs` unchanged, so only that unit is rebuilt. If someone forgets to regenerate with rbs-inline and the `.rbs` is stale, type checking detects the mismatch with the body and emits a diagnostic suggesting regeneration.
+
+## Type system
+
+Types live in two layers: "declared types" in the Environment built from `sig/` and core `.rbs`, and "local types" used while checking a method body. Declared types are shared by the whole program; local types are closed per method. So checking a method body never needs other files' implementations.
+
+**Internal type representation**
+
+```rust
+enum Ty {
+    Int, Float, Bool, Nil, Symbol, String,
+    Instance(ClassId, Vec<Ty>),     // with type arguments, e.g. Array[Integer]
+    Union(Vec<Ty>),                  // normalized, no duplicates
+    Interface(InterfaceId, Vec<Ty>),
+    Proc(Box<FnSig>),
+    Var(TyVarId),                    // generic type variable (erased by monomorphization)
+    Untyped,                         // opt-in only
+}
+```
+
+**RBS type to run-time representation**
+
+| RBS type | Run-time representation | Notes |
+| --- | --- | --- |
+| `Integer` | i64 | Add, sub and mul are overflow-checked. Raises by default; `--int-overflow=promote` uses tagged values and promotes to Bignum |
+| `Float` | f64 | |
+| `bool` / `true` / `false` | i8 | |
+| `nil` alone | None (constant) | |
+| `C?` (`C \| nil`) | Nullable pointer | 0 is nil |
+| Class instance | Pointer to object | Subclasses may appear, so calls go through the vtable |
+| Union | Tagged value (64-bit) | Calls branch on class ID |
+| Interface | Tagged value | Implementing classes are enumerable in the closed world, so calls become branches |
+| Generic `Array[T]` | Monomorphized per type argument | `Array[Integer]` is a contiguous region of i64 |
+| `untyped` | Tagged value | Opt-in only. Calls look up by name dynamically |
+
+**Local inference and checking rules**
+
+1. Argument, return, instance variable and constant types come from declarations and are never rewritten by inference.
+2. Local variables get a type per assignment (flow-sensitive). At join points the types are unioned.
+3. Narrowing by `if x`, `x.is_a?(C)` and `case/in` is reflected in each branch's types.
+4. A call looks up candidates by definition resolution from the receiver's declared type; overloads are chosen by argument types.
+5. Block parameter types come from the declared block type of the callee.
+6. If a return type is not a subtype of the declaration, it is an error. The error points to both the RBS and the implementation.
+
+## Type checker
+
+The type checker is a mandatory stage of the compiler. It checks that each method body matches its RBS declaration, and only what passes is handed to code generation as "settled types". Because declarations become checked contracts, other files can rely on declarations alone without seeing implementations, which is what makes per-file separate compilation and incremental builds work.
+
+**Structure**
+
+- RBS loading and definition resolution are left to the `ruby-rbs` crate.
+- The output is diagnostics plus a **type-information table**; no new tree is built. This is the same idea as rustc's `TypeckResults` and Go's `types.Info`. The table is keyed by Prism node IDs and holds three things:
+  - **Node → type:** types of expressions, local variables and block parameters
+  - **Call → resolution:** the chosen method definition, overload index and instantiated type arguments
+  - **Branch → narrowing:** how a variable's type is narrowed in each branch of `if`, `case/in` and `is_a?`
+- HIR is built by `mir` from the AST and this table, with no re-typing. The checker's output does not depend on the compiler's IR, so changing the IR does not affect the checker.
+- Constraint violations C1–C6 are errors, and every soundness rule S1–S6 applies.
+
+**Soundness rules**
+
+These rules close holes that passing the checker alone does not. If any one is missing, a type mismatch shows up as memory corruption rather than a Ruby exception.
+
+| # | Hole | Rule |
+| --- | --- | --- |
+| S1 | Unsound covariance through `unchecked out` (core `Array`, `Hash`, ...) | Ignore `unchecked` and treat type arguments as invariant |
+| S2 | An instance variable is `nil` before assignment | Check that `initialize` assigns it on every path; otherwise treat it as `T?` |
+| S3 | An `untyped` value flows into a typed variable | Insert a run-time type check at the boundary; raise `TypeError` on mismatch |
+| S4 | Core RBS describes CRuby's behavior | Ship an overriding core RBS and keep it consistent with the own runtime through differential tests |
+| S5 | RBS `Integer` includes Bignum | Represent as i64 and raise on overflow (default). Never silently produce a wrong value |
+| S6 | FFI declarations cannot check the C side | Mark them as unsafe boundaries and warn in diagnostics |
+
+**Incremental checking**
+
+- Checking is local inference per method, so bodies of unchanged files are not re-checked.
+- While checking, the set of RBS declarations each file referred to is recorded. When RBS changes, only files that referred to the changed declarations are re-checked.
+- Check results (the type table and the set of referred declarations) are cached and shared by `check` and `build`. A `build` after a passing `check` starts from code generation.
+
+**Commands**
+
+```
+hercynite build app.rb   # type check → MIR → Cranelift → link
+hercynite check app.rb   # type check only (for editors and early CI stages)
+```
+
+## Intermediate representation (MIR)
+
+MIR is SSA with types and run-time representations fully decided. It uses block arguments (blocks take arguments instead of φ functions), in a form that lowers almost one-to-one to Cranelift IR. Every Ruby-specific decision (dispatch strategy, boxing, overflow handling) is made explicit in MIR and none is left to code generation.
+
+The pipeline is "AST + type table → HIR → MIR → Cranelift IR", and MIR is introduced from M0. There is no shortcut that generates Cranelift IR directly from the AST and table. The table only gives types; Ruby-specific decisions remain, such as whether to inline a block, whether to keep a value unboxed and which dispatch strategy to use. MIR is where those decisions and the Ruby-level optimizations that Cranelift cannot do (block inlining, escape analysis, devirtualization) live.
+
+**Main instructions**
+
+| Category | Instructions |
+| --- | --- |
+| Constants and arithmetic | `const`, `iadd.ovf` (branches to an exception block on overflow), `fadd`, `icmp`, `fcmp` |
+| Calls | `call.static` (direct), `call.vtable` (slot number), `call.switch` (branch on class ID), `call.dynamic` (for untyped), `call.runtime` |
+| Objects | `alloc` (class ID), `ivar.get` / `ivar.set` (fixed offset), `class_id` |
+| Representation | `box`, `unbox` (only for checked types) |
+| Control | `jump`, `branch`, `return`, `raise`, `check_exc` (check for a pending exception after a call) |
+| Blocks | `closure.new` (function pointer and environment), `env.get` / `env.set` |
+
+**Lowering example**
+
+```ruby
+# @rbs (Array[Integer]) -> Integer
+def sum(xs)
+  total = 0
+  xs.each { |x| total += x }
+  total
+end
+```
+
+The block passed to `Array[Integer]#each` has a known callee, so it is inlined into a simple loop.
+
+```
+fn sum(xs: ref<Array[i64]>) -> i64 {
+b0(xs):
+  len = call.runtime array_len(xs)
+  jump b1(0, 0)
+b1(i: i64, total: i64):
+  c = icmp.slt i, len
+  branch c, b2(i, total), b3(total)
+b2(i: i64, total: i64):
+  x = call.runtime array_i64_get(xs, i)
+  t2 = iadd.ovf total, x -> b_ovf
+  i2 = iadd i, 1
+  jump b1(i2, t2)
+b3(total: i64):
+  return total
+b_ovf:
+  raise IntegerOverflow
+}
+```
+
+**Optimization passes and priority**
+
+MIR is where performance is won. Neither Cranelift nor gcc knows "this is a Ruby block" or "this value is always an Integer", so optimizations that use that knowledge can only happen in MIR. They are added in the order of the table below, biggest effect first.
+
+| Priority | Optimization | What it does | How settled types help | When |
+| --- | --- | --- | --- | --- |
+| 1 | Block inlining | Lowers `yield` with a known callee (`each`, `map`, `times`, ...) into a simple loop | Callee and block types are known, so expansion is unambiguous | M2 |
+| 2 | Devirtualization | Turns calls on classes without subclasses into direct calls without the vtable | The class hierarchy is fixed from RBS, so the target is known in the closed world | M2 |
+| 3 | Unboxing and monomorphization | Makes `Array[Integer]` a contiguous i64 region, specializes generics per type argument | Types come from declarations rather than inference, so they never widen to poly | M1 (numbers), M3 (generics) |
+| 4 | Small method inlining | Inlines short methods within a unit. Across units only in release builds, using cached MIR | Combined with devirtualization, more calls qualify | M2 (within unit), M4 (across units) |
+| 5 | Escape analysis | Places objects and closure environments that do not escape the method on the stack | Object layout is fixed from RBS | M3 |
+| 6 | Check elimination | Removes checks on additions that cannot overflow and array accesses known in range, via range analysis | Integer is known to be i64 | M3 |
+| 7 | Constant folding, dead code elimination, loop-invariant code motion | General optimizations. Hoists non-mutating calls such as `array_len` out of loops | Side effects of a call are known from its resolved method | From M1 on |
+
+Machine-level optimizations such as vectorization and instruction scheduling are Cranelift's job, and MIR does not compensate for them. In dense numeric loops a gap to Spinel (which uses gcc) may remain; that is an accepted trade-off.
+
+## Value representation and object model
+
+Values with a single known type are kept unboxed; tagged values are used only for unions, interfaces and `untyped`. Object layout and dispatch tables are computed from RBS declarations alone, not implementations, so every file computes the same layout and separate compilation works.
+
+**Tagged values (64-bit, distinguished by low bits)**
+
+| Low bits | Meaning |
+| --- | --- |
+| `...000` | Pointer to a heap object (8-byte aligned) |
+| `...1` | Integer (63-bit). Out of range is a pointer to a Bignum object |
+| `...10` | Float (immediate with low bits rounded; values that cannot be represented are boxed) |
+| Fixed values | `nil`, `true`, `false`, Symbol (ID carried in `...1100`) |
+
+The layout is nearly the same as CRuby's VALUE, so existing knowledge applies when debugging and the runtime can borrow from CRuby's implementation.
+
+**Object layout**
+
+```
++0   class_id : u32    Class ID (unique program-wide, assigned by the glue unit)
++4   flags    : u32    GC mark, frozen, generation
++8   ivar 0            Fixed offsets in RBS declaration order, stored unboxed per type
++..  ivar n
+```
+
+- Instance variables are laid out as the superclass declarations followed by the class's own. A subclass starts with its parent's layout, so offsets stay the same when it is treated as the parent type.
+- Instance variables cannot be added dynamically (C6), so CRuby-style shape management is not needed.
+
+**Method dispatch**
+
+| Receiver type | Strategy | Why |
+| --- | --- | --- |
+| Class without subclasses | Direct call | In the closed world there is exactly one target |
+| Class with subclasses | vtable (slot number) | The hierarchy is fixed from RBS; slot numbers are assigned in the glue unit |
+| Union, interface | Branch on class ID | Finite candidates. Above 4, a table indexed by class ID is used |
+| `untyped` | Lookup by name | Opt-in only. Each class's method table is a hash lookup |
+
+Within a unit, vtable slot numbers are referenced as "method name symbols" and resolved at link time. So adding a method to one file does not force recompiling other files.
+
+## Code generation
+
+Code generation translates MIR functions one at a time into Cranelift IR and collects each unit into one object file. Functions are independent, so functions in a unit are generated in parallel.
+
+- **Translation:** Uses `cranelift-frontend`'s `FunctionBuilder`; MIR block arguments map directly to Cranelift block parameters. `iadd.ovf` lowers to `sadd_overflow` plus a branch.
+- **Calling convention:** The runtime boundary uses the C calling convention (`extern "C"` on the Rust side). Ruby methods use the same convention with `self` as the first argument. Blocks are passed as a pair of function pointer and environment pointer.
+- **Exceptions:** In v1, raising sets a thread-local pending exception and returns to the caller. The caller checks with `check_exc` and branches to a `rescue` block or the function exit. The branch is cheap and needs no platform-specific unwinding. Moving to zero-cost unwinding is considered once Cranelift's exception support matures.
+- **Stack maps:** SSA values holding GC-managed pointers are marked as "needs stack map" in Cranelift. Safepoints (where GC may run) are limited to runtime allocation functions and calls to functions that may allocate. The stack maps Cranelift emits are embedded in the object as per-function tables.
+- **Symbols:** Ruby methods get a symbol name that uniquely encodes `Class#name`. Monomorphized generics include type arguments in the name and are emitted as weak symbols so the linker deduplicates them.
+- **Debug info:** Each MIR instruction carries its position in the original `.rb`, passed to Cranelift as a source location. DWARF line info is built with `gimli`.
+- **Optimization level:** debug uses Cranelift's `opt_level=none`, release uses `speed`.
+
+## Runtime
+
+The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Hercynite itself.
+
+- **GC (v1):** Non-moving mark-sweep. Allocation from slabs per size class, marks kept in a bitmap. Roots are stack maps, globals and constants, traced precisely. v1 is single-threaded.
+- **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once stack map precision is confirmed.
+- **String:** UTF-8 bytes with length, capacity and a frozen flag. Literals live in read-only memory and are copied only when mutated.
+- **Array:** Monomorphized per element type. `Array[Integer]` is a contiguous region of i64, `Array[Float]` of f64, objects of pointers, unions of tagged values.
+- **Hash:** Insertion-ordered open addressing (an index array plus an entry array). Key `hash` / `eql?` are monomorphized and called statically. `Symbol` and `Integer` keys get dedicated fast implementations.
+- **Bignum:** Linked only with `--int-overflow=promote`. Uses a pure-Rust bignum crate, no C library dependency.
+- **Exceptions:** Manages exception objects, the pending exception slot and backtraces (reconstructed from DWARF line info).
+- **I/O:** `puts`, `print`, `gets`, `File`, `ARGV` and `ENV` through libc.
+
+## Package management
+
+Like spin-index, the index is a set of TOML files in a git repository, with no server. The files are named `hercynite.toml` and `hercynite.lock`.
+
+**Index entry (`packages/ansi.toml`)**
+
+```toml
+name = "ansi"
+repo = "https://github.com/someone/ansi-hercynite"
+
+[[release]]
+version = "1.0.0"
+ref = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
+```
+
+**Project manifest (`hercynite.toml`)**
+
+```toml
+[package]
+name = "myapp"
+version = "0.1.0"
+entry = "bin/myapp.rb"
+sig = "sig"
+
+[dependencies]
+ansi = "~> 1.0"
+mylib = { path = "../mylib" }
+toml = { git = "https://github.com/someone/toml-hercynite", rev = "3f2a9c1" }
+```
+
+**Resolution and import flow**
+
+1. Fetch or update the index and cache it locally.
+2. Resolve dependencies with MVS (the lowest release satisfying every constraint) and write name, version and commit SHA to the lockfile.
+3. Fetch each package by commit SHA and verify the manifest version and the presence of RBS (`sig/`).
+4. Type-check and generate code per package, and put the `.o` in the cache.
+5. Link together with the app's units.
+
+The index's CI verifies that each registered SHA exists, matches the manifest version, and that the RBS in `sig/` passes Hercynite's checker.
+
+## Test strategy
+
+CRuby is the reference for correctness. RBS does not affect how CRuby runs, so the same source can run on CRuby and through Hercynite and the outputs compared.
+
+| Layer | Contents | When |
+| --- | --- | --- |
+| Differential tests | Run `.rb` + RBS on CRuby and as a generated binary; compare stdout, exit code and exceptions | Every PR |
+| Type checker tests | Examples that must pass and examples that must produce specific diagnostics (snapshots). Includes, per soundness rule S1–S6, examples of the hole it must close | Every PR |
+| MIR snapshots | Pin the MIR and optimized MIR of representative functions to catch unintended changes | Every PR |
+| Incremental build tests | Change one file and rebuild; check the set of recompiled units and that output matches | Every PR |
+| Spinel corpus | Spinel's tests and benchmarks with RBS added | Nightly |
+| Benchmarks | Compare against CRuby + YJIT on a ruby-bench subset to catch performance regressions | Nightly |
+| Fuzzing | Generate small typed programs and run them through differential tests | Weekly |
+| Targets | Build on all six supported targets and run part of the differential tests | Before release |
+
+## Roadmap
+
+Get one vertical slice through first, then widen language features. Each phase moves on once its gate is met. Alongside the main track, the type checker (C track) and upstream work on the `ruby-rbs` crate (R track) proceed in parallel.
+
+```
+R track (ruby-rbs)   R1 ─► R2 ─────► R3
+                           │         │
+C track (checker)    C1 ─► C2 ─────► C3 ─────► C4
+                           │         │         │
+Main track           M0 ─► M1 ─────► M2 ─────► M3 ─► M4
+```
+
+Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. If upstream merges are delayed, a provisional implementation goes into Hercynite first. Phase dates are undecided and will be estimated from actuals when M0 completes.
+
+## Key risks and mitigations
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Hercynite and move them upstream |
+| Core RBS is inaccurate or incomplete | Correct code is rejected, or gets a wrong representation | Ship overriding RBS and send fixes to ruby/rbs |
+| The burden of writing RBS keeps people away | Few users | Make rbs-inline the default and point to `rbs prototype rb` for generating skeletons |
+| Cranelift's optimizations are too weak to reach the targets | N1 not met | Invest in inlining, escape analysis and monomorphization in MIR. Only if still insufficient, consider an LLVM backend for release builds |
+| Stack maps and GC disagree | Memory corruption at run time | Always run a GC stress mode (GC on every allocation) in CI |
+| No inlining across units | Call overhead of small methods remains | In release builds only, inline across units using cached MIR |
+| The checker's rules are strict enough that existing RBS fails | A barrier to adoption | Rejections from S1–S3 come with reasoned diagnostics, and the list of strictness rules is published. Core is absorbed by the overriding RBS |
+| The type checker grows and stalls the compiler | M1 and M2 slip | Limit it to the subset without metaprogramming |

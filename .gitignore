@@ -1,0 +1,5 @@
+/target
+/.hercynite-cache
+*.o
+.DS_Store
+/docs/locals
