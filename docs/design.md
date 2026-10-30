@@ -345,6 +345,15 @@ toml = { git = "https://github.com/someone/toml-pleo", rev = "3f2a9c1" }
 
 The index's CI verifies that each registered SHA exists, matches the manifest version, and that the RBS in `sig/` passes Pleo's checker.
 
+## Distribution
+
+Like `rustc` installed by rustup, `pleo` ships as a prebuilt binary with LLVM linked in. Users need the release archive and the target's system C toolchain (Xcode Command Line Tools on macOS, `cc` and libc headers on Linux), nothing else: no Rust, no LLVM.
+
+- **Archive:** One `.tar.gz` per host target, holding `bin/pleo` and `lib/libpleo_runtime.a`. `pleo` finds the runtime in `../lib` relative to its own (symlink-resolved) path.
+- **Targets:** macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc).
+- **LLVM build:** Release CI builds `pleo` against one pinned LLVM release, static, with only the AArch64 and X86 targets and with zlib, zstd, libxml2 and terminfo turned off, so the binary depends only on libc (and, on Linux, a statically linked libstdc++).
+- **Channels:** GitHub Releases (archives plus SHA-256 checksums) and a Homebrew tap whose formula installs the archive.
+
 ## Test strategy
 
 CRuby is the reference for correctness. RBS does not affect how CRuby runs, so the same source can run on CRuby and through Pleo and the outputs compared.
@@ -358,7 +367,7 @@ CRuby is the reference for correctness. RBS does not affect how CRuby runs, so t
 | Spinel corpus | Spinel's tests and benchmarks with RBS added | Nightly |
 | Benchmarks | Compare against CRuby + YJIT on a ruby-bench subset to catch performance regressions | Nightly |
 | Fuzzing | Generate small typed programs and run them through differential tests | Weekly |
-| Targets | Build on all six supported targets and run part of the differential tests | Before release |
+| Targets | Build the release archive on every supported target and run part of the differential tests with it | Before release |
 
 ## Roadmap
 
