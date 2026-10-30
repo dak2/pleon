@@ -1,4 +1,4 @@
-//! Internal type representation for Hercynite.
+//! Internal type representation for Pleo.
 //!
 //! Types come from two places: the RBS declarations in `sig/` and `core/*.rbs`
 //! ("declared types", shared across the whole program), and local inference

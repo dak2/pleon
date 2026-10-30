@@ -1,14 +1,14 @@
-# Hercynite
+# Pleo
 
 An ahead-of-time compiler that turns **RBS-typed Ruby** into native executables, using [Cranelift](https://cranelift.dev/) as its code generator.
 
-> Hercynite (FeAl₂O₄) is the iron member of the spinel group: the same crystal structure as spinel, with one component swapped.
+> Pleo is short for pleonaste, a black spinel: the same crystal structure as spinel, darkened by iron.
 
 Design documents: [requirements](docs/requirements.md), [design and roadmap](docs/design.md).
 
 ## Status
 
-Pre-alpha. **Hercynite cannot compile any Ruby yet.**
+Pre-alpha. **Pleo cannot compile any Ruby yet.**
 
 What exists today:
 
@@ -22,7 +22,7 @@ What exists today:
 | MIR | Instruction, block and function definitions. No construction from source, no optimization passes |
 | Code generation | Symbol name mangling only. Cranelift is not a dependency yet |
 | Linking | A wrapper that runs `cc` (or `$CC`) on object files and the runtime. Nothing calls it yet |
-| Runtime | Three C-ABI functions: `hercynite_rt_init`, `hercynite_rt_puts_i64`, `hercynite_rt_integer_overflow` |
+| Runtime | Three C-ABI functions: `pleo_rt_init`, `pleo_rt_puts_i64`, `pleo_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
 
 The only dependency is `clap`. `cargo test` runs 6 unit tests.
@@ -31,10 +31,10 @@ The only dependency is `clap`. `cargo test` runs 6 unit tests.
 
 - **RBS is a verified contract.** Method bodies are type-checked against the `.rbs` declarations in `sig/`. Once a file passes, other files rely on its declarations alone and never look at its implementation.
 - **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Type-check results and object files are cached separately.
-- **Predictable performance.** Where types are missing, Hercynite reports an error or boxes explicitly. It never silently falls back to a slow path.
+- **Predictable performance.** Where types are missing, Pleo reports an error or boxes explicitly. It never silently falls back to a slow path.
 - **Same source runs on CRuby.** RBS does not change how CRuby runs your program, so the reference for correctness is "same output as CRuby".
 
-Like Spinel, Hercynite assumes a closed world. These are compile errors:
+Like Spinel, Pleo assumes a closed world. These are compile errors:
 
 | Code | Rule |
 | --- | --- |
@@ -47,7 +47,7 @@ Like Spinel, Hercynite assumes a closed world. These are compile errors:
 
 ## Target example
 
-This is what Hercynite is meant to do. It does not work yet; [`examples/point`](examples/point) holds the sources.
+This is what Pleo is meant to do. It does not work yet; [`examples/point`](examples/point) holds the sources.
 
 ```ruby
 # lib/point.rb
@@ -81,22 +81,22 @@ end
 ```
 
 ```console
-$ hercynite build lib/point.rb -o point
+$ pleo build lib/point.rb -o point
 $ ./point
 25
 ```
 
-Hercynite compiles the `.rb` sources and takes type declarations only from `.rbs` files; it does not read rbs-inline comments. To generate skeletons for untyped code, use `rbs prototype rb`; for rbs-inline annotations, run `rbs-inline` first.
+Pleo compiles the `.rb` sources and takes type declarations only from `.rbs` files; it does not read rbs-inline comments. To generate skeletons for untyped code, use `rbs prototype rb`; for rbs-inline annotations, run `rbs-inline` first.
 
 ## Commands (planned)
 
 | Command | What it will do |
 | --- | --- |
-| `hercynite build [ENTRY] [-o OUT] [--release]` | Type-check, compile with Cranelift, link an executable |
-| `hercynite run [ENTRY] [-- ARGS...]` | Build, then run |
-| `hercynite check [ENTRY]` | Type-check only |
+| `pleo build [ENTRY] [-o OUT] [--release]` | Type-check, compile with Cranelift, link an executable |
+| `pleo run [ENTRY] [-- ARGS...]` | Build, then run |
+| `pleo check [ENTRY]` | Type-check only |
 
-`ENTRY` defaults to `entry` in `hercynite.toml`. Nothing reads that file yet.
+`ENTRY` defaults to `entry` in `pleo.toml`. Nothing reads that file yet.
 
 ## How It Works
 
@@ -129,7 +129,7 @@ Object files (.o)
     |
     v
 cc                     System linker: the .o files plus the runtime
-    |                  static library libhercynite_runtime.a (src/link.rs).
+    |                  static library libpleo_runtime.a (src/link.rs).
     v
 Native binary          Standalone executable; depends only on system C libraries
 ```
@@ -138,11 +138,11 @@ Each .rb file is a separate compilation unit. Because other files are seen only 
 
 - Ruby-level optimizations (block inlining, devirtualization, unboxing) run on MIR, because Cranelift cannot know that a value is a Ruby block or always an Integer.
 - Run-time representation: `Integer` is `i64` (overflow raises), `Float` is `f64`, `bool` is `i8`, objects are pointers, `C | nil` is a nullable pointer, other unions and `untyped` are 64-bit tagged values.
-- Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Hercynite itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
+- Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleo itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
 
 ## Source layout
 
-One Cargo package. `src/main.rs` is the `hercynite` command; the compiler is split into modules:
+One Cargo package. `src/main.rs` is the `pleo` command; the compiler is split into modules:
 
 | File | Responsibility |
 | --- | --- |
@@ -152,7 +152,7 @@ One Cargo package. `src/main.rs` is the `hercynite` command; the compiler is spl
 | `src/mir.rs` | HIR/MIR construction and optimizations |
 | `src/codegen.rs` | MIR → Cranelift IR → object files |
 | `src/link.rs` | Linking through the system `cc` |
-| `src/runtime.rs` | Runtime linked into every generated executable. Built as the package's library, `libhercynite_runtime.a` |
+| `src/runtime.rs` | Runtime linked into every generated executable. Built as the package's library, `libpleo_runtime.a` |
 
 ## Roadmap
 
@@ -168,7 +168,7 @@ Parallel track: name/definition resolution in the upstream [`ruby-rbs`](https://
 
 ## Installation
 
-Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Hercynite will not require Rust; v1 links with your system `cc`.
+Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleo will not require Rust; v1 links with your system `cc`.
 
 ## Development
 

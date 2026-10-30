@@ -1,4 +1,4 @@
-# Hercynite: Detailed Design and Roadmap for an RBS-Driven Ruby AOT Compiler
+# Pleo: Detailed Design and Roadmap for an RBS-Driven Ruby AOT Compiler
 
 Oct 30, 2026 · @dak2
 
@@ -161,8 +161,8 @@ These rules close holes that passing the checker alone does not. If any one is m
 **Commands**
 
 ```
-hercynite build app.rb   # type check → MIR → Cranelift → link
-hercynite check app.rb   # type check only (for editors and early CI stages)
+pleo build app.rb   # type check → MIR → Cranelift → link
+pleo check app.rb   # type check only (for editors and early CI stages)
 ```
 
 ## Intermediate representation (MIR)
@@ -283,7 +283,7 @@ Code generation translates MIR functions one at a time into Cranelift IR and col
 
 ## Runtime
 
-The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Hercynite itself.
+The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Pleo itself.
 
 - **GC (v1):** Non-moving mark-sweep. Allocation from slabs per size class, marks kept in a bitmap. Roots are stack maps, globals and constants, traced precisely. v1 is single-threaded.
 - **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once stack map precision is confirmed.
@@ -296,20 +296,20 @@ The runtime is a Rust `staticlib`, prebuilt per target and shipped with the comp
 
 ## Package management
 
-Like spin-index, the index is a set of TOML files in a git repository, with no server. The files are named `hercynite.toml` and `hercynite.lock`.
+Like spin-index, the index is a set of TOML files in a git repository, with no server. The files are named `pleo.toml` and `pleo.lock`.
 
 **Index entry (`packages/ansi.toml`)**
 
 ```toml
 name = "ansi"
-repo = "https://github.com/someone/ansi-hercynite"
+repo = "https://github.com/someone/ansi-pleo"
 
 [[release]]
 version = "1.0.0"
 ref = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
 ```
 
-**Project manifest (`hercynite.toml`)**
+**Project manifest (`pleo.toml`)**
 
 ```toml
 [package]
@@ -321,7 +321,7 @@ sig = "sig"
 [dependencies]
 ansi = "~> 1.0"
 mylib = { path = "../mylib" }
-toml = { git = "https://github.com/someone/toml-hercynite", rev = "3f2a9c1" }
+toml = { git = "https://github.com/someone/toml-pleo", rev = "3f2a9c1" }
 ```
 
 **Resolution and import flow**
@@ -332,11 +332,11 @@ toml = { git = "https://github.com/someone/toml-hercynite", rev = "3f2a9c1" }
 4. Type-check and generate code per package, and put the `.o` in the cache.
 5. Link together with the app's units.
 
-The index's CI verifies that each registered SHA exists, matches the manifest version, and that the RBS in `sig/` passes Hercynite's checker.
+The index's CI verifies that each registered SHA exists, matches the manifest version, and that the RBS in `sig/` passes Pleo's checker.
 
 ## Test strategy
 
-CRuby is the reference for correctness. RBS does not affect how CRuby runs, so the same source can run on CRuby and through Hercynite and the outputs compared.
+CRuby is the reference for correctness. RBS does not affect how CRuby runs, so the same source can run on CRuby and through Pleo and the outputs compared.
 
 | Layer | Contents | When |
 | --- | --- | --- |
@@ -361,13 +361,13 @@ C track (checker)    C1 ─► C2 ─────► C3 ─────► C4
 Main track           M0 ─► M1 ─────► M2 ─────► M3 ─► M4
 ```
 
-Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. If upstream merges are delayed, a provisional implementation goes into Hercynite first. Phase dates are undecided and will be estimated from actuals when M0 completes.
+Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. If upstream merges are delayed, a provisional implementation goes into Pleo first. Phase dates are undecided and will be estimated from actuals when M0 completes.
 
 ## Key risks and mitigations
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Hercynite and move them upstream |
+| Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Pleo and move them upstream |
 | Core RBS is inaccurate or incomplete | Correct code is rejected, or gets a wrong representation | Ship overriding RBS and send fixes to ruby/rbs |
 | The burden of writing RBS keeps people away | Few users | Make rbs-inline the default and point to `rbs prototype rb` for generating skeletons |
 | Cranelift's optimizations are too weak to reach the targets | N1 not met | Invest in inlining, escape analysis and monomorphization in MIR. Only if still insufficient, consider an LLVM backend for release builds |

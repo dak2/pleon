@@ -1,5 +1,5 @@
 /target
-/.hercynite-cache
+/.pleo-cache
 *.o
 .DS_Store
 /docs/locals

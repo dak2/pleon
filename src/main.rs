@@ -14,12 +14,12 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-/// Hercynite — an ahead-of-time compiler for RBS-typed Ruby.
+/// Pleo — an ahead-of-time compiler for RBS-typed Ruby.
 #[derive(Parser)]
 #[command(
-    name = "hercynite",
+    name = "pleo",
     version,
-    about = "Hercynite — an ahead-of-time compiler for RBS-typed Ruby"
+    about = "Pleo — an ahead-of-time compiler for RBS-typed Ruby"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -57,6 +57,6 @@ fn main() -> ExitCode {
         Command::Run { .. } => "run",
         Command::Check { .. } => "check",
     };
-    eprintln!("hercynite {name}: not implemented yet (see the roadmap, M0)");
+    eprintln!("pleo {name}: not implemented yet (see the roadmap, M0)");
     ExitCode::from(2)
 }
