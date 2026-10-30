@@ -1,0 +1,5 @@
+/target
+/.pleo-cache
+*.o
+.DS_Store
+/docs/locals
