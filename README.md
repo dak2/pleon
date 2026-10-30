@@ -5,9 +5,9 @@
   </picture>
 </h1>
 
-An ahead-of-time compiler that turns **RBS-typed Ruby** into native executables, using [LLVM](https://llvm.org/) (through [inkwell](https://github.com/TheDan64/inkwell)) as its code generator.
+Pleo is an ahead-of-time compiler that turns RBS-typed Ruby into native executables.
 
-> Pleo is short for pleonaste, a black spinel: the same crystal structure as spinel, darkened by iron.
+> Pleo is short for pleonaste, a black spinel: the same crystal structure as spinel, darkened by iron. Here the iron is the types.
 
 Design document: [design and roadmap](docs/design.md).
 
