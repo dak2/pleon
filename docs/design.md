@@ -38,43 +38,38 @@ end
 ## Premises
 
 - **RBS type checking comes first.** Every program is type-checked against its RBS before any code is generated. Code generation trusts the result, so the checker must be sound.
-- **Everything is C.** The parser front end, the RBS environment, the type checker, MIR, code generation and the runtime are written in C11. There is no Rust and no LLVM.
-- **The output is C.** Each `.rb` file becomes one `.c` file, compiled by the system `cc` into one `.o`, then linked with the runtime.
-
-Why C output: linking already needs the system `cc` (libc, crt files, the macOS SDK), so a bundled LLVM would add tens of MB without removing that dependency. `cc` brings an optimizer, debug info and LTO for free.
-
-Why C for the compiler: Prism and the RBS parser are C libraries, so they are vendored and called directly with no bindings. The compiler and runtime share one language, one build and one set of sanitizers. The cost is no algebraic data types or exhaustiveness checking; [Implementation rules](#implementation-rules) covers that.
+- **Written in Rust.** The compiler and the runtime are Rust.
+- **LLVM is bundled; linking is not.** Like `rustc`, `pleo` links one pinned LLVM statically and emits native object files (`.o`, Mach-O or ELF) itself. Linking is left to the target's system `cc` and linker, which already own libc, the crt files and the macOS SDK. Users need no LLVM installed.
 
 ## Overall structure
 
-One Makefile builds two products: the `pleo` executable and the runtime library `libpleo_runtime.a` with its header `pleo_rt.h`. Dependencies flow one way, top to bottom: the type checker does not know about C emission, and code generation does not know Ruby syntax.
+One Cargo package, split into modules by responsibility. Dependencies flow one way, top to bottom: the type checker does not know about LLVM, and code generation does not know Ruby syntax.
 
-| Component | Responsibility | Main dependencies |
+| Module | Responsibility | Main dependencies |
 | --- | --- | --- |
-| `src/main.c` | Commands (`build` / `run` / `check`). Config loading, progress output | All components |
-| `src/front.c` | Source loading, require graph, checks for constraints C1–C6 | Prism (`vendor/prism`) |
-| `src/rbs.c` | RBS environment: loads `sig/` and core RBS, name resolution, ancestors, method definitions | RBS parser (`vendor/rbs`) |
-| `src/types.c` | Interned type representation, subtyping, class layout | `rbs` |
-| `src/check.c` | Type checker. Produces diagnostics and the type table, and records the RBS declarations it referred to for the cache | `types`, Prism |
-| `src/mir.c` | Builds MIR from the AST and the type table. MIR definitions and optimization passes | `types` |
-| `src/emit.c` | MIR → C source, one `.c` per unit | `mir` |
-| `src/link.c` | Glue unit generation, `cc` invocation for compiling and linking | `emit` |
-| `runtime/` | GC, core data structures, exceptions, I/O. Built as `libpleo_runtime.a` and shipped with the compiler | libc only |
+| `src/main.rs` | Commands (`build` / `run` / `check`). `build` does type checking, LLVM code generation and linking in one go; `check` only type-checks. Config loading, progress output | All modules |
+| `src/front.rs` | Source loading, require graph, checks for constraints C1–C6 | `ruby-prism` |
+| `src/types.rs` | Internal type representation, conversion from `sig/` and core RBS to types, class layout computation | `ruby-rbs` |
+| `src/check.rs` | Type checker. Produces diagnostics and the type-information table, and records the RBS declarations it referred to for the cache | `types` |
+| `src/mir.rs` | Builds HIR from the AST and the type table, lowers it to MIR. MIR definitions and optimization passes | `types` |
+| `src/codegen.rs` | MIR → LLVM IR, object file emission | `inkwell` (LLVM) |
+| `src/link.rs` | Glue unit generation, linker invocation, signing. Always uses the target's system linker through `cc` (or `$CC`) | `codegen` |
+| `src/runtime.rs` | GC, core data structures, exceptions, I/O. The package's library target, built as a `staticlib` per target and shipped with the compiler | `std` only |
 
-Vendored code (`vendor/prism`, `vendor/rbs`, and later BLAKE3 and a TOML parser) is compiled by the same Makefile. `pleo` has no other build or run-time dependency.
+The build cache (M3) and package management (M4) get their own modules when work on them starts.
 
 ## Compilation units and incremental builds
 
 A compilation unit is one `.rb` file of the app, or one package. Each unit is checked and compiled independently, taking only the whole program's RBS as input and never looking at other units' implementations. Information that concerns the whole program (class IDs, vtables, symbol tables, unit initialization order) is generated just before linking as a "glue unit".
 
 ```
-a.rb ─► a.c ─► a.o ┐
-b.rb ─► b.c ─► b.o ├─► cc ◄─ libpleo_runtime.a ─► executable
-c.rb ─► c.c ─► c.o ┤
-      glue.c ─► glue.o ┘   (class IDs, vtable slots, init order)
+a.rb ─► a.o ┐
+b.rb ─► b.o ├─► cc ◄─ runtime .a ─► executable
+c.rb ─► c.o ┤
+ glue.o ────┘   (class IDs, vtable slots, init order)
 ```
 
-If the body of b.rb changes, only b.c and b.o are regenerated; the rest is just relinked. Units compile in parallel as separate `cc` processes.
+If the body of b.rb changes, only b.o is rebuilt; the rest is just relinked.
 
 **What gets rebuilt**
 
@@ -88,67 +83,45 @@ If the body of b.rb changes, only b.c and b.o are regenerated; the rest is just 
 
 **Cache key**
 
-A unit's key is a BLAKE3 hash over the source hash, the hash of the RBS declarations the unit referred to, the compiler version, the `cc` identity (path and `--version`), the target and the optimization options. "Referred RBS declarations" are recorded during type checking, so unrelated RBS changes do not invalidate the cache. The cache has two levels: level 1 holds check results (the type table and the set of referred declarations), level 2 holds the `.c` and `.o` files. `check` uses level 1, `build` uses both.
+A unit's key is a BLAKE3 hash over the source hash, the hash of the RBS declarations the unit referred to, the compiler version, the target and the optimization options. "Referred RBS declarations" are recorded during type checking, so unrelated RBS changes do not invalidate the cache. The cache has two levels: level 1 holds check results (the type table and the set of referred declarations), level 2 holds `.o` files. `check` uses level 1, `build` uses both.
 
-The cache lives in `<project root>/.pleo-cache/<debug|release>/`, with `c/` and `obj/` holding one file per `.rb`, never next to the sources. Release builds compile with `-flto` and link with the same `cc`, which brings back inlining across units. Since one `cc` does both steps, its LTO plugin always matches.
+The cache lives in `<project root>/.pleo-cache/<debug|release>/`, with one `.o` per `.rb` under `obj/`, never next to the sources. Release builds cache LLVM bitcode per unit instead of native code. At link time `pleo` merges the units' bitcode in process, runs the LTO pipeline and emits one `.o`, which brings back inlining across units. The system linker never sees bitcode, so its LTO plugin version does not matter.
 
 **Separating interface from body**
 
 The `.rbs` file is the file's interface. Other units depend only on the hash of the `.rbs` declarations they referred to, never on the contents of the `.rb`. Changing only a method body leaves the `.rbs` unchanged, so only that unit is rebuilt. If someone forgets to regenerate with rbs-inline and the `.rbs` is stale, type checking detects the mismatch with the body and emits a diagnostic suggesting regeneration.
 
-## RBS environment
-
-Pleo builds its own RBS environment in C on top of the vendored RBS parser. The parser gives declarations as an AST; `src/rbs.c` turns them into the environment the checker queries:
-
-1. **Load:** parse `sig/**/*.rbs`, the shipped core RBS and dependency packages' `sig/`.
-2. **Name resolution:** resolve every type name to an absolute name, honoring nesting and `use`.
-3. **Ancestors:** compute the ancestor list of each class and module (superclass, `include`, `prepend`, `extend`).
-4. **Method definitions:** merge declarations along ancestors into one definition per method, with overloads, visibility and `alias`.
-5. **Generics:** substitute type parameters, check bounds and variance.
-
-Results are computed on demand and memoized per declaration, so `check` on one file touches only the declarations it uses. These are the same steps as `RBS::DefinitionBuilder`; its behavior is the reference, and differences are tested.
-
 ## Type system
 
-Types live in two layers: "declared types" in the RBS environment, and "local types" used while checking a method body. Declared types are shared by the whole program; local types are closed per method. So checking a method body never needs other files' implementations.
+Types live in two layers: "declared types" in the Environment built from `sig/` and core `.rbs`, and "local types" used while checking a method body. Declared types are shared by the whole program; local types are closed per method. So checking a method body never needs other files' implementations.
 
 **Internal type representation**
 
-```c
-typedef enum {
-  TY_INT, TY_FLOAT, TY_BOOL, TY_NIL, TY_SYMBOL, TY_STRING,
-  TY_INSTANCE,   /* class + type arguments, e.g. Array[Integer] */
-  TY_UNION,      /* normalized, no duplicates */
-  TY_INTERFACE,
-  TY_PROC,
-  TY_VAR,        /* generic type variable (erased by monomorphization) */
-  TY_UNTYPED,    /* Lint mode only; an error in Strict */
-} TyKind;
-
-typedef struct Ty {
-  TyKind kind;
-  uint32_t id;            /* class, interface or variable ID */
-  uint32_t nargs;
-  const struct Ty **args; /* type arguments or union members */
-  const struct FnSig *sig;
-} Ty;
+```rust
+enum Ty {
+    Int, Float, Bool, Nil, Symbol, String,
+    Instance(ClassId, Vec<Ty>),     // with type arguments, e.g. Array[Integer]
+    Union(Vec<Ty>),                  // normalized, no duplicates
+    Interface(InterfaceId, Vec<Ty>),
+    Proc(Box<FnSig>),
+    Var(TyVarId),                    // generic type variable (erased by monomorphization)
+    Untyped,                         // Lint mode only; an error in Strict
+}
 ```
-
-Types are interned (hash-consed) in a global table, so two types are equal exactly when their pointers are equal, and subtyping results are cached by pointer pair.
 
 **RBS type to run-time representation**
 
-| RBS type | C representation | Notes |
+| RBS type | Run-time representation | Notes |
 | --- | --- | --- |
-| `Integer` | `int64_t` | Add, sub and mul are overflow-checked. Raises by default; `--int-overflow=promote` uses tagged values and promotes to Bignum |
-| `Float` | `double` | |
-| `bool` / `true` / `false` | `bool` | |
+| `Integer` | i64 | Add, sub and mul are overflow-checked. Raises by default; `--int-overflow=promote` uses tagged values and promotes to Bignum |
+| `Float` | f64 | |
+| `bool` / `true` / `false` | i8 | |
 | `nil` alone | None (constant) | |
-| `C?` (`C \| nil`) | Nullable pointer | `NULL` is nil |
-| Class instance | Pointer to a per-class struct | Subclasses may appear, so calls go through the vtable |
-| Union | `pleo_value` (tagged 64-bit) | Calls branch on class ID |
-| Interface | `pleo_value` | Implementing classes are enumerable in the closed world, so calls become branches |
-| Generic `Array[T]` | Monomorphized per type argument | `Array[Integer]` is a contiguous `int64_t` region |
+| `C?` (`C \| nil`) | Nullable pointer | 0 is nil |
+| Class instance | Pointer to object | Subclasses may appear, so calls go through the vtable |
+| Union | Tagged value (64-bit) | Calls branch on class ID |
+| Interface | Tagged value | Implementing classes are enumerable in the closed world, so calls become branches |
+| Generic `Array[T]` | Monomorphized per type argument | `Array[Integer]` is a contiguous region of i64 |
 | `untyped` | None | Not compiled. Any `untyped` left after local inference is an error in Strict mode |
 
 **Local inference and checking rules**
@@ -169,24 +142,13 @@ Code generation trusts the type table and emits no run-time type checks, so the 
 
 **Structure**
 
-- The checker walks Prism's AST directly. No new tree is built.
-- The output is diagnostics plus a **type table**, arrays indexed by Prism's `node_id` (dense per file). This is the same idea as rustc's `TypeckResults` and Go's `types.Info`. It holds three things:
+- RBS loading and definition resolution are left to the `ruby-rbs` crate.
+- The output is diagnostics plus a **type-information table**; no new tree is built. This is the same idea as rustc's `TypeckResults` and Go's `types.Info`. The table is keyed by Prism node IDs and holds three things:
   - **Node → type:** types of expressions, local variables and block parameters
   - **Call → resolution:** the chosen method definition, overload index and instantiated type arguments
   - **Branch → narrowing:** how a variable's type is narrowed in each branch of `if`, `case/in` and `is_a?`
-- `mir` reads the AST and this table, with no re-typing. The table does not depend on MIR, so changing MIR does not affect the checker.
+- HIR is built by `mir` from the AST and this table, with no re-typing. The checker's output does not depend on the compiler's IR, so changing the IR does not affect the checker.
 - Constraint violations C1–C6 are errors, and every soundness rule S1–S6 applies.
-
-**Closed-world constraints**
-
-| Code | Rule |
-| --- | --- |
-| C1 | Classes, modules and methods are fixed at compile time |
-| C2 | No `eval`, `instance_eval(String)`, `class_eval(String)` |
-| C3 | No `define_method`, `remove_method`, `method_missing`, ... |
-| C4 | `send` only with a Symbol literal |
-| C5 | `require` is resolved at compile time; no `load` or `autoload` |
-| C6 | Reflection is read-only (no `instance_variable_set`, ...) |
 
 **Soundness rules**
 
@@ -197,8 +159,8 @@ These rules close holes that passing the checker alone does not. If any one is m
 | S1 | Unsound covariance through `unchecked out` (core `Array`, `Hash`, ...) | Ignore `unchecked` and treat type arguments as invariant |
 | S2 | An instance variable is `nil` before assignment | Check that `initialize` assigns it on every path; otherwise treat it as `T?` |
 | S3 | An `untyped` value flows into a typed variable | Strict mode rejects any `untyped` left after local inference. There is no run-time boundary check |
-| S4 | Core RBS describes CRuby's behavior | Ship an overriding core RBS and keep it consistent with the runtime through differential tests |
-| S5 | RBS `Integer` includes Bignum | Represent as `int64_t` and raise on overflow (default). Never silently produce a wrong value |
+| S4 | Core RBS describes CRuby's behavior | Ship an overriding core RBS and keep it consistent with the own runtime through differential tests |
+| S5 | RBS `Integer` includes Bignum | Represent as i64 and raise on overflow (default). Never silently produce a wrong value |
 | S6 | FFI declarations cannot check the C side | Mark them as unsafe boundaries and warn in diagnostics |
 
 **Incremental checking**
@@ -210,17 +172,15 @@ These rules close holes that passing the checker alone does not. If any one is m
 **Commands**
 
 ```
-pleo build app.rb   # type check → MIR → C → cc → link
+pleo build app.rb   # type check → MIR → LLVM → link
 pleo check app.rb   # type check only (for editors and early CI stages)
 ```
 
 ## Intermediate representation (MIR)
 
-MIR is SSA with types and run-time representations fully decided. It uses block arguments (blocks take arguments instead of φ functions). Every Ruby-specific decision (dispatch strategy, boxing, overflow handling) is made explicit in MIR and none is left to the emitted C.
+MIR is SSA with types and run-time representations fully decided. It uses block arguments (blocks take arguments instead of φ functions), in a form that lowers almost one-to-one to LLVM IR (block arguments become phi nodes). Every Ruby-specific decision (dispatch strategy, boxing, overflow handling) is made explicit in MIR and none is left to code generation.
 
-The pipeline is "AST + type table → MIR → C", from M0 on. Emitting C straight from the AST would leave Ruby-specific decisions to an ad hoc printer: whether to inline a block, whether to keep a value unboxed, which dispatch strategy to use. MIR is where those decisions and the Ruby-level optimizations that `cc` cannot do (block inlining, escape analysis, devirtualization) live.
-
-In memory, a function is an arena of instructions in flat arrays, referenced by 32-bit indices. Values are instruction indices, so no pointer graph needs freeing.
+The pipeline is "AST + type table → HIR → MIR → LLVM IR", and MIR is introduced from M0. There is no shortcut that generates LLVM IR directly from the AST and table. The table only gives types; Ruby-specific decisions remain, such as whether to inline a block, whether to keep a value unboxed and which dispatch strategy to use. MIR is where those decisions and the Ruby-level optimizations that LLVM cannot do (block inlining, escape analysis, devirtualization) live.
 
 **Main instructions**
 
@@ -268,24 +228,25 @@ b_ovf:
 
 **Optimization passes and priority**
 
-MIR is where performance is won. `cc` does not know "this is a Ruby block" or "this value is always an Integer", so optimizations that use that knowledge can only happen in MIR. They are added in the order of the table below, biggest effect first.
+MIR is where performance is won. Neither LLVM nor gcc knows "this is a Ruby block" or "this value is always an Integer", so optimizations that use that knowledge can only happen in MIR. They are added in the order of the table below, biggest effect first.
 
 | Priority | Optimization | What it does | How settled types help | When |
 | --- | --- | --- | --- | --- |
 | 1 | Block inlining | Lowers `yield` with a known callee (`each`, `map`, `times`, ...) into a simple loop | Callee and block types are known, so expansion is unambiguous | M2 |
 | 2 | Devirtualization | Turns calls on classes without subclasses into direct calls without the vtable | The class hierarchy is fixed from RBS, so the target is known in the closed world | M2 |
-| 3 | Unboxing and monomorphization | Makes `Array[Integer]` a contiguous `int64_t` region, specializes generics per type argument | Types come from declarations rather than inference, so they never widen to poly | M1 (numbers), M3 (generics) |
-| 4 | Small method inlining | Inlines short methods within a unit. Across units, release builds rely on `cc -flto` | Combined with devirtualization, more calls qualify | M2 |
+| 3 | Unboxing and monomorphization | Makes `Array[Integer]` a contiguous i64 region, specializes generics per type argument | Types come from declarations rather than inference, so they never widen to poly | M1 (numbers), M3 (generics) |
+| 4 | Small method inlining | Inlines short methods within a unit. Across units only in release builds, through in-process LTO | Combined with devirtualization, more calls qualify | M2 (within unit), M3 (across units) |
 | 5 | Escape analysis | Places objects and closure environments that do not escape the method on the stack | Object layout is fixed from RBS | M3 |
-| 6 | Check elimination | Removes checks on additions that cannot overflow and array accesses known in range, via range analysis | Integer is known to be `int64_t` | M3 |
+| 6 | Check elimination | Removes checks on additions that cannot overflow and array accesses known in range, via range analysis | Integer is known to be i64 | M3 |
+| 7 | Constant folding, dead code elimination, loop-invariant code motion | General optimizations. Hoists non-mutating calls such as `array_len` out of loops | Side effects of a call are known from its resolved method | From M1 on |
 
-Constant folding, dead code elimination, register allocation, vectorization and instruction scheduling are left to `cc`; MIR does not duplicate them.
+Machine-level optimizations such as vectorization and instruction scheduling are LLVM's job, and MIR does not duplicate them.
 
 ## Value representation and object model
 
 Values with a single known type are kept unboxed; tagged values are used only for unions and interfaces. Object layout and dispatch tables are computed from RBS declarations alone, not implementations, so every file computes the same layout and separate compilation works.
 
-**Tagged values (`pleo_value`, 64-bit, distinguished by low bits)**
+**Tagged values (64-bit, distinguished by low bits)**
 
 | Low bits | Meaning |
 | --- | --- |
@@ -298,18 +259,14 @@ The layout is nearly the same as CRuby's VALUE, so existing knowledge applies wh
 
 **Object layout**
 
-Each class becomes a C struct in the emitted code. A subclass struct starts with its parent struct, so a pointer to it is valid as the parent type.
-
-```c
-struct pleo_obj_Point {
-  uint32_t class_id;  /* unique program-wide, assigned by the glue unit */
-  uint32_t flags;     /* GC mark, frozen, generation */
-  int64_t x;          /* ivars in RBS declaration order, unboxed per type */
-  int64_t y;
-};
+```
++0   class_id : u32    Class ID (unique program-wide, assigned by the glue unit)
++4   flags    : u32    GC mark, frozen, generation
++8   ivar 0            Fixed offsets in RBS declaration order, stored unboxed per type
++..  ivar n
 ```
 
-- Instance variables are laid out as the superclass declarations followed by the class's own.
+- Instance variables are laid out as the superclass declarations followed by the class's own. A subclass starts with its parent's layout, so offsets stay the same when it is treated as the parent type.
 - Instance variables cannot be added dynamically (C6), so CRuby-style shape management is not needed.
 
 **Method dispatch**
@@ -320,44 +277,33 @@ struct pleo_obj_Point {
 | Class with subclasses | vtable (slot number) | The hierarchy is fixed from RBS; slot numbers are assigned in the glue unit |
 | Union, interface | Branch on class ID | Finite candidates. Above 4, a table indexed by class ID is used |
 
-Within a unit, vtable slot numbers are referenced as `extern const` symbols defined in the glue unit and resolved at link time. So adding a method to one file does not force recompiling other files.
+Within a unit, vtable slot numbers are referenced as "method name symbols" and resolved at link time. So adding a method to one file does not force recompiling other files.
 
 ## Code generation
 
-`src/emit.c` writes one C file per unit from its MIR functions, then `cc -c` compiles it. The emitted C targets C11 plus the GCC/Clang builtins below, so `cc` must be GCC or Clang. MSVC is not supported.
+Code generation translates each unit's MIR functions into one LLVM module (through `inkwell`) and emits one object file. MIR stays backend-agnostic: no LLVM type leaves `src/codegen.rs`. An LLVM `Context` is not `Send`, so units, not functions, are generated in parallel.
 
-- **Translation:** One C function per MIR function and one label per MIR block. Block arguments become local variables assigned before each `goto`. Control flow is `goto` only, so any MIR CFG maps directly.
-- **Overflow:** `iadd.ovf` lowers to `__builtin_add_overflow` plus a branch, which `cc` turns into an add and a jump on the overflow flag.
-- **Includes:** Each unit includes only `pleo_rt.h` and its own declarations of the other units' symbols it uses, generated from RBS. It never includes another unit's emitted C.
-- **Calling convention:** The C ABI everywhere. Ruby methods take `self` as the first argument. Blocks are passed as a pair of function pointer and environment pointer.
-- **Exceptions:** In v1, raising sets a thread-local pending exception and returns to the caller. The caller checks with `check_exc` and jumps to a `rescue` block or the function exit. The branch is cheap and needs no platform-specific unwinding or `setjmp`.
-- **GC roots:** C gives no stack maps, so roots are kept precisely on a shadow stack. A function holding GC pointers across a safepoint stores them in a local frame struct linked into a thread-local list. Safepoints are runtime allocation functions and calls that may allocate; MIR decides which values must be in the frame.
-- **Symbols:** Ruby methods get a C identifier that uniquely encodes `Class#name`. Monomorphized generics include type arguments in the name and are emitted with `__attribute__((weak))` so the linker deduplicates them.
-- **Debug info:** Emitted C carries `#line` directives pointing at the original `.rb`, so `cc -g` produces DWARF that debuggers and profilers map back to Ruby lines.
-- **Optimization level:** debug uses `-O0 -g`; release uses `-O2 -flto`.
+- **Translation:** One LLVM function per MIR function and one basic block per MIR block. MIR block arguments become phi nodes. `iadd.ovf` lowers to `llvm.sadd.with.overflow.i64` plus a branch.
+- **Target:** Host triple, generic CPU, PIC. One LLVM major version is pinned and linked statically into `pleo`, so users need no LLVM installed.
+- **Calling convention:** The runtime boundary uses the C calling convention (`extern "C"` on the Rust side). Ruby methods use the same convention with `self` as the first argument. Blocks are passed as a pair of function pointer and environment pointer.
+- **Exceptions:** In v1, raising sets a thread-local pending exception and returns to the caller. The caller checks with `check_exc` and branches to a `rescue` block or the function exit. The branch is cheap and needs no platform-specific unwinding. Moving to zero-cost unwinding (`invoke` and landing pads) is considered later.
+- **Stack maps:** Safepoints (where GC may run) are limited to runtime allocation functions and calls to functions that may allocate. Live GC pointers at safepoints are recorded with LLVM statepoints (`gc.statepoint`) or a shadow stack; to be decided in M2.
+- **Symbols:** Ruby methods get a symbol name that uniquely encodes `Class#name`. Monomorphized generics include type arguments in the name and are emitted as weak symbols so the linker deduplicates them.
+- **Debug info:** Each MIR instruction carries its position in the original `.rb`, emitted as LLVM debug locations through inkwell's `DebugInfoBuilder`, which produces DWARF.
+- **Optimization level:** debug uses `OptimizationLevel::None` with no passes; release runs the `default<O2>` pipeline per unit, then in-process LTO at link time.
 
 ## Runtime
 
-The runtime is a C static library, `libpleo_runtime.a`, prebuilt per target and shipped with the compiler next to `pleo_rt.h`. Only the GC and data structure foundations are written in C; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Pleo itself.
+The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Pleo itself.
 
-- **GC (v1):** Non-moving mark-sweep. Allocation from slabs per size class, marks kept in a bitmap. Roots are the shadow stack, globals and constants, traced precisely. v1 is single-threaded.
-- **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once root precision is confirmed.
+- **GC (v1):** Non-moving mark-sweep. Allocation from slabs per size class, marks kept in a bitmap. Roots are stack maps, globals and constants, traced precisely. v1 is single-threaded.
+- **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once stack map precision is confirmed.
 - **String:** UTF-8 bytes with length, capacity and a frozen flag. Literals live in read-only memory and are copied only when mutated.
-- **Array:** Monomorphized per element type. `Array[Integer]` is a contiguous `int64_t` region, `Array[Float]` of `double`, objects of pointers, unions of tagged values.
+- **Array:** Monomorphized per element type. `Array[Integer]` is a contiguous region of i64, `Array[Float]` of f64, objects of pointers, unions of tagged values.
 - **Hash:** Insertion-ordered open addressing (an index array plus an entry array). Key `hash` / `eql?` are monomorphized and called statically. `Symbol` and `Integer` keys get dedicated fast implementations.
-- **Bignum:** Linked only with `--int-overflow=promote`. Pleo's own implementation, no external library.
-- **Exceptions:** Manages exception objects, the pending exception slot and backtraces. Shadow stack frames record the current function and line, so backtraces need no DWARF parsing.
+- **Bignum:** Linked only with `--int-overflow=promote`. Uses a pure-Rust bignum crate, no C library dependency.
+- **Exceptions:** Manages exception objects, the pending exception slot and backtraces (reconstructed from DWARF line info).
 - **I/O:** `puts`, `print`, `gets`, `File`, `ARGV` and `ENV` through libc.
-
-## Implementation rules
-
-C has no ADTs, no exhaustiveness checking and no memory safety, so the compiler relies on these rules and tools instead.
-
-- **Memory:** Arenas. Each file's AST, type table and MIR live in a per-unit arena freed at once; interned types and the RBS environment live in a program-wide arena. No other `malloc`/`free` pairs in the compiler.
-- **Tagged unions:** Every `switch` on a kind enum has no `default`, and `-Wswitch-enum -Werror` makes a missing case a build error.
-- **Warnings:** `-std=c11 -Wall -Wextra -Werror`, with both GCC and Clang in CI.
-- **Sanitizers:** All tests also run under ASan and UBSan. The runtime additionally runs a GC stress mode (collect on every allocation).
-- **Indices over pointers:** MIR, the type table and the RBS environment use 32-bit indices into arrays, which keeps them compact and easy to serialize into the cache.
 
 ## Package management
 
@@ -391,7 +337,7 @@ toml = { git = "https://github.com/someone/toml-pleo", rev = "3f2a9c1" }
 
 **Resolution and import flow**
 
-1. Fetch or update the index with the system `git` and cache it locally.
+1. Fetch or update the index and cache it locally.
 2. Resolve dependencies with MVS (the lowest release satisfying every constraint) and write name, version and commit SHA to the lockfile.
 3. Fetch each package by commit SHA and verify the manifest version and the presence of RBS (`sig/`).
 4. Type-check and generate code per package, and put the `.o` in the cache.
@@ -405,67 +351,47 @@ CRuby is the reference for correctness. RBS does not affect how CRuby runs, so t
 
 | Layer | Contents | When |
 | --- | --- | --- |
-| Unit tests | C tests for the RBS environment, types, MIR and runtime (`make test`), under ASan/UBSan with GCC and Clang | Every PR |
 | Differential tests | Run `.rb` + RBS on CRuby and as a generated binary; compare stdout, exit code and exceptions | Every PR |
 | Type checker tests | Examples that must pass and examples that must produce specific diagnostics (snapshots). Includes, per soundness rule S1–S6, examples of the hole it must close | Every PR |
-| RBS environment tests | Compare ancestors and method definitions with `RBS::DefinitionBuilder` on core and test signatures | Every PR |
-| MIR and C snapshots | Pin the MIR, optimized MIR and emitted C of representative functions to catch unintended changes | Every PR |
+| MIR snapshots | Pin the MIR and optimized MIR of representative functions to catch unintended changes | Every PR |
 | Incremental build tests | Change one file and rebuild; check the set of recompiled units and that output matches | Every PR |
 | Spinel corpus | Spinel's tests and benchmarks with RBS added | Nightly |
 | Benchmarks | Compare against CRuby + YJIT on a ruby-bench subset to catch performance regressions | Nightly |
-| Fuzzing | Generate small typed programs and run them through differential tests; fuzz the RBS and Ruby front ends with libFuzzer | Weekly |
-| Targets | Build on all supported targets and run part of the differential tests | Before release |
+| Fuzzing | Generate small typed programs and run them through differential tests | Weekly |
+| Targets | Build on all six supported targets and run part of the differential tests | Before release |
 
 ## Roadmap
 
-Get one vertical slice through first, then widen language features. Each phase moves on once its gate is met. Alongside the main track, the RBS environment (R track) and the type checker (C track) proceed in parallel.
+Get one vertical slice through first, then widen language features. Each phase moves on once its gate is met. Alongside the main track, the type checker (C track) and upstream work on the `ruby-rbs` crate (R track) proceed in parallel.
 
 ```
-R track (RBS env)    R1 ─► R2 ─────► R3
+R track (ruby-rbs)   R1 ─► R2 ─────► R3
                            │         │
 C track (checker)    C1 ─► C2 ─────► C3 ─────► C4
                            │         │         │
 Main track           M0 ─► M1 ─────► M2 ─────► M3 ─► M4
 ```
 
-| Phase | Goal |
-| --- | --- |
-| R1 | Load `sig/` and core RBS through the vendored parser; name resolution |
-| R2 | Ancestors and method definitions for non-generic classes |
-| R3 | Generics, interfaces, aliases, variance |
-| C1 | Built-in `Integer` and `puts` typing, type table keyed by `node_id` |
-| C2 | Methods checked against RBS, local inference, narrowing |
-| C3 | Blocks, generics, unions; soundness rules S1–S6 |
-| C4 | Cached check results, referred-declaration tracking |
-| M0 | Vertical slice: `puts 1 + 2` becomes an executable on macOS arm64 and Linux x86_64 |
-| M1 | Typed numeric subset: Integer / Float / bool / nil, methods, control flow |
-| M2 | Objects and GC: classes, vtables, blocks, String / Array / Hash |
-| M3 | Incremental builds and practical features: caching, exceptions, unions, generics |
-| M4 | Packages and distribution: index, cross builds, Homebrew tap |
-
-Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. Phase dates are undecided and will be estimated from actuals when M0 completes.
+Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. If upstream merges are delayed, a provisional implementation goes into Pleo first. Phase dates are undecided and will be estimated from actuals when M0 completes.
 
 **M0 exit criteria.** M0 accepts integer literals, `+ - *`, parentheses and `puts` with one Integer, with no RBS. It is done when:
 
 - `pleo run` on `puts 1 + 2` prints `3`.
 - `puts 9223372036854775807 + 1` exits non-zero with an overflow error.
-- Differential tests against `ruby` pass in CI on macOS arm64 and Linux x86_64, with GCC and Clang, under ASan/UBSan.
+- Differential tests against `ruby` pass in CI on macOS arm64 and Linux x86_64.
 - The README Status table is updated.
 
-M0 is built backend first in five PRs: (1) replace the Rust skeleton with a C11 Makefile build, and take hand-built MIR through C emission, `cc` and linking with the runtime, plus CI; (2) vendored Prism parsing and subset validation; (3) a type table with built-in `Integer` and `puts`; (4) lowering to MIR; (5) CLI wiring and differential tests.
+M0 is built backend first in five PRs: (1) MIR → LLVM → `.o` → link for hand-built MIR, plus CI; (2) Prism parsing and subset validation; (3) a type table with built-in `Integer` and `puts`; (4) lowering to MIR; (5) CLI wiring and differential tests.
 
 ## Key risks and mitigations
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| A checker bug lets an ill-typed program through | Memory corruption at run time | Soundness tests per rule, differential tests, fuzzing, ASan/UBSan on generated binaries in CI |
-| Memory errors in the compiler itself (C) | Crashes, wrong output | Arenas, no ad hoc `free`, sanitizers on every test, libFuzzer on the front ends |
-| No exhaustiveness checking for tagged unions | A new kind is silently unhandled | No `default` in kind switches plus `-Wswitch-enum -Werror` |
-| Building the RBS environment in C takes longer than expected | Type checking from M1 on cannot be built | Run it as the R track from the start; compare with `RBS::DefinitionBuilder` to find gaps early |
+| Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Pleo and move them upstream |
 | Core RBS is inaccurate or incomplete | Correct code is rejected, or gets a wrong representation | Ship overriding RBS and send fixes to ruby/rbs |
 | The burden of writing RBS keeps people away | Few users | Make rbs-inline the default and point to `rbs prototype rb` for generating skeletons |
-| `cc` is slow on large emitted files | Slow builds | One file per unit, parallel `cc` processes, cached `.o`, `-O0` in debug |
-| Differences between GCC and Clang | Code that works with one breaks with the other | Emit only C11 plus a short list of builtins; CI runs both |
-| Shadow stack and GC disagree | Memory corruption at run time | Always run a GC stress mode (GC on every allocation) in CI |
+| LLVM makes builds slow and the `pleo` binary large | Slow debug builds, large downloads | Per-file `.o` caching, no passes in debug builds, one pinned LLVM linked statically, only the AArch64 and x86_64 targets built in. Add a faster debug backend only if measured build times hurt |
+| Stack maps and GC disagree | Memory corruption at run time | Always run a GC stress mode (GC on every allocation) in CI |
+| No inlining across units | Call overhead of small methods remains | Release builds run LTO in process on cached bitcode |
 | The checker's rules are strict enough that existing RBS fails | A barrier to adoption | Rejections from S1–S3 come with reasoned diagnostics, and the list of strictness rules is published. Core is absorbed by the overriding RBS |
 | The type checker grows and stalls the compiler | M1 and M2 slip | Limit it to the subset without metaprogramming |

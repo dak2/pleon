@@ -15,15 +15,30 @@ Design document: [design and roadmap](docs/design.md).
 
 Pre-alpha. **Pleo cannot compile any Ruby yet.**
 
-Pleo is being rewritten in C. The code on `main` is still an earlier Rust skeleton: a CLI whose `build`, `run` and `check` print `not implemented yet`, data types for the type table and MIR, and a three-function runtime. None of it parses Ruby, checks types or generates code. The first C pull request replaces it with a Makefile build that takes hand-built MIR through C emission and `cc` to an executable.
+What exists today:
+
+| Area | State |
+| --- | --- |
+| CLI | `build`, `run` and `check` parse their arguments, print `not implemented yet` and exit with status 2 |
+| Parsing | Not started. Prism is not a dependency yet |
+| Type checking | Only the data types for the result (type table, call resolutions, narrowings, diagnostics). No checker |
+| Closed-world checks | A name-based list of forbidden calls (`eval`, `define_method`, `load`, ...). Not run on any source |
+| Types | Internal type representation and the rule that picks each type's run-time representation |
+| MIR | Instruction, block and function definitions. No construction from source, no optimization passes |
+| Code generation | Symbol name mangling only. LLVM is not a dependency yet |
+| Linking | A wrapper that runs `cc` (or `$CC`) on object files and the runtime. Nothing calls it yet |
+| Runtime | Three C-ABI functions: `pleo_rt_init`, `pleo_rt_puts_i64`, `pleo_rt_integer_overflow` |
+| Incremental builds, packages | Not started |
+
+The only dependency is `clap`. `cargo test` runs 6 unit tests.
 
 ## Goals
 
-- **RBS is a verified contract.** Nothing is compiled until it passes the RBS type checker. Method bodies are type-checked against the `.rbs` declarations in `sig/`. Once a file passes, other files rely on its declarations alone and never look at its implementation.
-- **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Each `.rb` becomes one `.c` and one `.o`; type-check results and object files are cached separately in `.pleo-cache/`, not next to the sources.
+- **RBS is a verified contract.** Method bodies are type-checked against the `.rbs` declarations in `sig/`. Once a file passes, other files rely on its declarations alone and never look at its implementation.
+- **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Each `.rb` becomes one `.o`; type-check results and object files are cached separately in `.pleo-cache/`, not next to the sources.
 - **Sound types, no run-time type checks.** Generated code trusts the checked types. Types are inferred inside method bodies only; `untyped` left in a declaration is a compile error. Run-time checks remain only for what types can't rule out, such as Integer overflow.
 - **Predictable performance.** Pleo never silently falls back to a slow dynamic path.
-- **Written in C, emits C.** The compiler, type checker and runtime are C11. Generated C is compiled by your system `cc`; there is no Rust or LLVM.
+- **LLVM inside, system linker outside.** Like `rustc`, `pleo` bundles LLVM and emits object files itself; your system `cc` links them. No LLVM install needed.
 - **Same source runs on CRuby.** RBS does not change how CRuby runs your program, so the reference for correctness is "same output as CRuby".
 
 Like Spinel, Pleo assumes a closed world. These are compile errors:
@@ -84,7 +99,7 @@ Pleo compiles the `.rb` sources and takes type declarations only from `.rbs` fil
 
 | Command | What it will do |
 | --- | --- |
-| `pleo build [ENTRY] [-o OUT] [--release]` | Type-check, emit C, compile and link with `cc` |
+| `pleo build [ENTRY] [-o OUT] [--release]` | Type-check, compile with LLVM, link an executable |
 | `pleo run [ENTRY] [-- ARGS...]` | Build, then run |
 | `pleo check [ENTRY]` | Type-check only |
 
@@ -98,56 +113,53 @@ This is the planned pipeline. None of these stages run yet; see [Status](#status
 Ruby (.rb) + RBS (sig/*.rbs)
     |
     v
-parse                  Parse each .rb with Prism and each .rbs with the RBS
-    |                  parser, both vendored C libraries.
+parse (Prism)          Parse each .rb file with the ruby-prism crate.
+    |                  Load RBS declarations from sig/ and core/*.rbs.
     v
 front                  Follow the require graph at compile time and reject
-    |                  closed-world violations (C1-C6).
-    v
-rbs                    Build the RBS environment: name resolution, ancestors,
-    |                  method definitions.
+    |                  closed-world violations (C1-C6) (src/front.rs).
     v
 check                  Type-check each method body against the RBS
-    |                  declarations only, never other files' code.
-    |                  Produces a type table keyed by Prism node IDs.
+    |                  declarations only, never other files' code
+    |                  (src/check.rs). Produces a type table keyed by
+    |                  Prism node IDs: types, resolved calls, narrowings.
     v
-MIR                    Typed SSA with block arguments. Dispatch, boxing and
-    |                  overflow checks become explicit; Ruby-level
-    |                  optimizations run here.
+HIR -> MIR             Build HIR from the AST plus the type table, lower to
+    |                  MIR: typed SSA with block arguments (src/mir.rs).
+    |                  Dispatch, boxing and overflow checks become explicit;
+    |                  Ruby-level optimizations run here.
     v
-emit                   Write one C file per .rb file.
+codegen                Translate MIR to LLVM IR through inkwell and emit
+    |                  one object file per .rb file (src/codegen.rs).
+    v
+Object files (.o)
     |
     v
-cc -c                  System C compiler: one .o per .rb file.
-    |
-    v
-cc                     Link the .o files, a generated glue unit and the
-    |                  runtime library libpleo_runtime.a.
+cc                     System linker: the .o files plus the runtime
+    |                  static library libpleo_runtime.a (src/link.rs).
     v
 Native binary          Standalone executable; depends only on system C libraries
 ```
 
-Each .rb file is a separate compilation unit. Because other files are seen only through their RBS declarations, changing a method body re-runs check, emit and `cc` for that file alone, then relinks.
+Each .rb file is a separate compilation unit. Because other files are seen only through their RBS declarations, changing a method body re-runs check and codegen for that file alone, then relinks.
 
-- Ruby-level optimizations (block inlining, devirtualization, unboxing) run on MIR, because `cc` cannot know that a value is a Ruby block or always an Integer. General optimizations are left to `cc`.
-- Run-time representation: `Integer` is `int64_t` (overflow raises, via `__builtin_add_overflow` and friends), `Float` is `double`, `bool` is `bool`, objects are pointers to per-class structs, `C | nil` is a nullable pointer, other unions and interfaces are 64-bit tagged values.
-- Emitted C carries `#line` directives, so debuggers and profilers show Ruby source lines.
-- Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleo itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in C.
+- Ruby-level optimizations (block inlining, devirtualization, unboxing) run on MIR, because LLVM cannot know that a value is a Ruby block or always an Integer.
+- Run-time representation: `Integer` is `i64` (overflow raises), `Float` is `f64`, `bool` is `i8`, objects are pointers, `C | nil` is a nullable pointer, other unions and interfaces are 64-bit tagged values.
+- Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleo itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
 
-## Source layout (planned)
+## Source layout
 
-| Path | Responsibility |
+One Cargo package. `src/main.rs` is the `pleo` command; the compiler is split into modules:
+
+| File | Responsibility |
 | --- | --- |
-| `src/main.c` | The `pleo` command |
-| `src/front.c` | Source loading, require graph, closed-world checks |
-| `src/rbs.c` | RBS environment: name resolution, ancestors, method definitions |
-| `src/types.c` | Type representation, subtyping, class layout |
-| `src/check.c` | Type checker; the type table |
-| `src/mir.c` | MIR construction and optimizations |
-| `src/emit.c` | MIR → C |
-| `src/link.c` | Glue unit, `cc` invocation |
-| `runtime/` | Runtime linked into every executable, built as `libpleo_runtime.a` |
-| `vendor/` | Prism and the RBS parser |
+| `src/front.rs` | Source loading, require graph, closed-world checks |
+| `src/types.rs` | Type representation, RBS conversion, class layout |
+| `src/check.rs` | Interface to the type checker; the type table |
+| `src/mir.rs` | HIR/MIR construction and optimizations |
+| `src/codegen.rs` | MIR → LLVM IR → object files |
+| `src/link.rs` | Linking through the system `cc` |
+| `src/runtime.rs` | Runtime linked into every generated executable. Built as the package's library, `libpleo_runtime.a` |
 
 ## Roadmap
 
@@ -159,23 +171,21 @@ Each .rb file is a separate compilation unit. Because other files are seen only 
 | M3 | Incremental builds and practical features: caching, exceptions, unions, generics |
 | M4 | Packages and distribution: index, cross builds, Homebrew tap |
 
-Parallel tracks: the RBS environment in C, and the type checker. See the [roadmap](docs/design.md#roadmap).
+Parallel track: name/definition resolution in the upstream [`ruby-rbs`](https://github.com/ruby/rbs/tree/master/rust) crate.
 
 ## Installation
 
-Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleo requires only a C compiler (GCC or Clang); `pleo` calls `cc` (or `$CC`) itself.
+Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleo will not require Rust or LLVM; it links with your system `cc`.
 
 ## Development
 
-Requires a C11 compiler (GCC or Clang) and `make`. Prism and the RBS parser are vendored, so there are no other dependencies.
+Requires Rust 1.85 or later (edition 2024).
 
 ```console
-$ make
-$ make test
-$ make test SANITIZE=1   # ASan + UBSan
+$ cargo build
+$ cargo test
+$ cargo clippy --all-targets -- -D warnings
 ```
-
-These targets arrive with the first C pull request. Until then `main` builds with `cargo build`.
 
 ## License
 
