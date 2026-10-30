@@ -1,4 +1,9 @@
-# Pleo
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleo-lockup-dark.svg">
+    <img src="docs/assets/pleo-lockup-light.svg" alt="Pleo" height="80">
+  </picture>
+</h1>
 
 An ahead-of-time compiler that turns **RBS-typed Ruby** into native executables, using [LLVM](https://llvm.org/) (through [inkwell](https://github.com/TheDan64/inkwell)) as its code generator.
 
