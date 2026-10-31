@@ -139,13 +139,24 @@ pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64, class: *const u32) ->
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_array_new(cap: i64, elem: i64) -> *mut RArray {
+    let arr = array_with_capacity(cap, elem);
+    // SAFETY: `arr` is a fresh array with room for `cap` slots, and the
+    // literal that asked for them stores each before its next collecting call.
+    unsafe { (*arr).len = cap.max(0) };
+    arr
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_array_with_capacity(cap: i64, elem: i64) -> *mut RArray {
+    array_with_capacity(cap, elem)
+}
+
+fn array_with_capacity(cap: i64, elem: i64) -> *mut RArray {
     let arr = gc::alloc(Layout::new::<RArray>(), false, &[])
         .as_ptr()
         .cast::<RArray>();
-    let len = cap.max(0);
     // SAFETY: `arr` is a fresh allocation sized for an `RArray`. Reserving
-    // never collects, so it needs no root yet, and the literal that asked
-    // for `len` slots stores each before its next collecting call.
+    // never collects, so it needs no root yet.
     unsafe {
         arr.write(RArray {
             header: Header {
@@ -157,8 +168,7 @@ pub extern "C" fn pleon_rt_array_new(cap: i64, elem: i64) -> *mut RArray {
             cap: 0,
             ptr: std::ptr::NonNull::dangling().as_ptr(),
         });
-        reserve(arr, len as usize);
-        (*arr).len = len;
+        reserve(arr, cap.max(0) as usize);
     }
     arr
 }

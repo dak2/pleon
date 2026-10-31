@@ -1,0 +1,3 @@
+class Object
+  def first_even: (Array[Integer] xs) -> Integer
+end

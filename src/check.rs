@@ -56,6 +56,12 @@ impl MethodId {
     pub const ARRAY_PUSH: MethodId = MethodId(20);
     pub const ARRAY_SIZE: MethodId = MethodId(21);
     pub const ARRAY_EMPTY: MethodId = MethodId(22);
+    pub const INTEGER_TIMES: MethodId = MethodId(23);
+    pub const INTEGER_UPTO: MethodId = MethodId(24);
+    pub const ARRAY_EACH: MethodId = MethodId(25);
+    pub const ARRAY_EACH_WITH_INDEX: MethodId = MethodId(26);
+    pub const ARRAY_MAP: MethodId = MethodId(27);
+    pub const ARRAY_SELECT: MethodId = MethodId(28);
 
     const FIRST_DEF: u32 = 1 << 16;
 
@@ -930,6 +936,10 @@ impl Checker<'_, '_> {
                 .unwrap_or_default();
             let receiver = call.receiver();
             if let Some(class) = receiver.as_ref().and_then(|r| r.as_constant_read_node()) {
+                if call.block().is_some() {
+                    let on = String::from_utf8_lossy(class.name().as_slice());
+                    return self.error(node, format!("`{name}` for {on} does not take a block"));
+                }
                 self.new_(node, class.name().as_slice(), &args)?
             } else {
                 let explicit_self = receiver
@@ -939,7 +949,10 @@ impl Checker<'_, '_> {
                     Some(r) => Some(self.expr(&r, true)?),
                     None => None,
                 };
-                self.call(node, &name, receiver, explicit_self, &args, used)?
+                match call.block().and_then(|b| b.as_block_node()) {
+                    Some(block) => self.block_call(node, &name, receiver, &args, &block)?,
+                    None => self.call(node, &name, receiver, explicit_self, &args, used)?,
+                }
             }
         } else {
             unreachable!("validated")
@@ -1084,6 +1097,13 @@ impl Checker<'_, '_> {
         args: &[Node<'_>],
         used: bool,
     ) -> Option<Ty> {
+        if let Some(recv) = receiver.as_ref().filter(|r| iterator(r, name).is_some()) {
+            let msg = format!(
+                "`{name}` for {} needs a block; enumerators are not supported",
+                self.env.ruby_name(recv)
+            );
+            return self.error(node, msg);
+        }
         let mut arg_tys = self.arg_types(args);
         // Not an inferred element type: `puts []` prints one blank line whatever it holds.
         if let ([arg], true) = (args, receiver.is_none() && name == "puts") {
@@ -1179,6 +1199,127 @@ impl Checker<'_, '_> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ret)
+    }
+
+    // Not a call that may outlive the block: every block is inlined where it
+    // is passed, so it never escapes as a Proc.
+    fn block_call(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        receiver: Option<Ty>,
+        args: &[Node<'_>],
+        block: &ruby_prism::BlockNode<'_>,
+    ) -> Option<Ty> {
+        let arg_tys = self.arg_types(args);
+        let (recv, method) = match receiver.map(|r| (iterator(&r, name), r)) {
+            Some((Some(m), r)) => (r, m),
+            Some((None, r)) => {
+                let on = self.env.ruby_name(&r);
+                return self.error(node, format!("`{name}` for {on} does not take a block"));
+            }
+            None => return self.error(node, format!("`{name}` does not take a block")),
+        };
+        let param = (method == MethodId::INTEGER_UPTO).then_some(Ty::Int);
+        if !self.args(node, name, args, arg_tys, param.as_slice()) {
+            return None;
+        }
+        let elem = match &recv {
+            Ty::Array(elem) => (**elem).clone(),
+            _ => Ty::Int,
+        };
+        let yielded: SmallVec<[Ty; 2]> = if method == MethodId::ARRAY_EACH_WITH_INDEX {
+            smallvec::smallvec![elem, Ty::Int]
+        } else {
+            smallvec::smallvec![elem]
+        };
+        let wants_value = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT);
+        let value = self.block(node, name, block, &yielded, wants_value)?;
+        let ret = match method {
+            MethodId::ARRAY_MAP if value.array_elem_kind().is_none() => {
+                let msg = format!(
+                    "`map` would build `Array[{}]`, which is not supported",
+                    self.env.ruby_name(&value)
+                );
+                return self.error(node, msg);
+            }
+            MethodId::ARRAY_MAP => Ty::Array(Box::new(value)),
+            MethodId::ARRAY_SELECT if value != Ty::Bool => {
+                let msg = format!(
+                    "the block of `{name}` must return bool, got {}",
+                    self.env.ruby_name(&value)
+                );
+                return self.error(node, msg);
+            }
+            _ => recv,
+        };
+        let resolution = Resolution {
+            method,
+            overload: 0,
+            sig: self.sigs.get(param.as_ref(), &ret),
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ret)
+    }
+
+    // Not definitely assigned after the block: it may run zero times.
+    fn block(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        block: &ruby_prism::BlockNode<'_>,
+        yielded: &[Ty],
+        used: bool,
+    ) -> Option<Ty> {
+        let params = front::block_params(block);
+        if params.len() > yielded.len() {
+            let values = if yielded.len() == 1 {
+                "value"
+            } else {
+                "values"
+            };
+            let msg = format!(
+                "`{name}` yields {} {values}, but the block takes {} parameters",
+                yielded.len(),
+                params.len()
+            );
+            return self.error(node, msg);
+        }
+        let shadowed = self.enter_block(block);
+        let (entry, reachable) = (self.snapshot(), self.reachable);
+        for (p, ty) in params.iter().zip(yielded) {
+            let name = match shadowed.iter().find(|(n, _)| **n == **p) {
+                Some((n, _)) => Rc::clone(n),
+                None => Rc::from(*p),
+            };
+            self.declare(&name, ty.clone(), true);
+        }
+        let ty = self.statements(front::block_body(block), used, None);
+        self.restore(entry);
+        self.reachable = reachable;
+        self.leave_block(shadowed);
+        ty
+    }
+
+    fn enter_block(&mut self, block: &ruby_prism::BlockNode<'_>) -> Shadowed {
+        block
+            .locals()
+            .iter()
+            .map(|l| {
+                let name: Rc<[u8]> = Rc::from(l.as_slice());
+                let prev = self.locals.index.remove(&name);
+                (name, prev)
+            })
+            .collect()
+    }
+
+    fn leave_block(&mut self, shadowed: Shadowed) {
+        for (name, prev) in shadowed.into_iter().rev() {
+            match prev {
+                Some(i) => self.locals.index.insert(name, i),
+                None => self.locals.index.remove(&name),
+            };
+        }
     }
 
     fn args(
@@ -1497,6 +1638,20 @@ impl Checker<'_, '_> {
     }
 }
 
+type Shadowed = SmallVec<[(Rc<[u8]>, Option<usize>); 4]>;
+
+pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
+    match (receiver, name) {
+        (Ty::Int, "times") => Some(MethodId::INTEGER_TIMES),
+        (Ty::Int, "upto") => Some(MethodId::INTEGER_UPTO),
+        (Ty::Array(_), "each") => Some(MethodId::ARRAY_EACH),
+        (Ty::Array(_), "each_with_index") => Some(MethodId::ARRAY_EACH_WITH_INDEX),
+        (Ty::Array(_), "map") => Some(MethodId::ARRAY_MAP),
+        (Ty::Array(_), "select" | "filter") => Some(MethodId::ARRAY_SELECT),
+        _ => None,
+    }
+}
+
 fn is_empty_array(node: &Node<'_>) -> bool {
     node.as_array_node()
         .is_some_and(|a| a.elements().iter().next().is_none())
@@ -1609,10 +1764,10 @@ mod tests {
     }
 
     #[test]
-    fn block_is_rejected_before_typing() {
+    fn block_is_rejected_where_not_yielded_to() {
         assert_eq!(
             messages("puts(1) { }"),
-            ["a.rb:1:1: error: blocks are not supported"]
+            ["a.rb:1:1: error: `puts` does not take a block"]
         );
     }
 

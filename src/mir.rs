@@ -2,8 +2,8 @@ use std::fmt;
 use std::rc::Rc;
 
 use ruby_prism::{
-    DefNode, InterpolatedStringNode, LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node,
-    ReturnNode, StatementsNode, Visit,
+    BlockNode, DefNode, InterpolatedStringNode, LocalVariableOperatorWriteNode,
+    LocalVariableWriteNode, Node, ReturnNode, StatementsNode, Visit,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
@@ -40,13 +40,14 @@ pub enum RuntimeFn {
     ZeroDivision,
     Alloc,
     ArrayNew,
+    ArrayWithCapacity,
     ArrayGrow,
     IndexError,
     PutsArray,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 20;
+    pub const COUNT: usize = 21;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -67,6 +68,7 @@ impl RuntimeFn {
             RuntimeFn::ZeroDivision => "pleon_rt_zero_division",
             RuntimeFn::Alloc => "pleon_rt_alloc",
             RuntimeFn::ArrayNew => "pleon_rt_array_new",
+            RuntimeFn::ArrayWithCapacity => "pleon_rt_array_with_capacity",
             RuntimeFn::ArrayGrow => "pleon_rt_array_grow",
             RuntimeFn::IndexError => "pleon_rt_index_error",
             RuntimeFn::PutsArray => "pleon_rt_puts_array",
@@ -90,7 +92,9 @@ impl RuntimeFn {
             RuntimeFn::StrBufPushInt => &[Repr::Raw, Repr::I64],
             RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
             RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
-            RuntimeFn::ArrayNew | RuntimeFn::IndexError => &[Repr::I64, Repr::I64],
+            RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity | RuntimeFn::IndexError => {
+                &[Repr::I64, Repr::I64]
+            }
             RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
         }
     }
@@ -101,7 +105,8 @@ impl RuntimeFn {
             | RuntimeFn::IntToS
             | RuntimeFn::StrBufFinish
             | RuntimeFn::Alloc
-            | RuntimeFn::ArrayNew => Some(Repr::Ptr),
+            | RuntimeFn::ArrayNew
+            | RuntimeFn::ArrayWithCapacity => Some(Repr::Ptr),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
@@ -189,6 +194,11 @@ pub enum Inst {
         dst: Value,
         pointers: Rc<[u32]>,
     },
+    IAddNsw {
+        dst: Value,
+        a: Value,
+        b: Value,
+    },
     IAddOvf {
         dst: Value,
         a: Value,
@@ -246,6 +256,12 @@ pub enum Inst {
     // Not a runtime call each: codegen inlines the common path and calls the
     // runtime only to grow or to raise.
     ArrayFetch {
+        dst: Value,
+        arr: Value,
+        index: Value,
+    },
+    // Not `ArrayFetch`: the index is already known to be inside the array.
+    ArrayGet {
         dst: Value,
         arr: Value,
         index: Value,
@@ -314,6 +330,7 @@ impl Inst {
             | Inst::ConstStr { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
+            | Inst::IAddNsw { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
             | Inst::IMulOvf { dst, .. }
@@ -324,6 +341,7 @@ impl Inst {
             | Inst::FAdd { dst, .. }
             | Inst::IvarGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
+            | Inst::ArrayGet { dst, .. }
             | Inst::ArrayLen { dst, .. } => Some(*dst),
             Inst::CallStatic { dst, .. }
             | Inst::CallVtable { dst, .. }
@@ -354,10 +372,14 @@ impl Inst {
                 Inst::ArrayFetch {
                     arr: a, index: b, ..
                 }
+                | Inst::ArrayGet {
+                    arr: a, index: b, ..
+                }
                 | Inst::ArrayPush { arr: a, val: b }
                 | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
 
-                Inst::IAddOvf { a, b, .. }
+                Inst::IAddNsw { a, b, .. }
+                | Inst::IAddOvf { a, b, .. }
                 | Inst::ISubOvf { a, b, .. }
                 | Inst::IMulOvf { a, b, .. }
                 | Inst::IDivOvf { a, b, .. }
@@ -556,7 +578,8 @@ impl Function {
             Inst::ConstStr { dst, .. } => self.operand(*dst, Repr::Ptr),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::ConstClass { dst, .. } => self.operand(*dst, Repr::Raw),
-            Inst::IAddOvf { dst, a, b, .. }
+            Inst::IAddNsw { dst, a, b }
+            | Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
             | Inst::IMulOvf { dst, a, b, .. }
             | Inst::IDivOvf { dst, a, b, .. }
@@ -576,7 +599,7 @@ impl Function {
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::F64)),
             Inst::IvarGet { obj, .. } | Inst::IvarSet { obj, .. } => self.operand(*obj, Repr::Ptr),
-            Inst::ArrayFetch { dst, arr, index } => {
+            Inst::ArrayFetch { dst, arr, index } | Inst::ArrayGet { dst, arr, index } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*dst)
@@ -1049,6 +1072,7 @@ impl fmt::Display for Inst {
             Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
+            Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
@@ -1062,6 +1086,7 @@ impl fmt::Display for Inst {
             Inst::IvarGet { obj, offset, .. } => write!(f, "ivar.get {obj}, {offset}"),
             Inst::IvarSet { obj, offset, val } => write!(f, "ivar.set {obj}, {offset}, {val}"),
             Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
+            Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
@@ -1268,6 +1293,16 @@ impl Var {
 #[derive(Default)]
 struct Assigned<'pr>(FxHashSet<&'pr [u8]>);
 
+impl<'pr> Assigned<'pr> {
+    fn of(block: &BlockNode<'pr>) -> Self {
+        let mut assigned = Self::default();
+        if let Some(b) = front::block_body(block) {
+            assigned.visit(&b.as_node());
+        }
+        assigned
+    }
+}
+
 impl<'pr> Visit<'pr> for Assigned<'pr> {
     fn visit_local_variable_write_node(&mut self, node: &LocalVariableWriteNode<'pr>) {
         self.0.insert(node.name().as_slice());
@@ -1384,6 +1419,9 @@ impl<'a> Lower<'a> {
     }
 
     fn ty(&self, node: &Node<'_>) -> &Ty {
+        if let Some(paren) = node.as_parentheses_node() {
+            return self.ty(&front::inner(&paren).expect("validated parentheses"));
+        }
         &self.table.node_types[&NodeId::of(node)]
     }
 
@@ -1396,7 +1434,8 @@ impl<'a> Lower<'a> {
     }
 
     fn set_var(&mut self, name: &[u8], v: Option<Value>) {
-        let next = self.index.len();
+        // Not `index.len()`: a block's locals leave the index but keep their slots.
+        let next = self.vars.len();
         let i = match self.index.get(name) {
             Some(&i) => i,
             None => {
@@ -1534,7 +1573,118 @@ impl<'a> Lower<'a> {
             // Not an error on `None`: nil arguments have no run-time value.
             operands.extend(self.expr(&n));
         }
+        if let Some(block) = call.block().and_then(|b| b.as_block_node()) {
+            return Some(self.iterate(node, res.0, &operands, &block));
+        }
         self.call(node, res, &operands)
+    }
+
+    // Not a call with a closure: the block body is inlined into a loop, so
+    // it reads and writes the caller's locals directly.
+    fn iterate(
+        &mut self,
+        node: &Node<'_>,
+        method: MethodId,
+        operands: &[Value],
+        block: &BlockNode<'_>,
+    ) -> Value {
+        let recv = operands[0];
+        if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
+            let (start, end, op, last) = if method == MethodId::INTEGER_TIMES {
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                (zero, recv, CmpOp::Lt, None)
+            } else {
+                (recv, operands[1], CmpOp::Le, Some(operands[1]))
+            };
+            self.counted_loop(
+                &Assigned::of(block),
+                start,
+                last,
+                |cx, i| {
+                    cx.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op,
+                        a: i,
+                        b: end,
+                    })
+                },
+                |cx, i| {
+                    cx.block_body(block, &[Some(i)]);
+                },
+            );
+            return recv;
+        }
+        let result = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT).then(|| {
+            let Ty::Array(elem) = self.ty(node) else {
+                unreachable!("checked map or select returns an Array")
+            };
+            let kind = i64::from(elem.array_elem_kind().expect("checked storable element"));
+            // Not the receiver length for select: it may keep few elements.
+            let (func, cap) = if method == MethodId::ARRAY_MAP {
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: recv });
+                (RuntimeFn::ArrayWithCapacity, len)
+            } else {
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                (RuntimeFn::ArrayNew, zero)
+            };
+            let kind = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: kind });
+            self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func,
+                args: smallvec![cap, kind],
+            })
+        });
+        let call = node.as_call_node().expect("an iterator is a call");
+        let Ty::Array(elem) = self.ty(&call.receiver().expect("an iterator has a receiver")) else {
+            unreachable!("checked Array receiver")
+        };
+        let elem_repr = elem.repr();
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        // Not the length on entry: like Ruby, the block may grow the array,
+        // and the loop runs to its current end.
+        self.counted_loop(
+            &Assigned::of(block),
+            zero,
+            None,
+            |cx, i| {
+                let len = cx.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: recv });
+                cx.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Lt,
+                    a: i,
+                    b: len,
+                })
+            },
+            |cx, i| {
+                let x = cx.value(elem_repr, |dst| Inst::ArrayGet {
+                    dst,
+                    arr: recv,
+                    index: i,
+                });
+                let v = cx.block_body(block, &[Some(x), Some(i)]);
+                if !cx.live {
+                    return;
+                }
+                match (method, result) {
+                    (MethodId::ARRAY_MAP, Some(arr)) => {
+                        let val = v.expect("checked storable block value");
+                        cx.push(Inst::ArrayPush { arr, val });
+                    }
+                    (MethodId::ARRAY_SELECT, Some(arr)) => {
+                        let (keep, cont) = cx.split(v.expect("checked bool block value"));
+                        cx.cur = keep;
+                        cx.push(Inst::ArrayPush { arr, val: x });
+                        cx.push(Inst::Jump {
+                            target: cont,
+                            args: smallvec![],
+                        });
+                        cx.cur = cont;
+                    }
+                    _ => {}
+                }
+            },
+        );
+        result.unwrap_or(recv)
     }
 
     fn array(&mut self, node: &Node<'_>, array: &ruby_prism::ArrayNode<'_>) -> Value {
@@ -1940,63 +2090,204 @@ impl<'a> Lower<'a> {
         result
     }
 
-    fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>, while_: bool) {
+    // Runs `body` with a counter from `start` while `cond` holds, carrying the
+    // counter and the locals the block assigns through the loop header.
+    // With `last`, the loop leaves once the counter equals it, before the
+    // increment could overflow.
+    fn counted_loop(
+        &mut self,
+        assigned: &Assigned<'_>,
+        start: Value,
+        last: Option<Value>,
+        cond: impl FnOnce(&mut Self, Value) -> Value,
+        body: impl FnOnce(&mut Self, Value),
+    ) {
+        self.looped(
+            assigned,
+            Some(start),
+            |cx, i| {
+                let c = cond(cx, i.expect("counted"));
+                cx.split(c)
+            },
+            |cx, i| {
+                let i = i.expect("counted");
+                body(cx, i);
+                if !cx.live {
+                    return (None, None);
+                }
+                let stop = last.map(|last| {
+                    cx.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Eq,
+                        a: i,
+                        b: last,
+                    })
+                });
+                let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+                let next = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: one });
+                (Some(next), stop)
+            },
+        );
+    }
+
+    // Carries the assigned locals, and the counter when `start` is given,
+    // through the header. `body` returns the next counter once the body ends
+    // live, and a condition that leaves the loop instead of continuing.
+    fn looped(
+        &mut self,
+        assigned: &Assigned<'_>,
+        start: Option<Value>,
+        head: impl FnOnce(&mut Self, Option<Value>) -> (BlockId, BlockId),
+        body: impl FnOnce(&mut Self, Option<Value>) -> (Option<Value>, Option<Value>),
+    ) {
         let header = self.f.new_block();
-        // Not every live local: those the loop never assigns keep one value,
-        // so only the assigned ones need header parameters.
-        let mut assigned = Assigned::default();
-        assigned.visit(predicate);
-        if let Some(b) = &body {
-            assigned.visit(&b.as_node());
-        }
-        let mut carried: Vec<usize> = assigned
-            .0
-            .iter()
-            .filter_map(|name| self.index.get(*name).copied())
-            .filter(|&i| matches!(self.vars.get(i), Some(Var::Val(_))))
+        let carried = self.carry(assigned, header);
+        let counter = start.map(|_| {
+            let i = self.f.new_value(Repr::I64);
+            self.f.block_mut(header).params.insert(0, i);
+            i
+        });
+        let args = start
+            .into_iter()
+            .chain(carried.iter().map(|&(_, v)| v))
             .collect();
-        carried.sort_unstable();
-        let mut args = Args::with_capacity(carried.len());
-        for &i in &carried {
-            let Var::Val(v) = self.vars[i] else {
-                unreachable!("filtered above")
-            };
-            let p = self.f.new_value(self.f.repr(v));
-            self.f.block_mut(header).params.push(p);
-            args.push(v);
-            self.vars[i] = Var::Val(p);
-        }
-        let cur = self.cur;
-        self.f.block_mut(cur).insts.push(Inst::Jump {
+        self.push(Inst::Jump {
             target: header,
             args,
         });
         self.cur = header;
-        let c = self.expr(predicate).expect("checked bool");
-        let (t, e) = self.split(c);
-        let (body_block, exit) = if while_ { (t, e) } else { (e, t) };
-        let (at_header, live) = (self.vars.clone(), self.live);
+        let (body_block, mut exit) = head(self, counter);
+        let (mut at_header, live) = (self.vars.clone(), self.live);
         self.cur = body_block;
-        self.statements(body);
+        let (next, stop) = body(self, counter);
         if self.live {
-            let args = carried
-                .iter()
-                .map(|&i| match self.vars[i] {
-                    Var::Val(v) => v,
-                    _ => unreachable!("a local assigned before the loop stays assigned"),
-                })
+            let mut after = None;
+            if let Some(stop) = stop {
+                let (done, cont) = self.split(stop);
+                let join = self.f.new_block();
+                let params: Args = carried
+                    .iter()
+                    .map(|&(_, v)| {
+                        let p = self.f.new_value(self.f.repr(v));
+                        self.f.block_mut(join).params.push(p);
+                        p
+                    })
+                    .collect();
+                self.cur = done;
+                let args = carried
+                    .iter()
+                    .map(|&(slot, _)| self.carried(slot))
+                    .collect();
+                self.push(Inst::Jump { target: join, args });
+                after = Some((join, params));
+                self.cur = cont;
+            }
+            let args = next
+                .into_iter()
+                .chain(carried.iter().map(|&(slot, _)| self.carried(slot)))
                 .collect();
             self.push(Inst::Jump {
                 target: header,
                 args,
             });
+            if let Some((join, params)) = after {
+                self.cur = exit;
+                let args = carried.iter().map(|&(slot, _)| match at_header[slot] {
+                    Var::Val(v) => v,
+                    _ => unreachable!("carried slots hold header parameters"),
+                });
+                self.push(Inst::Jump {
+                    target: join,
+                    args: args.collect(),
+                });
+                for (&(slot, _), &p) in carried.iter().zip(&params) {
+                    at_header[slot] = Var::Val(p);
+                }
+                exit = join;
+            }
         } else {
             self.push(Inst::Unreachable);
         }
         self.cur = exit;
         (self.vars, self.live) = (at_header, live);
     }
+
+    // Not every live local: those the loop never assigns keep one value,
+    // so only the assigned ones need header parameters.
+    fn carry(&mut self, assigned: &Assigned<'_>, header: BlockId) -> Vec<(usize, Value)> {
+        let mut slots: Vec<usize> = assigned
+            .0
+            .iter()
+            .filter_map(|name| self.index.get(*name).copied())
+            .filter(|&i| matches!(self.vars.get(i), Some(Var::Val(_))))
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        slots
+            .into_iter()
+            .map(|i| {
+                let Var::Val(v) = self.vars[i] else {
+                    unreachable!("filtered above")
+                };
+                let p = self.f.new_value(self.f.repr(v));
+                self.f.block_mut(header).params.push(p);
+                self.vars[i] = Var::Val(p);
+                (i, v)
+            })
+            .collect()
+    }
+
+    fn carried(&self, slot: usize) -> Value {
+        match self.vars[slot] {
+            Var::Val(v) => v,
+            _ => unreachable!("a local assigned before the loop stays assigned"),
+        }
+    }
+
+    // Not a new scope for every local: only the block's own, which shadow
+    // the caller's for the body and vanish after it.
+    fn block_body(&mut self, block: &BlockNode<'_>, yielded: &[Option<Value>]) -> Option<Value> {
+        let shadowed: SmallVec<[(&[u8], Option<Slot>); 4]> = block
+            .locals()
+            .iter()
+            .map(|l| (l.as_slice(), self.index.remove_entry(l.as_slice())))
+            .collect();
+        for (p, &v) in front::block_params(block).iter().zip(yielded) {
+            self.set_var(p, v);
+        }
+        let v = self.statements(front::block_body(block));
+        for (name, prev) in shadowed.into_iter().rev() {
+            match prev {
+                Some((key, i)) => self.index.insert(key, i),
+                None => self.index.remove(name),
+            };
+        }
+        v
+    }
+
+    fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>, while_: bool) {
+        let mut assigned = Assigned::default();
+        assigned.visit(predicate);
+        if let Some(b) = &body {
+            assigned.visit(&b.as_node());
+        }
+        self.looped(
+            &assigned,
+            None,
+            |cx, _| {
+                let c = cx.expr(predicate).expect("checked bool");
+                let (t, e) = cx.split(c);
+                if while_ { (t, e) } else { (e, t) }
+            },
+            |cx, _| {
+                cx.statements(body);
+                (None, None)
+            },
+        );
+    }
 }
+
+type Slot = (Box<[u8]>, usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {

@@ -3,7 +3,7 @@ use std::fmt::{self, Write};
 use std::rc::Rc;
 
 use ruby_prism::{
-    CallNode, ClassNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode,
+    BlockNode, CallNode, ClassNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode,
 };
 
 use smallvec::SmallVec;
@@ -478,9 +478,6 @@ impl Validator<'_, '_> {
             None if receiver.is_some() && !is_dynamic_dispatch(&name) => None,
             None => return self.error_at(&at, format!("unsupported method call `{name}`")),
         };
-        if call.block().is_some() {
-            return self.error_at(&at, "blocks are not supported");
-        }
         if call.is_safe_navigation() {
             return self.error_at(&at, "safe navigation `&.` is not supported");
         }
@@ -504,7 +501,70 @@ impl Validator<'_, '_> {
         for a in args.iter().flat_map(NodeList::iter) {
             self.expr(&a);
         }
+        if let Some(block) = call.block() {
+            match block.as_block_node() {
+                Some(b) => self.block(&block, &b),
+                None => self.error(&block, "passing a block with `&` is not supported"),
+            }
+        }
     }
+
+    fn block(&mut self, node: &Node<'_>, block: &BlockNode<'_>) {
+        if let Some(p) = block.parameters() {
+            let Some(p) = p.as_block_parameters_node() else {
+                return self.error(
+                    &p,
+                    "numbered block parameters and `it` are not supported yet",
+                );
+            };
+            if p.locals().iter().next().is_some() {
+                return self.error(node, "block-local variables are not supported yet");
+            }
+            if let Some(params) = p.parameters() {
+                let only_required = params.optionals().iter().next().is_none()
+                    && params.rest().is_none()
+                    && params.posts().iter().next().is_none()
+                    && params.keywords().iter().next().is_none()
+                    && params.keyword_rest().is_none()
+                    && params.block().is_none()
+                    && params
+                        .requireds()
+                        .iter()
+                        .all(|r| r.as_required_parameter_node().is_some());
+                if !only_required {
+                    return self.error(node, "only required block parameters are supported yet");
+                }
+            }
+        }
+        match block.body() {
+            None => {}
+            Some(b) => match b.as_statements_node() {
+                Some(s) => self.statements(Some(s)),
+                None => self.error(&b, format!("unsupported syntax: {}", kind(&b))),
+            },
+        }
+    }
+}
+
+pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
+    let params = block
+        .parameters()
+        .and_then(|p| p.as_block_parameters_node());
+    let params = params.and_then(|p| p.parameters());
+    params
+        .iter()
+        .flat_map(|p| p.requireds().iter())
+        .map(|r| {
+            r.as_required_parameter_node()
+                .expect("validated block parameter")
+                .name()
+                .as_slice()
+        })
+        .collect()
+}
+
+pub fn block_body<'pr>(block: &BlockNode<'pr>) -> Option<StatementsNode<'pr>> {
+    block.body().and_then(|b| b.as_statements_node())
 }
 
 pub fn inner<'pr>(paren: &ruby_prism::ParenthesesNode<'pr>) -> Option<Node<'pr>> {
