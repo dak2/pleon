@@ -1,3 +1,4 @@
+use std::alloc::{Layout, alloc, handle_alloc_error};
 use std::io::{BufWriter, Stdout, Write};
 use std::sync::Mutex;
 
@@ -9,6 +10,69 @@ static STDOUT: Mutex<Option<BufWriter<Stdout>>> = Mutex::new(None);
 fn with_stdout(f: impl FnOnce(&mut BufWriter<Stdout>)) {
     let mut guard = STDOUT.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(|| BufWriter::new(std::io::stdout())));
+}
+
+#[repr(C)]
+pub struct Header {
+    pub class_id: u32,
+    pub flags: u32,
+}
+
+// Not assigned by the glue unit: core classes have fixed IDs.
+pub const CLASS_STRING: u32 = 1;
+
+pub const FLAG_STATIC: u32 = 1;
+pub const FLAG_ASCII: u32 = 2;
+
+#[repr(C)]
+pub struct RString {
+    pub header: Header,
+    pub len: usize,
+    pub ptr: *const u8,
+}
+
+impl RString {
+    unsafe fn bytes<'a>(s: *const RString) -> &'a [u8] {
+        // SAFETY: the caller passes a live string, whose `ptr` covers `len` bytes.
+        unsafe { std::slice::from_raw_parts((*s).ptr, (*s).len) }
+    }
+
+    // Not freed: the GC lands in M2, and until then programs are short-lived.
+    fn new(parts: &[&[u8]]) -> *mut RString {
+        let len: usize = parts.iter().map(|p| p.len()).sum();
+        let layout = Layout::from_size_align(size_of::<RString>() + len, align_of::<RString>())
+            .unwrap_or_else(|_| capacity_overflow());
+        // SAFETY: the layout has a non-zero size.
+        let obj = unsafe { alloc(layout) }.cast::<RString>();
+        if obj.is_null() {
+            handle_alloc_error(layout);
+        }
+        // SAFETY: `obj` is a fresh allocation sized for the header plus `len` bytes.
+        unsafe {
+            let data = obj.add(1).cast::<u8>();
+            let mut at = data;
+            for p in parts {
+                std::ptr::copy_nonoverlapping(p.as_ptr(), at, p.len());
+                at = at.add(p.len());
+            }
+            let bytes_are_ascii = std::slice::from_raw_parts(data, len).is_ascii();
+            obj.write(RString {
+                header: Header {
+                    class_id: CLASS_STRING,
+                    flags: if bytes_are_ascii { FLAG_ASCII } else { 0 },
+                },
+                len,
+                ptr: data,
+            });
+        }
+        obj
+    }
+}
+
+fn capacity_overflow() -> ! {
+    pleon_rt_shutdown();
+    eprintln!("NoMemoryError: failed to allocate memory");
+    std::process::exit(1);
 }
 
 #[unsafe(no_mangle)]
@@ -41,6 +105,98 @@ pub extern "C" fn pleon_rt_puts_bool(value: u8) {
     });
 }
 
+/// # Safety
+/// `s` must point to a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_puts_str(s: *const RString) {
+    // SAFETY: generated code passes only live strings.
+    let bytes = unsafe { RString::bytes(s) };
+    with_stdout(|out| {
+        let _ = out.write_all(bytes);
+        if bytes.last() != Some(&b'\n') {
+            let _ = out.write_all(b"\n");
+        }
+    });
+}
+
+/// # Safety
+/// `a` and `b` must point to live `RString`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_concat(
+    a: *const RString,
+    b: *const RString,
+) -> *const RString {
+    // SAFETY: generated code passes only live strings.
+    let (ab, bb) = unsafe { (RString::bytes(a), RString::bytes(b)) };
+    // Not a fresh copy: strings are immutable until mutation lands.
+    if ab.is_empty() {
+        return b;
+    }
+    if bb.is_empty() {
+        return a;
+    }
+    RString::new(&[ab, bb])
+}
+
+/// # Safety
+/// `a` and `b` must point to live `RString`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_eq(a: *const RString, b: *const RString) -> u8 {
+    // SAFETY: generated code passes only live strings.
+    unsafe { u8::from(RString::bytes(a) == RString::bytes(b)) }
+}
+
+/// # Safety
+/// `s` must point to a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_length(s: *const RString) -> i64 {
+    // SAFETY: generated code passes only live strings.
+    let (bytes, flags) = unsafe { (RString::bytes(s), (*s).header.flags) };
+    if flags & FLAG_ASCII != 0 {
+        return bytes.len() as i64;
+    }
+    bytes.iter().filter(|&&b| b & 0xc0 != 0x80).count() as i64
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_int_to_s(value: i64) -> *mut RString {
+    let mut buf = itoa::Buffer::new();
+    RString::new(&[buf.format(value).as_bytes()])
+}
+
+pub struct StrBuf(Vec<u8>);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_strbuf_new(cap: i64) -> *mut StrBuf {
+    Box::into_raw(Box::new(StrBuf(Vec::with_capacity(cap as usize))))
+}
+
+/// # Safety
+/// `buf` must come from `pleon_rt_strbuf_new` and not be finished; `s` must be a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_strbuf_push_str(buf: *mut StrBuf, s: *const RString) {
+    // SAFETY: generated code passes a live builder and string.
+    unsafe { (*buf).0.extend_from_slice(RString::bytes(s)) };
+}
+
+/// # Safety
+/// `buf` must come from `pleon_rt_strbuf_new` and not be finished.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_strbuf_push_int(buf: *mut StrBuf, value: i64) {
+    let mut digits = itoa::Buffer::new();
+    // SAFETY: generated code passes a live builder.
+    unsafe { (*buf).0.extend_from_slice(digits.format(value).as_bytes()) };
+}
+
+/// # Safety
+/// `buf` must come from `pleon_rt_strbuf_new` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RString {
+    // SAFETY: the builder was boxed by `pleon_rt_strbuf_new` and is consumed here.
+    let buf = unsafe { Box::from_raw(buf) };
+    RString::new(&[&buf.0])
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_zero_division() -> ! {
     pleon_rt_shutdown();
@@ -53,4 +209,76 @@ pub extern "C" fn pleon_rt_integer_overflow() -> ! {
     pleon_rt_shutdown();
     eprintln!("RangeError: integer overflow");
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(s: *const RString) -> String {
+        // SAFETY: tests pass strings the runtime just built.
+        String::from_utf8(unsafe { RString::bytes(s) }.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn builds_strings_with_inline_bytes() {
+        let s = RString::new(&[b"ab", b"", "çd".as_bytes()]);
+        assert_eq!(text(s), "abçd");
+        // SAFETY: `s` is live.
+        unsafe {
+            assert_eq!((*s).header.class_id, CLASS_STRING);
+            assert_eq!(pleon_rt_str_length(s), 4);
+            assert_eq!(pleon_rt_str_eq(s, RString::new(&["abçd".as_bytes()])), 1);
+            assert_eq!(text(pleon_rt_str_concat(s, s)), "abçdabçd");
+        }
+    }
+
+    #[test]
+    fn concat_with_an_empty_side_returns_the_other() {
+        let (a, e) = (RString::new(&[b"ab"]), RString::new(&[b""]));
+        // SAFETY: both strings are live.
+        unsafe {
+            assert!(std::ptr::eq(pleon_rt_str_concat(a, e), a));
+            assert!(std::ptr::eq(pleon_rt_str_concat(e, a), a));
+        }
+    }
+
+    #[test]
+    fn ascii_flag_tracks_the_bytes() {
+        let (plain, wide) = (
+            RString::new(&[b"ab", b"c"]),
+            RString::new(&["ç".as_bytes()]),
+        );
+        // SAFETY: both strings are live.
+        unsafe {
+            assert_eq!((*plain).header.flags & FLAG_ASCII, FLAG_ASCII);
+            assert_eq!((*wide).header.flags & FLAG_ASCII, 0);
+            assert_eq!(pleon_rt_str_length(plain), 3);
+            assert_eq!(pleon_rt_str_length(wide), 1);
+            assert_eq!(
+                (*pleon_rt_int_to_s(-5)).header.flags & FLAG_ASCII,
+                FLAG_ASCII
+            );
+        }
+    }
+
+    #[test]
+    fn builder_appends_strings_and_integers_into_one_string() {
+        let (a, b) = (RString::new(&[b"x="]), RString::new(&["ç".as_bytes()]));
+        let buf = pleon_rt_strbuf_new(2);
+        // SAFETY: the builder and strings are live; the builder is finished once.
+        let s = unsafe {
+            pleon_rt_strbuf_push_str(buf, a);
+            pleon_rt_strbuf_push_int(buf, i64::MIN);
+            pleon_rt_strbuf_push_str(buf, b);
+            pleon_rt_strbuf_finish(buf)
+        };
+        assert_eq!(text(s), "x=-9223372036854775808ç");
+    }
+
+    #[test]
+    fn integer_to_s_covers_the_whole_range() {
+        assert_eq!(text(pleon_rt_int_to_s(i64::MIN)), "-9223372036854775808");
+        assert_eq!(text(pleon_rt_int_to_s(0)), "0");
+    }
 }

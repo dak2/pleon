@@ -1,8 +1,8 @@
 use std::fmt;
 
 use ruby_prism::{
-    DefNode, LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node, ReturnNode,
-    StatementsNode, Visit,
+    DefNode, InterpolatedStringNode, LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node,
+    ReturnNode, StatementsNode, Visit,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
@@ -26,12 +26,21 @@ pub enum RuntimeFn {
     Shutdown,
     PutsI64,
     PutsBool,
+    PutsStr,
+    StrConcat,
+    StrEq,
+    StrLength,
+    IntToS,
+    StrBufNew,
+    StrBufPushStr,
+    StrBufPushInt,
+    StrBufFinish,
     IntegerOverflow,
     ZeroDivision,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 15;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -39,6 +48,15 @@ impl RuntimeFn {
             RuntimeFn::Shutdown => "pleon_rt_shutdown",
             RuntimeFn::PutsI64 => "pleon_rt_puts_i64",
             RuntimeFn::PutsBool => "pleon_rt_puts_bool",
+            RuntimeFn::PutsStr => "pleon_rt_puts_str",
+            RuntimeFn::StrConcat => "pleon_rt_str_concat",
+            RuntimeFn::StrEq => "pleon_rt_str_eq",
+            RuntimeFn::StrLength => "pleon_rt_str_length",
+            RuntimeFn::IntToS => "pleon_rt_int_to_s",
+            RuntimeFn::StrBufNew => "pleon_rt_strbuf_new",
+            RuntimeFn::StrBufPushStr => "pleon_rt_strbuf_push_str",
+            RuntimeFn::StrBufPushInt => "pleon_rt_strbuf_push_int",
+            RuntimeFn::StrBufFinish => "pleon_rt_strbuf_finish",
             RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
             RuntimeFn::ZeroDivision => "pleon_rt_zero_division",
         }
@@ -52,11 +70,24 @@ impl RuntimeFn {
             | RuntimeFn::ZeroDivision => &[],
             RuntimeFn::PutsI64 => &[Repr::I64],
             RuntimeFn::PutsBool => &[Repr::I8],
+            RuntimeFn::PutsStr | RuntimeFn::StrLength | RuntimeFn::StrBufFinish => &[Repr::Ptr],
+            RuntimeFn::StrBufPushStr => &[Repr::Ptr, Repr::Ptr],
+            RuntimeFn::StrBufPushInt => &[Repr::Ptr, Repr::I64],
+            RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
+            RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
         }
     }
 
     pub fn ret(self) -> Option<Repr> {
-        None
+        match self {
+            RuntimeFn::StrConcat
+            | RuntimeFn::IntToS
+            | RuntimeFn::StrBufNew
+            | RuntimeFn::StrBufFinish => Some(Repr::Ptr),
+            RuntimeFn::StrEq => Some(Repr::I8),
+            RuntimeFn::StrLength => Some(Repr::I64),
+            _ => None,
+        }
     }
 
     pub fn noreturn(self) -> bool {
@@ -100,6 +131,10 @@ pub enum Inst {
     ConstBool {
         dst: Value,
         val: bool,
+    },
+    ConstStr {
+        dst: Value,
+        val: Box<[u8]>,
     },
     ConstFloat {
         dst: Value,
@@ -197,6 +232,7 @@ impl Inst {
         match self {
             Inst::ConstInt { dst, .. }
             | Inst::ConstBool { dst, .. }
+            | Inst::ConstStr { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
@@ -220,6 +256,7 @@ impl Inst {
             match self {
                 Inst::ConstInt { .. }
                 | Inst::ConstBool { .. }
+                | Inst::ConstStr { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::BNot { a, .. } => (Some(*a), None, &[], &[]),
@@ -419,6 +456,7 @@ impl Function {
         match inst {
             Inst::ConstInt { dst, .. } => self.operand(*dst, Repr::I64),
             Inst::ConstBool { dst, .. } => self.operand(*dst, Repr::I8),
+            Inst::ConstStr { dst, .. } => self.operand(*dst, Repr::Ptr),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
@@ -819,6 +857,7 @@ impl fmt::Display for Inst {
         match self {
             Inst::ConstInt { val, .. } => write!(f, "const {val}"),
             Inst::ConstBool { val, .. } => write!(f, "const {val}"),
+            Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
@@ -1109,6 +1148,13 @@ impl<'a> Lower<'a> {
         if node.as_nil_node().is_some() {
             return None;
         }
+        if let Some(string) = node.as_string_node() {
+            let val = string.unescaped().into();
+            return Some(self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val }));
+        }
+        if let Some(string) = node.as_interpolated_string_node() {
+            return Some(self.interpolate(&string));
+        }
         if let Some(paren) = node.as_parentheses_node() {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
@@ -1190,18 +1236,25 @@ impl<'a> Lower<'a> {
             });
             return dst;
         }
-        if method == MethodId::KERNEL_PUTS {
-            let func = match overload {
-                check::PUTS_INT => RuntimeFn::PutsI64,
-                check::PUTS_BOOL => RuntimeFn::PutsBool,
-                o => unreachable!("no puts overload {o}"),
+        if let Some(func) = check::builtin_for(method, overload).and_then(|b| b.runtime) {
+            let args: Args = operands.iter().copied().collect();
+            let Some(repr) = func.ret() else {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func,
+                    args,
+                });
+                return None;
             };
-            self.push(Inst::CallRuntime {
-                dst: None,
+            let v = self.value(repr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
                 func,
-                args: operands.iter().copied().collect(),
+                args,
             });
-            return None;
+            if method == MethodId::STRING_NE {
+                return Some(self.value(Repr::I8, |dst| Inst::BNot { dst, a: v }));
+            }
+            return Some(v);
         }
         if method == MethodId::BOOL_NOT {
             let a = operands[0];
@@ -1237,6 +1290,72 @@ impl<'a> Lower<'a> {
             MethodId::INTEGER_MOD => Inst::IMod { dst, a, b },
             m => unreachable!("no lowering for {m:?}"),
         }))
+    }
+
+    // Not pairwise `StrConcat`: k parts would allocate k-1 times and recopy
+    // the prefix each time.
+    fn interpolate(&mut self, string: &InterpolatedStringNode<'_>) -> Value {
+        let mut parts: SmallVec<[(Value, bool); 4]> = SmallVec::new();
+        let mut literal_len = 0;
+        for part in &string.parts() {
+            if let Some(literal) = part.as_string_node() {
+                literal_len += literal.unescaped().len();
+            }
+            let Some(embedded) = part.as_embedded_statements_node() else {
+                let v = self.expr(&part).expect("string literal part");
+                parts.push((v, false));
+                continue;
+            };
+            // `#{}` is `nil.to_s`.
+            let Some(e) = embedded.statements().and_then(|s| s.body().first()) else {
+                continue;
+            };
+            let v = self.expr(&e).expect("checked Integer or String");
+            match self.ty(&e) {
+                Ty::String => parts.push((v, false)),
+                Ty::Int => parts.push((v, true)),
+                t => unreachable!("checked Integer or String, got {t:?}"),
+            }
+        }
+        match parts[..] {
+            [] => self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val: Box::default(),
+            }),
+            [(v, false)] => v,
+            [(v, true)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::IntToS,
+                args: smallvec![v],
+            }),
+            _ => {
+                let cap = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: literal_len as i64,
+                });
+                let buf = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrBufNew,
+                    args: smallvec![cap],
+                });
+                for (v, is_int) in parts {
+                    self.push(Inst::CallRuntime {
+                        dst: None,
+                        func: if is_int {
+                            RuntimeFn::StrBufPushInt
+                        } else {
+                            RuntimeFn::StrBufPushStr
+                        },
+                        args: smallvec![buf, v],
+                    });
+                }
+                self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrBufFinish,
+                    args: smallvec![buf],
+                })
+            }
+        }
     }
 
     fn check_nonzero(&mut self, b: Value) {

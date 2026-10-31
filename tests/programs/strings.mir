@@ -1,0 +1,69 @@
+fn main {
+b0:
+  v0 = const "abc"
+  v1 = const "def"
+  v2 = call.runtime str_concat(v0, v1)
+  call.runtime puts_str(v2)
+  v3 = call.runtime str_length(v2)
+  call.runtime puts_i64(v3)
+  v4 = const "héllo"
+  v5 = call.runtime str_length(v4)
+  call.runtime puts_i64(v5)
+  v6 = const "abc"
+  v7 = call.runtime str_eq(v0, v6)
+  call.runtime puts_bool(v7)
+  v8 = const "abc"
+  v9 = call.runtime str_eq(v0, v8)
+  v10 = bnot v9
+  call.runtime puts_bool(v10)
+  v11 = const "Pleon"
+  v12 = call f1(v11)
+  call.runtime puts_str(v12)
+  v13 = const 42
+  v14 = const "n = "
+  v15 = const ", s = "
+  v16 = const 10
+  v17 = call.runtime strbuf_new(v16)
+  call.runtime strbuf_push_str(v17, v14)
+  call.runtime strbuf_push_int(v17, v13)
+  call.runtime strbuf_push_str(v17, v15)
+  call.runtime strbuf_push_str(v17, v0)
+  v18 = call.runtime strbuf_finish(v17)
+  call.runtime puts_str(v18)
+  v19 = const 0
+  v20 = isub.ovf v19, v13 else b1
+  v21 = const 2
+  v22 = imul.ovf v13, v21 else b1
+  v23 = const 0
+  v24 = call.runtime strbuf_new(v23)
+  call.runtime strbuf_push_int(v24, v20)
+  call.runtime strbuf_push_int(v24, v22)
+  v25 = call.runtime strbuf_finish(v24)
+  call.runtime puts_str(v25)
+  v26 = const ""
+  call.runtime puts_str(v26)
+  v27 = const "line\n"
+  call.runtime puts_str(v27)
+  v28 = const "tab\there"
+  call.runtime puts_str(v28)
+  v29 = const ""
+  v30 = call.runtime str_length(v29)
+  call.runtime puts_i64(v30)
+  v31 = const -9223372036854775807
+  v32 = const 1
+  v33 = isub.ovf v31, v32 else b1
+  v34 = call.runtime int_to_s(v33)
+  call.runtime puts_str(v34)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn greet {
+b0(v0: Ptr):
+  v1 = const "Hello, "
+  v2 = call.runtime str_concat(v1, v0)
+  v3 = const "!"
+  v4 = call.runtime str_concat(v2, v3)
+  ret v4
+}

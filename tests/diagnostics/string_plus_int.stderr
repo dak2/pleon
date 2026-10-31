@@ -1,0 +1,1 @@
+tests/diagnostics/string_plus_int.rb:1:12: error: type mismatch: `+` expects String, got Integer

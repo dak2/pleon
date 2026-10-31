@@ -245,10 +245,13 @@ impl SigLoader<'_> {
             RbsNode::NilType(_) => Some(Ty::Nil),
             RbsNode::ClassInstanceType(t)
                 if t.args().iter().next().is_none()
-                    && t.name().namespace().path().iter().next().is_none()
-                    && t.name().name().as_str() == "Integer" =>
+                    && t.name().namespace().path().iter().next().is_none() =>
             {
-                Some(Ty::Int)
+                match t.name().name().as_str() {
+                    "Integer" => Some(Ty::Int),
+                    "String" => Some(Ty::String),
+                    _ => None,
+                }
             }
             _ => None,
         };
@@ -257,7 +260,7 @@ impl SigLoader<'_> {
                 // S3: `untyped` would let any value through unchecked.
                 RbsNode::AnyType(_) => "`untyped` is not allowed; write the type",
                 RbsNode::VoidType(_) => "`void` is only allowed as a return type",
-                _ => "unsupported type; only Integer, bool and nil are supported yet",
+                _ => "unsupported type; only Integer, String, bool and nil are supported yet",
             };
             self.error(location(node), msg);
         }
@@ -373,13 +376,13 @@ mod tests {
     #[test]
     fn rejects_untyped_and_unsupported_types() {
         let (env, diags) =
-            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> String\nend\n");
+            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> Float\nend\n");
         assert!(env.object_methods.is_empty());
         assert_eq!(
             diags,
             [
                 "s.rbs:2:11: error: `untyped` is not allowed; write the type",
-                "s.rbs:3:16: error: unsupported type; only Integer, bool and nil are supported yet",
+                "s.rbs:3:16: error: unsupported type; only Integer, String, bool and nil are supported yet",
             ]
         );
     }
