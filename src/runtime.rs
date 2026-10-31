@@ -24,10 +24,13 @@ pub extern "C" fn pleon_rt_shutdown() {
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_puts_i64(value: i64) {
     let mut buf = itoa::Buffer::new();
-    let digits = buf.format(value);
+    let digits = buf.format(value).as_bytes();
+    let mut line = [0u8; 21];
+    line[..digits.len()].copy_from_slice(digits);
+    line[digits.len()] = b'\n';
+    let line = &line[..=digits.len()];
     with_stdout(|out| {
-        let _ = out.write_all(digits.as_bytes());
-        let _ = out.write_all(b"\n");
+        let _ = out.write_all(line);
     });
 }
 

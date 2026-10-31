@@ -1,0 +1,15 @@
+fn main {
+b0:
+  v0 = const 1
+  call.runtime puts_i64(v0)
+  v1 = const 4611686018427387904
+  v2 = const 2
+  v3 = imul.ovf v1, v2 else b1
+  call.runtime puts_i64(v3)
+  v4 = const 3
+  call.runtime puts_i64(v4)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}

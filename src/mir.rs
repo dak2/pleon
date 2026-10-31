@@ -436,8 +436,8 @@ impl Function {
     }
 
     fn segments(&self) -> (Vec<Segment>, Vec<u32>) {
-        let mut segments = Vec::new();
-        let mut first = Vec::new();
+        let mut segments = Vec::with_capacity(self.blocks.len());
+        let mut first = Vec::with_capacity(self.blocks.len());
         for (i, block) in self.blocks.iter().enumerate() {
             first.push(segments.len() as u32);
             let mut start = 0;
@@ -565,7 +565,7 @@ impl Graph {
 
 fn reverse_postorder(successors: &Graph) -> Vec<u32> {
     let mut seen = vec![false; successors.len()];
-    let mut order = Vec::new();
+    let mut order = Vec::with_capacity(successors.len());
     let mut stack = vec![(0, 0)];
     seen[0] = true;
     while let Some((node, next)) = stack.last_mut() {
@@ -617,9 +617,11 @@ impl Dominators {
         while changed {
             changed = false;
             for &node in &order[1..] {
+                // Not ascending rank: in a long chain every intersect would walk back to its head.
                 let next = predecessors
                     .edges(node)
                     .iter()
+                    .rev()
                     .copied()
                     .filter(|&p| idom[p as usize] != Self::UNREACHED)
                     .reduce(|a, b| Self::intersect(&idom, &rank, a, b))

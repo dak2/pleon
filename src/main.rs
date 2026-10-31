@@ -1,3 +1,4 @@
+// Not removed yet: many design types have no caller until later milestones.
 #![allow(dead_code)]
 
 mod check;
@@ -10,14 +11,18 @@ mod link;
 mod mir;
 mod types;
 
-use std::path::PathBuf;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::codegen::{Codegen, OptLevel};
+use crate::diag::Diagnostic;
+use crate::link::{LinkJob, Linker, SystemCcLinker};
+
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
 #[derive(Parser)]
 #[command(
     name = "pleon",
@@ -32,29 +37,195 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Build {
-        entry: Option<PathBuf>,
+        entry: PathBuf,
         #[arg(short, long)]
         output: Option<PathBuf>,
         #[arg(long)]
         release: bool,
     },
     Run {
-        entry: Option<PathBuf>,
+        entry: PathBuf,
+        #[arg(long)]
+        release: bool,
         #[arg(last = true)]
         args: Vec<String>,
     },
     Check {
-        entry: Option<PathBuf>,
+        entry: PathBuf,
     },
 }
 
+enum Failure {
+    Compile,
+    User(String),
+    Internal(String),
+}
+
+fn internal<E: std::fmt::Display>(what: impl std::fmt::Display) -> impl FnOnce(E) -> Failure {
+    move |e| Failure::Internal(format!("{what}: {e}"))
+}
+
+fn user<E: std::fmt::Display>(what: impl std::fmt::Display) -> impl FnOnce(E) -> Failure {
+    move |e| Failure::User(format!("{what}: {e}"))
+}
+
+fn read_source(entry: &Path) -> Result<Vec<u8>, Failure> {
+    std::fs::read(entry).map_err(user(entry.display()))
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let name = match cli.command {
-        Command::Build { .. } => "build",
-        Command::Run { .. } => "run",
-        Command::Check { .. } => "check",
+    let result = match Cli::parse().command {
+        Command::Build {
+            entry,
+            output,
+            release,
+        } => {
+            let output = output.unwrap_or_else(|| PathBuf::from(stem(&entry)));
+            build(&entry, &output, opt_level(release)).map(|()| ExitCode::SUCCESS)
+        }
+        Command::Run {
+            entry,
+            release,
+            args,
+        } => run(&entry, opt_level(release), &args),
+        Command::Check { entry } => read_source(&entry).and_then(|source| {
+            let path = path_str(&entry);
+            let f = check(&path, &path, &source)?;
+            // Not left to codegen: `check` never reaches it.
+            f.validate()
+                .map_err(|e| Failure::Internal(format!("invalid MIR: {e}")))?;
+            Ok(ExitCode::SUCCESS)
+        }),
     };
-    eprintln!("pleon {name}: not implemented yet (see the roadmap, M0)");
-    ExitCode::from(2)
+    match result {
+        Ok(code) => code,
+        Err(Failure::Compile) => ExitCode::from(1),
+        Err(Failure::User(msg)) => {
+            eprintln!("pleon: {msg}");
+            ExitCode::from(1)
+        }
+        Err(Failure::Internal(msg)) => {
+            eprintln!("pleon: {msg}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn path_str(p: &Path) -> String {
+    p.display().to_string()
+}
+
+fn stem(entry: &Path) -> String {
+    entry
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "a.out".into())
+}
+
+fn report(diags: &[Diagnostic]) -> Result<(), Failure> {
+    for d in diags {
+        eprintln!("{d}");
+    }
+    if diag::has_errors(diags) {
+        Err(Failure::Compile)
+    } else {
+        Ok(())
+    }
+}
+
+fn rejected(diags: Vec<Diagnostic>) -> Failure {
+    report(&diags).err().unwrap_or(Failure::Compile)
+}
+
+fn check(path: &str, unit_name: &str, source: &[u8]) -> Result<mir::Function, Failure> {
+    let unit = front::parse(path, source).map_err(rejected)?;
+    let checked = check::check_unit(&unit).map_err(rejected)?;
+    Ok(mir::lower_unit(
+        &unit,
+        &checked,
+        &codegen::unit_symbol(unit_name),
+    ))
+}
+
+// Not the path as typed: the cache location and the unit symbol must not
+// depend on the cwd.
+fn locate(entry: &Path) -> Result<(PathBuf, PathBuf), Failure> {
+    let abs = entry.canonicalize().map_err(user(entry.display()))?;
+    let dir = abs.parent().unwrap_or(Path::new("/"));
+    let root = dir
+        .ancestors()
+        .find(|d| d.join("pleon.toml").is_file())
+        .unwrap_or(dir)
+        .to_path_buf();
+    let rel = abs.strip_prefix(&root).unwrap_or(&abs).to_path_buf();
+    Ok((root, rel))
+}
+
+fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
+    let profile = match opt {
+        OptLevel::Debug => "debug",
+        OptLevel::Release => "release",
+    };
+    root.join(".pleon-cache").join(profile)
+}
+
+fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
+    let path = path_str(entry);
+    let source = read_source(entry)?;
+    let (root, rel) = locate(entry)?;
+    // Not a plain path comparison: `-o` may name the source through a symlink.
+    if output.canonicalize().ok() == entry.canonicalize().ok() {
+        return Err(Failure::User(format!(
+            "{}: output would overwrite the source",
+            output.display()
+        )));
+    }
+    let f = check(&path, &path_str(&rel), &source)?;
+    let cache = cache_dir(&root, opt);
+    // Not skipping unchanged units yet: cache keys come in M3.
+    let unit_obj = cache.join("obj").join(format!("{}.o", rel.display()));
+    // Not one glue.o per cache: concurrent builds of different entries would share it.
+    let glue = cache.join("obj").join(format!("{}.glue.o", rel.display()));
+    let obj_dir = unit_obj.parent().unwrap_or(&cache);
+    std::fs::create_dir_all(obj_dir).map_err(internal(obj_dir.display()))?;
+    let cg = Codegen::new(opt).map_err(internal("LLVM"))?;
+    cg.emit_unit(std::slice::from_ref(&f), &unit_obj)
+        .map_err(internal(unit_obj.display()))?;
+    cg.emit_glue(&[f.name], &glue)
+        .map_err(internal(glue.display()))?;
+    SystemCcLinker
+        .link(&LinkJob {
+            objects: vec![unit_obj, glue],
+            runtime: link::find_runtime().map_err(internal("runtime"))?,
+            output: output.to_path_buf(),
+        })
+        .map_err(internal(output.display()))?;
+    Ok(())
+}
+
+fn opt_level(release: bool) -> OptLevel {
+    if release {
+        OptLevel::Release
+    } else {
+        OptLevel::Debug
+    }
+}
+
+fn run(entry: &Path, opt: OptLevel, args: &[String]) -> Result<ExitCode, Failure> {
+    let (root, rel) = locate(entry)?;
+    let exe = cache_dir(&root, opt)
+        .join("bin")
+        .join(rel.with_extension(""));
+    let dir = exe.parent().unwrap_or(&root);
+    std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
+    build(entry, &exe, opt)?;
+    let status = std::process::Command::new(&exe)
+        .args(args)
+        .status()
+        .map_err(internal(exe.display()))?;
+    let code = status
+        .code()
+        .or_else(|| status.signal().map(|n| 128 + n))
+        .unwrap_or(1);
+    Ok(ExitCode::from(code as u8))
 }
