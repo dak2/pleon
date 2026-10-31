@@ -1,0 +1,2 @@
+tests/diagnostics/syntax.rb:1:9: error: unexpected end-of-input; expected an expression after the operator
+tests/diagnostics/syntax.rb:1:9: error: unexpected end-of-input, assuming it is closing the parent top level context

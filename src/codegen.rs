@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::OnceLock;
 
@@ -13,6 +13,7 @@ use cranelift_module::{FuncId, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 use object::write::MachOBuildVersion;
 use object::{BinaryFormat, SectionKind};
+use smallvec::SmallVec;
 
 use crate::mir::{self, BlockId, Function, Inst, RuntimeFn, Value};
 use crate::types::Repr;
@@ -23,7 +24,6 @@ pub enum OptLevel {
     Release,
 }
 
-/// Mangled symbol name for a Ruby method (`Class#name` / `Class.name`).
 pub fn method_symbol(class: &str, method: &str, singleton: bool) -> String {
     let sep = if singleton { "S" } else { "I" };
     format!("_PLEON{}.{}.{}", escape(class), sep, escape(method))
@@ -75,6 +75,7 @@ pub fn emit_glue(unit_inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String
         .declare_function("main", Linkage::Export, &sig)
         .map_err(err)?;
     let mut callees = vec![unit.runtime(RuntimeFn::Init)?];
+    let shutdown = unit.runtime(RuntimeFn::Shutdown)?;
     let mut seen = HashSet::new();
     let void_sig = unit.module.make_signature();
     for name in unit_inits {
@@ -101,6 +102,8 @@ pub fn emit_glue(unit_inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String
         let f = unit.module.declare_func_in_func(id, b.func);
         b.ins().call(f, &[]);
     }
+    let shutdown = unit.module.declare_func_in_func(shutdown, b.func);
+    b.ins().call(shutdown, &[]);
     let zero = b.ins().iconst(types::I32, 0);
     b.ins().return_(&[zero]);
     b.seal_all_blocks();
@@ -150,7 +153,7 @@ fn ty(repr: Repr, ptr: ir::Type) -> Option<ir::Type> {
 struct Unit {
     module: ObjectModule,
     ptr: ir::Type,
-    runtime_ids: HashMap<RuntimeFn, FuncId>,
+    runtime_ids: [Option<FuncId>; RuntimeFn::COUNT],
 }
 
 impl Unit {
@@ -165,7 +168,7 @@ impl Unit {
         Ok(Unit {
             module,
             ptr,
-            runtime_ids: HashMap::new(),
+            runtime_ids: [None; RuntimeFn::COUNT],
         })
     }
 
@@ -184,7 +187,7 @@ impl Unit {
     }
 
     fn runtime(&mut self, rf: RuntimeFn) -> Result<FuncId, String> {
-        if let Some(&id) = self.runtime_ids.get(&rf) {
+        if let Some(id) = self.runtime_ids[rf as usize] {
             return Ok(id);
         }
         let sig = self.signature(rf.params(), rf.ret());
@@ -192,7 +195,7 @@ impl Unit {
             .module
             .declare_function(rf.symbol(), Linkage::Import, &sig)
             .map_err(err)?;
-        self.runtime_ids.insert(rf, id);
+        self.runtime_ids[rf as usize] = Some(id);
         Ok(id)
     }
 
@@ -349,14 +352,14 @@ impl FnCx<'_, '_> {
         block
     }
 
-    fn args(&self, args: &[Value]) -> Result<Vec<ir::Value>, String> {
+    fn args(&self, args: &[Value]) -> Result<SmallVec<[ir::Value; 4]>, String> {
         args.iter()
             .filter(|&&a| self.has_value(a))
             .map(|&a| self.get(a))
             .collect()
     }
 
-    fn block_args(&self, args: &[Value]) -> Result<Vec<ir::BlockArg>, String> {
+    fn block_args(&self, args: &[Value]) -> Result<SmallVec<[ir::BlockArg; 4]>, String> {
         args.iter()
             .filter(|&&a| self.has_value(a))
             .map(|&a| self.get(a).map(ir::BlockArg::Value))
@@ -369,15 +372,10 @@ impl FnCx<'_, '_> {
     fn translate(&mut self) -> Result<(), String> {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
-        let params = self.b.block_params(entry).to_vec();
-        let runtime_params = self
-            .f
-            .params()
-            .iter()
-            .filter(|&&p| self.has_value(p))
-            .copied()
-            .collect::<Vec<_>>();
-        for (p, v) in runtime_params.into_iter().zip(params) {
+        let f = self.f;
+        let ptr = self.unit.ptr;
+        let runtime_params = f.params().iter().filter(|&&p| ty(f.repr(p), ptr).is_some());
+        for (&p, &v) in runtime_params.zip(self.b.block_params(entry)) {
             self.values[p.0 as usize] = Some(v);
         }
         self.blocks[0] = Some(entry);

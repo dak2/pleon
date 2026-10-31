@@ -1,0 +1,2 @@
+tests/diagnostics/multibyte.rb:1:6: error: unsupported syntax: StringNode
+tests/diagnostics/multibyte.rb:1:12: error: unsupported syntax: FloatNode

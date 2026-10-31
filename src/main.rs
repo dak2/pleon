@@ -1,9 +1,10 @@
-// Most of the compiler is still type definitions from the design document;
-// nothing calls them until the M0 vertical slice is wired up.
 #![allow(dead_code)]
 
 mod check;
 mod codegen;
+mod diag;
+#[cfg(test)]
+mod expect;
 mod front;
 mod link;
 mod mir;
@@ -14,7 +15,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-/// Pleon — an ahead-of-time compiler for RBS-typed Ruby.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(
     name = "pleon",
@@ -28,26 +31,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Type-check, compile with Cranelift, and link an executable.
     Build {
-        /// Entry point (defaults to the manifest's `entry`).
         entry: Option<PathBuf>,
-        /// Output path.
         #[arg(short, long)]
         output: Option<PathBuf>,
-        /// Optimize for speed instead of build time.
         #[arg(long)]
         release: bool,
     },
-    /// Build, then run the executable.
     Run {
         entry: Option<PathBuf>,
-        /// Arguments passed to the program.
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// Type-check only (no code generation or linking).
-    Check { entry: Option<PathBuf> },
+    Check {
+        entry: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {

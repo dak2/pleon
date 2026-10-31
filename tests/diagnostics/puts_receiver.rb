@@ -1,0 +1,1 @@
+self.puts 1
