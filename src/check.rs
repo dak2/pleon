@@ -325,6 +325,8 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
         classes: FxHashMap::default(),
         class_items: Vec::new(),
         latest: Vec::new(),
+        current: None,
+        block_calls: Vec::new(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -347,6 +349,7 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
             cx.expr(&stmt, false);
         }
     }
+    cx.recursive_blocks();
     if cx.diagnostics.is_empty() {
         Ok(cx.checked)
     } else {
@@ -382,6 +385,18 @@ struct Checker<'a, 'u> {
     classes: FxHashMap<ClassId, (usize, u32)>,
     class_items: Vec<(ClassId, u32)>,
     latest: Vec<usize>,
+    current: Option<usize>,
+    // (caller def, callee def) for each call that passes a block.
+    block_calls: Vec<(usize, usize)>,
+}
+
+struct CallSite<'a, 'n> {
+    node: &'a Node<'n>,
+    name: &'a str,
+    receiver: Option<Ty>,
+    explicit_self: bool,
+    args: &'a [Node<'n>],
+    used: bool,
 }
 
 enum Use<'a> {
@@ -420,7 +435,7 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
     assert!(previous.is_none(), "NodeId collision at {id:?}");
 }
 
-impl Checker<'_, '_> {
+impl<'a> Checker<'a, '_> {
     fn defined_class(&self, node: &Node<'_>, class: &ruby_prism::ClassNode<'_>) -> Option<ClassId> {
         let c = self.env.class_named(&front::class_name(class))?;
         let &(_, start) = self.classes.get(&c)?;
@@ -681,7 +696,11 @@ impl Checker<'_, '_> {
                 let Some(decl) = self.declared(symbol, Some(class), &name, private) else {
                     continue;
                 };
-                if decl.void || decl.sig.params != params || decl.sig.ret != ivar_ty {
+                if decl.void
+                    || decl.block.is_some()
+                    || decl.sig.params != params
+                    || decl.sig.ret != ivar_ty
+                {
                     let ty = self.env.ruby_name(&ivar_ty);
                     let (verb, want) = if params.is_empty() {
                         ("reads", format!("() -> {ty}"))
@@ -710,6 +729,7 @@ impl Checker<'_, '_> {
             return;
         }
         let decl = self.checked.table.defs[index].decl.clone();
+        self.current = Some(index);
         let outer = (std::mem::take(&mut self.locals), self.reachable);
         self.class = class;
         self.in_init = class.is_some() && name == "initialize";
@@ -741,6 +761,7 @@ impl Checker<'_, '_> {
             self.initialized(node, Use::Exit);
         }
         self.method = None;
+        self.current = None;
         self.class = None;
         self.in_init = false;
         (self.locals, self.reachable) = outer;
@@ -928,6 +949,8 @@ impl Checker<'_, '_> {
             self.loop_(&n.predicate(), n.statements())?
         } else if let Some(ret) = node.as_return_node() {
             self.return_(node, &ret)?
+        } else if let Some(y) = node.as_yield_node() {
+            self.yield_(node, &y, used, want)?
         } else if let Some(call) = node.as_call_node() {
             let name = String::from_utf8_lossy(call.name().as_slice());
             let args: SmallVec<[Node<'_>; 1]> = call
@@ -950,7 +973,17 @@ impl Checker<'_, '_> {
                     None => None,
                 };
                 match call.block().and_then(|b| b.as_block_node()) {
-                    Some(block) => self.block_call(node, &name, receiver, &args, &block)?,
+                    Some(block) => {
+                        let site = CallSite {
+                            node,
+                            name: &name,
+                            receiver,
+                            explicit_self,
+                            args: &args,
+                            used,
+                        };
+                        self.block_call(site, &block)?
+                    }
                     None => self.call(node, &name, receiver, explicit_self, &args, used)?,
                 }
             }
@@ -1113,35 +1146,21 @@ impl Checker<'_, '_> {
         }
         let first = arg_tys.first().cloned().flatten();
         let env = self.env;
-        let own = receiver
-            .is_none()
-            .then_some(self.class)
-            .flatten()
-            .and_then(|c| env.class(c).methods.get(name).map(|m| (c, m)));
-        let (method, overload, sig) = if let Some((c, decl)) = own {
-            let method = self.user_method(node, Some(c), name, decl, used)?;
-            self.initialized(node, Use::Call(name))?;
+        let site = CallSite {
+            node,
+            name,
+            receiver,
+            explicit_self,
+            args,
+            used,
+        };
+        let (method, overload, sig) = if let Some((c, decl)) = self.user_site(&site)? {
+            let method = self.user_method(node, c, name, decl, used)?;
             (method, 0, Rc::clone(&decl.sig))
-        } else if let Some(Ty::Instance(c, _)) = &receiver {
-            let class = env.class(*c);
-            let Some(decl) = class.methods.get(name) else {
-                let msg = format!("undefined method `{name}` for {}", class.name);
-                return self.error(node, msg);
-            };
-            if decl.private && !explicit_self {
-                let msg = format!("private method `{name}` called for {}", class.name);
-                return self.error(node, msg);
-            }
-            let method = self.user_method(node, Some(*c), name, decl, used)?;
-            (method, 0, Rc::clone(&decl.sig))
-        } else if let Some(decl) = receiver
-            .is_none()
-            .then(|| env.object_methods.get(name))
-            .flatten()
-        {
-            let method = self.user_method(node, None, name, decl, used)?;
-            (method, 0, Rc::clone(&decl.sig))
-        } else if let Some(Ty::Array(elem)) = &receiver {
+        } else if let Some(Ty::Instance(c, _)) = &site.receiver {
+            let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
+            return self.error(node, msg);
+        } else if let Some(Ty::Array(elem)) = &site.receiver {
             let (method, param, ret) = match name {
                 "fetch" => (MethodId::ARRAY_FETCH, Some(&Ty::Int), &**elem),
                 // Not `T` like RBS core: Ruby gives nil outside the array, and
@@ -1155,19 +1174,19 @@ impl Checker<'_, '_> {
                 "<<" | "push" => (
                     MethodId::ARRAY_PUSH,
                     Some(&**elem),
-                    receiver.as_ref().expect("matched"),
+                    site.receiver.as_ref().expect("matched"),
                 ),
                 "size" | "length" => (MethodId::ARRAY_SIZE, None, &Ty::Int),
                 "empty?" => (MethodId::ARRAY_EMPTY, None, &Ty::Bool),
                 _ => {
-                    let on = env.ruby_name(receiver.as_ref().expect("matched"));
+                    let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
                     return self.error(node, format!("undefined method `{name}` for {on}"));
                 }
             };
             (method, 0, self.sigs.get(param, ret))
         } else if let Some(array @ Ty::Array(_)) = first
             .as_ref()
-            .filter(|_| receiver.is_none() && name == "puts")
+            .filter(|_| site.receiver.is_none() && name == "puts")
         {
             if !printable(array) {
                 let msg = format!("cannot `puts` {} yet", env.ruby_name(array));
@@ -1175,19 +1194,24 @@ impl Checker<'_, '_> {
             }
             let sig = self.sigs.get(Some(array), &Ty::Nil);
             (MethodId::KERNEL_PUTS, PUTS_ARRAY, sig)
-        } else if let Some(b) = builtin(receiver.as_ref(), name, first.as_ref()) {
+        } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
             (
                 b.method,
                 b.overload,
                 self.sigs.get(b.param.as_ref(), &b.ret),
             )
         } else {
-            let on = receiver.map(|t| format!(" for {}", env.ruby_name(&t)));
+            let on = site.receiver.map(|t| format!(" for {}", env.ruby_name(&t)));
             return self.error(
                 node,
                 format!("undefined method `{name}`{}", on.unwrap_or_default()),
             );
         };
+        if let Some(i) = method.def_index() {
+            if self.checked.table.defs[i].decl.block.is_some() {
+                return self.error(node, format!("`{name}` needs a block"));
+            }
+        }
         if !self.args(node, name, args, arg_tys, &sig.params) {
             return None;
         }
@@ -1205,12 +1229,16 @@ impl Checker<'_, '_> {
     // is passed, so it never escapes as a Proc.
     fn block_call(
         &mut self,
-        node: &Node<'_>,
-        name: &str,
-        receiver: Option<Ty>,
-        args: &[Node<'_>],
+        site: CallSite<'_, '_>,
         block: &ruby_prism::BlockNode<'_>,
     ) -> Option<Ty> {
+        let CallSite {
+            node, name, args, ..
+        } = site;
+        if let Some((class, decl)) = self.user_site(&site)? {
+            return self.user_block_call(&site, class, decl, block);
+        }
+        let receiver = site.receiver;
         let arg_tys = self.arg_types(args);
         let (recv, method) = match receiver.map(|r| (iterator(&r, name), r)) {
             Some((Some(m), r)) => (r, m),
@@ -1260,6 +1288,152 @@ impl Checker<'_, '_> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ret)
+    }
+
+    // Not a lookup by receiver type alone: inside a class, an implicit
+    // receiver finds the class's methods before `Object`'s.
+    fn user_decl(
+        &self,
+        receiver: Option<&Ty>,
+        name: &str,
+    ) -> Option<(Option<ClassId>, &'a MethodDecl)> {
+        let env: &'a Env = self.env;
+        match receiver {
+            None => {
+                let own = self
+                    .class
+                    .and_then(|c| env.class(c).methods.get(name).map(|m| (c, m)));
+                match own {
+                    Some((c, m)) => Some((Some(c), m)),
+                    None => env.object_methods.get(name).map(|m| (None, m)),
+                }
+            }
+            Some(Ty::Instance(c, _)) => env.class(*c).methods.get(name).map(|m| (Some(*c), m)),
+            Some(_) => None,
+        }
+    }
+
+    fn user_site(
+        &mut self,
+        site: &CallSite<'_, '_>,
+    ) -> Option<Option<(Option<ClassId>, &'a MethodDecl)>> {
+        let Some((class, decl)) = self.user_decl(site.receiver.as_ref(), site.name) else {
+            return Some(None);
+        };
+        if let (Some(c), true) = (
+            class,
+            decl.private && site.receiver.is_some() && !site.explicit_self,
+        ) {
+            let msg = format!(
+                "private method `{}` called for {}",
+                site.name,
+                self.env.class(c).name
+            );
+            return self.error(site.node, msg);
+        }
+        if site.receiver.is_none() && class.is_some() {
+            self.initialized(site.node, Use::Call(site.name))?;
+        }
+        Some(Some((class, decl)))
+    }
+
+    // Not a call: the callee is inlined with the block at every such call,
+    // so the block never escapes and needs no closure.
+    fn user_block_call(
+        &mut self,
+        site: &CallSite<'_, '_>,
+        class: Option<ClassId>,
+        decl: &MethodDecl,
+        block: &ruby_prism::BlockNode<'_>,
+    ) -> Option<Ty> {
+        let CallSite {
+            node,
+            name,
+            args,
+            used,
+            ..
+        } = site;
+        let used = *used;
+        let arg_tys = self.arg_types(args);
+        let Some(yields) = decl.block.clone() else {
+            return self.error(node, format!("`{name}` does not take a block"));
+        };
+        let method = self.user_method(node, class, name, decl, used)?;
+        if !self.args(node, name, args, arg_tys, &decl.sig.params) {
+            return None;
+        }
+        let value = self.block(node, name, block, &yields.sig.params, !yields.void)?;
+        if !yields.void && value != yields.sig.ret {
+            let msg = format!(
+                "the block of `{name}` must return {}, got {}",
+                self.env.ruby_name(&yields.sig.ret),
+                self.env.ruby_name(&value)
+            );
+            return self.error(node, msg);
+        }
+        if let (Some(caller), Some(callee)) = (self.current, method.def_index()) {
+            self.block_calls.push((caller, callee));
+        }
+        let resolution = Resolution {
+            method,
+            overload: 0,
+            sig: Rc::clone(&decl.sig),
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(decl.sig.ret.clone())
+    }
+
+    fn yield_(
+        &mut self,
+        node: &Node<'_>,
+        y: &ruby_prism::YieldNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let args: SmallVec<[Node<'_>; 2]> = y
+            .arguments()
+            .map(|a| a.arguments().iter().collect())
+            .unwrap_or_default();
+        let arg_tys = self.arg_types(&args);
+        let decl = self
+            .method
+            .as_ref()
+            .expect("validated `yield` is inside a method");
+        let Some(block) = decl.block.clone() else {
+            let msg = format!(
+                "`yield` needs a block in the method's declaration at {}",
+                decl.site
+            );
+            return self.error(node, msg);
+        };
+        if !self.args(node, "yield", &args, arg_tys, &block.sig.params) {
+            return None;
+        }
+        if block.void && used && want != Some(&Ty::Nil) {
+            return self.error(
+                node,
+                "the block returns void; the value of `yield` cannot be used",
+            );
+        }
+        Some(block.sig.ret.clone())
+    }
+
+    // Not inlined forever: a method that passes a block to itself, directly
+    // or through others, would need the block as a run-time value.
+    fn recursive_blocks(&mut self) {
+        let defs = self.checked.table.defs.len();
+        let mut edges: Vec<SmallVec<[usize; 2]>> = vec![SmallVec::new(); defs];
+        for &(from, to) in &self.block_calls {
+            edges[from].push(to);
+        }
+        for root in cyclic(&edges) {
+            let msg = format!(
+                "`{}` passes a block to itself; recursive methods with blocks are not supported yet",
+                self.item_label(root)
+            );
+            let at = self.checked.table.defs[root].node.start;
+            self.diagnostics.push(self.unit.error_offset(at, msg));
+        }
     }
 
     // Not definitely assigned after the block: it may run zero times.
@@ -1671,6 +1845,59 @@ fn join(defined: &mut Vec<bool>, other: &[bool]) {
     for (d, &o) in defined.iter_mut().zip(other) {
         *d &= o;
     }
+}
+
+fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
+    const UNSEEN: usize = usize::MAX;
+    let n = edges.len();
+    let mut index = vec![UNSEEN; n];
+    let mut low = vec![0; n];
+    let mut on_stack = vec![false; n];
+    let mut scc = Vec::new();
+    let mut work: Vec<(usize, usize)> = Vec::new();
+    let mut next = 0;
+    let mut found = Vec::new();
+    for root in 0..n {
+        if index[root] != UNSEEN {
+            continue;
+        }
+        work.push((root, 0));
+        while let Some(&mut (v, ref mut at)) = work.last_mut() {
+            if *at == 0 {
+                index[v] = next;
+                low[v] = next;
+                next += 1;
+                scc.push(v);
+                on_stack[v] = true;
+            }
+            if let Some(&w) = edges[v].get(*at) {
+                *at += 1;
+                if index[w] == UNSEEN {
+                    work.push((w, 0));
+                } else if on_stack[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+            if low[v] == index[v] {
+                let start = scc.iter().rposition(|&w| w == v).unwrap();
+                let members = &scc[start..];
+                if members.len() > 1 || edges[v].contains(&v) {
+                    found.extend_from_slice(members);
+                }
+                for &w in members {
+                    on_stack[w] = false;
+                }
+                scc.truncate(start);
+            }
+        }
+    }
+    found.sort_unstable();
+    found
 }
 
 #[cfg(test)]

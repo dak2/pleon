@@ -379,6 +379,20 @@ impl Validator<'_, '_> {
             self.loop_(node, n.is_begin_modifier(), &n.predicate(), n.statements());
         } else if let Some(call) = node.as_call_node() {
             self.call(node, &call);
+        } else if let Some(y) = node.as_yield_node() {
+            if !self.in_def {
+                return self.error(node, "`yield` outside a method is not supported");
+            }
+            let args = y.arguments();
+            let positional = args.as_ref().is_none_or(|a| {
+                !a.is_contains_splat() && !a.is_contains_keywords() && !a.is_contains_forwarding()
+            });
+            if !positional {
+                return self.error(node, "`yield` takes only positional arguments");
+            }
+            for a in args.iter().flat_map(|a| a.arguments().iter()) {
+                self.expr(&a);
+            }
         } else if node.as_def_node().is_some() {
             self.error(
                 node,
