@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::fmt::{self, Write};
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use crate::diag::Diagnostic;
 pub struct SourceUnit<'a> {
     pub path: Rc<str>,
     source: &'a [u8],
-    lines: LineIndex,
+    lines: OnceCell<LineIndex>,
     pub ast: ruby_prism::ParseResult<'a>,
 }
 
@@ -20,7 +21,8 @@ impl SourceUnit<'_> {
     }
 
     pub fn error_at(&self, loc: &Location<'_>, message: impl Into<String>) -> Diagnostic {
-        let (line, column) = line_column(self.source, &self.lines, loc);
+        let lines = self.lines.get_or_init(|| LineIndex::new(self.source));
+        let (line, column) = line_column(self.source, lines, loc);
         Diagnostic::error(&self.path, line, column, message)
     }
 
@@ -62,14 +64,15 @@ fn line_column(source: &[u8], lines: &LineIndex, loc: &Location<'_>) -> (u32, u3
 
 pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
     let path: Rc<str> = Rc::from(path);
-    let lines = LineIndex::new(source);
+    let lines = OnceCell::new();
     let ast = ruby_prism::parse(source);
     let message =
         |d: &ruby_prism::Diagnostic<'_>| String::from_utf8_lossy(d.message()).into_owned();
     let errors: Vec<_> = ast
         .errors()
         .map(|e| {
-            let (line, column) = line_column(source, &lines, &e.location());
+            let index = lines.get_or_init(|| LineIndex::new(source));
+            let (line, column) = line_column(source, index, &e.location());
             Diagnostic::error(&path, line, column, message(&e))
         })
         .collect();

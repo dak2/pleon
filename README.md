@@ -25,12 +25,12 @@ What exists today:
 | Closed-world checks | Rejects anything outside the M0 subset (Integer literals, `+ - *`, parentheses, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
 | MIR | Instructions, a text printer and a validator. No construction from source, no optimization passes |
-| Code generation | MIR → Cranelift → object file, plus the `main` glue object. Tested on hand-built MIR only |
+| Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR only |
 | Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested on hand-built MIR only |
 | Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
 
-Dependencies are `clap`, Cranelift, `object` (to stamp the Mach-O build version, which Cranelift leaves out) and `ruby-prism`.
+Dependencies are `clap`, `inkwell` (LLVM) and `ruby-prism`.
 
 ## Goals
 
@@ -153,15 +153,19 @@ Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releas
 
 ## Development
 
-Requires Rust 1.85 or later (edition 2024).
+Requires Rust 1.85 or later (edition 2024) and LLVM 23 with `LLVM_SYS_231_PREFIX` pointing at its install prefix. Homebrew's `llvm@23` is keg-only, so the variable is required there:
+
+```console
+$ export LLVM_SYS_231_PREFIX=$(brew --prefix llvm@23)
+```
+
+`MACOSX_DEPLOYMENT_TARGET` must be a numeric version (`11.0`) if set.
 
 ```console
 $ cargo build
 $ cargo test
 $ cargo clippy --all-targets -- -D warnings
 ```
-
-Building `pleon` needs LLVM installed (the version pinned in `Cargo.toml`).
 
 ## License
 

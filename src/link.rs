@@ -134,6 +134,9 @@ mod tests {
     use super::*;
     use crate::codegen::{self, OptLevel};
     use crate::mir::tests::puts_sum;
+    use crate::mir::{BlockId, Function, Inst, RuntimeFn, Value};
+    use crate::types::Repr;
+    use smallvec::smallvec;
 
     // Not find_runtime() alone: `cargo test` never builds the staticlib.
     // Not a path guessed from the test binary: `build.target` and `--profile`
@@ -262,19 +265,19 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    fn build_and_run(a: i64, b: i64, opt: OptLevel) -> std::process::Output {
-        let dir = std::env::temp_dir().join(format!(
-            "pleon-spike-{a}-{b}-{opt:?}-{}",
-            std::process::id()
-        ));
+    fn build_and_run(make: impl Fn(&str) -> Function, opt: OptLevel) -> std::process::Output {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("pleon-spike-{n}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let init = codegen::unit_symbol("spike.rb");
-        let f = puts_sum(&init, a, b);
+        let f = make(&init);
         f.validate().unwrap();
         let unit = dir.join("spike.o");
-        std::fs::write(&unit, codegen::emit_unit(&[f], opt).unwrap()).unwrap();
+        let backend = codegen::Codegen::new(opt).unwrap();
+        backend.emit_unit(&[f], &unit).unwrap();
         let glue = glue_object(&dir);
-        std::fs::write(&glue, codegen::emit_glue(&[init], opt).unwrap()).unwrap();
+        backend.emit_glue(&[init], &glue).unwrap();
         let job = LinkJob {
             objects: vec![unit, glue],
             runtime: test_runtime(),
@@ -286,25 +289,150 @@ mod tests {
         out
     }
 
-    #[test]
-    fn puts_sum_prints() {
-        for opt in [OptLevel::Debug, OptLevel::Release] {
-            let out = build_and_run(1, 2, opt);
+    fn puts_op(
+        op: fn(Value, Value, Value, BlockId) -> Inst,
+        a: i64,
+        b: i64,
+    ) -> impl Fn(&str) -> Function {
+        move |name| {
+            let mut f = puts_sum(name, a, b);
+            let Inst::IAddOvf { dst, a, b, on_ovf } = f.blocks[0].insts[2].clone() else {
+                unreachable!()
+            };
+            f.blocks[0].insts[2] = op(dst, a, b, on_ovf);
+            f
+        }
+    }
+
+    fn sub(dst: Value, a: Value, b: Value, on_ovf: BlockId) -> Inst {
+        Inst::ISubOvf { dst, a, b, on_ovf }
+    }
+
+    fn mul(dst: Value, a: Value, b: Value, on_ovf: BlockId) -> Inst {
+        Inst::IMulOvf { dst, a, b, on_ovf }
+    }
+
+    fn add(dst: Value, a: Value, b: Value, on_ovf: BlockId) -> Inst {
+        Inst::IAddOvf { dst, a, b, on_ovf }
+    }
+
+    // Sums n + (n-1) + ... + 1 through a loop whose header carries two phis.
+    fn puts_countdown_sum(name: &str, n: i64) -> Function {
+        let mut f = Function::new(name);
+        let (head, done, ovf) = (f.new_block(), f.new_block(), f.new_block());
+        let [start, zero, one] = [n, 0, 1].map(|_| f.new_value(Repr::I64));
+        let [i, acc, acc2, i2, result] = [(); 5].map(|_| f.new_value(Repr::I64));
+        f.block_mut(head).params = smallvec![i, acc];
+        f.block_mut(done).params = smallvec![result];
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: start, val: n },
+            Inst::ConstInt { dst: zero, val: 0 },
+            Inst::ConstInt { dst: one, val: 1 },
+            Inst::Jump {
+                target: head,
+                args: smallvec![start, zero],
+            },
+        ];
+        f.block_mut(head).insts = vec![
+            Inst::IAddOvf {
+                dst: acc2,
+                a: acc,
+                b: i,
+                on_ovf: ovf,
+            },
+            Inst::ISubOvf {
+                dst: i2,
+                a: i,
+                b: one,
+                on_ovf: ovf,
+            },
+            Inst::Branch {
+                cond: i2,
+                then_: Box::new((head, smallvec![i2, acc2])),
+                else_: Box::new((done, smallvec![acc2])),
+            },
+        ];
+        f.block_mut(done).insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: smallvec![result],
+            },
+            Inst::Return { value: None },
+        ];
+        f.block_mut(ovf).insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::IntegerOverflow,
+                args: smallvec![],
+            },
+            Inst::Unreachable,
+        ];
+        f
+    }
+
+    const BOTH: [OptLevel; 2] = [OptLevel::Debug, OptLevel::Release];
+
+    fn assert_prints(make: impl Fn(&str) -> Function, expected: &str) {
+        for opt in BOTH {
+            let out = build_and_run(&make, opt);
             assert!(out.status.success(), "{opt:?}: {out:?}");
-            assert_eq!(String::from_utf8_lossy(&out.stdout), "3\n");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{opt:?}");
+        }
+    }
+
+    fn assert_overflows(make: impl Fn(&str) -> Function) {
+        for opt in BOTH {
+            let out = build_and_run(&make, opt);
+            assert_eq!(out.status.code(), Some(1), "{opt:?}: {out:?}");
+            assert_eq!(out.stdout, b"", "{opt:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr),
+                "RangeError: integer overflow\n",
+                "{opt:?}"
+            );
         }
     }
 
     #[test]
+    fn puts_sum_prints() {
+        assert_prints(puts_op(add, 1, 2), "3\n");
+    }
+
+    #[test]
+    fn sub_and_mul_print() {
+        assert_prints(puts_op(sub, 1, 3), "-2\n");
+        assert_prints(puts_op(mul, -4, 5), "-20\n");
+    }
+
+    #[test]
     fn overflow_raises() {
-        for opt in [OptLevel::Debug, OptLevel::Release] {
-            let out = build_and_run(i64::MAX, 1, opt);
-            assert_eq!(out.status.code(), Some(1), "{opt:?}: {out:?}");
-            assert_eq!(out.stdout, b"");
-            assert_eq!(
-                String::from_utf8_lossy(&out.stderr),
-                "RangeError: integer overflow\n"
-            );
-        }
+        assert_overflows(puts_op(add, i64::MAX, 1));
+    }
+
+    #[test]
+    fn sub_and_mul_overflow_raise() {
+        assert_overflows(puts_op(sub, i64::MIN, 1));
+        assert_overflows(puts_op(mul, i64::MAX, 2));
+    }
+
+    #[test]
+    fn loop_carries_values_through_block_params() {
+        assert_prints(|name| puts_countdown_sum(name, 5), "15\n");
+    }
+
+    #[test]
+    fn overflow_inside_a_loop_raises() {
+        assert_overflows(|name| {
+            let mut f = puts_countdown_sum(name, 5);
+            let Inst::ConstInt { dst, .. } = f.blocks[0].insts[1] else {
+                unreachable!()
+            };
+            f.blocks[0].insts[1] = Inst::ConstInt {
+                dst,
+                val: i64::MAX - 10,
+            };
+            f
+        });
     }
 }

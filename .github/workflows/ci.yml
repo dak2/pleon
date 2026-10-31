@@ -17,6 +17,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Install LLVM 23
+        if: runner.os == 'Linux'
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 23
+          sudo apt-get install -y llvm-23-dev libpolly-23-dev libzstd-dev
+          echo "LLVM_SYS_231_PREFIX=/usr/lib/llvm-23" >> "$GITHUB_ENV"
+      - name: Install LLVM 23
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm@23 || brew install llvm
+          prefix=$(brew --prefix llvm@23 2>/dev/null || brew --prefix llvm)
+          "$prefix/bin/llvm-config" --version | grep -q '^23\.'
+          echo "LLVM_SYS_231_PREFIX=$prefix" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
