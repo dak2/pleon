@@ -11,13 +11,14 @@ mod link;
 mod mir;
 mod types;
 
+use std::io::{BufWriter, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::codegen::{Codegen, OptLevel};
+use crate::codegen::{Artifact, Codegen, OptLevel};
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
 
@@ -42,6 +43,9 @@ enum Command {
         output: Option<PathBuf>,
         #[arg(long)]
         release: bool,
+        /// Write MIR or LLVM IR instead of an executable
+        #[arg(long, value_name = "KIND")]
+        emit: Option<Emit>,
     },
     Run {
         entry: PathBuf,
@@ -53,6 +57,21 @@ enum Command {
     Check {
         entry: PathBuf,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Emit {
+    Mir,
+    LlvmIr,
+}
+
+impl Emit {
+    fn extension(self) -> &'static str {
+        match self {
+            Emit::Mir => "mir",
+            Emit::LlvmIr => "ll",
+        }
+    }
 }
 
 enum Failure {
@@ -79,9 +98,22 @@ fn main() -> ExitCode {
             entry,
             output,
             release,
+            emit,
         } => {
-            let output = output.unwrap_or_else(|| PathBuf::from(stem(&entry)));
-            build(&entry, &output, opt_level(release)).map(|()| ExitCode::SUCCESS)
+            let opt = opt_level(release);
+            match emit {
+                None => {
+                    let output = output.unwrap_or_else(|| PathBuf::from(stem(&entry)));
+                    build(&entry, &output, opt)
+                }
+                Some(kind) => {
+                    let output = output.unwrap_or_else(|| {
+                        PathBuf::from(format!("{}.{}", stem(&entry), kind.extension()))
+                    });
+                    emit_ir(&entry, &output, opt, kind)
+                }
+            }
+            .map(|()| ExitCode::SUCCESS)
         }
         Command::Run {
             entry,
@@ -184,7 +216,10 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
     root.join(".pleon-cache").join(profile)
 }
 
-fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
+fn check_entry(
+    entry: &Path,
+    output: &Path,
+) -> Result<(PathBuf, PathBuf, Vec<mir::Function>), Failure> {
     let path = path_str(entry);
     let source = read_source(entry)?;
     let (root, rel) = locate(entry)?;
@@ -196,6 +231,32 @@ fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
         )));
     }
     let funcs = check(&path, &root, &path_str(&rel), &source)?;
+    Ok((root, rel, funcs))
+}
+
+fn emit_ir(entry: &Path, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
+    let (_, _, funcs) = check_entry(entry, output)?;
+    match kind {
+        Emit::Mir => {
+            mir::validate_unit(&funcs)
+                .map_err(|e| Failure::Internal(format!("invalid MIR: {e}")))?;
+            let file = std::fs::File::create(output).map_err(user(output.display()))?;
+            let mut w = BufWriter::new(file);
+            funcs
+                .iter()
+                .try_for_each(|f| write!(w, "{f}"))
+                .and_then(|()| w.flush())
+                .map_err(user(output.display()))
+        }
+        Emit::LlvmIr => Codegen::new(opt)
+            .map_err(internal("LLVM"))?
+            .emit_unit(&funcs, Artifact::Ir, output)
+            .map_err(internal(output.display())),
+    }
+}
+
+fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
+    let (root, rel, funcs) = check_entry(entry, output)?;
     let cache = cache_dir(&root, opt);
     // Not skipping unchanged units yet: cache keys come in M3.
     let unit_obj = cache.join("obj").join(format!("{}.o", rel.display()));
@@ -204,7 +265,7 @@ fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     let obj_dir = unit_obj.parent().unwrap_or(&cache);
     std::fs::create_dir_all(obj_dir).map_err(internal(obj_dir.display()))?;
     let cg = Codegen::new(opt).map_err(internal("LLVM"))?;
-    cg.emit_unit(&funcs, &unit_obj)
+    cg.emit_unit(&funcs, Artifact::Object, &unit_obj)
         .map_err(internal(unit_obj.display()))?;
     cg.emit_glue(&[funcs[0].name.clone()], &glue)
         .map_err(internal(glue.display()))?;

@@ -28,7 +28,7 @@ What exists today:
 
 | Area | State |
 | --- | --- |
-| CLI | `build FILE [-o OUT] [--release]`, `run FILE [--release] [-- ARGS]`, `check FILE`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` is not read yet |
+| CLI | `build FILE [-o OUT] [--release] [--emit mir\|llvm-ir]`, `run FILE [--release] [-- ARGS]`, `check FILE`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` is not read yet |
 | Parsing | Prism parses a file; syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
 | Type checking | Types the subset with built-in `Integer` arithmetic and comparisons, `Integer#to_s`, `String#+ == != length`, `bool`, and `Kernel#puts`. Top-level `def`s are checked against `class Object` declarations in `sig/*.rbs` (Integer, String, bool, nil and void; required positional parameters only); `untyped` is an error. Conditions must be `bool`. A local keeps one type, and reading one not assigned on every path is an error. Produces the type table and call resolutions |
 | Closed-world checks | Rejects anything outside the subset (Integer, String and interpolated String literals, `true`/`false`/`nil` literals, `+ - * / %`, comparisons, `! && \|\|`, locals, `if`/`unless`/`while`/`until`, top-level `def` and `return`, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
@@ -111,6 +111,7 @@ Pleon compiles the `.rb` sources and takes type declarations only from `.rbs` fi
 | --- | --- |
 | `pleon build ENTRY [-o OUT] [--release]` | Type-check, compile with LLVM (`-O3` with `--release`), link an executable (`OUT` defaults to the entry's file stem) |
 | `pleon run ENTRY [--release] [-- ARGS...]` | Build into `.pleon-cache/`, then run |
+| `pleon build ENTRY --emit mir\|llvm-ir [-o OUT] [--release]` | Write the unit's MIR (`.mir`) or LLVM IR (`.ll`, after `-O3` with `--release`) instead of an executable |
 | `pleon check ENTRY` | Type-check only |
 
 Later, `ENTRY` will default to `entry` in `pleon.toml`.
