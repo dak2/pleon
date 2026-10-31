@@ -110,6 +110,13 @@ impl Env {
             Ty::String => "String".into(),
             Ty::Instance(c, _) => self.class(*c).name.to_string(),
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
+            Ty::Union(members) => match &members[..] {
+                [t, Ty::Nil] => format!("{}?", self.ruby_name(t)),
+                _ => {
+                    let names: Vec<_> = members.iter().map(|t| self.ruby_name(t)).collect();
+                    names.join(" | ")
+                }
+            },
             _ => "an object".into(),
         }
     }
@@ -212,7 +219,7 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
             let Some(repr) = ivar.ty.value_repr() else {
                 continue;
             };
-            if repr == Repr::Ptr {
+            if matches!(repr, Repr::Ptr | Repr::Tagged) {
                 pointers.push(slot);
             }
             ivar.offset = Some(next);
@@ -596,6 +603,11 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
     match node {
         RbsNode::BoolType(_) => Ok(Ty::Bool),
         RbsNode::NilType(_) => Ok(Ty::Nil),
+        RbsNode::OptionalType(t) => union(env, node, [resolve(env, &t.type_())?, Ty::Nil]),
+        RbsNode::UnionType(u) => {
+            let members = u.types().iter().map(|t| resolve(env, &t));
+            union(env, node, members.collect::<Result<Vec<_>, _>>()?)
+        }
         RbsNode::ClassInstanceType(t) => {
             let mut args = t.args().iter();
             let (first, second) = (args.next(), args.next());
@@ -620,6 +632,30 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
         }
         _ => unsupported(),
     }
+}
+
+fn union(
+    env: &Env,
+    node: &RbsNode<'_>,
+    members: impl IntoIterator<Item = Ty>,
+) -> Result<Ty, (RBSLocationRange, String)> {
+    let ty = Ty::union(members);
+    // Not two arrays: a tagged value tells only that it holds some array, not
+    // which element type.
+    if let Ty::Union(m) = &ty {
+        // Not a member without a boxed form: the union could not hold it.
+        if m.iter()
+            .any(|t| t.value_repr().is_some_and(|r| Boxed::of(r).is_none()))
+        {
+            let msg = format!("`{}` is not supported", env.ruby_name(&ty));
+            return Err((location(node), msg));
+        }
+        if m.iter().filter(|t| matches!(t, Ty::Array(_))).count() > 1 {
+            let msg = format!("`{}` is not supported", env.ruby_name(&ty));
+            return Err((location(node), msg));
+        }
+    }
+    Ok(ty)
 }
 
 fn top_level(name: &TypeNameNode<'_>) -> Option<String> {
@@ -684,6 +720,38 @@ pub enum Repr {
 
 const _: () = assert!(std::mem::size_of::<Ty>() <= 24);
 
+// What `Inst::Box` tags; a nullable pointer is a `Ptr` too, since nil is 0 in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boxed {
+    Int,
+    Bool,
+    Ptr,
+}
+
+impl Boxed {
+    pub fn repr(self) -> Repr {
+        match self {
+            Boxed::Int => Repr::I64,
+            Boxed::Bool => Repr::I8,
+            Boxed::Ptr => Repr::Ptr,
+        }
+    }
+
+    pub fn of(repr: Repr) -> Option<Boxed> {
+        [Boxed::Int, Boxed::Bool, Boxed::Ptr]
+            .into_iter()
+            .find(|b| b.repr() == repr)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Boxed::Int => "int",
+            Boxed::Bool => "bool",
+            Boxed::Ptr => "ptr",
+        }
+    }
+}
+
 impl Ty {
     pub fn repr(&self) -> Repr {
         match self {
@@ -712,6 +780,56 @@ impl Ty {
 
     pub fn value_repr(&self) -> Option<Repr> {
         Some(self.repr()).filter(|&r| r != Repr::None)
+    }
+
+    // Not in written order: sorted and deduplicated, so equal unions compare equal.
+    pub fn union(members: impl IntoIterator<Item = Ty>) -> Ty {
+        let mut flat: SmallVec<[Ty; 4]> = SmallVec::new();
+        for t in members {
+            match t {
+                Ty::Union(inner) => flat.extend(inner),
+                t => flat.push(t),
+            }
+        }
+        flat.sort_by_key(Ty::rank);
+        flat.dedup();
+        match flat.len() {
+            1 => flat.pop().expect("one member"),
+            _ => Ty::Union(flat.into_iter().collect()),
+        }
+    }
+
+    // Not derived `Ord`: nil sorts last so `T | nil` prints as `T?`.
+    fn rank(&self) -> (u8, u32) {
+        match self {
+            Ty::Int => (0, 0),
+            Ty::Float => (1, 0),
+            Ty::Bool => (2, 0),
+            Ty::Symbol => (3, 0),
+            Ty::String => (4, 0),
+            Ty::Array(_) => (5, 0),
+            Ty::Instance(c, _) => (6, c.0),
+            Ty::Nil => (u8::MAX, 0),
+            _ => (7, 0),
+        }
+    }
+
+    pub fn members(&self) -> &[Ty] {
+        match self {
+            Ty::Union(m) => m,
+            t => std::slice::from_ref(t),
+        }
+    }
+
+    pub fn has_nil(&self) -> bool {
+        self.members().contains(&Ty::Nil)
+    }
+
+    // Not covariant in `Array[T]` (S1): element types must match exactly.
+    pub fn fits(&self, want: &Ty) -> bool {
+        self == want
+            || (matches!(want, Ty::Union(_))
+                && self.members().iter().all(|t| want.members().contains(t)))
     }
 }
 
@@ -900,6 +1018,48 @@ mod tests {
     fn nilable_object_is_a_nullable_pointer() {
         let point = Ty::Instance(ClassId(1), Box::new([]));
         assert_eq!(Ty::Union(Box::new([point, Ty::Nil])).repr(), Repr::Ptr);
+    }
+
+    #[test]
+    fn resolves_optional_and_union_types() {
+        let (env, diags) = load(
+            "class P\nend\nclass Object\n  def f: (Integer?, P | nil, String | Integer | nil) -> (Integer | Integer)\n  def g: (Array[Integer] | Array[String]) -> void\n  def h: (Array[Integer?]) -> void\nend\n",
+        );
+        let p = Ty::Instance(env.class_named("P").unwrap(), Box::new([]));
+        let f = &env.object_methods["f"];
+        assert_eq!(
+            f.sig.params,
+            [
+                Ty::Union(Box::new([Ty::Int, Ty::Nil])),
+                Ty::Union(Box::new([p, Ty::Nil])),
+                Ty::Union(Box::new([Ty::Int, Ty::String, Ty::Nil])),
+            ]
+        );
+        assert_eq!(f.sig.ret, Ty::Int);
+        let names: Vec<_> = f.sig.params.iter().map(|t| env.ruby_name(t)).collect();
+        assert_eq!(names, ["Integer?", "P?", "Integer | String | nil"]);
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert!(diags[0].contains("`Array[Integer] | Array[String]` is not supported"));
+        assert!(diags[1].contains("`Array[Integer?]` is not supported"));
+    }
+
+    #[test]
+    fn a_member_fits_its_union_but_not_the_reverse() {
+        let opt = Ty::union([Ty::Nil, Ty::Int]);
+        let wide = Ty::union([Ty::String, opt.clone()]);
+        assert!(Ty::Int.fits(&opt) && Ty::Nil.fits(&opt) && opt.fits(&wide));
+        assert!(!opt.fits(&Ty::Int) && !wide.fits(&opt));
+        let ints = Ty::Array(Box::new(Ty::Int));
+        assert!(!ints.fits(&Ty::Array(Box::new(opt))));
+    }
+
+    #[test]
+    fn nilable_ivars_take_pointer_slots() {
+        let (env, diags) =
+            load("class P\n  @a: Integer?\n  @b: P?\n  @c: Integer\n  @d: bool | String\nend\n");
+        assert!(diags.is_empty(), "{diags:?}");
+        let p = env.class(env.class_named("P").unwrap());
+        assert_eq!(&*p.pointers, [0, 1, 3]);
     }
 
     #[test]

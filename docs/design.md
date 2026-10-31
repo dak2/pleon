@@ -252,12 +252,13 @@ Values with a single known type are kept unboxed; tagged values are used only fo
 
 | Low bits | Meaning |
 | --- | --- |
+| `0` | `nil` |
 | `...000` | Pointer to a heap object (8-byte aligned) |
-| `...1` | Integer (63-bit). Out of range is a pointer to a Bignum object |
+| `...1` | Integer (63-bit). Out of range is a pointer to a boxed Integer |
 | `...10` | Float (immediate with low bits rounded; values that cannot be represented are boxed) |
-| Fixed values | `nil`, `true`, `false`, Symbol (ID carried in `...1100`) |
+| Fixed values | `false` (`0x04`), `true` (`0x14`), Symbol (ID carried in `...1100`) |
 
-The layout is nearly the same as CRuby's VALUE, so existing knowledge applies when debugging and the runtime can borrow from CRuby's implementation.
+The layout is nearly the same as CRuby's VALUE, so existing knowledge applies when debugging and the runtime can borrow from CRuby's implementation. Unlike CRuby, `nil` is 0: a nil nullable pointer, a nil tagged value and a zeroed instance variable are then the same word.
 
 **Object layout**
 

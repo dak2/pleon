@@ -62,6 +62,7 @@ impl MethodId {
     pub const ARRAY_EACH_WITH_INDEX: MethodId = MethodId(26);
     pub const ARRAY_MAP: MethodId = MethodId(27);
     pub const ARRAY_SELECT: MethodId = MethodId(28);
+    pub const NIL_P: MethodId = MethodId(29);
 
     const FIRST_DEF: u32 = 1 << 16;
 
@@ -78,6 +79,7 @@ pub const PUTS_INT: u32 = 0;
 pub const PUTS_BOOL: u32 = 1;
 pub const PUTS_STRING: u32 = 2;
 pub const PUTS_ARRAY: u32 = 3;
+pub const PUTS_UNION: u32 = 4;
 
 // Not looked up in RBS: loading lands in C2.
 // Not an `FnSig`: built-ins take at most one argument, and `Sigs` shares one
@@ -300,6 +302,8 @@ pub struct TypeTable {
     pub news: FxHashMap<NodeId, NewInfo>,
     // Calls whose block has a `break`: whether its value is the call's.
     pub breaks: FxHashMap<NodeId, bool>,
+    // Expressions whose value widens to a union, keyed by the innermost node.
+    pub coercions: FxHashMap<NodeId, Ty>,
 }
 
 #[derive(Debug, Default)]
@@ -360,7 +364,7 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
     }
 }
 
-// Not flow-sensitive types yet: joining differing types needs unions.
+// Not flow-sensitive types yet: a local keeps the type it first gets.
 // Not a separate map for ivars: `initialize` needs the same
 // definite-assignment checks as locals, keyed by their `@` names.
 #[derive(Default)]
@@ -749,8 +753,9 @@ impl<'a> Checker<'a, '_> {
         self.in_init = class.is_some() && name == "initialize";
         if let Some(c) = class {
             for ivar in &self.env.class(c).ivars {
-                // Not unassigned for nil: Ruby starts every ivar as nil.
-                let assigned = !self.in_init || ivar.ty == Ty::Nil;
+                // Not unassigned when it holds nil: Ruby starts every ivar
+                // as nil, and a zeroed slot reads as nil.
+                let assigned = !self.in_init || ivar.ty.has_nil();
                 self.declare(&ivar.name, ivar.ty.clone(), assigned);
             }
         }
@@ -828,6 +833,7 @@ impl<'a> Checker<'a, '_> {
             }
             Some(a) if decl.void => self.expr(a, true),
             Some(a) => self.expr_want(a, &decl.sig.ret),
+            None if decl.sig.ret.has_nil() => Some(decl.sig.ret.clone()),
             None => Some(Ty::Nil),
         };
         if let Some(ty) = ty.filter(|ty| !decl.void && ty != &decl.sig.ret) {
@@ -944,19 +950,39 @@ impl<'a> Checker<'a, '_> {
         } else if let Some(n) = node.as_if_node() {
             let ok = self.condition(&n.predicate());
             let otherwise = n.subsequent();
-            self.branches(node, ok, used, want, n.statements(), |cx| match otherwise {
-                Some(s) => match s.as_else_node() {
-                    Some(e) => cx.statements(e.statements(), used, want),
-                    None => cx.expr_as(&s, used, want),
+            let lasts = [
+                last(n.statements()),
+                n.subsequent().and_then(|s| match s.as_else_node() {
+                    Some(e) => last(e.statements()),
+                    None => Some(s),
+                }),
+            ];
+            let ty = self.branches(
+                node,
+                used,
+                want,
+                lasts,
+                n.statements(),
+                |cx| match otherwise {
+                    Some(s) => match s.as_else_node() {
+                        Some(e) => cx.statements(e.statements(), used, want),
+                        None => cx.expr_as(&s, used, want),
+                    },
+                    None => Some(Ty::Nil),
                 },
-                None => Some(Ty::Nil),
-            })?
+            );
+            ty.filter(|_| ok)?
         } else if let Some(n) = node.as_unless_node() {
             let ok = self.condition(&n.predicate());
             let then_ = n.else_clause().and_then(|e| e.statements());
-            self.branches(node, ok, used, want, then_, |cx| {
+            let lasts = [
+                last(n.else_clause().and_then(|e| e.statements())),
+                last(n.statements()),
+            ];
+            let ty = self.branches(node, used, want, lasts, then_, |cx| {
                 cx.statements(n.statements(), used, want)
-            })?
+            });
+            ty.filter(|_| ok)?
         } else if let Some(n) = node.as_while_node() {
             self.loop_(&n.predicate(), n.statements())?
         } else if let Some(n) = node.as_until_node() {
@@ -1007,7 +1033,22 @@ impl<'a> Checker<'a, '_> {
             unreachable!("validated")
         };
         record(&mut self.checked.table.node_types, node, ty.clone());
-        Some(ty)
+        match want {
+            Some(w) if w != &ty && ty.fits(w) => {
+                self.coerce(node, w.clone());
+                Some(w.clone())
+            }
+            _ => Some(ty),
+        }
+    }
+
+    // Not an error on a second widening: a branch value widened to `want`
+    // widens again when its sibling makes the `if` a larger union.
+    fn coerce(&mut self, node: &Node<'_>, to: Ty) {
+        if let Some(paren) = node.as_parentheses_node() {
+            return self.coerce(&front::inner(&paren).expect("validated"), to);
+        }
+        self.checked.table.coercions.insert(NodeId::of(node), to);
     }
 
     fn operator_write(
@@ -1173,6 +1214,8 @@ impl<'a> Checker<'a, '_> {
         let (method, overload, sig) = if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
             (method, 0, Rc::clone(&decl.sig))
+        } else if let (Some(_), "nil?", []) = (&site.receiver, name, args) {
+            (MethodId::NIL_P, 0, self.sigs.get(None, &Ty::Bool))
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);
@@ -1182,9 +1225,7 @@ impl<'a> Checker<'a, '_> {
                 // Not `T` like RBS core: Ruby gives nil outside the array, and
                 // `[]=` pads with nil, which only `T?` can hold.
                 "[]" | "[]=" => {
-                    let msg = format!(
-                        "`Array#{name}` needs optional types, which are not supported yet; use `fetch` and `<<`"
-                    );
+                    let msg = format!("`Array#{name}` is not supported yet; use `fetch` and `<<`");
                     return self.error(node, msg);
                 }
                 "<<" | "push" => (
@@ -1210,6 +1251,16 @@ impl<'a> Checker<'a, '_> {
             }
             let sig = self.sigs.get(Some(array), &Ty::Nil);
             (MethodId::KERNEL_PUTS, PUTS_ARRAY, sig)
+        } else if let Some(union @ Ty::Union(_)) = first
+            .as_ref()
+            .filter(|_| site.receiver.is_none() && name == "puts")
+        {
+            if !printable(union) {
+                let msg = format!("cannot `puts` {} yet", env.ruby_name(union));
+                return self.error(node, msg);
+            }
+            let sig = self.sigs.get(Some(union), &Ty::Nil);
+            (MethodId::KERNEL_PUTS, PUTS_UNION, sig)
         } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
             (
                 b.method,
@@ -1622,6 +1673,7 @@ impl<'a> Checker<'a, '_> {
             };
             match got {
                 Some(got) if &got == want => {}
+                Some(got) if got.fits(want) => self.coerce(arg, want.clone()),
                 Some(got) => {
                     let msg = format!(
                         "type mismatch: `{name}` expects {}, got {}",
@@ -1841,9 +1893,9 @@ impl<'a> Checker<'a, '_> {
     fn branches<'pr>(
         &mut self,
         node: &Node<'_>,
-        cond_ok: bool,
         used: bool,
         want: Option<&Ty>,
+        lasts: [Option<Node<'pr>>; 2],
         then_: Option<StatementsNode<'pr>>,
         else_: impl FnOnce(&mut Self) -> Option<Ty>,
     ) -> Option<Ty> {
@@ -1863,27 +1915,53 @@ impl<'a> Checker<'a, '_> {
         }
         self.reachable = then_reached || else_reached;
         if !used {
-            return cond_ok.then_some(Ty::Nil);
+            return Some(Ty::Nil);
         }
         // Not joined with a branch that returned: its value never arrives.
         let ty = match (then_reached, else_reached) {
-            (true, true) => {
-                let (t, e) = (t?, e?);
-                if t != e {
-                    let msg = format!(
-                        "branches have different types: {} and {}",
-                        self.env.ruby_name(&t),
-                        self.env.ruby_name(&e)
-                    );
-                    return self.error(node, msg);
-                }
-                t
-            }
+            (true, true) => self.join_arms(node, want, [t?, e?], lasts)?,
             (true, false) => t?,
             (false, true) => e?,
             (false, false) => Ty::Nil,
         };
-        cond_ok.then_some(ty)
+        Some(ty)
+    }
+
+    // The union of both arms, or `want` when both fit it; each arm's last
+    // value widens to it. An arm without one is nil, which MIR fills in.
+    fn join_arms(
+        &mut self,
+        node: &Node<'_>,
+        want: Option<&Ty>,
+        arms: [Ty; 2],
+        lasts: [Option<Node<'_>>; 2],
+    ) -> Option<Ty> {
+        let [t, e] = &arms;
+        if t == e {
+            return Some(t.clone());
+        }
+        let joined = match want {
+            Some(w) if t.fits(w) && e.fits(w) => w.clone(),
+            _ => Ty::union([t.clone(), e.clone()]),
+        };
+        let arrays = joined
+            .members()
+            .iter()
+            .filter(|m| matches!(m, Ty::Array(_)));
+        if arrays.count() > 1 {
+            let msg = format!(
+                "branches have different types: {} and {}",
+                self.env.ruby_name(t),
+                self.env.ruby_name(e)
+            );
+            return self.error(node, msg);
+        }
+        for (ty, last) in arms.iter().zip(&lasts) {
+            if let Some(last) = last.as_ref().filter(|_| ty != &joined) {
+                self.coerce(last, joined.clone());
+            }
+        }
+        Some(joined)
     }
 
     fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>) -> Option<Ty> {
@@ -1930,6 +2008,10 @@ pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
     }
 }
 
+fn last<'pr>(stmts: Option<StatementsNode<'pr>>) -> Option<Node<'pr>> {
+    stmts.and_then(|s| s.body().iter().last())
+}
+
 fn is_empty_array(node: &Node<'_>) -> bool {
     node.as_array_node()
         .is_some_and(|a| a.elements().iter().next().is_none())
@@ -1940,6 +2022,7 @@ fn printable(ty: &Ty) -> bool {
     match ty {
         Ty::Int | Ty::Bool | Ty::String => true,
         Ty::Array(elem) => printable(elem),
+        Ty::Union(members) => members.iter().all(|m| m == &Ty::Nil || printable(m)),
         _ => false,
     }
 }

@@ -33,6 +33,7 @@ pub struct Header {
 // Not assigned by the glue unit: core classes have fixed IDs.
 pub const CLASS_STRING: u32 = 1;
 pub const CLASS_ARRAY: u32 = 2;
+pub const CLASS_INTEGER: u32 = 3;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -50,6 +51,24 @@ pub const ELEM_OBJECT: u32 = 4;
 // Not packed by element size: one 8-byte slot per element keeps the layout
 // independent of the element type, and each slot holds its value at its start.
 pub const ELEM_SLOT: usize = 8;
+
+// Tagged values hold a union's member in one word. Not CRuby's `Qnil`:
+// nil is 0, so zeroed memory and a nil nullable pointer read as nil.
+pub const TAG_NIL: u64 = 0;
+pub const TAG_FALSE: u64 = 0x04;
+pub const TAG_TRUE: u64 = 0x14;
+// An Integer is `n << 1 | 1` when it fits in 63 bits, else a boxed `RInteger`.
+pub const TAG_INT: u64 = 1;
+
+pub fn is_object(tagged: u64) -> bool {
+    tagged & 7 == 0 && tagged != TAG_NIL
+}
+
+#[repr(C)]
+pub struct RInteger {
+    pub header: Header,
+    pub value: i64,
+}
 
 // Not elements inline: `<<` grows the buffer, and the array must keep its address.
 #[repr(C)]
@@ -281,6 +300,53 @@ unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
             }
         }
         _ => unreachable!("the checker rejects `puts` of objects"),
+    }
+}
+
+// Not called for every tagged Integer: generated code tags those that fit
+// in 63 bits inline.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_box_int(value: i64) -> *mut RInteger {
+    let obj = gc::alloc(Layout::new::<RInteger>(), false, &[])
+        .as_ptr()
+        .cast::<RInteger>();
+    // SAFETY: `obj` is a fresh allocation sized for an `RInteger`.
+    unsafe {
+        obj.write(RInteger {
+            header: Header {
+                class_id: CLASS_INTEGER,
+                flags: 0,
+                class: std::ptr::null(),
+            },
+            value,
+        });
+    }
+    obj
+}
+
+/// # Safety
+/// `value` must be a tagged value of a printable union.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_puts_tagged(value: u64) {
+    match value {
+        TAG_NIL => with_stdout(|out| {
+            let _ = out.write_all(b"\n");
+        }),
+        TAG_FALSE => pleon_rt_puts_bool(0),
+        TAG_TRUE => pleon_rt_puts_bool(1),
+        v if v & TAG_INT != 0 => pleon_rt_puts_i64(v as i64 >> 1),
+        v => {
+            let obj = v as usize as *const Header;
+            // SAFETY: the word is a live object of a printable member.
+            unsafe {
+                match (*obj).class_id {
+                    CLASS_INTEGER => pleon_rt_puts_i64((*obj.cast::<RInteger>()).value),
+                    CLASS_STRING => pleon_rt_puts_str(obj.cast()),
+                    CLASS_ARRAY => pleon_rt_puts_array(obj.cast()),
+                    c => unreachable!("class {c} is not printable"),
+                }
+            }
+        }
     }
 }
 

@@ -21,11 +21,14 @@ use inkwell::values::{
     PointerValue,
 };
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
-use pleon_runtime::{CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RString};
+use pleon_runtime::{
+    CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RString, TAG_FALSE, TAG_INT,
+    TAG_NIL, TAG_TRUE,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use crate::mir::{self, BlockId, CmpOp, Function, Inst, RuntimeFn, Value};
+use crate::mir::{self, BlockId, Boxed, CmpOp, Function, Inst, RuntimeFn, Value};
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -674,6 +677,45 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.set(*dst, ctx.i8_type().const_int(u64::from(*val), false))
             }
             Inst::ConstFloat { dst, val } => self.set(*dst, ctx.f64_type().const_float(*val)),
+            Inst::ConstNil { dst } => match self.f.repr(*dst) {
+                Repr::Ptr => self.set(*dst, self.unit.ptr().into_pointer_type().const_null()),
+                _ => self.set(*dst, i64t.const_int(TAG_NIL, false)),
+            },
+            Inst::Box { dst, val, from } => {
+                let v = match from {
+                    Boxed::Int => self.box_int(*val)?,
+                    Boxed::Bool => {
+                        let bd = self.b();
+                        let b = bd
+                            .build_int_z_extend(self.int(*val)?, i64t, "")
+                            .map_err(err)?;
+                        let shift = i64t
+                            .const_int(u64::from((TAG_TRUE ^ TAG_FALSE).trailing_zeros()), false);
+                        let b = bd.build_left_shift(b, shift, "").map_err(err)?;
+                        bd.build_or(b, i64t.const_int(TAG_FALSE, false), "")
+                            .map_err(err)?
+                    }
+                    Boxed::Ptr => {
+                        let p = self.get(*val)?.into_pointer_value();
+                        self.b().build_ptr_to_int(p, i64t, "").map_err(err)?
+                    }
+                };
+                self.set(*dst, v);
+            }
+            Inst::IsNil { dst, val } => {
+                let bd = self.b();
+                let c = match self.get(*val)? {
+                    BasicValueEnum::PointerValue(p) => bd.build_is_null(p, "").map_err(err)?,
+                    v => {
+                        let v = v.into_int_value();
+                        let nil = i64t.const_int(TAG_NIL, false);
+                        bd.build_int_compare(IntPredicate::EQ, v, nil, "")
+                            .map_err(err)?
+                    }
+                };
+                let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::IAddNsw { dst, a, b } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let v = self.b().build_int_nsw_add(a, b, "").map_err(err)?;
@@ -973,6 +1015,47 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let slot = self.b().build_phi(self.unit.ptr(), "").map_err(err)?;
         slot.add_incoming(&[(&fast, room), (&slow, full)]);
         Ok(slot.as_basic_value().into_pointer_value())
+    }
+
+    // Not a runtime call per tag: an Integer that fits in 63 bits is tagged
+    // inline; only the rest are boxed.
+    fn box_int(&mut self, val: Value) -> Result<IntValue<'ctx>, String> {
+        let n = self.int(val)?;
+        let i64t = self.unit.ctx.i64_type();
+        let one = i64t.const_int(1, false);
+        let (fast, slow) = (
+            self.after("tag_int")?,
+            self.unit.ctx.append_basic_block(self.func, "box_int"),
+        );
+        let join = self.unit.ctx.append_basic_block(self.func, "tagged");
+        let bd = self.b();
+        let shifted = bd.build_left_shift(n, one, "").map_err(err)?;
+        let back = bd.build_right_shift(shifted, one, true, "").map_err(err)?;
+        let fits = bd
+            .build_int_compare(IntPredicate::EQ, back, n, "")
+            .map_err(err)?;
+        bd.build_conditional_branch(fits, fast, slow).map_err(err)?;
+        bd.position_at_end(fast);
+        let tagged = bd
+            .build_or(shifted, i64t.const_int(TAG_INT, false), "")
+            .map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(slow);
+        let f = self.unit.runtime(RuntimeFn::BoxInt);
+        let bd = self.b();
+        let boxed = bd.build_call(f, &[n.into()], "").map_err(err)?;
+        let boxed = boxed
+            .try_as_basic_value()
+            .basic()
+            .ok_or("box_int returned void")?;
+        let boxed = bd
+            .build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
+            .map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(i64t, "").map_err(err)?;
+        phi.add_incoming(&[(&tagged, fast), (&boxed, slow)]);
+        Ok(phi.as_basic_value().into_int_value())
     }
 
     fn truthy(&self, v: Value) -> Result<IntValue<'ctx>, String> {

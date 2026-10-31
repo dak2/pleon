@@ -1,0 +1,278 @@
+fn main {
+b0:
+  v0 = const true
+  v1 = call f1(v0)
+  v2 = isnil v1
+  call.runtime puts_bool(v2)
+  v3 = const false
+  v4 = call f1(v3)
+  call.runtime puts_tagged(v4)
+  v5 = const 3
+  v6 = call f2(v5)
+  v7 = isnil v6
+  call.runtime puts_bool(v7)
+  v8 = const 20
+  v9 = call f2(v8)
+  call.runtime puts_tagged(v9)
+  v10 = const 4
+  v11 = const nil
+  v12 = isnil v11
+  call.runtime puts_bool(v12)
+  v13 = box.int v10
+  v14 = isnil v13
+  call.runtime puts_bool(v14)
+  jump b1
+b1:
+  v15 = const 48
+  v16 = const 24
+  v17 = const class [0, 1, 2, 3]
+  v18 = call.runtime alloc(v15, v16, v17)
+  call f10(v18)
+  v19 = call f11(v18)
+  v20 = isnil v19
+  call.runtime puts_bool(v20)
+  v21 = call f14(v18)
+  v22 = isnil v21
+  call.runtime puts_bool(v22)
+  v23 = const 5
+  call f12(v18, v23)
+  v24 = const false
+  call f15(v18, v24)
+  v25 = call f11(v18)
+  call.runtime puts_tagged(v25)
+  v26 = call f14(v18)
+  call.runtime puts_tagged(v26)
+  call f13(v18)
+  v27 = call f11(v18)
+  v28 = isnil v27
+  call.runtime puts_bool(v28)
+  v29 = call f6(v18)
+  v30 = isnil v29
+  call.runtime puts_bool(v30)
+  v31 = const 9
+  v32 = box.int v31
+  v33 = call f7(v18, v32)
+  v34 = const true
+  v35 = box.bool v34
+  v36 = call f9(v18, v35)
+  v37 = call f6(v18)
+  call.runtime puts_tagged(v37)
+  v38 = call f8(v18)
+  call.runtime puts_tagged(v38)
+  v39 = const 0
+  v40 = call f4(v39)
+  v41 = isnil v40
+  call.runtime puts_bool(v41)
+  v42 = const 1
+  v43 = call f4(v42)
+  call.runtime puts_tagged(v43)
+  v44 = const 9
+  v45 = call f4(v44)
+  call.runtime puts_tagged(v45)
+  v46 = const 2
+  v47 = call f4(v46)
+  call.runtime puts_tagged(v47)
+  v48 = const -1
+  v49 = call f5(v48)
+  call.runtime puts_tagged(v49)
+  v50 = const 1
+  v51 = call f5(v50)
+  v52 = isnil v51
+  call.runtime puts_bool(v52)
+  v53 = const 0
+  v54 = call f17(v53)
+  v55 = isnil v54
+  call.runtime puts_bool(v55)
+  v56 = const 4
+  v57 = call f17(v56)
+  call.runtime puts_tagged(v57)
+  v58 = const true
+  v59 = call f16(v58)
+  v60 = isnil v59
+  call.runtime puts_bool(v60)
+  ret
+}
+fn bare_return {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const nil
+  ret v1
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v2 = const 1
+  v3 = box.int v2
+  ret v3
+}
+fn bare_in_loop {
+b0(v0: I64):
+  v1 = const 0
+  jump b1(v1)
+b1(v2: I64):
+  v3 = const 10
+  v4 = icmp.slt v2, v3
+  br v4, b2, b3
+b2:
+  v5 = icmp.eq v2, v0
+  br v5, b4, b5
+b3:
+  v9 = box.int v2
+  ret v9
+b4:
+  v6 = const nil
+  ret v6
+b5:
+  jump b7
+b6:
+  unreachable
+b7:
+  v7 = const 1
+  v8 = iadd.ovf v2, v7 else b8
+  jump b1(v8)
+b8:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn each_maybe {
+b0:
+  unreachable
+}
+fn classify {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const nil
+  jump b6(v3)
+b2:
+  v4 = const 1
+  v5 = icmp.eq v0, v4
+  br v5, b3, b4
+b3:
+  v6 = const 7
+  v7 = box.int v6
+  jump b5(v7)
+b4:
+  v8 = const 5
+  v9 = icmp.sgt v0, v8
+  v10 = box.bool v9
+  jump b5(v10)
+b5(v11: Tagged):
+  jump b6(v11)
+b6(v12: Tagged):
+  ret v12
+}
+fn neg_label {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.sgt v0, v1
+  br v2, b1, b2
+b1:
+  v6 = const nil
+  jump b3(v6)
+b2:
+  v3 = const "neg"
+  v4 = box.ptr v3
+  jump b3(v4)
+b3(v5: Tagged):
+  ret v5
+}
+fn Cell#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Cell#count= {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret v1
+}
+fn Cell#flag {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn Cell#flag= {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 24, v1
+  ret v1
+}
+fn Cell#initialize {
+b0(v0: Ptr):
+  v1 = const nil
+  ivar.set v0, 16, v1
+  v2 = const nil
+  ivar.set v0, 24, v2
+  ret
+}
+fn Cell#n {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 32
+  ret v1
+}
+fn Cell#set_n {
+b0(v0: Ptr, v1: I64):
+  v2 = box.int v1
+  ivar.set v0, 32, v2
+  ret
+}
+fn Cell#clear_n {
+b0(v0: Ptr):
+  v1 = const nil
+  ivar.set v0, 32, v1
+  ret
+}
+fn Cell#ok {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 40
+  ret v1
+}
+fn Cell#set_ok {
+b0(v0: Ptr, v1: I8):
+  v2 = box.bool v1
+  ivar.set v0, 40, v2
+  ret
+}
+fn pointer_union {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 48
+  v2 = const 24
+  v3 = const class [0, 1, 2, 3]
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f10(v4)
+  v5 = box.ptr v4
+  ret v5
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v6 = const 3
+  v7 = box.int v6
+  ret v7
+}
+fn walk {
+b0(v0: I64):
+  v1 = const nil
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: Tagged, v4: I64):
+  v5 = icmp.slt v4, v0
+  br v5, b2, b3
+b2:
+  v6 = box.int v4
+  v7 = const 1
+  v8 = iadd.ovf v4, v7 else b4
+  jump b1(v6, v8)
+b3:
+  ret v3
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}

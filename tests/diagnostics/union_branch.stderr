@@ -1,0 +1,1 @@
+tests/diagnostics/union_branch.rb:2:3: error: branches have different types: Array[Integer]? and Array[String]

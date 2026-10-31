@@ -1,1 +1,1 @@
-y = if true then 1 end
+y = if true then [1] else ["a"] end
