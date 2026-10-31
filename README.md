@@ -177,6 +177,21 @@ $ cargo test
 $ cargo clippy --all-targets -- -D warnings
 ```
 
+To try a program, run [`examples/fizzbuzz`](examples/fizzbuzz) with the `pleon` you just built. It links each program with `libpleon_runtime.a` from its own directory, so run it from `target/debug/` (or `target/release/`):
+
+```console
+$ target/debug/pleon run examples/fizzbuzz/fizzbuzz.rb
+1
+2
+Fizz
+...
+fib(30) = 832040
+$ target/debug/pleon run --release examples/fizzbuzz/fizzbuzz.rb
+$ target/debug/pleon build --release examples/fizzbuzz/fizzbuzz.rb -o fizzbuzz && ./fizzbuzz
+```
+
+Method types come from `sig/**/*.rbs` under the project root: the nearest directory with a `pleon.toml`, or the entry's directory if there is none. Objects go to `.pleon-cache/` there.
+
 Differential tests compare against `ruby` on PATH; without it they are skipped locally and fail in CI. `UPDATE_EXPECT=1 cargo test` rewrites expected files (diagnostics, MIR snapshots).
 
 ## License

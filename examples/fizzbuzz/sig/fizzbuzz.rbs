@@ -1,0 +1,6 @@
+class Object
+  private
+
+  def fizzbuzz: (Integer n) -> String
+  def fib: (Integer n) -> Integer
+end
