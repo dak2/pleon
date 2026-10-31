@@ -193,3 +193,40 @@ fn cache_location_does_not_depend_on_cwd() {
     assert!(!dir.join("sub/.pleon-cache").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn build_emits_mir_and_llvm_ir() {
+    let dir = std::env::temp_dir().join(format!("pleon-emit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("sum.rb"), "puts 1 + 2\n").unwrap();
+    for (kind, file, needle) in [
+        ("mir", "sum.mir", "iadd.ovf"),
+        ("llvm-ir", "sum.ll", "define"),
+    ] {
+        let out = pleon()
+            .current_dir(&dir)
+            .args(["build", "sum.rb", "--emit", kind])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert!(read(dir.join(file)).contains(needle), "{kind}");
+    }
+    assert!(!dir.join("sum").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn emit_default_name_keeps_dotted_stem() {
+    let dir = std::env::temp_dir().join(format!("pleon-emit-dotted-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app.v2.rb"), "puts 1\n").unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "app.v2.rb", "--emit", "mir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(dir.join("app.v2.mir").is_file());
+    assert!(!dir.join("app.mir").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

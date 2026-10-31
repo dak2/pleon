@@ -73,7 +73,7 @@ impl Codegen {
         Ok(Codegen { machine, opt })
     }
 
-    pub fn emit_unit(&self, funcs: &[Function], out: &Path) -> Result<(), String> {
+    pub fn emit_unit(&self, funcs: &[Function], kind: Artifact, out: &Path) -> Result<(), String> {
         mir::validate_unit(funcs)?;
         let ctx = Context::create();
         let mut unit = Unit::new(&ctx, "unit", &self.machine);
@@ -84,7 +84,7 @@ impl Codegen {
         for (f, &func) in funcs.iter().zip(&fns) {
             FnCx::new(&mut unit, f, func, &fns).translate()?;
         }
-        unit.finish(self.opt == OptLevel::Release, out)
+        unit.finish(self.opt == OptLevel::Release, kind, out)
     }
 
     pub fn emit_glue(&self, unit_inits: &[String], out: &Path) -> Result<(), String> {
@@ -114,7 +114,7 @@ impl Codegen {
         }
         b.build_return(Some(&i32t.const_zero())).map_err(err)?;
         // Not optimized: the body is a straight line of calls.
-        unit.finish(false, out)
+        unit.finish(false, Artifact::Object, out)
     }
 }
 
@@ -191,6 +191,12 @@ fn is_macos_version(s: &str) -> bool {
         && parts
             .iter()
             .all(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()))
+}
+
+#[derive(Clone, Copy)]
+pub enum Artifact {
+    Object,
+    Ir,
 }
 
 struct Unit<'ctx, 'm> {
@@ -398,16 +404,20 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         Ok(func)
     }
 
-    fn finish(self, optimize: bool, out: &Path) -> Result<(), String> {
+    fn finish(self, optimize: bool, kind: Artifact, out: &Path) -> Result<(), String> {
         self.module.verify().map_err(err)?;
         if optimize {
             self.module
                 .run_passes("default<O3>", self.machine, PassBuilderOptions::create())
                 .map_err(err)?;
         }
-        self.machine
-            .write_to_file(&self.module, FileType::Object, out)
-            .map_err(err)
+        match kind {
+            Artifact::Object => self
+                .machine
+                .write_to_file(&self.module, FileType::Object, out)
+                .map_err(err),
+            Artifact::Ir => self.module.print_to_file(out).map_err(err),
+        }
     }
 }
 
@@ -764,7 +774,7 @@ mod tests {
     }
 
     fn emit_unit(funcs: &[Function], opt: OptLevel) -> Result<Vec<u8>, String> {
-        emit_bytes(opt, |c, out| c.emit_unit(funcs, out))
+        emit_bytes(opt, |c, out| c.emit_unit(funcs, Artifact::Object, out))
     }
 
     fn emit_glue(inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {

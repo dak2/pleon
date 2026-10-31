@@ -275,7 +275,9 @@ mod tests {
         f.validate().unwrap();
         let unit = dir.join("spike.o");
         let backend = codegen::Codegen::new(opt).unwrap();
-        backend.emit_unit(&[f], &unit).unwrap();
+        backend
+            .emit_unit(&[f], codegen::Artifact::Object, &unit)
+            .unwrap();
         let glue = glue_object(&dir);
         backend.emit_glue(&[init], &glue).unwrap();
         let job = LinkJob {
