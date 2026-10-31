@@ -24,13 +24,13 @@ What exists today:
 | Type checking | Only the data types for the result (type table, call resolutions, narrowings, diagnostics). No checker |
 | Closed-world checks | A name-based list of forbidden calls (`eval`, `define_method`, `load`, ...). Not run on any source |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
-| MIR | Instruction, block and function definitions. No construction from source, no optimization passes |
-| Code generation | Symbol name mangling only. Cranelift is not a dependency yet |
-| Linking | A wrapper that runs `cc` (or `$CC`) on object files and the runtime. Nothing calls it yet |
+| MIR | Instructions, a text printer and a validator. No construction from source, no optimization passes |
+| Code generation | MIR → Cranelift → object file, plus the `main` glue object. Tested on hand-built MIR only |
+| Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested on hand-built MIR only |
 | Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
 
-The only dependency is `clap`. `cargo test` runs 6 unit tests.
+Dependencies are `clap`, Cranelift and `object` (to stamp the Mach-O build version, which Cranelift leaves out).
 
 ## Goals
 
