@@ -1,0 +1,16 @@
+class Object
+  def lookup: (Integer i) -> Integer?
+  def halve: (Integer? n) -> Integer
+  def show_value: (Integer | String | nil v) -> String
+  def length_of: (String? s) -> Integer
+  def count_set: (Integer? a, Integer? b) -> Integer
+  def first_long: (Array[String] words) -> String?
+end
+
+class Box
+  attr_accessor item: Box?
+  attr_reader weight: Integer
+
+  def initialize: (Integer weight) -> void
+  def total: () -> Integer
+end

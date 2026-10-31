@@ -1,6 +1,5 @@
 tests/diagnostics/unions.rb:9:12: error: type mismatch: `maybe` expects Integer?, got String
 tests/diagnostics/unions.rb:11:6: error: undefined method `+` for Integer?
 tests/diagnostics/unions.rb:12:16: error: type mismatch: `needs_int` expects Integer, got Integer?
-tests/diagnostics/unions.rb:13:4: error: condition must be bool, got Integer?
 tests/diagnostics/unions.rb:16:1: error: `x` holds Integer?; cannot assign String
 tests/diagnostics/unions.rb:17:9: error: cannot interpolate Integer? yet

@@ -22,13 +22,13 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
-    CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RString, TAG_FALSE, TAG_INT,
-    TAG_NIL, TAG_TRUE,
+    CLASS_INTEGER, CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RInteger,
+    RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use crate::mir::{self, BlockId, Boxed, CmpOp, Function, Inst, RuntimeFn, Value};
+use crate::mir::{self, BlockId, Boxed, CmpOp, Function, Inst, RuntimeFn, Test, Value};
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -702,6 +702,35 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 };
                 self.set(*dst, v);
             }
+            Inst::Unbox { dst, val, to } => {
+                let v = self.int(*val)?;
+                let bd = self.b();
+                let out: BasicValueEnum = match to {
+                    Boxed::Int => self.unbox_int(v)?.into(),
+                    Boxed::Bool => {
+                        let t = i64t.const_int(TAG_TRUE, false);
+                        let c = bd
+                            .build_int_compare(IntPredicate::EQ, v, t, "")
+                            .map_err(err)?;
+                        bd.build_int_z_extend(c, ctx.i8_type(), "")
+                            .map_err(err)?
+                            .into()
+                    }
+                    Boxed::Ptr => bd
+                        .build_int_to_ptr(v, self.unit.ptr().into_pointer_type(), "")
+                        .map_err(err)?
+                        .into(),
+                };
+                self.set(*dst, out);
+            }
+            Inst::Test { dst, val, test } => {
+                let c = self.test(*val, *test)?;
+                let v = self
+                    .b()
+                    .build_int_z_extend(c, ctx.i8_type(), "")
+                    .map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::IsNil { dst, val } => {
                 let bd = self.b();
                 let c = match self.get(*val)? {
@@ -1055,6 +1084,121 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         bd.position_at_end(join);
         let phi = bd.build_phi(i64t, "").map_err(err)?;
         phi.add_incoming(&[(&tagged, fast), (&boxed, slow)]);
+        Ok(phi.as_basic_value().into_int_value())
+    }
+
+    fn test(&mut self, val: Value, test: Test) -> Result<IntValue<'ctx>, String> {
+        let i64t = self.unit.ctx.i64_type();
+        let v = match self.get(val)? {
+            // Not a tag check: a nullable pointer is true unless null.
+            BasicValueEnum::PointerValue(p) => {
+                return self.b().build_is_not_null(p, "").map_err(err);
+            }
+            v => v.into_int_value(),
+        };
+        let bd = self.b();
+        let is = |a: u64| bd.build_int_compare(IntPredicate::EQ, v, i64t.const_int(a, false), "");
+        match test {
+            Test::Truthy => {
+                let rest = bd
+                    .build_and(v, i64t.const_int(!TAG_FALSE, false), "")
+                    .map_err(err)?;
+                bd.build_int_compare(IntPredicate::NE, rest, i64t.const_zero(), "")
+                    .map_err(err)
+            }
+            Test::Bool => {
+                let (f, t) = (is(TAG_FALSE).map_err(err)?, is(TAG_TRUE).map_err(err)?);
+                bd.build_or(f, t, "").map_err(err)
+            }
+            Test::Int => {
+                let low = bd
+                    .build_and(v, i64t.const_int(TAG_INT, false), "")
+                    .map_err(err)?;
+                let fixnum = bd
+                    .build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
+                    .map_err(err)?;
+                let boxed = self.class_is(v, CLASS_INTEGER)?;
+                self.b().build_or(fixnum, boxed, "").map_err(err)
+            }
+            Test::Class(c) => self.class_is(v, c),
+        }
+    }
+
+    // Not a load on every value: only an object word has a header to read.
+    fn class_is(&mut self, v: IntValue<'ctx>, class: u32) -> Result<IntValue<'ctx>, String> {
+        let ctx = self.unit.ctx;
+        let (i64t, i32t) = (ctx.i64_type(), ctx.i32_type());
+        let entry = self.b().get_insert_block().ok_or("no insert block")?;
+        let (load, join) = (
+            self.after("object")?,
+            ctx.append_basic_block(self.func, "class_is"),
+        );
+        let bd = self.b();
+        let low = bd.build_and(v, i64t.const_int(7, false), "").map_err(err)?;
+        let aligned = bd
+            .build_int_compare(IntPredicate::EQ, low, i64t.const_zero(), "")
+            .map_err(err)?;
+        let nonzero = bd
+            .build_int_compare(IntPredicate::NE, v, i64t.const_int(TAG_NIL, false), "")
+            .map_err(err)?;
+        let object = bd.build_and(aligned, nonzero, "").map_err(err)?;
+        bd.build_conditional_branch(object, load, join)
+            .map_err(err)?;
+        bd.position_at_end(load);
+        let p = bd
+            .build_int_to_ptr(v, self.unit.ptr().into_pointer_type(), "")
+            .map_err(err)?;
+        let at = self.field_ptr(p, offset_of!(Header, class_id))?;
+        let bd = self.b();
+        let id = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
+        let same = bd
+            .build_int_compare(
+                IntPredicate::EQ,
+                id,
+                i32t.const_int(u64::from(class), false),
+                "",
+            )
+            .map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(ctx.bool_type(), "").map_err(err)?;
+        phi.add_incoming(&[(&ctx.bool_type().const_zero(), entry), (&same, load)]);
+        Ok(phi.as_basic_value().into_int_value())
+    }
+
+    fn unbox_int(&mut self, v: IntValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+        let ctx = self.unit.ctx;
+        let i64t = ctx.i64_type();
+        let (fixnum, boxed) = (
+            self.after("fixnum")?,
+            ctx.append_basic_block(self.func, "boxed"),
+        );
+        let join = ctx.append_basic_block(self.func, "int");
+        let bd = self.b();
+        let low = bd
+            .build_and(v, i64t.const_int(TAG_INT, false), "")
+            .map_err(err)?;
+        let is_fix = bd
+            .build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
+            .map_err(err)?;
+        bd.build_conditional_branch(is_fix, fixnum, boxed)
+            .map_err(err)?;
+        bd.position_at_end(fixnum);
+        let n = bd
+            .build_right_shift(v, i64t.const_int(1, false), true, "")
+            .map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(boxed);
+        let p = bd
+            .build_int_to_ptr(v, self.unit.ptr().into_pointer_type(), "")
+            .map_err(err)?;
+        let at = self.field_ptr(p, offset_of!(RInteger, value))?;
+        let bd = self.b();
+        let big = bd.build_load(i64t, at, "").map_err(err)?.into_int_value();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(i64t, "").map_err(err)?;
+        phi.add_incoming(&[(&n, fixnum), (&big, boxed)]);
         Ok(phi.as_basic_value().into_int_value())
     }
 
