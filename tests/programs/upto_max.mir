@@ -1,0 +1,53 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 9223372036854775806
+  v2 = const 9223372036854775807
+  jump b1(v1, v0)
+b1(v4: I64, v3: I64):
+  v5 = icmp.sle v4, v2
+  br v5, b2, b3
+b2:
+  v6 = const 1
+  v7 = iadd.ovf v3, v6 else b4
+  call.runtime puts_i64(v4)
+  v8 = icmp.eq v4, v2
+  v9 = const 1
+  v10 = iadd.nsw v4, v9
+  br v8, b5, b6
+b3:
+  jump b7(v3)
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5:
+  jump b7(v7)
+b6:
+  jump b1(v10, v7)
+b7(v11: I64):
+  call.runtime puts_i64(v11)
+  v12 = const 5
+  v13 = const 4
+  jump b8(v12, v11)
+b8(v15: I64, v14: I64):
+  v16 = icmp.sle v15, v13
+  br v16, b9, b10
+b9:
+  v17 = const 100
+  v18 = iadd.ovf v14, v17 else b4
+  v19 = icmp.eq v15, v13
+  v20 = const 1
+  v21 = iadd.nsw v15, v20
+  br v19, b11, b12
+b10:
+  jump b13(v14)
+b11:
+  jump b13(v18)
+b12:
+  jump b8(v21, v18)
+b13(v22: I64):
+  call.runtime puts_i64(v22)
+  v23 = const "done"
+  call.runtime puts_str(v23)
+  ret
+}

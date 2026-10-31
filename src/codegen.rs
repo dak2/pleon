@@ -674,6 +674,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.set(*dst, ctx.i8_type().const_int(u64::from(*val), false))
             }
             Inst::ConstFloat { dst, val } => self.set(*dst, ctx.f64_type().const_float(*val)),
+            Inst::IAddNsw { dst, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let v = self.b().build_int_nsw_add(a, b, "").map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::IAddOvf { dst, a, b, on_ovf } => {
                 self.int_ovf(OverflowOp::Add, *dst, *a, *b, *on_ovf)?
             }
@@ -779,6 +784,16 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ty(self.f.repr(*dst))
                     .ok_or("element without a value")?;
                 let slot = self.element_slot(*arr, *index)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::ArrayGet { dst, arr, index } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("element without a value")?;
+                let at = self.int(*index)?;
+                let slot = self.slot_at(*arr, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.set(*dst, v);
             }

@@ -1,0 +1,9 @@
+tests/diagnostics/block_iterators.rb:1:1: error: `times` for Integer needs a block; enumerators are not supported
+tests/diagnostics/block_iterators.rb:2:1: error: `each` for Array[Integer] needs a block; enumerators are not supported
+tests/diagnostics/block_iterators.rb:3:1: error: `times` yields 1 value, but the block takes 2 parameters
+tests/diagnostics/block_iterators.rb:4:1: error: `map` would build `Array[nil]`, which is not supported
+tests/diagnostics/block_iterators.rb:5:1: error: the block of `select` must return bool, got Integer
+tests/diagnostics/block_iterators.rb:6:1: error: `puts` does not take a block
+tests/diagnostics/block_iterators.rb:7:1: error: `foo` for Integer does not take a block
+tests/diagnostics/block_iterators.rb:10:6: error: undefined method `w`
+tests/diagnostics/block_iterators.rb:16:1: error: `new` for Gate does not take a block
