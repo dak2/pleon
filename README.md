@@ -1,19 +1,19 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleo-dark.svg">
-    <img src="docs/assets/pleo-light.svg" alt="Pleo" height="96">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleon-dark.svg">
+    <img src="docs/assets/pleon-light.svg" alt="Pleon" height="96">
   </picture>
 </h1>
 
-Pleo is an ahead-of-time compiler that turns RBS-typed Ruby into native executables.
+Pleon is an ahead-of-time compiler that turns RBS-typed Ruby into native executables.
 
-> Pleo is short for pleonaste, a black spinel: the same crystal structure as spinel, darkened by iron. Here the iron is the types.
+> Pleon is short for pleonaste, a black spinel: the same crystal structure as spinel, darkened by iron. Here the iron is the types.
 
 Design document: [design and roadmap](docs/design.md).
 
 ## Status
 
-Pre-alpha. **Pleo cannot compile any Ruby yet.**
+Pre-alpha. **Pleon cannot compile any Ruby yet.**
 
 What exists today:
 
@@ -27,7 +27,7 @@ What exists today:
 | MIR | Instruction, block and function definitions. No construction from source, no optimization passes |
 | Code generation | Symbol name mangling only. Cranelift is not a dependency yet |
 | Linking | A wrapper that runs `cc` (or `$CC`) on object files and the runtime. Nothing calls it yet |
-| Runtime | Three C-ABI functions: `pleo_rt_init`, `pleo_rt_puts_i64`, `pleo_rt_integer_overflow` |
+| Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
 
 The only dependency is `clap`. `cargo test` runs 6 unit tests.
@@ -35,13 +35,13 @@ The only dependency is `clap`. `cargo test` runs 6 unit tests.
 ## Goals
 
 - **RBS is a verified contract.** Method bodies are type-checked against the `.rbs` declarations in `sig/`. Once a file passes, other files rely on its declarations alone and never look at its implementation.
-- **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Each `.rb` becomes one `.o`; type-check results and object files are cached separately in `.pleo-cache/`, not next to the sources.
+- **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Each `.rb` becomes one `.o`; type-check results and object files are cached separately in `.pleon-cache/`, not next to the sources.
 - **Sound types, no run-time type checks.** Generated code trusts the checked types. Types are inferred inside method bodies only; `untyped` left in a declaration is a compile error. Run-time checks remain only for what types can't rule out, such as Integer overflow.
-- **Predictable performance.** Pleo never silently falls back to a slow dynamic path.
-- **Cranelift inside, system linker outside.** `pleo` emits object files itself through Cranelift; your system `cc` links them. Ruby-aware optimizations happen in Pleo's MIR. No LLVM needed.
+- **Predictable performance.** Pleon never silently falls back to a slow dynamic path.
+- **Cranelift inside, system linker outside.** `pleon` emits object files itself through Cranelift; your system `cc` links them. Ruby-aware optimizations happen in Pleon's MIR. No LLVM needed.
 - **Same source runs on CRuby.** RBS does not change how CRuby runs your program, so the reference for correctness is "same output as CRuby".
 
-Like Spinel, Pleo assumes a closed world. These are compile errors:
+Like Spinel, Pleon assumes a closed world. These are compile errors:
 
 | Code | Rule |
 | --- | --- |
@@ -54,7 +54,7 @@ Like Spinel, Pleo assumes a closed world. These are compile errors:
 
 ## Target example
 
-This is what Pleo is meant to do. It does not work yet; [`examples/point`](examples/point) holds the sources.
+This is what Pleon is meant to do. It does not work yet; [`examples/point`](examples/point) holds the sources.
 
 ```ruby
 # lib/point.rb
@@ -88,22 +88,22 @@ end
 ```
 
 ```console
-$ pleo build lib/point.rb -o point
+$ pleon build lib/point.rb -o point
 $ ./point
 25
 ```
 
-Pleo compiles the `.rb` sources and takes type declarations only from `.rbs` files; it does not read rbs-inline comments. To generate skeletons for untyped code, use `rbs prototype rb`; for rbs-inline annotations, run `rbs-inline` first.
+Pleon compiles the `.rb` sources and takes type declarations only from `.rbs` files; it does not read rbs-inline comments. To generate skeletons for untyped code, use `rbs prototype rb`; for rbs-inline annotations, run `rbs-inline` first.
 
 ## Commands (planned)
 
 | Command | What it will do |
 | --- | --- |
-| `pleo build [ENTRY] [-o OUT] [--release]` | Type-check, compile with Cranelift, link an executable |
-| `pleo run [ENTRY] [-- ARGS...]` | Build, then run |
-| `pleo check [ENTRY]` | Type-check only |
+| `pleon build [ENTRY] [-o OUT] [--release]` | Type-check, compile with Cranelift, link an executable |
+| `pleon run [ENTRY] [-- ARGS...]` | Build, then run |
+| `pleon check [ENTRY]` | Type-check only |
 
-`ENTRY` defaults to `entry` in `pleo.toml`. Nothing reads that file yet.
+`ENTRY` defaults to `entry` in `pleon.toml`. Nothing reads that file yet.
 
 ## How It Works
 
@@ -136,7 +136,7 @@ Object files (.o)
     |
     v
 cc                     System linker: the .o files plus the runtime
-    |                  static library libpleo_runtime.a (src/link.rs).
+    |                  static library libpleon_runtime.a (src/link.rs).
     v
 Native binary          Standalone executable; depends only on system C libraries
 ```
@@ -145,11 +145,11 @@ Each .rb file is a separate compilation unit. Because other files are seen only 
 
 - Ruby-level optimizations (block inlining, devirtualization, unboxing) run on MIR, because no backend can know that a value is a Ruby block or always an Integer.
 - Run-time representation: `Integer` is `i64` (overflow raises), `Float` is `f64`, `bool` is `i8`, objects are pointers, `C | nil` is a nullable pointer, other unions and interfaces are 64-bit tagged values.
-- Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleo itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
+- Most of the core library (`Enumerable`, `Comparable`, ...) will be RBS-typed Ruby compiled by Pleon itself. Only GC, String/Array/Hash primitives, exceptions and I/O are in Rust.
 
 ## Installation
 
-Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleo will not require Rust or LLVM; it links with your system `cc`.
+Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleon will not require Rust or LLVM; it links with your system `cc`.
 
 ## Development
 

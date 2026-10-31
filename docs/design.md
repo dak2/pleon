@@ -1,8 +1,8 @@
-# Pleo: Detailed Design and Roadmap for an RBS-Driven Ruby AOT Compiler
+# Pleon: Detailed Design and Roadmap for an RBS-Driven Ruby AOT Compiler
 
 Oct 30, 2026 · @dak2
 
-This document sets the design decisions that meet Pleo's requirements, and the order of implementation.
+This document sets the design decisions that meet Pleon's requirements, and the order of implementation.
 
 The input is Ruby source plus `.rbs` files under `sig/` that declare its types. With rbs-inline annotations, the `.rbs` files rbs-inline generates are the input as is; the compiler itself does not read annotations. `.rbs` files do not affect how CRuby runs, so the same source runs unchanged on CRuby.
 
@@ -39,7 +39,7 @@ end
 
 - **RBS type checking comes first.** Every program is type-checked against its RBS before any code is generated. Code generation trusts the result, so the checker must be sound.
 - **Written in Rust.** The compiler and the runtime are Rust.
-- **Cranelift generates code; MIR optimizes.** `pleo` emits native object files (`.o`, Mach-O or ELF) itself through Cranelift, a code generator written in Rust, so it builds with `cargo` alone and needs no LLVM. Cranelift optimizes only lightly, so performance comes from MIR passes that use Ruby-level knowledge (devirtualization, inlining, escape analysis, unboxing).
+- **Cranelift generates code; MIR optimizes.** `pleon` emits native object files (`.o`, Mach-O or ELF) itself through Cranelift, a code generator written in Rust, so it builds with `cargo` alone and needs no LLVM. Cranelift optimizes only lightly, so performance comes from MIR passes that use Ruby-level knowledge (devirtualization, inlining, escape analysis, unboxing).
 - **Linking is the system's.** Linking is left to the target's system `cc` and linker, which already own libc, the crt files and the macOS SDK.
 
 ## Overall structure
@@ -86,7 +86,7 @@ If the body of b.rb changes, only b.o is rebuilt; the rest is just relinked.
 
 A unit's key is a BLAKE3 hash over the source hash, the hash of the RBS declarations the unit referred to, the compiler version, the target and the optimization options. "Referred RBS declarations" are recorded during type checking, so unrelated RBS changes do not invalidate the cache. The cache has two levels: level 1 holds check results (the type table and the set of referred declarations), level 2 holds `.o` files. `check` uses level 1, `build` uses both.
 
-The cache lives in `<project root>/.pleo-cache/<debug|release>/`, with one `.o` per `.rb` under `obj/`, never next to the sources. Release builds also cache each unit's optimized MIR, so small methods from other units can be inlined at the MIR level without whole-program LTO.
+The cache lives in `<project root>/.pleon-cache/<debug|release>/`, with one `.o` per `.rb` under `obj/`, never next to the sources. Release builds also cache each unit's optimized MIR, so small methods from other units can be inlined at the MIR level without whole-program LTO.
 
 **Separating interface from body**
 
@@ -173,8 +173,8 @@ These rules close holes that passing the checker alone does not. If any one is m
 **Commands**
 
 ```
-pleo build app.rb   # type check → MIR → Cranelift → link
-pleo check app.rb   # type check only (for editors and early CI stages)
+pleon build app.rb   # type check → MIR → Cranelift → link
+pleon check app.rb   # type check only (for editors and early CI stages)
 ```
 
 ## Intermediate representation (MIR)
@@ -284,7 +284,7 @@ Within a unit, vtable slot numbers are referenced as "method name symbols" and r
 
 Code generation translates each unit's MIR functions into Cranelift IR and emits one object file per unit through `cranelift-object`. MIR stays backend-agnostic: no Cranelift type leaves `src/codegen.rs`. Units are generated in parallel.
 
-Not LLVM: bundling it makes `pleo` tens of MB and its build needs an LLVM install, while its extra optimizations matter less once MIR does the Ruby-specific ones.
+Not LLVM: bundling it makes `pleon` tens of MB and its build needs an LLVM install, while its extra optimizations matter less once MIR does the Ruby-specific ones.
 
 - **Translation:** One Cranelift function per MIR function and one block per reachable MIR block, in reverse postorder. MIR block arguments become Cranelift block parameters. `iadd.ovf` lowers to `sadd_overflow` plus a branch.
 - **Target:** Host triple, baseline CPU features, PIC.
@@ -297,7 +297,7 @@ Not LLVM: bundling it makes `pleo` tens of MB and its build needs an LLVM instal
 
 ## Runtime
 
-The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Pleo itself.
+The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Pleon itself.
 
 - **GC (v1):** Non-moving mark-sweep. Allocation from slabs per size class, marks kept in a bitmap. Roots are stack maps, globals and constants, traced precisely. v1 is single-threaded.
 - **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once stack map precision is confirmed.
@@ -310,20 +310,20 @@ The runtime is a Rust `staticlib`, prebuilt per target and shipped with the comp
 
 ## Package management
 
-Like spin-index, the index is a set of TOML files in a git repository, with no server. The files are named `pleo.toml` and `pleo.lock`.
+Like spin-index, the index is a set of TOML files in a git repository, with no server. The files are named `pleon.toml` and `pleon.lock`.
 
 **Index entry (`packages/ansi.toml`)**
 
 ```toml
 name = "ansi"
-repo = "https://github.com/someone/ansi-pleo"
+repo = "https://github.com/someone/ansi-pleon"
 
 [[release]]
 version = "1.0.0"
 ref = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
 ```
 
-**Project manifest (`pleo.toml`)**
+**Project manifest (`pleon.toml`)**
 
 ```toml
 [package]
@@ -335,7 +335,7 @@ sig = "sig"
 [dependencies]
 ansi = "~> 1.0"
 mylib = { path = "../mylib" }
-toml = { git = "https://github.com/someone/toml-pleo", rev = "3f2a9c1" }
+toml = { git = "https://github.com/someone/toml-pleon", rev = "3f2a9c1" }
 ```
 
 **Resolution and import flow**
@@ -346,20 +346,20 @@ toml = { git = "https://github.com/someone/toml-pleo", rev = "3f2a9c1" }
 4. Type-check and generate code per package, and put the `.o` in the cache.
 5. Link together with the app's units.
 
-The index's CI verifies that each registered SHA exists, matches the manifest version, and that the RBS in `sig/` passes Pleo's checker.
+The index's CI verifies that each registered SHA exists, matches the manifest version, and that the RBS in `sig/` passes Pleon's checker.
 
 ## Distribution
 
-`pleo` ships as a prebuilt binary with Cranelift built in. Users need the release archive and the target's system C toolchain (Xcode Command Line Tools on macOS, `cc` and libc headers on Linux), nothing else: no Rust, no LLVM.
+`pleon` ships as a prebuilt binary with Cranelift built in. Users need the release archive and the target's system C toolchain (Xcode Command Line Tools on macOS, `cc` and libc headers on Linux), nothing else: no Rust, no LLVM.
 
-- **Archive:** One `.tar.gz` per host target, holding `bin/pleo` and `lib/libpleo_runtime.a`. `pleo` finds the runtime in `../lib` relative to its own (symlink-resolved) path.
+- **Archive:** One `.tar.gz` per host target, holding `bin/pleon` and `lib/libpleon_runtime.a`. `pleon` finds the runtime in `../lib` relative to its own (symlink-resolved) path.
 - **Targets:** macOS arm64, macOS x86_64, Linux x86_64 and Linux arm64 (glibc).
-- **Build:** Release CI runs `cargo build --release` per target. `pleo` is pure Rust, so it depends only on libc.
+- **Build:** Release CI runs `cargo build --release` per target. `pleon` is pure Rust, so it depends only on libc.
 - **Channels:** GitHub Releases (archives plus SHA-256 checksums) and a Homebrew tap whose formula installs the archive.
 
 ## Test strategy
 
-CRuby is the reference for correctness. RBS does not affect how CRuby runs, so the same source can run on CRuby and through Pleo and the outputs compared.
+CRuby is the reference for correctness. RBS does not affect how CRuby runs, so the same source can run on CRuby and through Pleon and the outputs compared.
 
 | Layer | Contents | When |
 | --- | --- | --- |
@@ -384,11 +384,11 @@ C track (checker)    C1 ─► C2 ─────► C3 ─────► C4
 Main track           M0 ─► M1 ─────► M2 ─────► M3 ─► M4
 ```
 
-Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. If upstream merges are delayed, a provisional implementation goes into Pleo first. Phase dates are undecided and will be estimated from actuals when M0 completes.
+Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a prerequisite of M1, C3 of M2, and C4 of M3. The most likely bottleneck is C2: if RBS matching and local inference do not work there, the main track cannot enter M1. If upstream merges are delayed, a provisional implementation goes into Pleon first. Phase dates are undecided and will be estimated from actuals when M0 completes.
 
 **M0 exit criteria.** M0 accepts integer literals, `+ - *`, parentheses and `puts` with one Integer, with no RBS. It is done when:
 
-- `pleo run` on `puts 1 + 2` prints `3`.
+- `pleon run` on `puts 1 + 2` prints `3`.
 - `puts 9223372036854775807 + 1` exits non-zero with an overflow error.
 - Differential tests against `ruby` pass in CI on macOS arm64 and Linux x86_64.
 - The README Status table is updated.
@@ -399,7 +399,7 @@ M0 is built backend first in five PRs: (1) MIR → Cranelift → `.o` → link f
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Pleo and move them upstream |
+| Definition resolution in the `ruby-rbs` crate (name resolution, DefinitionBuilder) is not ready in time | Type checking from M1 on cannot be built | Run the upstream work in parallel as the R track. Implement missing parts provisionally in Pleon and move them upstream |
 | Core RBS is inaccurate or incomplete | Correct code is rejected, or gets a wrong representation | Ship overriding RBS and send fixes to ruby/rbs |
 | The burden of writing RBS keeps people away | Few users | Make rbs-inline the default and point to `rbs prototype rb` for generating skeletons |
 | Cranelift's output is slower than LLVM's | Hot loops lose to optimizing compilers | Do the Ruby-specific optimizations in MIR first and measure against CRuby + YJIT nightly. MIR is backend-agnostic, so an optional LLVM backend for release builds stays possible |
