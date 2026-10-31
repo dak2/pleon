@@ -422,30 +422,30 @@ impl Function {
         Ok(())
     }
 
-    pub fn reverse_postorder(&self) -> Vec<usize> {
+    pub fn reverse_postorder(&self) -> Vec<u32> {
         let edges = self.blocks.iter().enumerate().flat_map(|(i, b)| {
             b.insts
                 .iter()
                 .flat_map(|inst| inst.successors())
-                .map(move |(t, _)| (i, t.0 as usize))
+                .map(move |(t, _)| (i as u32, t.0))
         });
         reverse_postorder(&Graph::from_edges(self.blocks.len(), edges))
     }
 
-    fn segments(&self) -> (Vec<Segment>, Vec<usize>) {
+    fn segments(&self) -> (Vec<Segment>, Vec<u32>) {
         let mut segments = Vec::new();
         let mut first = Vec::new();
         for (i, block) in self.blocks.iter().enumerate() {
-            first.push(segments.len());
+            first.push(segments.len() as u32);
             let mut start = 0;
             for (j, inst) in block.insts.iter().enumerate() {
                 if inst.overflow_target().is_some() || j + 1 == block.insts.len() {
                     segments.push(Segment {
-                        block: i,
+                        block: i as u32,
                         start,
-                        end: j + 1,
+                        end: j as u32 + 1,
                     });
-                    start = j + 1;
+                    start = j as u32 + 1;
                 }
             }
         }
@@ -455,33 +455,34 @@ impl Function {
     fn validate_dominance(&self) -> Result<(), String> {
         let (segments, first) = self.segments();
         let edges = segments.iter().enumerate().flat_map(|(idx, seg)| {
-            let last = &self.blocks[seg.block].insts[seg.end - 1];
-            let targets: SmallVec<[usize; 2]> = match last.overflow_target() {
-                Some(t) => smallvec![first[t.0 as usize], idx + 1],
+            let last = &self.blocks[seg.block as usize].insts[seg.end as usize - 1];
+            let targets: SmallVec<[u32; 2]> = match last.overflow_target() {
+                Some(t) => smallvec![first[t.0 as usize], idx as u32 + 1],
                 None => last
                     .successors()
                     .map(|(t, _)| first[t.0 as usize])
                     .collect(),
             };
-            targets.into_iter().map(move |t| (idx, t))
+            targets.into_iter().map(move |t| (idx as u32, t))
         });
         let dom = Dominators::cooper_harvey_kennedy(&Graph::from_edges(segments.len(), edges));
 
-        let mut def_site: Vec<Option<(usize, isize)>> = vec![None; self.value_reprs.len()];
+        let mut def_site: Vec<Option<(u32, i32)>> = vec![None; self.value_reprs.len()];
         for (i, block) in self.blocks.iter().enumerate() {
             for &p in &block.params {
                 def_site[p.0 as usize] = Some((first[i], -1));
             }
         }
         for (idx, seg) in segments.iter().enumerate() {
-            for j in seg.start..seg.end {
-                let inst = &self.blocks[seg.block].insts[j];
+            let idx = idx as u32;
+            for j in seg.insts() {
+                let inst = &self.blocks[seg.block as usize].insts[j];
                 if let Some(d) = inst.dst() {
                     // Not at the instruction: the overflow edge leaves before the result exists.
                     let site = if inst.overflow_target().is_some() {
                         (idx + 1, -1)
                     } else {
-                        (idx, j as isize)
+                        (idx, j as i32)
                     };
                     def_site[d.0 as usize] = Some(site);
                 }
@@ -490,13 +491,14 @@ impl Function {
         for (idx, seg) in segments
             .iter()
             .enumerate()
-            .filter(|&(n, _)| dom.reachable(n))
+            .filter(|&(n, _)| dom.reachable(n as u32))
         {
-            for j in seg.start..seg.end {
-                for u in self.blocks[seg.block].insts[j].uses() {
+            let idx = idx as u32;
+            for j in seg.insts() {
+                for u in self.blocks[seg.block as usize].insts[j].uses() {
                     let visible = def_site[u.0 as usize].is_some_and(|(site, pos)| {
                         if site == idx {
-                            pos < j as isize
+                            pos < j as i32
                         } else {
                             dom.dominates(site, idx)
                         }
@@ -504,7 +506,7 @@ impl Function {
                     if !visible {
                         return Err(format!(
                             "{u} used before definition in {}",
-                            BlockId(seg.block as u32)
+                            BlockId(seg.block)
                         ));
                     }
                 }
@@ -525,16 +527,16 @@ pub fn validate_unit(funcs: &[Function]) -> Result<(), String> {
 // Not a Vec per node: validation runs on every function, and each
 // overflow-checked op adds a node.
 struct Graph {
-    offsets: Vec<usize>,
-    targets: Vec<usize>,
+    offsets: Vec<u32>,
+    targets: Vec<u32>,
 }
 
 impl Graph {
-    fn from_edges(nodes: usize, edges: impl Iterator<Item = (usize, usize)>) -> Self {
+    fn from_edges(nodes: usize, edges: impl Iterator<Item = (u32, u32)>) -> Self {
         let edges: Vec<_> = edges.collect();
         let mut offsets = vec![0; nodes + 1];
         for &(from, _) in &edges {
-            offsets[from + 1] += 1;
+            offsets[from as usize + 1] += 1;
         }
         for i in 0..nodes {
             offsets[i + 1] += offsets[i];
@@ -542,8 +544,8 @@ impl Graph {
         let mut next = offsets.clone();
         let mut targets = vec![0; edges.len()];
         for &(from, to) in &edges {
-            targets[next[from]] = to;
-            next[from] += 1;
+            targets[next[from as usize] as usize] = to;
+            next[from as usize] += 1;
         }
         Graph { offsets, targets }
     }
@@ -552,12 +554,13 @@ impl Graph {
         self.offsets.len() - 1
     }
 
-    fn edges(&self, node: usize) -> &[usize] {
-        &self.targets[self.offsets[node]..self.offsets[node + 1]]
+    fn edges(&self, node: u32) -> &[u32] {
+        let node = node as usize;
+        &self.targets[self.offsets[node] as usize..self.offsets[node + 1] as usize]
     }
 }
 
-fn reverse_postorder(successors: &Graph) -> Vec<usize> {
+fn reverse_postorder(successors: &Graph) -> Vec<u32> {
     let mut seen = vec![false; successors.len()];
     let mut order = Vec::new();
     let mut stack = vec![(0, 0)];
@@ -567,7 +570,7 @@ fn reverse_postorder(successors: &Graph) -> Vec<usize> {
         match successors.edges(node).get(*next) {
             Some(&s) => {
                 *next += 1;
-                if !std::mem::replace(&mut seen[s], true) {
+                if !std::mem::replace(&mut seen[s as usize], true) {
                     stack.push((s, 0));
                 }
             }
@@ -584,19 +587,19 @@ fn reverse_postorder(successors: &Graph) -> Vec<usize> {
 // Not per-node dominator sets: those take quadratic memory, and every
 // overflow-checked op adds a node.
 struct Dominators {
-    enter: Vec<usize>,
-    exit: Vec<usize>,
+    enter: Vec<u32>,
+    exit: Vec<u32>,
 }
 
 impl Dominators {
-    const UNREACHED: usize = usize::MAX;
+    const UNREACHED: u32 = u32::MAX;
 
     fn cooper_harvey_kennedy(successors: &Graph) -> Self {
         let n = successors.len();
         let order = reverse_postorder(successors);
         let mut rank = vec![Self::UNREACHED; n];
         for (i, &node) in order.iter().enumerate() {
-            rank[node] = i;
+            rank[node as usize] = i as u32;
         }
         let predecessors = Graph::from_edges(
             n,
@@ -615,17 +618,20 @@ impl Dominators {
                     .edges(node)
                     .iter()
                     .copied()
-                    .filter(|&p| idom[p] != Self::UNREACHED)
+                    .filter(|&p| idom[p as usize] != Self::UNREACHED)
                     .reduce(|a, b| Self::intersect(&idom, &rank, a, b))
                     .unwrap_or(Self::UNREACHED);
-                if next != idom[node] {
-                    idom[node] = next;
+                if next != idom[node as usize] {
+                    idom[node as usize] = next;
                     changed = true;
                 }
             }
         }
 
-        let children = Graph::from_edges(n, order[1..].iter().map(|&node| (idom[node], node)));
+        let children = Graph::from_edges(
+            n,
+            order[1..].iter().map(|&node| (idom[node as usize], node)),
+        );
         let mut enter = vec![Self::UNREACHED; n];
         let mut exit = vec![Self::UNREACHED; n];
         let mut clock = 0;
@@ -637,11 +643,11 @@ impl Dominators {
                 Some(&child) => {
                     *next += 1;
                     clock += 1;
-                    enter[child] = clock;
+                    enter[child as usize] = clock;
                     stack.push((child, 0));
                 }
                 None => {
-                    exit[node] = clock;
+                    exit[node as usize] = clock;
                     stack.pop();
                 }
             }
@@ -649,34 +655,40 @@ impl Dominators {
         Dominators { enter, exit }
     }
 
-    fn intersect(idom: &[usize], rank: &[usize], mut a: usize, mut b: usize) -> usize {
+    fn intersect(idom: &[u32], rank: &[u32], mut a: u32, mut b: u32) -> u32 {
         while a != b {
-            while rank[a] > rank[b] {
-                a = idom[a];
+            while rank[a as usize] > rank[b as usize] {
+                a = idom[a as usize];
             }
-            while rank[b] > rank[a] {
-                b = idom[b];
+            while rank[b as usize] > rank[a as usize] {
+                b = idom[b as usize];
             }
         }
         a
     }
 
-    fn reachable(&self, node: usize) -> bool {
-        self.enter[node] != Self::UNREACHED
+    fn reachable(&self, node: u32) -> bool {
+        self.enter[node as usize] != Self::UNREACHED
     }
 
-    fn dominates(&self, a: usize, b: usize) -> bool {
+    fn dominates(&self, a: u32, b: u32) -> bool {
         self.reachable(a)
             && self.reachable(b)
-            && self.enter[a] <= self.enter[b]
-            && self.exit[b] <= self.exit[a]
+            && self.enter[a as usize] <= self.enter[b as usize]
+            && self.exit[b as usize] <= self.exit[a as usize]
     }
 }
 
 struct Segment {
-    block: usize,
-    start: usize,
-    end: usize,
+    block: u32,
+    start: u32,
+    end: u32,
+}
+
+impl Segment {
+    fn insts(&self) -> std::ops::Range<usize> {
+        self.start as usize..self.end as usize
+    }
 }
 
 impl fmt::Display for Value {
@@ -691,18 +703,23 @@ impl fmt::Display for BlockId {
     }
 }
 
-fn list(vs: &[Value]) -> String {
-    vs.iter()
-        .map(|v| v.to_string())
-        .collect::<Vec<_>>()
-        .join(", ")
+fn list(f: &mut fmt::Formatter<'_>, vs: &[Value]) -> fmt::Result {
+    for (i, v) in vs.iter().enumerate() {
+        if i > 0 {
+            f.write_str(", ")?;
+        }
+        write!(f, "{v}")?;
+    }
+    Ok(())
 }
 
 fn target(f: &mut fmt::Formatter<'_>, b: BlockId, args: &[Value]) -> fmt::Result {
     if args.is_empty() {
         write!(f, "{b}")
     } else {
-        write!(f, "{b}({})", list(args))
+        write!(f, "{b}(")?;
+        list(f, args)?;
+        f.write_str(")")
     }
 }
 
@@ -718,12 +735,20 @@ impl fmt::Display for Inst {
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
             Inst::FAdd { a, b, .. } => write!(f, "fadd {a}, {b}"),
-            Inst::CallStatic { func, args, .. } => write!(f, "call f{}({})", func.0, list(args)),
+            Inst::CallStatic { func, args, .. } => {
+                write!(f, "call f{}(", func.0)?;
+                list(f, args)?;
+                f.write_str(")")
+            }
             Inst::CallVtable { slot, args, .. } => {
-                write!(f, "call.vtable [{slot}]({})", list(args))
+                write!(f, "call.vtable [{slot}](")?;
+                list(f, args)?;
+                f.write_str(")")
             }
             Inst::CallRuntime { func, args, .. } => {
-                write!(f, "call.runtime {}({})", func.name(), list(args))
+                write!(f, "call.runtime {}(", func.name())?;
+                list(f, args)?;
+                f.write_str(")")
             }
             Inst::Jump { target: t, args } => {
                 write!(f, "jump ")?;
@@ -748,12 +773,14 @@ impl fmt::Display for Function {
         for (i, block) in self.blocks.iter().enumerate() {
             write!(f, "{}", BlockId(i as u32))?;
             if !block.params.is_empty() {
-                let params: Vec<_> = block
-                    .params
-                    .iter()
-                    .map(|&p| format!("{p}: {:?}", self.repr(p)))
-                    .collect();
-                write!(f, "({})", params.join(", "))?;
+                f.write_str("(")?;
+                for (j, &p) in block.params.iter().enumerate() {
+                    if j > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{p}: {:?}", self.repr(p))?;
+                }
+                f.write_str(")")?;
             }
             writeln!(f, ":")?;
             for inst in &block.insts {

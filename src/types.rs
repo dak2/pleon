@@ -21,9 +21,9 @@ pub enum Ty {
     Nil,
     Symbol,
     String,
-    Instance(ClassId, Vec<Ty>),
-    Union(Vec<Ty>),
-    Interface(InterfaceId, Vec<Ty>),
+    Instance(ClassId, Box<[Ty]>),
+    Union(Box<[Ty]>),
+    Interface(InterfaceId, Box<[Ty]>),
     Proc(Box<FnSig>),
     Var(TyVarId),
     Untyped,
@@ -38,6 +38,8 @@ pub enum Repr {
     Tagged,
     None,
 }
+
+const _: () = assert!(std::mem::size_of::<Ty>() <= 24);
 
 impl Ty {
     pub fn repr(&self) -> Repr {
@@ -74,12 +76,15 @@ mod tests {
 
     #[test]
     fn nilable_object_is_a_nullable_pointer() {
-        let point = Ty::Instance(ClassId(1), vec![]);
-        assert_eq!(Ty::Union(vec![point, Ty::Nil]).repr(), Repr::Ptr);
+        let point = Ty::Instance(ClassId(1), Box::new([]));
+        assert_eq!(Ty::Union(Box::new([point, Ty::Nil])).repr(), Repr::Ptr);
     }
 
     #[test]
     fn general_union_is_tagged() {
-        assert_eq!(Ty::Union(vec![Ty::Int, Ty::String]).repr(), Repr::Tagged);
+        assert_eq!(
+            Ty::Union(Box::new([Ty::Int, Ty::String])).repr(),
+            Repr::Tagged
+        );
     }
 }
