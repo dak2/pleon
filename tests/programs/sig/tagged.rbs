@@ -1,0 +1,23 @@
+class Object
+  def bare_return: (bool b) -> Integer?
+  def bare_in_loop: (Integer n) -> Integer?
+  def each_maybe: (Integer n) { (Integer?) -> void } -> void
+  def classify: (Integer n) -> (Integer | bool | nil)
+  def neg_label: (Integer n) -> (Integer | String | nil)
+  def pointer_union: (bool b) -> (Integer | Cell | nil)
+  def walk: (Integer n) -> Integer?
+end
+
+class Cell
+  attr_accessor count: Integer?
+  attr_accessor flag: bool?
+  @n: Integer?
+  @ok: bool?
+
+  def initialize: () -> void
+  def n: () -> Integer?
+  def set_n: (Integer v) -> void
+  def clear_n: () -> void
+  def ok: () -> bool?
+  def set_ok: (bool v) -> void
+end

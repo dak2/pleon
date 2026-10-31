@@ -10,6 +10,7 @@ use smallvec::{SmallVec, smallvec};
 
 use crate::check::{self, Checked, DefInfo, DefKind, MethodId, NodeId, TypeTable};
 use crate::front::{self, SourceUnit};
+pub use crate::types::Boxed;
 use crate::types::{Repr, Ty};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,10 +45,12 @@ pub enum RuntimeFn {
     ArrayGrow,
     IndexError,
     PutsArray,
+    BoxInt,
+    PutsTagged,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 23;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -72,6 +75,8 @@ impl RuntimeFn {
             RuntimeFn::ArrayGrow => "pleon_rt_array_grow",
             RuntimeFn::IndexError => "pleon_rt_index_error",
             RuntimeFn::PutsArray => "pleon_rt_puts_array",
+            RuntimeFn::BoxInt => "pleon_rt_box_int",
+            RuntimeFn::PutsTagged => "pleon_rt_puts_tagged",
         }
     }
 
@@ -81,7 +86,8 @@ impl RuntimeFn {
             | RuntimeFn::Shutdown
             | RuntimeFn::IntegerOverflow
             | RuntimeFn::ZeroDivision => &[],
-            RuntimeFn::PutsI64 => &[Repr::I64],
+            RuntimeFn::PutsI64 | RuntimeFn::BoxInt => &[Repr::I64],
+            RuntimeFn::PutsTagged => &[Repr::Tagged],
             RuntimeFn::PutsBool => &[Repr::I8],
             RuntimeFn::PutsStr
             | RuntimeFn::StrLength
@@ -106,7 +112,8 @@ impl RuntimeFn {
             | RuntimeFn::StrBufFinish
             | RuntimeFn::Alloc
             | RuntimeFn::ArrayNew
-            | RuntimeFn::ArrayWithCapacity => Some(Repr::Ptr),
+            | RuntimeFn::ArrayWithCapacity
+            | RuntimeFn::BoxInt => Some(Repr::Ptr),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
@@ -125,6 +132,7 @@ impl RuntimeFn {
                 | RuntimeFn::PutsBool
                 | RuntimeFn::PutsStr
                 | RuntimeFn::PutsArray
+                | RuntimeFn::PutsTagged
                 | RuntimeFn::StrEq
                 | RuntimeFn::StrLength
                 | RuntimeFn::StrBufNew
@@ -193,6 +201,19 @@ pub enum Inst {
     ConstClass {
         dst: Value,
         pointers: Rc<[u32]>,
+    },
+    // nil of a union: a null `Ptr` or a `Tagged` 0.
+    ConstNil {
+        dst: Value,
+    },
+    Box {
+        dst: Value,
+        val: Value,
+        from: Boxed,
+    },
+    IsNil {
+        dst: Value,
+        val: Value,
     },
     IAddNsw {
         dst: Value,
@@ -330,6 +351,9 @@ impl Inst {
             | Inst::ConstStr { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
+            | Inst::ConstNil { dst }
+            | Inst::Box { dst, .. }
+            | Inst::IsNil { dst, .. }
             | Inst::IAddNsw { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
@@ -364,8 +388,11 @@ impl Inst {
                 | Inst::ConstStr { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
+                | Inst::ConstNil { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::BNot { a, .. }
+                | Inst::Box { val: a, .. }
+                | Inst::IsNil { val: a, .. }
                 | Inst::IvarGet { obj: a, .. }
                 | Inst::ArrayLen { arr: a, .. } => (Some(*a), None, &[], &[]),
                 Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
@@ -578,6 +605,15 @@ impl Function {
             Inst::ConstStr { dst, .. } => self.operand(*dst, Repr::Ptr),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::ConstClass { dst, .. } => self.operand(*dst, Repr::Raw),
+            Inst::ConstNil { dst } => self.nilable(*dst),
+            Inst::Box { dst, val, from } => {
+                self.operand(*val, from.repr())?;
+                self.operand(*dst, Repr::Tagged)
+            }
+            Inst::IsNil { dst, val } => {
+                self.nilable(*val)?;
+                self.operand(*dst, Repr::I8)
+            }
             Inst::IAddNsw { dst, a, b }
             | Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
@@ -651,6 +687,13 @@ impl Function {
         }
     }
 
+    fn nilable(&self, v: Value) -> Result<(), String> {
+        match self.known(v)? {
+            Repr::Ptr | Repr::Tagged => Ok(()),
+            r => Err(format!("{v} is {r:?}, which cannot be nil")),
+        }
+    }
+
     fn element(&self, v: Value) -> Result<(), String> {
         match self.known(v)? {
             Repr::I64 | Repr::I8 | Repr::Ptr => Ok(()),
@@ -714,7 +757,7 @@ impl Function {
                     return;
                 }
                 for v in live.iter() {
-                    if self.value_reprs[v as usize] == Repr::Ptr {
+                    if matches!(self.value_reprs[v as usize], Repr::Ptr | Repr::Tagged) {
                         roots[v as usize] = true;
                     }
                 }
@@ -1072,6 +1115,11 @@ impl fmt::Display for Inst {
             Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
+            Inst::ConstNil { .. } => write!(f, "const nil"),
+            Inst::Box { val, from, .. } => {
+                write!(f, "box.{} {val}", from.name())
+            }
+            Inst::IsNil { val, .. } => write!(f, "isnil {val}"),
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
@@ -1294,6 +1342,10 @@ fn may_collect(inst: &Inst) -> bool {
     match inst {
         Inst::CallStatic { .. } | Inst::CallVtable { .. } => true,
         Inst::CallRuntime { func, .. } => func.may_collect(),
+        // Not only a tag: an Integer outside 63 bits is boxed on the heap.
+        Inst::Box {
+            from: Boxed::Int, ..
+        } => true,
         _ => false,
     }
 }
@@ -1431,7 +1483,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn return_(&mut self, ret: &ReturnNode<'pr>) {
         let arg = ret.arguments().and_then(|a| a.arguments().first());
-        let v = arg.and_then(|a| self.expr(&a));
+        let ret_repr = match self.ctx {
+            Some(i) => self.frames[i].ret,
+            None => self.f.ret,
+        };
+        let v = match arg {
+            Some(a) => self.expr(&a),
+            None => ret_repr.map(|r| self.value(r, |dst| Inst::ConstNil { dst })),
+        };
         match self.ctx.map(|i| &self.frames[i]) {
             Some(frame) => {
                 let arm = Arm {
@@ -1496,7 +1555,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.value(repr, inst)
     }
 
-    fn ty(&self, node: &Node<'pr>) -> &Ty {
+    fn ty(&self, node: &Node<'pr>) -> &'a Ty {
         if let Some(paren) = node.as_parentheses_node() {
             return self.ty(&front::inner(&paren).expect("validated parentheses"));
         }
@@ -1528,6 +1587,28 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn expr(&mut self, node: &Node<'pr>) -> Option<Value> {
+        let v = self.expr_inner(node);
+        let table = self.table;
+        match table.coercions.get(&NodeId::of(node)) {
+            Some(to) => self.coerce(v, self.ty(node), to),
+            None => v,
+        }
+    }
+
+    // Widens a value to a union that holds its type.
+    fn coerce(&mut self, v: Option<Value>, from: &Ty, to: &Ty) -> Option<Value> {
+        let repr = to.repr();
+        let from = match (v, from.value_repr()) {
+            (Some(v), Some(r)) if r == repr => return Some(v),
+            (Some(v), Some(r)) => (v, r),
+            _ => return Some(self.value(repr, |dst| Inst::ConstNil { dst })),
+        };
+        let (val, repr) = from;
+        let from = Boxed::of(repr).expect("`types::union` admits only boxable members");
+        Some(self.value(Repr::Tagged, |dst| Inst::Box { dst, val, from }))
+    }
+
+    fn expr_inner(&mut self, node: &Node<'pr>) -> Option<Value> {
         if let Some(int) = node.as_integer_node() {
             let val = front::integer_value(&int).expect("validated literal");
             return Some(self.node_value(node, |dst| Inst::ConstInt { dst, val }));
@@ -2067,6 +2148,32 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     b: zero,
                 }));
             }
+            MethodId::NIL_P => {
+                let call = node.as_call_node().expect("`nil?` is a call");
+                let recv = call.receiver().expect("checked `nil?` has a receiver");
+                let val = match self.ty(&recv) {
+                    Ty::Nil => true,
+                    t if t.has_nil() => {
+                        let val = operands[0];
+                        return Some(self.value(Repr::I8, |dst| Inst::IsNil { dst, val }));
+                    }
+                    _ => false,
+                };
+                return Some(self.value(Repr::I8, |dst| Inst::ConstBool { dst, val }));
+            }
+            MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
+                let mut val = operands[0];
+                if self.f.repr(val) == Repr::Ptr {
+                    let from = Boxed::Ptr;
+                    val = self.value(Repr::Tagged, |dst| Inst::Box { dst, val, from });
+                }
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::PutsTagged,
+                    args: smallvec![val],
+                });
+                return None;
+            }
             MethodId::KERNEL_PUTS if overload == check::PUTS_ARRAY => {
                 self.push(Inst::CallRuntime {
                     dst: None,
@@ -2333,8 +2440,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     _ => unreachable!("merged local has a value on every arm"),
                 })
                 .collect();
-            if result.is_some() {
-                args.push(arm.value.expect("checked branch value"));
+            if let Some(r) = result {
+                // An arm without a value is nil, as `if` without `else` gives.
+                let v = arm.value.unwrap_or_else(|| {
+                    let dst = self.f.new_value(self.f.repr(r));
+                    self.f
+                        .block_mut(arm.block)
+                        .insts
+                        .push(Inst::ConstNil { dst });
+                    dst
+                });
+                args.push(v);
             }
             self.f.block_mut(arm.block).insts.push(Inst::Jump {
                 target: block,

@@ -10,8 +10,8 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::{
-    CLASS_ARRAY, CLASS_STRING, ELEM_ARRAY, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, FLAG_STATIC,
-    Header, RArray,
+    CLASS_ARRAY, CLASS_INTEGER, CLASS_STRING, ELEM_ARRAY, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING,
+    FLAG_STATIC, Header, RArray,
 };
 
 pub const FLAG_MARK: u32 = 4;
@@ -155,9 +155,10 @@ impl Heap {
         self.threshold = live.max(MIN_THRESHOLD);
     }
 
-    // SAFETY: `p` must be null or a live object.
+    // SAFETY: `p` must be null, a tagged immediate or a live object.
     unsafe fn mark(&mut self, p: *mut Header) {
-        if p.is_null() {
+        // Not only null: slots of union type hold tagged immediates too.
+        if !crate::is_object(p as usize as u64) {
             return;
         }
         // SAFETY: the caller passes a live object; static ones are read-only.
@@ -175,7 +176,7 @@ impl Heap {
         // SAFETY: the object is live, and its class says where its pointers are.
         unsafe {
             match (*obj).class_id {
-                CLASS_STRING => {}
+                CLASS_STRING | CLASS_INTEGER => {}
                 CLASS_ARRAY => {
                     let arr = obj.cast::<RArray>();
                     let elem = ((*obj).flags >> ELEM_SHIFT) & 0xff;
@@ -294,5 +295,36 @@ mod tests {
         collect_now();
         assert_eq!(live_objects(), before);
         assert!(collections() >= 3);
+    }
+
+    #[test]
+    fn tagged_immediates_in_roots_are_skipped() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        collect_now();
+        let before = live_objects();
+        let boxed = crate::pleon_rt_box_int(i64::MAX).cast::<Header>();
+        #[repr(C)]
+        struct Slots {
+            prev: *mut Frame,
+            len: usize,
+            slots: [usize; 5],
+        }
+        let mut frame = Slots {
+            prev: pleon_gc_top.load(Ordering::Relaxed),
+            len: 5,
+            slots: [
+                crate::TAG_NIL as usize,
+                crate::TAG_FALSE as usize,
+                crate::TAG_TRUE as usize,
+                (-7i64 << 1 | 1) as usize,
+                boxed as usize,
+            ],
+        };
+        pleon_gc_top.store((&raw mut frame).cast(), Ordering::Relaxed);
+        collect_now();
+        assert_eq!(live_objects(), before + 1);
+        pleon_gc_top.store(frame.prev, Ordering::Relaxed);
+        collect_now();
+        assert_eq!(live_objects(), before);
     }
 }

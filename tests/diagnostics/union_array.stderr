@@ -1,0 +1,1 @@
+tests/diagnostics/union_array.rb:1:17: error: `Array[String?]` is not supported

@@ -1,0 +1,6 @@
+class Slot
+end
+
+class Object
+  def either: (Slot | Integer | nil n) -> (Slot | Integer | nil)
+end

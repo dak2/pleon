@@ -1,0 +1,212 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = call f1(v0)
+  v2 = box.ptr v1
+  call.runtime puts_tagged(v2)
+  v3 = const 1
+  v4 = call f1(v3)
+  v5 = box.ptr v4
+  call.runtime puts_tagged(v5)
+  v6 = const 2
+  v7 = call f1(v6)
+  v8 = box.ptr v7
+  call.runtime puts_tagged(v8)
+  v9 = const 2
+  v10 = call f1(v9)
+  v11 = isnil v10
+  call.runtime puts_bool(v11)
+  v12 = const 1
+  v13 = call f1(v12)
+  v14 = isnil v13
+  call.runtime puts_bool(v14)
+  v15 = const 42
+  v16 = box.int v15
+  v17 = call f2(v16)
+  call.runtime puts_tagged(v17)
+  v18 = const "str"
+  v19 = box.ptr v18
+  v20 = call f2(v19)
+  call.runtime puts_tagged(v20)
+  v21 = const nil
+  v22 = call f2(v21)
+  call.runtime puts_tagged(v22)
+  v23 = const nil
+  v24 = call f2(v23)
+  v25 = isnil v24
+  call.runtime puts_bool(v25)
+  v26 = const true
+  v27 = call f3(v26)
+  call.runtime puts_tagged(v27)
+  v28 = const false
+  v29 = call f3(v28)
+  call.runtime puts_tagged(v29)
+  v30 = call f4()
+  call.runtime puts_tagged(v30)
+  v31 = const -4611686018427387905
+  v32 = box.int v31
+  v33 = call f2(v32)
+  call.runtime puts_tagged(v33)
+  v34 = const -4611686018427387904
+  v35 = box.int v34
+  v36 = call f2(v35)
+  call.runtime puts_tagged(v36)
+  v37 = const nil
+  v38 = isnil v37
+  call.runtime puts_bool(v38)
+  v39 = const 7
+  v40 = box.int v39
+  call.runtime puts_tagged(v40)
+  v41 = const 1
+  v42 = const 40
+  v43 = const 25
+  v44 = const class [1, 2]
+  v45 = call.runtime alloc(v42, v43, v44)
+  call f8(v45, v41)
+  v46 = call f6(v45)
+  v47 = isnil v46
+  call.runtime puts_bool(v47)
+  v48 = const 2
+  v49 = const 40
+  v50 = const 25
+  v51 = const class [1, 2]
+  v52 = call.runtime alloc(v49, v50, v51)
+  call f8(v52, v48)
+  v53 = call f7(v45, v52)
+  v54 = call f6(v45)
+  v55 = isnil v54
+  call.runtime puts_bool(v55)
+  v56 = call f9(v45)
+  v57 = isnil v56
+  call.runtime puts_bool(v57)
+  v58 = const "first"
+  call f10(v45, v58)
+  v59 = call f9(v45)
+  v60 = box.ptr v59
+  call.runtime puts_tagged(v60)
+  v61 = call f5(v45)
+  v62 = const 0
+  v63 = icmp.sgt v61, v62
+  br v63, b1, b2
+b1:
+  v64 = const "pos"
+  jump b3(v64)
+b2:
+  v66 = const nil
+  jump b3(v66)
+b3(v65: Ptr):
+  v67 = box.ptr v65
+  call.runtime puts_tagged(v67)
+  v68 = call f5(v45)
+  v69 = const 5
+  v70 = icmp.sgt v68, v69
+  br v70, b4, b5
+b4:
+  v71 = const 10
+  v72 = box.int v71
+  jump b6(v72)
+b5:
+  v73 = const nil
+  jump b6(v73)
+b6(v74: Tagged):
+  v75 = isnil v74
+  call.runtime puts_bool(v75)
+  v76 = const 1
+  v77 = const 2
+  v78 = const 2
+  v79 = const 0
+  v80 = call.runtime array_new(v78, v79)
+  array.init v80, 0, v76
+  array.init v80, 1, v77
+  v81 = const false
+  call.runtime puts_bool(v81)
+  v82 = const true
+  call.runtime puts_bool(v82)
+  ret
+}
+fn find_word {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const "zero"
+  ret v3
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v4 = const 1
+  v5 = icmp.eq v0, v4
+  br v5, b5, b6
+b5:
+  v6 = const "one"
+  jump b7(v6)
+b6:
+  v8 = const nil
+  jump b7(v8)
+b7(v7: Ptr):
+  ret v7
+}
+fn describe {
+b0(v0: Tagged):
+  ret v0
+}
+fn pick_value {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 1
+  v2 = box.int v1
+  jump b3(v2)
+b2:
+  v3 = const false
+  v4 = box.bool v3
+  jump b3(v4)
+b3(v5: Tagged):
+  ret v5
+}
+fn big {
+b0:
+  v0 = const 4611686018427387903
+  v1 = const 1
+  v2 = iadd.ovf v0, v1 else b1
+  v3 = box.int v2
+  ret v3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn Chain#value {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Chain#next_node {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn Chain#next_node= {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 24, v1
+  ret v1
+}
+fn Chain#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 16, v1
+  v2 = const nil
+  ivar.set v0, 24, v2
+  ret
+}
+fn Chain#caption {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 32
+  ret v1
+}
+fn Chain#tag {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 32, v1
+  ret
+}
