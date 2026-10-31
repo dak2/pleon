@@ -1,4 +1,4 @@
-//! Internal type representation for Pleo.
+//! Internal type representation for Pleon.
 //!
 //! Types come from two places: the RBS declarations in `sig/` and `core/*.rbs`
 //! ("declared types", shared across the whole program), and local inference

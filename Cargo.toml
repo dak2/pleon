@@ -1,5 +1,5 @@
 [package]
-name = "pleo"
+name = "pleon"
 description = "An ahead-of-time compiler for RBS-typed Ruby"
 version = "0.0.1"
 edition = "2024"
@@ -11,12 +11,12 @@ publish = false
 
 # Lib target so generated executables can link the runtime as a static library.
 [lib]
-name = "pleo_runtime"
+name = "pleon_runtime"
 path = "src/runtime.rs"
 crate-type = ["staticlib", "rlib"]
 
 [[bin]]
-name = "pleo"
+name = "pleon"
 path = "src/main.rs"
 
 [dependencies]

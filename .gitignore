@@ -1,5 +1,5 @@
 /target
-/.pleo-cache
+/.pleon-cache
 *.o
 .DS_Store
 /docs/locals
