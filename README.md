@@ -21,7 +21,7 @@ What exists today:
 | --- | --- |
 | CLI | `build`, `run` and `check` parse their arguments, print `not implemented yet` and exit with status 2 |
 | Parsing | Prism parses a file; syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
-| Type checking | Only the data types for the result (type table, call resolutions, narrowings, diagnostics). No checker |
+| Type checking | Types the M0 subset with built-in `Integer#+ - *` and `Kernel#puts`; no RBS yet. Produces the type table and call resolutions |
 | Closed-world checks | Rejects anything outside the M0 subset (Integer literals, `+ - *`, parentheses, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
 | MIR | Instructions, a text printer and a validator. No construction from source, no optimization passes |

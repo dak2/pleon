@@ -429,12 +429,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             self.set(p, v);
         }
         for &i in &order {
-            self.block(BlockId(i as u32))?;
+            self.block(BlockId(i))?;
         }
         for &i in &order {
-            let bb = self.block(BlockId(i as u32))?;
+            let bb = self.block(BlockId(i))?;
             self.b().position_at_end(bb);
-            for inst in &self.f.blocks[i].insts {
+            for inst in &self.f.blocks[i as usize].insts {
                 self.inst(inst)?;
             }
         }
