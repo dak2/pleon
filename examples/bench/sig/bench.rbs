@@ -1,0 +1,5 @@
+class Object
+  def chain_length: (Integer n) -> Integer
+  def count_triples: (Integer limit) -> Integer
+  def each_window: (Array[Integer] xs, Integer size) { (Integer, Integer) -> void } -> void
+end

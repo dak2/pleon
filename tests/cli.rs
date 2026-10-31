@@ -267,3 +267,12 @@ fn point_example_runs() {
         assert_eq!(text(&out.stdout), "25\n", "{mode:?} {}", text(&out.stderr));
     }
 }
+
+// Not run: they are sized to take seconds, and `run.sh` checks their output.
+#[test]
+fn bench_examples_check() {
+    for rb in files("examples/bench", "rb") {
+        let out = pleon().arg("check").arg(&rb).output().unwrap();
+        assert!(out.status.success(), "{}: {}", rel(&rb), text(&out.stderr));
+    }
+}

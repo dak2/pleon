@@ -1355,7 +1355,23 @@ struct Frame<'pr> {
     outer_self: Option<Value>,
     base: usize,
     ret: Option<Repr>,
+    sink: usize,
     arms: Vec<Arm>,
+}
+
+// Where the `next`s of a loop body or block go, and the sink of its `break`s.
+struct Jumps {
+    nexts: Vec<Arm>,
+    value: Option<Repr>,
+    sink: usize,
+}
+
+// The `break`s that leave one loop or call with a block; `base` is the
+// number of locals outside it, and `valued` whether `break` gives its value.
+struct Sink {
+    arms: Vec<Arm>,
+    base: usize,
+    valued: bool,
 }
 
 struct Arm {
@@ -1370,6 +1386,8 @@ struct Lower<'a, 'pr> {
     defs: &'a [Option<DefNode<'pr>>],
     frames: Vec<Frame<'pr>>,
     ctx: Option<usize>,
+    jumps: Vec<Jumps>,
+    sinks: Vec<Sink>,
     f: Function,
     cur: BlockId,
     ovf: Option<BlockId>,
@@ -1387,6 +1405,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             defs,
             frames: Vec::new(),
             ctx: None,
+            jumps: Vec::new(),
+            sinks: Vec::new(),
             f,
             cur: BlockId(0),
             ovf: None,
@@ -1597,6 +1617,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.return_(&ret);
             return None;
         }
+        if node.as_next_node().is_some() || node.as_break_node().is_some() {
+            self.jump(node);
+            return None;
+        }
         if let Some(y) = node.as_yield_node() {
             let args = y.arguments().map(|a| a.arguments());
             let vals: SmallVec<[Option<Value>; 2]> = args
@@ -1604,8 +1628,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 .flat_map(|a| a.iter())
                 .map(|a| self.expr(&a))
                 .collect();
-            let v = self.yield_(&vals);
-            return v.filter(|_| self.ty(node).value_repr().is_some());
+            let repr = self.ty(node).value_repr();
+            let v = self.yield_(&vals, repr);
+            return v.filter(|_| repr.is_some());
         }
         if let Some(array) = node.as_array_node() {
             return Some(self.array(node, &array));
@@ -1643,11 +1668,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .collect();
         if let Some(block) = call.block().and_then(|b| b.as_block_node()) {
             if let Some(i) = res.0.def_index() {
-                return self.inline(i, recv, &vals, block);
+                return self.inline(node, i, recv, &vals, block);
             }
             operands.extend(recv);
             operands.extend(vals.iter().flatten().copied());
-            return Some(self.iterate(node, res.0, &operands, &block));
+            return self.iterate(node, res.0, &operands, &block);
         }
         operands.extend(recv);
         operands.extend(vals.iter().flatten().copied());
@@ -1658,6 +1683,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // `yield` can run the block on the caller's locals.
     fn inline(
         &mut self,
+        call: &Node<'pr>,
         def: usize,
         recv: Option<Value>,
         args: &[Option<Value>],
@@ -1668,6 +1694,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .expect("a def with a block has its node");
         let info = &self.table.defs[def];
         let callee_self = if info.class.is_some() { recv } else { None };
+        let sink = self.push_sink(call);
         let frame = Frame {
             block: Some(block),
             outer_ctx: self.ctx,
@@ -1675,6 +1702,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             outer_self: std::mem::replace(&mut self.self_val, callee_self),
             base: self.vars.len(),
             ret: info.decl.sig.ret.value_repr(),
+            sink,
             arms: Vec::new(),
         };
         let params = node.parameters().map(|p| p.requireds());
@@ -1697,10 +1725,82 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         self.index = frame.outer_index;
         self.self_val = frame.outer_self;
-        self.join(frame.arms, frame.ret)
+        let sink = self.sinks.pop().expect("pushed above");
+        let ret = frame.ret.filter(|_| sink.arms.is_empty() || sink.valued);
+        let arms = frame.arms.into_iter().chain(sink.arms);
+        self.join(arms, ret)
     }
 
-    fn yield_(&mut self, args: &[Option<Value>]) -> Option<Value> {
+    // Not valued when the call's value is unused: then `break` may give any type.
+    fn push_sink(&mut self, call: &Node<'pr>) -> usize {
+        let valued = self.table.breaks.get(&NodeId::of(call)) == Some(&true);
+        self.sinks.push(Sink {
+            arms: Vec::new(),
+            base: self.vars.len(),
+            valued,
+        });
+        self.sinks.len() - 1
+    }
+
+    // Joins the path that leaves normally with the `break`s into the sink.
+    fn close_sink(&mut self, value: Option<Value>, repr: Option<Repr>) -> Option<Value> {
+        let sink = self.sinks.pop().expect("a sink per loop and block call");
+        if sink.arms.is_empty() {
+            return value;
+        }
+        let repr = repr.filter(|_| sink.valued);
+        let mut arms = sink.arms;
+        arms.push(Arm {
+            block: self.cur,
+            vars: self.vars.clone(),
+            value: value.filter(|_| repr.is_some()),
+            live: self.live,
+        });
+        self.join(arms, repr)
+    }
+
+    fn jump(&mut self, node: &Node<'pr>) {
+        let v = front::jump_value(node).and_then(|a| self.expr(&a));
+        let jumps = self.jumps.last().expect("checked loop or block");
+        if node.as_next_node().is_some() {
+            let arm = Arm {
+                block: self.cur,
+                vars: self.vars.clone(),
+                value: v.filter(|_| jumps.value.is_some()),
+                live: true,
+            };
+            self.jumps.last_mut().expect("matched").nexts.push(arm);
+        } else {
+            let sink = &self.sinks[jumps.sink];
+            let arm = Arm {
+                block: self.cur,
+                vars: self.vars[..sink.base].to_vec(),
+                value: v.filter(|_| sink.valued),
+                live: true,
+            };
+            self.sinks[jumps.sink].arms.push(arm);
+        }
+        self.cur = self.f.new_block();
+        self.live = false;
+    }
+
+    // Joins the end of a loop body or block with its `next`s.
+    fn close_body(&mut self, v: Option<Value>) -> Option<Value> {
+        let jumps = self.jumps.pop().expect("a body per loop and block");
+        if jumps.nexts.is_empty() {
+            return v;
+        }
+        let mut arms = jumps.nexts;
+        arms.push(Arm {
+            block: self.cur,
+            vars: self.vars.clone(),
+            value: v.filter(|_| jumps.value.is_some()),
+            live: self.live,
+        });
+        self.join(arms, jumps.value)
+    }
+
+    fn yield_(&mut self, args: &[Option<Value>], value: Option<Repr>) -> Option<Value> {
         let callee_ctx = self.ctx;
         let i = callee_ctx.expect("checked `yield` in an inlined method");
         let frame = &mut self.frames[i];
@@ -1709,12 +1809,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .take()
             .expect("a frame's block is out only while it runs");
         let outer_ctx = frame.outer_ctx;
+        let sink = frame.sink;
         let outer_index = std::mem::take(&mut frame.outer_index);
         let outer_self = frame.outer_self;
         let callee_index = std::mem::replace(&mut self.index, outer_index);
         let callee_self = std::mem::replace(&mut self.self_val, outer_self);
         self.ctx = outer_ctx;
-        let v = self.block_body(&block, args);
+        let v = self.block_body(&block, args, value, sink);
         let frame = &mut self.frames[i];
         frame.block = Some(block);
         frame.outer_index = std::mem::replace(&mut self.index, callee_index);
@@ -1731,8 +1832,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         method: MethodId,
         operands: &[Value],
         block: &BlockNode<'pr>,
-    ) -> Value {
+    ) -> Option<Value> {
         let recv = operands[0];
+        let node_ty = self.ty(node);
+        let repr = node_ty.value_repr();
+        let out_elem = match node_ty {
+            Ty::Array(e) => Some((e.repr(), e.array_elem_kind())),
+            _ => None,
+        };
+        let sink = self.push_sink(node);
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
             let (start, end, op, last) = if method == MethodId::INTEGER_TIMES {
                 let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
@@ -1753,16 +1861,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     })
                 },
                 |cx, i| {
-                    cx.block_body(block, &[Some(i)]);
+                    cx.block_body(block, &[Some(i)], None, sink);
                 },
             );
-            return recv;
+            return self.close_sink(Some(recv), repr);
         }
         let result = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT).then(|| {
-            let Ty::Array(elem) = self.ty(node) else {
-                unreachable!("checked map or select returns an Array")
-            };
-            let kind = i64::from(elem.array_elem_kind().expect("checked storable element"));
+            let (_, kind) = out_elem.expect("checked map or select returns an Array");
+            let kind = i64::from(kind.expect("checked storable element"));
             // Not the receiver length for select: it may keep few elements.
             let (func, cap) = if method == MethodId::ARRAY_MAP {
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: recv });
@@ -1805,7 +1911,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     arr: recv,
                     index: i,
                 });
-                let v = cx.block_body(block, &[Some(x), Some(i)]);
+                let value = match method {
+                    MethodId::ARRAY_MAP => out_elem.map(|(r, _)| r),
+                    MethodId::ARRAY_SELECT => Some(Repr::I8),
+                    _ => None,
+                };
+                let v = cx.block_body(block, &[Some(x), Some(i)], value, sink);
                 if !cx.live {
                     return;
                 }
@@ -1828,7 +1939,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
             },
         );
-        result.unwrap_or(recv)
+        let value = result.unwrap_or(recv);
+        self.close_sink(Some(value), repr)
     }
 
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
@@ -2393,7 +2505,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     // Not a new scope for every local: only the block's own, which shadow
     // the caller's for the body and vanish after it.
-    fn block_body(&mut self, block: &BlockNode<'pr>, yielded: &[Option<Value>]) -> Option<Value> {
+    fn block_body(
+        &mut self,
+        block: &BlockNode<'pr>,
+        yielded: &[Option<Value>],
+        value: Option<Repr>,
+        sink: usize,
+    ) -> Option<Value> {
         let shadowed: SmallVec<[(&[u8], Option<Slot>); 4]> = block
             .locals()
             .iter()
@@ -2402,7 +2520,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         for (p, &v) in front::block_params(block).iter().zip(yielded) {
             self.set_var(p, v);
         }
+        self.jumps.push(Jumps {
+            nexts: Vec::new(),
+            value,
+            sink,
+        });
         let v = self.statements(front::block_body(block));
+        let v = self.close_body(v);
         for (name, prev) in shadowed.into_iter().rev() {
             match prev {
                 Some((key, i)) => self.index.insert(key, i),
@@ -2418,6 +2542,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(b) = &body {
             assigned.visit(&b.as_node());
         }
+        let sink = self.sinks.len();
+        self.sinks.push(Sink {
+            arms: Vec::new(),
+            base: self.vars.len(),
+            valued: false,
+        });
         self.looped(
             &assigned,
             None,
@@ -2427,10 +2557,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 if while_ { (t, e) } else { (e, t) }
             },
             |cx, _| {
-                cx.statements(body);
+                cx.jumps.push(Jumps {
+                    nexts: Vec::new(),
+                    value: None,
+                    sink,
+                });
+                let v = cx.statements(body);
+                cx.close_body(v);
                 (None, None)
             },
         );
+        self.close_sink(None, None);
     }
 }
 

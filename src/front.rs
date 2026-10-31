@@ -278,20 +278,27 @@ impl Validator<'_, '_> {
         self.in_def = false;
     }
 
-    // Not `return` as an expression: its value would feed one that never completes.
+    // Not `return`, `next` or `break` as an expression: its value would feed
+    // one that never completes.
     fn stmt(&mut self, node: &Node<'_>) {
-        let Some(ret) = node.as_return_node() else {
+        let (word, args) = if let Some(ret) = node.as_return_node() {
+            if !self.in_def {
+                return self.error(node, "`return` outside a method is not supported");
+            }
+            ("return", ret.arguments())
+        } else if let Some(n) = node.as_next_node() {
+            ("next", n.arguments())
+        } else if let Some(b) = node.as_break_node() {
+            ("break", b.arguments())
+        } else {
             return self.expr(node);
         };
-        if !self.in_def {
-            return self.error(node, "`return` outside a method is not supported");
-        }
-        let args = ret.arguments().map(|a| a.arguments());
+        let args = args.map(|a| a.arguments());
         let mut args = args.iter().flat_map(NodeList::iter);
         match (args.next(), args.next()) {
             (None, _) => {}
             (Some(arg), None) if arg.as_splat_node().is_none() => self.expr(&arg),
-            _ => self.error(node, "`return` takes at most one value"),
+            _ => self.error(node, format!("`{word}` takes at most one value")),
         }
     }
 
@@ -575,6 +582,19 @@ pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
                 .as_slice()
         })
         .collect()
+}
+
+// Not `arguments()` of each node: Prism gives `return`, `next` and `break`
+// unrelated types with the same shape.
+pub fn jump_value<'pr>(node: &Node<'pr>) -> Option<Node<'pr>> {
+    let args = if let Some(r) = node.as_return_node() {
+        r.arguments()
+    } else if let Some(n) = node.as_next_node() {
+        n.arguments()
+    } else {
+        node.as_break_node()?.arguments()
+    };
+    args.and_then(|a| a.arguments().first())
 }
 
 pub fn block_body<'pr>(block: &BlockNode<'pr>) -> Option<StatementsNode<'pr>> {

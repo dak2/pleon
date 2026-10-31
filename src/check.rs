@@ -298,6 +298,8 @@ pub struct TypeTable {
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
     pub ivars: FxHashMap<NodeId, u32>,
     pub news: FxHashMap<NodeId, NewInfo>,
+    // Calls whose block has a `break`: whether its value is the call's.
+    pub breaks: FxHashMap<NodeId, bool>,
 }
 
 #[derive(Debug, Default)]
@@ -327,6 +329,7 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
         latest: Vec::new(),
         current: None,
         block_calls: Vec::new(),
+        jumps: Vec::new(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -388,7 +391,18 @@ struct Checker<'a, 'u> {
     current: Option<usize>,
     // (caller def, callee def) for each call that passes a block.
     block_calls: Vec<(usize, usize)>,
+    jumps: Vec<Jumps>,
 }
+
+// The `next`s and `break`s of the innermost loop or block, by offset.
+#[derive(Default)]
+struct Jumps {
+    block: bool,
+    nexts: Vec<(u32, Ty)>,
+    breaks: Vec<(u32, Ty)>,
+}
+
+type BlockOutcome = (Option<Ty>, Vec<(u32, Ty)>);
 
 struct CallSite<'a, 'n> {
     node: &'a Node<'n>,
@@ -951,6 +965,8 @@ impl<'a> Checker<'a, '_> {
             self.return_(node, &ret)?
         } else if let Some(y) = node.as_yield_node() {
             self.yield_(node, &y, used, want)?
+        } else if node.as_next_node().is_some() || node.as_break_node().is_some() {
+            self.jump(node)?
         } else if let Some(call) = node.as_call_node() {
             let name = String::from_utf8_lossy(call.name().as_slice());
             let args: SmallVec<[Node<'_>; 1]> = call
@@ -1233,7 +1249,11 @@ impl<'a> Checker<'a, '_> {
         block: &ruby_prism::BlockNode<'_>,
     ) -> Option<Ty> {
         let CallSite {
-            node, name, args, ..
+            node,
+            name,
+            args,
+            used,
+            ..
         } = site;
         if let Some((class, decl)) = self.user_site(&site)? {
             return self.user_block_call(&site, class, decl, block);
@@ -1262,17 +1282,20 @@ impl<'a> Checker<'a, '_> {
             smallvec::smallvec![elem]
         };
         let wants_value = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT);
-        let value = self.block(node, name, block, &yielded, wants_value)?;
-        let ret = match method {
-            MethodId::ARRAY_MAP if value.array_elem_kind().is_none() => {
+        let (value, breaks) = self.block(node, name, block, &yielded, wants_value)?;
+        let ret = match (method, value) {
+            (MethodId::ARRAY_MAP, None) if used => {
+                return self.error(node, "the block of `map` never gives a value");
+            }
+            (MethodId::ARRAY_MAP, Some(value)) if value.array_elem_kind().is_none() => {
                 let msg = format!(
                     "`map` would build `Array[{}]`, which is not supported",
                     self.env.ruby_name(&value)
                 );
                 return self.error(node, msg);
             }
-            MethodId::ARRAY_MAP => Ty::Array(Box::new(value)),
-            MethodId::ARRAY_SELECT if value != Ty::Bool => {
+            (MethodId::ARRAY_MAP, Some(value)) => Ty::Array(Box::new(value)),
+            (MethodId::ARRAY_SELECT, Some(value)) if value != Ty::Bool => {
                 let msg = format!(
                     "the block of `{name}` must return bool, got {}",
                     self.env.ruby_name(&value)
@@ -1281,6 +1304,7 @@ impl<'a> Checker<'a, '_> {
             }
             _ => recv,
         };
+        self.breaks(node, name, breaks, &ret, used)?;
         let resolution = Resolution {
             method,
             overload: 0,
@@ -1362,7 +1386,8 @@ impl<'a> Checker<'a, '_> {
         if !self.args(node, name, args, arg_tys, &decl.sig.params) {
             return None;
         }
-        let value = self.block(node, name, block, &yields.sig.params, !yields.void)?;
+        let (value, breaks) = self.block(node, name, block, &yields.sig.params, !yields.void)?;
+        let value = value.unwrap_or(Ty::Nil);
         if !yields.void && value != yields.sig.ret {
             let msg = format!(
                 "the block of `{name}` must return {}, got {}",
@@ -1371,6 +1396,7 @@ impl<'a> Checker<'a, '_> {
             );
             return self.error(node, msg);
         }
+        self.breaks(node, name, breaks, &decl.sig.ret, used)?;
         if let (Some(caller), Some(callee)) = (self.current, method.def_index()) {
             self.block_calls.push((caller, callee));
         }
@@ -1444,7 +1470,7 @@ impl<'a> Checker<'a, '_> {
         block: &ruby_prism::BlockNode<'_>,
         yielded: &[Ty],
         used: bool,
-    ) -> Option<Ty> {
+    ) -> Option<BlockOutcome> {
         let params = front::block_params(block);
         if params.len() > yielded.len() {
             let values = if yielded.len() == 1 {
@@ -1468,11 +1494,87 @@ impl<'a> Checker<'a, '_> {
             };
             self.declare(&name, ty.clone(), true);
         }
+        self.jumps.push(Jumps {
+            block: true,
+            ..Jumps::default()
+        });
         let ty = self.statements(front::block_body(block), used, None);
+        let jumps = self.jumps.pop().expect("pushed above");
+        let reached = std::mem::replace(&mut self.reachable, reachable);
         self.restore(entry);
-        self.reachable = reachable;
         self.leave_block(shadowed);
-        ty
+        let ty = ty?;
+        let mut value = reached.then_some(ty);
+        for (at, t) in jumps.nexts.iter().filter(|_| used) {
+            match &value {
+                None => value = Some(t.clone()),
+                Some(v) if v == t => {}
+                Some(v) => {
+                    let msg = format!(
+                        "`next` gives {}, but the block gives {}",
+                        self.env.ruby_name(t),
+                        self.env.ruby_name(v)
+                    );
+                    self.diagnostics.push(self.unit.error_offset(*at, msg));
+                    return None;
+                }
+            }
+        }
+        Some((value, jumps.breaks))
+    }
+
+    // Not a union with the call's own value: `break` must give the same type
+    // wherever the call's value is used.
+    fn breaks(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        breaks: Vec<(u32, Ty)>,
+        ret: &Ty,
+        used: bool,
+    ) -> Option<()> {
+        if breaks.is_empty() {
+            return Some(());
+        }
+        let mut ok = true;
+        for (at, ty) in breaks.iter().filter(|(_, t)| used && t != ret) {
+            let msg = format!(
+                "`break` gives {}, but `{name}` returns {}",
+                self.env.ruby_name(ty),
+                self.env.ruby_name(ret)
+            );
+            self.diagnostics.push(self.unit.error_offset(*at, msg));
+            ok = false;
+        }
+        record(&mut self.checked.table.breaks, node, used);
+        ok.then_some(())
+    }
+
+    fn jump(&mut self, node: &Node<'_>) -> Option<Ty> {
+        let is_next = node.as_next_node().is_some();
+        let word = if is_next { "next" } else { "break" };
+        let in_block = self
+            .jumps
+            .last()
+            .expect("Prism rejects `next` and `break` outside loops and blocks")
+            .block;
+        let ty = match front::jump_value(node) {
+            Some(_) if !in_block => {
+                return self.error(node, format!("`{word}` in a loop takes no value"));
+            }
+            Some(v) => self.expr(&v, true)?,
+            None => Ty::Nil,
+        };
+        let at = node.location().start();
+        let jumps = self.jumps.last_mut().expect("checked above");
+        let list = if is_next {
+            &mut jumps.nexts
+        } else {
+            &mut jumps.breaks
+        };
+        list.push((at, ty));
+        self.reachable = false;
+        Some(Ty::Nil)
     }
 
     fn enter_block(&mut self, block: &ruby_prism::BlockNode<'_>) -> Shadowed {
@@ -1789,7 +1891,9 @@ impl<'a> Checker<'a, '_> {
         // Not a fixed point: types never change and the body only adds
         // assignments, so the loop head sees what it saw on entry.
         let (entry, reachable) = (self.snapshot(), self.reachable);
+        self.jumps.push(Jumps::default());
         self.statements(body, false, None);
+        self.jumps.pop();
         self.restore(entry);
         self.reachable = reachable;
         ok.then_some(Ty::Nil)
