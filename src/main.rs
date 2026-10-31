@@ -14,12 +14,12 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-/// Pleo — an ahead-of-time compiler for RBS-typed Ruby.
+/// Pleon — an ahead-of-time compiler for RBS-typed Ruby.
 #[derive(Parser)]
 #[command(
-    name = "pleo",
+    name = "pleon",
     version,
-    about = "Pleo — an ahead-of-time compiler for RBS-typed Ruby"
+    about = "Pleon — an ahead-of-time compiler for RBS-typed Ruby"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -57,6 +57,6 @@ fn main() -> ExitCode {
         Command::Run { .. } => "run",
         Command::Check { .. } => "check",
     };
-    eprintln!("pleo {name}: not implemented yet (see the roadmap, M0)");
+    eprintln!("pleon {name}: not implemented yet (see the roadmap, M0)");
     ExitCode::from(2)
 }
