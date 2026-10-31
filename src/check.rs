@@ -256,12 +256,20 @@ pub struct Narrowing {
     pub ty: Ty,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefKind {
+    Def,
+    Reader(Option<u32>),
+    Writer(Option<u32>),
+}
+
 #[derive(Debug, Clone)]
 pub struct DefInfo {
     pub name: String,
     pub class: Option<(ClassId, Rc<str>)>,
     pub decl: MethodDecl,
     pub node: NodeId,
+    pub kind: DefKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -439,9 +447,12 @@ impl Checker<'_, '_> {
             self.class_items.push((c, NodeId::of(&stmt).start));
             let mut private = false;
             for d in front::class_body(&class) {
-                match d.as_def_node() {
-                    Some(def) => self.collect_def(&d, &def, Some(c), private, &mut called),
-                    None => private = front::visibility(&d).expect("validated class body"),
+                if let Some(def) = d.as_def_node() {
+                    self.collect_def(&d, &def, Some(c), private, &mut called);
+                } else if let Some(attr) = front::attribute(&d) {
+                    self.collect_attribute(&d, attr, c, private, &mut called);
+                } else {
+                    private = front::visibility(&d).expect("validated class body");
                 }
             }
             let decl = self.env.class(c);
@@ -532,30 +543,26 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn collect_def<'pr>(
+    // Not every check of a def: arity and attribute types differ by kind.
+    fn declared(
         &mut self,
-        node: &Node<'pr>,
-        def: &ruby_prism::DefNode<'pr>,
+        node: &Node<'_>,
         class: Option<ClassId>,
+        name: &str,
         private: bool,
-        called: &mut Vec<Vec<Callee<'pr>>>,
-    ) {
-        let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
-        if self.def_entry(class, &name).is_some() {
-            self.error::<()>(node, format!("`{name}` is defined twice"));
-            return;
+    ) -> Option<MethodDecl> {
+        if self.def_entry(class, name).is_some() {
+            return self.error(node, format!("`{name}` is defined twice"));
         }
         let (methods, owner) = match class {
             None => (&self.env.object_methods, "Object"),
             Some(c) => (&self.env.class(c).methods, &*self.env.class(c).name),
         };
-        let Some(decl) = methods.get(&name) else {
+        let Some(decl) = methods.get(name) else {
             let msg = format!(
-                "`{}` has no RBS declaration; declare it in `class {owner}` under sig/",
-                name
+                "`{name}` has no RBS declaration; declare it in `class {owner}` under sig/"
             );
-            self.error::<()>(node, msg);
-            return;
+            return self.error(node, msg);
         };
         // Not for `initialize`: Ruby makes it private wherever it is defined.
         if class.is_some() && name != "initialize" && private != decl.private {
@@ -565,21 +572,22 @@ impl Checker<'_, '_> {
                 ("public", "private")
             };
             let msg = format!(
-                "`{}` is {rb} here but {rbs} as declared at {}",
-                name, decl.site
-            );
-            self.error::<()>(node, msg);
-        }
-        let params = def.parameters().map_or(0, |p| p.requireds().len());
-        if params != decl.sig.params.len() {
-            let msg = format!(
-                "`{}` takes {} parameters as declared at {}, but defines {params}",
-                name,
-                decl.sig.params.len(),
+                "`{name}` is {rb} here but {rbs} as declared at {}",
                 decl.site
             );
             self.error::<()>(node, msg);
         }
+        Some(decl.clone())
+    }
+
+    fn push_def(
+        &mut self,
+        node: &Node<'_>,
+        class: Option<ClassId>,
+        name: String,
+        decl: MethodDecl,
+        kind: DefKind,
+    ) {
         let id = NodeId::of(node);
         let entry = (class, self.checked.table.defs.len(), id.start);
         self.defs
@@ -589,14 +597,97 @@ impl Checker<'_, '_> {
         self.checked.table.defs.push(DefInfo {
             name,
             class: class.map(|c| (c, Rc::clone(&self.env.class(c).name))),
-            decl: decl.clone(),
+            decl,
             node: id,
+            kind,
         });
+    }
+
+    fn collect_def<'pr>(
+        &mut self,
+        node: &Node<'pr>,
+        def: &ruby_prism::DefNode<'pr>,
+        class: Option<ClassId>,
+        private: bool,
+        called: &mut Vec<Vec<Callee<'pr>>>,
+    ) {
+        let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
+        let Some(decl) = self.declared(node, class, &name, private) else {
+            return;
+        };
+        let params = def.parameters().map_or(0, |p| p.requireds().len());
+        if params != decl.sig.params.len() {
+            let msg = format!(
+                "`{name}` takes {} parameters as declared at {}, but defines {params}",
+                decl.sig.params.len(),
+                decl.site
+            );
+            self.error::<()>(node, msg);
+        }
+        self.push_def(node, class, name, decl, DefKind::Def);
         let mut callees = Callees::default();
         if let Some(body) = def.body() {
             callees.visit(&body);
         }
         called.push(callees.0);
+    }
+
+    fn collect_attribute<'pr>(
+        &mut self,
+        stmt: &Node<'pr>,
+        (attr, accessors): (&'static str, front::Accessors),
+        class: ClassId,
+        private: bool,
+        called: &mut Vec<Vec<Callee<'pr>>>,
+    ) {
+        let names = front::attribute_names(stmt).expect("validated attribute");
+        for symbol in &names {
+            let field =
+                String::from_utf8_lossy(symbol.as_symbol_node().expect("validated").unescaped())
+                    .into_owned();
+            let ivar_name = format!("@{field}");
+            let class_decl = self.env.class(class);
+            let Some((ivar_ty, ivar_offset)) = class_decl
+                .ivar(ivar_name.as_bytes())
+                .map(|i| (i.ty.clone(), i.offset))
+            else {
+                let msg = format!(
+                    "`{attr}` uses `{ivar_name}`, which is not declared in `class {}`",
+                    class_decl.name
+                );
+                self.error::<()>(symbol, msg);
+                continue;
+            };
+            let mut methods = SmallVec::<[(String, &[Ty], DefKind); 2]>::new();
+            let one = std::slice::from_ref(&ivar_ty);
+            if accessors.reader {
+                methods.push((field.clone(), &[], DefKind::Reader(ivar_offset)));
+            }
+            if accessors.writer {
+                methods.push((format!("{field}="), one, DefKind::Writer(ivar_offset)));
+            }
+            for (name, params, kind) in methods {
+                let Some(decl) = self.declared(symbol, Some(class), &name, private) else {
+                    continue;
+                };
+                if decl.void || decl.sig.params != params || decl.sig.ret != ivar_ty {
+                    let ty = self.env.ruby_name(&ivar_ty);
+                    let (verb, want) = if params.is_empty() {
+                        ("reads", format!("() -> {ty}"))
+                    } else {
+                        ("assigns", format!("({ty}) -> {ty}"))
+                    };
+                    let msg = format!(
+                        "`{name}` {verb} `{ivar_name}`, so it must be declared as `{want}` at {}",
+                        decl.site
+                    );
+                    self.error::<()>(symbol, msg);
+                    continue;
+                }
+                self.push_def(symbol, Some(class), name, decl, kind);
+                called.push(Vec::new());
+            }
+        }
     }
 
     fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'_>, class: Option<ClassId>) {

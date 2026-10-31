@@ -2,11 +2,11 @@ fn main {
 b0:
   v0 = const 7
   v1 = const 16
-  v2 = const 18
+  v2 = const 19
   v3 = call.runtime alloc(v1, v2)
   call f1(v3, v0)
   v4 = const 24
-  v5 = const 19
+  v5 = const 20
   v6 = call.runtime alloc(v4, v5)
   call f3(v6, v3)
   v7 = call f4(v6)

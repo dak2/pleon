@@ -40,3 +40,13 @@ end
 class Inner
   def initialize: () -> void
 end
+
+class Cell
+  @v: Integer
+  @w: Integer
+
+  def initialize: () -> void
+  def v: () -> String
+  attr_writer w: Integer
+  def zz: () -> Integer
+end
