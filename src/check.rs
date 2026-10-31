@@ -62,16 +62,18 @@ pub struct TypeTable {
 }
 
 #[derive(Debug, Default)]
-pub struct CheckResult {
+pub struct Checked {
     pub table: TypeTable,
-    pub diagnostics: Vec<Diagnostic>,
     pub referenced_decls: Vec<String>,
 }
 
-pub fn check_unit(unit: &SourceUnit<'_>) -> CheckResult {
+// Not a result struct with diagnostics beside the table: a table from a unit
+// that failed to check is incomplete, and nothing should be able to lower it.
+pub fn check_unit(unit: &SourceUnit<'_>) -> Result<Checked, Vec<Diagnostic>> {
     let mut cx = Checker {
         unit,
-        result: CheckResult::default(),
+        checked: Checked::default(),
+        diagnostics: Vec::new(),
         int_op_sig: Rc::new(FnSig {
             params: vec![Ty::Int],
             ret: Ty::Int,
@@ -81,19 +83,24 @@ pub fn check_unit(unit: &SourceUnit<'_>) -> CheckResult {
             ret: Ty::Nil,
         }),
     };
-    cx.result.diagnostics = front::validate(unit);
-    if !cx.result.diagnostics.is_empty() {
-        return cx.result;
+    cx.diagnostics = front::validate(unit);
+    if !cx.diagnostics.is_empty() {
+        return Err(cx.diagnostics);
     }
     for stmt in &unit.statements() {
         cx.expr(&stmt);
     }
-    cx.result
+    if cx.diagnostics.is_empty() {
+        Ok(cx.checked)
+    } else {
+        Err(cx.diagnostics)
+    }
 }
 
 struct Checker<'a, 'u> {
     unit: &'a SourceUnit<'u>,
-    result: CheckResult,
+    checked: Checked,
+    diagnostics: Vec<Diagnostic>,
     int_op_sig: Rc<FnSig>,
     puts_sig: Rc<FnSig>,
 }
@@ -130,7 +137,7 @@ impl Checker<'_, '_> {
         } else {
             unreachable!("validated")
         };
-        record(&mut self.result.table.node_types, node, ty.clone());
+        record(&mut self.checked.table.node_types, node, ty.clone());
         Some(ty)
     }
 
@@ -169,12 +176,12 @@ impl Checker<'_, '_> {
             overload: 0,
             sig,
         };
-        record(&mut self.result.table.calls, node, resolution);
+        record(&mut self.checked.table.calls, node, resolution);
         Some(ret)
     }
 
     fn error<T>(&mut self, node: &Node<'_>, message: impl Into<String>) -> Option<T> {
-        self.result.diagnostics.push(self.unit.error(node, message));
+        self.diagnostics.push(self.unit.error(node, message));
         None
     }
 }
@@ -195,12 +202,25 @@ fn ruby_name(ty: &Ty) -> &'static str {
 mod tests {
     use super::*;
 
-    fn check(src: &str) -> (CheckResult, usize, usize) {
+    fn check(src: &str) -> (Result<Checked, Vec<Diagnostic>>, usize, usize) {
         let unit = front::parse("a.rb", src.as_bytes()).unwrap();
         let r = check_unit(&unit);
         let (mut exprs, mut calls) = (0, 0);
         count(&unit.statements(), &mut exprs, &mut calls);
         (r, exprs, calls)
+    }
+
+    fn checked(src: &str) -> (Checked, usize, usize) {
+        let (r, exprs, calls) = check(src);
+        (r.unwrap_or_else(|d| panic!("{d:?}")), exprs, calls)
+    }
+
+    fn messages(src: &str) -> Vec<String> {
+        let (r, _, _) = check(src);
+        r.expect_err("expected diagnostics")
+            .iter()
+            .map(|d| d.to_string())
+            .collect()
     }
 
     fn count(nodes: &ruby_prism::NodeList<'_>, exprs: &mut usize, calls: &mut usize) {
@@ -228,15 +248,14 @@ mod tests {
 
     #[test]
     fn every_expression_has_a_type_and_every_call_a_resolution() {
-        let (r, exprs, calls) = check("puts 1 + 2 * 3\n(4 - 5) * -6\nputs((7))\n");
-        assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        let (r, exprs, calls) = checked("puts 1 + 2 * 3\n(4 - 5) * -6\nputs((7))\n");
         assert_eq!(r.table.node_types.len(), exprs);
         assert_eq!(r.table.calls.len(), calls);
     }
 
     #[test]
     fn puts_is_nil_and_arithmetic_is_integer() {
-        let (r, _, _) = check("puts 1 + 2");
+        let (r, _, _) = checked("puts 1 + 2");
         let outer = NodeId { start: 0, end: 10 };
         let sum = NodeId { start: 5, end: 10 };
         assert_eq!(r.table.node_types[&outer], Ty::Nil);
@@ -247,25 +266,18 @@ mod tests {
 
     #[test]
     fn nil_is_not_an_integer() {
-        let (r, _, _) = check("puts 1\n1 + puts(2)\n");
-        let msgs: Vec<_> = r.diagnostics.iter().map(|d| d.to_string()).collect();
         assert_eq!(
-            msgs,
+            messages("puts 1\n1 + puts(2)\n"),
             ["a.rb:2:5: error: type mismatch: `+` expects Integer, got nil"]
         );
     }
 
     #[test]
     fn nil_has_no_arithmetic() {
-        let (r, _, _) = check("puts(1) + 2");
-        let msgs: Vec<_> = r.diagnostics.iter().map(|d| d.to_string()).collect();
-        assert_eq!(msgs, ["a.rb:1:1: error: undefined method `+` for nil"]);
-    }
-
-    fn messages(src: &str) -> Vec<String> {
-        let (r, _, _) = check(src);
-        assert!(r.table.node_types.is_empty() && r.table.calls.is_empty());
-        r.diagnostics.iter().map(|d| d.to_string()).collect()
+        assert_eq!(
+            messages("puts(1) + 2"),
+            ["a.rb:1:1: error: undefined method `+` for nil"]
+        );
     }
 
     #[test]
@@ -294,7 +306,7 @@ mod tests {
 
     #[test]
     fn parentheses_are_transparent() {
-        let (r, _, _) = check("(1 + 2)");
+        let (r, _, _) = checked("(1 + 2)");
         assert!(
             !r.table
                 .node_types

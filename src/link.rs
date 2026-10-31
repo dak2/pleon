@@ -435,4 +435,31 @@ mod tests {
             f
         });
     }
+
+    #[test]
+    fn programs_print_what_their_snapshots_say() {
+        use crate::{check, expect, front, mir};
+        for ext in ["stdout", "stderr"] {
+            expect::assert_no_orphans("tests/programs", ext);
+        }
+        for rb in expect::files("tests/programs", "rb") {
+            let path = expect::rel(&rb);
+            let src = std::fs::read(&rb).unwrap();
+            let unit = front::parse(&path, &src).unwrap();
+            let checked = check::check_unit(&unit).unwrap_or_else(|d| panic!("{path}: {d:?}"));
+            let stdout = std::fs::read_to_string(rb.with_extension("stdout")).unwrap();
+            let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
+            for opt in BOTH {
+                let out = build_and_run(|name| mir::lower_unit(&unit, &checked, name), opt);
+                let what = format!("{path} {opt:?}");
+                assert_eq!(String::from_utf8_lossy(&out.stdout), stdout, "{what}");
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stderr),
+                    stderr.as_deref().unwrap_or(""),
+                    "{what}"
+                );
+                assert_eq!(out.status.code(), Some(stderr.is_some().into()), "{what}");
+            }
+        }
+    }
 }

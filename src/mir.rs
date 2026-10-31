@@ -1,7 +1,10 @@
 use std::fmt;
 
+use ruby_prism::Node;
 use smallvec::{SmallVec, smallvec};
 
+use crate::check::{Checked, MethodId, NodeId, TypeTable};
+use crate::front::{self, SourceUnit};
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -791,6 +794,96 @@ impl fmt::Display for Function {
     }
 }
 
+// Not through HIR: with no locals or control flow it would only copy the AST.
+// Not an error on untyped nodes: reaching one means an earlier stage let
+// invalid code through, so panic.
+pub fn lower_unit(unit: &SourceUnit<'_>, checked: &Checked, name: &str) -> Function {
+    let f = Function::new(name);
+    let mut cx = Lower {
+        table: &checked.table,
+        cur: BlockId(0),
+        f,
+        ovf: None,
+    };
+    for stmt in &unit.statements() {
+        cx.expr(&stmt);
+    }
+    cx.push(Inst::Return { value: None });
+    cx.f
+}
+
+struct Lower<'a> {
+    table: &'a TypeTable,
+    cur: BlockId,
+    f: Function,
+    ovf: Option<BlockId>,
+}
+
+impl Lower<'_> {
+    fn push(&mut self, inst: Inst) {
+        self.f.block_mut(self.cur).insts.push(inst);
+    }
+
+    fn value_of(&mut self, node: &Node<'_>) -> Value {
+        let repr = self.table.node_types[&NodeId::of(node)].repr();
+        self.f.new_value(repr)
+    }
+
+    fn ovf_block(&mut self) -> BlockId {
+        if let Some(b) = self.ovf {
+            return b;
+        }
+        let b = self.f.new_block();
+        self.f.block_mut(b).insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::IntegerOverflow,
+                args: smallvec![],
+            },
+            Inst::Unreachable,
+        ];
+        self.ovf = Some(b);
+        b
+    }
+
+    fn expr(&mut self, node: &Node<'_>) -> Option<Value> {
+        if let Some(int) = node.as_integer_node() {
+            let val = front::integer_value(&int).expect("validated literal");
+            let dst = self.value_of(node);
+            self.push(Inst::ConstInt { dst, val });
+            return Some(dst);
+        }
+        if let Some(paren) = node.as_parentheses_node() {
+            return self.expr(&front::inner(&paren).expect("validated parentheses"));
+        }
+        let call = node.as_call_node().expect("validated expression");
+        let method = self.table.calls[&NodeId::of(node)].method;
+        let args = call.arguments().expect("validated call").arguments();
+        let mut operands = Args::new();
+        for n in call.receiver().into_iter().chain(args.iter()) {
+            operands.push(self.expr(&n).expect("checked Integer operand"));
+        }
+        if method == MethodId::KERNEL_PUTS {
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: operands,
+            });
+            return None;
+        }
+        let (a, b) = (operands[0], operands[1]);
+        let dst = self.value_of(node);
+        let on_ovf = self.ovf_block();
+        self.push(match method {
+            MethodId::INTEGER_ADD => Inst::IAddOvf { dst, a, b, on_ovf },
+            MethodId::INTEGER_SUB => Inst::ISubOvf { dst, a, b, on_ovf },
+            MethodId::INTEGER_MUL => Inst::IMulOvf { dst, a, b, on_ovf },
+            m => unreachable!("no lowering for {m:?}"),
+        });
+        Some(dst)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
     BlockInlining,
@@ -839,6 +932,25 @@ pub mod tests {
             Inst::Unreachable,
         ];
         f
+    }
+
+    #[test]
+    fn lowering_matches_snapshots() {
+        use crate::{check, expect};
+        expect::assert_no_orphans("tests/programs", "mir");
+        let failures: Vec<_> = expect::files("tests/programs", "rb")
+            .iter()
+            .filter_map(|rb| {
+                let src = std::fs::read(rb).unwrap();
+                let path = expect::rel(rb);
+                let unit = front::parse(&path, &src).unwrap();
+                let checked = check::check_unit(&unit).unwrap_or_else(|d| panic!("{path}: {d:?}"));
+                let f = lower_unit(&unit, &checked, "main");
+                f.validate().unwrap();
+                expect::assert_expect(&rb.with_extension("mir"), &f.to_string()).err()
+            })
+            .collect();
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
     #[test]

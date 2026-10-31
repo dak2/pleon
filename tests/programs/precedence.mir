@@ -1,0 +1,15 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 3
+  v3 = imul.ovf v1, v2 else b1
+  v4 = iadd.ovf v0, v3 else b1
+  v5 = const 4
+  v6 = isub.ovf v4, v5 else b1
+  call.runtime puts_i64(v6)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
