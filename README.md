@@ -1,9 +1,8 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleon-dark.svg">
-    <img src="docs/assets/pleon-light.svg" alt="" height="64" align="middle">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleon-lockup-dark.svg">
+    <img src="docs/assets/pleon-lockup-light.svg" alt="Pleon" height="64">
   </picture>
-  Pleon
 </h1>
 
 Pleon is an ahead-of-time compiler that turns RBS-typed Ruby into native executables.
