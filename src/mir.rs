@@ -1,12 +1,6 @@
-//! Mid-level IR.
-//!
-//! Pipeline: AST + type-information table → HIR → MIR → Cranelift IR.
-//! MIR is a typed SSA with block arguments. Every Ruby-specific decision
-//! (dispatch strategy, boxing, overflow handling) is made explicit here so that
-//! code generation stays a near one-to-one translation to Cranelift.
-//!
-//! Ruby-level optimizations live here because neither Cranelift nor a C compiler
-//! knows that something is a Ruby block or that a value is always an Integer.
+use std::fmt;
+
+use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(pub u32);
@@ -16,6 +10,42 @@ pub struct BlockId(pub u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FuncId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RuntimeFn {
+    Init,
+    PutsI64,
+    IntegerOverflow,
+}
+
+impl RuntimeFn {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            RuntimeFn::Init => "pleon_rt_init",
+            RuntimeFn::PutsI64 => "pleon_rt_puts_i64",
+            RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
+        }
+    }
+
+    pub fn params(self) -> &'static [Repr] {
+        match self {
+            RuntimeFn::Init | RuntimeFn::IntegerOverflow => &[],
+            RuntimeFn::PutsI64 => &[Repr::I64],
+        }
+    }
+
+    pub fn ret(self) -> Option<Repr> {
+        None
+    }
+
+    pub fn noreturn(self) -> bool {
+        self == RuntimeFn::IntegerOverflow
+    }
+
+    fn name(self) -> &'static str {
+        self.symbol().trim_start_matches("pleon_rt_")
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inst {
@@ -66,7 +96,7 @@ pub enum Inst {
     /// Call into the runtime (`array_len`, allocation, ...).
     CallRuntime {
         dst: Option<Value>,
-        name: &'static str,
+        func: RuntimeFn,
         args: Vec<Value>,
     },
     Jump {
@@ -75,12 +105,92 @@ pub enum Inst {
     },
     Branch {
         cond: Value,
-        then_: (BlockId, Vec<Value>),
-        else_: (BlockId, Vec<Value>),
+        then_: Box<(BlockId, Vec<Value>)>,
+        else_: Box<(BlockId, Vec<Value>)>,
     },
     Return {
         value: Option<Value>,
     },
+    Unreachable,
+}
+
+type Edge<'a> = (BlockId, &'a [Value]);
+
+const _: () = assert!(std::mem::size_of::<Inst>() <= 40);
+
+impl Inst {
+    pub fn is_terminator(&self) -> bool {
+        matches!(
+            self,
+            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } | Inst::Unreachable
+        )
+    }
+
+    fn dst(&self) -> Option<Value> {
+        match self {
+            Inst::ConstInt { dst, .. }
+            | Inst::ConstFloat { dst, .. }
+            | Inst::IAddOvf { dst, .. }
+            | Inst::ISubOvf { dst, .. }
+            | Inst::IMulOvf { dst, .. }
+            | Inst::FAdd { dst, .. } => Some(*dst),
+            Inst::CallStatic { dst, .. }
+            | Inst::CallVtable { dst, .. }
+            | Inst::CallRuntime { dst, .. } => *dst,
+            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } | Inst::Unreachable => {
+                None
+            }
+        }
+    }
+
+    fn uses(&self) -> impl Iterator<Item = Value> + '_ {
+        let (first, second, head, tail): (Option<Value>, Option<Value>, &[Value], &[Value]) =
+            match self {
+                Inst::ConstInt { .. } | Inst::ConstFloat { .. } | Inst::Unreachable => {
+                    (None, None, &[], &[])
+                }
+                Inst::IAddOvf { a, b, .. }
+                | Inst::ISubOvf { a, b, .. }
+                | Inst::IMulOvf { a, b, .. }
+                | Inst::FAdd { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
+                Inst::CallStatic { args, .. }
+                | Inst::CallVtable { args, .. }
+                | Inst::CallRuntime { args, .. }
+                | Inst::Jump { args, .. } => (None, None, args, &[]),
+                Inst::Branch { cond, then_, else_ } => (Some(*cond), None, &then_.1, &else_.1),
+                Inst::Return { value } => (*value, None, &[], &[]),
+            };
+        first
+            .into_iter()
+            .chain(second)
+            .chain(head.iter().copied())
+            .chain(tail.iter().copied())
+    }
+
+    fn overflow_target(&self) -> Option<BlockId> {
+        match self {
+            Inst::IAddOvf { on_ovf, .. }
+            | Inst::ISubOvf { on_ovf, .. }
+            | Inst::IMulOvf { on_ovf, .. } => Some(*on_ovf),
+            _ => None,
+        }
+    }
+
+    pub fn successors(&self) -> impl Iterator<Item = (BlockId, &[Value])> {
+        let (first, second): (Option<Edge>, Option<Edge>) =
+            if let Some(on_ovf) = self.overflow_target() {
+                (Some((on_ovf, &[])), None)
+            } else {
+                match self {
+                    Inst::Jump { target, args } => (Some((*target, args)), None),
+                    Inst::Branch { then_, else_, .. } => {
+                        (Some((then_.0, &then_.1)), Some((else_.0, &else_.1)))
+                    }
+                    _ => (None, None),
+                }
+            };
+        first.into_iter().chain(second)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -93,6 +203,537 @@ pub struct Block {
 pub struct Function {
     pub name: String,
     pub blocks: Vec<Block>,
+    pub value_reprs: Vec<Repr>,
+    pub ret: Option<Repr>,
+}
+
+impl Function {
+    pub fn new(name: impl Into<String>) -> Self {
+        Function {
+            name: name.into(),
+            blocks: vec![Block::default()],
+            ..Function::default()
+        }
+    }
+
+    pub fn new_value(&mut self, repr: Repr) -> Value {
+        self.value_reprs.push(repr);
+        Value(self.value_reprs.len() as u32 - 1)
+    }
+
+    pub fn new_block(&mut self) -> BlockId {
+        self.blocks.push(Block::default());
+        BlockId(self.blocks.len() as u32 - 1)
+    }
+
+    pub fn block_mut(&mut self, id: BlockId) -> &mut Block {
+        &mut self.blocks[id.0 as usize]
+    }
+
+    pub fn params(&self) -> &[Value] {
+        &self.blocks[0].params
+    }
+
+    pub fn repr(&self, v: Value) -> Repr {
+        self.value_reprs[v.0 as usize]
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        self.validate_inner()
+            .map_err(|msg| format!("{}: {msg}", self.name))
+    }
+
+    fn validate_inner(&self) -> Result<(), String> {
+        if self.blocks.is_empty() {
+            return Err("no blocks".into());
+        }
+        self.validate_shape()?;
+        self.validate_dominance()
+    }
+
+    fn known(&self, v: Value) -> Result<Repr, String> {
+        self.value_reprs
+            .get(v.0 as usize)
+            .copied()
+            .ok_or_else(|| format!("{v} has no repr"))
+    }
+
+    fn operand(&self, v: Value, want: Repr) -> Result<(), String> {
+        match self.known(v)? {
+            r if r == want => Ok(()),
+            r => Err(format!("{v} is {r:?}, expected {want:?}")),
+        }
+    }
+
+    fn validate_shape(&self) -> Result<(), String> {
+        let mut defined = vec![false; self.value_reprs.len()];
+        let define = |defined: &mut [bool], v: Value| {
+            self.known(v)?;
+            if std::mem::replace(&mut defined[v.0 as usize], true) {
+                Err(format!("{v} defined twice"))
+            } else {
+                Ok(())
+            }
+        };
+        for p in self.blocks.iter().flat_map(|b| &b.params) {
+            define(&mut defined, *p)?;
+        }
+        for (i, block) in self.blocks.iter().enumerate() {
+            let b = BlockId(i as u32);
+            match block.insts.last() {
+                Some(last) if last.is_terminator() => {}
+                _ => return Err(format!("{b} does not end in a terminator")),
+            }
+            for (j, inst) in block.insts.iter().enumerate() {
+                if inst.is_terminator() && j + 1 != block.insts.len() {
+                    return Err(format!("{b} has a terminator before its end"));
+                }
+                for u in inst.uses() {
+                    if self.known(u)? == Repr::None {
+                        return Err(format!("{u} has no run-time representation"));
+                    }
+                }
+                for (target, args) in inst.successors() {
+                    let Some(t) = self.blocks.get(target.0 as usize) else {
+                        return Err(format!("{b} jumps to missing {target}"));
+                    };
+                    if target.0 == 0 {
+                        return Err(format!("{b} jumps to the entry block"));
+                    }
+                    // Not every param: like function params, those without a
+                    // run-time representation take no argument.
+                    let mut runtime_params = 0;
+                    for &p in &t.params {
+                        runtime_params += usize::from(self.known(p)? != Repr::None);
+                    }
+                    if runtime_params != args.len() {
+                        return Err(format!("{b} passes {} args to {target}", args.len()));
+                    }
+                    let reprs = t.params.iter().map(|&p| self.repr(p));
+                    for (r, &a) in reprs.filter(|&r| r != Repr::None).zip(args) {
+                        self.operand(a, r)?;
+                    }
+                }
+                if let Inst::Branch { then_, else_, .. } = inst {
+                    if then_.0 == else_.0 && then_.1 != else_.1 {
+                        return Err(format!("{b} branches to {} with different args", then_.0));
+                    }
+                }
+                self.validate_types(inst)?;
+                if let Inst::CallRuntime { func, .. } = inst {
+                    if func.noreturn() && !matches!(block.insts.get(j + 1), Some(Inst::Unreachable))
+                    {
+                        return Err(format!(
+                            "{b}: {} is not followed by unreachable",
+                            func.name()
+                        ));
+                    }
+                }
+                if let Some(d) = inst.dst() {
+                    define(&mut defined, d)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_types(&self, inst: &Inst) -> Result<(), String> {
+        match inst {
+            Inst::ConstInt { dst, .. } => self.operand(*dst, Repr::I64),
+            Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
+            Inst::IAddOvf { dst, a, b, .. }
+            | Inst::ISubOvf { dst, a, b, .. }
+            | Inst::IMulOvf { dst, a, b, .. } => [dst, a, b]
+                .iter()
+                .try_for_each(|&&v| self.operand(v, Repr::I64)),
+            Inst::FAdd { dst, a, b } => [dst, a, b]
+                .iter()
+                .try_for_each(|&&v| self.operand(v, Repr::F64)),
+            Inst::CallRuntime { dst, func, args } => {
+                if args.len() != func.params().len() {
+                    return Err(format!(
+                        "{} takes {} args",
+                        func.name(),
+                        func.params().len()
+                    ));
+                }
+                for (&a, &r) in args.iter().zip(func.params()) {
+                    self.operand(a, r)?;
+                }
+                match (dst, func.ret()) {
+                    (None, None) => Ok(()),
+                    (Some(d), Some(r)) => self.operand(*d, r),
+                    _ => Err(format!(
+                        "{} result does not match its signature",
+                        func.name()
+                    )),
+                }
+            }
+            Inst::Branch { cond, .. } => match self.known(*cond)? {
+                Repr::I8 | Repr::I64 => Ok(()),
+                r => Err(format!("{cond} is {r:?}, expected an integer condition")),
+            },
+            Inst::Return { value } => {
+                let ret = self.ret.filter(|&r| r != Repr::None);
+                match (value, ret) {
+                    (Some(v), Some(r)) => self.operand(*v, r),
+                    (None, None) => Ok(()),
+                    _ => Err("return value does not match the function's return type".into()),
+                }
+            }
+            Inst::CallStatic { .. }
+            | Inst::CallVtable { .. }
+            | Inst::Jump { .. }
+            | Inst::Unreachable => Ok(()),
+        }
+    }
+
+    fn validate_calls(&self, unit: &[Function]) -> Result<(), String> {
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            let Inst::CallStatic { dst, func, args } = inst else {
+                continue;
+            };
+            let callee = unit
+                .get(func.0 as usize)
+                .ok_or_else(|| format!("call to missing f{}", func.0))?;
+            let params =
+                || (callee.params().iter().map(|&p| callee.repr(p))).filter(|&r| r != Repr::None);
+            if args.len() != params().count() {
+                return Err(format!("{} takes {} args", callee.name, params().count()));
+            }
+            for (&a, r) in args.iter().zip(params()) {
+                self.operand(a, r)?;
+            }
+            match (dst, callee.ret.filter(|&r| r != Repr::None)) {
+                (None, _) => {}
+                (Some(d), Some(r)) => self.operand(*d, r)?,
+                (Some(d), None) => {
+                    return Err(format!(
+                        "{d} assigned from {}, which returns nothing",
+                        callee.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn reverse_postorder(&self) -> Vec<usize> {
+        let successors: Vec<Vec<usize>> = self
+            .blocks
+            .iter()
+            .map(|b| {
+                b.insts
+                    .iter()
+                    .flat_map(|inst| inst.successors())
+                    .map(|(t, _)| t.0 as usize)
+                    .collect()
+            })
+            .collect();
+        reverse_postorder(&successors)
+    }
+
+    fn segments(&self) -> (Vec<Segment>, Vec<usize>) {
+        let mut segments = Vec::new();
+        let mut first = Vec::new();
+        for (i, block) in self.blocks.iter().enumerate() {
+            first.push(segments.len());
+            let mut start = 0;
+            for (j, inst) in block.insts.iter().enumerate() {
+                if inst.overflow_target().is_some() || j + 1 == block.insts.len() {
+                    segments.push(Segment {
+                        block: i,
+                        start,
+                        end: j + 1,
+                    });
+                    start = j + 1;
+                }
+            }
+        }
+        (segments, first)
+    }
+
+    fn validate_dominance(&self) -> Result<(), String> {
+        let (segments, first) = self.segments();
+        let successors: Vec<Vec<usize>> = segments
+            .iter()
+            .enumerate()
+            .map(|(idx, seg)| {
+                let last = &self.blocks[seg.block].insts[seg.end - 1];
+                match last.overflow_target() {
+                    Some(t) => vec![first[t.0 as usize], idx + 1],
+                    None => last
+                        .successors()
+                        .map(|(t, _)| first[t.0 as usize])
+                        .collect(),
+                }
+            })
+            .collect();
+
+        let dom = Dominators::cooper_harvey_kennedy(&successors);
+
+        let mut def_site: Vec<Option<(usize, isize)>> = vec![None; self.value_reprs.len()];
+        for (i, block) in self.blocks.iter().enumerate() {
+            for &p in &block.params {
+                def_site[p.0 as usize] = Some((first[i], -1));
+            }
+        }
+        for (idx, seg) in segments.iter().enumerate() {
+            for j in seg.start..seg.end {
+                let inst = &self.blocks[seg.block].insts[j];
+                if let Some(d) = inst.dst() {
+                    // Not at the instruction: the overflow edge leaves before the result exists.
+                    let site = if inst.overflow_target().is_some() {
+                        (idx + 1, -1)
+                    } else {
+                        (idx, j as isize)
+                    };
+                    def_site[d.0 as usize] = Some(site);
+                }
+            }
+        }
+        for (idx, seg) in segments
+            .iter()
+            .enumerate()
+            .filter(|&(n, _)| dom.reachable(n))
+        {
+            for j in seg.start..seg.end {
+                for u in self.blocks[seg.block].insts[j].uses() {
+                    let visible = def_site[u.0 as usize].is_some_and(|(site, pos)| {
+                        if site == idx {
+                            pos < j as isize
+                        } else {
+                            dom.dominates(site, idx)
+                        }
+                    });
+                    if !visible {
+                        return Err(format!(
+                            "{u} used before definition in {}",
+                            BlockId(seg.block as u32)
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_unit(funcs: &[Function]) -> Result<(), String> {
+    funcs.iter().try_for_each(Function::validate)?;
+    funcs.iter().try_for_each(|f| {
+        f.validate_calls(funcs)
+            .map_err(|msg| format!("{}: {msg}", f.name))
+    })
+}
+
+fn reverse_postorder(successors: &[Vec<usize>]) -> Vec<usize> {
+    let mut seen = vec![false; successors.len()];
+    let mut order = Vec::new();
+    let mut stack = vec![(0, 0)];
+    seen[0] = true;
+    while let Some((node, next)) = stack.last_mut() {
+        let node = *node;
+        match successors[node].get(*next) {
+            Some(&s) => {
+                *next += 1;
+                if !std::mem::replace(&mut seen[s], true) {
+                    stack.push((s, 0));
+                }
+            }
+            None => {
+                order.push(node);
+                stack.pop();
+            }
+        }
+    }
+    order.reverse();
+    order
+}
+
+// Not per-node dominator sets: those take quadratic memory, and every
+// overflow-checked op adds a node.
+struct Dominators {
+    enter: Vec<usize>,
+    exit: Vec<usize>,
+}
+
+impl Dominators {
+    const UNREACHED: usize = usize::MAX;
+
+    fn cooper_harvey_kennedy(successors: &[Vec<usize>]) -> Self {
+        let n = successors.len();
+        let order = reverse_postorder(successors);
+        let mut rank = vec![Self::UNREACHED; n];
+        for (i, &node) in order.iter().enumerate() {
+            rank[node] = i;
+        }
+        let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for &p in &order {
+            for &s in &successors[p] {
+                predecessors[s].push(p);
+            }
+        }
+
+        let mut idom = vec![Self::UNREACHED; n];
+        idom[0] = 0;
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &node in &order[1..] {
+                let next = predecessors[node]
+                    .iter()
+                    .copied()
+                    .filter(|&p| idom[p] != Self::UNREACHED)
+                    .reduce(|a, b| Self::intersect(&idom, &rank, a, b))
+                    .unwrap_or(Self::UNREACHED);
+                if next != idom[node] {
+                    idom[node] = next;
+                    changed = true;
+                }
+            }
+        }
+
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for &node in &order[1..] {
+            children[idom[node]].push(node);
+        }
+        let mut enter = vec![Self::UNREACHED; n];
+        let mut exit = vec![Self::UNREACHED; n];
+        let mut clock = 0;
+        enter[0] = clock;
+        let mut stack = vec![(0, 0)];
+        while let Some((node, next)) = stack.last_mut() {
+            let node = *node;
+            match children[node].get(*next) {
+                Some(&child) => {
+                    *next += 1;
+                    clock += 1;
+                    enter[child] = clock;
+                    stack.push((child, 0));
+                }
+                None => {
+                    exit[node] = clock;
+                    stack.pop();
+                }
+            }
+        }
+        Dominators { enter, exit }
+    }
+
+    fn intersect(idom: &[usize], rank: &[usize], mut a: usize, mut b: usize) -> usize {
+        while a != b {
+            while rank[a] > rank[b] {
+                a = idom[a];
+            }
+            while rank[b] > rank[a] {
+                b = idom[b];
+            }
+        }
+        a
+    }
+
+    fn reachable(&self, node: usize) -> bool {
+        self.enter[node] != Self::UNREACHED
+    }
+
+    fn dominates(&self, a: usize, b: usize) -> bool {
+        self.reachable(a)
+            && self.reachable(b)
+            && self.enter[a] <= self.enter[b]
+            && self.exit[b] <= self.exit[a]
+    }
+}
+
+struct Segment {
+    block: usize,
+    start: usize,
+    end: usize,
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "v{}", self.0)
+    }
+}
+
+impl fmt::Display for BlockId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "b{}", self.0)
+    }
+}
+
+fn list(vs: &[Value]) -> String {
+    vs.iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn target(f: &mut fmt::Formatter<'_>, b: BlockId, args: &[Value]) -> fmt::Result {
+    if args.is_empty() {
+        write!(f, "{b}")
+    } else {
+        write!(f, "{b}({})", list(args))
+    }
+}
+
+impl fmt::Display for Inst {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(d) = self.dst() {
+            write!(f, "{d} = ")?;
+        }
+        match self {
+            Inst::ConstInt { val, .. } => write!(f, "const {val}"),
+            Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
+            Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
+            Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
+            Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
+            Inst::FAdd { a, b, .. } => write!(f, "fadd {a}, {b}"),
+            Inst::CallStatic { func, args, .. } => write!(f, "call f{}({})", func.0, list(args)),
+            Inst::CallVtable { slot, args, .. } => {
+                write!(f, "call.vtable [{slot}]({})", list(args))
+            }
+            Inst::CallRuntime { func, args, .. } => {
+                write!(f, "call.runtime {}({})", func.name(), list(args))
+            }
+            Inst::Jump { target: t, args } => {
+                write!(f, "jump ")?;
+                target(f, *t, args)
+            }
+            Inst::Branch { cond, then_, else_ } => {
+                write!(f, "br {cond}, ")?;
+                target(f, then_.0, &then_.1)?;
+                write!(f, ", ")?;
+                target(f, else_.0, &else_.1)
+            }
+            Inst::Return { value: Some(v) } => write!(f, "ret {v}"),
+            Inst::Return { value: None } => write!(f, "ret"),
+            Inst::Unreachable => write!(f, "unreachable"),
+        }
+    }
+}
+
+impl fmt::Display for Function {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "fn {} {{", self.name)?;
+        for (i, block) in self.blocks.iter().enumerate() {
+            write!(f, "{}", BlockId(i as u32))?;
+            if !block.params.is_empty() {
+                let params: Vec<_> = block
+                    .params
+                    .iter()
+                    .map(|&p| format!("{p}: {:?}", self.repr(p)))
+                    .collect();
+                write!(f, "({})", params.join(", "))?;
+            }
+            writeln!(f, ":")?;
+            for inst in &block.insts {
+                writeln!(f, "  {inst}")?;
+            }
+        }
+        writeln!(f, "}}")
+    }
 }
 
 /// Optimization passes, in the priority order of the design document.
@@ -105,4 +746,412 @@ pub enum Pass {
     EscapeAnalysis,
     CheckElimination,
     GeneralCleanup,
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn puts_sum(name: &str, a: i64, b: i64) -> Function {
+        let mut f = Function::new(name);
+        let ovf = f.new_block();
+        let (va, vb, sum) = (
+            f.new_value(Repr::I64),
+            f.new_value(Repr::I64),
+            f.new_value(Repr::I64),
+        );
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: va, val: a },
+            Inst::ConstInt { dst: vb, val: b },
+            Inst::IAddOvf {
+                dst: sum,
+                a: va,
+                b: vb,
+                on_ovf: ovf,
+            },
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: vec![sum],
+            },
+            Inst::Return { value: None },
+        ];
+        f.block_mut(ovf).insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::IntegerOverflow,
+                args: vec![],
+            },
+            Inst::Unreachable,
+        ];
+        f
+    }
+
+    #[test]
+    fn prints_text() {
+        let f = puts_sum("main", 1, 2);
+        assert_eq!(
+            f.to_string(),
+            "fn main {\n\
+             b0:\n  v0 = const 1\n  v1 = const 2\n  v2 = iadd.ovf v0, v1 else b1\n  \
+             call.runtime puts_i64(v2)\n  ret\n\
+             b1:\n  call.runtime integer_overflow()\n  unreachable\n}\n"
+        );
+    }
+
+    #[test]
+    fn validates_well_formed() {
+        assert_eq!(puts_sum("main", 1, 2).validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_overflow_result_in_overflow_block() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[1].insts.insert(
+            0,
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: vec![Value(2)],
+            },
+        );
+        assert!(f.validate().unwrap_err().contains("before definition"));
+    }
+
+    #[test]
+    fn rejects_noreturn_call_without_unreachable() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[1].insts[1] = Inst::Return { value: None };
+        assert!(f.validate().unwrap_err().contains("unreachable"));
+    }
+
+    #[test]
+    fn accepts_straight_line_chain_of_overflow_ops() {
+        let mut f = Function::new("chain");
+        let ovf = f.new_block();
+        let one = f.new_value(Repr::I64);
+        let mut insts = vec![Inst::ConstInt { dst: one, val: 1 }];
+        let mut acc = one;
+        for _ in 0..2000 {
+            let next = f.new_value(Repr::I64);
+            insts.push(Inst::IAddOvf {
+                dst: next,
+                a: acc,
+                b: one,
+                on_ovf: ovf,
+            });
+            acc = next;
+        }
+        insts.push(Inst::Return { value: None });
+        f.blocks[0].insts = insts;
+        f.block_mut(ovf).insts = vec![Inst::Unreachable];
+        assert_eq!(f.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_use_before_definition() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[0].insts.swap(0, 2);
+        assert!(f.validate().unwrap_err().contains("before definition"));
+    }
+
+    #[test]
+    fn rejects_use_of_never_defined_value() {
+        let mut f = Function::new("main");
+        let v = f.new_value(Repr::I64);
+        f.blocks[0].insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: vec![v],
+            },
+            Inst::Return { value: None },
+        ];
+        assert!(f.validate().unwrap_err().contains("before definition"));
+    }
+
+    #[test]
+    fn rejects_branch_to_one_block_with_different_args() {
+        let mut f = Function::new("main");
+        let target = f.new_block();
+        let (c, x, y, p) = (
+            f.new_value(Repr::I64),
+            f.new_value(Repr::I64),
+            f.new_value(Repr::I64),
+            f.new_value(Repr::I64),
+        );
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: c, val: 1 },
+            Inst::ConstInt { dst: x, val: 2 },
+            Inst::ConstInt { dst: y, val: 3 },
+            Inst::Branch {
+                cond: c,
+                then_: Box::new((target, vec![x])),
+                else_: Box::new((target, vec![y])),
+            },
+        ];
+        f.block_mut(target).params = vec![p];
+        f.block_mut(target).insts = vec![Inst::Return { value: None }];
+        assert!(f.validate().unwrap_err().contains("different args"));
+    }
+
+    pub fn defined_in_later_block_used_in_earlier_block() -> Function {
+        let mut f = Function::new("later");
+        let (b1, b2) = (f.new_block(), f.new_block());
+        let v = f.new_value(Repr::I64);
+        f.blocks[0].insts = vec![Inst::Jump {
+            target: b2,
+            args: vec![],
+        }];
+        f.block_mut(b2).insts = vec![
+            Inst::ConstInt { dst: v, val: 1 },
+            Inst::Jump {
+                target: b1,
+                args: vec![],
+            },
+        ];
+        f.block_mut(b1).insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: vec![v],
+            },
+            Inst::Return { value: None },
+        ];
+        f
+    }
+
+    #[test]
+    fn reverse_postorder_puts_dominators_first() {
+        let f = defined_in_later_block_used_in_earlier_block();
+        assert_eq!(f.validate(), Ok(()));
+        assert_eq!(f.reverse_postorder(), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn rejects_missing_terminator() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[1].insts.pop();
+        assert!(f.validate().unwrap_err().contains("terminator"));
+    }
+
+    #[test]
+    fn rejects_double_definition() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[0].insts[1] = Inst::ConstInt {
+            dst: Value(0),
+            val: 2,
+        };
+        assert!(f.validate().unwrap_err().contains("twice"));
+    }
+
+    #[test]
+    fn rejects_use_of_value_defined_in_non_dominating_block() {
+        let mut f = Function::new("main");
+        let (then_, else_, join) = (f.new_block(), f.new_block(), f.new_block());
+        let (c, x) = (f.new_value(Repr::I64), f.new_value(Repr::I64));
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: c, val: 1 },
+            Inst::Branch {
+                cond: c,
+                then_: Box::new((then_, vec![])),
+                else_: Box::new((else_, vec![])),
+            },
+        ];
+        f.block_mut(then_).insts = vec![
+            Inst::ConstInt { dst: x, val: 2 },
+            Inst::Jump {
+                target: join,
+                args: vec![],
+            },
+        ];
+        f.block_mut(else_).insts = vec![Inst::Jump {
+            target: join,
+            args: vec![],
+        }];
+        f.block_mut(join).insts = vec![
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: vec![x],
+            },
+            Inst::Return { value: None },
+        ];
+        assert!(f.validate().unwrap_err().contains("before definition"));
+    }
+
+    #[test]
+    fn rejects_use_of_another_blocks_param() {
+        let mut f = puts_sum("main", 1, 2);
+        let p = f.new_value(Repr::I64);
+        f.block_mut(BlockId(1)).params.push(p);
+        f.blocks[0].insts[3] = Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::PutsI64,
+            args: vec![p],
+        };
+        assert!(f.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_value_defined_after_overflow_check_in_overflow_block() {
+        let mut f = puts_sum("main", 1, 2);
+        let late = f.new_value(Repr::I64);
+        f.blocks[0]
+            .insts
+            .insert(3, Inst::ConstInt { dst: late, val: 9 });
+        f.block_mut(BlockId(1)).insts.insert(
+            0,
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsI64,
+                args: vec![late],
+            },
+        );
+        assert!(f.validate().unwrap_err().contains("before definition"));
+    }
+
+    #[test]
+    fn rejects_non_integer_branch_condition() {
+        let mut f = Function::new("main");
+        let (t, c) = (f.new_block(), f.new_value(Repr::F64));
+        f.blocks[0].insts = vec![
+            Inst::ConstFloat { dst: c, val: 1.0 },
+            Inst::Branch {
+                cond: c,
+                then_: Box::new((t, vec![])),
+                else_: Box::new((t, vec![])),
+            },
+        ];
+        f.block_mut(t).insts = vec![Inst::Return { value: None }];
+        assert!(f.validate().unwrap_err().contains("condition"));
+    }
+
+    #[test]
+    fn rejects_float_add_on_integers() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[0].insts[2] = Inst::FAdd {
+            dst: Value(2),
+            a: Value(0),
+            b: Value(1),
+        };
+        assert!(f.validate().unwrap_err().contains("expected F64"));
+    }
+
+    #[test]
+    fn rejects_jump_argument_with_wrong_repr() {
+        let mut f = Function::new("main");
+        let t = f.new_block();
+        let (p, x) = (f.new_value(Repr::I64), f.new_value(Repr::F64));
+        f.block_mut(t).params.push(p);
+        f.blocks[0].insts = vec![
+            Inst::ConstFloat { dst: x, val: 1.0 },
+            Inst::Jump {
+                target: t,
+                args: vec![x],
+            },
+        ];
+        f.block_mut(t).insts = vec![Inst::Return { value: None }];
+        assert!(f.validate().unwrap_err().contains("expected I64"));
+    }
+
+    fn takes_i64_returns_i64() -> Function {
+        let mut f = Function::new("callee");
+        f.ret = Some(Repr::I64);
+        let x = f.new_value(Repr::I64);
+        f.blocks[0].params = vec![x];
+        f.blocks[0].insts = vec![Inst::Return { value: Some(x) }];
+        f
+    }
+
+    fn calling_callee(arg: Repr, dst: Repr) -> Function {
+        let mut f = Function::new("caller");
+        let (a, d) = (f.new_value(arg), f.new_value(dst));
+        f.blocks[0].params = vec![a];
+        f.blocks[0].insts = vec![
+            Inst::CallStatic {
+                dst: Some(d),
+                func: FuncId(0),
+                args: vec![a],
+            },
+            Inst::Return { value: None },
+        ];
+        f
+    }
+
+    #[test]
+    fn accepts_static_call_matching_callee_signature() {
+        let unit = [
+            takes_i64_returns_i64(),
+            calling_callee(Repr::I64, Repr::I64),
+        ];
+        assert_eq!(validate_unit(&unit), Ok(()));
+    }
+
+    #[test]
+    fn rejects_static_call_argument_with_same_machine_type_but_other_repr() {
+        let unit = [
+            takes_i64_returns_i64(),
+            calling_callee(Repr::Ptr, Repr::I64),
+        ];
+        assert!(validate_unit(&unit).unwrap_err().contains("expected I64"));
+    }
+
+    #[test]
+    fn rejects_static_call_result_with_same_machine_type_but_other_repr() {
+        let unit = [
+            takes_i64_returns_i64(),
+            calling_callee(Repr::I64, Repr::Tagged),
+        ];
+        assert!(validate_unit(&unit).unwrap_err().contains("expected I64"));
+    }
+
+    #[test]
+    fn rejects_static_call_with_wrong_arg_count() {
+        let mut caller = calling_callee(Repr::I64, Repr::I64);
+        caller.blocks[0].insts[0] = Inst::CallStatic {
+            dst: None,
+            func: FuncId(0),
+            args: vec![],
+        };
+        let unit = [takes_i64_returns_i64(), caller];
+        assert!(validate_unit(&unit).unwrap_err().contains("takes 1 args"));
+    }
+
+    #[test]
+    fn rejects_static_call_to_missing_function() {
+        let mut caller = calling_callee(Repr::I64, Repr::I64);
+        caller.blocks[0].insts[0] = Inst::CallStatic {
+            dst: None,
+            func: FuncId(1),
+            args: vec![],
+        };
+        assert!(validate_unit(&[caller]).unwrap_err().contains("missing f1"));
+    }
+
+    #[test]
+    fn rejects_jump_to_entry_block() {
+        let mut f = Function::new("main");
+        f.blocks[0].insts = vec![Inst::Jump {
+            target: BlockId(0),
+            args: vec![],
+        }];
+        assert!(f.validate().unwrap_err().contains("entry block"));
+    }
+
+    #[test]
+    fn rejects_return_value_for_void_function() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[0].insts[4] = Inst::Return {
+            value: Some(Value(2)),
+        };
+        assert!(f.validate().unwrap_err().contains("return value"));
+    }
+
+    #[test]
+    fn rejects_missing_return_value() {
+        let mut f = puts_sum("main", 1, 2);
+        f.ret = Some(Repr::I64);
+        assert!(f.validate().unwrap_err().contains("return value"));
+    }
 }
