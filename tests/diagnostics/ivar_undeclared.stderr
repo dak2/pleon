@@ -1,0 +1,2 @@
+tests/diagnostics/ivar_undeclared.rb:5:5: error: `@c` is not declared in `class Pair`
+tests/diagnostics/ivar_undeclared.rb:9:5: error: `@b` holds Integer; cannot assign String

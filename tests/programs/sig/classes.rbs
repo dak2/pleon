@@ -1,0 +1,45 @@
+class Counter
+  @count: Integer
+  @label: String
+  @done: bool
+
+  def initialize: (Integer start, String label) -> void
+  def step: (Integer by) -> Counter
+  def count: () -> Integer
+  def done: () -> bool
+  def report: () -> String
+  def reset: () -> void
+
+  private
+
+  def restart: (Integer n) -> void
+end
+
+class Vec2
+  @x: Integer
+  @y: Integer
+
+  def initialize: (Integer x, Integer y) -> void
+  def x: () -> Integer
+  def y: () -> Integer
+  def add: (Vec2 other) -> Vec2
+  def dot: (Vec2 other) -> Integer
+end
+
+class Point
+  @x: Integer
+
+  def initialize: (Integer x) -> void
+  def x: () -> Integer
+end
+
+class Holder
+  @p: Point
+  @on: bool
+
+  def initialize: (Point p) -> void
+  def x: () -> Integer
+  def point: () -> Point
+  def on: () -> bool
+  def toggle: () -> void
+end

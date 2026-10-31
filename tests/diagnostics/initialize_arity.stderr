@@ -1,0 +1,1 @@
+tests/diagnostics/initialize_arity.rb:2:3: error: `initialize` takes 1 parameters as declared at tests/diagnostics/sig/classes.rbs:33:3, but defines 0

@@ -1,0 +1,2 @@
+tests/diagnostics/ivar_unassigned.rb:2:3: error: `initialize` must assign `@b` on every path
+tests/diagnostics/ivar_unassigned.rb:12:5: error: `initialize` must assign `@n` on every path

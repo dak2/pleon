@@ -37,10 +37,11 @@ pub enum RuntimeFn {
     StrBufFinish,
     IntegerOverflow,
     ZeroDivision,
+    Alloc,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -59,6 +60,7 @@ impl RuntimeFn {
             RuntimeFn::StrBufFinish => "pleon_rt_strbuf_finish",
             RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
             RuntimeFn::ZeroDivision => "pleon_rt_zero_division",
+            RuntimeFn::Alloc => "pleon_rt_alloc",
         }
     }
 
@@ -75,6 +77,7 @@ impl RuntimeFn {
             RuntimeFn::StrBufPushInt => &[Repr::Ptr, Repr::I64],
             RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
             RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
+            RuntimeFn::Alloc => &[Repr::I64, Repr::I64],
         }
     }
 
@@ -83,7 +86,8 @@ impl RuntimeFn {
             RuntimeFn::StrConcat
             | RuntimeFn::IntToS
             | RuntimeFn::StrBufNew
-            | RuntimeFn::StrBufFinish => Some(Repr::Ptr),
+            | RuntimeFn::StrBufFinish
+            | RuntimeFn::Alloc => Some(Repr::Ptr),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
             _ => None,
@@ -184,6 +188,16 @@ pub enum Inst {
         a: Value,
         b: Value,
     },
+    IvarGet {
+        dst: Value,
+        obj: Value,
+        offset: u32,
+    },
+    IvarSet {
+        obj: Value,
+        offset: u32,
+        val: Value,
+    },
     CallStatic {
         dst: Option<Value>,
         func: FuncId,
@@ -241,13 +255,16 @@ impl Inst {
             | Inst::IMod { dst, .. }
             | Inst::ICmp { dst, .. }
             | Inst::BNot { dst, .. }
-            | Inst::FAdd { dst, .. } => Some(*dst),
+            | Inst::FAdd { dst, .. }
+            | Inst::IvarGet { dst, .. } => Some(*dst),
             Inst::CallStatic { dst, .. }
             | Inst::CallVtable { dst, .. }
             | Inst::CallRuntime { dst, .. } => *dst,
-            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } | Inst::Unreachable => {
-                None
-            }
+            Inst::IvarSet { .. }
+            | Inst::Jump { .. }
+            | Inst::Branch { .. }
+            | Inst::Return { .. }
+            | Inst::Unreachable => None,
         }
     }
 
@@ -259,7 +276,8 @@ impl Inst {
                 | Inst::ConstStr { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
-                Inst::BNot { a, .. } => (Some(*a), None, &[], &[]),
+                Inst::BNot { a, .. } | Inst::IvarGet { obj: a, .. } => (Some(*a), None, &[], &[]),
+                Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
                 Inst::IAddOvf { a, b, .. }
                 | Inst::ISubOvf { a, b, .. }
                 | Inst::IMulOvf { a, b, .. }
@@ -477,6 +495,7 @@ impl Function {
             Inst::FAdd { dst, a, b } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::F64)),
+            Inst::IvarGet { obj, .. } | Inst::IvarSet { obj, .. } => self.operand(*obj, Repr::Ptr),
             Inst::CallRuntime { dst, func, args } => {
                 if args.len() != func.params().len() {
                     return Err(format!(
@@ -869,6 +888,8 @@ impl fmt::Display for Inst {
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
             Inst::FAdd { a, b, .. } => write!(f, "fadd {a}, {b}"),
+            Inst::IvarGet { obj, offset, .. } => write!(f, "ivar.get {obj}, {offset}"),
+            Inst::IvarSet { obj, offset, val } => write!(f, "ivar.set {obj}, {offset}, {val}"),
             Inst::CallStatic { func, args, .. } => {
                 write!(f, "call f{}(", func.0)?;
                 list(f, args)?;
@@ -933,16 +954,17 @@ pub fn lower_unit(
     unit: &SourceUnit<'_>,
     checked: &Checked,
     name: &str,
-    method_symbol: impl Fn(&str) -> String,
+    method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
     let mut cx = Lower::new(&checked.table, Function::new(name));
     let mut defs = Vec::new();
     for stmt in &unit.statements() {
-        match stmt.as_def_node() {
-            Some(def) => defs.push(def),
-            None => {
-                cx.expr(&stmt);
-            }
+        if let Some(def) = stmt.as_def_node() {
+            defs.push(def);
+        } else if let Some(class) = stmt.as_class_node() {
+            defs.extend(front::class_body(&class).filter_map(|d| d.as_def_node()));
+        } else {
+            cx.expr(&stmt);
         }
     }
     cx.finish(None);
@@ -954,7 +976,7 @@ pub fn lower_unit(
             &checked.table,
             info,
             def,
-            &method_symbol(&info.name),
+            &method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name),
         ));
     }
     funcs
@@ -965,6 +987,11 @@ fn lower_def(table: &TypeTable, info: &DefInfo, def: &DefNode<'_>, name: &str) -
     let sig = &info.decl.sig;
     f.ret = sig.ret.value_repr();
     let mut cx = Lower::new(table, f);
+    if info.class.is_some() {
+        let v = cx.f.new_value(Repr::Ptr);
+        cx.f.blocks[0].params.push(v);
+        cx.self_val = Some(v);
+    }
     let params = def.parameters().map(|p| p.requireds());
     for (p, ty) in params.iter().flat_map(|p| p.iter()).zip(&sig.params) {
         let p = p.as_required_parameter_node().expect("validated parameter");
@@ -1027,6 +1054,7 @@ struct Lower<'a> {
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
+    self_val: Option<Value>,
 }
 
 impl<'a> Lower<'a> {
@@ -1040,6 +1068,7 @@ impl<'a> Lower<'a> {
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
+            self_val: None,
         }
     }
 
@@ -1170,9 +1199,27 @@ impl<'a> Lower<'a> {
             let name = w.name().as_slice();
             let recv = self.var(name).expect("checked Integer local");
             let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let v = self.call(node, &[recv, arg]);
+            let v = self.call(node, self.resolved(node), &[recv, arg]);
             self.set_var(name, v);
             return v;
+        }
+        if node.as_instance_variable_read_node().is_some() {
+            return self.ivar_get(node);
+        }
+        if let Some(w) = node.as_instance_variable_write_node() {
+            let v = self.expr(&w.value());
+            self.ivar_set(node, v);
+            return v;
+        }
+        if let Some(w) = node.as_instance_variable_operator_write_node() {
+            let recv = self.ivar_get(node).expect("checked Integer ivar");
+            let arg = self.expr(&w.value()).expect("checked Integer operand");
+            let v = self.call(node, self.resolved(node), &[recv, arg]);
+            self.ivar_set(node, v);
+            return v;
+        }
+        if node.as_self_node().is_some() {
+            return self.self_val;
         }
         if let Some(n) = node.as_and_node() {
             return Some(self.logical(&n.left(), &n.right(), true));
@@ -1211,20 +1258,90 @@ impl<'a> Lower<'a> {
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
         let args = call.arguments().map(|a| a.arguments());
-        for n in call
-            .receiver()
+        let id = NodeId::of(node);
+        let receiver = call.receiver();
+        let new = receiver
+            .as_ref()
+            .filter(|r| r.as_constant_read_node().is_some())
+            .and_then(|_| self.table.news.get(&id).copied());
+        if let Some(new) = new {
+            for n in args.iter().flat_map(|a| a.iter()) {
+                operands.extend(self.expr(&n));
+            }
+            return Some(self.new_(new, operands));
+        }
+        let res = self.resolved(node);
+        let implicit_self = receiver.is_none()
+            && res
+                .0
+                .def_index()
+                .is_some_and(|i| self.table.defs[i].class.is_some());
+        if implicit_self {
+            operands.push(self.self_val.expect("checked call inside a class"));
+        }
+        for n in receiver
             .into_iter()
             .chain(args.iter().flat_map(|a| a.iter()))
         {
             // Not an error on `None`: nil arguments have no run-time value.
             operands.extend(self.expr(&n));
         }
-        self.call(node, &operands)
+        self.call(node, res, &operands)
     }
 
-    fn call(&mut self, node: &Node<'_>, operands: &[Value]) -> Option<Value> {
+    fn new_(&mut self, new: check::NewInfo, args: Args) -> Value {
+        let size = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(new.size),
+        });
+        let class = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(new.class_id),
+        });
+        let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::Alloc,
+            args: smallvec![size, class],
+        });
+        if let Some(i) = new.init {
+            let mut operands = Args::with_capacity(args.len() + 1);
+            operands.push(obj);
+            operands.extend(args);
+            self.push(Inst::CallStatic {
+                dst: None,
+                func: FuncId(i as u32 + 1),
+                args: operands,
+            });
+        }
+        obj
+    }
+
+    fn ivar_get(&mut self, node: &Node<'_>) -> Option<Value> {
+        let offset = *self.table.ivars.get(&NodeId::of(node))?;
+        let obj = self.self_val.expect("checked ivar inside a class");
+        Some(self.node_value(node, |dst| Inst::IvarGet { dst, obj, offset }))
+    }
+
+    fn ivar_set(&mut self, node: &Node<'_>, val: Option<Value>) {
+        let Some(&offset) = self.table.ivars.get(&NodeId::of(node)) else {
+            return;
+        };
+        let obj = self.self_val.expect("checked ivar inside a class");
+        let val = val.expect("checked ivar value");
+        self.push(Inst::IvarSet { obj, offset, val });
+    }
+
+    fn resolved(&self, node: &Node<'_>) -> (MethodId, u32) {
         let res = &self.table.calls[&NodeId::of(node)];
-        let (method, overload) = (res.method, res.overload);
+        (res.method, res.overload)
+    }
+
+    fn call(
+        &mut self,
+        node: &Node<'_>,
+        (method, overload): (MethodId, u32),
+        operands: &[Value],
+    ) -> Option<Value> {
         if let Some(i) = method.def_index() {
             let decl = &self.table.defs[i].decl;
             let ret = decl.sig.ret.value_repr();
@@ -1629,7 +1746,10 @@ pub mod tests {
                 let unit = front::parse(&path, &src).unwrap();
                 let checked =
                     check::check_unit(&unit, &env).unwrap_or_else(|d| panic!("{path}: {d:?}"));
-                let funcs = lower_unit(&unit, &checked, "main", |m| m.to_string());
+                let funcs = lower_unit(&unit, &checked, "main", |c, m| match c {
+                    Some(c) => format!("{c}#{m}"),
+                    None => m.to_string(),
+                });
                 validate_unit(&funcs).unwrap();
                 let text: String = funcs.iter().map(|f| f.to_string()).collect();
                 expect::assert_expect(&rb.with_extension("mir"), &text).err()

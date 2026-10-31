@@ -2,7 +2,9 @@ use std::cell::OnceCell;
 use std::fmt::{self, Write};
 use std::rc::Rc;
 
-use ruby_prism::{CallNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode};
+use ruby_prism::{
+    CallNode, ClassNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode,
+};
 
 use crate::check;
 use crate::diag::Diagnostic;
@@ -93,20 +95,51 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         unit,
         diags: Vec::new(),
         in_def: false,
+        in_class: false,
     };
     for stmt in &unit.statements() {
-        match stmt.as_def_node() {
-            Some(def) => v.def(&stmt, &def),
-            None => v.stmt(&stmt),
+        if let Some(def) = stmt.as_def_node() {
+            v.def(&stmt, &def);
+        } else if let Some(class) = stmt.as_class_node() {
+            v.class(&stmt, &class);
+        } else {
+            v.stmt(&stmt);
         }
     }
     v.diags
 }
 
+// Not a ClassNode accessor: Prism gives the body as a generic node.
+pub fn class_body<'pr>(class: &ClassNode<'pr>) -> impl Iterator<Item = Node<'pr>> {
+    let body = class.body().and_then(|b| b.as_statements_node());
+    body.into_iter().flat_map(|b| b.body().iter())
+}
+
+// Not `private def ...` or `private :name`: only the bare form, which
+// applies to the defs that follow.
+pub fn visibility(stmt: &Node<'_>) -> Option<bool> {
+    let call = stmt.as_call_node()?;
+    if call.receiver().is_some() || call.arguments().is_some() || call.block().is_some() {
+        return None;
+    }
+    match call.name().as_slice() {
+        b"private" => Some(true),
+        b"public" => Some(false),
+        _ => None,
+    }
+}
+
+pub fn class_name(class: &ClassNode<'_>) -> String {
+    String::from_utf8_lossy(class.name().as_slice()).into_owned()
+}
+
+const IVAR_OUTSIDE: &str = "instance variables are only supported in a class's methods";
+
 struct Validator<'a, 'u> {
     unit: &'a SourceUnit<'u>,
     diags: Vec<Diagnostic>,
     in_def: bool,
+    in_class: bool,
 }
 
 impl Validator<'_, '_> {
@@ -116,6 +149,32 @@ impl Validator<'_, '_> {
 
     fn error_at(&mut self, loc: &Location<'_>, message: impl Into<String>) {
         self.diags.push(self.unit.error_at(loc, message));
+    }
+
+    // Not `class` in any position: one inside a branch or a method would
+    // define a class at run time (C1).
+    fn class(&mut self, node: &Node<'_>, class: &ClassNode<'_>) {
+        if class.constant_path().as_constant_read_node().is_none() {
+            return self.error(node, "namespaced classes are not supported yet");
+        }
+        if class.superclass().is_some() {
+            return self.error(node, "superclasses are not supported yet");
+        }
+        if let Some(body) = class.body().filter(|b| b.as_statements_node().is_none()) {
+            return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
+        }
+        self.in_class = true;
+        for stmt in class_body(class) {
+            if let Some(def) = stmt.as_def_node() {
+                self.def(&stmt, &def);
+            } else if visibility(&stmt).is_none() {
+                self.error(
+                    &stmt,
+                    "only `def`, `private` and `public` are supported in a class body yet",
+                );
+            }
+        }
+        self.in_class = false;
     }
 
     // Not `def` in any position: one inside a branch or a method would
@@ -209,12 +268,19 @@ impl Validator<'_, '_> {
         } else if let Some(w) = node.as_local_variable_write_node() {
             self.expr(&w.value());
         } else if let Some(w) = node.as_local_variable_operator_write_node() {
-            let op = String::from_utf8_lossy(w.binary_operator().as_slice());
-            if check::arity(&op) == Some((true, 1)) {
+            self.operator_write(node, w.binary_operator().as_slice(), &w.value());
+        } else if node.as_instance_variable_read_node().is_some() {
+            self.in_method(node, IVAR_OUTSIDE);
+        } else if let Some(w) = node.as_instance_variable_write_node() {
+            if self.in_method(node, IVAR_OUTSIDE) {
                 self.expr(&w.value());
-            } else {
-                self.error(node, format!("unsupported method call `{op}`"));
             }
+        } else if let Some(w) = node.as_instance_variable_operator_write_node() {
+            if self.in_method(node, IVAR_OUTSIDE) {
+                self.operator_write(node, w.binary_operator().as_slice(), &w.value());
+            }
+        } else if node.as_self_node().is_some() {
+            self.in_method(node, "`self` is only supported in a class's methods");
         } else if let Some(n) = node.as_and_node() {
             self.expr(&n.left());
             self.expr(&n.right());
@@ -241,9 +307,37 @@ impl Validator<'_, '_> {
         } else if let Some(call) = node.as_call_node() {
             self.call(node, &call);
         } else if node.as_def_node().is_some() {
-            self.error(node, "`def` is only supported at the top level");
+            self.error(
+                node,
+                "`def` is only supported at the top level or in a class",
+            );
+        } else if node.as_class_node().is_some() {
+            self.error(node, "`class` is only supported at the top level");
+        } else if node.as_constant_read_node().is_some() {
+            self.error(
+                node,
+                "constants are only supported as the receiver of `new`",
+            );
         } else {
             self.error(node, format!("unsupported syntax: {}", kind(node)));
+        }
+    }
+
+    // Not at the top level: `main` has no declared instance variables.
+    fn in_method(&mut self, node: &Node<'_>, message: &str) -> bool {
+        let ok = self.in_class && self.in_def;
+        if !ok {
+            self.error(node, message);
+        }
+        ok
+    }
+
+    fn operator_write(&mut self, node: &Node<'_>, op: &[u8], value: &Node<'_>) {
+        let op = String::from_utf8_lossy(op);
+        if check::arity(&op) == Some((true, 1)) {
+            self.expr(value);
+        } else {
+            self.error(node, format!("unsupported method call `{op}`"));
         }
     }
 
@@ -284,10 +378,17 @@ impl Validator<'_, '_> {
                 ),
             );
         }
-        // Not checked here: whether a receiverless call names a declared
-        // method is up to the checker, which has the RBS.
+        let class_receiver = receiver
+            .as_ref()
+            .is_some_and(|r| r.as_constant_read_node().is_some());
+        if class_receiver && name != "new" {
+            return self.error_at(&at, "only `new` is supported on a class yet");
+        }
+        // Not checked here: whether a call names a declared method, or the
+        // arity of one with a receiver, is up to the checker, which has the
+        // RBS and the receiver's type.
         let argc = match check::arity(&name) {
-            Some((true, argc)) if receiver.is_some() => Some(argc),
+            Some((true, _)) if receiver.is_some() => None,
             Some((false, argc)) if receiver.is_none() => Some(argc),
             Some((needs_receiver, _)) => {
                 let need = if needs_receiver {
@@ -301,6 +402,7 @@ impl Validator<'_, '_> {
             None if name == "+@" => {
                 return self.error_at(&at, "unary `+` is only supported on integer literals");
             }
+            None if receiver.is_some() && !is_dynamic_dispatch(&name) => None,
             None => return self.error_at(&at, format!("unsupported method call `{name}`")),
         };
         if call.block().is_some() {
@@ -323,7 +425,7 @@ impl Validator<'_, '_> {
             };
             return self.error_at(&at, format!("`{name}` takes {what}"));
         }
-        if let Some(r) = &receiver {
+        if let Some(r) = receiver.as_ref().filter(|_| !class_receiver) {
             self.expr(r);
         }
         for a in args.iter().flat_map(NodeList::iter) {
