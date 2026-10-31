@@ -1,4 +1,5 @@
 use std::fmt::Write;
+use std::mem::offset_of;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -10,12 +11,16 @@ use inkwell::intrinsics::Intrinsic;
 use inkwell::module::{Linkage, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
-    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+    ByteOrdering, CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
+    TargetTriple,
 };
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PhiValue};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, GlobalValue, IntValue, PhiValue,
+};
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
-use rustc_hash::FxHashSet;
+use pleon_runtime::{CLASS_STRING, FLAG_ASCII, FLAG_STATIC, Header, RString};
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::mir::{self, BlockId, CmpOp, Function, Inst, RuntimeFn, Value};
@@ -58,6 +63,13 @@ pub struct Codegen {
 impl Codegen {
     pub fn new(opt: OptLevel) -> Result<Self, String> {
         let machine = target_machine(opt, &host_triple()?)?;
+        let data = machine.get_target_data();
+        // Not target layout: the static string image is built from host `offset_of!`.
+        if data.get_pointer_byte_size(None) as usize != size_of::<usize>()
+            || data.get_byte_ordering() != host_byte_ordering()
+        {
+            return Err("target layout differs from the host runtime's".into());
+        }
         Ok(Codegen { machine, opt })
     }
 
@@ -112,6 +124,14 @@ fn is_reserved(symbol: &str) -> bool {
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+fn host_byte_ordering() -> ByteOrdering {
+    if cfg!(target_endian = "little") {
+        ByteOrdering::LittleEndian
+    } else {
+        ByteOrdering::BigEndian
+    }
 }
 
 fn target_machine(opt: OptLevel, triple: &TargetTriple) -> Result<TargetMachine, String> {
@@ -180,6 +200,7 @@ struct Unit<'ctx, 'm> {
     machine: &'m TargetMachine,
     runtime_fns: [Option<FunctionValue<'ctx>>; RuntimeFn::COUNT],
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
+    strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -211,6 +232,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             machine,
             runtime_fns: [None; RuntimeFn::COUNT],
             overflow_fns: [None; 3],
+            strings: FxHashMap::default(),
         }
     }
 
@@ -250,6 +272,61 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             Some(t) => t.fn_type(&params, false),
             None => self.ctx.void_type().fn_type(&params, false),
         }
+    }
+
+    // Not a call to the runtime per evaluation: literals are immutable until
+    // mutation lands, so one shared object is indistinguishable.
+    fn string(&mut self, val: &[u8]) -> GlobalValue<'ctx> {
+        if let Some(&g) = self.strings.get(val) {
+            return g;
+        }
+        let bytes = self.ctx.const_string(val, false);
+        let bytes_g = self.module.add_global(bytes.get_type(), None, "");
+        bytes_g.set_initializer(&bytes);
+        self.read_only(bytes_g, 1);
+
+        let flags = if val.is_ascii() {
+            FLAG_STATIC | FLAG_ASCII
+        } else {
+            FLAG_STATIC
+        };
+        let mut obj = [0u8; size_of::<RString>()];
+        let header = offset_of!(RString, header);
+        let put = |obj: &mut [u8], at: usize, b: &[u8]| obj[at..at + b.len()].copy_from_slice(b);
+        put(
+            &mut obj,
+            header + offset_of!(Header, class_id),
+            &CLASS_STRING.to_ne_bytes(),
+        );
+        put(
+            &mut obj,
+            header + offset_of!(Header, flags),
+            &flags.to_ne_bytes(),
+        );
+        put(&mut obj, offset_of!(RString, len), &val.len().to_ne_bytes());
+        // Not a named struct type: a packed byte image with the pointer
+        // spliced in keeps the layout tied to the runtime's `offset_of!`.
+        let at = offset_of!(RString, ptr);
+        let end = at + size_of::<*const u8>();
+        let raw = |b: &[u8]| self.ctx.const_string(b, false);
+        let fields: [BasicValueEnum; 3] = [
+            raw(&obj[..at]).into(),
+            bytes_g.as_pointer_value().into(),
+            raw(&obj[end..]).into(),
+        ];
+        let init = self.ctx.const_struct(&fields, true);
+        let g = self.module.add_global(init.get_type(), None, "");
+        g.set_initializer(&init);
+        self.read_only(g, align_of::<RString>() as u32);
+        self.strings.insert(val.into(), g);
+        g
+    }
+
+    fn read_only(&self, g: GlobalValue<'ctx>, align: u32) {
+        g.set_constant(true);
+        g.set_linkage(Linkage::Private);
+        g.set_unnamed_addr(true);
+        g.set_alignment(align);
     }
 
     fn runtime(&mut self, rf: RuntimeFn) -> FunctionValue<'ctx> {
@@ -462,6 +539,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let i64t = ctx.i64_type();
         match inst {
             Inst::ConstInt { dst, val } => self.set(*dst, i64t.const_int(*val as u64, true)),
+            Inst::ConstStr { dst, val } => {
+                let g = self.unit.string(val);
+                self.set(*dst, g.as_pointer_value());
+            }
             Inst::ConstBool { dst, val } => {
                 self.set(*dst, ctx.i8_type().const_int(u64::from(*val), false))
             }

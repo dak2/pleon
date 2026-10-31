@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use ruby_prism::{CallNode, Node, StatementsNode, Visit};
 use rustc_hash::FxHashMap;
@@ -6,6 +8,7 @@ use smallvec::SmallVec;
 
 use crate::diag::Diagnostic;
 use crate::front::{self, SourceUnit};
+use crate::mir::RuntimeFn;
 use crate::types::{Env, FnSig, MethodDecl, Ty};
 
 // Not Prism's `node_id`: ruby-prism 2.1 does not expose it. Spans are unique
@@ -44,6 +47,11 @@ impl MethodId {
     pub const INTEGER_NE: MethodId = MethodId(11);
     pub const INTEGER_NEG: MethodId = MethodId(12);
     pub const BOOL_NOT: MethodId = MethodId(13);
+    pub const STRING_CONCAT: MethodId = MethodId(14);
+    pub const STRING_EQ: MethodId = MethodId(15);
+    pub const STRING_NE: MethodId = MethodId(16);
+    pub const STRING_LENGTH: MethodId = MethodId(17);
+    pub const INTEGER_TO_S: MethodId = MethodId(18);
 
     const FIRST_DEF: u32 = 1 << 16;
 
@@ -58,40 +66,154 @@ impl MethodId {
 
 pub const PUTS_INT: u32 = 0;
 pub const PUTS_BOOL: u32 = 1;
+pub const PUTS_STRING: u32 = 2;
 
 // Not looked up in RBS: loading lands in C2.
 // Not an `FnSig`: built-ins take at most one argument, and `Sigs` shares one
 // allocation per shape.
-fn builtin(
-    receiver: Option<&Ty>,
-    name: &str,
-    arg: Option<&Ty>,
-) -> Option<(MethodId, u32, Option<Ty>, Ty)> {
-    let int = |m, ret| Some((m, 0, Some(Ty::Int), ret));
-    let unary = |m, ret| Some((m, 0, None, ret));
-    match (receiver, name) {
-        (Some(Ty::Int), "+") => int(MethodId::INTEGER_ADD, Ty::Int),
-        (Some(Ty::Int), "-") => int(MethodId::INTEGER_SUB, Ty::Int),
-        (Some(Ty::Int), "*") => int(MethodId::INTEGER_MUL, Ty::Int),
-        (Some(Ty::Int), "/") => int(MethodId::INTEGER_DIV, Ty::Int),
-        (Some(Ty::Int), "%") => int(MethodId::INTEGER_MOD, Ty::Int),
-        (Some(Ty::Int), "<") => int(MethodId::INTEGER_LT, Ty::Bool),
-        (Some(Ty::Int), "<=") => int(MethodId::INTEGER_LE, Ty::Bool),
-        (Some(Ty::Int), ">") => int(MethodId::INTEGER_GT, Ty::Bool),
-        (Some(Ty::Int), ">=") => int(MethodId::INTEGER_GE, Ty::Bool),
-        (Some(Ty::Int), "==") => int(MethodId::INTEGER_EQ, Ty::Bool),
-        (Some(Ty::Int), "!=") => int(MethodId::INTEGER_NE, Ty::Bool),
-        (Some(Ty::Int), "-@") => unary(MethodId::INTEGER_NEG, Ty::Int),
-        (Some(Ty::Bool), "!") => unary(MethodId::BOOL_NOT, Ty::Bool),
-        (None, "puts") => {
-            let (overload, param) = match arg {
-                Some(Ty::Bool) => (PUTS_BOOL, Ty::Bool),
-                _ => (PUTS_INT, Ty::Int),
-            };
-            Some((MethodId::KERNEL_PUTS, overload, Some(param), Ty::Nil))
-        }
-        _ => None,
+pub struct Builtin {
+    pub receiver: Option<Ty>,
+    pub name: &'static str,
+    pub param: Option<Ty>,
+    pub ret: Ty,
+    pub method: MethodId,
+    pub overload: u32,
+    pub runtime: Option<RuntimeFn>,
+}
+
+const fn builtin_row(
+    receiver: Option<Ty>,
+    name: &'static str,
+    param: Option<Ty>,
+    ret: Ty,
+    method: MethodId,
+    runtime: Option<RuntimeFn>,
+) -> Builtin {
+    Builtin {
+        receiver,
+        name,
+        param,
+        ret,
+        method,
+        overload: 0,
+        runtime,
     }
+}
+
+const fn int_op(name: &'static str, method: MethodId, ret: Ty) -> Builtin {
+    builtin_row(Some(Ty::Int), name, Some(Ty::Int), ret, method, None)
+}
+
+const fn unary(
+    receiver: Ty,
+    name: &'static str,
+    method: MethodId,
+    ret: Ty,
+    runtime: Option<RuntimeFn>,
+) -> Builtin {
+    builtin_row(Some(receiver), name, None, ret, method, runtime)
+}
+
+const fn string_op(name: &'static str, method: MethodId, ret: Ty, runtime: RuntimeFn) -> Builtin {
+    builtin_row(
+        Some(Ty::String),
+        name,
+        Some(Ty::String),
+        ret,
+        method,
+        Some(runtime),
+    )
+}
+
+const fn puts(param: Ty, overload: u32, runtime: RuntimeFn) -> Builtin {
+    Builtin {
+        receiver: None,
+        name: "puts",
+        param: Some(param),
+        ret: Ty::Nil,
+        method: MethodId::KERNEL_PUTS,
+        overload,
+        runtime: Some(runtime),
+    }
+}
+
+const BUILTINS: &[Builtin] = &[
+    int_op("+", MethodId::INTEGER_ADD, Ty::Int),
+    int_op("-", MethodId::INTEGER_SUB, Ty::Int),
+    int_op("*", MethodId::INTEGER_MUL, Ty::Int),
+    int_op("/", MethodId::INTEGER_DIV, Ty::Int),
+    int_op("%", MethodId::INTEGER_MOD, Ty::Int),
+    int_op("<", MethodId::INTEGER_LT, Ty::Bool),
+    int_op("<=", MethodId::INTEGER_LE, Ty::Bool),
+    int_op(">", MethodId::INTEGER_GT, Ty::Bool),
+    int_op(">=", MethodId::INTEGER_GE, Ty::Bool),
+    int_op("==", MethodId::INTEGER_EQ, Ty::Bool),
+    int_op("!=", MethodId::INTEGER_NE, Ty::Bool),
+    unary(Ty::Int, "-@", MethodId::INTEGER_NEG, Ty::Int, None),
+    unary(Ty::Bool, "!", MethodId::BOOL_NOT, Ty::Bool, None),
+    unary(
+        Ty::Int,
+        "to_s",
+        MethodId::INTEGER_TO_S,
+        Ty::String,
+        Some(RuntimeFn::IntToS),
+    ),
+    string_op(
+        "+",
+        MethodId::STRING_CONCAT,
+        Ty::String,
+        RuntimeFn::StrConcat,
+    ),
+    string_op("==", MethodId::STRING_EQ, Ty::Bool, RuntimeFn::StrEq),
+    string_op("!=", MethodId::STRING_NE, Ty::Bool, RuntimeFn::StrEq),
+    unary(
+        Ty::String,
+        "length",
+        MethodId::STRING_LENGTH,
+        Ty::Int,
+        Some(RuntimeFn::StrLength),
+    ),
+    unary(
+        Ty::String,
+        "size",
+        MethodId::STRING_LENGTH,
+        Ty::Int,
+        Some(RuntimeFn::StrLength),
+    ),
+    puts(Ty::Int, PUTS_INT, RuntimeFn::PutsI64),
+    puts(Ty::Bool, PUTS_BOOL, RuntimeFn::PutsBool),
+    puts(Ty::String, PUTS_STRING, RuntimeFn::PutsStr),
+];
+
+pub fn arity(name: &str) -> Option<(bool, usize)> {
+    static ARITIES: LazyLock<HashMap<&'static str, (bool, usize)>> = LazyLock::new(|| {
+        let mut m = HashMap::new();
+        for b in BUILTINS {
+            m.entry(b.name)
+                .or_insert((b.receiver.is_some(), usize::from(b.param.is_some())));
+        }
+        m
+    });
+    ARITIES.get(name).copied()
+}
+
+pub fn builtin_for(method: MethodId, overload: u32) -> Option<&'static Builtin> {
+    BUILTINS
+        .iter()
+        .find(|b| b.method == method && b.overload == overload)
+}
+
+fn builtin(receiver: Option<&Ty>, name: &str, arg: Option<&Ty>) -> Option<&'static Builtin> {
+    let mut rows = BUILTINS
+        .iter()
+        .filter(|b| b.name == name && b.receiver.as_ref() == receiver);
+    if receiver.is_none() && name == "puts" {
+        return rows
+            .clone()
+            .find(|b| b.param.as_ref() == arg)
+            .or_else(|| rows.next());
+    }
+    rows.next()
 }
 
 #[derive(Default)]
@@ -374,6 +496,29 @@ impl Checker<'_, '_> {
             Ty::Bool
         } else if node.as_nil_node().is_some() {
             Ty::Nil
+        } else if node.as_string_node().is_some() {
+            Ty::String
+        } else if let Some(string) = node.as_interpolated_string_node() {
+            let mut ok = true;
+            for part in &string.parts() {
+                let embedded = part
+                    .as_embedded_statements_node()
+                    .and_then(|e| e.statements())
+                    .and_then(|s| s.body().first());
+                match embedded.map(|e| (self.expr(&e, true), e)) {
+                    None => {}
+                    Some((Some(Ty::Int | Ty::String), _)) => {}
+                    Some((Some(ty), e)) => {
+                        let msg = format!("cannot interpolate {} yet", ruby_name(&ty));
+                        ok = self.error::<()>(&e, msg).is_some();
+                    }
+                    Some((None, _)) => ok = false,
+                }
+            }
+            if !ok {
+                return None;
+            }
+            Ty::String
         } else if let Some(paren) = node.as_parentheses_node() {
             let inner = front::inner(&paren).expect("validated");
             return self.expr(&inner, used);
@@ -478,8 +623,12 @@ impl Checker<'_, '_> {
                 );
             }
             (MethodId::def(index), 0, Rc::clone(&decl.sig))
-        } else if let Some((m, o, param, ret)) = builtin(receiver.as_ref(), name, first.as_ref()) {
-            (m, o, self.sigs.get(param, ret))
+        } else if let Some(b) = builtin(receiver.as_ref(), name, first.as_ref()) {
+            (
+                b.method,
+                b.overload,
+                self.sigs.get(b.param.clone(), b.ret.clone()),
+            )
         } else {
             let on = receiver.map(|t| format!(" for {}", ruby_name(&t)));
             return self.error(

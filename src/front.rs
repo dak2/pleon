@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use ruby_prism::{CallNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode};
 
+use crate::check;
 use crate::diag::Diagnostic;
 
 // Not converted to an own AST: later stages walk Prism's and key the type
@@ -185,6 +186,21 @@ impl Validator<'_, '_> {
             || node.as_nil_node().is_some()
             || node.as_local_variable_read_node().is_some()
         {
+        } else if let Some(string) = node.as_string_node() {
+            if std::str::from_utf8(string.unescaped()).is_err() {
+                self.error(node, "string literal must be valid UTF-8");
+            }
+        } else if let Some(string) = node.as_interpolated_string_node() {
+            for part in &string.parts() {
+                match part.as_embedded_statements_node() {
+                    Some(e) => match e.statements().map(|s| s.body()) {
+                        None => {}
+                        Some(body) if body.len() == 1 => self.expr(&body.first().expect("one")),
+                        _ => self.error(&part, "interpolation must hold exactly one expression"),
+                    },
+                    None => self.expr(&part),
+                }
+            }
         } else if let Some(paren) = node.as_parentheses_node() {
             match inner(&paren) {
                 Some(inner) => self.expr(&inner),
@@ -194,7 +210,7 @@ impl Validator<'_, '_> {
             self.expr(&w.value());
         } else if let Some(w) = node.as_local_variable_operator_write_node() {
             let op = String::from_utf8_lossy(w.binary_operator().as_slice());
-            if arity(&op) == Some((true, 1)) {
+            if check::arity(&op) == Some((true, 1)) {
                 self.expr(&w.value());
             } else {
                 self.error(node, format!("unsupported method call `{op}`"));
@@ -270,7 +286,7 @@ impl Validator<'_, '_> {
         }
         // Not checked here: whether a receiverless call names a declared
         // method is up to the checker, which has the RBS.
-        let argc = match arity(&name) {
+        let argc = match check::arity(&name) {
             Some((true, argc)) if receiver.is_some() => Some(argc),
             Some((false, argc)) if receiver.is_none() => Some(argc),
             Some((needs_receiver, _)) => {
@@ -313,15 +329,6 @@ impl Validator<'_, '_> {
         for a in args.iter().flat_map(NodeList::iter) {
             self.expr(&a);
         }
-    }
-}
-
-fn arity(name: &str) -> Option<(bool, usize)> {
-    match name {
-        "+" | "-" | "*" | "/" | "%" | "<" | "<=" | ">" | ">=" | "==" | "!=" => Some((true, 1)),
-        "-@" | "!" => Some((true, 0)),
-        "puts" => Some((false, 1)),
-        _ => None,
     }
 }
 

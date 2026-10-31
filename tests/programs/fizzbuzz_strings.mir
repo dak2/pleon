@@ -1,0 +1,76 @@
+fn main {
+b0:
+  v0 = const 1
+  jump b1(v0)
+b1(v1: I64):
+  v2 = const 100
+  v3 = icmp.sle v1, v2
+  br v3, b2, b3
+b2:
+  v4 = call f1(v1)
+  call.runtime puts_str(v4)
+  v5 = const 1
+  v6 = iadd.ovf v1, v5 else b4
+  jump b1(v6)
+b3:
+  ret
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn fizzbuzz {
+b0(v0: I64):
+  v1 = const 15
+  v2 = const 0
+  v3 = icmp.eq v1, v2
+  br v3, b1, b2
+b1:
+  call.runtime zero_division()
+  unreachable
+b2:
+  v4 = imod.floor v0, v1
+  v5 = const 0
+  v6 = icmp.eq v4, v5
+  br v6, b4, b5
+b3:
+  call.runtime integer_overflow()
+  unreachable
+b4:
+  v7 = const "FizzBuzz"
+  jump b14(v7)
+b5:
+  v8 = const 3
+  v9 = const 0
+  v10 = icmp.eq v8, v9
+  br v10, b1, b6
+b6:
+  v11 = imod.floor v0, v8
+  v12 = const 0
+  v13 = icmp.eq v11, v12
+  br v13, b7, b8
+b7:
+  v14 = const "Fizz"
+  jump b13(v14)
+b8:
+  v15 = const 5
+  v16 = const 0
+  v17 = icmp.eq v15, v16
+  br v17, b1, b9
+b9:
+  v18 = imod.floor v0, v15
+  v19 = const 0
+  v20 = icmp.eq v18, v19
+  br v20, b10, b11
+b10:
+  v21 = const "Buzz"
+  jump b12(v21)
+b11:
+  v22 = call.runtime int_to_s(v0)
+  jump b12(v22)
+b12(v23: Ptr):
+  jump b13(v23)
+b13(v24: Ptr):
+  jump b14(v24)
+b14(v25: Ptr):
+  ret v25
+}
