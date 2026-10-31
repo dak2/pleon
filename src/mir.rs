@@ -1,12 +1,13 @@
 use std::fmt;
 
 use ruby_prism::{
-    LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node, StatementsNode, Visit,
+    DefNode, LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node, ReturnNode,
+    StatementsNode, Visit,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::check::{self, Checked, MethodId, NodeId, TypeTable};
+use crate::check::{self, Checked, DefInfo, MethodId, NodeId, TypeTable};
 use crate::front::{self, SourceUnit};
 use crate::types::{Repr, Ty};
 
@@ -889,20 +890,54 @@ impl fmt::Display for Function {
 // blocks, and nothing yet needs a tree between the AST and MIR.
 // Not an error on untyped nodes: reaching one means an earlier stage let
 // invalid code through, so panic.
-pub fn lower_unit(unit: &SourceUnit<'_>, checked: &Checked, name: &str) -> Function {
-    let mut cx = Lower {
-        table: &checked.table,
-        f: Function::new(name),
-        cur: BlockId(0),
-        ovf: None,
-        zero_div: None,
-        index: FxHashMap::default(),
-        vars: Vec::new(),
-    };
+pub fn lower_unit(
+    unit: &SourceUnit<'_>,
+    checked: &Checked,
+    name: &str,
+    method_symbol: impl Fn(&str) -> String,
+) -> Vec<Function> {
+    let mut cx = Lower::new(&checked.table, Function::new(name));
+    let mut defs = Vec::new();
     for stmt in &unit.statements() {
-        cx.expr(&stmt);
+        match stmt.as_def_node() {
+            Some(def) => defs.push(def),
+            None => {
+                cx.expr(&stmt);
+            }
+        }
     }
-    cx.push(Inst::Return { value: None });
+    cx.finish(None);
+    let mut funcs = vec![cx.f];
+    debug_assert_eq!(defs.len(), checked.table.defs.len());
+    for (info, def) in checked.table.defs.iter().zip(&defs) {
+        debug_assert_eq!(info.node, NodeId::of(&def.as_node()));
+        funcs.push(lower_def(
+            &checked.table,
+            info,
+            def,
+            &method_symbol(&info.name),
+        ));
+    }
+    funcs
+}
+
+fn lower_def(table: &TypeTable, info: &DefInfo, def: &DefNode<'_>, name: &str) -> Function {
+    let mut f = Function::new(name);
+    let sig = &info.decl.sig;
+    f.ret = sig.ret.value_repr();
+    let mut cx = Lower::new(table, f);
+    let params = def.parameters().map(|p| p.requireds());
+    for (p, ty) in params.iter().flat_map(|p| p.iter()).zip(&sig.params) {
+        let p = p.as_required_parameter_node().expect("validated parameter");
+        let v = ty.value_repr().map(|r| {
+            let v = cx.f.new_value(r);
+            cx.f.blocks[0].params.push(v);
+            v
+        });
+        cx.set_var(p.name().as_slice(), v);
+    }
+    let v = cx.statements(def.body().and_then(|b| b.as_statements_node()));
+    cx.finish(v);
     cx.f
 }
 
@@ -941,6 +976,7 @@ struct Arm {
     block: BlockId,
     vars: Vec<Var>,
     value: Option<Value>,
+    live: bool,
 }
 
 struct Lower<'a> {
@@ -951,9 +987,44 @@ struct Lower<'a> {
     zero_div: Option<BlockId>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
+    live: bool,
 }
 
-impl Lower<'_> {
+impl<'a> Lower<'a> {
+    fn new(table: &'a TypeTable, f: Function) -> Self {
+        Lower {
+            table,
+            f,
+            cur: BlockId(0),
+            ovf: None,
+            zero_div: None,
+            index: FxHashMap::default(),
+            vars: Vec::new(),
+            live: true,
+        }
+    }
+
+    fn finish(&mut self, value: Option<Value>) {
+        let inst = if self.live {
+            Inst::Return {
+                value: value.filter(|_| self.f.ret.is_some()),
+            }
+        } else {
+            Inst::Unreachable
+        };
+        self.push(inst);
+    }
+
+    fn return_(&mut self, ret: &ReturnNode<'_>) {
+        let arg = ret.arguments().and_then(|a| a.arguments().first());
+        let v = arg.and_then(|a| self.expr(&a));
+        self.push(Inst::Return {
+            value: v.filter(|_| self.f.ret.is_some()),
+        });
+        self.cur = self.f.new_block();
+        self.live = false;
+    }
+
     fn push(&mut self, inst: Inst) {
         let cur = self.cur;
         self.f.block_mut(cur).insts.push(inst);
@@ -1087,6 +1158,10 @@ impl Lower<'_> {
             self.loop_(&n.predicate(), n.statements(), false);
             return None;
         }
+        if let Some(ret) = node.as_return_node() {
+            self.return_(&ret);
+            return None;
+        }
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
         let args = call.arguments().map(|a| a.arguments());
@@ -1095,10 +1170,8 @@ impl Lower<'_> {
             .into_iter()
             .chain(args.iter().flat_map(|a| a.iter()))
         {
-            operands.push(
-                self.expr(&n)
-                    .expect("checked operand with a run-time value"),
-            );
+            // Not an error on `None`: nil arguments have no run-time value.
+            operands.extend(self.expr(&n));
         }
         self.call(node, &operands)
     }
@@ -1106,6 +1179,17 @@ impl Lower<'_> {
     fn call(&mut self, node: &Node<'_>, operands: &[Value]) -> Option<Value> {
         let res = &self.table.calls[&NodeId::of(node)];
         let (method, overload) = (res.method, res.overload);
+        if let Some(i) = method.def_index() {
+            let decl = &self.table.defs[i].decl;
+            let ret = decl.sig.ret.value_repr();
+            let dst = ret.map(|r| self.f.new_value(r));
+            self.push(Inst::CallStatic {
+                dst,
+                func: FuncId(i as u32 + 1),
+                args: operands.iter().copied().collect(),
+            });
+            return dst;
+        }
         if method == MethodId::KERNEL_PUTS {
             let func = match overload {
                 check::PUTS_INT => RuntimeFn::PutsI64,
@@ -1175,6 +1259,11 @@ impl Lower<'_> {
     fn statements(&mut self, stmts: Option<StatementsNode<'_>>) -> Option<Value> {
         let mut last = None;
         for stmt in stmts.iter().flat_map(|s| s.body().iter()) {
+            // Not lowered after `return`: nothing runs it, and joins in it
+            // would have no live arm to take values from.
+            if !self.live {
+                break;
+            }
             last = self.expr(&stmt);
         }
         last
@@ -1195,6 +1284,7 @@ impl Lower<'_> {
             block: self.cur,
             vars: std::mem::replace(&mut self.vars, restore),
             value,
+            live: self.live,
         }
     }
 
@@ -1202,11 +1292,12 @@ impl Lower<'_> {
         let l = self.expr(left).expect("checked bool");
         let (t, e) = self.split(l);
         let (eval_right, short) = if and { (t, e) } else { (e, t) };
-        let before = self.vars.clone();
+        let (before, live) = (self.vars.clone(), self.live);
         self.cur = eval_right;
-        let r = self.expr(right).expect("checked bool");
-        let rhs = self.arm(Some(r), before);
+        let r = self.expr(right);
+        let rhs = self.arm(r, before);
         self.cur = short;
+        self.live = live;
         let lhs = self.arm(Some(l), Vec::new());
         self.join([rhs, lhs], Some(Repr::I8))
             .expect("bool has a run-time value")
@@ -1219,22 +1310,38 @@ impl Lower<'_> {
         then_: Option<StatementsNode<'pr>>,
         else_: impl FnOnce(&mut Self) -> Option<Value>,
     ) -> Option<Value> {
-        let repr = Some(self.ty(node).repr()).filter(|&r| r != Repr::None);
+        let repr = self.ty(node).value_repr();
         let c = self.expr(predicate).expect("checked bool");
         let (t, e) = self.split(c);
-        let before = self.vars.clone();
+        let (before, live) = (self.vars.clone(), self.live);
         self.cur = t;
         let v = self.statements(then_);
         let then_arm = self.arm(v, before);
         self.cur = e;
+        self.live = live;
         let v = else_(self);
         let else_arm = self.arm(v, Vec::new());
         self.join([then_arm, else_arm], repr)
     }
 
     fn join(&mut self, arms: [Arm; 2], result: Option<Repr>) -> Option<Value> {
-        let len = arms.iter().map(|a| a.vars.len()).min().unwrap_or(0);
         let block = self.f.new_block();
+        let mut live: SmallVec<[Arm; 2]> = SmallVec::new();
+        for arm in arms {
+            if arm.live {
+                live.push(arm);
+            } else {
+                self.f.block_mut(arm.block).insts.push(Inst::Unreachable);
+            }
+        }
+        if live.is_empty() {
+            self.cur = block;
+            self.live = false;
+            return None;
+        }
+        let arms = live;
+        self.live = true;
+        let len = arms.iter().map(|a| a.vars.len()).min().unwrap_or(0);
         let mut merged = Vec::with_capacity(len);
         let mut merged_vars = Vec::new();
         for i in 0..len {
@@ -1314,22 +1421,26 @@ impl Lower<'_> {
         let c = self.expr(predicate).expect("checked bool");
         let (t, e) = self.split(c);
         let (body_block, exit) = if while_ { (t, e) } else { (e, t) };
-        let at_header = self.vars.clone();
+        let (at_header, live) = (self.vars.clone(), self.live);
         self.cur = body_block;
         self.statements(body);
-        let args = carried
-            .iter()
-            .map(|&i| match self.vars[i] {
-                Var::Val(v) => v,
-                _ => unreachable!("a local assigned before the loop stays assigned"),
-            })
-            .collect();
-        self.push(Inst::Jump {
-            target: header,
-            args,
-        });
+        if self.live {
+            let args = carried
+                .iter()
+                .map(|&i| match self.vars[i] {
+                    Var::Val(v) => v,
+                    _ => unreachable!("a local assigned before the loop stays assigned"),
+                })
+                .collect();
+            self.push(Inst::Jump {
+                target: header,
+                args,
+            });
+        } else {
+            self.push(Inst::Unreachable);
+        }
         self.cur = exit;
-        self.vars = at_header;
+        (self.vars, self.live) = (at_header, live);
     }
 }
 
@@ -1346,6 +1457,8 @@ pub enum Pass {
 
 #[cfg(test)]
 pub mod tests {
+    use std::path::Path;
+
     use super::*;
 
     pub fn puts_sum(name: &str, a: i64, b: i64) -> Function {
@@ -1385,18 +1498,22 @@ pub mod tests {
 
     #[test]
     fn lowering_matches_snapshots() {
-        use crate::{check, expect};
+        use crate::{check, expect, types};
         expect::assert_no_orphans("tests/programs", "mir");
+        let (env, diags) = types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        assert!(diags.is_empty(), "{diags:?}");
         let failures: Vec<_> = expect::files("tests/programs", "rb")
             .iter()
             .filter_map(|rb| {
                 let src = std::fs::read(rb).unwrap();
                 let path = expect::rel(rb);
                 let unit = front::parse(&path, &src).unwrap();
-                let checked = check::check_unit(&unit).unwrap_or_else(|d| panic!("{path}: {d:?}"));
-                let f = lower_unit(&unit, &checked, "main");
-                f.validate().unwrap();
-                expect::assert_expect(&rb.with_extension("mir"), &f.to_string()).err()
+                let checked =
+                    check::check_unit(&unit, &env).unwrap_or_else(|d| panic!("{path}: {d:?}"));
+                let funcs = lower_unit(&unit, &checked, "main", |m| m.to_string());
+                validate_unit(&funcs).unwrap();
+                let text: String = funcs.iter().map(|f| f.to_string()).collect();
+                expect::assert_expect(&rb.with_extension("mir"), &text).err()
             })
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));

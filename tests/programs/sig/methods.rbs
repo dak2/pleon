@@ -1,0 +1,14 @@
+class Object
+  private
+
+  def fib: (Integer n) -> Integer
+  def square: (Integer x) -> Integer
+  def even: (Integer n) -> bool
+  def collatz_steps: (Integer n) -> Integer
+  def show: (Integer a, bool flag) -> void
+  def nothing: () -> nil
+  def sign: (Integer n) -> Integer
+  def first_multiple: (Integer n, Integer k) -> Integer
+  def clamp: (Integer n) -> Integer
+  def log_positive: (Integer n) -> void
+end

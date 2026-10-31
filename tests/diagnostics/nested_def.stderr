@@ -1,0 +1,1 @@
+tests/diagnostics/nested_def.rb:2:3: error: `def` is only supported at the top level

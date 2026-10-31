@@ -1,0 +1,1 @@
+tests/diagnostics/return_top.rb:1:1: error: `return` outside a method is not supported

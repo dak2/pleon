@@ -1,0 +1,11 @@
+class Object
+  def two: (Integer a, Integer b) -> Integer
+  def wrong_ret: (Integer n) -> Integer
+  def early_ret: (Integer n) -> Integer
+  def later: (Integer n) -> Integer
+  def missing: (Integer n) -> Integer
+  def log: (Integer n) -> void
+  def square: (Integer x) -> Integer
+  def outer: (Integer n) -> Integer
+  def inner: (Integer n) -> Integer
+end

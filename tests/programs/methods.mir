@@ -1,0 +1,87 @@
+fn main {
+b0:
+  v0 = const 12
+  v1 = call f1(v0)
+  v2 = const 7
+  v3 = call f2(v2)
+  call f4(v1, v3)
+  v4 = const 27
+  v5 = call f3(v4)
+  call.runtime puts_i64(v5)
+  call f5()
+  ret
+}
+fn square {
+b0(v0: I64):
+  v1 = imul.ovf v0, v0 else b1
+  ret v1
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn even {
+b0(v0: I64):
+  v1 = const 2
+  v2 = const 0
+  v3 = icmp.eq v1, v2
+  br v3, b1, b2
+b1:
+  call.runtime zero_division()
+  unreachable
+b2:
+  v4 = imod.floor v0, v1
+  v5 = const 0
+  v6 = icmp.eq v4, v5
+  ret v6
+b3:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn collatz_steps {
+b0(v0: I64):
+  v1 = const 0
+  jump b1(v0, v1)
+b1(v2: I64, v3: I64):
+  v4 = const 1
+  v5 = icmp.ne v2, v4
+  br v5, b2, b3
+b2:
+  v6 = call f2(v2)
+  br v6, b4, b5
+b3:
+  ret v3
+b4:
+  v7 = const 2
+  v8 = const 0
+  v9 = icmp.eq v7, v8
+  br v9, b6, b7
+b5:
+  v11 = const 3
+  v12 = imul.ovf v11, v2 else b8
+  v13 = const 1
+  v14 = iadd.ovf v12, v13 else b8
+  jump b9(v14)
+b6:
+  call.runtime zero_division()
+  unreachable
+b7:
+  v10 = idiv.floor.ovf v2, v7 else b8
+  jump b9(v10)
+b8:
+  call.runtime integer_overflow()
+  unreachable
+b9(v15: I64):
+  v16 = const 1
+  v17 = iadd.ovf v3, v16 else b8
+  jump b1(v15, v17)
+}
+fn show {
+b0(v0: I64, v1: I8):
+  call.runtime puts_i64(v0)
+  call.runtime puts_bool(v1)
+  ret
+}
+fn nothing {
+b0:
+  ret
+}
