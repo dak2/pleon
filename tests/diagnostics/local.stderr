@@ -1,0 +1,1 @@
+tests/diagnostics/local.rb:1:1: error: unsupported syntax: LocalVariableWriteNode

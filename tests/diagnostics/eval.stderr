@@ -1,0 +1,1 @@
+tests/diagnostics/eval.rb:1:1: error: C2: `eval` is not allowed

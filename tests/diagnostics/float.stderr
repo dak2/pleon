@@ -1,0 +1,1 @@
+tests/diagnostics/float.rb:2:6: error: unsupported syntax: FloatNode

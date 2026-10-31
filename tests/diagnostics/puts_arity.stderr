@@ -1,0 +1,1 @@
+tests/diagnostics/puts_arity.rb:1:1: error: `puts` takes exactly one argument

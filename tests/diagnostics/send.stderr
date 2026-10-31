@@ -1,0 +1,3 @@
+tests/diagnostics/send.rb:1:1: error: unsupported method call `send`
+tests/diagnostics/send.rb:2:1: error: C4: `send` needs a Symbol literal as its first argument
+tests/diagnostics/send.rb:3:1: error: C4: `public_send` needs a Symbol literal as its first argument

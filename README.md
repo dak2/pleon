@@ -20,9 +20,9 @@ What exists today:
 | Area | State |
 | --- | --- |
 | CLI | `build`, `run` and `check` parse their arguments, print `not implemented yet` and exit with status 2 |
-| Parsing | Not started. Prism is not a dependency yet |
+| Parsing | Prism parses a file; syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
 | Type checking | Only the data types for the result (type table, call resolutions, narrowings, diagnostics). No checker |
-| Closed-world checks | A name-based list of forbidden calls (`eval`, `define_method`, `load`, ...). Not run on any source |
+| Closed-world checks | Rejects anything outside the M0 subset (Integer literals, `+ - *`, parentheses, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
 | MIR | Instructions, a text printer and a validator. No construction from source, no optimization passes |
 | Code generation | MIR → Cranelift → object file, plus the `main` glue object. Tested on hand-built MIR only |
@@ -30,7 +30,7 @@ What exists today:
 | Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
 | Incremental builds, packages | Not started |
 
-Dependencies are `clap`, Cranelift and `object` (to stamp the Mach-O build version, which Cranelift leaves out).
+Dependencies are `clap`, Cranelift, `object` (to stamp the Mach-O build version, which Cranelift leaves out) and `ruby-prism`.
 
 ## Goals
 

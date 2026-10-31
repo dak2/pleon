@@ -1,0 +1,1 @@
+tests/diagnostics/define_method.rb:1:1: error: C3: `define_method` is not allowed

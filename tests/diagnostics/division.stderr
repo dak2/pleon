@@ -1,0 +1,1 @@
+tests/diagnostics/division.rb:1:8: error: unsupported method call `/`

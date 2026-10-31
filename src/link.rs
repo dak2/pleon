@@ -2,7 +2,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Inputs to one link step.
 #[derive(Debug, Clone)]
 pub struct LinkJob {
     pub objects: Vec<PathBuf>,
@@ -14,7 +13,6 @@ pub trait Linker {
     fn link(&self, job: &LinkJob) -> io::Result<()>;
 }
 
-/// Links with whatever `cc` is on PATH (or `$CC`).
 #[derive(Debug, Default)]
 pub struct SystemCcLinker;
 
@@ -127,7 +125,6 @@ fn find_runtime_from(
         })
 }
 
-/// Path of the glue unit's object file inside a build directory.
 pub fn glue_object(build_dir: &Path) -> PathBuf {
     build_dir.join("glue.o")
 }

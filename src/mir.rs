@@ -1,5 +1,7 @@
 use std::fmt;
 
+use smallvec::{SmallVec, smallvec};
+
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -14,14 +16,18 @@ pub struct FuncId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuntimeFn {
     Init,
+    Shutdown,
     PutsI64,
     IntegerOverflow,
 }
 
 impl RuntimeFn {
+    pub const COUNT: usize = 4;
+
     pub fn symbol(self) -> &'static str {
         match self {
             RuntimeFn::Init => "pleon_rt_init",
+            RuntimeFn::Shutdown => "pleon_rt_shutdown",
             RuntimeFn::PutsI64 => "pleon_rt_puts_i64",
             RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
         }
@@ -29,7 +35,7 @@ impl RuntimeFn {
 
     pub fn params(self) -> &'static [Repr] {
         match self {
-            RuntimeFn::Init | RuntimeFn::IntegerOverflow => &[],
+            RuntimeFn::Init | RuntimeFn::Shutdown | RuntimeFn::IntegerOverflow => &[],
             RuntimeFn::PutsI64 => &[Repr::I64],
         }
     }
@@ -57,7 +63,6 @@ pub enum Inst {
         dst: Value,
         val: f64,
     },
-    /// Integer add; branches to `on_ovf` on signed overflow.
     IAddOvf {
         dst: Value,
         a: Value,
@@ -81,19 +86,16 @@ pub enum Inst {
         a: Value,
         b: Value,
     },
-    /// Direct call (receiver class has no subclasses, or devirtualized).
     CallStatic {
         dst: Option<Value>,
         func: FuncId,
         args: Vec<Value>,
     },
-    /// Call through the vtable slot of the receiver's class.
     CallVtable {
         dst: Option<Value>,
         slot: u32,
         args: Vec<Value>,
     },
-    /// Call into the runtime (`array_len`, allocation, ...).
     CallRuntime {
         dst: Option<Value>,
         func: RuntimeFn,
@@ -419,18 +421,13 @@ impl Function {
     }
 
     pub fn reverse_postorder(&self) -> Vec<usize> {
-        let successors: Vec<Vec<usize>> = self
-            .blocks
-            .iter()
-            .map(|b| {
-                b.insts
-                    .iter()
-                    .flat_map(|inst| inst.successors())
-                    .map(|(t, _)| t.0 as usize)
-                    .collect()
-            })
-            .collect();
-        reverse_postorder(&successors)
+        let edges = self.blocks.iter().enumerate().flat_map(|(i, b)| {
+            b.insts
+                .iter()
+                .flat_map(|inst| inst.successors())
+                .map(move |(t, _)| (i, t.0 as usize))
+        });
+        reverse_postorder(&Graph::from_edges(self.blocks.len(), edges))
     }
 
     fn segments(&self) -> (Vec<Segment>, Vec<usize>) {
@@ -455,22 +452,18 @@ impl Function {
 
     fn validate_dominance(&self) -> Result<(), String> {
         let (segments, first) = self.segments();
-        let successors: Vec<Vec<usize>> = segments
-            .iter()
-            .enumerate()
-            .map(|(idx, seg)| {
-                let last = &self.blocks[seg.block].insts[seg.end - 1];
-                match last.overflow_target() {
-                    Some(t) => vec![first[t.0 as usize], idx + 1],
-                    None => last
-                        .successors()
-                        .map(|(t, _)| first[t.0 as usize])
-                        .collect(),
-                }
-            })
-            .collect();
-
-        let dom = Dominators::cooper_harvey_kennedy(&successors);
+        let edges = segments.iter().enumerate().flat_map(|(idx, seg)| {
+            let last = &self.blocks[seg.block].insts[seg.end - 1];
+            let targets: SmallVec<[usize; 2]> = match last.overflow_target() {
+                Some(t) => smallvec![first[t.0 as usize], idx + 1],
+                None => last
+                    .successors()
+                    .map(|(t, _)| first[t.0 as usize])
+                    .collect(),
+            };
+            targets.into_iter().map(move |t| (idx, t))
+        });
+        let dom = Dominators::cooper_harvey_kennedy(&Graph::from_edges(segments.len(), edges));
 
         let mut def_site: Vec<Option<(usize, isize)>> = vec![None; self.value_reprs.len()];
         for (i, block) in self.blocks.iter().enumerate() {
@@ -527,14 +520,49 @@ pub fn validate_unit(funcs: &[Function]) -> Result<(), String> {
     })
 }
 
-fn reverse_postorder(successors: &[Vec<usize>]) -> Vec<usize> {
+// Not a Vec per node: validation runs on every function, and each
+// overflow-checked op adds a node.
+struct Graph {
+    offsets: Vec<usize>,
+    targets: Vec<usize>,
+}
+
+impl Graph {
+    fn from_edges(nodes: usize, edges: impl Iterator<Item = (usize, usize)>) -> Self {
+        let edges: Vec<_> = edges.collect();
+        let mut offsets = vec![0; nodes + 1];
+        for &(from, _) in &edges {
+            offsets[from + 1] += 1;
+        }
+        for i in 0..nodes {
+            offsets[i + 1] += offsets[i];
+        }
+        let mut next = offsets.clone();
+        let mut targets = vec![0; edges.len()];
+        for &(from, to) in &edges {
+            targets[next[from]] = to;
+            next[from] += 1;
+        }
+        Graph { offsets, targets }
+    }
+
+    fn len(&self) -> usize {
+        self.offsets.len() - 1
+    }
+
+    fn edges(&self, node: usize) -> &[usize] {
+        &self.targets[self.offsets[node]..self.offsets[node + 1]]
+    }
+}
+
+fn reverse_postorder(successors: &Graph) -> Vec<usize> {
     let mut seen = vec![false; successors.len()];
     let mut order = Vec::new();
     let mut stack = vec![(0, 0)];
     seen[0] = true;
     while let Some((node, next)) = stack.last_mut() {
         let node = *node;
-        match successors[node].get(*next) {
+        match successors.edges(node).get(*next) {
             Some(&s) => {
                 *next += 1;
                 if !std::mem::replace(&mut seen[s], true) {
@@ -561,19 +589,19 @@ struct Dominators {
 impl Dominators {
     const UNREACHED: usize = usize::MAX;
 
-    fn cooper_harvey_kennedy(successors: &[Vec<usize>]) -> Self {
+    fn cooper_harvey_kennedy(successors: &Graph) -> Self {
         let n = successors.len();
         let order = reverse_postorder(successors);
         let mut rank = vec![Self::UNREACHED; n];
         for (i, &node) in order.iter().enumerate() {
             rank[node] = i;
         }
-        let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for &p in &order {
-            for &s in &successors[p] {
-                predecessors[s].push(p);
-            }
-        }
+        let predecessors = Graph::from_edges(
+            n,
+            order
+                .iter()
+                .flat_map(|&p| successors.edges(p).iter().map(move |&s| (s, p))),
+        );
 
         let mut idom = vec![Self::UNREACHED; n];
         idom[0] = 0;
@@ -581,7 +609,8 @@ impl Dominators {
         while changed {
             changed = false;
             for &node in &order[1..] {
-                let next = predecessors[node]
+                let next = predecessors
+                    .edges(node)
                     .iter()
                     .copied()
                     .filter(|&p| idom[p] != Self::UNREACHED)
@@ -594,10 +623,7 @@ impl Dominators {
             }
         }
 
-        let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for &node in &order[1..] {
-            children[idom[node]].push(node);
-        }
+        let children = Graph::from_edges(n, order[1..].iter().map(|&node| (idom[node], node)));
         let mut enter = vec![Self::UNREACHED; n];
         let mut exit = vec![Self::UNREACHED; n];
         let mut clock = 0;
@@ -605,7 +631,7 @@ impl Dominators {
         let mut stack = vec![(0, 0)];
         while let Some((node, next)) = stack.last_mut() {
             let node = *node;
-            match children[node].get(*next) {
+            match children.edges(node).get(*next) {
                 Some(&child) => {
                     *next += 1;
                     clock += 1;
@@ -736,7 +762,6 @@ impl fmt::Display for Function {
     }
 }
 
-/// Optimization passes, in the priority order of the design document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
     BlockInlining,

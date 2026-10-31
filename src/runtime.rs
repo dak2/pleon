@@ -1,27 +1,36 @@
-//! Runtime linked into every executable Pleon produces.
-//!
-//! Only the foundations live in Rust (GC, String/Array/Hash primitives,
-//! exceptions, I/O). Most of the core library (`Enumerable`, `Comparable`, ...)
-//! is written in RBS-typed Ruby and compiled by Pleon itself.
-//!
-//! Every symbol called from generated code uses the C ABI.
+use std::io::{BufWriter, Stdout, Write};
+use std::sync::Mutex;
 
-use std::io::Write;
+// Not std's stdout: it is line-buffered even when piped, so every `puts`
+// would be a write syscall. The generated `main` never goes through Rust's
+// runtime, so nothing flushes this on exit except `pleon_rt_shutdown`.
+static STDOUT: Mutex<Option<BufWriter<Stdout>>> = Mutex::new(None);
 
-/// Called once before any unit initializer.
+fn with_stdout(f: impl FnOnce(&mut BufWriter<Stdout>)) {
+    let mut guard = STDOUT.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(|| BufWriter::new(std::io::stdout())));
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_init() {}
 
-/// `puts` for an Integer. Temporary helper for the M0 vertical slice.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_puts_i64(value: i64) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{value}");
+pub extern "C" fn pleon_rt_shutdown() {
+    with_stdout(|out| {
+        let _ = out.flush();
+    });
 }
 
-/// Raised when an Integer operation overflows 64 bits (soundness rule S5).
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_puts_i64(value: i64) {
+    with_stdout(|out| {
+        let _ = writeln!(out, "{value}");
+    });
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_integer_overflow() -> ! {
+    pleon_rt_shutdown();
     eprintln!("RangeError: integer overflow");
     std::process::exit(1);
 }
