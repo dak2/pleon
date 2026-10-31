@@ -16,4 +16,5 @@ class Object
   def total: (Array[Integer] xs) -> Integer
   def squares: (Array[Integer] out, Integer n) -> Array[Integer]
   def words: () -> Array[String]
+  def churn: (Integer n) -> Array[String]
 end

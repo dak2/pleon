@@ -1,0 +1,181 @@
+fn main {
+b0:
+  v0 = const 576
+  v1 = const 23
+  v2 = const class [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65, 67, 69]
+  v3 = call.runtime alloc(v0, v1, v2)
+  call f1(v3)
+  v4 = const 1
+  v5 = const 2
+  v6 = const 3
+  v7 = const 3
+  v8 = const 0
+  v9 = call.runtime array_new(v7, v8)
+  array.init v9, 0, v4
+  array.init v9, 1, v5
+  array.init v9, 2, v6
+  v10 = const "junk"
+  v11 = const 1
+  v12 = call.runtime int_to_s(v11)
+  v13 = call.runtime str_concat(v10, v12)
+  v14 = const "more"
+  v15 = call.runtime str_concat(v13, v14)
+  v16 = call f2(v3)
+  call.runtime puts_str(v16)
+  call.runtime puts_str(v15)
+  ret
+}
+fn Big#initialize {
+b0(v0: Ptr):
+  v1 = const 0
+  ivar.set v0, 16, v1
+  v2 = const "s1"
+  ivar.set v0, 24, v2
+  v3 = const 2
+  ivar.set v0, 32, v3
+  v4 = const "s3"
+  ivar.set v0, 40, v4
+  v5 = const 4
+  ivar.set v0, 48, v5
+  v6 = const "s5"
+  ivar.set v0, 56, v6
+  v7 = const 6
+  ivar.set v0, 64, v7
+  v8 = const "s7"
+  ivar.set v0, 72, v8
+  v9 = const 8
+  ivar.set v0, 80, v9
+  v10 = const "s9"
+  ivar.set v0, 88, v10
+  v11 = const 10
+  ivar.set v0, 96, v11
+  v12 = const "s11"
+  ivar.set v0, 104, v12
+  v13 = const 12
+  ivar.set v0, 112, v13
+  v14 = const "s13"
+  ivar.set v0, 120, v14
+  v15 = const 14
+  ivar.set v0, 128, v15
+  v16 = const "s15"
+  ivar.set v0, 136, v16
+  v17 = const 16
+  ivar.set v0, 144, v17
+  v18 = const "s17"
+  ivar.set v0, 152, v18
+  v19 = const 18
+  ivar.set v0, 160, v19
+  v20 = const "s19"
+  ivar.set v0, 168, v20
+  v21 = const 20
+  ivar.set v0, 176, v21
+  v22 = const "s21"
+  ivar.set v0, 184, v22
+  v23 = const 22
+  ivar.set v0, 192, v23
+  v24 = const "s23"
+  ivar.set v0, 200, v24
+  v25 = const 24
+  ivar.set v0, 208, v25
+  v26 = const "s25"
+  ivar.set v0, 216, v26
+  v27 = const 26
+  ivar.set v0, 224, v27
+  v28 = const "s27"
+  ivar.set v0, 232, v28
+  v29 = const 28
+  ivar.set v0, 240, v29
+  v30 = const "s29"
+  ivar.set v0, 248, v30
+  v31 = const 30
+  ivar.set v0, 256, v31
+  v32 = const "s31"
+  ivar.set v0, 264, v32
+  v33 = const 32
+  ivar.set v0, 272, v33
+  v34 = const "s33"
+  ivar.set v0, 280, v34
+  v35 = const 34
+  ivar.set v0, 288, v35
+  v36 = const "s35"
+  ivar.set v0, 296, v36
+  v37 = const 36
+  ivar.set v0, 304, v37
+  v38 = const "s37"
+  ivar.set v0, 312, v38
+  v39 = const 38
+  ivar.set v0, 320, v39
+  v40 = const "s39"
+  ivar.set v0, 328, v40
+  v41 = const 40
+  ivar.set v0, 336, v41
+  v42 = const "s41"
+  ivar.set v0, 344, v42
+  v43 = const 42
+  ivar.set v0, 352, v43
+  v44 = const "s43"
+  ivar.set v0, 360, v44
+  v45 = const 44
+  ivar.set v0, 368, v45
+  v46 = const "s45"
+  ivar.set v0, 376, v46
+  v47 = const 46
+  ivar.set v0, 384, v47
+  v48 = const "s47"
+  ivar.set v0, 392, v48
+  v49 = const 48
+  ivar.set v0, 400, v49
+  v50 = const "s49"
+  ivar.set v0, 408, v50
+  v51 = const 50
+  ivar.set v0, 416, v51
+  v52 = const "s51"
+  ivar.set v0, 424, v52
+  v53 = const 52
+  ivar.set v0, 432, v53
+  v54 = const "s53"
+  ivar.set v0, 440, v54
+  v55 = const 54
+  ivar.set v0, 448, v55
+  v56 = const "s55"
+  ivar.set v0, 456, v56
+  v57 = const 56
+  ivar.set v0, 464, v57
+  v58 = const "s57"
+  ivar.set v0, 472, v58
+  v59 = const 58
+  ivar.set v0, 480, v59
+  v60 = const "s59"
+  ivar.set v0, 488, v60
+  v61 = const 60
+  ivar.set v0, 496, v61
+  v62 = const "s61"
+  ivar.set v0, 504, v62
+  v63 = const 62
+  ivar.set v0, 512, v63
+  v64 = const "s63"
+  ivar.set v0, 520, v64
+  v65 = const 64
+  ivar.set v0, 528, v65
+  v66 = const "s65"
+  ivar.set v0, 536, v66
+  v67 = const 66
+  ivar.set v0, 544, v67
+  v68 = const "s67"
+  ivar.set v0, 552, v68
+  v69 = const 68
+  ivar.set v0, 560, v69
+  v70 = const "s69"
+  ivar.set v0, 568, v70
+  ret
+}
+fn Big#pick {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 552
+  v2 = ivar.get v0, 24
+  v3 = call.runtime str_concat(v1, v2)
+  v4 = ivar.get v0, 560
+  v5 = call.runtime int_to_s(v4)
+  v6 = call.runtime str_concat(v3, v5)
+  ret v6
+}

@@ -1,6 +1,17 @@
-use std::alloc::{Layout, alloc, alloc_zeroed, handle_alloc_error};
+use std::alloc::{Layout, alloc, handle_alloc_error};
 use std::io::{BufWriter, Stdout, Write};
 use std::sync::Mutex;
+
+// Not the system allocator: the collector frees every dead object one by one.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+// Not `src/gc.rs`: the compiler binary shares `src/`, and the collector is
+// part of the runtime library only.
+#[path = "runtime/gc.rs"]
+mod gc;
+
+pub use gc::{FLAG_MARK, Frame, pleon_gc_top};
 
 // Not std's stdout: it is line-buffered even when piped, so every `puts`
 // would be a write syscall. The generated `main` never goes through Rust's
@@ -16,6 +27,7 @@ fn with_stdout(f: impl FnOnce(&mut BufWriter<Stdout>)) {
 pub struct Header {
     pub class_id: u32,
     pub flags: u32,
+    pub class: *const u32,
 }
 
 // Not assigned by the glue unit: core classes have fixed IDs.
@@ -61,16 +73,13 @@ impl RString {
         unsafe { std::slice::from_raw_parts((*s).ptr, (*s).len) }
     }
 
-    // Not freed: the GC lands in M2, and until then programs are short-lived.
-    fn new(parts: &[&[u8]]) -> *mut RString {
+    // Not borrowed from live strings by callers that allocate first: a
+    // collection may free them, so callers pin what `parts` points into.
+    fn new(parts: &[&[u8]], pins: &[*const Header]) -> *mut RString {
         let len: usize = parts.iter().map(|p| p.len()).sum();
         let layout = Layout::from_size_align(size_of::<RString>() + len, align_of::<RString>())
             .unwrap_or_else(|_| capacity_overflow());
-        // SAFETY: the layout has a non-zero size.
-        let obj = unsafe { alloc(layout) }.cast::<RString>();
-        if obj.is_null() {
-            handle_alloc_error(layout);
-        }
+        let obj = gc::alloc(layout, false, pins).as_ptr().cast::<RString>();
         // SAFETY: `obj` is a fresh allocation sized for the header plus `len` bytes.
         unsafe {
             let data = obj.add(1).cast::<u8>();
@@ -84,6 +93,7 @@ impl RString {
                 header: Header {
                     class_id: CLASS_STRING,
                     flags: if bytes_are_ascii { FLAG_ASCII } else { 0 },
+                    class: std::ptr::null(),
                 },
                 len,
                 ptr: data,
@@ -100,46 +110,53 @@ fn capacity_overflow() -> ! {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_init() {}
+pub extern "C" fn pleon_rt_init() {
+    gc::init();
+}
 
-// Not freed: the GC lands later, and until then programs are short-lived.
+/// A zeroed instance of a user class. `class` is the compiler's read-only
+/// descriptor: the count of pointer slots, then each slot's index after the header.
+// Not registered per allocation: the descriptor is static, so the collector
+// reads it through the object.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64) -> *mut Header {
+pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64, class: *const u32) -> *mut Header {
     let layout = usize::try_from(size)
         .ok()
         .and_then(|s| Layout::from_size_align(s, align_of::<u64>()).ok())
         .filter(|l| l.size() >= size_of::<Header>())
         .unwrap_or_else(|| capacity_overflow());
-    // SAFETY: the layout covers at least the header, so it is non-zero.
-    let obj = unsafe { alloc_zeroed(layout) }.cast::<Header>();
-    if obj.is_null() {
-        handle_alloc_error(layout);
-    }
+    let obj = gc::alloc(layout, true, &[]).as_ptr();
     // SAFETY: `obj` is a fresh allocation that starts with a header.
     unsafe {
         obj.write(Header {
             class_id: class_id as u32,
             flags: 0,
+            class,
         });
     }
     obj
 }
 
-// Not freed: the GC lands later, and until then programs are short-lived.
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_array_new(cap: i64, elem: i64) -> *mut RArray {
-    let arr = Box::into_raw(Box::new(RArray {
-        header: Header {
-            class_id: CLASS_ARRAY,
-            flags: (elem as u32) << ELEM_SHIFT,
-        },
-        len: 0,
-        cap: 0,
-        ptr: std::ptr::NonNull::dangling().as_ptr(),
-    }));
+    let arr = gc::alloc(Layout::new::<RArray>(), false, &[])
+        .as_ptr()
+        .cast::<RArray>();
     let len = cap.max(0);
-    // SAFETY: `arr` was just allocated and is empty.
+    // SAFETY: `arr` is a fresh allocation sized for an `RArray`. Reserving
+    // never collects, so it needs no root yet, and the literal that asked
+    // for `len` slots stores each before its next collecting call.
     unsafe {
+        arr.write(RArray {
+            header: Header {
+                class_id: CLASS_ARRAY,
+                flags: (elem as u32) << ELEM_SHIFT,
+                class: std::ptr::null(),
+            },
+            len: 0,
+            cap: 0,
+            ptr: std::ptr::NonNull::dangling().as_ptr(),
+        });
         reserve(arr, len as usize);
         (*arr).len = len;
     }
@@ -168,6 +185,7 @@ unsafe fn reserve(arr: *mut RArray, need: usize) {
     if ptr.is_null() {
         handle_alloc_error(layout);
     }
+    gc::account((cap - a.cap as usize) * size_of::<u64>());
     a.ptr = ptr.cast();
     a.cap = cap as i64;
 }
@@ -313,7 +331,7 @@ pub unsafe extern "C" fn pleon_rt_str_concat(
     if bb.is_empty() {
         return a;
     }
-    RString::new(&[ab, bb])
+    RString::new(&[ab, bb], &[a.cast(), b.cast()])
 }
 
 /// # Safety
@@ -339,7 +357,7 @@ pub unsafe extern "C" fn pleon_rt_str_length(s: *const RString) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_int_to_s(value: i64) -> *mut RString {
     let mut buf = itoa::Buffer::new();
-    RString::new(&[buf.format(value).as_bytes()])
+    RString::new(&[buf.format(value).as_bytes()], &[])
 }
 
 pub struct StrBuf(Vec<u8>);
@@ -372,7 +390,7 @@ pub unsafe extern "C" fn pleon_rt_strbuf_push_int(buf: *mut StrBuf, value: i64) 
 pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RString {
     // SAFETY: the builder was boxed by `pleon_rt_strbuf_new` and is consumed here.
     let buf = unsafe { Box::from_raw(buf) };
-    RString::new(&[&buf.0])
+    RString::new(&[&buf.0], &[])
 }
 
 #[unsafe(no_mangle)]
@@ -400,20 +418,23 @@ mod tests {
 
     #[test]
     fn builds_strings_with_inline_bytes() {
-        let s = RString::new(&[b"ab", b"", "çd".as_bytes()]);
+        let s = RString::new(&[b"ab", b"", "çd".as_bytes()], &[]);
         assert_eq!(text(s), "abçd");
         // SAFETY: `s` is live.
         unsafe {
             assert_eq!((*s).header.class_id, CLASS_STRING);
             assert_eq!(pleon_rt_str_length(s), 4);
-            assert_eq!(pleon_rt_str_eq(s, RString::new(&["abçd".as_bytes()])), 1);
+            assert_eq!(
+                pleon_rt_str_eq(s, RString::new(&["abçd".as_bytes()], &[])),
+                1
+            );
             assert_eq!(text(pleon_rt_str_concat(s, s)), "abçdabçd");
         }
     }
 
     #[test]
     fn concat_with_an_empty_side_returns_the_other() {
-        let (a, e) = (RString::new(&[b"ab"]), RString::new(&[b""]));
+        let (a, e) = (RString::new(&[b"ab"], &[]), RString::new(&[b""], &[]));
         // SAFETY: both strings are live.
         unsafe {
             assert!(std::ptr::eq(pleon_rt_str_concat(a, e), a));
@@ -424,8 +445,8 @@ mod tests {
     #[test]
     fn ascii_flag_tracks_the_bytes() {
         let (plain, wide) = (
-            RString::new(&[b"ab", b"c"]),
-            RString::new(&["ç".as_bytes()]),
+            RString::new(&[b"ab", b"c"], &[]),
+            RString::new(&["ç".as_bytes()], &[]),
         );
         // SAFETY: both strings are live.
         unsafe {
@@ -442,7 +463,10 @@ mod tests {
 
     #[test]
     fn builder_appends_strings_and_integers_into_one_string() {
-        let (a, b) = (RString::new(&[b"x="]), RString::new(&["ç".as_bytes()]));
+        let (a, b) = (
+            RString::new(&[b"x="], &[]),
+            RString::new(&["ç".as_bytes()], &[]),
+        );
         let buf = pleon_rt_strbuf_new(2);
         // SAFETY: the builder and strings are live; the builder is finished once.
         let s = unsafe {

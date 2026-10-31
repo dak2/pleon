@@ -22,8 +22,6 @@ use crate::codegen::{Artifact, Codegen, OptLevel};
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
 
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[derive(Parser)]
 #[command(
     name = "pleon",

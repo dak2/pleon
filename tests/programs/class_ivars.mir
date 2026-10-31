@@ -1,63 +1,65 @@
 fn main {
 b0:
   v0 = const 7
-  v1 = const 16
+  v1 = const 24
   v2 = const 19
-  v3 = call.runtime alloc(v1, v2)
-  call f1(v3, v0)
-  v4 = const 24
-  v5 = const 20
-  v6 = call.runtime alloc(v4, v5)
-  call f3(v6, v3)
-  v7 = call f4(v6)
-  call.runtime puts_i64(v7)
-  v8 = call f5(v6)
-  v9 = call f2(v8)
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f1(v4, v0)
+  v5 = const 32
+  v6 = const 20
+  v7 = const class [0]
+  v8 = call.runtime alloc(v5, v6, v7)
+  call f3(v8, v4)
+  v9 = call f4(v8)
   call.runtime puts_i64(v9)
-  v10 = call f6(v6)
-  call.runtime puts_bool(v10)
-  call f7(v6)
-  v11 = call f6(v6)
-  call.runtime puts_bool(v11)
+  v10 = call f5(v8)
+  v11 = call f2(v10)
+  call.runtime puts_i64(v11)
+  v12 = call f6(v8)
+  call.runtime puts_bool(v12)
+  call f7(v8)
+  v13 = call f6(v8)
+  call.runtime puts_bool(v13)
   ret
 }
 fn Point#initialize {
 b0(v0: Ptr, v1: I64):
-  ivar.set v0, 8, v1
+  ivar.set v0, 16, v1
   ret
 }
 fn Point#x {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   ret v1
 }
 fn Holder#initialize {
 b0(v0: Ptr, v1: Ptr):
-  ivar.set v0, 8, v1
+  ivar.set v0, 16, v1
   v2 = const false
-  ivar.set v0, 16, v2
+  ivar.set v0, 24, v2
   ret
 }
 fn Holder#x {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   v2 = call f2(v1)
   ret v2
 }
 fn Holder#point {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   ret v1
 }
 fn Holder#on {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 16
+  v1 = ivar.get v0, 24
   ret v1
 }
 fn Holder#toggle {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 16
+  v1 = ivar.get v0, 24
   v2 = bnot v1
-  ivar.set v0, 16, v2
+  ivar.set v0, 24, v2
   ret
 }

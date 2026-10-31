@@ -67,6 +67,7 @@ pub struct ClassDecl {
     pub ivars: Vec<IvarDecl>,
     pub methods: FxHashMap<String, MethodDecl>,
     pub size: u32,
+    pub pointers: Rc<[u32]>,
 }
 
 impl ClassDecl {
@@ -198,13 +199,21 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
     }
     for class in &mut env.classes {
         let mut next = size_of::<pleon_runtime::Header>() as u32;
+        let mut slot = 0;
+        let mut pointers = Vec::new();
         for ivar in &mut class.ivars {
-            if ivar.ty.value_repr().is_some() {
-                ivar.offset = Some(next);
-                next += IVAR_SLOT;
+            let Some(repr) = ivar.ty.value_repr() else {
+                continue;
+            };
+            if repr == Repr::Ptr {
+                pointers.push(slot);
             }
+            ivar.offset = Some(next);
+            next += IVAR_SLOT;
+            slot += 1;
         }
         class.size = next;
+        class.pointers = pointers.into();
     }
     (env, diags)
 }
@@ -319,6 +328,7 @@ impl SigLoader<'_> {
                     ivars: Vec::new(),
                     methods: FxHashMap::default(),
                     size: 0,
+                    pointers: Rc::from([]),
                 });
                 return;
             }
@@ -640,6 +650,7 @@ pub enum Repr {
     F64,
     I8,
     Ptr,
+    Raw,
     Tagged,
     None,
 }
@@ -765,8 +776,8 @@ mod tests {
         let point = env.class_named("Point").unwrap();
         assert_eq!(line.ivars[0].ty, Ty::Instance(point, Box::new([])));
         let offsets: Vec<_> = line.ivars.iter().map(|i| i.offset).collect();
-        assert_eq!(offsets, [Some(8), Some(16), None]);
-        assert_eq!(line.size, 24);
+        assert_eq!(offsets, [Some(16), Some(24), None]);
+        assert_eq!(line.size, 32);
         assert!(!line.methods["length"].private);
         assert!(line.methods["helper"].private);
     }

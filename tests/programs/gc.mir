@@ -1,0 +1,163 @@
+fn main {
+b0:
+  v0 = const 300
+  v1 = call f5(v0)
+  v2 = array.len v1
+  call.runtime puts_i64(v2)
+  v3 = const 0
+  v4 = array.fetch v1, v3
+  call.runtime puts_str(v4)
+  v5 = const -1
+  v6 = array.fetch v1, v5
+  call.runtime puts_str(v6)
+  v7 = const "root"
+  v8 = const 32
+  v9 = const 22
+  v10 = const class [0, 1]
+  v11 = call.runtime alloc(v8, v9, v10)
+  call f2(v11, v7)
+  v12 = const 0
+  jump b1(v12)
+b1(v13: I64):
+  v14 = const 50
+  v15 = icmp.slt v13, v14
+  br v15, b2, b3
+b2:
+  v16 = const "child "
+  v17 = call.runtime int_to_s(v13)
+  v18 = call.runtime str_concat(v16, v17)
+  v19 = const 32
+  v20 = const 22
+  v21 = const class [0, 1]
+  v22 = call.runtime alloc(v19, v20, v21)
+  call f2(v22, v18)
+  v23 = const "leaf"
+  v24 = const 32
+  v25 = const 22
+  v26 = const class [0, 1]
+  v27 = call.runtime alloc(v24, v25, v26)
+  call f2(v27, v23)
+  v28 = call f3(v22, v27)
+  v29 = call f3(v11, v22)
+  v30 = const 1
+  v31 = iadd.ovf v13, v30 else b4
+  jump b1(v31)
+b3:
+  v32 = call f4(v11)
+  call.runtime puts_i64(v32)
+  v33 = call f1(v11)
+  v34 = const "!"
+  v35 = call.runtime str_concat(v33, v34)
+  call.runtime puts_str(v35)
+  v36 = const 0
+  v37 = const 3
+  v38 = call.runtime array_new(v36, v37)
+  v39 = const 0
+  jump b5(v39)
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5(v40: I64):
+  v41 = const 20
+  v42 = icmp.slt v40, v41
+  br v42, b6, b7
+b6:
+  v43 = const "a"
+  v44 = call.runtime int_to_s(v40)
+  v45 = call.runtime str_concat(v43, v44)
+  v46 = const "b"
+  v47 = call.runtime int_to_s(v40)
+  v48 = call.runtime str_concat(v46, v47)
+  v49 = const 2
+  v50 = const 2
+  v51 = call.runtime array_new(v49, v50)
+  array.init v51, 0, v45
+  array.init v51, 1, v48
+  array.push v38, v51
+  v52 = const 1
+  v53 = iadd.ovf v40, v52 else b4
+  jump b5(v53)
+b7:
+  v54 = const 19
+  v55 = array.fetch v38, v54
+  v56 = const 1
+  v57 = array.fetch v55, v56
+  call.runtime puts_str(v57)
+  ret
+}
+fn Node#label {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Node#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  v2 = const 0
+  v3 = const 4
+  v4 = call.runtime array_new(v2, v3)
+  ivar.set v0, 24, v4
+  ret
+}
+fn Node#link {
+b0(v0: Ptr, v1: Ptr):
+  v2 = ivar.get v0, 24
+  array.push v2, v1
+  ret v0
+}
+fn Node#size {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  v2 = array.len v1
+  ret v2
+}
+fn churn {
+b0(v0: I64):
+  v1 = const 0
+  v2 = const 2
+  v3 = call.runtime array_new(v1, v2)
+  v4 = const 0
+  jump b1(v4)
+b1(v5: I64):
+  v6 = icmp.slt v5, v0
+  br v6, b2, b3
+b2:
+  v7 = const "item "
+  v8 = call.runtime int_to_s(v5)
+  v9 = call.runtime str_concat(v7, v8)
+  v10 = const " / "
+  v11 = const 2
+  v12 = imul.ovf v5, v11 else b4
+  v13 = const 3
+  v14 = call.runtime strbuf_new(v13)
+  call.runtime strbuf_push_str(v14, v9)
+  call.runtime strbuf_push_str(v14, v10)
+  call.runtime strbuf_push_int(v14, v12)
+  v15 = call.runtime strbuf_finish(v14)
+  v16 = const 10
+  v17 = const 0
+  v18 = icmp.eq v16, v17
+  br v18, b5, b6
+b3:
+  ret v3
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5:
+  call.runtime zero_division()
+  unreachable
+b6:
+  v19 = imod.floor v5, v16
+  v20 = const 0
+  v21 = icmp.eq v19, v20
+  br v21, b7, b8
+b7:
+  array.push v3, v15
+  jump b9
+b8:
+  jump b9
+b9:
+  v22 = const 1
+  v23 = iadd.ovf v5, v22 else b4
+  jump b1(v23)
+}

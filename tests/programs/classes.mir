@@ -2,71 +2,75 @@ fn main {
 b0:
   v0 = const 3
   v1 = const "steps"
-  v2 = const 32
+  v2 = const 40
   v3 = const 17
-  v4 = call.runtime alloc(v2, v3)
-  call f1(v4, v0, v1)
+  v4 = const class [1]
+  v5 = call.runtime alloc(v2, v3, v4)
+  call f1(v5, v0, v1)
   jump b1
 b1:
-  v5 = call f4(v4)
-  v6 = bnot v5
-  br v6, b2, b3
+  v6 = call f4(v5)
+  v7 = bnot v6
+  br v7, b2, b3
 b2:
-  v7 = const 4
-  v8 = call f2(v4, v7)
+  v8 = const 4
+  v9 = call f2(v5, v8)
   jump b1
 b3:
-  v9 = call f3(v4)
-  call.runtime puts_i64(v9)
-  v10 = call f5(v4)
-  call.runtime puts_str(v10)
-  call f6(v4)
-  v11 = call f3(v4)
-  call.runtime puts_i64(v11)
-  v12 = const 1
-  v13 = const 2
-  v14 = const 24
-  v15 = const 18
-  v16 = call.runtime alloc(v14, v15)
-  call f8(v16, v12, v13)
-  v17 = const 3
-  v18 = const 4
-  v19 = const 24
-  v20 = const 18
-  v21 = call.runtime alloc(v19, v20)
-  call f8(v21, v17, v18)
-  v22 = call f11(v16, v21)
-  v23 = call f9(v22)
-  call.runtime puts_i64(v23)
-  v24 = call f10(v22)
-  call.runtime puts_i64(v24)
-  v25 = const 2
-  v26 = const -1
-  v27 = const 24
-  v28 = const 18
-  v29 = call.runtime alloc(v27, v28)
-  call f8(v29, v25, v26)
-  v30 = call f12(v22, v29)
-  call.runtime puts_i64(v30)
+  v10 = call f3(v5)
+  call.runtime puts_i64(v10)
+  v11 = call f5(v5)
+  call.runtime puts_str(v11)
+  call f6(v5)
+  v12 = call f3(v5)
+  call.runtime puts_i64(v12)
+  v13 = const 1
+  v14 = const 2
+  v15 = const 32
+  v16 = const 18
+  v17 = const class []
+  v18 = call.runtime alloc(v15, v16, v17)
+  call f8(v18, v13, v14)
+  v19 = const 3
+  v20 = const 4
+  v21 = const 32
+  v22 = const 18
+  v23 = const class []
+  v24 = call.runtime alloc(v21, v22, v23)
+  call f8(v24, v19, v20)
+  v25 = call f11(v18, v24)
+  v26 = call f9(v25)
+  call.runtime puts_i64(v26)
+  v27 = call f10(v25)
+  call.runtime puts_i64(v27)
+  v28 = const 2
+  v29 = const -1
+  v30 = const 32
+  v31 = const 18
+  v32 = const class []
+  v33 = call.runtime alloc(v30, v31, v32)
+  call f8(v33, v28, v29)
+  v34 = call f12(v25, v33)
+  call.runtime puts_i64(v34)
   ret
 }
 fn Counter#initialize {
 b0(v0: Ptr, v1: I64, v2: Ptr):
-  ivar.set v0, 8, v1
-  ivar.set v0, 16, v2
+  ivar.set v0, 16, v1
+  ivar.set v0, 24, v2
   v3 = const false
-  ivar.set v0, 24, v3
+  ivar.set v0, 32, v3
   ret
 }
 fn Counter#step {
 b0(v0: Ptr, v1: I64):
-  v2 = ivar.get v0, 8
+  v2 = ivar.get v0, 16
   v3 = iadd.ovf v2, v1 else b1
-  ivar.set v0, 8, v3
-  v4 = ivar.get v0, 8
+  ivar.set v0, 16, v3
+  v4 = ivar.get v0, 16
   v5 = const 10
   v6 = icmp.sge v4, v5
-  ivar.set v0, 24, v6
+  ivar.set v0, 32, v6
   ret v0
 b1:
   call.runtime integer_overflow()
@@ -74,17 +78,17 @@ b1:
 }
 fn Counter#count {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   ret v1
 }
 fn Counter#done {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 24
+  v1 = ivar.get v0, 32
   ret v1
 }
 fn Counter#report {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 16
+  v1 = ivar.get v0, 24
   v2 = const ": "
   v3 = call f3(v0)
   v4 = const 2
@@ -103,38 +107,39 @@ b0(v0: Ptr):
 }
 fn Counter#restart {
 b0(v0: Ptr, v1: I64):
-  ivar.set v0, 8, v1
+  ivar.set v0, 16, v1
   ret
 }
 fn Vec2#initialize {
 b0(v0: Ptr, v1: I64, v2: I64):
-  ivar.set v0, 8, v1
-  ivar.set v0, 16, v2
+  ivar.set v0, 16, v1
+  ivar.set v0, 24, v2
   ret
 }
 fn Vec2#x {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   ret v1
 }
 fn Vec2#y {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 16
+  v1 = ivar.get v0, 24
   ret v1
 }
 fn Vec2#add {
 b0(v0: Ptr, v1: Ptr):
-  v2 = ivar.get v0, 8
+  v2 = ivar.get v0, 16
   v3 = call f9(v1)
   v4 = iadd.ovf v2, v3 else b1
-  v5 = ivar.get v0, 16
+  v5 = ivar.get v0, 24
   v6 = call f10(v1)
   v7 = iadd.ovf v5, v6 else b1
-  v8 = const 24
+  v8 = const 32
   v9 = const 18
-  v10 = call.runtime alloc(v8, v9)
-  call f8(v10, v4, v7)
-  ret v10
+  v10 = const class []
+  v11 = call.runtime alloc(v8, v9, v10)
+  call f8(v11, v4, v7)
+  ret v11
 b1:
   call.runtime integer_overflow()
   unreachable
