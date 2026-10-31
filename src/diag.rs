@@ -25,6 +25,26 @@ impl Diagnostic {
             column,
         }
     }
+
+    pub fn error_at(
+        path: &Rc<str>,
+        source: &str,
+        offset: usize,
+        message: impl Into<String>,
+    ) -> Self {
+        let before = &source.as_bytes()[..offset.min(source.len())];
+        let line_start = before
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |i| i + 1);
+        let line = before.iter().filter(|&&b| b == b'\n').count() as u32 + 1;
+        let column = before[line_start..]
+            .iter()
+            .filter(|&&b| b & 0xC0 != 0x80)
+            .count() as u32
+            + 1;
+        Diagnostic::error(path, line, column, message)
+    }
 }
 
 impl fmt::Display for Diagnostic {

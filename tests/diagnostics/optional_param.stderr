@@ -1,0 +1,1 @@
+tests/diagnostics/optional_param.rb:1:1: error: only required positional parameters are supported yet

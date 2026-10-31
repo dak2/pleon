@@ -1,0 +1,31 @@
+fn main {
+b0:
+  v0 = const 25
+  v1 = call f1(v0)
+  call.runtime puts_i64(v1)
+  ret
+}
+fn fib {
+b0(v0: I64):
+  v1 = const 2
+  v2 = icmp.slt v0, v1
+  br v2, b1, b2
+b1:
+  ret v0
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v3 = const 1
+  v4 = isub.ovf v0, v3 else b5
+  v5 = call f1(v4)
+  v6 = const 2
+  v7 = isub.ovf v0, v6 else b5
+  v8 = call f1(v7)
+  v9 = iadd.ovf v5, v8 else b5
+  ret v9
+b5:
+  call.runtime integer_overflow()
+  unreachable
+}

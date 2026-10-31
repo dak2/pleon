@@ -89,10 +89,11 @@ fn main() -> ExitCode {
             args,
         } => run(&entry, opt_level(release), &args),
         Command::Check { entry } => read_source(&entry).and_then(|source| {
+            let (root, _) = locate(&entry)?;
             let path = path_str(&entry);
-            let f = check(&path, &path, &source)?;
+            let funcs = check(&path, &root, &path, &source)?;
             // Not left to codegen: `check` never reaches it.
-            f.validate()
+            mir::validate_unit(&funcs)
                 .map_err(|e| Failure::Internal(format!("invalid MIR: {e}")))?;
             Ok(ExitCode::SUCCESS)
         }),
@@ -137,13 +138,27 @@ fn rejected(diags: Vec<Diagnostic>) -> Failure {
     report(&diags).err().unwrap_or(Failure::Compile)
 }
 
-fn check(path: &str, unit_name: &str, source: &[u8]) -> Result<mir::Function, Failure> {
+fn check(
+    path: &str,
+    root: &Path,
+    unit_name: &str,
+    source: &[u8],
+) -> Result<Vec<mir::Function>, Failure> {
     let unit = front::parse(path, source).map_err(rejected)?;
-    let checked = check::check_unit(&unit).map_err(rejected)?;
+    // Not the canonical path: diagnostics name files as the user would type them.
+    let cwd = std::env::current_dir().and_then(|d| d.canonicalize());
+    let sig = match cwd.as_deref().map(|cwd| root.strip_prefix(cwd)) {
+        Ok(Ok(rel)) => rel.join("sig"),
+        _ => root.join("sig"),
+    };
+    let (env, diags) = types::load_sig_dir(&sig).map_err(user(sig.display()))?;
+    report(&diags)?;
+    let checked = check::check_unit(&unit, &env).map_err(rejected)?;
     Ok(mir::lower_unit(
         &unit,
         &checked,
         &codegen::unit_symbol(unit_name),
+        |m| codegen::method_symbol("Object", m, false),
     ))
 }
 
@@ -180,7 +195,7 @@ fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
             output.display()
         )));
     }
-    let f = check(&path, &path_str(&rel), &source)?;
+    let funcs = check(&path, &root, &path_str(&rel), &source)?;
     let cache = cache_dir(&root, opt);
     // Not skipping unchanged units yet: cache keys come in M3.
     let unit_obj = cache.join("obj").join(format!("{}.o", rel.display()));
@@ -189,9 +204,9 @@ fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     let obj_dir = unit_obj.parent().unwrap_or(&cache);
     std::fs::create_dir_all(obj_dir).map_err(internal(obj_dir.display()))?;
     let cg = Codegen::new(opt).map_err(internal("LLVM"))?;
-    cg.emit_unit(std::slice::from_ref(&f), &unit_obj)
+    cg.emit_unit(&funcs, &unit_obj)
         .map_err(internal(unit_obj.display()))?;
-    cg.emit_glue(&[f.name], &glue)
+    cg.emit_glue(&[funcs[0].name.clone()], &glue)
         .map_err(internal(glue.display()))?;
     SystemCcLinker
         .link(&LinkJob {

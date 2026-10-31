@@ -1,0 +1,1 @@
+tests/diagnostics/return_value.rb:2:3: error: must return Integer as declared at tests/diagnostics/sig/methods.rbs:4:3, got bool

@@ -1,0 +1,1 @@
+tests/diagnostics/no_decl.rb:1:1: error: `undeclared` has no RBS declaration; declare it in `class Object` under sig/

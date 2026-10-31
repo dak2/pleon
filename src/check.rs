@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
-use ruby_prism::{Node, StatementsNode};
+use ruby_prism::{CallNode, Node, StatementsNode, Visit};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::diag::Diagnostic;
 use crate::front::{self, SourceUnit};
-use crate::types::{FnSig, Ty};
+use crate::types::{Env, FnSig, MethodDecl, Ty};
 
 // Not Prism's `node_id`: ruby-prism 2.1 does not expose it. Spans are unique
 // among the nodes M0 keys (literals and calls; parentheses are transparent).
@@ -44,6 +44,16 @@ impl MethodId {
     pub const INTEGER_NE: MethodId = MethodId(11);
     pub const INTEGER_NEG: MethodId = MethodId(12);
     pub const BOOL_NOT: MethodId = MethodId(13);
+
+    const FIRST_DEF: u32 = 1 << 16;
+
+    pub fn def(index: usize) -> Self {
+        MethodId(Self::FIRST_DEF + index as u32)
+    }
+
+    pub fn def_index(self) -> Option<usize> {
+        self.0.checked_sub(Self::FIRST_DEF).map(|i| i as usize)
+    }
 }
 
 pub const PUTS_INT: u32 = 0;
@@ -124,8 +134,16 @@ pub struct Narrowing {
     pub ty: Ty,
 }
 
+#[derive(Debug, Clone)]
+pub struct DefInfo {
+    pub name: String,
+    pub decl: MethodDecl,
+    pub node: NodeId,
+}
+
 #[derive(Debug, Default)]
 pub struct TypeTable {
+    pub defs: Vec<DefInfo>,
     pub node_types: FxHashMap<NodeId, Ty>,
     pub calls: FxHashMap<NodeId, Resolution>,
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
@@ -139,21 +157,32 @@ pub struct Checked {
 
 // Not a result struct with diagnostics beside the table: a table from a unit
 // that failed to check is incomplete, and nothing should be able to lower it.
-pub fn check_unit(unit: &SourceUnit<'_>) -> Result<Checked, Vec<Diagnostic>> {
+pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
     let mut cx = Checker {
         unit,
+        env,
         checked: Checked::default(),
         diagnostics: Vec::new(),
         locals: Locals::default(),
         scratch: Vec::new(),
         sigs: Sigs::default(),
+        reachable: true,
+        method: None,
+        defs: FxHashMap::default(),
+        latest: Vec::new(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
         return Err(cx.diagnostics);
     }
+    cx.collect_defs();
     for stmt in &unit.statements() {
-        cx.expr(&stmt, false);
+        match stmt.as_def_node() {
+            Some(def) => cx.def(&stmt, &def),
+            None => {
+                cx.expr(&stmt, false);
+            }
+        }
     }
     if cx.diagnostics.is_empty() {
         Ok(cx.checked)
@@ -172,11 +201,28 @@ struct Locals {
 
 struct Checker<'a, 'u> {
     unit: &'a SourceUnit<'u>,
+    env: &'a Env,
     checked: Checked,
     diagnostics: Vec<Diagnostic>,
     locals: Locals,
     scratch: Vec<Vec<bool>>,
     sigs: Sigs,
+    reachable: bool,
+    method: Option<MethodDecl>,
+    defs: FxHashMap<String, (usize, u32)>,
+    latest: Vec<usize>,
+}
+
+#[derive(Default)]
+struct Callees<'pr>(Vec<&'pr [u8]>);
+
+impl<'pr> Visit<'pr> for Callees<'pr> {
+    fn visit_call_node(&mut self, node: &CallNode<'pr>) {
+        if node.receiver().is_none() {
+            self.0.push(node.name().as_slice());
+        }
+        ruby_prism::visit_call_node(self, node);
+    }
 }
 
 // Not an overwrite: a colliding key would hand codegen another node's entry.
@@ -187,6 +233,139 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
 }
 
 impl Checker<'_, '_> {
+    fn collect_defs(&mut self) {
+        let mut called = Vec::new();
+        for stmt in &self.unit.statements() {
+            let Some(def) = stmt.as_def_node() else {
+                continue;
+            };
+            let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
+            if self.defs.contains_key(&name) {
+                self.error::<()>(&stmt, format!("`{name}` is defined twice"));
+                continue;
+            }
+            let Some(decl) = self.env.object_methods.get(&name) else {
+                let msg = format!(
+                    "`{name}` has no RBS declaration; declare it in `class Object` under sig/"
+                );
+                self.error::<()>(&stmt, msg);
+                continue;
+            };
+            let params = def.parameters().map_or(0, |p| p.requireds().len());
+            if params != decl.sig.params.len() {
+                let msg = format!(
+                    "`{name}` takes {} parameters as declared at {}, but defines {params}",
+                    decl.sig.params.len(),
+                    decl.site
+                );
+                self.error::<()>(&stmt, msg);
+                continue;
+            }
+            let node = NodeId::of(&stmt);
+            self.defs
+                .insert(name.clone(), (self.checked.table.defs.len(), node.start));
+            self.checked.table.defs.push(DefInfo {
+                name,
+                decl: decl.clone(),
+                node,
+            });
+            let mut callees = Callees::default();
+            if let Some(body) = def.body() {
+                callees.visit(&body);
+            }
+            called.push(callees.0);
+        }
+        let callees: Vec<SmallVec<[usize; 4]>> = called
+            .iter()
+            .map(|names| {
+                let mut ids: SmallVec<[usize; 4]> = names
+                    .iter()
+                    .filter_map(|n| self.defs.get(&*String::from_utf8_lossy(n)))
+                    .map(|&(i, _)| i)
+                    .collect();
+                ids.sort_unstable();
+                ids.dedup();
+                ids
+            })
+            .collect();
+        let defs = &self.checked.table.defs;
+        let mut seen = vec![false; defs.len()];
+        let mut stack = Vec::new();
+        self.latest = (0..defs.len())
+            .map(|root| {
+                seen.fill(false);
+                seen[root] = true;
+                stack.push(root);
+                let mut late = root;
+                while let Some(i) = stack.pop() {
+                    if defs[i].node.start > defs[late].node.start {
+                        late = i;
+                    }
+                    for &j in &callees[i] {
+                        if !std::mem::replace(&mut seen[j], true) {
+                            stack.push(j);
+                        }
+                    }
+                }
+                late
+            })
+            .collect();
+    }
+
+    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'_>) {
+        let name = String::from_utf8_lossy(def.name().as_slice());
+        let Some(&(index, start)) = self.defs.get(&*name) else {
+            return;
+        };
+        if start != NodeId::of(node).start {
+            return;
+        }
+        let decl = self.checked.table.defs[index].decl.clone();
+        let outer = (std::mem::take(&mut self.locals), self.reachable);
+        let params = def.parameters().map(|p| p.requireds());
+        for (p, ty) in params.iter().flat_map(|p| p.iter()).zip(&decl.sig.params) {
+            let p = p.as_required_parameter_node().expect("validated parameter");
+            self.assign(node, p.name().as_slice(), Some(ty.clone()));
+        }
+        self.method = Some(decl.clone());
+        let body = def.body().and_then(|b| b.as_statements_node());
+        let ty = self.statements(body, !decl.void);
+        if let Some(ty) = ty.filter(|ty| self.reachable && !decl.void && ty != &decl.sig.ret) {
+            let msg = format!(
+                "`{name}` must return {} as declared at {}, but returns {}",
+                ruby_name(&decl.sig.ret),
+                decl.site,
+                ruby_name(&ty)
+            );
+            self.error::<()>(node, msg);
+        }
+        self.method = None;
+        (self.locals, self.reachable) = outer;
+    }
+
+    fn return_(&mut self, node: &Node<'_>, ret: &ruby_prism::ReturnNode<'_>) -> Option<Ty> {
+        let arg = ret.arguments().and_then(|a| a.arguments().first());
+        let ty = match &arg {
+            Some(a) => self.expr(a, true),
+            None => Some(Ty::Nil),
+        };
+        let decl = self
+            .method
+            .clone()
+            .expect("validated `return` is inside a method");
+        if let Some(ty) = ty.filter(|ty| !decl.void && ty != &decl.sig.ret) {
+            let msg = format!(
+                "must return {} as declared at {}, got {}",
+                ruby_name(&decl.sig.ret),
+                decl.site,
+                ruby_name(&ty)
+            );
+            self.error::<()>(node, msg);
+        }
+        self.reachable = false;
+        Some(Ty::Nil)
+    }
+
     // Not a fallback type after an error: that would report one mistake many times.
     fn expr(&mut self, node: &Node<'_>, used: bool) -> Option<Ty> {
         let ty = if node.as_integer_node().is_some() {
@@ -208,7 +387,7 @@ impl Checker<'_, '_> {
             let receiver = self.read(node, name);
             let op = String::from_utf8_lossy(w.binary_operator().as_slice());
             let ty = match receiver {
-                Some(r) => self.call(node, &op, Some(r), &[w.value()]),
+                Some(r) => self.call(node, &op, Some(r), &[w.value()], true),
                 None => None,
             };
             self.assign(node, name, ty)?
@@ -236,6 +415,8 @@ impl Checker<'_, '_> {
             self.loop_(&n.predicate(), n.statements())?
         } else if let Some(n) = node.as_until_node() {
             self.loop_(&n.predicate(), n.statements())?
+        } else if let Some(ret) = node.as_return_node() {
+            self.return_(node, &ret)?
         } else if let Some(call) = node.as_call_node() {
             let name = String::from_utf8_lossy(call.name().as_slice());
             let receiver = match call.receiver() {
@@ -246,7 +427,7 @@ impl Checker<'_, '_> {
                 .arguments()
                 .map(|a| a.arguments().iter().collect())
                 .unwrap_or_default();
-            self.call(node, &name, receiver, &args)?
+            self.call(node, &name, receiver, &args, used)?
         } else {
             unreachable!("validated")
         };
@@ -260,21 +441,52 @@ impl Checker<'_, '_> {
         name: &str,
         receiver: Option<Ty>,
         args: &[Node<'_>],
+        used: bool,
     ) -> Option<Ty> {
         let mut arg_tys: SmallVec<[Option<Ty>; 1]> = SmallVec::with_capacity(args.len());
         for arg in args {
             arg_tys.push(self.expr(arg, true));
         }
         let first = arg_tys.first().cloned().flatten();
-        let Some((method, overload, param, ret)) = builtin(receiver.as_ref(), name, first.as_ref())
-        else {
+        let declared = receiver
+            .is_none()
+            .then(|| self.env.object_methods.get(name))
+            .flatten();
+        let (method, overload, sig) = if let Some(decl) = declared {
+            let Some(&(index, _)) = self.defs.get(name) else {
+                let msg = format!("`{name}` is declared at {} but not defined", decl.site);
+                return self.error(node, msg);
+            };
+            // Not only the callee itself: Ruby raises when any method it
+            // reaches is still undefined at the call.
+            let late = self.latest[index];
+            if self.method.is_none()
+                && self.checked.table.defs[late].node.start > NodeId::of(node).start
+            {
+                let msg = if late == index {
+                    format!("`{name}` is called before its definition")
+                } else {
+                    let late = &self.checked.table.defs[late].name;
+                    format!("`{name}` calls `{late}` before its definition")
+                };
+                return self.error(node, msg);
+            }
+            if decl.void && used {
+                return self.error(
+                    node,
+                    format!("`{name}` returns void; its value cannot be used"),
+                );
+            }
+            (MethodId::def(index), 0, Rc::clone(&decl.sig))
+        } else if let Some((m, o, param, ret)) = builtin(receiver.as_ref(), name, first.as_ref()) {
+            (m, o, self.sigs.get(param, ret))
+        } else {
             let on = receiver.map(|t| format!(" for {}", ruby_name(&t)));
             return self.error(
                 node,
                 format!("undefined method `{name}`{}", on.unwrap_or_default()),
             );
         };
-        let sig = self.sigs.get(param, ret);
         if args.len() != sig.params.len() {
             return self.error(node, format!("wrong number of arguments to `{name}`"));
         }
@@ -377,9 +589,10 @@ impl Checker<'_, '_> {
     // always produce `bool`.
     fn logical(&mut self, left: &Node<'_>, right: &Node<'_>) -> Option<Ty> {
         let l = self.condition(left);
-        let before = self.snapshot();
+        let (before, reachable) = (self.snapshot(), self.reachable);
         let r = self.condition(right);
         self.restore(before);
+        self.reachable = reachable;
         (l && r).then_some(Ty::Bool)
     }
 
@@ -391,34 +604,53 @@ impl Checker<'_, '_> {
         then_: Option<StatementsNode<'pr>>,
         else_: impl FnOnce(&mut Self) -> Option<Ty>,
     ) -> Option<Ty> {
-        let before = self.snapshot();
+        let (before, reachable) = (self.snapshot(), self.reachable);
         let t = self.statements(then_, used);
         let after_then = std::mem::replace(&mut self.locals.defined, before);
+        let then_reached = std::mem::replace(&mut self.reachable, reachable);
         let e = else_(self);
-        join(&mut self.locals.defined, &after_then);
-        self.scratch.push(after_then);
+        let else_reached = self.reachable;
+        match (then_reached, else_reached) {
+            (true, true) => {
+                join(&mut self.locals.defined, &after_then);
+                self.scratch.push(after_then);
+            }
+            (true, false) => self.restore(after_then),
+            _ => self.scratch.push(after_then),
+        }
+        self.reachable = then_reached || else_reached;
         if !used {
             return cond_ok.then_some(Ty::Nil);
         }
-        let (t, e) = (t?, e?);
-        if t != e {
-            let msg = format!(
-                "branches have different types: {} and {}",
-                ruby_name(&t),
-                ruby_name(&e)
-            );
-            return self.error(node, msg);
-        }
-        cond_ok.then_some(t)
+        // Not joined with a branch that returned: its value never arrives.
+        let ty = match (then_reached, else_reached) {
+            (true, true) => {
+                let (t, e) = (t?, e?);
+                if t != e {
+                    let msg = format!(
+                        "branches have different types: {} and {}",
+                        ruby_name(&t),
+                        ruby_name(&e)
+                    );
+                    return self.error(node, msg);
+                }
+                t
+            }
+            (true, false) => t?,
+            (false, true) => e?,
+            (false, false) => Ty::Nil,
+        };
+        cond_ok.then_some(ty)
     }
 
     fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>) -> Option<Ty> {
         let ok = self.condition(predicate);
         // Not a fixed point: types never change and the body only adds
         // assignments, so the loop head sees what it saw on entry.
-        let entry = self.snapshot();
+        let (entry, reachable) = (self.snapshot(), self.reachable);
         self.statements(body, false);
         self.restore(entry);
+        self.reachable = reachable;
         ok.then_some(Ty::Nil)
     }
 
@@ -464,7 +696,7 @@ mod tests {
 
     fn check(src: &str) -> (Result<Checked, Vec<Diagnostic>>, usize, usize) {
         let unit = front::parse("a.rb", src.as_bytes()).unwrap();
-        let r = check_unit(&unit);
+        let r = check_unit(&unit, &Env::default());
         let (mut exprs, mut calls) = (0, 0);
         count(&unit.statements(), &mut exprs, &mut calls);
         (r, exprs, calls)
@@ -559,8 +791,8 @@ mod tests {
     #[test]
     fn unknown_method_is_rejected_before_typing() {
         assert_eq!(
-            messages("foo 1"),
-            ["a.rb:1:1: error: unsupported method call `foo`"]
+            messages("1.foo"),
+            ["a.rb:1:3: error: unsupported method call `foo`"]
         );
     }
 

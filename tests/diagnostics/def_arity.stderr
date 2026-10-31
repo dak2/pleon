@@ -1,0 +1,1 @@
+tests/diagnostics/def_arity.rb:1:1: error: `two` takes 2 parameters as declared at tests/diagnostics/sig/methods.rbs:2:3, but defines 1

@@ -1,3 +1,14 @@
+use std::io;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use ruby_rbs::node::{
+    MethodDefinitionKind, MethodDefinitionNode, Node as RbsNode, RBSLocationRange,
+};
+use rustc_hash::FxHashMap;
+
+use crate::diag::Diagnostic;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassId(pub u32);
 
@@ -29,6 +40,275 @@ pub enum Ty {
     Untyped,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodDecl {
+    pub sig: Rc<FnSig>,
+    pub void: bool,
+    pub site: Rc<str>,
+}
+
+#[derive(Debug, Default)]
+pub struct Env {
+    pub object_methods: FxHashMap<String, MethodDecl>,
+}
+
+pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
+    let mut files = Vec::new();
+    collect_rbs(dir, &mut files)?;
+    files.sort();
+    let mut sources = Vec::with_capacity(files.len());
+    for f in files {
+        let src = std::fs::read_to_string(&f)?;
+        sources.push((f.display().to_string(), src));
+    }
+    Ok(load_env(&sources))
+}
+
+fn collect_rbs(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        let ty = entry.file_type()?;
+        if ty.is_dir() || (ty.is_symlink() && path.is_dir()) {
+            collect_rbs(&path, out)?;
+        } else if path.extension().is_some_and(|e| e == "rbs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
+    let mut env = Env::default();
+    let mut diags = Vec::new();
+    for (path, src) in sources {
+        let path: Rc<str> = Rc::from(path.as_str());
+        let line_starts = std::iter::once(0).chain(line_ends(src)).collect();
+        let mut cx = SigLoader {
+            path: &path,
+            src,
+            line_starts,
+            env: &mut env,
+            diags: &mut diags,
+        };
+        match ruby_rbs::node::parse(src) {
+            Ok(sig) => {
+                for decl in sig.declarations().iter() {
+                    cx.declaration(&decl);
+                }
+            }
+            // Not at the error's position: the binding returns only the message.
+            Err(msg) => diags.push(Diagnostic::error_at(&path, src, 0, msg)),
+        }
+    }
+    (env, diags)
+}
+
+fn line_ends(src: &str) -> impl Iterator<Item = usize> + '_ {
+    src.bytes()
+        .enumerate()
+        .filter(|&(_, b)| b == b'\n')
+        .map(|(i, _)| i + 1)
+}
+
+struct SigLoader<'a> {
+    path: &'a Rc<str>,
+    src: &'a str,
+    line_starts: Vec<usize>,
+    env: &'a mut Env,
+    diags: &'a mut Vec<Diagnostic>,
+}
+
+impl SigLoader<'_> {
+    fn site(&self, at: usize) -> Rc<str> {
+        let line = self.line_starts.partition_point(|&s| s <= at);
+        let start = self.line_starts[line - 1];
+        let column = self.src.as_bytes()[start..at]
+            .iter()
+            .filter(|&&b| b & 0xC0 != 0x80)
+            .count()
+            + 1;
+        format!("{}:{line}:{column}", self.path).into()
+    }
+
+    fn error(&mut self, at: RBSLocationRange, message: impl Into<String>) {
+        let d = Diagnostic::error_at(self.path, self.src, at.start() as usize, message);
+        self.diags.push(d);
+    }
+
+    // Not an error on other declarations: nothing can refer to them yet.
+    fn declaration(&mut self, decl: &RbsNode<'_>) {
+        let RbsNode::Class(class) = decl else {
+            return;
+        };
+        let name = class.name();
+        if name.name().as_str() != "Object" || name.namespace().path().iter().next().is_some() {
+            return;
+        }
+        if class.type_params().iter().next().is_some() || class.super_class().is_some() {
+            self.error(
+                class.location(),
+                "`Object` takes no type parameters or superclass",
+            );
+            return;
+        }
+        for member in class.members().iter() {
+            match member {
+                RbsNode::MethodDefinition(m) => self.method(&m),
+                RbsNode::Private(_) | RbsNode::Public(_) => {}
+                other => self.error(location(&other), "unsupported RBS member in `Object`"),
+            }
+        }
+    }
+
+    fn method(&mut self, m: &MethodDefinitionNode<'_>) {
+        let name = m.name().as_str().to_string();
+        if m.kind() != MethodDefinitionKind::Instance {
+            self.error(
+                m.location(),
+                "only instance methods of `Object` are supported",
+            );
+            return;
+        }
+        let mut overloads = m.overloads().iter();
+        let (Some(RbsNode::MethodDefinitionOverload(overload)), None) =
+            (overloads.next(), overloads.next())
+        else {
+            self.error(
+                m.location(),
+                format!("`{name}`: overloads are not supported yet"),
+            );
+            return;
+        };
+        let RbsNode::MethodType(mt) = overload.method_type() else {
+            unreachable!("an overload holds a method type");
+        };
+        if mt.type_params().iter().next().is_some() || mt.block().is_some() {
+            self.error(
+                mt.location(),
+                "generic methods and blocks are not supported yet",
+            );
+            return;
+        }
+        let RbsNode::FunctionType(f) = mt.type_() else {
+            self.error(
+                mt.location(),
+                "`(?) -> T` is not allowed; declare the parameters",
+            );
+            return;
+        };
+        if f.optional_positionals().iter().next().is_some()
+            || f.rest_positionals().is_some()
+            || f.trailing_positionals().iter().next().is_some()
+            || f.required_keywords().iter().next().is_some()
+            || f.optional_keywords().iter().next().is_some()
+            || f.rest_keywords().is_some()
+        {
+            self.error(
+                f.location(),
+                "only required positional parameters are supported yet",
+            );
+            return;
+        }
+        let mut params = Vec::new();
+        for p in f.required_positionals().iter() {
+            let RbsNode::FunctionParam(p) = p else {
+                unreachable!("a positional is a function param");
+            };
+            params.push(self.ty(&p.type_()));
+        }
+        let ret = f.return_type();
+        let void = matches!(ret, RbsNode::VoidType(_));
+        let ret = if void { Some(Ty::Nil) } else { self.ty(&ret) };
+        let (Some(params), Some(ret)) = (params.into_iter().collect::<Option<Vec<_>>>(), ret)
+        else {
+            return;
+        };
+        let decl = MethodDecl {
+            sig: Rc::new(FnSig { params, ret }),
+            void,
+            site: self.site(m.location().start() as usize),
+        };
+        if self.env.object_methods.insert(name.clone(), decl).is_some() {
+            self.error(m.location(), format!("`{name}` is declared twice"));
+        }
+    }
+
+    fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
+        let ty = match node {
+            RbsNode::BoolType(_) => Some(Ty::Bool),
+            RbsNode::NilType(_) => Some(Ty::Nil),
+            RbsNode::ClassInstanceType(t)
+                if t.args().iter().next().is_none()
+                    && t.name().namespace().path().iter().next().is_none()
+                    && t.name().name().as_str() == "Integer" =>
+            {
+                Some(Ty::Int)
+            }
+            _ => None,
+        };
+        if ty.is_none() {
+            let msg = match node {
+                // S3: `untyped` would let any value through unchecked.
+                RbsNode::AnyType(_) => "`untyped` is not allowed; write the type",
+                RbsNode::VoidType(_) => "`void` is only allowed as a return type",
+                _ => "unsupported type; only Integer, bool and nil are supported yet",
+            };
+            self.error(location(node), msg);
+        }
+        ty
+    }
+}
+
+fn location(node: &RbsNode<'_>) -> RBSLocationRange {
+    macro_rules! loc {
+        ($($v:ident),*) => {
+            match node {
+                $(RbsNode::$v(n) => n.location(),)*
+                _ => unreachable!("no location for this RBS node"),
+            }
+        };
+    }
+    loc!(
+        AnyType,
+        VoidType,
+        BoolType,
+        NilType,
+        ClassInstanceType,
+        UnionType,
+        OptionalType,
+        TopType,
+        BottomType,
+        SelfType,
+        InstanceType,
+        ClassType,
+        LiteralType,
+        TupleType,
+        RecordType,
+        ProcType,
+        InterfaceType,
+        IntersectionType,
+        AliasType,
+        ClassSingletonType,
+        VariableType,
+        AttrReader,
+        AttrWriter,
+        AttrAccessor,
+        InstanceVariable,
+        Include,
+        Extend,
+        Prepend,
+        Alias,
+        ClassInstanceVariable,
+        ClassVariable
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Repr {
     I64,
@@ -54,6 +334,10 @@ impl Ty {
             Ty::Var(_) => unreachable!("type variables are erased by monomorphization"),
         }
     }
+
+    pub fn value_repr(&self) -> Option<Repr> {
+        Some(self.repr()).filter(|&r| r != Repr::None)
+    }
 }
 
 fn is_nilable_object(members: &[Ty]) -> bool {
@@ -67,6 +351,54 @@ fn is_nilable_object(members: &[Ty]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn load(src: &str) -> (Env, Vec<String>) {
+        let (env, diags) = load_env(&[("s.rbs".into(), src.into())]);
+        (env, diags.iter().map(|d| d.to_string()).collect())
+    }
+
+    #[test]
+    fn loads_object_methods() {
+        let (env, diags) = load(
+            "class Object\n  private\n  def f: (Integer a, bool b) -> Integer\n  def g: () -> void\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let f = &env.object_methods["f"];
+        assert_eq!(f.sig.params, [Ty::Int, Ty::Bool]);
+        assert_eq!((f.sig.ret.clone(), f.void), (Ty::Int, false));
+        assert_eq!(&*f.site, "s.rbs:3:3");
+        assert!(env.object_methods["g"].void);
+    }
+
+    #[test]
+    fn rejects_untyped_and_unsupported_types() {
+        let (env, diags) =
+            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> String\nend\n");
+        assert!(env.object_methods.is_empty());
+        assert_eq!(
+            diags,
+            [
+                "s.rbs:2:11: error: `untyped` is not allowed; write the type",
+                "s.rbs:3:16: error: unsupported type; only Integer, bool and nil are supported yet",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_overloads_and_optional_params() {
+        let (_, diags) = load(
+            "class Object\n  def f: (Integer) -> Integer | (bool) -> bool\n  def g: (?Integer) -> nil\nend\n",
+        );
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert!(diags[0].contains("overloads"));
+        assert!(diags[1].contains("required positional"));
+    }
+
+    #[test]
+    fn reports_syntax_errors() {
+        let (_, diags) = load("class Object\n  def f: (\nend\n");
+        assert_eq!(diags.len(), 1);
+    }
 
     #[test]
     fn scalar_types_are_unboxed() {

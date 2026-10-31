@@ -1,0 +1,1 @@
+tests/diagnostics/return_type.rb:1:1: error: `wrong_ret` must return Integer as declared at tests/diagnostics/sig/methods.rbs:3:3, but returns bool
