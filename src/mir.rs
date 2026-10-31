@@ -89,32 +89,34 @@ pub enum Inst {
     CallStatic {
         dst: Option<Value>,
         func: FuncId,
-        args: Vec<Value>,
+        args: Args,
     },
     CallVtable {
         dst: Option<Value>,
         slot: u32,
-        args: Vec<Value>,
+        args: Args,
     },
     CallRuntime {
         dst: Option<Value>,
         func: RuntimeFn,
-        args: Vec<Value>,
+        args: Args,
     },
     Jump {
         target: BlockId,
-        args: Vec<Value>,
+        args: Args,
     },
     Branch {
         cond: Value,
-        then_: Box<(BlockId, Vec<Value>)>,
-        else_: Box<(BlockId, Vec<Value>)>,
+        then_: Box<(BlockId, Args)>,
+        else_: Box<(BlockId, Args)>,
     },
     Return {
         value: Option<Value>,
     },
     Unreachable,
 }
+
+pub type Args = SmallVec<[Value; 4]>;
 
 type Edge<'a> = (BlockId, &'a [Value]);
 
@@ -197,7 +199,7 @@ impl Inst {
 
 #[derive(Debug, Default)]
 pub struct Block {
-    pub params: Vec<Value>,
+    pub params: Args,
     pub insts: Vec<Inst>,
 }
 
@@ -797,7 +799,7 @@ pub mod tests {
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::PutsI64,
-                args: vec![sum],
+                args: smallvec![sum],
             },
             Inst::Return { value: None },
         ];
@@ -805,7 +807,7 @@ pub mod tests {
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::IntegerOverflow,
-                args: vec![],
+                args: smallvec![],
             },
             Inst::Unreachable,
         ];
@@ -837,7 +839,7 @@ pub mod tests {
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::PutsI64,
-                args: vec![Value(2)],
+                args: smallvec![Value(2)],
             },
         );
         assert!(f.validate().unwrap_err().contains("before definition"));
@@ -888,7 +890,7 @@ pub mod tests {
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::PutsI64,
-                args: vec![v],
+                args: smallvec![v],
             },
             Inst::Return { value: None },
         ];
@@ -911,11 +913,11 @@ pub mod tests {
             Inst::ConstInt { dst: y, val: 3 },
             Inst::Branch {
                 cond: c,
-                then_: Box::new((target, vec![x])),
-                else_: Box::new((target, vec![y])),
+                then_: Box::new((target, smallvec![x])),
+                else_: Box::new((target, smallvec![y])),
             },
         ];
-        f.block_mut(target).params = vec![p];
+        f.block_mut(target).params = smallvec![p];
         f.block_mut(target).insts = vec![Inst::Return { value: None }];
         assert!(f.validate().unwrap_err().contains("different args"));
     }
@@ -926,20 +928,20 @@ pub mod tests {
         let v = f.new_value(Repr::I64);
         f.blocks[0].insts = vec![Inst::Jump {
             target: b2,
-            args: vec![],
+            args: smallvec![],
         }];
         f.block_mut(b2).insts = vec![
             Inst::ConstInt { dst: v, val: 1 },
             Inst::Jump {
                 target: b1,
-                args: vec![],
+                args: smallvec![],
             },
         ];
         f.block_mut(b1).insts = vec![
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::PutsI64,
-                args: vec![v],
+                args: smallvec![v],
             },
             Inst::Return { value: None },
         ];
@@ -979,26 +981,26 @@ pub mod tests {
             Inst::ConstInt { dst: c, val: 1 },
             Inst::Branch {
                 cond: c,
-                then_: Box::new((then_, vec![])),
-                else_: Box::new((else_, vec![])),
+                then_: Box::new((then_, smallvec![])),
+                else_: Box::new((else_, smallvec![])),
             },
         ];
         f.block_mut(then_).insts = vec![
             Inst::ConstInt { dst: x, val: 2 },
             Inst::Jump {
                 target: join,
-                args: vec![],
+                args: smallvec![],
             },
         ];
         f.block_mut(else_).insts = vec![Inst::Jump {
             target: join,
-            args: vec![],
+            args: smallvec![],
         }];
         f.block_mut(join).insts = vec![
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::PutsI64,
-                args: vec![x],
+                args: smallvec![x],
             },
             Inst::Return { value: None },
         ];
@@ -1013,7 +1015,7 @@ pub mod tests {
         f.blocks[0].insts[3] = Inst::CallRuntime {
             dst: None,
             func: RuntimeFn::PutsI64,
-            args: vec![p],
+            args: smallvec![p],
         };
         assert!(f.validate().is_err());
     }
@@ -1030,7 +1032,7 @@ pub mod tests {
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::PutsI64,
-                args: vec![late],
+                args: smallvec![late],
             },
         );
         assert!(f.validate().unwrap_err().contains("before definition"));
@@ -1044,8 +1046,8 @@ pub mod tests {
             Inst::ConstFloat { dst: c, val: 1.0 },
             Inst::Branch {
                 cond: c,
-                then_: Box::new((t, vec![])),
-                else_: Box::new((t, vec![])),
+                then_: Box::new((t, smallvec![])),
+                else_: Box::new((t, smallvec![])),
             },
         ];
         f.block_mut(t).insts = vec![Inst::Return { value: None }];
@@ -1073,7 +1075,7 @@ pub mod tests {
             Inst::ConstFloat { dst: x, val: 1.0 },
             Inst::Jump {
                 target: t,
-                args: vec![x],
+                args: smallvec![x],
             },
         ];
         f.block_mut(t).insts = vec![Inst::Return { value: None }];
@@ -1084,7 +1086,7 @@ pub mod tests {
         let mut f = Function::new("callee");
         f.ret = Some(Repr::I64);
         let x = f.new_value(Repr::I64);
-        f.blocks[0].params = vec![x];
+        f.blocks[0].params = smallvec![x];
         f.blocks[0].insts = vec![Inst::Return { value: Some(x) }];
         f
     }
@@ -1092,12 +1094,12 @@ pub mod tests {
     fn calling_callee(arg: Repr, dst: Repr) -> Function {
         let mut f = Function::new("caller");
         let (a, d) = (f.new_value(arg), f.new_value(dst));
-        f.blocks[0].params = vec![a];
+        f.blocks[0].params = smallvec![a];
         f.blocks[0].insts = vec![
             Inst::CallStatic {
                 dst: Some(d),
                 func: FuncId(0),
-                args: vec![a],
+                args: smallvec![a],
             },
             Inst::Return { value: None },
         ];
@@ -1137,7 +1139,7 @@ pub mod tests {
         caller.blocks[0].insts[0] = Inst::CallStatic {
             dst: None,
             func: FuncId(0),
-            args: vec![],
+            args: smallvec![],
         };
         let unit = [takes_i64_returns_i64(), caller];
         assert!(validate_unit(&unit).unwrap_err().contains("takes 1 args"));
@@ -1149,7 +1151,7 @@ pub mod tests {
         caller.blocks[0].insts[0] = Inst::CallStatic {
             dst: None,
             func: FuncId(1),
-            args: vec![],
+            args: smallvec![],
         };
         assert!(validate_unit(&[caller]).unwrap_err().contains("missing f1"));
     }
@@ -1159,7 +1161,7 @@ pub mod tests {
         let mut f = Function::new("main");
         f.blocks[0].insts = vec![Inst::Jump {
             target: BlockId(0),
-            args: vec![],
+            args: smallvec![],
         }];
         assert!(f.validate().unwrap_err().contains("entry block"));
     }

@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use rustc_hash::FxHashMap;
 
 use crate::diag::Diagnostic;
@@ -19,7 +21,7 @@ pub enum Mode {
 pub struct Resolution {
     pub method: MethodId,
     pub overload: u32,
-    pub sig: FnSig,
+    pub sig: Rc<FnSig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

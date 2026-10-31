@@ -1,18 +1,21 @@
-use std::collections::HashSet;
 use std::fmt::Write;
+use std::path::Path;
 use std::sync::OnceLock;
 
-use cranelift_codegen::Context;
-use cranelift_codegen::ir::{
-    self, AbiParam, FuncRef, InstBuilder, Signature, TrapCode, UserFuncName, types,
+use inkwell::attributes::{Attribute, AttributeLoc};
+use inkwell::basic_block::BasicBlock;
+use inkwell::builder::Builder;
+use inkwell::context::Context;
+use inkwell::intrinsics::Intrinsic;
+use inkwell::module::{Linkage, Module};
+use inkwell::passes::PassBuilderOptions;
+use inkwell::targets::{
+    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
 };
-use cranelift_codegen::isa::OwnedTargetIsa;
-use cranelift_codegen::settings::{self, Configurable};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_module::{FuncId, Linkage, Module};
-use cranelift_object::{ObjectBuilder, ObjectModule};
-use object::write::MachOBuildVersion;
-use object::{BinaryFormat, SectionKind};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, IntValue, PhiValue};
+use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 use crate::mir::{self, BlockId, Function, Inst, RuntimeFn, Value};
@@ -47,69 +50,60 @@ fn escape(s: &str) -> String {
     out
 }
 
-pub fn emit_unit(funcs: &[Function], opt: OptLevel) -> Result<Vec<u8>, String> {
-    mir::validate_unit(funcs)?;
-    let mut unit = Unit::new("unit", opt)?;
-    let ids = funcs
-        .iter()
-        .map(|f| unit.declare(f))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut ctx = unit.module.make_context();
-    let mut fbc = FunctionBuilderContext::new();
-    let mut scratch = FnScratch::default();
-    for (f, &id) in funcs.iter().zip(&ids) {
-        unit.define(f, id, &ids, &mut ctx, &mut fbc, &mut scratch)?;
-        unit.module.clear_context(&mut ctx);
-    }
-    unit.finish()
+pub struct Codegen {
+    machine: TargetMachine,
+    opt: OptLevel,
 }
 
-pub fn emit_glue(unit_inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {
-    let mut unit = Unit::new("glue", opt)?;
-    let ptr = unit.module.target_config().pointer_type();
-    let mut sig = unit.module.make_signature();
-    sig.params = vec![AbiParam::new(types::I32), AbiParam::new(ptr)];
-    sig.returns = vec![AbiParam::new(types::I32)];
-    let main = unit
-        .module
-        .declare_function("main", Linkage::Export, &sig)
-        .map_err(err)?;
-    let mut callees = vec![unit.runtime(RuntimeFn::Init)?];
-    let shutdown = unit.runtime(RuntimeFn::Shutdown)?;
-    let mut seen = HashSet::new();
-    let void_sig = unit.module.make_signature();
-    for name in unit_inits {
-        if is_reserved(name) || !seen.insert(name) {
-            return Err(format!("symbol {name} is reserved or declared twice"));
-        }
-        if !name.starts_with(UNIT_PREFIX) {
-            return Err(format!("{name} is not a unit initializer symbol"));
-        }
-        let id = unit
-            .module
-            .declare_function(name, Linkage::Import, &void_sig)
-            .map_err(err)?;
-        callees.push(id);
+impl Codegen {
+    pub fn new(opt: OptLevel) -> Result<Self, String> {
+        let machine = target_machine(opt, &host_triple()?)?;
+        Ok(Codegen { machine, opt })
     }
-    let mut ctx = unit.module.make_context();
-    ctx.func.signature = sig;
-    let mut fbc = FunctionBuilderContext::new();
-    let mut b = FunctionBuilder::new(&mut ctx.func, &mut fbc);
-    let entry = b.create_block();
-    b.append_block_params_for_function_params(entry);
-    b.switch_to_block(entry);
-    for id in callees {
-        let f = unit.module.declare_func_in_func(id, b.func);
-        b.ins().call(f, &[]);
+
+    pub fn emit_unit(&self, funcs: &[Function], out: &Path) -> Result<(), String> {
+        mir::validate_unit(funcs)?;
+        let ctx = Context::create();
+        let mut unit = Unit::new(&ctx, "unit", &self.machine);
+        let fns = funcs
+            .iter()
+            .map(|f| unit.declare(f))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (f, &func) in funcs.iter().zip(&fns) {
+            FnCx::new(&mut unit, f, func, &fns).translate()?;
+        }
+        unit.finish(self.opt == OptLevel::Release, out)
     }
-    let shutdown = unit.module.declare_func_in_func(shutdown, b.func);
-    b.ins().call(shutdown, &[]);
-    let zero = b.ins().iconst(types::I32, 0);
-    b.ins().return_(&[zero]);
-    b.seal_all_blocks();
-    b.finalize();
-    unit.module.define_function(main, &mut ctx).map_err(err)?;
-    unit.finish()
+
+    pub fn emit_glue(&self, unit_inits: &[String], out: &Path) -> Result<(), String> {
+        let ctx = Context::create();
+        let mut unit = Unit::new(&ctx, "glue", &self.machine);
+        let i32t = ctx.i32_type();
+        let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
+        let main = unit.module.add_function("main", main_ty, None);
+        let mut callees = Vec::with_capacity(unit_inits.len() + 2);
+        callees.push(unit.runtime(RuntimeFn::Init));
+        let mut seen = FxHashSet::default();
+        let void_ty = ctx.void_type().fn_type(&[], false);
+        for name in unit_inits {
+            if is_reserved(name) || !seen.insert(name) {
+                return Err(format!("symbol {name} is reserved or declared twice"));
+            }
+            if !name.starts_with(UNIT_PREFIX) {
+                return Err(format!("{name} is not a unit initializer symbol"));
+            }
+            callees.push(unit.module.add_function(name, void_ty, None));
+        }
+        callees.push(unit.runtime(RuntimeFn::Shutdown));
+        let b = &unit.builder;
+        b.position_at_end(ctx.append_basic_block(main, "entry"));
+        for f in callees {
+            b.build_call(f, &[], "").map_err(err)?;
+        }
+        b.build_return(Some(&i32t.const_zero())).map_err(err)?;
+        // Not optimized: the body is a straight line of calls.
+        unit.finish(false, out)
+    }
 }
 
 fn is_reserved(symbol: &str) -> bool {
@@ -120,87 +114,169 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn isa(opt: OptLevel) -> Result<OwnedTargetIsa, String> {
-    static CACHE: [OnceLock<Result<OwnedTargetIsa, String>>; 2] =
-        [OnceLock::new(), OnceLock::new()];
-    CACHE[opt as usize].get_or_init(|| build_isa(opt)).clone()
-}
-
-fn build_isa(opt: OptLevel) -> Result<OwnedTargetIsa, String> {
-    let mut flags = settings::builder();
+fn target_machine(opt: OptLevel, triple: &TargetTriple) -> Result<TargetMachine, String> {
+    static INIT: OnceLock<Result<(), String>> = OnceLock::new();
+    INIT.get_or_init(|| Target::initialize_native(&InitializationConfig::default()))
+        .clone()?;
+    let target = Target::from_triple(triple).map_err(err)?;
     let level = match opt {
-        OptLevel::Debug => "none",
-        OptLevel::Release => "speed",
+        OptLevel::Debug => OptimizationLevel::None,
+        OptLevel::Release => OptimizationLevel::Aggressive,
     };
-    flags.set("opt_level", level).map_err(err)?;
-    flags.set("is_pic", "true").map_err(err)?;
     // Not the host CPU's features: binaries must run on other machines of the same arch.
-    cranelift_native::builder_with_options(false)?
-        .finish(settings::Flags::new(flags))
-        .map_err(err)
+    target
+        .create_target_machine(
+            triple,
+            "generic",
+            "",
+            level,
+            RelocMode::PIC,
+            CodeModel::Default,
+        )
+        .ok_or_else(|| format!("no target machine for {triple}"))
 }
 
-fn ty(repr: Repr, ptr: ir::Type) -> Option<ir::Type> {
-    Some(match repr {
-        Repr::I64 | Repr::Tagged => types::I64,
-        Repr::F64 => types::F64,
-        Repr::I8 => types::I8,
-        Repr::Ptr => ptr,
-        Repr::None => return None,
-    })
+// Not the default triple on macOS: it carries the host OS version, and ld
+// warns on objects built for a newer macOS than the one being linked for.
+fn host_triple() -> Result<TargetTriple, String> {
+    let host = TargetMachine::get_default_triple();
+    if !cfg!(target_os = "macos") {
+        return Ok(host);
+    }
+    let host = host.as_str().to_string_lossy().into_owned();
+    let arch = host.split('-').next().unwrap_or("arm64");
+    let requested = std::env::var("MACOSX_DEPLOYMENT_TARGET").ok();
+    let version = macos_deployment_target(requested.as_deref())?;
+    Ok(TargetTriple::create(&format!(
+        "{arch}-apple-macosx{version}"
+    )))
 }
 
-struct Unit {
-    module: ObjectModule,
-    ptr: ir::Type,
-    runtime_ids: [Option<FuncId>; RuntimeFn::COUNT],
+// Not a silent fallback for a malformed value: `cc` reads the same variable,
+// so the object and the link would target different macOS versions.
+fn macos_deployment_target(requested: Option<&str>) -> Result<&str, String> {
+    match requested {
+        Some(v) if is_macos_version(v) => Ok(v),
+        Some(v) => Err(format!(
+            "MACOSX_DEPLOYMENT_TARGET={v:?} is not a macOS version"
+        )),
+        None if cfg!(target_arch = "aarch64") => Ok("11.0"),
+        None => Ok("10.12"),
+    }
 }
 
-impl Unit {
-    fn new(name: &str, opt: OptLevel) -> Result<Self, String> {
-        let mut builder =
-            ObjectBuilder::new(isa(opt)?, name, cranelift_module::default_libcall_names())
-                .map_err(err)?;
-        // Not one shared .text: `--gc-sections` can only drop whole sections.
-        builder.per_function_section(true);
-        let module = ObjectModule::new(builder);
-        let ptr = module.target_config().pointer_type();
-        Ok(Unit {
+fn is_macos_version(s: &str) -> bool {
+    let parts: Vec<_> = s.split('.').collect();
+    (1..=3).contains(&parts.len())
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()))
+}
+
+struct Unit<'ctx, 'm> {
+    ctx: &'ctx Context,
+    module: Module<'ctx>,
+    builder: Builder<'ctx>,
+    machine: &'m TargetMachine,
+    runtime_fns: [Option<FunctionValue<'ctx>>; RuntimeFn::COUNT],
+    overflow_fns: [Option<FunctionValue<'ctx>>; 3],
+}
+
+#[derive(Debug, Clone, Copy)]
+enum OverflowOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+impl OverflowOp {
+    fn intrinsic(self) -> &'static str {
+        match self {
+            OverflowOp::Add => "llvm.sadd.with.overflow",
+            OverflowOp::Sub => "llvm.ssub.with.overflow",
+            OverflowOp::Mul => "llvm.smul.with.overflow",
+        }
+    }
+}
+
+impl<'ctx, 'm> Unit<'ctx, 'm> {
+    fn new(ctx: &'ctx Context, name: &str, machine: &'m TargetMachine) -> Self {
+        let module = ctx.create_module(name);
+        module.set_triple(&machine.get_triple());
+        module.set_data_layout(&machine.get_target_data().get_data_layout());
+        Unit {
+            ctx,
             module,
-            ptr,
-            runtime_ids: [None; RuntimeFn::COUNT],
+            builder: ctx.create_builder(),
+            machine,
+            runtime_fns: [None; RuntimeFn::COUNT],
+            overflow_fns: [None; 3],
+        }
+    }
+
+    fn overflow_fn(&mut self, op: OverflowOp) -> Result<FunctionValue<'ctx>, String> {
+        if let Some(f) = self.overflow_fns[op as usize] {
+            return Ok(f);
+        }
+        let i64t = self.ctx.i64_type();
+        let name = op.intrinsic();
+        let f = Intrinsic::find(name)
+            .and_then(|i| i.get_declaration(&self.module, &[i64t.into()]))
+            .ok_or_else(|| format!("missing intrinsic {name}"))?;
+        self.overflow_fns[op as usize] = Some(f);
+        Ok(f)
+    }
+
+    fn ptr(&self) -> BasicTypeEnum<'ctx> {
+        self.ctx.ptr_type(AddressSpace::default()).into()
+    }
+
+    fn ty(&self, repr: Repr) -> Option<BasicTypeEnum<'ctx>> {
+        Some(match repr {
+            Repr::I64 | Repr::Tagged => self.ctx.i64_type().into(),
+            Repr::F64 => self.ctx.f64_type().into(),
+            Repr::I8 => self.ctx.i8_type().into(),
+            Repr::Ptr => self.ptr(),
+            Repr::None => return None,
         })
     }
 
-    fn signature(&self, params: &[Repr], ret: Option<Repr>) -> Signature {
-        let mut sig = self.module.make_signature();
-        sig.params = params
+    fn fn_type(&self, params: &[Repr], ret: Option<Repr>) -> inkwell::types::FunctionType<'ctx> {
+        let params: Vec<BasicMetadataTypeEnum> = params
             .iter()
-            .filter_map(|&r| ty(r, self.ptr).map(AbiParam::new))
+            .filter_map(|&r| self.ty(r).map(Into::into))
             .collect();
-        sig.returns = ret
-            .and_then(|r| ty(r, self.ptr))
-            .map(AbiParam::new)
-            .into_iter()
-            .collect();
-        sig
-    }
-
-    fn runtime(&mut self, rf: RuntimeFn) -> Result<FuncId, String> {
-        if let Some(id) = self.runtime_ids[rf as usize] {
-            return Ok(id);
+        match ret.and_then(|r| self.ty(r)) {
+            Some(t) => t.fn_type(&params, false),
+            None => self.ctx.void_type().fn_type(&params, false),
         }
-        let sig = self.signature(rf.params(), rf.ret());
-        let id = self
-            .module
-            .declare_function(rf.symbol(), Linkage::Import, &sig)
-            .map_err(err)?;
-        self.runtime_ids[rf as usize] = Some(id);
-        Ok(id)
     }
 
-    fn declare(&mut self, f: &Function) -> Result<FuncId, String> {
-        if is_reserved(&f.name) || self.module.get_name(&f.name).is_some() {
+    fn runtime(&mut self, rf: RuntimeFn) -> FunctionValue<'ctx> {
+        if let Some(f) = self.runtime_fns[rf as usize] {
+            return f;
+        }
+        let f = self
+            .module
+            .add_function(rf.symbol(), self.fn_type(rf.params(), rf.ret()), None);
+        if rf.noreturn() {
+            self.add_attr(f, "noreturn");
+            self.add_attr(f, "cold");
+        }
+        self.runtime_fns[rf as usize] = Some(f);
+        f
+    }
+
+    fn add_attr(&self, f: FunctionValue<'ctx>, name: &str) {
+        let kind = Attribute::get_named_enum_kind_id(name);
+        f.add_attribute(
+            AttributeLoc::Function,
+            self.ctx.create_enum_attribute(kind, 0),
+        );
+    }
+
+    fn declare(&mut self, f: &Function) -> Result<FunctionValue<'ctx>, String> {
+        if is_reserved(&f.name) || self.module.get_function(&f.name).is_some() {
             return Err(format!("symbol {} is reserved or declared twice", f.name));
         }
         let params: Vec<Repr> = f.params().iter().map(|&p| f.repr(p)).collect();
@@ -213,122 +289,70 @@ impl Unit {
                 f.name
             ));
         }
-        let sig = self.signature(&params, f.ret);
-        self.module
-            .declare_function(&f.name, Linkage::Export, &sig)
+        let func = self
+            .module
+            .add_function(&f.name, self.fn_type(&params, f.ret), None);
+        // Not external: calls are by FuncId within the unit, and only the glue
+        // reaches in, through the initializer symbol.
+        if !f.name.starts_with(UNIT_PREFIX) {
+            func.set_linkage(Linkage::Internal);
+        }
+        // Not one shared .text on ELF: `--gc-sections` can only drop whole
+        // sections. Mach-O dead-strips per symbol already.
+        if !cfg!(target_os = "macos") {
+            func.set_section(Some(&format!(".text.{}", f.name)));
+        }
+        Ok(func)
+    }
+
+    fn finish(self, optimize: bool, out: &Path) -> Result<(), String> {
+        self.module.verify().map_err(err)?;
+        if optimize {
+            self.module
+                .run_passes("default<O3>", self.machine, PassBuilderOptions::create())
+                .map_err(err)?;
+        }
+        self.machine
+            .write_to_file(&self.module, FileType::Object, out)
             .map_err(err)
     }
+}
 
-    fn define(
-        &mut self,
-        f: &Function,
-        id: FuncId,
-        ids: &[FuncId],
-        ctx: &mut Context,
-        fbc: &mut FunctionBuilderContext,
-        scratch: &mut FnScratch,
-    ) -> Result<(), String> {
-        let decl = self.module.declarations().get_function_decl(id);
-        ctx.func.signature = decl.signature.clone();
-        ctx.func.name = UserFuncName::user(0, id.as_u32());
-        let b = FunctionBuilder::new(&mut ctx.func, fbc);
-        let mut fx = FnCx {
-            unit: self,
+struct FnCx<'u, 'ctx, 'm> {
+    unit: &'u mut Unit<'ctx, 'm>,
+    f: &'u Function,
+    func: FunctionValue<'ctx>,
+    fns: &'u [FunctionValue<'ctx>],
+    blocks: Vec<Option<(BasicBlock<'ctx>, SmallVec<[PhiValue<'ctx>; 2]>)>>,
+    values: Vec<Option<BasicValueEnum<'ctx>>>,
+}
+
+impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
+    fn new(
+        unit: &'u mut Unit<'ctx, 'm>,
+        f: &'u Function,
+        func: FunctionValue<'ctx>,
+        fns: &'u [FunctionValue<'ctx>],
+    ) -> Self {
+        FnCx {
+            unit,
             f,
-            b,
-            ids,
-            func_refs: std::mem::take(&mut scratch.func_refs),
-            blocks: std::mem::take(&mut scratch.blocks),
-            values: std::mem::take(&mut scratch.values),
-        };
-        fx.blocks.clear();
-        fx.blocks.resize(f.blocks.len(), None);
-        fx.values.clear();
-        fx.values.resize(f.value_reprs.len(), None);
-        fx.func_refs.clear();
-        fx.translate()?;
-        fx.b.seal_all_blocks();
-        fx.b.finalize();
-        scratch.func_refs = fx.func_refs;
-        scratch.blocks = fx.blocks;
-        scratch.values = fx.values;
-        self.module.define_function(id, ctx).map_err(err)?;
-        Ok(())
+            func,
+            fns,
+            blocks: vec![None; f.blocks.len()],
+            values: vec![None; f.value_reprs.len()],
+        }
     }
 
-    fn finish(self) -> Result<Vec<u8>, String> {
-        let mut product = self.module.finish();
-        if product.object.format() == BinaryFormat::Elf {
-            // Not left out: without it, ld assumes an executable stack.
-            product
-                .object
-                .add_section(Vec::new(), b".note.GNU-stack".to_vec(), SectionKind::Other);
-        }
-        if cfg!(target_os = "macos") {
-            // Not left out: without LC_BUILD_VERSION, ld warns on every object.
-            let mut version = MachOBuildVersion::default();
-            version.platform = object::macho::PLATFORM_MACOS;
-            version.minos = macos_deployment_target();
-            version.sdk = version.minos;
-            product.object.set_macho_build_version(version);
-        }
-        product.emit().map_err(err)
+    fn b(&self) -> &Builder<'ctx> {
+        &self.unit.builder
     }
-}
 
-// Not a fixed 11.0: ld warns on every object built for a newer macOS than the
-// one being linked for, and x86_64 links for an older one by default.
-fn macos_deployment_target() -> u32 {
-    let default = if cfg!(target_arch = "aarch64") {
-        11 << 16
-    } else {
-        (10 << 16) | (12 << 8)
-    };
-    std::env::var("MACOSX_DEPLOYMENT_TARGET")
-        .ok()
-        .and_then(|v| macho_version(&v))
-        .unwrap_or(default)
-}
-
-fn macho_version(s: &str) -> Option<u32> {
-    let parts = s
-        .split('.')
-        .map(str::parse::<u32>)
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    let (major, minor, patch) = match parts[..] {
-        [major] => (major, 0, 0),
-        [major, minor] => (major, minor, 0),
-        [major, minor, patch] => (major, minor, patch),
-        _ => return None,
-    };
-    (major <= 0xffff && minor <= 0xff && patch <= 0xff)
-        .then_some((major << 16) | (minor << 8) | patch)
-}
-
-#[derive(Default)]
-struct FnScratch {
-    func_refs: Vec<Option<FuncRef>>,
-    blocks: Vec<Option<ir::Block>>,
-    values: Vec<Option<ir::Value>>,
-}
-
-struct FnCx<'a, 'b> {
-    unit: &'a mut Unit,
-    f: &'a Function,
-    b: FunctionBuilder<'b>,
-    ids: &'a [FuncId],
-    func_refs: Vec<Option<FuncRef>>,
-    blocks: Vec<Option<ir::Block>>,
-    values: Vec<Option<ir::Value>>,
-}
-
-impl FnCx<'_, '_> {
     fn has_value(&self, v: Value) -> bool {
-        ty(self.f.repr(v), self.unit.ptr).is_some()
+        self.unit.ty(self.f.repr(v)).is_some()
     }
 
-    fn get(&self, v: Value) -> Result<ir::Value, String> {
+    fn get(&self, v: Value) -> Result<BasicValueEnum<'ctx>, String> {
         self.values
             .get(v.0 as usize)
             .copied()
@@ -336,52 +360,80 @@ impl FnCx<'_, '_> {
             .ok_or_else(|| format!("{v} used before definition"))
     }
 
-    fn block(&mut self, id: BlockId) -> ir::Block {
-        let i = id.0 as usize;
-        if let Some(b) = self.blocks[i] {
-            return b;
-        }
-        let block = self.b.create_block();
-        for &p in &self.f.blocks[i].params {
-            if let Some(t) = ty(self.f.repr(p), self.unit.ptr) {
-                let v = self.b.append_block_param(block, t);
-                self.values[p.0 as usize] = Some(v);
-            }
-        }
-        self.blocks[i] = Some(block);
-        block
+    fn int(&self, v: Value) -> Result<IntValue<'ctx>, String> {
+        Ok(self.get(v)?.into_int_value())
     }
 
-    fn args(&self, args: &[Value]) -> Result<SmallVec<[ir::Value; 4]>, String> {
+    fn set(&mut self, dst: Value, v: impl Into<BasicValueEnum<'ctx>>) {
+        self.values[dst.0 as usize] = Some(v.into());
+    }
+
+    fn block(&mut self, id: BlockId) -> Result<BasicBlock<'ctx>, String> {
+        let i = id.0 as usize;
+        if let Some((bb, _)) = &self.blocks[i] {
+            return Ok(*bb);
+        }
+        let bb = self.unit.ctx.append_basic_block(self.func, "");
+        let here = self.b().get_insert_block();
+        self.b().position_at_end(bb);
+        let mut phis = SmallVec::new();
+        for &p in &self.f.blocks[i].params {
+            if let Some(t) = self.unit.ty(self.f.repr(p)) {
+                let phi = self.b().build_phi(t, "").map_err(err)?;
+                self.set(p, phi.as_basic_value());
+                phis.push(phi);
+            }
+        }
+        if let Some(h) = here {
+            self.b().position_at_end(h);
+        }
+        self.blocks[i] = Some((bb, phis));
+        Ok(bb)
+    }
+
+    fn edge(&mut self, id: BlockId, args: &[Value]) -> Result<BasicBlock<'ctx>, String> {
+        let bb = self.block(id)?;
+        let from = self.b().get_insert_block().ok_or("no insert block")?;
+        let vals = self.values_of(args)?;
+        let phis = &self.blocks[id.0 as usize]
+            .as_ref()
+            .ok_or("missing block")?
+            .1;
+        for (phi, v) in phis.iter().zip(&vals) {
+            phi.add_incoming(&[(v, from)]);
+        }
+        Ok(bb)
+    }
+
+    fn values_of(&self, args: &[Value]) -> Result<SmallVec<[BasicValueEnum<'ctx>; 4]>, String> {
         args.iter()
             .filter(|&&a| self.has_value(a))
             .map(|&a| self.get(a))
             .collect()
     }
 
-    fn block_args(&self, args: &[Value]) -> Result<SmallVec<[ir::BlockArg; 4]>, String> {
-        args.iter()
-            .filter(|&&a| self.has_value(a))
-            .map(|&a| self.get(a).map(ir::BlockArg::Value))
-            .collect()
+    fn args(&self, args: &[Value]) -> Result<SmallVec<[BasicMetadataValueEnum<'ctx>; 4]>, String> {
+        Ok(self.values_of(args)?.into_iter().map(Into::into).collect())
     }
 
     // Not every block: unreachable ones are skipped, since only reachable code
-    // is checked for dominance and Cranelift requires every created block to
-    // be filled.
-    fn translate(&mut self) -> Result<(), String> {
-        let entry = self.b.create_block();
-        self.b.append_block_params_for_function_params(entry);
-        let f = self.f;
-        let ptr = self.unit.ptr;
-        let runtime_params = f.params().iter().filter(|&&p| ty(f.repr(p), ptr).is_some());
-        for (&p, &v) in runtime_params.zip(self.b.block_params(entry)) {
-            self.values[p.0 as usize] = Some(v);
+    // is checked for dominance.
+    fn translate(mut self) -> Result<(), String> {
+        let order = self.f.reverse_postorder();
+        let entry = self.unit.ctx.append_basic_block(self.func, "b0");
+        self.blocks[0] = Some((entry, SmallVec::new()));
+        let params: SmallVec<[Value; 4]> = (self.f.params().iter().copied())
+            .filter(|&p| self.has_value(p))
+            .collect();
+        for (p, v) in params.into_iter().zip(self.func.get_params()) {
+            self.set(p, v);
         }
-        self.blocks[0] = Some(entry);
-        for i in self.f.reverse_postorder() {
-            let block = self.block(BlockId(i as u32));
-            self.b.switch_to_block(block);
+        for &i in &order {
+            self.block(BlockId(i as u32))?;
+        }
+        for &i in &order {
+            let bb = self.block(BlockId(i as u32))?;
+            self.b().position_at_end(bb);
             for inst in &self.f.blocks[i].insts {
                 self.inst(inst)?;
             }
@@ -390,116 +442,157 @@ impl FnCx<'_, '_> {
     }
 
     fn inst(&mut self, inst: &Inst) -> Result<(), String> {
+        let ctx = self.unit.ctx;
+        let i64t = ctx.i64_type();
         match inst {
-            Inst::ConstInt { dst, val } => {
-                let v = self.b.ins().iconst(types::I64, *val);
-                self.values[dst.0 as usize] = Some(v);
+            Inst::ConstInt { dst, val } => self.set(*dst, i64t.const_int(*val as u64, true)),
+            Inst::ConstFloat { dst, val } => self.set(*dst, ctx.f64_type().const_float(*val)),
+            Inst::IAddOvf { dst, a, b, on_ovf } => {
+                self.int_ovf(OverflowOp::Add, *dst, *a, *b, *on_ovf)?
             }
-            Inst::ConstFloat { dst, val } => {
-                let v = self.b.ins().f64const(*val);
-                self.values[dst.0 as usize] = Some(v);
+            Inst::ISubOvf { dst, a, b, on_ovf } => {
+                self.int_ovf(OverflowOp::Sub, *dst, *a, *b, *on_ovf)?
             }
-            Inst::IAddOvf { dst, a, b, on_ovf } => self.int_ovf(Ovf::Add, *dst, *a, *b, *on_ovf)?,
-            Inst::ISubOvf { dst, a, b, on_ovf } => self.int_ovf(Ovf::Sub, *dst, *a, *b, *on_ovf)?,
-            Inst::IMulOvf { dst, a, b, on_ovf } => self.int_ovf(Ovf::Mul, *dst, *a, *b, *on_ovf)?,
+            Inst::IMulOvf { dst, a, b, on_ovf } => {
+                self.int_ovf(OverflowOp::Mul, *dst, *a, *b, *on_ovf)?
+            }
             Inst::FAdd { dst, a, b } => {
-                let (a, b) = (self.get(*a)?, self.get(*b)?);
-                let v = self.b.ins().fadd(a, b);
-                self.values[dst.0 as usize] = Some(v);
+                let (a, b) = (
+                    self.get(*a)?.into_float_value(),
+                    self.get(*b)?.into_float_value(),
+                );
+                let v = self.b().build_float_add(a, b, "").map_err(err)?;
+                self.set(*dst, v);
             }
             Inst::CallStatic { dst, func, args } => {
-                let id = *self
-                    .ids
+                let f = *self
+                    .fns
                     .get(func.0 as usize)
                     .ok_or_else(|| format!("call to missing function f{}", func.0))?;
-                self.call(id, *dst, args)?;
+                self.call(f, *dst, args)?;
             }
             Inst::CallVtable { .. } => return Err("vtable calls are not supported yet".into()),
             Inst::CallRuntime { dst, func, args } => {
-                let id = self.unit.runtime(*func)?;
-                self.call(id, *dst, args)?;
+                let f = self.unit.runtime(*func);
+                self.call(f, *dst, args)?;
             }
             Inst::Jump { target, args } => {
-                let t = self.block(*target);
-                let args = self.block_args(args)?;
-                self.b.ins().jump(t, &args);
+                let t = self.edge(*target, args)?;
+                self.b().build_unconditional_branch(t).map_err(err)?;
             }
             Inst::Branch { cond, then_, else_ } => {
-                let c = self.get(*cond)?;
-                let (t, e) = (self.block(then_.0), self.block(else_.0));
-                let (ta, ea) = (self.block_args(&then_.1)?, self.block_args(&else_.1)?);
-                self.b.ins().brif(c, t, &ta, e, &ea);
+                let c = self.truthy(*cond)?;
+                let t = self.edge(then_.0, &then_.1)?;
+                let e = self.edge(else_.0, &else_.1)?;
+                self.b().build_conditional_branch(c, t, e).map_err(err)?;
             }
             Inst::Return { value } => {
-                let val = match value {
+                let v = match value {
                     Some(v) if self.has_value(*v) => Some(self.get(*v)?),
                     _ => None,
                 };
-                self.b.ins().return_(val.as_slice());
+                match v {
+                    Some(v) => self.b().build_return(Some(&v)),
+                    None => self.b().build_return(None),
+                }
+                .map_err(err)?;
             }
             Inst::Unreachable => {
-                self.b.ins().trap(TrapCode::unwrap_user(1));
+                self.b().build_unreachable().map_err(err)?;
             }
         }
         Ok(())
     }
 
-    fn call(&mut self, id: FuncId, dst: Option<Value>, args: &[Value]) -> Result<(), String> {
+    fn truthy(&self, v: Value) -> Result<IntValue<'ctx>, String> {
+        let v = self.int(v)?;
+        self.b()
+            .build_int_compare(IntPredicate::NE, v, v.get_type().const_zero(), "")
+            .map_err(err)
+    }
+
+    fn call(
+        &mut self,
+        f: FunctionValue<'ctx>,
+        dst: Option<Value>,
+        args: &[Value],
+    ) -> Result<(), String> {
         let vals = self.args(args)?;
-        let slot = id.as_u32() as usize;
-        if self.func_refs.len() <= slot {
-            self.func_refs.resize(slot + 1, None);
-        }
-        let fref = match self.func_refs[slot] {
-            Some(fref) => fref,
-            None => {
-                let fref = self.unit.module.declare_func_in_func(id, self.b.func);
-                self.func_refs[slot] = Some(fref);
-                fref
-            }
-        };
-        let call = self.b.ins().call(fref, &vals);
+        let call = self.b().build_call(f, &vals, "").map_err(err)?;
         if let Some(d) = dst {
-            self.values[d.0 as usize] = Some(self.b.inst_results(call)[0]);
+            let v = call
+                .try_as_basic_value()
+                .basic()
+                .ok_or_else(|| format!("{d} is the result of a void call"))?;
+            self.set(d, v);
         }
         Ok(())
     }
 
     fn int_ovf(
         &mut self,
-        op: Ovf,
+        op: OverflowOp,
         dst: Value,
         a: Value,
         b: Value,
         on_ovf: BlockId,
     ) -> Result<(), String> {
-        let (a, b) = (self.get(a)?, self.get(b)?);
-        let (sum, of) = match op {
-            Ovf::Add => self.b.ins().sadd_overflow(a, b),
-            Ovf::Sub => self.b.ins().ssub_overflow(a, b),
-            Ovf::Mul => self.b.ins().smul_overflow(a, b),
-        };
-        let ovf = self.block(on_ovf);
-        self.b.set_cold_block(ovf);
-        let cont = self.b.create_block();
-        self.b.ins().brif(of, ovf, &[], cont, &[]);
-        self.b.switch_to_block(cont);
-        self.values[dst.0 as usize] = Some(sum);
+        let (a, b) = (self.int(a)?, self.int(b)?);
+        let decl = self.unit.overflow_fn(op)?;
+        let bd = self.b();
+        let pair = bd
+            .build_call(decl, &[a.into(), b.into()], "")
+            .map_err(err)?
+            .try_as_basic_value()
+            .basic()
+            .ok_or("overflow intrinsic returned void")?
+            .into_struct_value();
+        let v = bd.build_extract_value(pair, 0, "").map_err(err)?;
+        let of = bd.build_extract_value(pair, 1, "").map_err(err)?;
+        self.branch_on_overflow(of.into_int_value(), on_ovf)?;
+        self.set(dst, v);
         Ok(())
     }
-}
 
-#[derive(Clone, Copy)]
-enum Ovf {
-    Add,
-    Sub,
-    Mul,
+    fn branch_on_overflow(&mut self, of: IntValue<'ctx>, on_ovf: BlockId) -> Result<(), String> {
+        let ovf = self.edge(on_ovf, &[])?;
+        let here = self.b().get_insert_block().ok_or("no insert block")?;
+        let cont = self.unit.ctx.insert_basic_block_after(here, "cont");
+        self.b()
+            .build_conditional_branch(of, ovf, cont)
+            .map_err(err)?;
+        self.b().position_at_end(cont);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mir::{FuncId, Inst};
+    use crate::mir::FuncId;
+    use smallvec::smallvec;
+
+    // Not kept in memory by the production API: inkwell's buffer cannot outlive
+    // the context, so the tests that inspect bytes read the file back.
+    fn emit_bytes(
+        opt: OptLevel,
+        emit: impl FnOnce(&Codegen, &Path) -> Result<(), String>,
+    ) -> Result<Vec<u8>, String> {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("pleon-codegen-{n}-{}.o", std::process::id()));
+        let result = emit(&Codegen::new(opt)?, &path).map(|()| std::fs::read(&path).unwrap());
+        let _ = std::fs::remove_file(&path);
+        result
+    }
+
+    fn emit_unit(funcs: &[Function], opt: OptLevel) -> Result<Vec<u8>, String> {
+        emit_bytes(opt, |c, out| c.emit_unit(funcs, out))
+    }
+
+    fn emit_glue(inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {
+        emit_bytes(opt, |c, out| c.emit_glue(inits, out))
+    }
 
     #[test]
     fn symbols_are_unique_for_operator_methods() {
@@ -530,7 +623,7 @@ mod tests {
     fn params_without_run_time_value_do_not_shift_arguments() {
         let mut callee = Function::new("callee");
         let (nil, x) = (callee.new_value(Repr::None), callee.new_value(Repr::I64));
-        callee.blocks[0].params = vec![nil, x];
+        callee.blocks[0].params = smallvec![nil, x];
         callee.blocks[0].insts = vec![Inst::Return { value: None }];
 
         let mut caller = Function::new("caller");
@@ -540,7 +633,7 @@ mod tests {
             Inst::CallStatic {
                 dst: None,
                 func: FuncId(0),
-                args: vec![arg],
+                args: smallvec![arg],
             },
             Inst::Return { value: None },
         ];
@@ -556,13 +649,13 @@ mod tests {
             f.new_value(Repr::I64),
             f.new_value(Repr::I64),
         );
-        f.block_mut(target).params = vec![nil, x];
+        f.block_mut(target).params = smallvec![nil, x];
         f.block_mut(target).insts = vec![Inst::Return { value: None }];
         f.blocks[0].insts = vec![
             Inst::ConstInt { dst: arg, val: 7 },
             Inst::Jump {
                 target,
-                args: vec![arg],
+                args: smallvec![arg],
             },
         ];
         assert!(emit_unit(&[f], OptLevel::Debug).is_ok());
@@ -572,7 +665,7 @@ mod tests {
     fn unit_initializer_must_match_the_signature_glue_calls() {
         let mut init = Function::new(unit_symbol("a.rb"));
         let p = init.new_value(Repr::I64);
-        init.blocks[0].params = vec![p];
+        init.blocks[0].params = smallvec![p];
         init.blocks[0].insts = vec![Inst::Return { value: None }];
         assert!(emit_unit(&[init], OptLevel::Debug).is_err());
 
@@ -594,7 +687,7 @@ mod tests {
         let bytes = emit_unit(&[returning_nothing("f")], OptLevel::Debug).unwrap();
         let file = object::File::parse(&*bytes).unwrap();
         let has_note = file.section_by_name(".note.GNU-stack").is_some();
-        assert_eq!(has_note, file.format() == BinaryFormat::Elf);
+        assert_eq!(has_note, file.format() == object::BinaryFormat::Elf);
     }
 
     fn returning_nothing(name: &str) -> Function {
@@ -625,7 +718,7 @@ mod tests {
             Inst::CallStatic {
                 dst: Some(d),
                 func: FuncId(0),
-                args: vec![],
+                args: smallvec![],
             },
             Inst::Return { value: None },
         ];
@@ -634,13 +727,13 @@ mod tests {
     }
 
     #[test]
-    fn deployment_target_is_encoded_as_macho_version() {
-        assert_eq!(macho_version("10.12"), Some((10 << 16) | (12 << 8)));
-        assert_eq!(macho_version("14"), Some(14 << 16));
-        assert_eq!(macho_version("13.5.1"), Some((13 << 16) | (5 << 8) | 1));
-        assert_eq!(macho_version("10.256"), None);
-        assert_eq!(macho_version("11.0.0.1"), None);
-        assert_eq!(macho_version(""), None);
+    fn macos_version_must_be_numeric() {
+        assert!(is_macos_version("10.12"));
+        assert!(is_macos_version("14"));
+        assert!(is_macos_version("13.5.1"));
+        assert!(!is_macos_version("11.0.0.1"));
+        assert!(!is_macos_version(""));
+        assert!(!is_macos_version("11-linux"));
     }
 
     #[test]
@@ -654,6 +747,41 @@ mod tests {
         for reserved in ["main", "pleon_rt_init", "pleon_rt_integer_overflow"] {
             assert!(emit_glue(&[reserved.to_string()], OptLevel::Debug).is_err());
         }
+    }
+
+    #[test]
+    fn malformed_deployment_target_is_an_error() {
+        assert_eq!(macos_deployment_target(Some("14.2")), Ok("14.2"));
+        assert!(macos_deployment_target(Some("sonoma")).is_err());
+        assert!(macos_deployment_target(None).is_ok());
+    }
+
+    #[test]
+    fn only_the_unit_initializer_is_visible_to_the_linker() {
+        use object::{Object, ObjectSymbol};
+        let init = unit_symbol("a.rb");
+        let funcs = [returning_nothing(&init), returning_nothing("helper")];
+        let bytes = emit_unit(&funcs, OptLevel::Debug).unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        let global: Vec<_> = (file.symbols())
+            .filter(|s| s.is_global() && s.is_definition())
+            .map(|s| s.name().unwrap().to_string())
+            .collect();
+        assert_eq!(global.len(), 1, "{global:?}");
+        assert!(global[0].ends_with(&init), "{global:?}");
+    }
+
+    #[test]
+    fn float_addition_is_emitted() {
+        let mut f = Function::new("f");
+        let [a, b, sum] = [(); 3].map(|_| f.new_value(Repr::F64));
+        f.blocks[0].insts = vec![
+            Inst::ConstFloat { dst: a, val: 1.5 },
+            Inst::ConstFloat { dst: b, val: 2.0 },
+            Inst::FAdd { dst: sum, a, b },
+            Inst::Return { value: None },
+        ];
+        assert!(emit_unit(&[f], OptLevel::Release).is_ok());
     }
 
     #[test]
