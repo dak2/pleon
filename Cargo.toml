@@ -5,7 +5,7 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
-repository = "https://github.com/dak2/pleo"
+repository = "https://github.com/dak2/pleon"
 authors = ["dak2"]
 publish = false
 
