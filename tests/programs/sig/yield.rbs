@@ -1,0 +1,17 @@
+class Object
+  def each_item: (Array[Integer] xs) { (Integer) -> void } -> void
+  def twice: () { (Integer) -> void } -> void
+  def transform: (Integer x) { (Integer) -> Integer } -> Integer
+  def find_first: (Array[Integer] xs) { (Integer) -> bool } -> Integer
+  def shifted: (Array[Integer] xs) { (Integer) -> void } -> nil
+  def ends_nil: () { (Integer) -> void } -> nil
+  def stop_early: (Array[Integer] xs) -> Integer
+end
+
+class Bag
+  @items: Array[Integer]
+
+  def initialize: (Array[Integer] items) -> void
+  def each_item: () { (Integer) -> void } -> Bag
+  def total: () -> Integer
+end

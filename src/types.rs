@@ -46,9 +46,16 @@ pub enum Ty {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockSig {
+    pub sig: FnSig,
+    pub void: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodDecl {
     pub sig: Rc<FnSig>,
     pub void: bool,
+    pub block: Option<Rc<BlockSig>>,
     pub private: bool,
     pub site: Rc<str>,
 }
@@ -440,6 +447,7 @@ impl SigLoader<'_> {
                     ret: ty.clone(),
                 }),
                 void: false,
+                block: None,
                 private,
                 site: Rc::clone(&site),
             };
@@ -476,19 +484,56 @@ impl SigLoader<'_> {
         let RbsNode::MethodType(mt) = overload.method_type() else {
             unreachable!("an overload holds a method type");
         };
-        if mt.type_params().iter().next().is_some() || mt.block().is_some() {
-            self.error(
-                mt.location(),
-                "generic methods and blocks are not supported yet",
-            );
+        if mt.type_params().iter().next().is_some() {
+            self.error(mt.location(), "generic methods are not supported yet");
             return;
         }
-        let RbsNode::FunctionType(f) = mt.type_() else {
-            self.error(
-                mt.location(),
-                "`(?) -> T` is not allowed; declare the parameters",
-            );
+        let block = match mt.block() {
+            None => None,
+            // Not `?{ ... }`: an optional block needs `block_given?`.
+            Some(b) if !b.required() => {
+                self.error(b.location(), "optional blocks are not supported yet");
+                return;
+            }
+            Some(b) if b.self_type().is_some() => {
+                self.error(b.location(), "`self` bindings of blocks are not supported");
+                return;
+            }
+            Some(b) => match self.function(&b.type_(), b.location(), true) {
+                Some((sig, void)) => Some(Rc::new(BlockSig { sig, void })),
+                None => return,
+            },
+        };
+        let Some((sig, void)) = self.function(&mt.type_(), mt.location(), false) else {
             return;
+        };
+        // Not public even when declared so: Ruby always makes `initialize` private.
+        let private = private || (owner.is_some() && name == "initialize");
+        let decl = MethodDecl {
+            sig: Rc::new(sig),
+            void,
+            block,
+            private,
+            site: self.site(m.location().start() as usize),
+        };
+        let methods = match owner {
+            None => &mut self.env.object_methods,
+            Some(c) => &mut self.env.classes[c.0 as usize].methods,
+        };
+        if methods.insert(name.clone(), decl).is_some() {
+            self.error(m.location(), format!("`{name}` is declared twice"));
+        }
+    }
+
+    fn function(
+        &mut self,
+        ty: &RbsNode<'_>,
+        at: RBSLocationRange,
+        block: bool,
+    ) -> Option<(FnSig, bool)> {
+        let RbsNode::FunctionType(f) = ty else {
+            self.error(at, "`(?) -> T` is not allowed; declare the parameters");
+            return None;
         };
         if f.optional_positionals().iter().next().is_some()
             || f.rest_positionals().is_some()
@@ -497,11 +542,10 @@ impl SigLoader<'_> {
             || f.optional_keywords().iter().next().is_some()
             || f.rest_keywords().is_some()
         {
-            self.error(
-                f.location(),
-                "only required positional parameters are supported yet",
-            );
-            return;
+            let what = if block { "block" } else { "positional" };
+            let msg = format!("only required {what} parameters are supported yet");
+            self.error(f.location(), msg);
+            return None;
         }
         let mut params = Vec::new();
         for p in f.required_positionals().iter() {
@@ -513,25 +557,8 @@ impl SigLoader<'_> {
         let ret = f.return_type();
         let void = matches!(ret, RbsNode::VoidType(_));
         let ret = if void { Some(Ty::Nil) } else { self.ty(&ret) };
-        let (Some(params), Some(ret)) = (params.into_iter().collect::<Option<Vec<_>>>(), ret)
-        else {
-            return;
-        };
-        // Not public even when declared so: Ruby always makes `initialize` private.
-        let private = private || (owner.is_some() && name == "initialize");
-        let decl = MethodDecl {
-            sig: Rc::new(FnSig { params, ret }),
-            void,
-            private,
-            site: self.site(m.location().start() as usize),
-        };
-        let methods = match owner {
-            None => &mut self.env.object_methods,
-            Some(c) => &mut self.env.classes[c.0 as usize].methods,
-        };
-        if methods.insert(name.clone(), decl).is_some() {
-            self.error(m.location(), format!("`{name}` is declared twice"));
-        }
+        let params = params.into_iter().collect::<Option<Vec<_>>>()?;
+        Some((FnSig { params, ret: ret? }, void))
     }
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
@@ -764,6 +791,23 @@ mod tests {
         assert_eq!(diags.len(), 2, "{diags:?}");
         assert!(diags[0].contains("overloads"));
         assert!(diags[1].contains("required positional"));
+    }
+
+    #[test]
+    fn loads_required_blocks_only() {
+        let (env, diags) = load(
+            "class Object\n  def f: () { (Integer, String) -> bool } -> void\n  def g: () ?{ () -> void } -> void\n  def h: () { (?Integer) -> void } -> void\n  def i: () { (?) -> void } -> void\nend\n",
+        );
+        let block = env.object_methods["f"]
+            .block
+            .as_deref()
+            .expect("f takes a block");
+        assert_eq!(block.sig.params, [Ty::Int, Ty::String]);
+        assert_eq!((block.sig.ret.clone(), block.void), (Ty::Bool, false));
+        assert_eq!(diags.len(), 3, "{diags:?}");
+        assert!(diags[0].contains("optional blocks"));
+        assert!(diags[1].contains("required block parameters"));
+        assert!(diags[2].contains("(?) -> T"));
     }
 
     #[test]

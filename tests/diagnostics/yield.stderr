@@ -1,0 +1,9 @@
+tests/diagnostics/yield.rb:2:3: error: `yield` needs a block in the method's declaration at tests/diagnostics/sig/yield.rbs:2:3
+tests/diagnostics/yield.rb:6:7: error: the block returns void; the value of `yield` cannot be used
+tests/diagnostics/yield.rb:7:3: error: wrong number of arguments to `yield` (given 2, expected 1)
+tests/diagnostics/yield.rb:26:1: error: `gives` needs a block
+tests/diagnostics/yield.rb:28:1: error: the block of `counts` must return Integer, got bool
+tests/diagnostics/yield.rb:29:1: error: `no_block` does not take a block
+tests/diagnostics/yield.rb:14:1: error: `again` passes a block to itself; recursive methods with blocks are not supported yet
+tests/diagnostics/yield.rb:18:1: error: `ping` passes a block to itself; recursive methods with blocks are not supported yet
+tests/diagnostics/yield.rb:22:1: error: `pong` passes a block to itself; recursive methods with blocks are not supported yet

@@ -1156,33 +1156,48 @@ pub fn lower_unit(
     name: &str,
     method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
-    let mut cx = Lower::new(&checked.table, Function::new(name));
-    let mut defs = Vec::new();
+    let mut nodes = Vec::new();
     for stmt in &unit.statements() {
         if let Some(def) = stmt.as_def_node() {
-            defs.push(def);
+            nodes.push(def);
         } else if let Some(class) = stmt.as_class_node() {
-            defs.extend(front::class_body(&class).filter_map(|d| d.as_def_node()));
-        } else {
+            nodes.extend(front::class_body(&class).filter_map(|d| d.as_def_node()));
+        }
+    }
+    let mut nodes = nodes.into_iter();
+    let defs: Vec<Option<DefNode<'_>>> = (checked.table.defs.iter())
+        .map(|info| {
+            (info.kind == DefKind::Def).then(|| {
+                let def = nodes.next().expect("one DefNode per checked def");
+                debug_assert_eq!(info.node, NodeId::of(&def.as_node()));
+                def
+            })
+        })
+        .collect();
+    debug_assert!(nodes.next().is_none());
+    let mut cx = Lower::new(&checked.table, &defs, Function::new(name));
+    for stmt in &unit.statements() {
+        if stmt.as_def_node().is_none() && stmt.as_class_node().is_none() {
             cx.expr(&stmt);
         }
     }
     cx.finish(None);
     let mut funcs = vec![cx.f];
-    let mut defs = defs.iter();
-    for info in &checked.table.defs {
+    for (info, def) in checked.table.defs.iter().zip(&defs) {
         let name = method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name);
-        funcs.push(match info.kind {
-            DefKind::Def => {
-                let def = defs.next().expect("one DefNode per checked def");
-                debug_assert_eq!(info.node, NodeId::of(&def.as_node()));
-                lower_def(&checked.table, info, def, &name)
+        funcs.push(match (info.kind, def) {
+            // Not lowered on its own: every call inlines it with its block.
+            (DefKind::Def, Some(_)) if info.decl.block.is_some() => {
+                let mut f = Function::new(name);
+                f.blocks[0].insts.push(Inst::Unreachable);
+                f
             }
-            DefKind::Reader(offset) => accessor(info, &name, offset, false),
-            DefKind::Writer(offset) => accessor(info, &name, offset, true),
+            (DefKind::Def, Some(def)) => lower_def(&checked.table, &defs, info, def, &name),
+            (DefKind::Reader(offset), _) => accessor(info, &name, offset, false),
+            (DefKind::Writer(offset), _) => accessor(info, &name, offset, true),
+            (DefKind::Def, None) => unreachable!("a def has its node"),
         });
     }
-    debug_assert!(defs.next().is_none());
     funcs
 }
 
@@ -1213,11 +1228,17 @@ fn accessor(info: &DefInfo, name: &str, offset: Option<u32>, writer: bool) -> Fu
     f
 }
 
-fn lower_def(table: &TypeTable, info: &DefInfo, def: &DefNode<'_>, name: &str) -> Function {
+fn lower_def<'pr>(
+    table: &TypeTable,
+    defs: &[Option<DefNode<'pr>>],
+    info: &DefInfo,
+    def: &DefNode<'pr>,
+    name: &str,
+) -> Function {
     let mut f = Function::new(name);
     let sig = &info.decl.sig;
     f.ret = sig.ret.value_repr();
-    let mut cx = Lower::new(table, f);
+    let mut cx = Lower::new(table, defs, f);
     if info.class.is_some() {
         let v = cx.f.new_value(Repr::Ptr);
         cx.f.blocks[0].params.push(v);
@@ -1291,7 +1312,7 @@ impl Var {
 }
 
 #[derive(Default)]
-struct Assigned<'pr>(FxHashSet<&'pr [u8]>);
+struct Assigned<'pr>(FxHashSet<&'pr [u8]>, bool);
 
 impl<'pr> Assigned<'pr> {
     fn of(block: &BlockNode<'pr>) -> Self {
@@ -1304,6 +1325,13 @@ impl<'pr> Assigned<'pr> {
 }
 
 impl<'pr> Visit<'pr> for Assigned<'pr> {
+    // Not only the names written here: the block that `yield` runs may
+    // assign any local of the methods it was passed through.
+    fn visit_yield_node(&mut self, node: &ruby_prism::YieldNode<'pr>) {
+        self.1 = true;
+        ruby_prism::visit_yield_node(self, node);
+    }
+
     fn visit_local_variable_write_node(&mut self, node: &LocalVariableWriteNode<'pr>) {
         self.0.insert(node.name().as_slice());
         ruby_prism::visit_local_variable_write_node(self, node);
@@ -1318,6 +1346,18 @@ impl<'pr> Visit<'pr> for Assigned<'pr> {
     }
 }
 
+// An inlined method with a block: its `return`s become arms of a join, and
+// its `yield`s run `block` in the caller's scope.
+struct Frame<'pr> {
+    block: Option<BlockNode<'pr>>,
+    outer_ctx: Option<usize>,
+    outer_index: FxHashMap<Box<[u8]>, usize>,
+    outer_self: Option<Value>,
+    base: usize,
+    ret: Option<Repr>,
+    arms: Vec<Arm>,
+}
+
 struct Arm {
     block: BlockId,
     vars: Vec<Var>,
@@ -1325,8 +1365,11 @@ struct Arm {
     live: bool,
 }
 
-struct Lower<'a> {
+struct Lower<'a, 'pr> {
     table: &'a TypeTable,
+    defs: &'a [Option<DefNode<'pr>>],
+    frames: Vec<Frame<'pr>>,
+    ctx: Option<usize>,
     f: Function,
     cur: BlockId,
     ovf: Option<BlockId>,
@@ -1337,10 +1380,13 @@ struct Lower<'a> {
     self_val: Option<Value>,
 }
 
-impl<'a> Lower<'a> {
-    fn new(table: &'a TypeTable, f: Function) -> Self {
+impl<'a, 'pr> Lower<'a, 'pr> {
+    fn new(table: &'a TypeTable, defs: &'a [Option<DefNode<'pr>>], f: Function) -> Self {
         Lower {
             table,
+            defs,
+            frames: Vec::new(),
+            ctx: None,
             f,
             cur: BlockId(0),
             ovf: None,
@@ -1363,12 +1409,24 @@ impl<'a> Lower<'a> {
         self.push(inst);
     }
 
-    fn return_(&mut self, ret: &ReturnNode<'_>) {
+    fn return_(&mut self, ret: &ReturnNode<'pr>) {
         let arg = ret.arguments().and_then(|a| a.arguments().first());
         let v = arg.and_then(|a| self.expr(&a));
-        self.push(Inst::Return {
-            value: v.filter(|_| self.f.ret.is_some()),
-        });
+        match self.ctx.map(|i| &self.frames[i]) {
+            Some(frame) => {
+                let arm = Arm {
+                    block: self.cur,
+                    vars: self.vars[..frame.base].to_vec(),
+                    value: v.filter(|_| frame.ret.is_some()),
+                    live: true,
+                };
+                let i = self.ctx.expect("matched");
+                self.frames[i].arms.push(arm);
+            }
+            None => self.push(Inst::Return {
+                value: v.filter(|_| self.f.ret.is_some()),
+            }),
+        }
         self.cur = self.f.new_block();
         self.live = false;
     }
@@ -1413,12 +1471,12 @@ impl<'a> Lower<'a> {
         self.raise_block(|cx| &mut cx.zero_div, RuntimeFn::ZeroDivision)
     }
 
-    fn node_value(&mut self, node: &Node<'_>, inst: impl FnOnce(Value) -> Inst) -> Value {
+    fn node_value(&mut self, node: &Node<'pr>, inst: impl FnOnce(Value) -> Inst) -> Value {
         let repr = self.ty(node).repr();
         self.value(repr, inst)
     }
 
-    fn ty(&self, node: &Node<'_>) -> &Ty {
+    fn ty(&self, node: &Node<'pr>) -> &Ty {
         if let Some(paren) = node.as_parentheses_node() {
             return self.ty(&front::inner(&paren).expect("validated parentheses"));
         }
@@ -1449,7 +1507,7 @@ impl<'a> Lower<'a> {
         self.vars[i] = Var::of(v);
     }
 
-    fn expr(&mut self, node: &Node<'_>) -> Option<Value> {
+    fn expr(&mut self, node: &Node<'pr>) -> Option<Value> {
         if let Some(int) = node.as_integer_node() {
             let val = front::integer_value(&int).expect("validated literal");
             return Some(self.node_value(node, |dst| Inst::ConstInt { dst, val }));
@@ -1539,6 +1597,16 @@ impl<'a> Lower<'a> {
             self.return_(&ret);
             return None;
         }
+        if let Some(y) = node.as_yield_node() {
+            let args = y.arguments().map(|a| a.arguments());
+            let vals: SmallVec<[Option<Value>; 2]> = args
+                .iter()
+                .flat_map(|a| a.iter())
+                .map(|a| self.expr(&a))
+                .collect();
+            let v = self.yield_(&vals);
+            return v.filter(|_| self.ty(node).value_repr().is_some());
+        }
         if let Some(array) = node.as_array_node() {
             return Some(self.array(node, &array));
         }
@@ -1558,35 +1626,111 @@ impl<'a> Lower<'a> {
             return Some(self.new_(new, operands));
         }
         let res = self.resolved(node);
-        let implicit_self = receiver.is_none()
-            && res
-                .0
-                .def_index()
-                .is_some_and(|i| self.table.defs[i].class.is_some());
-        if implicit_self {
-            operands.push(self.self_val.expect("checked call inside a class"));
-        }
-        for n in receiver
-            .into_iter()
-            .chain(args.iter().flat_map(|a| a.iter()))
-        {
-            // Not an error on `None`: nil arguments have no run-time value.
-            operands.extend(self.expr(&n));
-        }
+        let class_method = res
+            .0
+            .def_index()
+            .is_some_and(|i| self.table.defs[i].class.is_some());
+        let recv = match receiver {
+            Some(r) => self.expr(&r),
+            None if class_method => Some(self.self_val.expect("checked call inside a class")),
+            None => None,
+        };
+        // Not an error on `None`: nil arguments have no run-time value.
+        let vals: SmallVec<[Option<Value>; 4]> = args
+            .iter()
+            .flat_map(|a| a.iter())
+            .map(|n| self.expr(&n))
+            .collect();
         if let Some(block) = call.block().and_then(|b| b.as_block_node()) {
+            if let Some(i) = res.0.def_index() {
+                return self.inline(i, recv, &vals, block);
+            }
+            operands.extend(recv);
+            operands.extend(vals.iter().flatten().copied());
             return Some(self.iterate(node, res.0, &operands, &block));
         }
+        operands.extend(recv);
+        operands.extend(vals.iter().flatten().copied());
         self.call(node, res, &operands)
+    }
+
+    // Not a call: the callee's body runs here with its own locals, so that
+    // `yield` can run the block on the caller's locals.
+    fn inline(
+        &mut self,
+        def: usize,
+        recv: Option<Value>,
+        args: &[Option<Value>],
+        block: BlockNode<'pr>,
+    ) -> Option<Value> {
+        let node = self.defs[def]
+            .as_ref()
+            .expect("a def with a block has its node");
+        let info = &self.table.defs[def];
+        let callee_self = if info.class.is_some() { recv } else { None };
+        let frame = Frame {
+            block: Some(block),
+            outer_ctx: self.ctx,
+            outer_index: std::mem::take(&mut self.index),
+            outer_self: std::mem::replace(&mut self.self_val, callee_self),
+            base: self.vars.len(),
+            ret: info.decl.sig.ret.value_repr(),
+            arms: Vec::new(),
+        };
+        let params = node.parameters().map(|p| p.requireds());
+        for (p, &v) in params.iter().flat_map(|p| p.iter()).zip(args) {
+            let p = p.as_required_parameter_node().expect("validated parameter");
+            self.set_var(p.name().as_slice(), v);
+        }
+        self.ctx = Some(self.frames.len());
+        self.frames.push(frame);
+        let v = self.statements(node.body().and_then(|b| b.as_statements_node()));
+        let mut frame = self.frames.pop().expect("pushed above");
+        self.ctx = frame.outer_ctx;
+        if self.live {
+            frame.arms.push(Arm {
+                block: self.cur,
+                vars: self.vars[..frame.base].to_vec(),
+                value: v.filter(|_| frame.ret.is_some()),
+                live: true,
+            });
+        }
+        self.index = frame.outer_index;
+        self.self_val = frame.outer_self;
+        self.join(frame.arms, frame.ret)
+    }
+
+    fn yield_(&mut self, args: &[Option<Value>]) -> Option<Value> {
+        let callee_ctx = self.ctx;
+        let i = callee_ctx.expect("checked `yield` in an inlined method");
+        let frame = &mut self.frames[i];
+        let block = frame
+            .block
+            .take()
+            .expect("a frame's block is out only while it runs");
+        let outer_ctx = frame.outer_ctx;
+        let outer_index = std::mem::take(&mut frame.outer_index);
+        let outer_self = frame.outer_self;
+        let callee_index = std::mem::replace(&mut self.index, outer_index);
+        let callee_self = std::mem::replace(&mut self.self_val, outer_self);
+        self.ctx = outer_ctx;
+        let v = self.block_body(&block, args);
+        let frame = &mut self.frames[i];
+        frame.block = Some(block);
+        frame.outer_index = std::mem::replace(&mut self.index, callee_index);
+        frame.outer_self = std::mem::replace(&mut self.self_val, callee_self);
+        self.ctx = callee_ctx;
+        v
     }
 
     // Not a call with a closure: the block body is inlined into a loop, so
     // it reads and writes the caller's locals directly.
     fn iterate(
         &mut self,
-        node: &Node<'_>,
+        node: &Node<'pr>,
         method: MethodId,
         operands: &[Value],
-        block: &BlockNode<'_>,
+        block: &BlockNode<'pr>,
     ) -> Value {
         let recv = operands[0];
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
@@ -1687,7 +1831,7 @@ impl<'a> Lower<'a> {
         result.unwrap_or(recv)
     }
 
-    fn array(&mut self, node: &Node<'_>, array: &ruby_prism::ArrayNode<'_>) -> Value {
+    fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
         let Ty::Array(elem) = self.ty(node) else {
             unreachable!("checked array literal")
         };
@@ -1750,13 +1894,13 @@ impl<'a> Lower<'a> {
         obj
     }
 
-    fn ivar_get(&mut self, node: &Node<'_>) -> Option<Value> {
+    fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
         let offset = *self.table.ivars.get(&NodeId::of(node))?;
         let obj = self.self_val.expect("checked ivar inside a class");
         Some(self.node_value(node, |dst| Inst::IvarGet { dst, obj, offset }))
     }
 
-    fn ivar_set(&mut self, node: &Node<'_>, val: Option<Value>) {
+    fn ivar_set(&mut self, node: &Node<'pr>, val: Option<Value>) {
         let Some(&offset) = self.table.ivars.get(&NodeId::of(node)) else {
             return;
         };
@@ -1765,14 +1909,14 @@ impl<'a> Lower<'a> {
         self.push(Inst::IvarSet { obj, offset, val });
     }
 
-    fn resolved(&self, node: &Node<'_>) -> (MethodId, u32) {
+    fn resolved(&self, node: &Node<'pr>) -> (MethodId, u32) {
         let res = &self.table.calls[&NodeId::of(node)];
         (res.method, res.overload)
     }
 
     fn call(
         &mut self,
-        node: &Node<'_>,
+        node: &Node<'pr>,
         (method, overload): (MethodId, u32),
         operands: &[Value],
     ) -> Option<Value> {
@@ -1879,7 +2023,7 @@ impl<'a> Lower<'a> {
 
     // Not pairwise `StrConcat`: k parts would allocate k-1 times and recopy
     // the prefix each time.
-    fn interpolate(&mut self, string: &InterpolatedStringNode<'_>) -> Value {
+    fn interpolate(&mut self, string: &InterpolatedStringNode<'pr>) -> Value {
         let mut parts: SmallVec<[(Value, bool); 4]> = SmallVec::new();
         let mut literal_len = 0;
         for part in &string.parts() {
@@ -1960,7 +2104,7 @@ impl<'a> Lower<'a> {
         self.cur = ok;
     }
 
-    fn statements(&mut self, stmts: Option<StatementsNode<'_>>) -> Option<Value> {
+    fn statements(&mut self, stmts: Option<StatementsNode<'pr>>) -> Option<Value> {
         let mut last = None;
         for stmt in stmts.iter().flat_map(|s| s.body().iter()) {
             // Not lowered after `return`: nothing runs it, and joins in it
@@ -1992,7 +2136,7 @@ impl<'a> Lower<'a> {
         }
     }
 
-    fn logical(&mut self, left: &Node<'_>, right: &Node<'_>, and: bool) -> Value {
+    fn logical(&mut self, left: &Node<'pr>, right: &Node<'pr>, and: bool) -> Value {
         let l = self.expr(left).expect("checked bool");
         let (t, e) = self.split(l);
         let (eval_right, short) = if and { (t, e) } else { (e, t) };
@@ -2007,10 +2151,10 @@ impl<'a> Lower<'a> {
             .expect("bool has a run-time value")
     }
 
-    fn branches<'pr>(
+    fn branches(
         &mut self,
-        node: &Node<'_>,
-        predicate: &Node<'_>,
+        node: &Node<'pr>,
+        predicate: &Node<'pr>,
         then_: Option<StatementsNode<'pr>>,
         else_: impl FnOnce(&mut Self) -> Option<Value>,
     ) -> Option<Value> {
@@ -2028,7 +2172,7 @@ impl<'a> Lower<'a> {
         self.join([then_arm, else_arm], repr)
     }
 
-    fn join(&mut self, arms: [Arm; 2], result: Option<Repr>) -> Option<Value> {
+    fn join(&mut self, arms: impl IntoIterator<Item = Arm>, result: Option<Repr>) -> Option<Value> {
         let block = self.f.new_block();
         let mut live: SmallVec<[Arm; 2]> = SmallVec::new();
         for arm in arms {
@@ -2215,14 +2359,17 @@ impl<'a> Lower<'a> {
     // Not every live local: those the loop never assigns keep one value,
     // so only the assigned ones need header parameters.
     fn carry(&mut self, assigned: &Assigned<'_>, header: BlockId) -> Vec<(usize, Value)> {
-        let mut slots: Vec<usize> = assigned
-            .0
-            .iter()
-            .filter_map(|name| self.index.get(*name).copied())
-            .filter(|&i| matches!(self.vars.get(i), Some(Var::Val(_))))
-            .collect();
-        slots.sort_unstable();
-        slots.dedup();
+        let mut slots: Vec<usize> = if assigned.1 {
+            (0..self.vars.len()).collect()
+        } else {
+            let mut slots: Vec<usize> = (assigned.0.iter())
+                .filter_map(|name| self.index.get(*name).copied())
+                .collect();
+            slots.sort_unstable();
+            slots.dedup();
+            slots
+        };
+        slots.retain(|&i| matches!(self.vars.get(i), Some(Var::Val(_))));
         slots
             .into_iter()
             .map(|i| {
@@ -2246,7 +2393,7 @@ impl<'a> Lower<'a> {
 
     // Not a new scope for every local: only the block's own, which shadow
     // the caller's for the body and vanish after it.
-    fn block_body(&mut self, block: &BlockNode<'_>, yielded: &[Option<Value>]) -> Option<Value> {
+    fn block_body(&mut self, block: &BlockNode<'pr>, yielded: &[Option<Value>]) -> Option<Value> {
         let shadowed: SmallVec<[(&[u8], Option<Slot>); 4]> = block
             .locals()
             .iter()
@@ -2265,7 +2412,7 @@ impl<'a> Lower<'a> {
         v
     }
 
-    fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>, while_: bool) {
+    fn loop_(&mut self, predicate: &Node<'pr>, body: Option<StatementsNode<'pr>>, while_: bool) {
         let mut assigned = Assigned::default();
         assigned.visit(predicate);
         if let Some(b) = &body {
