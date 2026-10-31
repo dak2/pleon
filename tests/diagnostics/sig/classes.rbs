@@ -1,0 +1,42 @@
+class Pair
+  @a: Integer
+  @b: Integer
+
+  def initialize: (Integer a, Integer b) -> void
+  def sum: () -> Integer
+  def secret: () -> Integer
+
+  private
+
+  def hidden: () -> Integer
+end
+
+class Late
+  def ping: () -> Integer
+end
+
+class Missing
+end
+
+class Bare
+  @n: Integer
+
+  def initialize: () -> void
+end
+
+class Gate
+  def initialize: () -> void
+  def open: () -> Integer
+end
+
+class Arity
+  def initialize: (Integer a) -> void
+end
+
+class Outer
+  def initialize: () -> void
+end
+
+class Inner
+  def initialize: () -> void
+end

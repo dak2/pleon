@@ -1,0 +1,3 @@
+tests/diagnostics/class_undeclared.rb:1:1: error: `Unknown` has no RBS declaration; declare `class Unknown` under sig/
+tests/diagnostics/class_undeclared.rb:4:6: error: `Unknown` has no RBS declaration; declare `class Unknown` under sig/
+tests/diagnostics/class_undeclared.rb:5:6: error: `Missing` is declared at tests/diagnostics/sig/classes.rbs:18:1 but not defined

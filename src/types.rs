@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ruby_rbs::node::{
-    MethodDefinitionKind, MethodDefinitionNode, Node as RbsNode, RBSLocationRange,
+    ClassNode, MethodDefinitionKind, MethodDefinitionNode, Node as RbsNode, RBSLocationRange,
+    TypeNameNode,
 };
 use rustc_hash::FxHashMap;
 
@@ -44,13 +45,90 @@ pub enum Ty {
 pub struct MethodDecl {
     pub sig: Rc<FnSig>,
     pub void: bool,
+    pub private: bool,
     pub site: Rc<str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IvarDecl {
+    pub name: Rc<[u8]>,
+    pub ty: Ty,
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug)]
+pub struct ClassDecl {
+    pub name: Rc<str>,
+    pub site: Rc<str>,
+    pub ivars: Vec<IvarDecl>,
+    pub methods: FxHashMap<String, MethodDecl>,
+    pub size: u32,
+}
+
+impl ClassDecl {
+    pub fn ivar(&self, name: &[u8]) -> Option<&IvarDecl> {
+        self.ivars.iter().find(|i| &*i.name == name)
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct Env {
     pub object_methods: FxHashMap<String, MethodDecl>,
+    pub classes: Vec<ClassDecl>,
+    pub class_index: FxHashMap<String, ClassId>,
 }
+
+impl Env {
+    pub fn class(&self, id: ClassId) -> &ClassDecl {
+        &self.classes[id.0 as usize]
+    }
+
+    pub fn class_named(&self, name: &str) -> Option<ClassId> {
+        self.class_index.get(name).copied()
+    }
+
+    // Not `Debug`: diagnostics name types as Ruby code spells them.
+    pub fn ruby_name(&self, ty: &Ty) -> String {
+        match ty {
+            Ty::Int => "Integer".into(),
+            Ty::Float => "Float".into(),
+            Ty::Bool => "bool".into(),
+            Ty::Nil => "nil".into(),
+            Ty::Symbol => "Symbol".into(),
+            Ty::String => "String".into(),
+            Ty::Instance(c, _) => self.class(*c).name.to_string(),
+            _ => "an object".into(),
+        }
+    }
+}
+
+// Not only the types `SigLoader::ty` resolves: user classes must not shadow core
+// names that `Env::ruby_name` prints or that later milestones will type.
+const BUILTIN_CLASSES: &[&str] = &[
+    "Integer",
+    "String",
+    "Float",
+    "Symbol",
+    "NilClass",
+    "TrueClass",
+    "FalseClass",
+    "Proc",
+    "Array",
+    "Hash",
+    "Comparable",
+    "Module",
+    "Class",
+    "BasicObject",
+    "Kernel",
+];
+
+// Not the class index alone: core classes such as String own the low IDs.
+pub fn runtime_class_id(id: ClassId) -> u32 {
+    pleon_runtime::FIRST_USER_CLASS + id.0
+}
+
+// Not packed by size: one 8-byte slot per ivar keeps every offset aligned.
+const IVAR_SLOT: u32 = 8;
 
 pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
     let mut files = Vec::new();
@@ -86,27 +164,50 @@ fn collect_rbs(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
     let mut env = Env::default();
     let mut diags = Vec::new();
+    let mut parsed = Vec::with_capacity(sources.len());
     for (path, src) in sources {
         let path: Rc<str> = Rc::from(path.as_str());
-        let line_starts = std::iter::once(0).chain(line_ends(src)).collect();
-        let mut cx = SigLoader {
-            path: &path,
-            src,
-            line_starts,
-            env: &mut env,
-            diags: &mut diags,
-        };
         match ruby_rbs::node::parse(src) {
             Ok(sig) => {
-                for decl in sig.declarations().iter() {
-                    cx.declaration(&decl);
-                }
+                let line_starts: Vec<usize> = std::iter::once(0).chain(line_ends(src)).collect();
+                parsed.push((path, src, sig, line_starts));
             }
             // Not at the error's position: the binding returns only the message.
             Err(msg) => diags.push(Diagnostic::error_at(&path, src, 0, msg)),
         }
     }
+    // Not one pass: a signature may name a class declared later or in another file.
+    for pass in [Pass::Names, Pass::Members] {
+        for (path, src, sig, line_starts) in &parsed {
+            let mut cx = SigLoader {
+                path,
+                src,
+                line_starts,
+                env: &mut env,
+                diags: &mut diags,
+            };
+            for decl in sig.declarations().iter() {
+                cx.declaration(&decl, pass);
+            }
+        }
+    }
+    for class in &mut env.classes {
+        let mut next = size_of::<pleon_runtime::Header>() as u32;
+        for ivar in &mut class.ivars {
+            if ivar.ty.value_repr().is_some() {
+                ivar.offset = Some(next);
+                next += IVAR_SLOT;
+            }
+        }
+        class.size = next;
+    }
     (env, diags)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    Names,
+    Members,
 }
 
 fn line_ends(src: &str) -> impl Iterator<Item = usize> + '_ {
@@ -119,7 +220,7 @@ fn line_ends(src: &str) -> impl Iterator<Item = usize> + '_ {
 struct SigLoader<'a> {
     path: &'a Rc<str>,
     src: &'a str,
-    line_starts: Vec<usize>,
+    line_starts: &'a [usize],
     env: &'a mut Env,
     diags: &'a mut Vec<Diagnostic>,
 }
@@ -142,37 +243,93 @@ impl SigLoader<'_> {
     }
 
     // Not an error on other declarations: nothing can refer to them yet.
-    fn declaration(&mut self, decl: &RbsNode<'_>) {
+    fn declaration(&mut self, decl: &RbsNode<'_>, pass: Pass) {
         let RbsNode::Class(class) = decl else {
             return;
         };
-        let name = class.name();
-        if name.name().as_str() != "Object" || name.namespace().path().iter().next().is_some() {
+        let Some(name) = top_level(&class.name()) else {
+            if pass == Pass::Names {
+                self.error(class.location(), "namespaced classes are not supported yet");
+            }
             return;
-        }
+        };
         if class.type_params().iter().next().is_some() || class.super_class().is_some() {
-            self.error(
-                class.location(),
-                "`Object` takes no type parameters or superclass",
-            );
+            if pass == Pass::Names {
+                let msg =
+                    format!("`{name}`: type parameters and superclasses are not supported yet");
+                self.error(class.location(), msg);
+            }
             return;
         }
+        let owner = match name.as_str() {
+            "Object" => None,
+            _ if BUILTIN_CLASSES.contains(&name.as_str()) => {
+                if pass == Pass::Names {
+                    let msg = format!("reopening `{name}` is not supported");
+                    self.error(class.location(), msg);
+                }
+                return;
+            }
+            _ if pass == Pass::Names => {
+                if self.env.class_index.contains_key(&name) {
+                    return;
+                }
+                let id = ClassId(self.env.classes.len() as u32);
+                self.env.class_index.insert(name.clone(), id);
+                self.env.classes.push(ClassDecl {
+                    name: Rc::from(name.as_str()),
+                    site: self.site(class.location().start() as usize),
+                    ivars: Vec::new(),
+                    methods: FxHashMap::default(),
+                    size: 0,
+                });
+                return;
+            }
+            _ => self.env.class_named(&name),
+        };
+        if pass == Pass::Names {
+            return;
+        }
+        self.members(class, owner);
+    }
+
+    fn members(&mut self, class: &ClassNode<'_>, owner: Option<ClassId>) {
+        let mut private = false;
         for member in class.members().iter() {
             match member {
-                RbsNode::MethodDefinition(m) => self.method(&m),
-                RbsNode::Private(_) | RbsNode::Public(_) => {}
-                other => self.error(location(&other), "unsupported RBS member in `Object`"),
+                RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
+                RbsNode::Private(_) => private = true,
+                RbsNode::Public(_) => private = false,
+                RbsNode::InstanceVariable(v) if owner.is_some() => {
+                    let name: Rc<[u8]> = Rc::from(v.name().as_str().as_bytes());
+                    let Some(ty) = self.ty(&v.type_()) else {
+                        continue;
+                    };
+                    let class = &mut self.env.classes[owner.map_or(0, |c| c.0 as usize)];
+                    if class.ivar(&name).is_some() {
+                        let msg = format!("`{}` is declared twice", String::from_utf8_lossy(&name));
+                        self.error(v.location(), msg);
+                        continue;
+                    }
+                    class.ivars.push(IvarDecl {
+                        name,
+                        ty,
+                        offset: None,
+                    });
+                }
+                other => {
+                    let class = owner.map_or("Object", |c| &*self.env.class(c).name);
+                    let msg = format!("unsupported RBS member in `{class}`");
+                    self.error(location(&other), msg);
+                }
             }
         }
     }
 
-    fn method(&mut self, m: &MethodDefinitionNode<'_>) {
+    fn method(&mut self, m: &MethodDefinitionNode<'_>, owner: Option<ClassId>, private: bool) {
         let name = m.name().as_str().to_string();
         if m.kind() != MethodDefinitionKind::Instance {
-            self.error(
-                m.location(),
-                "only instance methods of `Object` are supported",
-            );
+            self.error(m.location(), "singleton methods are not supported yet");
             return;
         }
         let mut overloads = m.overloads().iter();
@@ -229,12 +386,19 @@ impl SigLoader<'_> {
         else {
             return;
         };
+        // Not public even when declared so: Ruby always makes `initialize` private.
+        let private = private || (owner.is_some() && name == "initialize");
         let decl = MethodDecl {
             sig: Rc::new(FnSig { params, ret }),
             void,
+            private,
             site: self.site(m.location().start() as usize),
         };
-        if self.env.object_methods.insert(name.clone(), decl).is_some() {
+        let methods = match owner {
+            None => &mut self.env.object_methods,
+            Some(c) => &mut self.env.classes[c.0 as usize].methods,
+        };
+        if methods.insert(name.clone(), decl).is_some() {
             self.error(m.location(), format!("`{name}` is declared twice"));
         }
     }
@@ -243,14 +407,15 @@ impl SigLoader<'_> {
         let ty = match node {
             RbsNode::BoolType(_) => Some(Ty::Bool),
             RbsNode::NilType(_) => Some(Ty::Nil),
-            RbsNode::ClassInstanceType(t)
-                if t.args().iter().next().is_none()
-                    && t.name().namespace().path().iter().next().is_none() =>
-            {
-                match t.name().name().as_str() {
-                    "Integer" => Some(Ty::Int),
-                    "String" => Some(Ty::String),
-                    _ => None,
+            RbsNode::ClassInstanceType(t) if t.args().iter().next().is_none() => {
+                match top_level(&t.name()).as_deref() {
+                    Some("Integer") => Some(Ty::Int),
+                    Some("String") => Some(Ty::String),
+                    Some(name) => self
+                        .env
+                        .class_named(name)
+                        .map(|c| Ty::Instance(c, Box::new([]))),
+                    None => None,
                 }
             }
             _ => None,
@@ -260,12 +425,19 @@ impl SigLoader<'_> {
                 // S3: `untyped` would let any value through unchecked.
                 RbsNode::AnyType(_) => "`untyped` is not allowed; write the type",
                 RbsNode::VoidType(_) => "`void` is only allowed as a return type",
-                _ => "unsupported type; only Integer, String, bool and nil are supported yet",
+                _ => {
+                    "unsupported type; only Integer, String, bool, nil and declared classes are supported yet"
+                }
             };
             self.error(location(node), msg);
         }
         ty
     }
+}
+
+fn top_level(name: &TypeNameNode<'_>) -> Option<String> {
+    let nested = name.namespace().path().iter().next().is_some();
+    (!nested).then(|| name.name().as_str().to_string())
 }
 
 fn location(node: &RbsNode<'_>) -> RBSLocationRange {
@@ -382,7 +554,7 @@ mod tests {
             diags,
             [
                 "s.rbs:2:11: error: `untyped` is not allowed; write the type",
-                "s.rbs:3:16: error: unsupported type; only Integer, String, bool and nil are supported yet",
+                "s.rbs:3:16: error: unsupported type; only Integer, String, bool, nil and declared classes are supported yet",
             ]
         );
     }
@@ -395,6 +567,42 @@ mod tests {
         assert_eq!(diags.len(), 2, "{diags:?}");
         assert!(diags[0].contains("overloads"));
         assert!(diags[1].contains("required positional"));
+    }
+
+    #[test]
+    fn loads_classes_with_forward_references_and_layout() {
+        let (env, diags) = load(
+            "class Line\n  @from: Point\n  @closed: bool\n  @none: nil\n  def length: () -> Integer\n  private\n  def helper: (Point p) -> void\nend\nclass Point\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let line = env.class(env.class_named("Line").unwrap());
+        let point = env.class_named("Point").unwrap();
+        assert_eq!(line.ivars[0].ty, Ty::Instance(point, Box::new([])));
+        let offsets: Vec<_> = line.ivars.iter().map(|i| i.offset).collect();
+        assert_eq!(offsets, [Some(8), Some(16), None]);
+        assert_eq!(line.size, 24);
+        assert!(!line.methods["length"].private);
+        assert!(line.methods["helper"].private);
+    }
+
+    #[test]
+    fn rejects_reopening_builtin_classes() {
+        for name in BUILTIN_CLASSES {
+            let (env, diags) = load(&format!("class {name}\nend\n"));
+            assert_eq!(
+                diags,
+                [format!(
+                    "s.rbs:1:1: error: reopening `{name}` is not supported"
+                )]
+            );
+            assert!(env.class_named(name).is_none());
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_classes_in_signatures() {
+        let (_, diags) = load("class A\n  def f: () -> B\nend\n");
+        assert_eq!(diags.len(), 1, "{diags:?}");
     }
 
     #[test]

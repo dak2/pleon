@@ -1,0 +1,2 @@
+tests/diagnostics/no_initialize.rb:1:1: error: `Bare` declares instance variables, so it must define `initialize` to assign them
+tests/diagnostics/no_initialize.rb:4:1: error: `Pair` declares instance variables, so it must define `initialize` to assign them

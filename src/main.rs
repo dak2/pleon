@@ -190,7 +190,7 @@ fn check(
         &unit,
         &checked,
         &codegen::unit_symbol(unit_name),
-        |m| codegen::method_symbol("Object", m, false),
+        |c, m| codegen::method_symbol(c.unwrap_or("Object"), m, false),
     ))
 }
 

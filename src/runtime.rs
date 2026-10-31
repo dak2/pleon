@@ -1,4 +1,4 @@
-use std::alloc::{Layout, alloc, handle_alloc_error};
+use std::alloc::{Layout, alloc, alloc_zeroed, handle_alloc_error};
 use std::io::{BufWriter, Stdout, Write};
 use std::sync::Mutex;
 
@@ -20,6 +20,7 @@ pub struct Header {
 
 // Not assigned by the glue unit: core classes have fixed IDs.
 pub const CLASS_STRING: u32 = 1;
+pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
 pub const FLAG_ASCII: u32 = 2;
@@ -77,6 +78,29 @@ fn capacity_overflow() -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_init() {}
+
+// Not freed: the GC lands later, and until then programs are short-lived.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64) -> *mut Header {
+    let layout = usize::try_from(size)
+        .ok()
+        .and_then(|s| Layout::from_size_align(s, align_of::<u64>()).ok())
+        .filter(|l| l.size() >= size_of::<Header>())
+        .unwrap_or_else(|| capacity_overflow());
+    // SAFETY: the layout covers at least the header, so it is non-zero.
+    let obj = unsafe { alloc_zeroed(layout) }.cast::<Header>();
+    if obj.is_null() {
+        handle_alloc_error(layout);
+    }
+    // SAFETY: `obj` is a fresh allocation that starts with a header.
+    unsafe {
+        obj.write(Header {
+            class_id: class_id as u32,
+            flags: 0,
+        });
+    }
+    obj
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_shutdown() {

@@ -1,0 +1,63 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = const 16
+  v2 = const 18
+  v3 = call.runtime alloc(v1, v2)
+  call f1(v3, v0)
+  v4 = const 24
+  v5 = const 19
+  v6 = call.runtime alloc(v4, v5)
+  call f3(v6, v3)
+  v7 = call f4(v6)
+  call.runtime puts_i64(v7)
+  v8 = call f5(v6)
+  v9 = call f2(v8)
+  call.runtime puts_i64(v9)
+  v10 = call f6(v6)
+  call.runtime puts_bool(v10)
+  call f7(v6)
+  v11 = call f6(v6)
+  call.runtime puts_bool(v11)
+  ret
+}
+fn Point#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 8, v1
+  ret
+}
+fn Point#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  ret v1
+}
+fn Holder#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 8, v1
+  v2 = const false
+  ivar.set v0, 16, v2
+  ret
+}
+fn Holder#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  v2 = call f2(v1)
+  ret v2
+}
+fn Holder#point {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  ret v1
+}
+fn Holder#on {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Holder#toggle {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = bnot v1
+  ivar.set v0, 16, v2
+  ret
+}

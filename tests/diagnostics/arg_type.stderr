@@ -1,2 +1,2 @@
 tests/diagnostics/arg_type.rb:5:13: error: type mismatch: `square` expects Integer, got bool
-tests/diagnostics/arg_type.rb:6:6: error: wrong number of arguments to `square`
+tests/diagnostics/arg_type.rb:6:6: error: wrong number of arguments to `square` (given 2, expected 1)

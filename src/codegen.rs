@@ -17,6 +17,7 @@ use inkwell::targets::{
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, GlobalValue, IntValue, PhiValue,
+    PointerValue,
 };
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use pleon_runtime::{CLASS_STRING, FLAG_ASCII, FLAG_STATIC, Header, RString};
@@ -638,6 +639,20 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.b().build_float_add(a, b, "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::IvarGet { dst, obj, offset } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("ivar without a value")?;
+                let slot = self.ivar_slot(*obj, *offset)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IvarSet { obj, offset, val } => {
+                let slot = self.ivar_slot(*obj, *offset)?;
+                let v = self.get(*val)?;
+                self.b().build_store(slot, v).map_err(err)?;
+            }
             Inst::CallStatic { dst, func, args } => {
                 let f = *self
                     .fns
@@ -676,6 +691,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             }
         }
         Ok(())
+    }
+
+    fn ivar_slot(&self, obj: Value, offset: u32) -> Result<PointerValue<'ctx>, String> {
+        let obj = self.get(obj)?.into_pointer_value();
+        let i8t = self.unit.ctx.i8_type();
+        let at = self.unit.ctx.i64_type().const_int(u64::from(offset), false);
+        // SAFETY: the offset comes from the class layout, inside the allocation.
+        unsafe { self.b().build_in_bounds_gep(i8t, obj, &[at], "") }.map_err(err)
     }
 
     fn truthy(&self, v: Value) -> Result<IntValue<'ctx>, String> {

@@ -1,0 +1,155 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = const "steps"
+  v2 = const 32
+  v3 = const 16
+  v4 = call.runtime alloc(v2, v3)
+  call f1(v4, v0, v1)
+  jump b1
+b1:
+  v5 = call f4(v4)
+  v6 = bnot v5
+  br v6, b2, b3
+b2:
+  v7 = const 4
+  v8 = call f2(v4, v7)
+  jump b1
+b3:
+  v9 = call f3(v4)
+  call.runtime puts_i64(v9)
+  v10 = call f5(v4)
+  call.runtime puts_str(v10)
+  call f6(v4)
+  v11 = call f3(v4)
+  call.runtime puts_i64(v11)
+  v12 = const 1
+  v13 = const 2
+  v14 = const 24
+  v15 = const 17
+  v16 = call.runtime alloc(v14, v15)
+  call f8(v16, v12, v13)
+  v17 = const 3
+  v18 = const 4
+  v19 = const 24
+  v20 = const 17
+  v21 = call.runtime alloc(v19, v20)
+  call f8(v21, v17, v18)
+  v22 = call f11(v16, v21)
+  v23 = call f9(v22)
+  call.runtime puts_i64(v23)
+  v24 = call f10(v22)
+  call.runtime puts_i64(v24)
+  v25 = const 2
+  v26 = const -1
+  v27 = const 24
+  v28 = const 17
+  v29 = call.runtime alloc(v27, v28)
+  call f8(v29, v25, v26)
+  v30 = call f12(v22, v29)
+  call.runtime puts_i64(v30)
+  ret
+}
+fn Counter#initialize {
+b0(v0: Ptr, v1: I64, v2: Ptr):
+  ivar.set v0, 8, v1
+  ivar.set v0, 16, v2
+  v3 = const false
+  ivar.set v0, 24, v3
+  ret
+}
+fn Counter#step {
+b0(v0: Ptr, v1: I64):
+  v2 = ivar.get v0, 8
+  v3 = iadd.ovf v2, v1 else b1
+  ivar.set v0, 8, v3
+  v4 = ivar.get v0, 8
+  v5 = const 10
+  v6 = icmp.sge v4, v5
+  ivar.set v0, 24, v6
+  ret v0
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn Counter#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  ret v1
+}
+fn Counter#done {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn Counter#report {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const ": "
+  v3 = call f3(v0)
+  v4 = const 2
+  v5 = call.runtime strbuf_new(v4)
+  call.runtime strbuf_push_str(v5, v1)
+  call.runtime strbuf_push_str(v5, v2)
+  call.runtime strbuf_push_int(v5, v3)
+  v6 = call.runtime strbuf_finish(v5)
+  ret v6
+}
+fn Counter#reset {
+b0(v0: Ptr):
+  v1 = const 0
+  call f7(v0, v1)
+  ret
+}
+fn Counter#restart {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 8, v1
+  ret
+}
+fn Vec2#initialize {
+b0(v0: Ptr, v1: I64, v2: I64):
+  ivar.set v0, 8, v1
+  ivar.set v0, 16, v2
+  ret
+}
+fn Vec2#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  ret v1
+}
+fn Vec2#y {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Vec2#add {
+b0(v0: Ptr, v1: Ptr):
+  v2 = ivar.get v0, 8
+  v3 = call f9(v1)
+  v4 = iadd.ovf v2, v3 else b1
+  v5 = ivar.get v0, 16
+  v6 = call f10(v1)
+  v7 = iadd.ovf v5, v6 else b1
+  v8 = const 24
+  v9 = const 17
+  v10 = call.runtime alloc(v8, v9)
+  call f8(v10, v4, v7)
+  ret v10
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn Vec2#dot {
+b0(v0: Ptr, v1: Ptr):
+  v2 = call f9(v0)
+  v3 = call f9(v1)
+  v4 = imul.ovf v2, v3 else b1
+  v5 = call f10(v0)
+  v6 = call f10(v1)
+  v7 = imul.ovf v5, v6 else b1
+  v8 = iadd.ovf v4, v7 else b1
+  ret v8
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}

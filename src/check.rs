@@ -9,7 +9,7 @@ use smallvec::SmallVec;
 use crate::diag::Diagnostic;
 use crate::front::{self, SourceUnit};
 use crate::mir::RuntimeFn;
-use crate::types::{Env, FnSig, MethodDecl, Ty};
+use crate::types::{self, ClassId, Env, FnSig, MethodDecl, Ty};
 
 // Not Prism's `node_id`: ruby-prism 2.1 does not expose it. Spans are unique
 // among the nodes M0 keys (literals and calls; parentheses are transparent).
@@ -259,8 +259,16 @@ pub struct Narrowing {
 #[derive(Debug, Clone)]
 pub struct DefInfo {
     pub name: String,
+    pub class: Option<(ClassId, Rc<str>)>,
     pub decl: MethodDecl,
     pub node: NodeId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewInfo {
+    pub class_id: u32,
+    pub size: u32,
+    pub init: Option<usize>,
 }
 
 #[derive(Debug, Default)]
@@ -269,6 +277,8 @@ pub struct TypeTable {
     pub node_types: FxHashMap<NodeId, Ty>,
     pub calls: FxHashMap<NodeId, Resolution>,
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
+    pub ivars: FxHashMap<NodeId, u32>,
+    pub news: FxHashMap<NodeId, NewInfo>,
 }
 
 #[derive(Debug, Default)]
@@ -290,7 +300,11 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
         sigs: Sigs::default(),
         reachable: true,
         method: None,
+        class: None,
+        in_init: false,
         defs: FxHashMap::default(),
+        classes: FxHashMap::default(),
+        class_items: Vec::new(),
         latest: Vec::new(),
     };
     cx.diagnostics = front::validate(unit);
@@ -299,11 +313,19 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
     }
     cx.collect_defs();
     for stmt in &unit.statements() {
-        match stmt.as_def_node() {
-            Some(def) => cx.def(&stmt, &def),
-            None => {
-                cx.expr(&stmt, false);
+        if let Some(def) = stmt.as_def_node() {
+            cx.def(&stmt, &def, None);
+        } else if let Some(class) = stmt.as_class_node() {
+            let Some(c) = cx.defined_class(&stmt, &class) else {
+                continue;
+            };
+            for d in front::class_body(&class) {
+                if let Some(def) = d.as_def_node() {
+                    cx.def(&d, &def, Some(c));
+                }
             }
+        } else {
+            cx.expr(&stmt, false);
         }
     }
     if cx.diagnostics.is_empty() {
@@ -314,12 +336,16 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
 }
 
 // Not flow-sensitive types yet: joining differing types needs unions.
+// Not a separate map for ivars: `initialize` needs the same
+// definite-assignment checks as locals, keyed by their `@` names.
 #[derive(Default)]
 struct Locals {
-    index: FxHashMap<Box<[u8]>, usize>,
+    index: FxHashMap<Rc<[u8]>, usize>,
     types: Vec<Option<Ty>>,
     defined: Vec<bool>,
 }
+
+type DefEntry = (Option<ClassId>, usize, u32);
 
 struct Checker<'a, 'u> {
     unit: &'a SourceUnit<'u>,
@@ -331,18 +357,39 @@ struct Checker<'a, 'u> {
     sigs: Sigs,
     reachable: bool,
     method: Option<MethodDecl>,
-    defs: FxHashMap<String, (usize, u32)>,
+    class: Option<ClassId>,
+    in_init: bool,
+    defs: FxHashMap<Box<str>, SmallVec<[DefEntry; 1]>>,
+    classes: FxHashMap<ClassId, (usize, u32)>,
+    class_items: Vec<(ClassId, u32)>,
     latest: Vec<usize>,
 }
 
+enum Use<'a> {
+    Exit,
+    SelfRef,
+    Call(&'a str),
+}
+
+enum Callee<'pr> {
+    Implicit(&'pr [u8]),
+    Explicit(&'pr [u8]),
+    New(&'pr [u8]),
+}
+
 #[derive(Default)]
-struct Callees<'pr>(Vec<&'pr [u8]>);
+struct Callees<'pr>(Vec<Callee<'pr>>);
 
 impl<'pr> Visit<'pr> for Callees<'pr> {
     fn visit_call_node(&mut self, node: &CallNode<'pr>) {
-        if node.receiver().is_none() {
-            self.0.push(node.name().as_slice());
-        }
+        let name = node.name().as_slice();
+        self.0.push(match node.receiver() {
+            None => Callee::Implicit(name),
+            Some(r) => match r.as_constant_read_node() {
+                Some(c) => Callee::New(c.name().as_slice()),
+                None => Callee::Explicit(name),
+            },
+        });
         ruby_prism::visit_call_node(self, node);
     }
 }
@@ -355,75 +402,95 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
 }
 
 impl Checker<'_, '_> {
+    fn defined_class(&self, node: &Node<'_>, class: &ruby_prism::ClassNode<'_>) -> Option<ClassId> {
+        let c = self.env.class_named(&front::class_name(class))?;
+        let &(_, start) = self.classes.get(&c)?;
+        (start == NodeId::of(node).start).then_some(c)
+    }
+
+    fn def_entry(&self, class: Option<ClassId>, name: &str) -> Option<(usize, u32)> {
+        let entries = self.defs.get(name)?;
+        let &(_, index, start) = entries.iter().find(|e| e.0 == class)?;
+        Some((index, start))
+    }
+
     fn collect_defs(&mut self) {
         let mut called = Vec::new();
         for stmt in &self.unit.statements() {
-            let Some(def) = stmt.as_def_node() else {
-                continue;
-            };
-            let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
-            if self.defs.contains_key(&name) {
-                self.error::<()>(&stmt, format!("`{name}` is defined twice"));
+            if let Some(def) = stmt.as_def_node() {
+                self.collect_def(&stmt, &def, None, false, &mut called);
                 continue;
             }
-            let Some(decl) = self.env.object_methods.get(&name) else {
-                let msg = format!(
-                    "`{name}` has no RBS declaration; declare it in `class Object` under sig/"
-                );
+            let Some(class) = stmt.as_class_node() else {
+                continue;
+            };
+            let name = front::class_name(&class);
+            let Some(c) = self.env.class_named(&name) else {
+                let msg =
+                    format!("`{name}` has no RBS declaration; declare `class {name}` under sig/");
                 self.error::<()>(&stmt, msg);
                 continue;
             };
-            let params = def.parameters().map_or(0, |p| p.requireds().len());
-            if params != decl.sig.params.len() {
-                let msg = format!(
-                    "`{name}` takes {} parameters as declared at {}, but defines {params}",
-                    decl.sig.params.len(),
-                    decl.site
-                );
+            if self.class_items.iter().any(|&(d, _)| d == c) {
+                let msg = format!("`{name}` is defined twice; reopening classes is not supported");
                 self.error::<()>(&stmt, msg);
                 continue;
             }
-            let node = NodeId::of(&stmt);
-            self.defs
-                .insert(name.clone(), (self.checked.table.defs.len(), node.start));
-            self.checked.table.defs.push(DefInfo {
-                name,
-                decl: decl.clone(),
-                node,
-            });
-            let mut callees = Callees::default();
-            if let Some(body) = def.body() {
-                callees.visit(&body);
+            self.class_items.push((c, NodeId::of(&stmt).start));
+            let mut private = false;
+            for d in front::class_body(&class) {
+                match d.as_def_node() {
+                    Some(def) => self.collect_def(&d, &def, Some(c), private, &mut called),
+                    None => private = front::visibility(&d).expect("validated class body"),
+                }
             }
-            called.push(callees.0);
+            let decl = self.env.class(c);
+            let unassigned = decl.ivars.iter().any(|i| i.ty != Ty::Nil);
+            if unassigned && self.def_entry(Some(c), "initialize").is_none() {
+                let msg = format!(
+                    "`{name}` declares instance variables, so it must define `initialize` to assign them"
+                );
+                self.error::<()>(&stmt, msg);
+            }
         }
-        let callees: Vec<SmallVec<[usize; 4]>> = called
+        let defs = self.checked.table.defs.len();
+        for (k, &(c, start)) in self.class_items.iter().enumerate() {
+            self.classes.insert(c, (defs + k, start));
+        }
+        let mut edges: Vec<SmallVec<[usize; 4]>> = called
             .iter()
-            .map(|names| {
-                let mut ids: SmallVec<[usize; 4]> = names
-                    .iter()
-                    .filter_map(|n| self.defs.get(&*String::from_utf8_lossy(n)))
-                    .map(|&(i, _)| i)
-                    .collect();
+            .enumerate()
+            .map(|(i, names)| {
+                let owner = self.checked.table.defs[i].class.as_ref().map(|c| c.0);
+                let mut ids = SmallVec::new();
+                for callee in names {
+                    self.callee_items(owner, callee, &mut ids);
+                }
                 ids.sort_unstable();
                 ids.dedup();
                 ids
             })
             .collect();
-        let defs = &self.checked.table.defs;
-        let mut seen = vec![false; defs.len()];
+        for &(c, _) in &self.class_items {
+            let init = self.def_entry(Some(c), "initialize");
+            edges.push(init.map(|(i, _)| i).into_iter().collect());
+        }
+        let starts: Vec<u32> = (self.checked.table.defs.iter().map(|d| d.node.start))
+            .chain(self.class_items.iter().map(|&(_, s)| s))
+            .collect();
+        let mut seen = vec![false; starts.len()];
         let mut stack = Vec::new();
-        self.latest = (0..defs.len())
+        self.latest = (0..starts.len())
             .map(|root| {
                 seen.fill(false);
                 seen[root] = true;
                 stack.push(root);
                 let mut late = root;
                 while let Some(i) = stack.pop() {
-                    if defs[i].node.start > defs[late].node.start {
+                    if starts[i] > starts[late] {
                         late = i;
                     }
-                    for &j in &callees[i] {
+                    for &j in &edges[i] {
                         if !std::mem::replace(&mut seen[j], true) {
                             stack.push(j);
                         }
@@ -434,9 +501,107 @@ impl Checker<'_, '_> {
             .collect();
     }
 
-    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'_>) {
+    // Not resolved by type: bodies are not checked yet, so an explicit call
+    // may reach any class's method of that name.
+    fn callee_items(
+        &self,
+        owner: Option<ClassId>,
+        callee: &Callee<'_>,
+        out: &mut SmallVec<[usize; 4]>,
+    ) {
+        let def = |class: Option<ClassId>, name: &[u8]| {
+            let name = String::from_utf8_lossy(name);
+            self.def_entry(class, &name).map(|(i, _)| i)
+        };
+        match *callee {
+            Callee::Implicit(name) => {
+                out.extend(owner.and_then(|c| def(Some(c), name)));
+                out.extend(def(None, name));
+            }
+            Callee::Explicit(name) => {
+                let entries = self.defs.get(&*String::from_utf8_lossy(name));
+                for entry in entries.into_iter().flatten().filter(|e| e.0.is_some()) {
+                    out.push(entry.1);
+                }
+            }
+            Callee::New(class) => {
+                let class = self.env.class_named(&String::from_utf8_lossy(class));
+                let item = class.and_then(|c| self.classes.get(&c));
+                out.extend(item.map(|&(i, _)| i));
+            }
+        }
+    }
+
+    fn collect_def<'pr>(
+        &mut self,
+        node: &Node<'pr>,
+        def: &ruby_prism::DefNode<'pr>,
+        class: Option<ClassId>,
+        private: bool,
+        called: &mut Vec<Vec<Callee<'pr>>>,
+    ) {
+        let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
+        if self.def_entry(class, &name).is_some() {
+            self.error::<()>(node, format!("`{name}` is defined twice"));
+            return;
+        }
+        let (methods, owner) = match class {
+            None => (&self.env.object_methods, "Object"),
+            Some(c) => (&self.env.class(c).methods, &*self.env.class(c).name),
+        };
+        let Some(decl) = methods.get(&name) else {
+            let msg = format!(
+                "`{}` has no RBS declaration; declare it in `class {owner}` under sig/",
+                name
+            );
+            self.error::<()>(node, msg);
+            return;
+        };
+        // Not for `initialize`: Ruby makes it private wherever it is defined.
+        if class.is_some() && name != "initialize" && private != decl.private {
+            let (rb, rbs) = if private {
+                ("private", "public")
+            } else {
+                ("public", "private")
+            };
+            let msg = format!(
+                "`{}` is {rb} here but {rbs} as declared at {}",
+                name, decl.site
+            );
+            self.error::<()>(node, msg);
+        }
+        let params = def.parameters().map_or(0, |p| p.requireds().len());
+        if params != decl.sig.params.len() {
+            let msg = format!(
+                "`{}` takes {} parameters as declared at {}, but defines {params}",
+                name,
+                decl.sig.params.len(),
+                decl.site
+            );
+            self.error::<()>(node, msg);
+        }
+        let id = NodeId::of(node);
+        let entry = (class, self.checked.table.defs.len(), id.start);
+        self.defs
+            .entry(name.as_str().into())
+            .or_default()
+            .push(entry);
+        self.checked.table.defs.push(DefInfo {
+            name,
+            class: class.map(|c| (c, Rc::clone(&self.env.class(c).name))),
+            decl: decl.clone(),
+            node: id,
+        });
+        let mut callees = Callees::default();
+        if let Some(body) = def.body() {
+            callees.visit(&body);
+        }
+        called.push(callees.0);
+    }
+
+    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'_>, class: Option<ClassId>) {
         let name = String::from_utf8_lossy(def.name().as_slice());
-        let Some(&(index, start)) = self.defs.get(&*name) else {
+        let Some((index, start)) = self.def_entry(class, &name) else {
             return;
         };
         if start != NodeId::of(node).start {
@@ -444,6 +609,15 @@ impl Checker<'_, '_> {
         }
         let decl = self.checked.table.defs[index].decl.clone();
         let outer = (std::mem::take(&mut self.locals), self.reachable);
+        self.class = class;
+        self.in_init = class.is_some() && name == "initialize";
+        if let Some(c) = class {
+            for ivar in &self.env.class(c).ivars {
+                // Not unassigned for nil: Ruby starts every ivar as nil.
+                let assigned = !self.in_init || ivar.ty == Ty::Nil;
+                self.declare(&ivar.name, ivar.ty.clone(), assigned);
+            }
+        }
         let params = def.parameters().map(|p| p.requireds());
         for (p, ty) in params.iter().flat_map(|p| p.iter()).zip(&decl.sig.params) {
             let p = p.as_required_parameter_node().expect("validated parameter");
@@ -455,14 +629,50 @@ impl Checker<'_, '_> {
         if let Some(ty) = ty.filter(|ty| self.reachable && !decl.void && ty != &decl.sig.ret) {
             let msg = format!(
                 "`{name}` must return {} as declared at {}, but returns {}",
-                ruby_name(&decl.sig.ret),
+                self.env.ruby_name(&decl.sig.ret),
                 decl.site,
-                ruby_name(&ty)
+                self.env.ruby_name(&ty)
             );
             self.error::<()>(node, msg);
         }
+        if self.reachable {
+            self.initialized(node, Use::Exit);
+        }
         self.method = None;
+        self.class = None;
+        self.in_init = false;
         (self.locals, self.reachable) = outer;
+    }
+
+    fn declare(&mut self, name: &Rc<[u8]>, ty: Ty, assigned: bool) {
+        let i = self.locals.types.len();
+        self.locals.index.insert(Rc::clone(name), i);
+        self.locals.types.push(Some(ty));
+        self.locals.defined.resize(i + 1, false);
+        self.locals.defined[i] = assigned;
+    }
+
+    // Not checked outside `initialize`: once it returns, every ivar is set.
+    fn initialized(&mut self, node: &Node<'_>, used: Use<'_>) -> Option<()> {
+        let Some(c) = self.class.filter(|_| self.in_init) else {
+            return Some(());
+        };
+        let missing = self.env.class(c).ivars.iter().find(|ivar| {
+            let i = self.locals.index[&*ivar.name];
+            !self.locals.defined.get(i).copied().unwrap_or(false)
+        });
+        let Some(missing) = missing else {
+            return Some(());
+        };
+        let ivar = String::from_utf8_lossy(&missing.name);
+        let msg = match used {
+            Use::Exit => format!("`initialize` must assign `{ivar}` on every path"),
+            Use::SelfRef => format!("`self` is used before `{ivar}` is assigned on every path"),
+            Use::Call(name) => {
+                format!("`{name}` is called before `{ivar}` is assigned on every path")
+            }
+        };
+        self.error(node, msg)
     }
 
     fn return_(&mut self, node: &Node<'_>, ret: &ruby_prism::ReturnNode<'_>) -> Option<Ty> {
@@ -478,14 +688,36 @@ impl Checker<'_, '_> {
         if let Some(ty) = ty.filter(|ty| !decl.void && ty != &decl.sig.ret) {
             let msg = format!(
                 "must return {} as declared at {}, got {}",
-                ruby_name(&decl.sig.ret),
+                self.env.ruby_name(&decl.sig.ret),
                 decl.site,
-                ruby_name(&ty)
+                self.env.ruby_name(&ty)
             );
             self.error::<()>(node, msg);
         }
+        self.initialized(node, Use::Exit);
         self.reachable = false;
         Some(Ty::Nil)
+    }
+
+    fn ivar(&mut self, node: &Node<'_>, name: &[u8]) -> Option<()> {
+        let c = self.class.expect("validated ivar is in a class");
+        let class = self.env.class(c);
+        match class.ivar(name) {
+            Some(ivar) => {
+                if let Some(offset) = ivar.offset {
+                    record(&mut self.checked.table.ivars, node, offset);
+                }
+                Some(())
+            }
+            None => {
+                let msg = format!(
+                    "`{}` is not declared in `class {}`",
+                    String::from_utf8_lossy(name),
+                    class.name
+                );
+                self.error(node, msg)
+            }
+        }
     }
 
     // Not a fallback type after an error: that would report one mistake many times.
@@ -509,7 +741,7 @@ impl Checker<'_, '_> {
                     None => {}
                     Some((Some(Ty::Int | Ty::String), _)) => {}
                     Some((Some(ty), e)) => {
-                        let msg = format!("cannot interpolate {} yet", ruby_name(&ty));
+                        let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
                         ok = self.error::<()>(&e, msg).is_some();
                     }
                     Some((None, _)) => ok = false,
@@ -528,14 +760,29 @@ impl Checker<'_, '_> {
             let ty = self.expr(&w.value(), true);
             self.assign(node, w.name().as_slice(), ty)?
         } else if let Some(w) = node.as_local_variable_operator_write_node() {
+            self.operator_write(
+                node,
+                w.name().as_slice(),
+                w.binary_operator().as_slice(),
+                w.value(),
+            )?
+        } else if let Some(r) = node.as_instance_variable_read_node() {
+            let name = r.name().as_slice();
+            self.ivar(node, name)?;
+            self.read(node, name)?
+        } else if let Some(w) = node.as_instance_variable_write_node() {
             let name = w.name().as_slice();
-            let receiver = self.read(node, name);
-            let op = String::from_utf8_lossy(w.binary_operator().as_slice());
-            let ty = match receiver {
-                Some(r) => self.call(node, &op, Some(r), &[w.value()], true),
-                None => None,
-            };
+            let ty = self.expr(&w.value(), true);
+            self.ivar(node, name)?;
             self.assign(node, name, ty)?
+        } else if let Some(w) = node.as_instance_variable_operator_write_node() {
+            let name = w.name().as_slice();
+            self.ivar(node, name)?;
+            self.operator_write(node, name, w.binary_operator().as_slice(), w.value())?
+        } else if node.as_self_node().is_some() {
+            self.initialized(node, Use::SelfRef)?;
+            let c = self.class.expect("validated `self` is in a class");
+            Ty::Instance(c, Box::new([]))
         } else if let Some(n) = node.as_and_node() {
             self.logical(&n.left(), &n.right())?
         } else if let Some(n) = node.as_or_node() {
@@ -564,15 +811,23 @@ impl Checker<'_, '_> {
             self.return_(node, &ret)?
         } else if let Some(call) = node.as_call_node() {
             let name = String::from_utf8_lossy(call.name().as_slice());
-            let receiver = match call.receiver() {
-                Some(r) => Some(self.expr(&r, true)?),
-                None => None,
-            };
             let args: SmallVec<[Node<'_>; 1]> = call
                 .arguments()
                 .map(|a| a.arguments().iter().collect())
                 .unwrap_or_default();
-            self.call(node, &name, receiver, &args, used)?
+            let receiver = call.receiver();
+            if let Some(class) = receiver.as_ref().and_then(|r| r.as_constant_read_node()) {
+                self.new_(node, class.name().as_slice(), &args)?
+            } else {
+                let explicit_self = receiver
+                    .as_ref()
+                    .is_some_and(|r| r.as_self_node().is_some());
+                let receiver = match receiver {
+                    Some(r) => Some(self.expr(&r, true)?),
+                    None => None,
+                };
+                self.call(node, &name, receiver, explicit_self, &args, used)?
+            }
         } else {
             unreachable!("validated")
         };
@@ -580,11 +835,138 @@ impl Checker<'_, '_> {
         Some(ty)
     }
 
+    fn operator_write(
+        &mut self,
+        node: &Node<'_>,
+        name: &[u8],
+        op: &[u8],
+        value: Node<'_>,
+    ) -> Option<Ty> {
+        let receiver = self.read(node, name);
+        let op = String::from_utf8_lossy(op);
+        let ty = match receiver {
+            Some(r) => self.call(node, &op, Some(r), false, &[value], true),
+            None => None,
+        };
+        self.assign(node, name, ty)
+    }
+
+    fn new_(&mut self, node: &Node<'_>, class: &[u8], args: &[Node<'_>]) -> Option<Ty> {
+        let arg_tys: SmallVec<[Option<Ty>; 1]> = args.iter().map(|a| self.expr(a, true)).collect();
+        let name = String::from_utf8_lossy(class);
+        let Some(c) = self.env.class_named(&name) else {
+            let msg = format!("`{name}` has no RBS declaration; declare `class {name}` under sig/");
+            return self.error(node, msg);
+        };
+        let decl = self.env.class(c);
+        let Some(&(item, _)) = self.classes.get(&c) else {
+            let msg = format!("`{name}` is declared at {} but not defined", decl.site);
+            return self.error(node, msg);
+        };
+        self.ordered(node, item)?;
+        let (init, params) = match decl.methods.get("initialize") {
+            Some(m) => {
+                let Some((i, _)) = self.def_entry(Some(c), "initialize") else {
+                    let msg = format!(
+                        "`{name}#initialize` is declared at {} but not defined",
+                        m.site
+                    );
+                    return self.error(node, msg);
+                };
+                (Some(i), m.sig.params.as_slice())
+            }
+            None => (None, &[][..]),
+        };
+        if !self.args(node, "new", args, arg_tys, params) {
+            return None;
+        }
+        let info = NewInfo {
+            class_id: types::runtime_class_id(c),
+            size: decl.size,
+            init,
+        };
+        record(&mut self.checked.table.news, node, info);
+        Some(Ty::Instance(c, Box::new([])))
+    }
+
+    // Not only the callee itself: Ruby raises when any method it reaches is
+    // still undefined at the call.
+    fn ordered(&mut self, node: &Node<'_>, item: usize) -> Option<()> {
+        if self.method.is_some() {
+            return Some(());
+        }
+        let late = self.latest[item];
+        let defs = self.checked.table.defs.len();
+        if self.item_start(late) <= NodeId::of(node).start {
+            return Some(());
+        }
+        let msg = if late == item {
+            let what = if item >= defs { "used" } else { "called" };
+            format!(
+                "`{}` is {what} before its definition",
+                self.item_label(item)
+            )
+        } else {
+            let verb = if item >= defs { "needs" } else { "calls" };
+            format!(
+                "`{}` {verb} `{}` before its definition",
+                self.item_label(item),
+                self.item_label(late)
+            )
+        };
+        self.error(node, msg)
+    }
+
+    fn item_start(&self, item: usize) -> u32 {
+        match self.checked.table.defs.get(item) {
+            Some(d) => d.node.start,
+            None => self.class_items[item - self.checked.table.defs.len()].1,
+        }
+    }
+
+    fn item_label(&self, item: usize) -> String {
+        match self.checked.table.defs.get(item) {
+            Some(DefInfo {
+                name,
+                class: Some((_, c)),
+                ..
+            }) => format!("{c}#{name}"),
+            Some(d) => d.name.clone(),
+            None => {
+                let (c, _) = self.class_items[item - self.checked.table.defs.len()];
+                self.env.class(c).name.to_string()
+            }
+        }
+    }
+
+    fn user_method(
+        &mut self,
+        node: &Node<'_>,
+        class: Option<ClassId>,
+        name: &str,
+        decl: &MethodDecl,
+        used: bool,
+    ) -> Option<MethodId> {
+        let Some((index, _)) = self.def_entry(class, name) else {
+            let msg = format!("`{name}` is declared at {} but not defined", decl.site);
+            return self.error(node, msg);
+        };
+        self.ordered(node, index)?;
+        if decl.void && used {
+            return self.error(
+                node,
+                format!("`{name}` returns void; its value cannot be used"),
+            );
+        }
+        Some(MethodId::def(index))
+    }
+
     fn call(
         &mut self,
         node: &Node<'_>,
         name: &str,
         receiver: Option<Ty>,
+        explicit_self: bool,
         args: &[Node<'_>],
         used: bool,
     ) -> Option<Ty> {
@@ -593,36 +975,35 @@ impl Checker<'_, '_> {
             arg_tys.push(self.expr(arg, true));
         }
         let first = arg_tys.first().cloned().flatten();
-        let declared = receiver
+        let env = self.env;
+        let own = receiver
             .is_none()
-            .then(|| self.env.object_methods.get(name))
-            .flatten();
-        let (method, overload, sig) = if let Some(decl) = declared {
-            let Some(&(index, _)) = self.defs.get(name) else {
-                let msg = format!("`{name}` is declared at {} but not defined", decl.site);
+            .then_some(self.class)
+            .flatten()
+            .and_then(|c| env.class(c).methods.get(name).map(|m| (c, m)));
+        let (method, overload, sig) = if let Some((c, decl)) = own {
+            let method = self.user_method(node, Some(c), name, decl, used)?;
+            self.initialized(node, Use::Call(name))?;
+            (method, 0, Rc::clone(&decl.sig))
+        } else if let Some(Ty::Instance(c, _)) = &receiver {
+            let class = env.class(*c);
+            let Some(decl) = class.methods.get(name) else {
+                let msg = format!("undefined method `{name}` for {}", class.name);
                 return self.error(node, msg);
             };
-            // Not only the callee itself: Ruby raises when any method it
-            // reaches is still undefined at the call.
-            let late = self.latest[index];
-            if self.method.is_none()
-                && self.checked.table.defs[late].node.start > NodeId::of(node).start
-            {
-                let msg = if late == index {
-                    format!("`{name}` is called before its definition")
-                } else {
-                    let late = &self.checked.table.defs[late].name;
-                    format!("`{name}` calls `{late}` before its definition")
-                };
+            if decl.private && !explicit_self {
+                let msg = format!("private method `{name}` called for {}", class.name);
                 return self.error(node, msg);
             }
-            if decl.void && used {
-                return self.error(
-                    node,
-                    format!("`{name}` returns void; its value cannot be used"),
-                );
-            }
-            (MethodId::def(index), 0, Rc::clone(&decl.sig))
+            let method = self.user_method(node, Some(*c), name, decl, used)?;
+            (method, 0, Rc::clone(&decl.sig))
+        } else if let Some(decl) = receiver
+            .is_none()
+            .then(|| env.object_methods.get(name))
+            .flatten()
+        {
+            let method = self.user_method(node, None, name, decl, used)?;
+            (method, 0, Rc::clone(&decl.sig))
         } else if let Some(b) = builtin(receiver.as_ref(), name, first.as_ref()) {
             (
                 b.method,
@@ -630,32 +1011,13 @@ impl Checker<'_, '_> {
                 self.sigs.get(b.param.clone(), b.ret.clone()),
             )
         } else {
-            let on = receiver.map(|t| format!(" for {}", ruby_name(&t)));
+            let on = receiver.map(|t| format!(" for {}", env.ruby_name(&t)));
             return self.error(
                 node,
                 format!("undefined method `{name}`{}", on.unwrap_or_default()),
             );
         };
-        if args.len() != sig.params.len() {
-            return self.error(node, format!("wrong number of arguments to `{name}`"));
-        }
-        let mut ok = true;
-        for ((arg, got), want) in args.iter().zip(arg_tys).zip(&sig.params) {
-            match got {
-                Some(got) if &got == want => {}
-                Some(got) => {
-                    let msg = format!(
-                        "type mismatch: `{name}` expects {}, got {}",
-                        ruby_name(want),
-                        ruby_name(&got)
-                    );
-                    self.error::<()>(arg, msg);
-                    ok = false;
-                }
-                None => ok = false,
-            }
-        }
-        if !ok {
+        if !self.args(node, name, args, arg_tys, &sig.params) {
             return None;
         }
         let ret = sig.ret.clone();
@@ -666,6 +1028,41 @@ impl Checker<'_, '_> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ret)
+    }
+
+    fn args(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        args: &[Node<'_>],
+        arg_tys: SmallVec<[Option<Ty>; 1]>,
+        params: &[Ty],
+    ) -> bool {
+        if args.len() != params.len() {
+            let msg = format!(
+                "wrong number of arguments to `{name}` (given {}, expected {})",
+                args.len(),
+                params.len()
+            );
+            return self.error::<()>(node, msg).is_some();
+        }
+        let mut ok = true;
+        for ((arg, got), want) in args.iter().zip(arg_tys).zip(params) {
+            match got {
+                Some(got) if &got == want => {}
+                Some(got) => {
+                    let msg = format!(
+                        "type mismatch: `{name}` expects {}, got {}",
+                        self.env.ruby_name(want),
+                        self.env.ruby_name(&got)
+                    );
+                    self.error::<()>(arg, msg);
+                    ok = false;
+                }
+                None => ok = false,
+            }
+        }
+        ok
     }
 
     fn read(&mut self, node: &Node<'_>, name: &[u8]) -> Option<Ty> {
@@ -685,7 +1082,7 @@ impl Checker<'_, '_> {
             Some(&i) => i,
             None => {
                 let i = self.locals.types.len();
-                self.locals.index.insert(name.into(), i);
+                self.locals.index.insert(Rc::from(name), i);
                 self.locals.types.push(ty.clone());
                 i
             }
@@ -700,8 +1097,8 @@ impl Checker<'_, '_> {
                 let msg = format!(
                     "`{}` holds {}; cannot assign {}",
                     String::from_utf8_lossy(name),
-                    ruby_name(old),
-                    ruby_name(&ty)
+                    self.env.ruby_name(old),
+                    self.env.ruby_name(&ty)
                 );
                 self.error(node, msg)
             }
@@ -726,7 +1123,7 @@ impl Checker<'_, '_> {
         match self.expr(node, true) {
             Some(Ty::Bool) => true,
             Some(ty) => {
-                let msg = format!("condition must be bool, got {}", ruby_name(&ty));
+                let msg = format!("condition must be bool, got {}", self.env.ruby_name(&ty));
                 self.error::<()>(node, msg);
                 false
             }
@@ -778,8 +1175,8 @@ impl Checker<'_, '_> {
                 if t != e {
                     let msg = format!(
                         "branches have different types: {} and {}",
-                        ruby_name(&t),
-                        ruby_name(&e)
+                        self.env.ruby_name(&t),
+                        self.env.ruby_name(&e)
                     );
                     return self.error(node, msg);
                 }
@@ -824,18 +1221,6 @@ fn join(defined: &mut Vec<bool>, other: &[bool]) {
     defined.truncate(other.len());
     for (d, &o) in defined.iter_mut().zip(other) {
         *d &= o;
-    }
-}
-
-fn ruby_name(ty: &Ty) -> &'static str {
-    match ty {
-        Ty::Int => "Integer",
-        Ty::Float => "Float",
-        Ty::Bool => "bool",
-        Ty::Nil => "nil",
-        Ty::Symbol => "Symbol",
-        Ty::String => "String",
-        _ => "an object",
     }
 }
 
@@ -938,10 +1323,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_method_is_rejected_before_typing() {
+    fn unknown_method_is_rejected_for_its_receiver_type() {
         assert_eq!(
             messages("1.foo"),
-            ["a.rb:1:3: error: unsupported method call `foo`"]
+            ["a.rb:1:1: error: undefined method `foo` for Integer"]
         );
     }
 
