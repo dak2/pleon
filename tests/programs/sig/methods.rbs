@@ -13,4 +13,7 @@ class Object
   def log_positive: (Integer n) -> void
   def fizzbuzz: (Integer n) -> String
   def greet: (String name) -> String
+  def total: (Array[Integer] xs) -> Integer
+  def squares: (Array[Integer] out, Integer n) -> Array[Integer]
+  def words: () -> Array[String]
 end

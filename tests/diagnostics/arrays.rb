@@ -1,0 +1,27 @@
+class Shelf
+  def initialize
+    @books = [1]
+  end
+end
+
+a = []
+b = [1, "x"]
+c = [nil]
+xs = [1, 2]
+puts xs[0]
+xs[0] = 3
+xs.fetch("0")
+xs << "s"
+xs.pop
+d = [1] #: Array[String]
+e = [] #: Array[nil]
+f = [] #: Array[Shelf]
+puts f
+puts [Shelf.new]
+g = [[], [1]]
+h = [] #: Integer
+i = [] #: Array[Integer] junk
+puts []
+def ret_void
+  return []
+end

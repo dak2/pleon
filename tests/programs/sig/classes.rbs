@@ -43,3 +43,12 @@ class Holder
   def on: () -> bool
   def toggle: () -> void
 end
+
+class Stack
+  @items: Array[Integer]
+
+  def initialize: () -> void
+  def push: (Integer x) -> Stack
+  def peek: () -> Integer
+  attr_reader items: Array[Integer]
+end

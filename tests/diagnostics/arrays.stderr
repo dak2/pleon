@@ -1,0 +1,17 @@
+tests/diagnostics/arrays.rb:3:5: error: `@books` holds Array[String]; cannot assign Array[Integer]
+tests/diagnostics/arrays.rb:7:5: error: cannot infer the element type of `[]`; annotate it, as in `x = [] #: Array[Integer]`
+tests/diagnostics/arrays.rb:8:9: error: array elements must share one type: Integer and String
+tests/diagnostics/arrays.rb:9:5: error: `Array[nil]` is not supported
+tests/diagnostics/arrays.rb:11:6: error: `Array#[]` needs optional types, which are not supported yet; use `fetch` and `<<`
+tests/diagnostics/arrays.rb:12:1: error: `Array#[]=` needs optional types, which are not supported yet; use `fetch` and `<<`
+tests/diagnostics/arrays.rb:13:10: error: type mismatch: `fetch` expects Integer, got String
+tests/diagnostics/arrays.rb:14:7: error: type mismatch: `<<` expects Integer, got String
+tests/diagnostics/arrays.rb:15:1: error: undefined method `pop` for Array[Integer]
+tests/diagnostics/arrays.rb:16:1: error: `d` is annotated as Array[String], got Array[Integer]
+tests/diagnostics/arrays.rb:17:8: error: `Array[nil]` is not supported
+tests/diagnostics/arrays.rb:19:1: error: cannot `puts` Array[Shelf] yet
+tests/diagnostics/arrays.rb:20:1: error: cannot `puts` Array[Shelf] yet
+tests/diagnostics/arrays.rb:21:6: error: cannot infer the element type of `[]`; annotate it, as in `x = [] #: Array[Integer]`
+tests/diagnostics/arrays.rb:22:5: error: type mismatch: expected Integer, got an Array
+tests/diagnostics/arrays.rb:23:8: error: invalid type annotation `Array[Integer] junk`: cannot start a declaration
+tests/diagnostics/arrays.rb:26:3: error: must return void as declared at tests/diagnostics/sig/methods.rbs:11:3, got an Array

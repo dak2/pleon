@@ -17,6 +17,7 @@ pub struct SourceUnit<'a> {
     pub path: Rc<str>,
     source: &'a [u8],
     lines: OnceCell<LineIndex>,
+    annotations: OnceCell<Vec<(u32, u32)>>,
     pub ast: ruby_prism::ParseResult<'a>,
 }
 
@@ -26,9 +27,32 @@ impl SourceUnit<'_> {
     }
 
     pub fn error_at(&self, loc: &Location<'_>, message: impl Into<String>) -> Diagnostic {
+        self.error_offset(loc.start(), message)
+    }
+
+    pub fn error_offset(&self, at: u32, message: impl Into<String>) -> Diagnostic {
         let lines = self.lines.get_or_init(|| LineIndex::new(self.source));
-        let (line, column) = line_column(self.source, lines, loc);
+        let (line, column) = line_column(self.source, lines, at);
         Diagnostic::error(&self.path, line, column, message)
+    }
+
+    pub fn annotation(&self, end: u32) -> Option<(&str, u32)> {
+        let annotations = self.annotations.get_or_init(|| {
+            self.ast
+                .comments()
+                .map(|c| c.location())
+                .filter(|l| self.source[l.start() as usize..].starts_with(b"#:"))
+                .map(|l| (l.start(), l.end()))
+                .collect()
+        });
+        let i = annotations.partition_point(|&(start, _)| start < end);
+        let &(start, stop) = annotations.get(i)?;
+        let gap = &self.source[end as usize..start as usize];
+        if !gap.iter().all(|&b| b == b' ' || b == b'\t') {
+            return None;
+        }
+        let text = std::str::from_utf8(&self.source[start as usize + 2..stop as usize]).ok()?;
+        Some((text.trim(), start))
     }
 
     pub fn statements(&self) -> NodeList<'_> {
@@ -54,8 +78,8 @@ impl LineIndex {
     }
 }
 
-fn line_column(source: &[u8], lines: &LineIndex, loc: &Location<'_>) -> (u32, u32) {
-    let offset = (loc.start() as usize).min(source.len());
+fn line_column(source: &[u8], lines: &LineIndex, at: u32) -> (u32, u32) {
+    let offset = (at as usize).min(source.len());
     let line = lines.starts.partition_point(|&s| s as usize <= offset) - 1;
     let line_start = lines.starts[line] as usize;
     let is_utf8_continuation = |b: &u8| b & 0xC0 == 0x80;
@@ -77,7 +101,7 @@ pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Dia
         .errors()
         .map(|e| {
             let index = lines.get_or_init(|| LineIndex::new(source));
-            let (line, column) = line_column(source, index, &e.location());
+            let (line, column) = line_column(source, index, e.location().start());
             Diagnostic::error(&path, line, column, message(&e))
         })
         .collect();
@@ -88,6 +112,7 @@ pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Dia
         path,
         source,
         lines,
+        annotations: OnceCell::new(),
         ast,
     })
 }
@@ -300,6 +325,13 @@ impl Validator<'_, '_> {
                     },
                     None => self.expr(&part),
                 }
+            }
+        } else if let Some(array) = node.as_array_node() {
+            if array.is_contains_splat() {
+                return self.error(node, "splats in array literals are not supported yet");
+            }
+            for e in &array.elements() {
+                self.expr(&e);
             }
         } else if let Some(paren) = node.as_parentheses_node() {
             match inner(&paren) {

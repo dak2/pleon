@@ -20,7 +20,7 @@ use inkwell::values::{
     PointerValue,
 };
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
-use pleon_runtime::{CLASS_STRING, FLAG_ASCII, FLAG_STATIC, Header, RString};
+use pleon_runtime::{CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RString};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
@@ -653,6 +653,30 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.get(*val)?;
                 self.b().build_store(slot, v).map_err(err)?;
             }
+            Inst::ArrayLen { dst, arr } => {
+                let len = self.array_field(*arr, offset_of!(RArray, len))?;
+                self.set(*dst, len);
+            }
+            Inst::ArrayFetch { dst, arr, index } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("element without a value")?;
+                let slot = self.element_slot(*arr, *index)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::ArrayPush { arr, val } => {
+                let slot = self.push_slot(*arr)?;
+                let v = self.get(*val)?;
+                self.b().build_store(slot, v).map_err(err)?;
+            }
+            Inst::ArrayInit { arr, index, val } => {
+                let at = self.unit.ctx.i64_type().const_int(u64::from(*index), false);
+                let slot = self.slot_at(*arr, at)?;
+                let v = self.get(*val)?;
+                self.b().build_store(slot, v).map_err(err)?;
+            }
             Inst::CallStatic { dst, func, args } => {
                 let f = *self
                     .fns
@@ -699,6 +723,124 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let at = self.unit.ctx.i64_type().const_int(u64::from(offset), false);
         // SAFETY: the offset comes from the class layout, inside the allocation.
         unsafe { self.b().build_in_bounds_gep(i8t, obj, &[at], "") }.map_err(err)
+    }
+
+    fn field_ptr(
+        &self,
+        obj: PointerValue<'ctx>,
+        offset: usize,
+    ) -> Result<PointerValue<'ctx>, String> {
+        let i8t = self.unit.ctx.i8_type();
+        let at = self.unit.ctx.i64_type().const_int(offset as u64, false);
+        // SAFETY: the offset is a field of the runtime's `RArray`.
+        unsafe { self.b().build_in_bounds_gep(i8t, obj, &[at], "") }.map_err(err)
+    }
+
+    fn array_field(&self, arr: Value, offset: usize) -> Result<IntValue<'ctx>, String> {
+        let arr = self.get(arr)?.into_pointer_value();
+        let at = self.field_ptr(arr, offset)?;
+        let i64t = self.unit.ctx.i64_type();
+        Ok(self
+            .b()
+            .build_load(i64t, at, "")
+            .map_err(err)?
+            .into_int_value())
+    }
+
+    fn slot_at(&self, arr: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
+        let arr = self.get(arr)?.into_pointer_value();
+        let field = self.field_ptr(arr, offset_of!(RArray, ptr))?;
+        let ptr = self
+            .b()
+            .build_load(self.unit.ptr(), field, "")
+            .map_err(err)?;
+        const _: () = assert!(ELEM_SLOT == size_of::<i64>());
+        let slot = self.unit.ctx.i64_type();
+        // SAFETY: callers pass an index below the length.
+        unsafe {
+            self.b()
+                .build_in_bounds_gep(slot, ptr.into_pointer_value(), &[at], "")
+        }
+        .map_err(err)
+    }
+
+    fn after(&self, name: &str) -> Result<BasicBlock<'ctx>, String> {
+        let here = self.b().get_insert_block().ok_or("no insert block")?;
+        Ok(self.unit.ctx.insert_basic_block_after(here, name))
+    }
+
+    // Not a runtime call per `fetch`: an index inside the array is two
+    // compares and a load; only a miss leaves the inline path, to raise.
+    fn element_slot(&mut self, arr: Value, index: Value) -> Result<PointerValue<'ctx>, String> {
+        let len = self.array_field(arr, offset_of!(RArray, len))?;
+        let index_v = self.int(index)?;
+        let entry = self.b().get_insert_block().ok_or("no insert block")?;
+        let ctx = self.unit.ctx;
+        let hit = self.after("in_bounds")?;
+        let (miss, outside) = (
+            ctx.append_basic_block(self.func, "from_end"),
+            ctx.append_basic_block(self.func, "outside"),
+        );
+        let bd = self.b();
+        let inside = bd
+            .build_int_compare(IntPredicate::ULT, index_v, len, "")
+            .map_err(err)?;
+        bd.build_conditional_branch(inside, hit, miss)
+            .map_err(err)?;
+        // A negative index counts from the end: it is inside exactly when
+        // adding the length lands below the length, compared unsigned.
+        bd.position_at_end(miss);
+        let from_end = bd.build_int_add(index_v, len, "").map_err(err)?;
+        let back = bd
+            .build_int_compare(IntPredicate::ULT, from_end, len, "")
+            .map_err(err)?;
+        bd.build_conditional_branch(back, hit, outside)
+            .map_err(err)?;
+        bd.position_at_end(outside);
+        let raise = self.unit.runtime(RuntimeFn::IndexError);
+        let bd = self.b();
+        bd.build_call(raise, &[index_v.into(), len.into()], "")
+            .map_err(err)?;
+        bd.build_unreachable().map_err(err)?;
+        bd.position_at_end(hit);
+        let at = bd.build_phi(ctx.i64_type(), "").map_err(err)?;
+        at.add_incoming(&[(&index_v, entry), (&from_end, miss)]);
+        self.slot_at(arr, at.as_basic_value().into_int_value())
+    }
+
+    fn push_slot(&mut self, arr: Value) -> Result<PointerValue<'ctx>, String> {
+        let len = self.array_field(arr, offset_of!(RArray, len))?;
+        let cap = self.array_field(arr, offset_of!(RArray, cap))?;
+        let (room, full) = (
+            self.after("room")?,
+            self.unit.ctx.append_basic_block(self.func, "grow"),
+        );
+        let join = self.unit.ctx.append_basic_block(self.func, "slot");
+        let has_room = self
+            .b()
+            .build_int_compare(IntPredicate::SLT, len, cap, "")
+            .map_err(err)?;
+        self.b()
+            .build_conditional_branch(has_room, room, full)
+            .map_err(err)?;
+        self.b().position_at_end(room);
+        let fast = self.slot_at(arr, len)?;
+        let one = self.unit.ctx.i64_type().const_int(1, false);
+        let next = self.b().build_int_add(len, one, "").map_err(err)?;
+        let arr_p = self.get(arr)?.into_pointer_value();
+        let len_at = self.field_ptr(arr_p, offset_of!(RArray, len))?;
+        self.b().build_store(len_at, next).map_err(err)?;
+        self.b().build_unconditional_branch(join).map_err(err)?;
+        self.b().position_at_end(full);
+        let f = self.unit.runtime(RuntimeFn::ArrayGrow);
+        let call = self.b().build_call(f, &[arr_p.into()], "");
+        let slow = call.map_err(err)?.try_as_basic_value().basic();
+        let slow = slow.ok_or("array_grow returned void")?.into_pointer_value();
+        self.b().build_unconditional_branch(join).map_err(err)?;
+        self.b().position_at_end(join);
+        let slot = self.b().build_phi(self.unit.ptr(), "").map_err(err)?;
+        slot.add_incoming(&[(&fast, room), (&slow, full)]);
+        Ok(slot.as_basic_value().into_pointer_value())
     }
 
     fn truthy(&self, v: Value) -> Result<IntValue<'ctx>, String> {

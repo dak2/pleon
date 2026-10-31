@@ -50,3 +50,9 @@ class Cell
   attr_writer w: Integer
   def zz: () -> Integer
 end
+
+class Shelf
+  @books: Array[String]
+
+  def initialize: () -> void
+end
