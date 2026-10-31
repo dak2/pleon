@@ -70,7 +70,8 @@ fn every_expected_file_has_a_source() {
 }
 
 // Not equality when a .stderr exists: overflow raises here but promotes to
-// Bignum there (S5), so only the output before the raise must agree.
+// Bignum there (S5), and Ruby words its errors differently, so only the output
+// before the raise must agree.
 #[test]
 fn snapshots_match_ruby() {
     let ruby = Command::new("ruby").arg("--version").output();
@@ -81,12 +82,12 @@ fn snapshots_match_ruby() {
     }
     for rb in files("tests/programs", "rb") {
         let out = Command::new("ruby").arg(&rb).output().unwrap();
-        assert!(out.status.success(), "{}", rel(&rb));
         let ruby_stdout = text(&out.stdout);
         let snapshot = read(rb.with_extension("stdout"));
         if rb.with_extension("stderr").is_file() {
             assert!(ruby_stdout.starts_with(&snapshot), "{}", rel(&rb));
         } else {
+            assert!(out.status.success(), "{}", rel(&rb));
             assert_eq!(ruby_stdout, snapshot, "{}", rel(&rb));
         }
     }

@@ -1,0 +1,20 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 1
+  call.runtime puts_i64(v1)
+  v2 = const 1
+  v3 = const 0
+  v4 = icmp.eq v0, v3
+  br v4, b1, b2
+b1:
+  call.runtime zero_division()
+  unreachable
+b2:
+  v5 = idiv.floor.ovf v2, v0 else b3
+  call.runtime puts_i64(v5)
+  ret
+b3:
+  call.runtime integer_overflow()
+  unreachable
+}

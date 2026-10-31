@@ -35,6 +35,20 @@ pub extern "C" fn pleon_rt_puts_i64(value: i64) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_puts_bool(value: u8) {
+    with_stdout(|out| {
+        let _ = out.write_all(if value != 0 { b"true\n" } else { b"false\n" });
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_zero_division() -> ! {
+    pleon_rt_shutdown();
+    eprintln!("ZeroDivisionError: divided by 0");
+    std::process::exit(1);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_integer_overflow() -> ! {
     pleon_rt_shutdown();
     eprintln!("RangeError: integer overflow");

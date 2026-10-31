@@ -1,11 +1,14 @@
 use std::fmt;
 
-use ruby_prism::Node;
+use ruby_prism::{
+    LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node, StatementsNode, Visit,
+};
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::check::{Checked, MethodId, NodeId, TypeTable};
+use crate::check::{self, Checked, MethodId, NodeId, TypeTable};
 use crate::front::{self, SourceUnit};
-use crate::types::Repr;
+use crate::types::{Repr, Ty};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(pub u32);
@@ -21,25 +24,33 @@ pub enum RuntimeFn {
     Init,
     Shutdown,
     PutsI64,
+    PutsBool,
     IntegerOverflow,
+    ZeroDivision,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 6;
 
     pub fn symbol(self) -> &'static str {
         match self {
             RuntimeFn::Init => "pleon_rt_init",
             RuntimeFn::Shutdown => "pleon_rt_shutdown",
             RuntimeFn::PutsI64 => "pleon_rt_puts_i64",
+            RuntimeFn::PutsBool => "pleon_rt_puts_bool",
             RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
+            RuntimeFn::ZeroDivision => "pleon_rt_zero_division",
         }
     }
 
     pub fn params(self) -> &'static [Repr] {
         match self {
-            RuntimeFn::Init | RuntimeFn::Shutdown | RuntimeFn::IntegerOverflow => &[],
+            RuntimeFn::Init
+            | RuntimeFn::Shutdown
+            | RuntimeFn::IntegerOverflow
+            | RuntimeFn::ZeroDivision => &[],
             RuntimeFn::PutsI64 => &[Repr::I64],
+            RuntimeFn::PutsBool => &[Repr::I8],
         }
     }
 
@@ -48,11 +59,34 @@ impl RuntimeFn {
     }
 
     pub fn noreturn(self) -> bool {
-        self == RuntimeFn::IntegerOverflow
+        matches!(self, RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision)
     }
 
     fn name(self) -> &'static str {
         self.symbol().trim_start_matches("pleon_rt_")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl CmpOp {
+    fn name(self) -> &'static str {
+        match self {
+            CmpOp::Eq => "eq",
+            CmpOp::Ne => "ne",
+            CmpOp::Lt => "slt",
+            CmpOp::Le => "sle",
+            CmpOp::Gt => "sgt",
+            CmpOp::Ge => "sge",
+        }
     }
 }
 
@@ -61,6 +95,10 @@ pub enum Inst {
     ConstInt {
         dst: Value,
         val: i64,
+    },
+    ConstBool {
+        dst: Value,
+        val: bool,
     },
     ConstFloat {
         dst: Value,
@@ -83,6 +121,27 @@ pub enum Inst {
         a: Value,
         b: Value,
         on_ovf: BlockId,
+    },
+    IDivOvf {
+        dst: Value,
+        a: Value,
+        b: Value,
+        on_ovf: BlockId,
+    },
+    IMod {
+        dst: Value,
+        a: Value,
+        b: Value,
+    },
+    ICmp {
+        dst: Value,
+        op: CmpOp,
+        a: Value,
+        b: Value,
+    },
+    BNot {
+        dst: Value,
+        a: Value,
     },
     FAdd {
         dst: Value,
@@ -136,10 +195,15 @@ impl Inst {
     fn dst(&self) -> Option<Value> {
         match self {
             Inst::ConstInt { dst, .. }
+            | Inst::ConstBool { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
             | Inst::IMulOvf { dst, .. }
+            | Inst::IDivOvf { dst, .. }
+            | Inst::IMod { dst, .. }
+            | Inst::ICmp { dst, .. }
+            | Inst::BNot { dst, .. }
             | Inst::FAdd { dst, .. } => Some(*dst),
             Inst::CallStatic { dst, .. }
             | Inst::CallVtable { dst, .. }
@@ -153,12 +217,17 @@ impl Inst {
     fn uses(&self) -> impl Iterator<Item = Value> + '_ {
         let (first, second, head, tail): (Option<Value>, Option<Value>, &[Value], &[Value]) =
             match self {
-                Inst::ConstInt { .. } | Inst::ConstFloat { .. } | Inst::Unreachable => {
-                    (None, None, &[], &[])
-                }
+                Inst::ConstInt { .. }
+                | Inst::ConstBool { .. }
+                | Inst::ConstFloat { .. }
+                | Inst::Unreachable => (None, None, &[], &[]),
+                Inst::BNot { a, .. } => (Some(*a), None, &[], &[]),
                 Inst::IAddOvf { a, b, .. }
                 | Inst::ISubOvf { a, b, .. }
                 | Inst::IMulOvf { a, b, .. }
+                | Inst::IDivOvf { a, b, .. }
+                | Inst::IMod { a, b, .. }
+                | Inst::ICmp { a, b, .. }
                 | Inst::FAdd { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
                 Inst::CallStatic { args, .. }
                 | Inst::CallVtable { args, .. }
@@ -178,7 +247,8 @@ impl Inst {
         match self {
             Inst::IAddOvf { on_ovf, .. }
             | Inst::ISubOvf { on_ovf, .. }
-            | Inst::IMulOvf { on_ovf, .. } => Some(*on_ovf),
+            | Inst::IMulOvf { on_ovf, .. }
+            | Inst::IDivOvf { on_ovf, .. } => Some(*on_ovf),
             _ => None,
         }
     }
@@ -347,12 +417,24 @@ impl Function {
     fn validate_types(&self, inst: &Inst) -> Result<(), String> {
         match inst {
             Inst::ConstInt { dst, .. } => self.operand(*dst, Repr::I64),
+            Inst::ConstBool { dst, .. } => self.operand(*dst, Repr::I8),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
-            | Inst::IMulOvf { dst, a, b, .. } => [dst, a, b]
+            | Inst::IMulOvf { dst, a, b, .. }
+            | Inst::IDivOvf { dst, a, b, .. }
+            | Inst::IMod { dst, a, b } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::I64)),
+            Inst::ICmp { dst, a, b, .. } => {
+                self.operand(*a, Repr::I64)?;
+                self.operand(*b, Repr::I64)?;
+                self.operand(*dst, Repr::I8)
+            }
+            Inst::BNot { dst, a } => {
+                self.operand(*a, Repr::I8)?;
+                self.operand(*dst, Repr::I8)
+            }
             Inst::FAdd { dst, a, b } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::F64)),
@@ -735,10 +817,17 @@ impl fmt::Display for Inst {
         }
         match self {
             Inst::ConstInt { val, .. } => write!(f, "const {val}"),
+            Inst::ConstBool { val, .. } => write!(f, "const {val}"),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
+            Inst::IDivOvf { a, b, on_ovf, .. } => {
+                write!(f, "idiv.floor.ovf {a}, {b} else {on_ovf}")
+            }
+            Inst::IMod { a, b, .. } => write!(f, "imod.floor {a}, {b}"),
+            Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
+            Inst::BNot { a, .. } => write!(f, "bnot {a}"),
             Inst::FAdd { a, b, .. } => write!(f, "fadd {a}, {b}"),
             Inst::CallStatic { func, args, .. } => {
                 write!(f, "call f{}(", func.0)?;
@@ -796,16 +885,19 @@ impl fmt::Display for Function {
     }
 }
 
-// Not through HIR: with no locals or control flow it would only copy the AST.
+// Not through HIR: locals and structured control flow lower directly to
+// blocks, and nothing yet needs a tree between the AST and MIR.
 // Not an error on untyped nodes: reaching one means an earlier stage let
 // invalid code through, so panic.
 pub fn lower_unit(unit: &SourceUnit<'_>, checked: &Checked, name: &str) -> Function {
-    let f = Function::new(name);
     let mut cx = Lower {
         table: &checked.table,
+        f: Function::new(name),
         cur: BlockId(0),
-        f,
         ovf: None,
+        zero_div: None,
+        index: FxHashMap::default(),
+        vars: Vec::new(),
     };
     for stmt in &unit.statements() {
         cx.expr(&stmt);
@@ -814,75 +906,430 @@ pub fn lower_unit(unit: &SourceUnit<'_>, checked: &Checked, name: &str) -> Funct
     cx.f
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Var {
+    Unset,
+    Nil,
+    Val(Value),
+}
+
+impl Var {
+    fn of(v: Option<Value>) -> Self {
+        v.map_or(Var::Nil, Var::Val)
+    }
+}
+
+#[derive(Default)]
+struct Assigned<'pr>(FxHashSet<&'pr [u8]>);
+
+impl<'pr> Visit<'pr> for Assigned<'pr> {
+    fn visit_local_variable_write_node(&mut self, node: &LocalVariableWriteNode<'pr>) {
+        self.0.insert(node.name().as_slice());
+        ruby_prism::visit_local_variable_write_node(self, node);
+    }
+
+    fn visit_local_variable_operator_write_node(
+        &mut self,
+        node: &LocalVariableOperatorWriteNode<'pr>,
+    ) {
+        self.0.insert(node.name().as_slice());
+        ruby_prism::visit_local_variable_operator_write_node(self, node);
+    }
+}
+
+struct Arm {
+    block: BlockId,
+    vars: Vec<Var>,
+    value: Option<Value>,
+}
+
 struct Lower<'a> {
     table: &'a TypeTable,
-    cur: BlockId,
     f: Function,
+    cur: BlockId,
     ovf: Option<BlockId>,
+    zero_div: Option<BlockId>,
+    index: FxHashMap<Box<[u8]>, usize>,
+    vars: Vec<Var>,
 }
 
 impl Lower<'_> {
     fn push(&mut self, inst: Inst) {
-        self.f.block_mut(self.cur).insts.push(inst);
+        let cur = self.cur;
+        self.f.block_mut(cur).insts.push(inst);
     }
 
-    fn value_of(&mut self, node: &Node<'_>) -> Value {
-        let repr = self.table.node_types[&NodeId::of(node)].repr();
-        self.f.new_value(repr)
+    fn value(&mut self, repr: Repr, inst: impl FnOnce(Value) -> Inst) -> Value {
+        let dst = self.f.new_value(repr);
+        self.push(inst(dst));
+        dst
     }
 
-    fn ovf_block(&mut self) -> BlockId {
-        if let Some(b) = self.ovf {
+    fn raise_block(
+        &mut self,
+        slot: fn(&mut Self) -> &mut Option<BlockId>,
+        func: RuntimeFn,
+    ) -> BlockId {
+        if let Some(b) = *slot(self) {
             return b;
         }
         let b = self.f.new_block();
         self.f.block_mut(b).insts = vec![
             Inst::CallRuntime {
                 dst: None,
-                func: RuntimeFn::IntegerOverflow,
+                func,
                 args: smallvec![],
             },
             Inst::Unreachable,
         ];
-        self.ovf = Some(b);
+        *slot(self) = Some(b);
         b
+    }
+
+    fn ovf_block(&mut self) -> BlockId {
+        self.raise_block(|cx| &mut cx.ovf, RuntimeFn::IntegerOverflow)
+    }
+
+    fn zero_div_block(&mut self) -> BlockId {
+        self.raise_block(|cx| &mut cx.zero_div, RuntimeFn::ZeroDivision)
+    }
+
+    fn node_value(&mut self, node: &Node<'_>, inst: impl FnOnce(Value) -> Inst) -> Value {
+        let repr = self.ty(node).repr();
+        self.value(repr, inst)
+    }
+
+    fn ty(&self, node: &Node<'_>) -> &Ty {
+        &self.table.node_types[&NodeId::of(node)]
+    }
+
+    fn var(&self, name: &[u8]) -> Option<Value> {
+        match self.index.get(name).map(|&i| self.vars[i]) {
+            Some(Var::Val(v)) => Some(v),
+            Some(Var::Nil) => None,
+            _ => unreachable!("checked local is assigned"),
+        }
+    }
+
+    fn set_var(&mut self, name: &[u8], v: Option<Value>) {
+        let next = self.index.len();
+        let i = match self.index.get(name) {
+            Some(&i) => i,
+            None => {
+                self.index.insert(name.into(), next);
+                next
+            }
+        };
+        if self.vars.len() <= i {
+            self.vars.resize(i + 1, Var::Unset);
+        }
+        self.vars[i] = Var::of(v);
     }
 
     fn expr(&mut self, node: &Node<'_>) -> Option<Value> {
         if let Some(int) = node.as_integer_node() {
             let val = front::integer_value(&int).expect("validated literal");
-            let dst = self.value_of(node);
-            self.push(Inst::ConstInt { dst, val });
-            return Some(dst);
+            return Some(self.node_value(node, |dst| Inst::ConstInt { dst, val }));
+        }
+        if node.as_true_node().is_some() || node.as_false_node().is_some() {
+            let val = node.as_true_node().is_some();
+            return Some(self.node_value(node, |dst| Inst::ConstBool { dst, val }));
+        }
+        if node.as_nil_node().is_some() {
+            return None;
         }
         if let Some(paren) = node.as_parentheses_node() {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
-        let call = node.as_call_node().expect("validated expression");
-        let method = self.table.calls[&NodeId::of(node)].method;
-        let args = call.arguments().expect("validated call").arguments();
-        let mut operands = Args::new();
-        for n in call.receiver().into_iter().chain(args.iter()) {
-            operands.push(self.expr(&n).expect("checked Integer operand"));
+        if let Some(r) = node.as_local_variable_read_node() {
+            return self.var(r.name().as_slice());
         }
+        if let Some(w) = node.as_local_variable_write_node() {
+            let v = self.expr(&w.value());
+            self.set_var(w.name().as_slice(), v);
+            return v;
+        }
+        if let Some(w) = node.as_local_variable_operator_write_node() {
+            let name = w.name().as_slice();
+            let recv = self.var(name).expect("checked Integer local");
+            let arg = self.expr(&w.value()).expect("checked Integer operand");
+            let v = self.call(node, &[recv, arg]);
+            self.set_var(name, v);
+            return v;
+        }
+        if let Some(n) = node.as_and_node() {
+            return Some(self.logical(&n.left(), &n.right(), true));
+        }
+        if let Some(n) = node.as_or_node() {
+            return Some(self.logical(&n.left(), &n.right(), false));
+        }
+        if let Some(n) = node.as_if_node() {
+            let otherwise = n.subsequent();
+            return self.branches(node, &n.predicate(), n.statements(), |cx| match otherwise {
+                Some(s) => match s.as_else_node() {
+                    Some(e) => cx.statements(e.statements()),
+                    None => cx.expr(&s),
+                },
+                None => None,
+            });
+        }
+        if let Some(n) = node.as_unless_node() {
+            let then_ = n.else_clause().and_then(|e| e.statements());
+            return self.branches(node, &n.predicate(), then_, |cx| {
+                cx.statements(n.statements())
+            });
+        }
+        if let Some(n) = node.as_while_node() {
+            self.loop_(&n.predicate(), n.statements(), true);
+            return None;
+        }
+        if let Some(n) = node.as_until_node() {
+            self.loop_(&n.predicate(), n.statements(), false);
+            return None;
+        }
+        let call = node.as_call_node().expect("validated expression");
+        let mut operands = Args::new();
+        let args = call.arguments().map(|a| a.arguments());
+        for n in call
+            .receiver()
+            .into_iter()
+            .chain(args.iter().flat_map(|a| a.iter()))
+        {
+            operands.push(
+                self.expr(&n)
+                    .expect("checked operand with a run-time value"),
+            );
+        }
+        self.call(node, &operands)
+    }
+
+    fn call(&mut self, node: &Node<'_>, operands: &[Value]) -> Option<Value> {
+        let res = &self.table.calls[&NodeId::of(node)];
+        let (method, overload) = (res.method, res.overload);
         if method == MethodId::KERNEL_PUTS {
+            let func = match overload {
+                check::PUTS_INT => RuntimeFn::PutsI64,
+                check::PUTS_BOOL => RuntimeFn::PutsBool,
+                o => unreachable!("no puts overload {o}"),
+            };
             self.push(Inst::CallRuntime {
                 dst: None,
-                func: RuntimeFn::PutsI64,
-                args: operands,
+                func,
+                args: operands.iter().copied().collect(),
             });
             return None;
         }
+        if method == MethodId::BOOL_NOT {
+            let a = operands[0];
+            return Some(self.node_value(node, |dst| Inst::BNot { dst, a }));
+        }
+        if method == MethodId::INTEGER_NEG {
+            let a = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            let (b, on_ovf) = (operands[0], self.ovf_block());
+            return Some(self.node_value(node, |dst| Inst::ISubOvf { dst, a, b, on_ovf }));
+        }
         let (a, b) = (operands[0], operands[1]);
-        let dst = self.value_of(node);
+        let cmp = match method {
+            MethodId::INTEGER_EQ => Some(CmpOp::Eq),
+            MethodId::INTEGER_NE => Some(CmpOp::Ne),
+            MethodId::INTEGER_LT => Some(CmpOp::Lt),
+            MethodId::INTEGER_LE => Some(CmpOp::Le),
+            MethodId::INTEGER_GT => Some(CmpOp::Gt),
+            MethodId::INTEGER_GE => Some(CmpOp::Ge),
+            _ => None,
+        };
+        if let Some(op) = cmp {
+            return Some(self.node_value(node, |dst| Inst::ICmp { dst, op, a, b }));
+        }
+        if matches!(method, MethodId::INTEGER_DIV | MethodId::INTEGER_MOD) {
+            self.check_nonzero(b);
+        }
         let on_ovf = self.ovf_block();
-        self.push(match method {
+        Some(self.node_value(node, |dst| match method {
             MethodId::INTEGER_ADD => Inst::IAddOvf { dst, a, b, on_ovf },
             MethodId::INTEGER_SUB => Inst::ISubOvf { dst, a, b, on_ovf },
             MethodId::INTEGER_MUL => Inst::IMulOvf { dst, a, b, on_ovf },
+            MethodId::INTEGER_DIV => Inst::IDivOvf { dst, a, b, on_ovf },
+            MethodId::INTEGER_MOD => Inst::IMod { dst, a, b },
             m => unreachable!("no lowering for {m:?}"),
+        }))
+    }
+
+    fn check_nonzero(&mut self, b: Value) {
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let is_zero = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a: b,
+            b: zero,
         });
-        Some(dst)
+        let (raise, ok) = (self.zero_div_block(), self.f.new_block());
+        self.push(Inst::Branch {
+            cond: is_zero,
+            then_: Box::new((raise, smallvec![])),
+            else_: Box::new((ok, smallvec![])),
+        });
+        self.cur = ok;
+    }
+
+    fn statements(&mut self, stmts: Option<StatementsNode<'_>>) -> Option<Value> {
+        let mut last = None;
+        for stmt in stmts.iter().flat_map(|s| s.body().iter()) {
+            last = self.expr(&stmt);
+        }
+        last
+    }
+
+    fn split(&mut self, cond: Value) -> (BlockId, BlockId) {
+        let (t, e) = (self.f.new_block(), self.f.new_block());
+        self.push(Inst::Branch {
+            cond,
+            then_: Box::new((t, smallvec![])),
+            else_: Box::new((e, smallvec![])),
+        });
+        (t, e)
+    }
+
+    fn arm(&mut self, value: Option<Value>, restore: Vec<Var>) -> Arm {
+        Arm {
+            block: self.cur,
+            vars: std::mem::replace(&mut self.vars, restore),
+            value,
+        }
+    }
+
+    fn logical(&mut self, left: &Node<'_>, right: &Node<'_>, and: bool) -> Value {
+        let l = self.expr(left).expect("checked bool");
+        let (t, e) = self.split(l);
+        let (eval_right, short) = if and { (t, e) } else { (e, t) };
+        let before = self.vars.clone();
+        self.cur = eval_right;
+        let r = self.expr(right).expect("checked bool");
+        let rhs = self.arm(Some(r), before);
+        self.cur = short;
+        let lhs = self.arm(Some(l), Vec::new());
+        self.join([rhs, lhs], Some(Repr::I8))
+            .expect("bool has a run-time value")
+    }
+
+    fn branches<'pr>(
+        &mut self,
+        node: &Node<'_>,
+        predicate: &Node<'_>,
+        then_: Option<StatementsNode<'pr>>,
+        else_: impl FnOnce(&mut Self) -> Option<Value>,
+    ) -> Option<Value> {
+        let repr = Some(self.ty(node).repr()).filter(|&r| r != Repr::None);
+        let c = self.expr(predicate).expect("checked bool");
+        let (t, e) = self.split(c);
+        let before = self.vars.clone();
+        self.cur = t;
+        let v = self.statements(then_);
+        let then_arm = self.arm(v, before);
+        self.cur = e;
+        let v = else_(self);
+        let else_arm = self.arm(v, Vec::new());
+        self.join([then_arm, else_arm], repr)
+    }
+
+    fn join(&mut self, arms: [Arm; 2], result: Option<Repr>) -> Option<Value> {
+        let len = arms.iter().map(|a| a.vars.len()).min().unwrap_or(0);
+        let block = self.f.new_block();
+        let mut merged = Vec::with_capacity(len);
+        let mut merged_vars = Vec::new();
+        for i in 0..len {
+            let first = arms[0].vars[i];
+            let var = if arms.iter().all(|a| a.vars[i] == first) {
+                first
+            } else if let (Var::Val(v), true) =
+                (first, arms.iter().all(|a| matches!(a.vars[i], Var::Val(_))))
+            {
+                let p = self.f.new_value(self.f.repr(v));
+                self.f.block_mut(block).params.push(p);
+                merged_vars.push(i);
+                Var::Val(p)
+            } else {
+                Var::Unset
+            };
+            merged.push(var);
+        }
+        let result = result.map(|r| {
+            let p = self.f.new_value(r);
+            self.f.block_mut(block).params.push(p);
+            p
+        });
+        for arm in &arms {
+            let mut args: Args = merged_vars
+                .iter()
+                .map(|&i| match arm.vars[i] {
+                    Var::Val(v) => v,
+                    _ => unreachable!("merged local has a value on every arm"),
+                })
+                .collect();
+            if result.is_some() {
+                args.push(arm.value.expect("checked branch value"));
+            }
+            self.f.block_mut(arm.block).insts.push(Inst::Jump {
+                target: block,
+                args,
+            });
+        }
+        self.cur = block;
+        self.vars = merged;
+        result
+    }
+
+    fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>, while_: bool) {
+        let header = self.f.new_block();
+        // Not every live local: those the loop never assigns keep one value,
+        // so only the assigned ones need header parameters.
+        let mut assigned = Assigned::default();
+        assigned.visit(predicate);
+        if let Some(b) = &body {
+            assigned.visit(&b.as_node());
+        }
+        let mut carried: Vec<usize> = assigned
+            .0
+            .iter()
+            .filter_map(|name| self.index.get(*name).copied())
+            .filter(|&i| matches!(self.vars.get(i), Some(Var::Val(_))))
+            .collect();
+        carried.sort_unstable();
+        let mut args = Args::with_capacity(carried.len());
+        for &i in &carried {
+            let Var::Val(v) = self.vars[i] else {
+                unreachable!("filtered above")
+            };
+            let p = self.f.new_value(self.f.repr(v));
+            self.f.block_mut(header).params.push(p);
+            args.push(v);
+            self.vars[i] = Var::Val(p);
+        }
+        let cur = self.cur;
+        self.f.block_mut(cur).insts.push(Inst::Jump {
+            target: header,
+            args,
+        });
+        self.cur = header;
+        let c = self.expr(predicate).expect("checked bool");
+        let (t, e) = self.split(c);
+        let (body_block, exit) = if while_ { (t, e) } else { (e, t) };
+        let at_header = self.vars.clone();
+        self.cur = body_block;
+        self.statements(body);
+        let args = carried
+            .iter()
+            .map(|&i| match self.vars[i] {
+                Var::Val(v) => v,
+                _ => unreachable!("a local assigned before the loop stays assigned"),
+            })
+            .collect();
+        self.push(Inst::Jump {
+            target: header,
+            args,
+        });
+        self.cur = exit;
+        self.vars = at_header;
     }
 }
 
@@ -1321,5 +1768,34 @@ pub mod tests {
         let mut f = puts_sum("main", 1, 2);
         f.ret = Some(Repr::I64);
         assert!(f.validate().unwrap_err().contains("return value"));
+    }
+
+    #[test]
+    fn rejects_comparison_result_used_as_integer() {
+        let mut f = Function::new("main");
+        let (a, c) = (f.new_value(Repr::I64), f.new_value(Repr::I64));
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: a, val: 1 },
+            Inst::ICmp {
+                dst: c,
+                op: CmpOp::Lt,
+                a,
+                b: a,
+            },
+            Inst::Return { value: None },
+        ];
+        assert!(f.validate().unwrap_err().contains("expected I8"));
+    }
+
+    #[test]
+    fn rejects_not_of_integer() {
+        let mut f = Function::new("main");
+        let (a, d) = (f.new_value(Repr::I64), f.new_value(Repr::I8));
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: a, val: 1 },
+            Inst::BNot { dst: d, a },
+            Inst::Return { value: None },
+        ];
+        assert!(f.validate().unwrap_err().contains("expected I8"));
     }
 }

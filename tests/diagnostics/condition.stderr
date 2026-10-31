@@ -1,0 +1,1 @@
+tests/diagnostics/condition.rb:1:4: error: condition must be bool, got Integer

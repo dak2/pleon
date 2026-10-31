@@ -1,0 +1,67 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = const -2
+  v2 = icmp.slt v0, v1
+  call.runtime puts_bool(v2)
+  v3 = const 7
+  v4 = icmp.sle v0, v3
+  call.runtime puts_bool(v4)
+  v5 = icmp.sgt v0, v1
+  call.runtime puts_bool(v5)
+  v6 = const 0
+  v7 = icmp.sge v1, v6
+  call.runtime puts_bool(v7)
+  v8 = const 7
+  v9 = icmp.eq v0, v8
+  call.runtime puts_bool(v9)
+  v10 = const 7
+  v11 = icmp.ne v0, v10
+  call.runtime puts_bool(v11)
+  v12 = icmp.slt v0, v1
+  v13 = bnot v12
+  br v13, b1, b2
+b1:
+  v14 = const 0
+  v15 = icmp.ne v1, v14
+  jump b3(v15)
+b2:
+  jump b3(v13)
+b3(v16: I8):
+  call.runtime puts_bool(v16)
+  v17 = const false
+  br v17, b4, b5
+b4:
+  jump b6(v17)
+b5:
+  v18 = const 7
+  v19 = icmp.eq v0, v18
+  jump b6(v19)
+b6(v20: I8):
+  call.runtime puts_bool(v20)
+  v21 = const true
+  br v21, b7, b8
+b7:
+  v22 = const false
+  jump b9(v22)
+b8:
+  jump b9(v21)
+b9(v23: I8):
+  call.runtime puts_bool(v23)
+  v24 = const true
+  v25 = bnot v24
+  call.runtime puts_bool(v25)
+  v26 = const 3
+  v27 = icmp.sgt v0, v26
+  br v27, b10, b11
+b10:
+  v28 = const 1
+  v29 = const 1
+  v30 = icmp.eq v28, v29
+  jump b12(v30)
+b11:
+  jump b12(v27)
+b12(v31: I8):
+  call.runtime puts_bool(v31)
+  ret
+}

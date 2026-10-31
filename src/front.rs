@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 use std::fmt::{self, Write};
 use std::rc::Rc;
 
-use ruby_prism::{CallNode, IntegerNode, Location, Node, NodeList};
+use ruby_prism::{CallNode, IntegerNode, Location, Node, NodeList, StatementsNode};
 
 use crate::diag::Diagnostic;
 
@@ -96,15 +96,67 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
 }
 
 fn validate_expr(unit: &SourceUnit<'_>, node: &Node<'_>, diags: &mut Vec<Diagnostic>) {
+    let mut each = |n: &Node<'_>| validate_expr(unit, n, diags);
     if let Some(int) = node.as_integer_node() {
         if integer_value(&int).is_none() {
             diags.push(unit.error(node, "integer literal does not fit in 64 bits"));
         }
+    } else if node.as_true_node().is_some()
+        || node.as_false_node().is_some()
+        || node.as_nil_node().is_some()
+        || node.as_local_variable_read_node().is_some()
+    {
     } else if let Some(paren) = node.as_parentheses_node() {
         match inner(&paren) {
-            Some(inner) => validate_expr(unit, &inner, diags),
+            Some(inner) => each(&inner),
             None => diags.push(unit.error(node, "parentheses must hold exactly one expression")),
         }
+    } else if let Some(w) = node.as_local_variable_write_node() {
+        each(&w.value());
+    } else if let Some(w) = node.as_local_variable_operator_write_node() {
+        let op = String::from_utf8_lossy(w.binary_operator().as_slice());
+        if arity(&op) == Some((true, 1)) {
+            each(&w.value());
+        } else {
+            diags.push(unit.error(node, format!("unsupported method call `{op}`")));
+        }
+    } else if let Some(n) = node.as_and_node() {
+        each(&n.left());
+        each(&n.right());
+    } else if let Some(n) = node.as_or_node() {
+        each(&n.left());
+        each(&n.right());
+    } else if let Some(n) = node.as_if_node() {
+        each(&n.predicate());
+        statements(n.statements(), &mut each);
+        if let Some(s) = n.subsequent() {
+            match s.as_else_node() {
+                Some(e) => statements(e.statements(), &mut each),
+                None => each(&s),
+            }
+        }
+    } else if let Some(n) = node.as_unless_node() {
+        each(&n.predicate());
+        statements(n.statements(), &mut each);
+        statements(n.else_clause().and_then(|e| e.statements()), &mut each);
+    } else if let Some(n) = node.as_while_node() {
+        loop_(
+            unit,
+            node,
+            n.is_begin_modifier(),
+            &n.predicate(),
+            n.statements(),
+            diags,
+        );
+    } else if let Some(n) = node.as_until_node() {
+        loop_(
+            unit,
+            node,
+            n.is_begin_modifier(),
+            &n.predicate(),
+            n.statements(),
+            diags,
+        );
     } else if let Some(call) = node.as_call_node() {
         validate_call(unit, node, &call, diags);
     } else {
@@ -112,7 +164,27 @@ fn validate_expr(unit: &SourceUnit<'_>, node: &Node<'_>, diags: &mut Vec<Diagnos
     }
 }
 
-const SUBSET_CALLS: &[(&str, bool)] = &[("+", true), ("-", true), ("*", true), ("puts", false)];
+fn statements<'pr>(stmts: Option<StatementsNode<'pr>>, each: &mut impl FnMut(&Node<'pr>)) {
+    for n in stmts.iter().flat_map(|s| s.body().iter()) {
+        each(&n);
+    }
+}
+
+fn loop_(
+    unit: &SourceUnit<'_>,
+    node: &Node<'_>,
+    begin_modifier: bool,
+    predicate: &Node<'_>,
+    body: Option<StatementsNode<'_>>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    if begin_modifier {
+        diags.push(unit.error(node, "unsupported syntax: `begin ... end while`"));
+        return;
+    }
+    validate_expr(unit, predicate, diags);
+    statements(body, &mut |n| validate_expr(unit, n, diags));
+}
 
 fn validate_call(
     unit: &SourceUnit<'_>,
@@ -141,12 +213,9 @@ fn validate_call(
             ));
         }
     }
-    let Some(&(_, needs_receiver)) = SUBSET_CALLS.iter().find(|(n, _)| *n == name) else {
+    let Some((needs_receiver, argc)) = arity(&name) else {
         return reject(match &*name {
-            "-@" | "+@" => format!(
-                "unary `{}` is only supported on integer literals",
-                &name[..1]
-            ),
+            "+@" => "unary `+` is only supported on integer literals".to_string(),
             _ => format!("unsupported method call `{name}`"),
         });
     };
@@ -164,14 +233,28 @@ fn validate_call(
     if call.is_safe_navigation() {
         return reject("safe navigation `&.` is not supported".to_string());
     }
-    if args.as_ref().map_or(0, NodeList::len) != 1 {
-        return reject(format!("`{name}` takes exactly one argument"));
+    if args.as_ref().map_or(0, NodeList::len) != argc {
+        let what = if argc == 1 {
+            "exactly one argument"
+        } else {
+            "no arguments"
+        };
+        return reject(format!("`{name}` takes {what}"));
     }
     if let Some(receiver) = &receiver {
         validate_expr(unit, receiver, diags);
     }
     for arg in args.iter().flat_map(NodeList::iter) {
         validate_expr(unit, &arg, diags);
+    }
+}
+
+fn arity(name: &str) -> Option<(bool, usize)> {
+    match name {
+        "+" | "-" | "*" | "/" | "%" | "<" | "<=" | ">" | ">=" | "==" | "!=" => Some((true, 1)),
+        "-@" | "!" => Some((true, 0)),
+        "puts" => Some((false, 1)),
+        _ => None,
     }
 }
 

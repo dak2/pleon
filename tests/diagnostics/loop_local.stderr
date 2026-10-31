@@ -1,0 +1,1 @@
+tests/diagnostics/loop_local.rb:6:6: error: `j` is not assigned on every path here, so it may be nil

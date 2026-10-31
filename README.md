@@ -13,7 +13,7 @@ Design document: [design and roadmap](docs/design.md).
 
 ## Status
 
-Pre-alpha. M0 is done: Pleon compiles a single file of Integer arithmetic and `puts` into a native executable.
+Pre-alpha. M0 is done, and M1 has started: Pleon compiles a single file of Integer and bool code with locals, `if` and `while` into a native executable.
 
 ```console
 $ echo 'puts 1 + 2' > sum.rb
@@ -30,14 +30,14 @@ What exists today:
 | --- | --- |
 | CLI | `build FILE [-o OUT] [--release]`, `run FILE [--release] [-- ARGS]`, `check FILE`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` is not read yet |
 | Parsing | Prism parses a file; syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
-| Type checking | Types the M0 subset with built-in `Integer#+ - *` and `Kernel#puts`; no RBS yet. Produces the type table and call resolutions |
-| Closed-world checks | Rejects anything outside the M0 subset (Integer literals, `+ - *`, parentheses, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
+| Type checking | Types the subset with built-in `Integer` arithmetic and comparisons, `bool`, and `Kernel#puts`; no RBS yet. Conditions must be `bool`. A local keeps one type, and reading one not assigned on every path is an error. Produces the type table and call resolutions |
+| Closed-world checks | Rejects anything outside the subset (Integer, `true`/`false`/`nil` literals, `+ - * / %`, comparisons, `! && \|\|`, locals, `if`/`unless`/`while`/`until`, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
 | MIR | Lowered from the AST and type table, with a text printer and a validator. No optimization passes |
 | Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR and on lowered `tests/programs`, compared with their expected output |
 | Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested the same way as code generation |
-| Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
-| Tests | `tests/programs` snapshots checked against `ruby` (except deliberate divergences such as overflow) and run through `pleon run` in debug and `--release`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
+| Runtime | C-ABI functions for startup, shutdown (flushes buffered stdout), `puts` of Integer and bool, and raising on overflow and division by zero |
+| Tests | `tests/programs` snapshots checked against `ruby` (except deliberate divergences such as overflow and error messages) and run through `pleon run` in debug and `--release`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
 | Incremental builds, packages | Not started |
 
 Dependencies are `clap`, `inkwell` (LLVM) and `ruby-prism`.

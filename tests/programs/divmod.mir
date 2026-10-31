@@ -1,0 +1,82 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = const -2
+  v2 = const 0
+  v3 = icmp.eq v1, v2
+  br v3, b1, b2
+b1:
+  call.runtime zero_division()
+  unreachable
+b2:
+  v4 = idiv.floor.ovf v0, v1 else b3
+  call.runtime puts_i64(v4)
+  v5 = const 0
+  v6 = icmp.eq v1, v5
+  br v6, b1, b4
+b3:
+  call.runtime integer_overflow()
+  unreachable
+b4:
+  v7 = imod.floor v0, v1
+  call.runtime puts_i64(v7)
+  v8 = const -7
+  v9 = const 2
+  v10 = const 0
+  v11 = icmp.eq v9, v10
+  br v11, b1, b5
+b5:
+  v12 = idiv.floor.ovf v8, v9 else b3
+  call.runtime puts_i64(v12)
+  v13 = const -7
+  v14 = const 2
+  v15 = const 0
+  v16 = icmp.eq v14, v15
+  br v16, b1, b6
+b6:
+  v17 = imod.floor v13, v14
+  call.runtime puts_i64(v17)
+  v18 = const -7
+  v19 = const -2
+  v20 = const 0
+  v21 = icmp.eq v19, v20
+  br v21, b1, b7
+b7:
+  v22 = idiv.floor.ovf v18, v19 else b3
+  call.runtime puts_i64(v22)
+  v23 = const -7
+  v24 = const -2
+  v25 = const 0
+  v26 = icmp.eq v24, v25
+  br v26, b1, b8
+b8:
+  v27 = imod.floor v23, v24
+  call.runtime puts_i64(v27)
+  v28 = const 6
+  v29 = const 3
+  v30 = const 0
+  v31 = icmp.eq v29, v30
+  br v31, b1, b9
+b9:
+  v32 = idiv.floor.ovf v28, v29 else b3
+  call.runtime puts_i64(v32)
+  v33 = const 7
+  v34 = const -1
+  v35 = const 0
+  v36 = icmp.eq v34, v35
+  br v36, b1, b10
+b10:
+  v37 = imod.floor v33, v34
+  call.runtime puts_i64(v37)
+  v38 = const -9223372036854775807
+  v39 = const 1
+  v40 = isub.ovf v38, v39 else b3
+  v41 = const -1
+  v42 = const 0
+  v43 = icmp.eq v41, v42
+  br v43, b1, b11
+b11:
+  v44 = imod.floor v40, v41
+  call.runtime puts_i64(v44)
+  ret
+}
