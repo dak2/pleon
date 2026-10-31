@@ -1,14 +1,17 @@
+use std::collections::hash_map::Entry;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ruby_rbs::node::{
-    ClassNode, MethodDefinitionKind, MethodDefinitionNode, Node as RbsNode, RBSLocationRange,
-    TypeNameNode,
+    AttrIvarName, AttributeKind, AttributeVisibility, ClassNode, MethodDefinitionKind,
+    MethodDefinitionNode, Node as RbsNode, RBSLocationRange, TypeNameNode,
 };
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::diag::Diagnostic;
+use crate::front;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassId(pub u32);
@@ -217,6 +220,34 @@ fn line_ends(src: &str) -> impl Iterator<Item = usize> + '_ {
         .map(|(i, _)| i + 1)
 }
 
+struct Attr<'a> {
+    name: String,
+    ty: RbsNode<'a>,
+    at: usize,
+    singleton: bool,
+    ivar: AttrIvarName,
+    visibility: AttributeVisibility,
+    reader: bool,
+    writer: bool,
+}
+
+// Not a trait over the three node types: ruby-rbs generates them as
+// unrelated structs with the same accessors.
+macro_rules! attr {
+    ($a:expr, $reader:expr, $writer:expr) => {
+        Attr {
+            name: $a.name().as_str().to_string(),
+            ty: $a.type_(),
+            at: $a.location().start() as usize,
+            singleton: $a.kind() == AttributeKind::Singleton,
+            ivar: $a.ivar_name(),
+            visibility: $a.visibility(),
+            reader: $reader,
+            writer: $writer,
+        }
+    };
+}
+
 struct SigLoader<'a> {
     path: &'a Rc<str>,
     src: &'a str,
@@ -238,7 +269,11 @@ impl SigLoader<'_> {
     }
 
     fn error(&mut self, at: RBSLocationRange, message: impl Into<String>) {
-        let d = Diagnostic::error_at(self.path, self.src, at.start() as usize, message);
+        self.error_at(at.start() as usize, message);
+    }
+
+    fn error_at(&mut self, at: usize, message: impl Into<String>) {
+        let d = Diagnostic::error_at(self.path, self.src, at, message);
         self.diags.push(d);
     }
 
@@ -305,23 +340,107 @@ impl SigLoader<'_> {
                     let Some(ty) = self.ty(&v.type_()) else {
                         continue;
                     };
-                    let class = &mut self.env.classes[owner.map_or(0, |c| c.0 as usize)];
-                    if class.ivar(&name).is_some() {
-                        let msg = format!("`{}` is declared twice", String::from_utf8_lossy(&name));
+                    let class = owner.map_or(0, |c| c.0 as usize);
+                    if let Err(msg) = self.declare_ivar(class, name, ty) {
                         self.error(v.location(), msg);
-                        continue;
                     }
-                    class.ivars.push(IvarDecl {
-                        name,
-                        ty,
-                        offset: None,
-                    });
+                }
+                RbsNode::AttrReader(a) if owner.is_some() => {
+                    let attr = attr!(a, true, false);
+                    self.attribute(attr, owner, private);
+                }
+                RbsNode::AttrWriter(a) if owner.is_some() => {
+                    let attr = attr!(a, false, true);
+                    self.attribute(attr, owner, private);
+                }
+                RbsNode::AttrAccessor(a) if owner.is_some() => {
+                    let attr = attr!(a, true, true);
+                    self.attribute(attr, owner, private);
                 }
                 other => {
                     let class = owner.map_or("Object", |c| &*self.env.class(c).name);
                     let msg = format!("unsupported RBS member in `{class}`");
                     self.error(location(&other), msg);
                 }
+            }
+        }
+    }
+
+    fn declare_ivar(&mut self, class: usize, name: Rc<[u8]>, ty: Ty) -> Result<(), String> {
+        let class = &mut self.env.classes[class];
+        match class.ivar(&name) {
+            Some(i) if i.ty != ty => Err(format!(
+                "`{}` is declared with another type",
+                String::from_utf8_lossy(&name)
+            )),
+            Some(_) => Ok(()),
+            None => {
+                class.ivars.push(IvarDecl {
+                    name,
+                    ty,
+                    offset: None,
+                });
+                Ok(())
+            }
+        }
+    }
+
+    fn attribute(&mut self, attr: Attr<'_>, owner: Option<ClassId>, private: bool) {
+        let Some(c) = owner else {
+            return;
+        };
+        let name = &attr.name;
+        if attr.singleton || attr.ivar != AttrIvarName::Unspecified {
+            let msg = format!("`{name}`: only instance attributes of `@{name}` are supported yet");
+            self.error_at(attr.at, msg);
+            return;
+        }
+        if !front::is_attribute_name(name.as_bytes()) {
+            let msg = format!("`{name}` is not a valid attribute name");
+            self.error_at(attr.at, msg);
+            return;
+        }
+        let Some(ty) = self.ty(&attr.ty) else {
+            return;
+        };
+        let private = match attr.visibility {
+            AttributeVisibility::Unspecified => private,
+            AttributeVisibility::Private => true,
+            AttributeVisibility::Public => false,
+        };
+        let ivar: Rc<[u8]> = Rc::from(format!("@{name}").as_bytes());
+        if let Err(msg) = self.declare_ivar(c.0 as usize, ivar, ty.clone()) {
+            self.error_at(attr.at, msg);
+            return;
+        }
+        let site = self.site(attr.at);
+        let mut methods = SmallVec::<[(String, Vec<Ty>); 2]>::new();
+        if attr.reader {
+            methods.push((name.to_string(), Vec::new()));
+        }
+        if attr.writer {
+            methods.push((format!("{name}="), vec![ty.clone()]));
+        }
+        for (method, params) in methods {
+            let decl = MethodDecl {
+                sig: Rc::new(FnSig {
+                    params,
+                    ret: ty.clone(),
+                }),
+                void: false,
+                private,
+                site: Rc::clone(&site),
+            };
+            let methods = &mut self.env.classes[c.0 as usize].methods;
+            let duplicate = match methods.entry(method) {
+                Entry::Occupied(e) => Some(format!("`{}` is declared twice", e.key())),
+                Entry::Vacant(e) => {
+                    e.insert(decl);
+                    None
+                }
+            };
+            if let Some(msg) = duplicate {
+                self.error_at(attr.at, msg);
             }
         }
     }
@@ -597,6 +716,44 @@ mod tests {
             );
             assert!(env.class_named(name).is_none());
         }
+    }
+
+    #[test]
+    fn attributes_declare_ivars_and_methods() {
+        let (env, diags) = load(
+            "class P\n  attr_reader x: Integer\n  @y: Integer\n  attr_accessor y: Integer\n  private attr_writer z: String\n  attr_reader w(@v): Integer\nend\n",
+        );
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(diags[0].contains("only instance attributes"), "{diags:?}");
+        let p = env.class(env.class_named("P").unwrap());
+        let ivars: Vec<_> = p.ivars.iter().map(|i| &*i.name).collect();
+        assert_eq!(ivars, [&b"@x"[..], b"@y", b"@z"]);
+        assert_eq!(p.methods["x"].sig.params, []);
+        assert_eq!(p.methods["y="].sig.params, [Ty::Int]);
+        assert!(p.methods["z="].private && !p.methods.contains_key("z"));
+    }
+
+    #[test]
+    fn ivar_and_attribute_agree_in_either_order() {
+        let (_, diags) = load(
+            "class P\n  attr_reader x: Integer\n  @x: Integer\n  @y: Integer\n  attr_accessor y: Integer\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        for src in [
+            "class P\n  attr_reader x: Integer\n  @x: String\nend\n",
+            "class P\n  @x: String\n  attr_reader x: Integer\nend\n",
+        ] {
+            let (_, diags) = load(src);
+            assert_eq!(diags.len(), 1, "{diags:?}");
+            assert!(diags[0].contains("declared with another type"), "{diags:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_attribute_names_that_are_not_ivar_names() {
+        let (_, diags) = load("class P\n  attr_reader empty?: bool\nend\n");
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(diags[0].contains("not a valid attribute name"), "{diags:?}");
     }
 
     #[test]

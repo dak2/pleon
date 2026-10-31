@@ -230,3 +230,11 @@ fn emit_default_name_keeps_dotted_stem() {
     assert!(!dir.join("app.mir").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn point_example_runs() {
+    for mode in MODES {
+        let out = pleon_run(&root().join("examples/point/lib/point.rb"), mode);
+        assert_eq!(text(&out.stdout), "25\n", "{mode:?} {}", text(&out.stderr));
+    }
+}

@@ -1,0 +1,110 @@
+fn main {
+b0:
+  v0 = const "ann"
+  v1 = const 40
+  v2 = const 16
+  v3 = call.runtime alloc(v1, v2)
+  call f5(v3, v0)
+  v4 = const 40
+  v5 = call f6(v3, v4)
+  v6 = const 70
+  v7 = call f6(v3, v6)
+  call.runtime puts_i64(v7)
+  v8 = call f2(v3)
+  v9 = const 5
+  v10 = isub.ovf v8, v9 else b1
+  v11 = call f3(v3, v10)
+  v12 = const "ok"
+  v13 = call f4(v3, v12)
+  v14 = call f7(v3)
+  call.runtime puts_str(v14)
+  v15 = const 7
+  v16 = call f3(v3, v15)
+  call.runtime puts_i64(v16)
+  v17 = call f2(v3)
+  call.runtime puts_i64(v17)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn Account#owner {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  ret v1
+}
+fn Account#balance {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Account#balance= {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 16, v1
+  ret v1
+}
+fn Account#note= {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 24, v1
+  ret v1
+}
+fn Account#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 8, v1
+  v2 = const 0
+  ivar.set v0, 16, v2
+  v3 = const ""
+  ivar.set v0, 24, v3
+  v4 = const false
+  ivar.set v0, 32, v4
+  ret
+}
+fn Account#deposit {
+b0(v0: Ptr, v1: I64):
+  v2 = call f2(v0)
+  v3 = iadd.ovf v2, v1 else b1
+  v4 = call f3(v0, v3)
+  v5 = call f2(v0)
+  v6 = const 100
+  v7 = icmp.sgt v5, v6
+  br v7, b2, b3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  call f9(v0)
+  jump b4
+b3:
+  jump b4
+b4:
+  v8 = call f2(v0)
+  ret v8
+}
+fn Account#summary {
+b0(v0: Ptr):
+  v1 = call f1(v0)
+  v2 = const ": "
+  v3 = call f2(v0)
+  v4 = const " "
+  v5 = ivar.get v0, 24
+  v6 = const 3
+  v7 = call.runtime strbuf_new(v6)
+  call.runtime strbuf_push_str(v7, v1)
+  call.runtime strbuf_push_str(v7, v2)
+  call.runtime strbuf_push_int(v7, v3)
+  call.runtime strbuf_push_str(v7, v4)
+  call.runtime strbuf_push_str(v7, v5)
+  v8 = call.runtime strbuf_finish(v7)
+  ret v8
+}
+fn Account#locked {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 32
+  ret v1
+}
+fn Account#lock {
+b0(v0: Ptr):
+  v1 = const true
+  ivar.set v0, 32, v1
+  ret
+}

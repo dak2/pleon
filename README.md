@@ -30,8 +30,8 @@ What exists today:
 | --- | --- |
 | CLI | `build FILE [-o OUT] [--release] [--emit mir\|llvm-ir]`, `run FILE [--release] [-- ARGS]`, `check FILE`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` is not read yet |
 | Parsing | Prism parses a file; syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
-| Type checking | Types the subset with built-in `Integer` arithmetic and comparisons, `Integer#to_s`, `String#+ == != length`, `bool`, and `Kernel#puts`. Top-level `def`s are checked against `class Object` declarations in `sig/*.rbs`, and a class's `def`s against its `class` declaration (Integer, String, bool, nil, declared classes and void; required positional parameters only); `untyped` is an error. Instance variables come from `@x: T` declarations; `initialize` must assign each one on every path before using `self`, and `private`/`public` must match the RBS. Conditions must be `bool`. A local keeps one type, and reading one not assigned on every path is an error. Produces the type table and call resolutions |
-| Closed-world checks | Rejects anything outside the subset (Integer, String and interpolated String literals, `true`/`false`/`nil` literals, `+ - * / %`, comparisons, `! && \|\|`, locals, `if`/`unless`/`while`/`until`, top-level `def` and `return`, `puts`, top-level `class` without a superclass holding `def`, `private` and `public`, instance variables, `self`, `Foo.new`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
+| Type checking | Types the subset with built-in `Integer` arithmetic and comparisons, `Integer#to_s`, `String#+ == != length`, `bool`, and `Kernel#puts`. Top-level `def`s are checked against `class Object` declarations in `sig/*.rbs`, and a class's `def`s against its `class` declaration (Integer, String, bool, nil, declared classes and void; required positional parameters only); `untyped` is an error. Instance variables come from `@x: T` and `attr_*` declarations; `initialize` must assign each one on every path before using `self`, and `private`/`public` must match the RBS. Conditions must be `bool`. A local keeps one type, and reading one not assigned on every path is an error. Produces the type table and call resolutions |
+| Closed-world checks | Rejects anything outside the subset (Integer, String and interpolated String literals, `true`/`false`/`nil` literals, `+ - * / %`, comparisons, `! && \|\|`, locals, `if`/`unless`/`while`/`until`, top-level `def` and `return`, `puts`, top-level `class` without a superclass holding `def`, `attr_reader`/`attr_writer`/`attr_accessor`, `private` and `public`, instance variables, `self`, `Foo.new`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
 | Types | Internal type representation and the rule that picks each type's run-time representation |
 | MIR | Lowered from the AST and type table, with a text printer and a validator. No optimization passes |
 | Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR and on lowered `tests/programs`, compared with their expected output |
@@ -62,9 +62,9 @@ Like Spinel, Pleon assumes a closed world. These are compile errors:
 | C5 | `require` is resolved at compile time; no `load` or `autoload` |
 | C6 | Reflection is read-only (no `instance_variable_set`, ...) |
 
-## Target example
+## Example
 
-This is what Pleon is meant to do. It does not work yet; [`examples/point`](examples/point) holds the sources.
+[`examples/point`](examples/point) holds these sources.
 
 ```ruby
 # lib/point.rb
@@ -98,6 +98,7 @@ end
 ```
 
 ```console
+$ cd examples/point
 $ pleon build lib/point.rb -o point
 $ ./point
 25

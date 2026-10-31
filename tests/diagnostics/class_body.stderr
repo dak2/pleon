@@ -1,3 +1,4 @@
 tests/diagnostics/class_body.rb:1:1: error: superclasses are not supported yet
-tests/diagnostics/class_body.rb:5:3: error: only `def`, `private` and `public` are supported in a class body yet
-tests/diagnostics/class_body.rb:8:11: error: only `new` is supported on a class yet
+tests/diagnostics/class_body.rb:6:3: error: `attr_writer` takes only Symbol literals
+tests/diagnostics/class_body.rb:7:3: error: only `def`, `attr_*`, `private` and `public` are supported in a class body yet
+tests/diagnostics/class_body.rb:10:11: error: only `new` is supported on a class yet

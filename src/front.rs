@@ -6,6 +6,8 @@ use ruby_prism::{
     CallNode, ClassNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode,
 };
 
+use smallvec::SmallVec;
+
 use crate::check;
 use crate::diag::Diagnostic;
 
@@ -115,6 +117,41 @@ pub fn class_body<'pr>(class: &ClassNode<'pr>) -> impl Iterator<Item = Node<'pr>
     body.into_iter().flat_map(|b| b.body().iter())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Accessors {
+    pub reader: bool,
+    pub writer: bool,
+}
+
+pub fn attribute(stmt: &Node<'_>) -> Option<(&'static str, Accessors)> {
+    let call = stmt.as_call_node().filter(|c| c.receiver().is_none())?;
+    let (reader, writer, name) = match call.name().as_slice() {
+        b"attr_reader" => (true, false, "attr_reader"),
+        b"attr_writer" => (false, true, "attr_writer"),
+        b"attr_accessor" => (true, true, "attr_accessor"),
+        _ => return None,
+    };
+    Some((name, Accessors { reader, writer }))
+}
+
+pub fn attribute_names<'pr>(stmt: &Node<'pr>) -> Option<SmallVec<[Node<'pr>; 2]>> {
+    let call = stmt.as_call_node()?;
+    if call.block().is_some() {
+        return None;
+    }
+    let args: SmallVec<[Node<'pr>; 2]> = call.arguments()?.arguments().iter().collect();
+    let symbols = args.iter().all(|a| {
+        a.as_symbol_node()
+            .is_some_and(|s| is_attribute_name(s.unescaped()))
+    });
+    symbols.then_some(args)
+}
+
+pub fn is_attribute_name(name: &[u8]) -> bool {
+    name.first().is_some_and(|c| !c.is_ascii_digit())
+        && name.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
 // Not `private def ...` or `private :name`: only the bare form, which
 // applies to the defs that follow.
 pub fn visibility(stmt: &Node<'_>) -> Option<bool> {
@@ -167,10 +204,14 @@ impl Validator<'_, '_> {
         for stmt in class_body(class) {
             if let Some(def) = stmt.as_def_node() {
                 self.def(&stmt, &def);
+            } else if let Some((name, _)) = attribute(&stmt) {
+                if attribute_names(&stmt).is_none() {
+                    self.error(&stmt, format!("`{name}` takes only Symbol literals"));
+                }
             } else if visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `private` and `public` are supported in a class body yet",
+                    "only `def`, `attr_*`, `private` and `public` are supported in a class body yet",
                 );
             }
         }

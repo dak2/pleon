@@ -1,0 +1,15 @@
+class Account
+  attr_reader owner: String
+  attr_accessor balance: Integer
+  attr_writer note: String
+  @locked: bool
+
+  def initialize: (String owner) -> void
+  def deposit: (Integer amount) -> Integer
+  def summary: () -> String
+
+  private
+
+  attr_reader locked: bool
+  def lock: () -> void
+end

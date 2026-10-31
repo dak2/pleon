@@ -7,7 +7,7 @@ use ruby_prism::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::check::{self, Checked, DefInfo, MethodId, NodeId, TypeTable};
+use crate::check::{self, Checked, DefInfo, DefKind, MethodId, NodeId, TypeTable};
 use crate::front::{self, SourceUnit};
 use crate::types::{Repr, Ty};
 
@@ -969,17 +969,48 @@ pub fn lower_unit(
     }
     cx.finish(None);
     let mut funcs = vec![cx.f];
-    debug_assert_eq!(defs.len(), checked.table.defs.len());
-    for (info, def) in checked.table.defs.iter().zip(&defs) {
-        debug_assert_eq!(info.node, NodeId::of(&def.as_node()));
-        funcs.push(lower_def(
-            &checked.table,
-            info,
-            def,
-            &method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name),
-        ));
+    let mut defs = defs.iter();
+    for info in &checked.table.defs {
+        let name = method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name);
+        funcs.push(match info.kind {
+            DefKind::Def => {
+                let def = defs.next().expect("one DefNode per checked def");
+                debug_assert_eq!(info.node, NodeId::of(&def.as_node()));
+                lower_def(&checked.table, info, def, &name)
+            }
+            DefKind::Reader(offset) => accessor(info, &name, offset, false),
+            DefKind::Writer(offset) => accessor(info, &name, offset, true),
+        });
     }
+    debug_assert!(defs.next().is_none());
     funcs
+}
+
+fn accessor(info: &DefInfo, name: &str, offset: Option<u32>, writer: bool) -> Function {
+    let mut f = Function::new(name);
+    let ty = &info.decl.sig.ret;
+    f.ret = ty.value_repr();
+    let obj = f.new_value(Repr::Ptr);
+    f.blocks[0].params.push(obj);
+    let value = match (writer, f.ret) {
+        (_, None) => None,
+        (true, Some(r)) => {
+            let val = f.new_value(r);
+            f.blocks[0].params.push(val);
+            if let Some(offset) = offset {
+                f.blocks[0].insts.push(Inst::IvarSet { obj, offset, val });
+            }
+            Some(val)
+        }
+        (false, Some(r)) => {
+            let dst = f.new_value(r);
+            let offset = offset.expect("an ivar with a value has a slot");
+            f.blocks[0].insts.push(Inst::IvarGet { dst, obj, offset });
+            Some(dst)
+        }
+    };
+    f.blocks[0].insts.push(Inst::Return { value });
+    f
 }
 
 fn lower_def(table: &TypeTable, info: &DefInfo, def: &DefNode<'_>, name: &str) -> Function {
