@@ -1,0 +1,194 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::OnceLock;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+// Not relying on the runtime next to `pleon`: `cargo test` never copies the
+// staticlib into `target/<profile>/`.
+fn pleon() -> Command {
+    static RUNTIME: OnceLock<()> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        let mut cmd = Command::new(env!("CARGO"));
+        cmd.args(["build", "--lib", "--quiet"]);
+        if !cfg!(debug_assertions) {
+            cmd.arg("--release");
+        }
+        assert!(cmd.status().unwrap().success(), "cargo build --lib failed");
+    });
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pleon"));
+    cmd.current_dir(root());
+    cmd
+}
+
+fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(root().join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == ext))
+        .collect();
+    v.sort();
+    assert!(!v.is_empty(), "no .{ext} files in {dir}");
+    v
+}
+
+fn rel(path: &Path) -> String {
+    path.strip_prefix(root()).unwrap().display().to_string()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn read(path: PathBuf) -> String {
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+const MODES: [&[&str]; 2] = [&[], &["--release"]];
+
+fn pleon_run(rb: &Path, mode: &[&str]) -> Output {
+    pleon().arg("run").args(mode).arg(rel(rb)).output().unwrap()
+}
+
+fn assert_no_orphans(dir: &str, ext: &str) {
+    let orphans: Vec<_> = files(dir, ext)
+        .into_iter()
+        .filter(|p| !p.with_extension("rb").is_file())
+        .map(|p| rel(&p))
+        .collect();
+    assert!(orphans.is_empty(), "no .rb for {orphans:?}");
+}
+
+#[test]
+fn every_expected_file_has_a_source() {
+    for ext in ["stdout", "stderr", "mir"] {
+        assert_no_orphans("tests/programs", ext);
+    }
+    assert_no_orphans("tests/diagnostics", "stderr");
+}
+
+// Not equality when a .stderr exists: overflow raises here but promotes to
+// Bignum there (S5), so only the output before the raise must agree.
+#[test]
+fn snapshots_match_ruby() {
+    let ruby = Command::new("ruby").arg("--version").output();
+    if ruby.is_err() {
+        assert!(std::env::var_os("CI").is_none(), "ruby is required in CI");
+        eprintln!("skipping: ruby not found");
+        return;
+    }
+    for rb in files("tests/programs", "rb") {
+        let out = Command::new("ruby").arg(&rb).output().unwrap();
+        assert!(out.status.success(), "{}", rel(&rb));
+        let ruby_stdout = text(&out.stdout);
+        let snapshot = read(rb.with_extension("stdout"));
+        if rb.with_extension("stderr").is_file() {
+            assert!(ruby_stdout.starts_with(&snapshot), "{}", rel(&rb));
+        } else {
+            assert_eq!(ruby_stdout, snapshot, "{}", rel(&rb));
+        }
+    }
+}
+
+#[test]
+fn run_prints_what_snapshots_say() {
+    for rb in files("tests/programs", "rb") {
+        let stdout = read(rb.with_extension("stdout"));
+        let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
+        for mode in MODES {
+            let out = pleon_run(&rb, mode);
+            assert_eq!(
+                (text(&out.stdout), text(&out.stderr), out.status.code()),
+                (
+                    stdout.clone(),
+                    stderr.clone().unwrap_or_default(),
+                    Some(stderr.is_some().into())
+                ),
+                "{} {mode:?}",
+                rel(&rb)
+            );
+        }
+    }
+}
+
+#[test]
+fn diagnostics() {
+    let exe = std::env::temp_dir().join(format!("pleon-diag-{}", std::process::id()));
+    for rb in files("tests/diagnostics", "rb") {
+        let stderr = read(rb.with_extension("stderr"));
+        let status = if stderr.is_empty() { 0 } else { 1 };
+        for cmd in [&["check"][..], &["build", "-o", exe.to_str().unwrap()]] {
+            let out = pleon().args(cmd).arg(rel(&rb)).output().unwrap();
+            let what = format!("{cmd:?} {}", rel(&rb));
+            assert_eq!(out.status.code(), Some(status), "{what}");
+            assert_eq!(text(&out.stderr), stderr, "{what}");
+            assert_eq!(out.stdout, b"");
+        }
+    }
+    let _ = std::fs::remove_file(&exe);
+}
+
+#[test]
+fn build_writes_executable() {
+    let dir = std::env::temp_dir().join(format!("pleon-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rb = dir.join("sum.rb");
+    std::fs::write(&rb, "puts 1 + 2\n").unwrap();
+    for release in [false, true] {
+        let mut cmd = pleon();
+        cmd.current_dir(&dir).arg("build").arg("sum.rb");
+        if release {
+            cmd.arg("--release");
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let run = Command::new(dir.join("sum")).output().unwrap();
+        assert_eq!(text(&run.stdout), "3\n");
+    }
+    assert!(dir.join(".pleon-cache/debug/obj/sum.rb.o").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn missing_file_is_a_user_error() {
+    let out = pleon().args(["check", "no/such/file.rb"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("no/such/file.rb"));
+}
+
+#[test]
+fn build_refuses_to_overwrite_the_source() {
+    let dir = std::env::temp_dir().join(format!("pleon-clobber-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("foo");
+    std::fs::write(&src, "puts 1\n").unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "foo"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(read(src), "puts 1\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cache_location_does_not_depend_on_cwd() {
+    let dir = std::env::temp_dir().join(format!("pleon-root-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("pleon.toml"), "").unwrap();
+    std::fs::write(dir.join("sub/x.rb"), "puts 2\n").unwrap();
+    for (cwd, entry) in [(&dir, "sub/x.rb"), (&dir.join("sub"), "x.rb")] {
+        let out = pleon()
+            .current_dir(cwd)
+            .args(["run", entry])
+            .output()
+            .unwrap();
+        assert_eq!(text(&out.stdout), "2\n", "{}", text(&out.stderr));
+    }
+    assert!(dir.join(".pleon-cache/debug/obj/sub/x.rb.o").is_file());
+    assert!(!dir.join("sub/.pleon-cache").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -13,13 +13,22 @@ Design document: [design and roadmap](docs/design.md).
 
 ## Status
 
-Pre-alpha. **Pleon cannot compile any Ruby yet.**
+Pre-alpha. M0 is done: Pleon compiles a single file of Integer arithmetic and `puts` into a native executable.
+
+```console
+$ echo 'puts 1 + 2' > sum.rb
+$ pleon run sum.rb
+3
+$ echo 'puts 9223372036854775807 + 1' > overflow.rb
+$ pleon run overflow.rb
+RangeError: integer overflow
+```
 
 What exists today:
 
 | Area | State |
 | --- | --- |
-| CLI | `build`, `run` and `check` parse their arguments, print `not implemented yet` and exit with status 2 |
+| CLI | `build FILE [-o OUT] [--release]`, `run FILE [--release] [-- ARGS]`, `check FILE`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` is not read yet |
 | Parsing | Prism parses a file; syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
 | Type checking | Types the M0 subset with built-in `Integer#+ - *` and `Kernel#puts`; no RBS yet. Produces the type table and call resolutions |
 | Closed-world checks | Rejects anything outside the M0 subset (Integer literals, `+ - *`, parentheses, `puts`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
@@ -28,6 +37,7 @@ What exists today:
 | Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR and on lowered `tests/programs`, compared with their expected output |
 | Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested the same way as code generation |
 | Runtime | Three C-ABI functions: `pleon_rt_init`, `pleon_rt_puts_i64`, `pleon_rt_integer_overflow` |
+| Tests | `tests/programs` snapshots checked against `ruby` (except deliberate divergences such as overflow) and run through `pleon run` in debug and `--release`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
 | Incremental builds, packages | Not started |
 
 Dependencies are `clap`, `inkwell` (LLVM) and `ruby-prism`.
@@ -95,19 +105,19 @@ $ ./point
 
 Pleon compiles the `.rb` sources and takes type declarations only from `.rbs` files; it does not read rbs-inline comments. To generate skeletons for untyped code, use `rbs prototype rb`; for rbs-inline annotations, run `rbs-inline` first.
 
-## Commands (planned)
+## Commands
 
-| Command | What it will do |
+| Command | What it does |
 | --- | --- |
-| `pleon build [ENTRY] [-o OUT] [--release]` | Type-check, compile with LLVM (`-O3` with `--release`), link an executable |
-| `pleon run [ENTRY] [-- ARGS...]` | Build, then run |
-| `pleon check [ENTRY]` | Type-check only |
+| `pleon build ENTRY [-o OUT] [--release]` | Type-check, compile with LLVM (`-O3` with `--release`), link an executable (`OUT` defaults to the entry's file stem) |
+| `pleon run ENTRY [--release] [-- ARGS...]` | Build into `.pleon-cache/`, then run |
+| `pleon check ENTRY` | Type-check only |
 
-`ENTRY` defaults to `entry` in `pleon.toml`. Nothing reads that file yet.
+Later, `ENTRY` will default to `entry` in `pleon.toml`.
 
 ## How It Works
 
-This is the planned pipeline. None of these stages run yet; see [Status](#status).
+This is the planned pipeline. M0 runs every stage for its subset, except RBS loading, the require graph and HIR; see [Status](#status).
 
 ```
 Ruby (.rb) + RBS (sig/*.rbs)
@@ -166,6 +176,8 @@ $ cargo build
 $ cargo test
 $ cargo clippy --all-targets -- -D warnings
 ```
+
+Differential tests compare against `ruby` on PATH; without it they are skipped locally and fail in CI. `UPDATE_EXPECT=1 cargo test` rewrites expected files (diagnostics, MIR snapshots).
 
 ## License
 

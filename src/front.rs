@@ -267,7 +267,7 @@ mod tests {
 
     fn diagnose(path: &str, src: &str) -> String {
         let diags = match parse(path, src.as_bytes()) {
-            Ok(unit) => validate(&unit),
+            Ok(unit) => crate::check::check_unit(&unit).err().unwrap_or_default(),
             Err(diags) => diags,
         };
         diags.iter().map(|d| format!("{d}\n")).collect()
