@@ -38,7 +38,7 @@ Dependencies are `clap`, Cranelift and `object` (to stamp the Mach-O build versi
 - **Incremental builds.** Because `.rbs` files act as each file's interface, changing a method body recompiles only that file. Each `.rb` becomes one `.o`; type-check results and object files are cached separately in `.pleon-cache/`, not next to the sources.
 - **Sound types, no run-time type checks.** Generated code trusts the checked types. Types are inferred inside method bodies only; `untyped` left in a declaration is a compile error. Run-time checks remain only for what types can't rule out, such as Integer overflow.
 - **Predictable performance.** Pleon never silently falls back to a slow dynamic path.
-- **Cranelift inside, system linker outside.** `pleon` emits object files itself through Cranelift; your system `cc` links them. Ruby-aware optimizations happen in Pleon's MIR. No LLVM needed.
+- **Fast builds by default, fast code on `--release`.** `pleon` emits object files itself: Cranelift for debug builds, LLVM (built into `pleon`) for release builds. Ruby-aware optimizations happen in Pleon's MIR before either. Your system `cc` links.
 - **Same source runs on CRuby.** RBS does not change how CRuby runs your program, so the reference for correctness is "same output as CRuby".
 
 Like Spinel, Pleon assumes a closed world. These are compile errors:
@@ -99,7 +99,7 @@ Pleon compiles the `.rb` sources and takes type declarations only from `.rbs` fi
 
 | Command | What it will do |
 | --- | --- |
-| `pleon build [ENTRY] [-o OUT] [--release]` | Type-check, compile with Cranelift, link an executable |
+| `pleon build [ENTRY] [-o OUT] [--release]` | Type-check, compile (Cranelift, or LLVM with `--release`), link an executable |
 | `pleon run [ENTRY] [-- ARGS...]` | Build, then run |
 | `pleon check [ENTRY]` | Type-check only |
 
@@ -129,8 +129,9 @@ HIR -> MIR             Build HIR from the AST plus the type table, lower to
     |                  Dispatch, boxing and overflow checks become explicit;
     |                  Ruby-level optimizations run here.
     v
-codegen                Translate MIR to Cranelift IR and emit one object
-    |                  file per .rb file (src/codegen.rs).
+codegen                Translate MIR to Cranelift IR (debug) or LLVM IR
+    |                  (--release) and emit one object file per .rb file
+    |                  (src/codegen/).
     v
 Object files (.o)
     |
@@ -149,7 +150,7 @@ Each .rb file is a separate compilation unit. Because other files are seen only 
 
 ## Installation
 
-Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleon will not require Rust or LLVM; it links with your system `cc`.
+Not released. Prebuilt binaries are planned for a Homebrew tap and GitHub Releases. Using Pleon will not require Rust or an LLVM install (LLVM is linked into `pleon`); it links with your system `cc`.
 
 ## Development
 
@@ -160,6 +161,8 @@ $ cargo build
 $ cargo test
 $ cargo clippy --all-targets -- -D warnings
 ```
+
+The default build has no LLVM. To work on the release backend, install LLVM and build with `--features llvm`.
 
 ## License
 
