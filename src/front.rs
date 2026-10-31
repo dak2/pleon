@@ -519,7 +519,9 @@ impl Validator<'_, '_> {
         if let Some(r) = receiver.as_ref().filter(|_| !class_receiver) {
             self.expr(r);
         }
-        for a in args.iter().flat_map(NodeList::iter) {
+        // Not an expression: the class of `is_a?` is a name, not a value.
+        let class_arg = is_a_class(call).is_some();
+        for a in args.iter().flat_map(NodeList::iter).filter(|_| !class_arg) {
             self.expr(&a);
         }
         if let Some(block) = call.block() {
@@ -608,6 +610,23 @@ pub fn inner<'pr>(paren: &ruby_prism::ParenthesesNode<'pr>) -> Option<Node<'pr>>
     };
     let list = stmts.body();
     if list.len() == 1 { list.first() } else { None }
+}
+
+pub fn negated<'pr>(node: &Node<'pr>) -> Option<Node<'pr>> {
+    let call = node.as_call_node()?;
+    let plain = call.arguments().is_none() && call.block().is_none();
+    (plain && call.name().as_slice() == b"!").then(|| call.receiver())?
+}
+
+pub fn is_a_class<'pr>(call: &CallNode<'pr>) -> Option<&'pr [u8]> {
+    if !matches!(call.name().as_slice(), b"is_a?" | b"kind_of?") || call.block().is_some() {
+        return None;
+    }
+    let args = call.arguments()?.arguments();
+    match (args.len(), args.first()?.as_constant_read_node()) {
+        (1, Some(c)) => Some(c.name().as_slice()),
+        _ => None,
+    }
 }
 
 pub fn integer_value(node: &IntegerNode<'_>) -> Option<i64> {

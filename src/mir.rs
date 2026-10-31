@@ -180,6 +180,15 @@ impl CmpOp {
     }
 }
 
+// What `Inst::Test` asks of a nilable or tagged value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Test {
+    Truthy,
+    Int,
+    Bool,
+    Class(u32),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inst {
     ConstInt {
@@ -214,6 +223,17 @@ pub enum Inst {
     IsNil {
         dst: Value,
         val: Value,
+    },
+    // The member a tagged value is known to hold, back in its own repr.
+    Unbox {
+        dst: Value,
+        val: Value,
+        to: Boxed,
+    },
+    Test {
+        dst: Value,
+        val: Value,
+        test: Test,
     },
     IAddNsw {
         dst: Value,
@@ -354,6 +374,8 @@ impl Inst {
             | Inst::ConstNil { dst }
             | Inst::Box { dst, .. }
             | Inst::IsNil { dst, .. }
+            | Inst::Unbox { dst, .. }
+            | Inst::Test { dst, .. }
             | Inst::IAddNsw { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
@@ -393,6 +415,8 @@ impl Inst {
                 Inst::BNot { a, .. }
                 | Inst::Box { val: a, .. }
                 | Inst::IsNil { val: a, .. }
+                | Inst::Unbox { val: a, .. }
+                | Inst::Test { val: a, .. }
                 | Inst::IvarGet { obj: a, .. }
                 | Inst::ArrayLen { arr: a, .. } => (Some(*a), None, &[], &[]),
                 Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
@@ -612,6 +636,17 @@ impl Function {
             }
             Inst::IsNil { dst, val } => {
                 self.nilable(*val)?;
+                self.operand(*dst, Repr::I8)
+            }
+            Inst::Unbox { dst, val, to } => {
+                self.operand(*val, Repr::Tagged)?;
+                self.operand(*dst, to.repr())
+            }
+            Inst::Test { dst, val, test } => {
+                match test {
+                    Test::Truthy => self.nilable(*val)?,
+                    _ => self.operand(*val, Repr::Tagged)?,
+                }
                 self.operand(*dst, Repr::I8)
             }
             Inst::IAddNsw { dst, a, b }
@@ -1116,10 +1151,15 @@ impl fmt::Display for Inst {
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
             Inst::ConstNil { .. } => write!(f, "const nil"),
-            Inst::Box { val, from, .. } => {
-                write!(f, "box.{} {val}", from.name())
-            }
+            Inst::Box { val, from, .. } => write!(f, "box.{} {val}", from.name()),
+            Inst::Unbox { val, to, .. } => write!(f, "unbox.{} {val}", to.name()),
             Inst::IsNil { val, .. } => write!(f, "isnil {val}"),
+            Inst::Test { val, test, .. } => match test {
+                Test::Truthy => write!(f, "truthy {val}"),
+                Test::Int => write!(f, "is.int {val}"),
+                Test::Bool => write!(f, "is.bool {val}"),
+                Test::Class(c) => write!(f, "is.class {val}, {c}"),
+            },
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
@@ -1608,6 +1648,48 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         Some(self.value(Repr::Tagged, |dst| Inst::Box { dst, val, from }))
     }
 
+    // Narrows a value to a member, or a smaller union, that it is known to hold.
+    fn unbox(&mut self, v: Option<Value>, wide: &Ty, narrow: &Ty) -> Option<Value> {
+        let to = narrow.value_repr()?;
+        let v = v.expect("a union has a run-time value");
+        if wide.repr() == to {
+            return Some(v);
+        }
+        let boxed = Boxed::of(to).expect("`types::union` admits only boxable members");
+        Some(self.value(to, |dst| Inst::Unbox {
+            dst,
+            val: v,
+            to: boxed,
+        }))
+    }
+
+    // A condition as bool: nil and false are false.
+    fn cond(&mut self, node: &Node<'pr>) -> Value {
+        if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+            return self.cond(&inner);
+        }
+        if let Some(n) = node.as_and_node() {
+            return self.logical(&n.left(), &n.right(), true);
+        }
+        if let Some(n) = node.as_or_node() {
+            return self.logical(&n.left(), &n.right(), false);
+        }
+        if let Some(operand) = front::negated(node) {
+            let a = self.cond(&operand);
+            return self.value(Repr::I8, |dst| Inst::BNot { dst, a });
+        }
+        let v = self.expr(node);
+        match (self.ty(node), v) {
+            (Ty::Bool, Some(v)) => v,
+            (_, Some(val)) => self.value(Repr::I8, |dst| Inst::Test {
+                dst,
+                val,
+                test: Test::Truthy,
+            }),
+            (_, None) => self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+        }
+    }
+
     fn expr_inner(&mut self, node: &Node<'pr>) -> Option<Value> {
         if let Some(int) = node.as_integer_node() {
             let val = front::integer_value(&int).expect("validated literal");
@@ -1631,7 +1713,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
         if let Some(r) = node.as_local_variable_read_node() {
-            return self.var(r.name().as_slice());
+            let v = self.var(r.name().as_slice());
+            let table = self.table;
+            return match table.narrowed.get(&NodeId::of(node)) {
+                Some((wide, narrow)) => self.unbox(v, wide, narrow),
+                None => v,
+            };
         }
         if let Some(w) = node.as_local_variable_write_node() {
             let v = self.expr(&w.value());
@@ -1640,10 +1727,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(w) = node.as_local_variable_operator_write_node() {
             let name = w.name().as_slice();
-            let recv = self.var(name).expect("checked Integer local");
+            let table = self.table;
+            let var = self.var(name);
+            let recv = match table.narrowed.get(&NodeId::of(node)) {
+                Some((wide, narrow)) => self.unbox(var, wide, narrow),
+                None => var,
+            }
+            .expect("checked Integer local");
             let arg = self.expr(&w.value()).expect("checked Integer operand");
             let v = self.call(node, self.resolved(node), &[recv, arg]);
-            self.set_var(name, v);
+            let stored = match table.widened.get(&NodeId::of(node)) {
+                Some(to) => self.coerce(v, self.ty(node), to),
+                None => v,
+            };
+            self.set_var(name, stored);
             return v;
         }
         if node.as_instance_variable_read_node().is_some() {
@@ -1664,11 +1761,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if node.as_self_node().is_some() {
             return self.self_val;
         }
-        if let Some(n) = node.as_and_node() {
-            return Some(self.logical(&n.left(), &n.right(), true));
-        }
-        if let Some(n) = node.as_or_node() {
-            return Some(self.logical(&n.left(), &n.right(), false));
+        if node.as_and_node().is_some() || node.as_or_node().is_some() {
+            return Some(self.cond(node));
         }
         if let Some(n) = node.as_if_node() {
             let otherwise = n.subsequent();
@@ -1742,9 +1836,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             None => None,
         };
         // Not an error on `None`: nil arguments have no run-time value.
+        // Not the class of `is_a?`: it is a name, not a value.
+        let class_arg = front::is_a_class(&call).is_some();
         let vals: SmallVec<[Option<Value>; 4]> = args
             .iter()
             .flat_map(|a| a.iter())
+            .filter(|_| !class_arg)
             .map(|n| self.expr(&n))
             .collect();
         if let Some(block) = call.block().and_then(|b| b.as_block_node()) {
@@ -2151,16 +2248,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::NIL_P => {
                 let call = node.as_call_node().expect("`nil?` is a call");
                 let recv = call.receiver().expect("checked `nil?` has a receiver");
-                let val = match self.ty(&recv) {
-                    Ty::Nil => true,
+                let v = match self.ty(&recv) {
+                    Ty::Nil => self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true }),
                     t if t.has_nil() => {
                         let val = operands[0];
-                        return Some(self.value(Repr::I8, |dst| Inst::IsNil { dst, val }));
+                        self.value(Repr::I8, |dst| Inst::IsNil { dst, val })
                     }
-                    _ => false,
+                    _ => self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
                 };
-                return Some(self.value(Repr::I8, |dst| Inst::ConstBool { dst, val }));
+                if overload == 1 {
+                    return Some(self.value(Repr::I8, |dst| Inst::BNot { dst, a: v }));
+                }
+                return Some(v);
             }
+            MethodId::IS_A => return Some(self.is_a(node, operands.first().copied())),
             MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
                 let mut val = operands[0];
                 if self.f.repr(val) == Repr::Ptr {
@@ -2238,6 +2339,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::INTEGER_MOD => Inst::IMod { dst, a, b },
             m => unreachable!("no lowering for {m:?}"),
         }))
+    }
+
+    fn is_a(&mut self, node: &Node<'pr>, recv: Option<Value>) -> Value {
+        let call = node.as_call_node().expect("`is_a?` is a call");
+        let recv_ty = self.ty(&call.receiver().expect("checked `is_a?` has a receiver"));
+        let table = self.table;
+        let test = match table.tests.get(&NodeId::of(node)) {
+            None => Err(false),
+            Some(m) if m == recv_ty => Err(true),
+            Some(m) => Ok(m),
+        };
+        let m = match test {
+            Err(val) => return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val }),
+            Ok(m) => m,
+        };
+        let val = recv.expect("a union has a run-time value");
+        let test = match m {
+            Ty::Nil => return self.value(Repr::I8, |dst| Inst::IsNil { dst, val }),
+            // Not a class check: a nullable pointer holds one class or nil.
+            _ if recv_ty.repr() == Repr::Ptr => {
+                let test = Test::Truthy;
+                return self.value(Repr::I8, |dst| Inst::Test { dst, val, test });
+            }
+            Ty::Int => Test::Int,
+            Ty::Bool => Test::Bool,
+            Ty::String => Test::Class(pleon_runtime::CLASS_STRING),
+            Ty::Array(_) => Test::Class(pleon_runtime::CLASS_ARRAY),
+            Ty::Instance(c, _) => Test::Class(crate::types::runtime_class_id(*c)),
+            t => unreachable!("no test for {t:?}"),
+        };
+        self.value(Repr::I8, |dst| Inst::Test { dst, val, test })
     }
 
     // Not pairwise `StrConcat`: k parts would allocate k-1 times and recopy
@@ -2356,13 +2488,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn logical(&mut self, left: &Node<'pr>, right: &Node<'pr>, and: bool) -> Value {
-        let l = self.expr(left).expect("checked bool");
+        let l = self.cond(left);
         let (t, e) = self.split(l);
         let (eval_right, short) = if and { (t, e) } else { (e, t) };
         let (before, live) = (self.vars.clone(), self.live);
         self.cur = eval_right;
-        let r = self.expr(right);
-        let rhs = self.arm(r, before);
+        let r = self.cond(right);
+        let rhs = self.arm(Some(r), before);
         self.cur = short;
         self.live = live;
         let lhs = self.arm(Some(l), Vec::new());
@@ -2378,7 +2510,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         else_: impl FnOnce(&mut Self) -> Option<Value>,
     ) -> Option<Value> {
         let repr = self.ty(node).value_repr();
-        let c = self.expr(predicate).expect("checked bool");
+        let c = self.cond(predicate);
         let (t, e) = self.split(c);
         let (before, live) = (self.vars.clone(), self.live);
         self.cur = t;
@@ -2668,7 +2800,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             &assigned,
             None,
             |cx, _| {
-                let c = cx.expr(predicate).expect("checked bool");
+                let c = cx.cond(predicate);
                 let (t, e) = cx.split(c);
                 if while_ { (t, e) } else { (e, t) }
             },

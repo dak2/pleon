@@ -1,0 +1,431 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = call f1(v0)
+  v2 = call f2(v1)
+  call.runtime puts_i64(v2)
+  v3 = const -1
+  v4 = call f1(v3)
+  v5 = call f2(v4)
+  call.runtime puts_i64(v5)
+  v6 = const 41
+  v7 = box.int v6
+  v8 = call f3(v7)
+  call.runtime puts_str(v8)
+  v9 = const "x"
+  v10 = box.ptr v9
+  v11 = call f3(v10)
+  call.runtime puts_str(v11)
+  v12 = const nil
+  v13 = call f3(v12)
+  call.runtime puts_str(v13)
+  v14 = const 4611686018427387904
+  v15 = box.int v14
+  v16 = call f3(v15)
+  call.runtime puts_str(v16)
+  v17 = const "abc"
+  v18 = call f4(v17)
+  call.runtime puts_i64(v18)
+  v19 = const nil
+  v20 = call f4(v19)
+  call.runtime puts_i64(v20)
+  v21 = const 1
+  v22 = box.int v21
+  v23 = const 2
+  v24 = box.int v23
+  v25 = call f5(v22, v24)
+  call.runtime puts_i64(v25)
+  v26 = const nil
+  v27 = const 2
+  v28 = box.int v27
+  v29 = call f5(v26, v28)
+  call.runtime puts_i64(v29)
+  v30 = const nil
+  v31 = const nil
+  v32 = call f5(v30, v31)
+  call.runtime puts_i64(v32)
+  v33 = const "a"
+  v34 = const "abcd"
+  v35 = const "abcde"
+  v36 = const 3
+  v37 = const 2
+  v38 = call.runtime array_new(v36, v37)
+  array.init v38, 0, v33
+  array.init v38, 1, v34
+  array.init v38, 2, v35
+  v39 = call f6(v38)
+  v40 = box.ptr v39
+  call.runtime puts_tagged(v40)
+  v41 = const "a"
+  v42 = const 1
+  v43 = const 2
+  v44 = call.runtime array_new(v42, v43)
+  array.init v44, 0, v41
+  v45 = call f6(v44)
+  v46 = isnil v45
+  call.runtime puts_bool(v46)
+  v47 = const 1
+  v48 = const 32
+  v49 = const 24
+  v50 = const class [0]
+  v51 = call.runtime alloc(v48, v49, v50)
+  call f10(v51, v47)
+  v52 = const 2
+  v53 = const 32
+  v54 = const 24
+  v55 = const class [0]
+  v56 = call.runtime alloc(v53, v54, v55)
+  call f10(v56, v52)
+  v57 = call f8(v51, v56)
+  v58 = call f7(v51)
+  v59 = isnil v58
+  br v59, b1, b2
+b1:
+  jump b3
+b2:
+  v60 = const 3
+  v61 = const 32
+  v62 = const 24
+  v63 = const class [0]
+  v64 = call.runtime alloc(v61, v62, v63)
+  call f10(v64, v60)
+  v65 = call f8(v58, v64)
+  jump b3
+b3:
+  v66 = call f11(v51)
+  call.runtime puts_i64(v66)
+  v67 = const 5
+  v68 = call f1(v67)
+  v69 = isnil v68
+  br v69, b4, b5
+b4:
+  jump b7
+b5:
+  v70 = unbox.int v68
+  v71 = const 1
+  v72 = iadd.ovf v70, v71 else b6
+  call.runtime puts_i64(v72)
+  jump b7
+b6:
+  call.runtime integer_overflow()
+  unreachable
+b7:
+  v73 = isnil v68
+  v74 = bnot v73
+  call.runtime puts_bool(v74)
+  v75 = isnil v68
+  call.runtime puts_bool(v75)
+  v76 = const 0
+  v77 = call f1(v76)
+  v78 = isnil v77
+  br v78, b8, b9
+b8:
+  v79 = const "none"
+  jump b10(v79)
+b9:
+  v80 = const "some"
+  jump b10(v80)
+b10(v81: Ptr):
+  call.runtime puts_str(v81)
+  v82 = const 5
+  v83 = box.int v82
+  v84 = unbox.int v83
+  v85 = const 1
+  v86 = iadd.ovf v84, v85 else b6
+  call.runtime puts_i64(v86)
+  v87 = const nil
+  v88 = isnil v87
+  call.runtime puts_bool(v88)
+  v89 = const 2
+  v90 = call f1(v89)
+  v91 = isnil v90
+  v92 = bnot v91
+  br v92, b11, b12
+b11:
+  v93 = unbox.int v90
+  v94 = const 10
+  v95 = icmp.sgt v93, v94
+  jump b13(v95)
+b12:
+  jump b13(v92)
+b13(v96: I8):
+  br v96, b14, b15
+b14:
+  v97 = unbox.int v90
+  call.runtime puts_i64(v97)
+  jump b16
+b15:
+  jump b16
+b16:
+  v98 = const nil
+  v99 = truthy v90
+  br v99, b17, b18
+b17:
+  v100 = const false
+  v101 = box.bool v100
+  jump b19(v101)
+b18:
+  jump b19(v98)
+b19(v102: Tagged):
+  v103 = truthy v102
+  br v103, b20, b21
+b20:
+  v104 = const "set"
+  call.runtime puts_str(v104)
+  jump b22
+b21:
+  v105 = isnil v102
+  call.runtime puts_bool(v105)
+  jump b22
+b22:
+  v106 = const 1
+  v107 = call f1(v106)
+  v108 = isnil v107
+  br v108, b23, b24
+b23:
+  call.runtime puts_tagged(v107)
+  jump b25
+b24:
+  jump b25
+b25:
+  v109 = const nil
+  call.runtime puts_tagged(v109)
+  v110 = const 5
+  v111 = box.int v110
+  v112 = unbox.int v111
+  v113 = const 1
+  v114 = iadd.ovf v112, v113 else b6
+  v115 = box.int v114
+  v116 = unbox.int v115
+  v117 = const 1
+  v118 = iadd.ovf v116, v117 else b6
+  call.runtime puts_i64(v118)
+  v119 = const 3
+  v120 = call f1(v119)
+  jump b26(v120)
+b26(v121: Tagged):
+  v122 = isnil v121
+  br v122, b27, b28
+b27:
+  v123 = const 1
+  v124 = box.int v123
+  jump b26(v124)
+b28:
+  v125 = unbox.int v121
+  v126 = const 1
+  v127 = iadd.ovf v125, v126 else b6
+  call.runtime puts_i64(v127)
+  ret
+}
+fn lookup {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.sgt v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const 10
+  v4 = imul.ovf v0, v3 else b3
+  v5 = box.int v4
+  jump b4(v5)
+b2:
+  v7 = const nil
+  jump b4(v7)
+b3:
+  call.runtime integer_overflow()
+  unreachable
+b4(v6: Tagged):
+  ret v6
+}
+fn halve {
+b0(v0: Tagged):
+  v1 = isnil v0
+  br v1, b1, b2
+b1:
+  v2 = const 0
+  ret v2
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v3 = unbox.int v0
+  v4 = const 2
+  v5 = const 0
+  v6 = icmp.eq v4, v5
+  br v6, b5, b6
+b5:
+  call.runtime zero_division()
+  unreachable
+b6:
+  v7 = idiv.floor.ovf v3, v4 else b7
+  ret v7
+b7:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn show_value {
+b0(v0: Tagged):
+  v1 = is.int v0
+  br v1, b1, b2
+b1:
+  v2 = const "int "
+  v3 = unbox.int v0
+  v4 = const 1
+  v5 = iadd.ovf v3, v4 else b3
+  v6 = const 4
+  v7 = call.runtime strbuf_new(v6)
+  call.runtime strbuf_push_str(v7, v2)
+  call.runtime strbuf_push_int(v7, v5)
+  v8 = call.runtime strbuf_finish(v7)
+  jump b7(v8)
+b2:
+  v9 = unbox.ptr v0
+  v10 = truthy v9
+  br v10, b4, b5
+b3:
+  call.runtime integer_overflow()
+  unreachable
+b4:
+  v11 = const "str "
+  v12 = unbox.ptr v0
+  v13 = const 4
+  v14 = call.runtime strbuf_new(v13)
+  call.runtime strbuf_push_str(v14, v11)
+  call.runtime strbuf_push_str(v14, v12)
+  v15 = call.runtime strbuf_finish(v14)
+  jump b6(v15)
+b5:
+  v16 = const "nil"
+  jump b6(v16)
+b6(v17: Ptr):
+  jump b7(v17)
+b7(v18: Ptr):
+  ret v18
+}
+fn length_of {
+b0(v0: Ptr):
+  v1 = truthy v0
+  br v1, b1, b2
+b1:
+  v2 = call.runtime str_length(v0)
+  jump b3(v2)
+b2:
+  v3 = const -1
+  jump b3(v3)
+b3(v4: I64):
+  ret v4
+}
+fn count_set {
+b0(v0: Tagged, v1: Tagged):
+  v2 = truthy v0
+  br v2, b1, b2
+b1:
+  v3 = truthy v1
+  jump b3(v3)
+b2:
+  jump b3(v2)
+b3(v4: I8):
+  br v4, b4, b5
+b4:
+  v5 = unbox.int v0
+  v6 = unbox.int v1
+  v7 = iadd.ovf v5, v6 else b6
+  jump b13(v7)
+b5:
+  v8 = truthy v0
+  br v8, b7, b8
+b6:
+  call.runtime integer_overflow()
+  unreachable
+b7:
+  jump b9(v8)
+b8:
+  v9 = truthy v1
+  jump b9(v9)
+b9(v10: I8):
+  br v10, b10, b11
+b10:
+  v11 = const 1
+  jump b12(v11)
+b11:
+  v12 = const 0
+  jump b12(v12)
+b12(v13: I64):
+  jump b13(v13)
+b13(v14: I64):
+  ret v14
+}
+fn first_long {
+b0(v0: Ptr):
+  v1 = const nil
+  v2 = const 0
+  jump b1(v2, v1)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = isnil v3
+  br v8, b4, b5
+b3:
+  ret v3
+b4:
+  v9 = call.runtime str_length(v7)
+  v10 = const 3
+  v11 = icmp.sgt v9, v10
+  jump b6(v11)
+b5:
+  jump b6(v8)
+b6(v12: I8):
+  br v12, b7, b8
+b7:
+  jump b9(v7)
+b8:
+  jump b9(v3)
+b9(v13: Ptr):
+  v14 = const 1
+  v15 = iadd.nsw v4, v14
+  jump b1(v15, v13)
+}
+fn Box#item {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Box#item= {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  ret v1
+}
+fn Box#weight {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn Box#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 24, v1
+  v2 = const nil
+  ivar.set v0, 16, v2
+  ret
+}
+fn Box#total {
+b0(v0: Ptr):
+  v1 = call f9(v0)
+  v2 = call f7(v0)
+  jump b1(v1, v2)
+b1(v3: I64, v4: Ptr):
+  v5 = truthy v4
+  br v5, b2, b3
+b2:
+  v6 = call f9(v4)
+  v7 = iadd.ovf v3, v6 else b4
+  v8 = call f7(v4)
+  jump b1(v7, v8)
+b3:
+  ret v3
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
