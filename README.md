@@ -1,9 +1,8 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleon-dark.svg">
-    <img src="docs/assets/pleon-light.svg" alt="" height="96">
+    <img src="docs/assets/pleon-light.svg" alt="" height="64" align="middle">
   </picture>
-  <br>
   Pleon
 </h1>
 
