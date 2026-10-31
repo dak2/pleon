@@ -8,4 +8,5 @@ class Object
   def square: (Integer x) -> Integer
   def outer: (Integer n) -> Integer
   def inner: (Integer n) -> Integer
+  def ret_void: () -> void
 end

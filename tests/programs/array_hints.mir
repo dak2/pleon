@@ -1,0 +1,133 @@
+fn main {
+b0:
+  v0 = const false
+  v1 = call f1(v0)
+  v2 = array.len v1
+  v3 = const 0
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  v5 = const 0
+  v6 = const 0
+  v7 = call.runtime array_new(v5, v6)
+  jump b3(v7)
+b2:
+  v8 = const 1
+  v9 = const 1
+  v10 = const 0
+  v11 = call.runtime array_new(v9, v10)
+  array.init v11, 0, v8
+  jump b3(v11)
+b3(v12: Ptr):
+  v13 = const true
+  v14 = call f1(v13)
+  v15 = array.len v14
+  v16 = const 0
+  v17 = icmp.eq v15, v16
+  br v17, b4, b5
+b4:
+  v18 = const 5
+  v19 = const 1
+  v20 = const 0
+  v21 = call.runtime array_new(v19, v20)
+  array.init v21, 0, v18
+  jump b9(v21)
+b5:
+  v22 = const false
+  br v22, b6, b7
+b6:
+  v23 = const 0
+  v24 = const 0
+  v25 = call.runtime array_new(v23, v24)
+  jump b8(v25)
+b7:
+  v26 = const 0
+  v27 = const 0
+  v28 = call.runtime array_new(v26, v27)
+  jump b8(v28)
+b8(v29: Ptr):
+  jump b9(v29)
+b9(v30: Ptr):
+  v31 = const true
+  v32 = call f1(v31)
+  call.runtime puts_array(v32)
+  v33 = const false
+  v34 = call f1(v33)
+  v35 = array.len v34
+  call.runtime puts_i64(v35)
+  v36 = const true
+  v37 = call f2(v36)
+  call.runtime puts_array(v37)
+  v38 = const false
+  v39 = call f2(v38)
+  call.runtime puts_array(v39)
+  v40 = array.len v12
+  call.runtime puts_i64(v40)
+  call.runtime puts_array(v30)
+  v41 = const true
+  v42 = call f3(v41)
+  v43 = array.len v42
+  call.runtime puts_i64(v43)
+  v44 = const false
+  v45 = call f3(v44)
+  call.runtime puts_array(v45)
+  ret
+}
+fn pick {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 1
+  v2 = const 1
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  jump b3(v4)
+b2:
+  v5 = const 0
+  v6 = const 0
+  v7 = call.runtime array_new(v5, v6)
+  jump b3(v7)
+b3(v8: Ptr):
+  ret v8
+}
+fn other {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 2
+  v2 = const 3
+  v3 = const 2
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v1
+  array.init v5, 1, v2
+  jump b3(v5)
+b2:
+  v6 = const 0
+  v7 = const 0
+  v8 = call.runtime array_new(v6, v7)
+  jump b3(v8)
+b3(v9: Ptr):
+  ret v9
+}
+fn early {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 0
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  ret v3
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v4 = const 4
+  v5 = const 1
+  v6 = const 0
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v4
+  ret v7
+}

@@ -1,0 +1,191 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = const 1
+  v2 = const 4
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  v6 = const 1
+  array.push v5, v6
+  v7 = const 5
+  array.push v5, v7
+  v8 = array.len v5
+  call.runtime puts_i64(v8)
+  v9 = call f1(v5)
+  call.runtime puts_i64(v9)
+  v10 = const 0
+  v11 = array.fetch v5, v10
+  call.runtime puts_i64(v11)
+  v12 = const -2
+  v13 = array.fetch v5, v12
+  call.runtime puts_i64(v13)
+  call.runtime puts_array(v5)
+  v14 = const 0
+  v15 = const 0
+  v16 = call.runtime array_new(v14, v15)
+  v17 = const 4
+  v18 = call f2(v16, v17)
+  call.runtime puts_array(v18)
+  v19 = call f3()
+  v20 = array.len v19
+  v21 = const 0
+  v22 = icmp.eq v20, v21
+  call.runtime puts_bool(v22)
+  v23 = const 0
+  v24 = const 2
+  v25 = call.runtime array_new(v23, v24)
+  v26 = const "ruby"
+  array.push v25, v26
+  v27 = const "rbs"
+  array.push v25, v27
+  call.runtime puts_array(v25)
+  v28 = array.len v25
+  call.runtime puts_i64(v28)
+  v29 = const 16
+  v30 = const 21
+  v31 = call.runtime alloc(v29, v30)
+  call f5(v31)
+  v32 = const 7
+  v33 = call f6(v31, v32)
+  v34 = const 8
+  v35 = call f6(v33, v34)
+  v36 = call f7(v35)
+  call.runtime puts_i64(v36)
+  v37 = call f4(v35)
+  v38 = array.len v37
+  call.runtime puts_i64(v38)
+  v39 = const true
+  v40 = const false
+  v41 = const 2
+  v42 = const 1
+  v43 = call.runtime array_new(v41, v42)
+  array.init v43, 0, v39
+  array.init v43, 1, v40
+  v44 = const 1
+  v45 = array.fetch v43, v44
+  call.runtime puts_bool(v45)
+  v46 = const 1
+  v47 = const 2
+  v48 = const 2
+  v49 = const 0
+  v50 = call.runtime array_new(v48, v49)
+  array.init v50, 0, v46
+  array.init v50, 1, v47
+  v51 = const 0
+  v52 = const 0
+  v53 = call.runtime array_new(v51, v52)
+  v54 = const 3
+  v55 = const 1
+  v56 = const 0
+  v57 = call.runtime array_new(v55, v56)
+  array.init v57, 0, v54
+  v58 = const 3
+  v59 = const 3
+  v60 = call.runtime array_new(v58, v59)
+  array.init v60, 0, v50
+  array.init v60, 1, v53
+  array.init v60, 2, v57
+  call.runtime puts_array(v60)
+  v61 = const 0
+  v62 = const 1
+  v63 = const 2
+  v64 = const 0
+  v65 = call.runtime array_new(v63, v64)
+  array.init v65, 0, v61
+  array.init v65, 1, v62
+  v66 = const 2
+  v67 = const 3
+  v68 = const 2
+  v69 = const 0
+  v70 = call.runtime array_new(v68, v69)
+  array.init v70, 0, v66
+  array.init v70, 1, v67
+  v71 = const 2
+  v72 = const 3
+  v73 = call.runtime array_new(v71, v72)
+  array.init v73, 0, v65
+  array.init v73, 1, v70
+  v74 = const 1
+  v75 = array.fetch v73, v74
+  v76 = const 0
+  v77 = array.fetch v75, v76
+  call.runtime puts_i64(v77)
+  ret
+}
+fn total {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: I64, v4: I64):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.fetch v0, v4
+  v8 = iadd.ovf v3, v7 else b4
+  v9 = const 1
+  v10 = iadd.ovf v4, v9 else b4
+  jump b1(v8, v10)
+b3:
+  ret v3
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn squares {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  jump b1(v2)
+b1(v3: I64):
+  v4 = icmp.sle v3, v1
+  br v4, b2, b3
+b2:
+  v5 = imul.ovf v3, v3 else b4
+  array.push v0, v5
+  v6 = const 1
+  v7 = iadd.ovf v3, v6 else b4
+  jump b1(v7)
+b3:
+  ret v0
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn words {
+b0:
+  v0 = const 0
+  v1 = const 2
+  v2 = call.runtime array_new(v0, v1)
+  ret v2
+}
+fn Stack#items {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  ret v1
+}
+fn Stack#initialize {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  ivar.set v0, 8, v3
+  ret
+}
+fn Stack#push {
+b0(v0: Ptr, v1: I64):
+  v2 = ivar.get v0, 8
+  array.push v2, v1
+  ret v0
+}
+fn Stack#peek {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 8
+  v2 = const -1
+  v3 = array.fetch v1, v2
+  ret v3
+}

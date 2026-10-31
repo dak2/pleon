@@ -52,6 +52,10 @@ impl MethodId {
     pub const STRING_NE: MethodId = MethodId(16);
     pub const STRING_LENGTH: MethodId = MethodId(17);
     pub const INTEGER_TO_S: MethodId = MethodId(18);
+    pub const ARRAY_FETCH: MethodId = MethodId(19);
+    pub const ARRAY_PUSH: MethodId = MethodId(20);
+    pub const ARRAY_SIZE: MethodId = MethodId(21);
+    pub const ARRAY_EMPTY: MethodId = MethodId(22);
 
     const FIRST_DEF: u32 = 1 << 16;
 
@@ -67,6 +71,7 @@ impl MethodId {
 pub const PUTS_INT: u32 = 0;
 pub const PUTS_BOOL: u32 = 1;
 pub const PUTS_STRING: u32 = 2;
+pub const PUTS_ARRAY: u32 = 3;
 
 // Not looked up in RBS: loading lands in C2.
 // Not an `FnSig`: built-ins take at most one argument, and `Sigs` shares one
@@ -220,17 +225,16 @@ fn builtin(receiver: Option<&Ty>, name: &str, arg: Option<&Ty>) -> Option<&'stat
 struct Sigs(Vec<Rc<FnSig>>);
 
 impl Sigs {
-    fn get(&mut self, param: Option<Ty>, ret: Ty) -> Rc<FnSig> {
-        let found = self
-            .0
-            .iter()
-            .find(|s| s.params == param.as_slice() && s.ret == ret);
+    fn get(&mut self, param: Option<&Ty>, ret: &Ty) -> Rc<FnSig> {
+        let found = self.0.iter().find(|s| {
+            s.params == param.map(std::slice::from_ref).unwrap_or_default() && s.ret == *ret
+        });
         if let Some(s) = found {
             return Rc::clone(s);
         }
         let sig = Rc::new(FnSig {
-            params: param.into_iter().collect(),
-            ret,
+            params: param.into_iter().cloned().collect(),
+            ret: ret.clone(),
         });
         self.0.push(Rc::clone(&sig));
         sig
@@ -716,7 +720,7 @@ impl Checker<'_, '_> {
         }
         self.method = Some(decl.clone());
         let body = def.body().and_then(|b| b.as_statements_node());
-        let ty = self.statements(body, !decl.void);
+        let ty = self.statements(body, !decl.void, (!decl.void).then_some(&decl.sig.ret));
         if let Some(ty) = ty.filter(|ty| self.reachable && !decl.void && ty != &decl.sig.ret) {
             let msg = format!(
                 "`{name}` must return {} as declared at {}, but returns {}",
@@ -768,14 +772,22 @@ impl Checker<'_, '_> {
 
     fn return_(&mut self, node: &Node<'_>, ret: &ruby_prism::ReturnNode<'_>) -> Option<Ty> {
         let arg = ret.arguments().and_then(|a| a.arguments().first());
-        let ty = match &arg {
-            Some(a) => self.expr(a, true),
-            None => Some(Ty::Nil),
-        };
         let decl = self
             .method
             .clone()
             .expect("validated `return` is inside a method");
+        let ty = match &arg {
+            Some(a) if decl.void && is_empty_array(a) => {
+                let msg = format!(
+                    "must return void as declared at {}, got an Array",
+                    decl.site
+                );
+                self.error(node, msg)
+            }
+            Some(a) if decl.void => self.expr(a, true),
+            Some(a) => self.expr_want(a, &decl.sig.ret),
+            None => Some(Ty::Nil),
+        };
         if let Some(ty) = ty.filter(|ty| !decl.void && ty != &decl.sig.ret) {
             let msg = format!(
                 "must return {} as declared at {}, got {}",
@@ -813,6 +825,10 @@ impl Checker<'_, '_> {
 
     // Not a fallback type after an error: that would report one mistake many times.
     fn expr(&mut self, node: &Node<'_>, used: bool) -> Option<Ty> {
+        self.expr_as(node, used, None)
+    }
+
+    fn expr_as(&mut self, node: &Node<'_>, used: bool, want: Option<&Ty>) -> Option<Ty> {
         let ty = if node.as_integer_node().is_some() {
             Ty::Int
         } else if node.as_true_node().is_some() || node.as_false_node().is_some() {
@@ -842,14 +858,15 @@ impl Checker<'_, '_> {
                 return None;
             }
             Ty::String
+        } else if let Some(array) = node.as_array_node() {
+            self.array(node, &array, want)?
         } else if let Some(paren) = node.as_parentheses_node() {
             let inner = front::inner(&paren).expect("validated");
-            return self.expr(&inner, used);
+            return self.expr_as(&inner, used, want);
         } else if let Some(r) = node.as_local_variable_read_node() {
             self.read(node, r.name().as_slice())?
         } else if let Some(w) = node.as_local_variable_write_node() {
-            let ty = self.expr(&w.value(), true);
-            self.assign(node, w.name().as_slice(), ty)?
+            self.local_write(node, &w)?
         } else if let Some(w) = node.as_local_variable_operator_write_node() {
             self.operator_write(
                 node,
@@ -863,7 +880,11 @@ impl Checker<'_, '_> {
             self.read(node, name)?
         } else if let Some(w) = node.as_instance_variable_write_node() {
             let name = w.name().as_slice();
-            let ty = self.expr(&w.value(), true);
+            let c = self.class.expect("validated ivar is in a class");
+            let ty = match self.env.class(c).ivar(name) {
+                Some(ivar) => self.expr_want(&w.value(), &ivar.ty),
+                None => self.expr(&w.value(), true),
+            };
             self.ivar(node, name)?;
             self.assign(node, name, ty)?
         } else if let Some(w) = node.as_instance_variable_operator_write_node() {
@@ -881,18 +902,18 @@ impl Checker<'_, '_> {
         } else if let Some(n) = node.as_if_node() {
             let ok = self.condition(&n.predicate());
             let otherwise = n.subsequent();
-            self.branches(node, ok, used, n.statements(), |cx| match otherwise {
+            self.branches(node, ok, used, want, n.statements(), |cx| match otherwise {
                 Some(s) => match s.as_else_node() {
-                    Some(e) => cx.statements(e.statements(), used),
-                    None => cx.expr(&s, used),
+                    Some(e) => cx.statements(e.statements(), used, want),
+                    None => cx.expr_as(&s, used, want),
                 },
                 None => Some(Ty::Nil),
             })?
         } else if let Some(n) = node.as_unless_node() {
             let ok = self.condition(&n.predicate());
             let then_ = n.else_clause().and_then(|e| e.statements());
-            self.branches(node, ok, used, then_, |cx| {
-                cx.statements(n.statements(), used)
+            self.branches(node, ok, used, want, then_, |cx| {
+                cx.statements(n.statements(), used, want)
             })?
         } else if let Some(n) = node.as_while_node() {
             self.loop_(&n.predicate(), n.statements())?
@@ -943,7 +964,7 @@ impl Checker<'_, '_> {
     }
 
     fn new_(&mut self, node: &Node<'_>, class: &[u8], args: &[Node<'_>]) -> Option<Ty> {
-        let arg_tys: SmallVec<[Option<Ty>; 1]> = args.iter().map(|a| self.expr(a, true)).collect();
+        let arg_tys = self.arg_types(args);
         let name = String::from_utf8_lossy(class);
         let Some(c) = self.env.class_named(&name) else {
             let msg = format!("`{name}` has no RBS declaration; declare `class {name}` under sig/");
@@ -1061,9 +1082,12 @@ impl Checker<'_, '_> {
         args: &[Node<'_>],
         used: bool,
     ) -> Option<Ty> {
-        let mut arg_tys: SmallVec<[Option<Ty>; 1]> = SmallVec::with_capacity(args.len());
-        for arg in args {
-            arg_tys.push(self.expr(arg, true));
+        let mut arg_tys = self.arg_types(args);
+        // Not an inferred element type: `puts []` prints one blank line whatever it holds.
+        if let ([arg], true) = (args, receiver.is_none() && name == "puts") {
+            if is_empty_array(arg) {
+                arg_tys[0] = self.expr_want(arg, &Ty::Array(Box::new(Ty::Int)));
+            }
         }
         let first = arg_tys.first().cloned().flatten();
         let env = self.env;
@@ -1095,11 +1119,45 @@ impl Checker<'_, '_> {
         {
             let method = self.user_method(node, None, name, decl, used)?;
             (method, 0, Rc::clone(&decl.sig))
+        } else if let Some(Ty::Array(elem)) = &receiver {
+            let (method, param, ret) = match name {
+                "fetch" => (MethodId::ARRAY_FETCH, Some(&Ty::Int), &**elem),
+                // Not `T` like RBS core: Ruby gives nil outside the array, and
+                // `[]=` pads with nil, which only `T?` can hold.
+                "[]" | "[]=" => {
+                    let msg = format!(
+                        "`Array#{name}` needs optional types, which are not supported yet; use `fetch` and `<<`"
+                    );
+                    return self.error(node, msg);
+                }
+                "<<" | "push" => (
+                    MethodId::ARRAY_PUSH,
+                    Some(&**elem),
+                    receiver.as_ref().expect("matched"),
+                ),
+                "size" | "length" => (MethodId::ARRAY_SIZE, None, &Ty::Int),
+                "empty?" => (MethodId::ARRAY_EMPTY, None, &Ty::Bool),
+                _ => {
+                    let on = env.ruby_name(receiver.as_ref().expect("matched"));
+                    return self.error(node, format!("undefined method `{name}` for {on}"));
+                }
+            };
+            (method, 0, self.sigs.get(param, ret))
+        } else if let Some(array @ Ty::Array(_)) = first
+            .as_ref()
+            .filter(|_| receiver.is_none() && name == "puts")
+        {
+            if !printable(array) {
+                let msg = format!("cannot `puts` {} yet", env.ruby_name(array));
+                return self.error(node, msg);
+            }
+            let sig = self.sigs.get(Some(array), &Ty::Nil);
+            (MethodId::KERNEL_PUTS, PUTS_ARRAY, sig)
         } else if let Some(b) = builtin(receiver.as_ref(), name, first.as_ref()) {
             (
                 b.method,
                 b.overload,
-                self.sigs.get(b.param.clone(), b.ret.clone()),
+                self.sigs.get(b.param.as_ref(), &b.ret),
             )
         } else {
             let on = receiver.map(|t| format!(" for {}", env.ruby_name(&t)));
@@ -1139,6 +1197,10 @@ impl Checker<'_, '_> {
         }
         let mut ok = true;
         for ((arg, got), want) in args.iter().zip(arg_tys).zip(params) {
+            let got = match got {
+                None if is_empty_array(arg) => self.expr_want(arg, want),
+                got => got,
+            };
             match got {
                 Some(got) if &got == want => {}
                 Some(got) => {
@@ -1154,6 +1216,121 @@ impl Checker<'_, '_> {
             }
         }
         ok
+    }
+
+    // Not checked yet for an empty `[]`: its type comes from the parameter it
+    // fills, which is known only once the call resolves.
+    fn arg_types(&mut self, args: &[Node<'_>]) -> SmallVec<[Option<Ty>; 1]> {
+        args.iter()
+            .map(|a| {
+                if is_empty_array(a) {
+                    None
+                } else {
+                    self.expr(a, true)
+                }
+            })
+            .collect()
+    }
+
+    fn expr_want(&mut self, node: &Node<'_>, want: &Ty) -> Option<Ty> {
+        self.expr_as(node, true, Some(want))
+    }
+
+    fn array(
+        &mut self,
+        node: &Node<'_>,
+        array: &ruby_prism::ArrayNode<'_>,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let want_elem = match want {
+            Some(Ty::Array(elem)) => Some(&**elem),
+            _ => None,
+        };
+        let mut elem: Option<Ty> = None;
+        let mut ok = true;
+        for e in &array.elements() {
+            // Not only the outer type: `[[1], []]` types the empty one by its sibling.
+            let ty = match want_elem.or(elem.as_ref()) {
+                Some(w) => self.expr_want(&e, w),
+                None => self.expr(&e, true),
+            };
+            match (ty, &elem) {
+                (None, _) => ok = false,
+                (Some(t), None) => elem = Some(t),
+                (Some(t), Some(first)) if &t == first => {}
+                (Some(t), Some(first)) => {
+                    let msg = format!(
+                        "array elements must share one type: {} and {}",
+                        self.env.ruby_name(first),
+                        self.env.ruby_name(&t)
+                    );
+                    ok = self.error::<()>(&e, msg).is_some();
+                }
+            }
+        }
+        if !ok {
+            return None;
+        }
+        match elem {
+            Some(t) if t.array_elem_kind().is_none() => {
+                let msg = format!("`Array[{}]` is not supported", self.env.ruby_name(&t));
+                self.error(node, msg)
+            }
+            Some(t) => Some(Ty::Array(Box::new(t))),
+            None => match want {
+                Some(ty @ Ty::Array(_)) => Some(ty.clone()),
+                Some(ty) => {
+                    let msg = format!(
+                        "type mismatch: expected {}, got an Array",
+                        self.env.ruby_name(ty)
+                    );
+                    self.error(node, msg)
+                }
+                None => self.error(
+                    node,
+                    "cannot infer the element type of `[]`; annotate it, as in `x = [] #: Array[Integer]`",
+                ),
+            },
+        }
+    }
+
+    fn local_write(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::LocalVariableWriteNode<'_>,
+    ) -> Option<Ty> {
+        let name = w.name().as_slice();
+        let annotated = match self.unit.annotation(node.location().end()) {
+            Some((text, at)) => match types::annotation(self.env, text) {
+                Ok(ty) => Some(ty),
+                Err(msg) => {
+                    self.diagnostics.push(self.unit.error_offset(at, msg));
+                    return None;
+                }
+            },
+            None => None,
+        };
+        let held = self
+            .locals
+            .index
+            .get(name)
+            .and_then(|&i| self.locals.types[i].clone());
+        let ty = match annotated.as_ref().or(held.as_ref()) {
+            Some(want) => self.expr_want(&w.value(), want),
+            None => self.expr(&w.value(), true),
+        };
+        if let (Some(want), Some(got)) = (&annotated, &ty) {
+            if want != got {
+                let msg = format!(
+                    "`{}` is annotated as {}, got {}",
+                    String::from_utf8_lossy(name),
+                    self.env.ruby_name(want),
+                    self.env.ruby_name(got)
+                );
+                return self.error(node, msg);
+            }
+        }
+        self.assign(node, name, ty)
     }
 
     fn read(&mut self, node: &Node<'_>, name: &[u8]) -> Option<Ty> {
@@ -1197,7 +1374,12 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn statements(&mut self, stmts: Option<StatementsNode<'_>>, used: bool) -> Option<Ty> {
+    fn statements(
+        &mut self,
+        stmts: Option<StatementsNode<'_>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
         let Some(stmts) = stmts else {
             return Some(Ty::Nil);
         };
@@ -1205,7 +1387,11 @@ impl Checker<'_, '_> {
         let last = body.len().saturating_sub(1);
         let mut ty = Some(Ty::Nil);
         for (i, stmt) in body.iter().enumerate() {
-            ty = self.expr(&stmt, used && i == last);
+            ty = if i == last {
+                self.expr_as(&stmt, used, want)
+            } else {
+                self.expr(&stmt, false)
+            };
         }
         ty
     }
@@ -1238,11 +1424,12 @@ impl Checker<'_, '_> {
         node: &Node<'_>,
         cond_ok: bool,
         used: bool,
+        want: Option<&Ty>,
         then_: Option<StatementsNode<'pr>>,
         else_: impl FnOnce(&mut Self) -> Option<Ty>,
     ) -> Option<Ty> {
         let (before, reachable) = (self.snapshot(), self.reachable);
-        let t = self.statements(then_, used);
+        let t = self.statements(then_, used, want);
         let after_then = std::mem::replace(&mut self.locals.defined, before);
         let then_reached = std::mem::replace(&mut self.reachable, reachable);
         let e = else_(self);
@@ -1285,7 +1472,7 @@ impl Checker<'_, '_> {
         // Not a fixed point: types never change and the body only adds
         // assignments, so the loop head sees what it saw on entry.
         let (entry, reachable) = (self.snapshot(), self.reachable);
-        self.statements(body, false);
+        self.statements(body, false, None);
         self.restore(entry);
         self.reachable = reachable;
         ok.then_some(Ty::Nil)
@@ -1305,6 +1492,20 @@ impl Checker<'_, '_> {
     fn error<T>(&mut self, node: &Node<'_>, message: impl Into<String>) -> Option<T> {
         self.diagnostics.push(self.unit.error(node, message));
         None
+    }
+}
+
+fn is_empty_array(node: &Node<'_>) -> bool {
+    node.as_array_node()
+        .is_some_and(|a| a.elements().iter().next().is_none())
+}
+
+// Not objects: Ruby prints them through `to_s`, which user classes may override.
+fn printable(ty: &Ty) -> bool {
+    match ty {
+        Ty::Int | Ty::Bool | Ty::String => true,
+        Ty::Array(elem) => printable(elem),
+        _ => false,
     }
 }
 

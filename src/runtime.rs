@@ -20,10 +20,33 @@ pub struct Header {
 
 // Not assigned by the glue unit: core classes have fixed IDs.
 pub const CLASS_STRING: u32 = 1;
+pub const CLASS_ARRAY: u32 = 2;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
 pub const FLAG_ASCII: u32 = 2;
+
+// Not a type descriptor per array: element types are monomorphized, so the
+// kind is all `puts` and the collector need to walk the slots.
+pub const ELEM_SHIFT: u32 = 8;
+pub const ELEM_INT: u32 = 0;
+pub const ELEM_BOOL: u32 = 1;
+pub const ELEM_STRING: u32 = 2;
+pub const ELEM_ARRAY: u32 = 3;
+pub const ELEM_OBJECT: u32 = 4;
+
+// Not packed by element size: one 8-byte slot per element keeps the layout
+// independent of the element type, and each slot holds its value at its start.
+pub const ELEM_SLOT: usize = 8;
+
+// Not elements inline: `<<` grows the buffer, and the array must keep its address.
+#[repr(C)]
+pub struct RArray {
+    pub header: Header,
+    pub len: i64,
+    pub cap: i64,
+    pub ptr: *mut u64,
+}
 
 #[repr(C)]
 pub struct RString {
@@ -100,6 +123,137 @@ pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64) -> *mut Header {
         });
     }
     obj
+}
+
+// Not freed: the GC lands later, and until then programs are short-lived.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_array_new(cap: i64, elem: i64) -> *mut RArray {
+    let arr = Box::into_raw(Box::new(RArray {
+        header: Header {
+            class_id: CLASS_ARRAY,
+            flags: (elem as u32) << ELEM_SHIFT,
+        },
+        len: 0,
+        cap: 0,
+        ptr: std::ptr::NonNull::dangling().as_ptr(),
+    }));
+    let len = cap.max(0);
+    // SAFETY: `arr` was just allocated and is empty.
+    unsafe {
+        reserve(arr, len as usize);
+        (*arr).len = len;
+    }
+    arr
+}
+
+// SAFETY: `arr` must be a live array.
+unsafe fn reserve(arr: *mut RArray, need: usize) {
+    // SAFETY: the caller passes a live array.
+    let a = unsafe { &mut *arr };
+    if need <= a.cap as usize {
+        return;
+    }
+    let cap = need.max(a.cap as usize * 2).max(4);
+    let layout = Layout::array::<u64>(cap).unwrap_or_else(|_| capacity_overflow());
+    // SAFETY: the layout is non-zero, and the old buffer, when there is one,
+    // came from this allocator with the old capacity.
+    let ptr = unsafe {
+        if a.cap == 0 {
+            alloc(layout)
+        } else {
+            let old = Layout::array::<u64>(a.cap as usize).unwrap_or_else(|_| capacity_overflow());
+            std::alloc::realloc(a.ptr.cast(), old, layout.size())
+        }
+    };
+    if ptr.is_null() {
+        handle_alloc_error(layout);
+    }
+    a.ptr = ptr.cast();
+    a.cap = cap as i64;
+}
+
+/// The slot `<<` appends into when the buffer is full: grows it, and
+/// counts the slot in the length.
+///
+/// # Safety
+/// `arr` must point to a live `RArray`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_grow(arr: *mut RArray) -> *mut u64 {
+    // SAFETY: generated code passes a live array; growing keeps its address,
+    // and the new slot is below the new length.
+    unsafe {
+        let len = (*arr).len;
+        reserve(arr, len as usize + 1);
+        (*arr).len = len + 1;
+        (*arr).ptr.add(len as usize)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_index_error(index: i64, len: i64) -> ! {
+    index_error(index, len)
+}
+
+fn index_error(index: i64, len: i64) -> ! {
+    pleon_rt_shutdown();
+    eprintln!(
+        "IndexError: index {index} outside of array bounds: {}...{len}",
+        -len
+    );
+    std::process::exit(1);
+}
+
+/// # Safety
+/// `arr` must point to a live `RArray` whose elements are not objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_puts_array(arr: *const RArray) {
+    with_stdout(|out| {
+        // SAFETY: generated code passes a live array.
+        unsafe { puts_array(out, arr) };
+    });
+}
+
+// SAFETY: `arr` must be a live array whose elements, at any depth, are not objects.
+unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
+    // SAFETY: the caller passes a live array.
+    let (a, elem) = unsafe { (&*arr, (*arr).header.flags >> ELEM_SHIFT) };
+    // SAFETY: `ptr` is valid for `len` slots, or dangling and non-null when `len` is 0.
+    let slots = unsafe { std::slice::from_raw_parts(a.ptr, a.len as usize) };
+    match elem {
+        ELEM_INT => {
+            let mut buf = itoa::Buffer::new();
+            for &slot in slots {
+                let _ = out.write_all(buf.format(slot as i64).as_bytes());
+                let _ = out.write_all(b"\n");
+            }
+        }
+        ELEM_BOOL => {
+            for &slot in slots {
+                let _ = out.write_all(if slot as u8 != 0 {
+                    b"true\n"
+                } else {
+                    b"false\n"
+                });
+            }
+        }
+        ELEM_STRING => {
+            for &slot in slots {
+                // SAFETY: each slot holds a live string.
+                let bytes = unsafe { RString::bytes(slot as usize as *const RString) };
+                let _ = out.write_all(bytes);
+                if bytes.last() != Some(&b'\n') {
+                    let _ = out.write_all(b"\n");
+                }
+            }
+        }
+        ELEM_ARRAY => {
+            for &slot in slots {
+                // SAFETY: each slot holds a live array of the same kind of elements.
+                unsafe { puts_array(out, slot as usize as *const RArray) };
+            }
+        }
+        _ => unreachable!("the checker rejects `puts` of objects"),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -298,6 +452,23 @@ mod tests {
             pleon_rt_strbuf_finish(buf)
         };
         assert_eq!(text(s), "x=-9223372036854775808ç");
+    }
+
+    #[test]
+    fn growing_keeps_the_array_and_its_elements() {
+        let arr = pleon_rt_array_new(0, i64::from(ELEM_INT));
+        // SAFETY: `arr` is live, and each slot written is below the length.
+        unsafe {
+            assert_eq!((*arr).header.class_id, CLASS_ARRAY);
+            assert_eq!((*arr).header.flags >> ELEM_SHIFT, ELEM_INT);
+            for i in 0..100 {
+                pleon_rt_array_grow(arr).write(i as u64 * 3);
+            }
+            assert_eq!((*arr).len, 100);
+            assert!((*arr).cap >= 100);
+            let elems = std::slice::from_raw_parts((*arr).ptr, 100);
+            assert!(elems.iter().enumerate().all(|(i, &v)| v == i as u64 * 3));
+        }
     }
 
     #[test]

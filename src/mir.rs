@@ -38,10 +38,14 @@ pub enum RuntimeFn {
     IntegerOverflow,
     ZeroDivision,
     Alloc,
+    ArrayNew,
+    ArrayGrow,
+    IndexError,
+    PutsArray,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 20;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -61,6 +65,10 @@ impl RuntimeFn {
             RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
             RuntimeFn::ZeroDivision => "pleon_rt_zero_division",
             RuntimeFn::Alloc => "pleon_rt_alloc",
+            RuntimeFn::ArrayNew => "pleon_rt_array_new",
+            RuntimeFn::ArrayGrow => "pleon_rt_array_grow",
+            RuntimeFn::IndexError => "pleon_rt_index_error",
+            RuntimeFn::PutsArray => "pleon_rt_puts_array",
         }
     }
 
@@ -72,12 +80,18 @@ impl RuntimeFn {
             | RuntimeFn::ZeroDivision => &[],
             RuntimeFn::PutsI64 => &[Repr::I64],
             RuntimeFn::PutsBool => &[Repr::I8],
-            RuntimeFn::PutsStr | RuntimeFn::StrLength | RuntimeFn::StrBufFinish => &[Repr::Ptr],
+            RuntimeFn::PutsStr
+            | RuntimeFn::StrLength
+            | RuntimeFn::StrBufFinish
+            | RuntimeFn::PutsArray
+            | RuntimeFn::ArrayGrow => &[Repr::Ptr],
             RuntimeFn::StrBufPushStr => &[Repr::Ptr, Repr::Ptr],
             RuntimeFn::StrBufPushInt => &[Repr::Ptr, Repr::I64],
             RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
             RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
-            RuntimeFn::Alloc => &[Repr::I64, Repr::I64],
+            RuntimeFn::Alloc | RuntimeFn::ArrayNew | RuntimeFn::IndexError => {
+                &[Repr::I64, Repr::I64]
+            }
         }
     }
 
@@ -87,7 +101,9 @@ impl RuntimeFn {
             | RuntimeFn::IntToS
             | RuntimeFn::StrBufNew
             | RuntimeFn::StrBufFinish
-            | RuntimeFn::Alloc => Some(Repr::Ptr),
+            | RuntimeFn::Alloc
+            | RuntimeFn::ArrayNew
+            | RuntimeFn::ArrayGrow => Some(Repr::Ptr),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
             _ => None,
@@ -95,7 +111,10 @@ impl RuntimeFn {
     }
 
     pub fn noreturn(self) -> bool {
-        matches!(self, RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision)
+        matches!(
+            self,
+            RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::IndexError
+        )
     }
 
     fn name(self) -> &'static str {
@@ -198,6 +217,26 @@ pub enum Inst {
         offset: u32,
         val: Value,
     },
+    // Not a runtime call each: codegen inlines the common path and calls the
+    // runtime only to grow or to raise.
+    ArrayFetch {
+        dst: Value,
+        arr: Value,
+        index: Value,
+    },
+    ArrayPush {
+        arr: Value,
+        val: Value,
+    },
+    ArrayInit {
+        arr: Value,
+        index: u32,
+        val: Value,
+    },
+    ArrayLen {
+        dst: Value,
+        arr: Value,
+    },
     CallStatic {
         dst: Option<Value>,
         func: FuncId,
@@ -256,11 +295,15 @@ impl Inst {
             | Inst::ICmp { dst, .. }
             | Inst::BNot { dst, .. }
             | Inst::FAdd { dst, .. }
-            | Inst::IvarGet { dst, .. } => Some(*dst),
+            | Inst::IvarGet { dst, .. }
+            | Inst::ArrayFetch { dst, .. }
+            | Inst::ArrayLen { dst, .. } => Some(*dst),
             Inst::CallStatic { dst, .. }
             | Inst::CallVtable { dst, .. }
             | Inst::CallRuntime { dst, .. } => *dst,
             Inst::IvarSet { .. }
+            | Inst::ArrayPush { .. }
+            | Inst::ArrayInit { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Return { .. }
@@ -276,8 +319,16 @@ impl Inst {
                 | Inst::ConstStr { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
-                Inst::BNot { a, .. } | Inst::IvarGet { obj: a, .. } => (Some(*a), None, &[], &[]),
+                Inst::BNot { a, .. }
+                | Inst::IvarGet { obj: a, .. }
+                | Inst::ArrayLen { arr: a, .. } => (Some(*a), None, &[], &[]),
                 Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
+                Inst::ArrayFetch {
+                    arr: a, index: b, ..
+                }
+                | Inst::ArrayPush { arr: a, val: b }
+                | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
+
                 Inst::IAddOvf { a, b, .. }
                 | Inst::ISubOvf { a, b, .. }
                 | Inst::IMulOvf { a, b, .. }
@@ -496,6 +547,19 @@ impl Function {
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::F64)),
             Inst::IvarGet { obj, .. } | Inst::IvarSet { obj, .. } => self.operand(*obj, Repr::Ptr),
+            Inst::ArrayFetch { dst, arr, index } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*dst)
+            }
+            Inst::ArrayPush { arr, val } | Inst::ArrayInit { arr, val, .. } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.element(*val)
+            }
+            Inst::ArrayLen { dst, arr } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*dst, Repr::I64)
+            }
             Inst::CallRuntime { dst, func, args } => {
                 if args.len() != func.params().len() {
                     return Err(format!(
@@ -532,6 +596,13 @@ impl Function {
             | Inst::CallVtable { .. }
             | Inst::Jump { .. }
             | Inst::Unreachable => Ok(()),
+        }
+    }
+
+    fn element(&self, v: Value) -> Result<(), String> {
+        match self.known(v)? {
+            Repr::I64 | Repr::I8 | Repr::Ptr => Ok(()),
+            r => Err(format!("{v} is {r:?}, which no array slot holds")),
         }
     }
 
@@ -890,6 +961,10 @@ impl fmt::Display for Inst {
             Inst::FAdd { a, b, .. } => write!(f, "fadd {a}, {b}"),
             Inst::IvarGet { obj, offset, .. } => write!(f, "ivar.get {obj}, {offset}"),
             Inst::IvarSet { obj, offset, val } => write!(f, "ivar.set {obj}, {offset}, {val}"),
+            Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
+            Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
+            Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
+            Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
             Inst::CallStatic { func, args, .. } => {
                 write!(f, "call f{}(", func.0)?;
                 list(f, args)?;
@@ -1286,6 +1361,9 @@ impl<'a> Lower<'a> {
             self.return_(&ret);
             return None;
         }
+        if let Some(array) = node.as_array_node() {
+            return Some(self.array(node, &array));
+        }
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
         let args = call.arguments().map(|a| a.arguments());
@@ -1318,6 +1396,38 @@ impl<'a> Lower<'a> {
             operands.extend(self.expr(&n));
         }
         self.call(node, res, &operands)
+    }
+
+    fn array(&mut self, node: &Node<'_>, array: &ruby_prism::ArrayNode<'_>) -> Value {
+        let Ty::Array(elem) = self.ty(node) else {
+            unreachable!("checked array literal")
+        };
+        let kind = elem
+            .array_elem_kind()
+            .expect("the checker admits only storable elements");
+        let elements = array.elements();
+        let vals: SmallVec<[Value; 8]> = elements
+            .iter()
+            .map(|e| self.expr(&e).expect("checked element with a value"))
+            .collect();
+        let len = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: vals.len() as i64,
+        });
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(kind),
+        });
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArrayNew,
+            args: smallvec![len, kind],
+        });
+        for (index, &val) in vals.iter().enumerate() {
+            let index = index as u32;
+            self.push(Inst::ArrayInit { arr, index, val });
+        }
+        arr
     }
 
     fn new_(&mut self, new: check::NewInfo, args: Args) -> Value {
@@ -1383,6 +1493,40 @@ impl<'a> Lower<'a> {
                 args: operands.iter().copied().collect(),
             });
             return dst;
+        }
+        match method {
+            MethodId::ARRAY_FETCH => {
+                let (arr, index) = (operands[0], operands[1]);
+                return Some(self.node_value(node, |dst| Inst::ArrayFetch { dst, arr, index }));
+            }
+            MethodId::ARRAY_PUSH => {
+                let (arr, val) = (operands[0], operands[1]);
+                self.push(Inst::ArrayPush { arr, val });
+                return Some(arr);
+            }
+            MethodId::ARRAY_SIZE | MethodId::ARRAY_EMPTY => {
+                let arr = operands[0];
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+                if method == MethodId::ARRAY_SIZE {
+                    return Some(len);
+                }
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                return Some(self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: len,
+                    b: zero,
+                }));
+            }
+            MethodId::KERNEL_PUTS if overload == check::PUTS_ARRAY => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::PutsArray,
+                    args: smallvec![operands[0]],
+                });
+                return None;
+            }
+            _ => {}
         }
         if let Some(func) = check::builtin_for(method, overload).and_then(|b| b.runtime) {
             let args: Args = operands.iter().copied().collect();

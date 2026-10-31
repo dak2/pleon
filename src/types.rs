@@ -37,6 +37,7 @@ pub enum Ty {
     Symbol,
     String,
     Instance(ClassId, Box<[Ty]>),
+    Array(Box<Ty>),
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
     Proc(Box<FnSig>),
@@ -100,6 +101,7 @@ impl Env {
             Ty::Symbol => "Symbol".into(),
             Ty::String => "String".into(),
             Ty::Instance(c, _) => self.class(*c).name.to_string(),
+            Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
             _ => "an object".into(),
         }
     }
@@ -523,34 +525,63 @@ impl SigLoader<'_> {
     }
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
-        let ty = match node {
-            RbsNode::BoolType(_) => Some(Ty::Bool),
-            RbsNode::NilType(_) => Some(Ty::Nil),
-            RbsNode::ClassInstanceType(t) if t.args().iter().next().is_none() => {
-                match top_level(&t.name()).as_deref() {
-                    Some("Integer") => Some(Ty::Int),
-                    Some("String") => Some(Ty::String),
-                    Some(name) => self
-                        .env
-                        .class_named(name)
-                        .map(|c| Ty::Instance(c, Box::new([]))),
-                    None => None,
-                }
+        resolve(self.env, node)
+            .map_err(|(at, msg)| self.error(at, msg))
+            .ok()
+    }
+}
+
+pub fn annotation(env: &Env, text: &str) -> Result<Ty, String> {
+    // Not a type parser of its own: ruby-rbs parses whole signatures only,
+    // so the annotation becomes the body of a type alias.
+    let src = format!("type pleon_annotation = {text}");
+    let sig = ruby_rbs::node::parse(&src)
+        .map_err(|msg| format!("invalid type annotation `{text}`: {msg}"))?;
+    let decl = sig.declarations().iter().next();
+    let Some(RbsNode::TypeAlias(alias)) = decl else {
+        return Err(format!("`{text}` is not a type"));
+    };
+    resolve(env, &alias.type_()).map_err(|(_, msg)| msg)
+}
+
+fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, String)> {
+    let unsupported = || {
+        let msg = match node {
+            // S3: `untyped` would let any value through unchecked.
+            RbsNode::AnyType(_) => "`untyped` is not allowed; write the type",
+            RbsNode::VoidType(_) => "`void` is only allowed as a return type",
+            _ => {
+                "unsupported type; only Integer, String, bool, nil, Array[T] and declared classes are supported yet"
             }
-            _ => None,
         };
-        if ty.is_none() {
-            let msg = match node {
-                // S3: `untyped` would let any value through unchecked.
-                RbsNode::AnyType(_) => "`untyped` is not allowed; write the type",
-                RbsNode::VoidType(_) => "`void` is only allowed as a return type",
-                _ => {
-                    "unsupported type; only Integer, String, bool, nil and declared classes are supported yet"
+        Err((location(node), msg.to_string()))
+    };
+    match node {
+        RbsNode::BoolType(_) => Ok(Ty::Bool),
+        RbsNode::NilType(_) => Ok(Ty::Nil),
+        RbsNode::ClassInstanceType(t) => {
+            let mut args = t.args().iter();
+            let (first, second) = (args.next(), args.next());
+            match (top_level(&t.name()).as_deref(), first, second) {
+                (Some("Integer"), None, _) => Ok(Ty::Int),
+                (Some("String"), None, _) => Ok(Ty::String),
+                (Some("Array"), Some(elem), None) => {
+                    let elem = resolve(env, &elem)?;
+                    // Not `Array[nil]`: its elements would have no slot to live in.
+                    if elem.array_elem_kind().is_none() {
+                        let msg = format!("`Array[{}]` is not supported", env.ruby_name(&elem));
+                        return Err((location(node), msg));
+                    }
+                    Ok(Ty::Array(Box::new(elem)))
                 }
-            };
-            self.error(location(node), msg);
+                (Some(name), None, _) => match env.class_named(name) {
+                    Some(c) => Ok(Ty::Instance(c, Box::new([]))),
+                    None => unsupported(),
+                },
+                _ => unsupported(),
+            }
         }
-        ty
+        _ => unsupported(),
     }
 }
 
@@ -622,10 +653,22 @@ impl Ty {
             Ty::Float => Repr::F64,
             Ty::Bool => Repr::I8,
             Ty::Nil => Repr::None,
-            Ty::Symbol | Ty::String | Ty::Instance(..) | Ty::Proc(_) => Repr::Ptr,
+            Ty::Symbol | Ty::String | Ty::Instance(..) | Ty::Array(_) | Ty::Proc(_) => Repr::Ptr,
             Ty::Union(members) if is_nilable_object(members) => Repr::Ptr,
             Ty::Union(_) | Ty::Interface(..) | Ty::Untyped => Repr::Tagged,
             Ty::Var(_) => unreachable!("type variables are erased by monomorphization"),
+        }
+    }
+
+    pub fn array_elem_kind(&self) -> Option<u32> {
+        use pleon_runtime::{ELEM_ARRAY, ELEM_BOOL, ELEM_INT, ELEM_OBJECT, ELEM_STRING};
+        match self {
+            Ty::Int => Some(ELEM_INT),
+            Ty::Bool => Some(ELEM_BOOL),
+            Ty::String => Some(ELEM_STRING),
+            Ty::Array(_) => Some(ELEM_ARRAY),
+            Ty::Instance(..) => Some(ELEM_OBJECT),
+            _ => None,
         }
     }
 
@@ -673,9 +716,33 @@ mod tests {
             diags,
             [
                 "s.rbs:2:11: error: `untyped` is not allowed; write the type",
-                "s.rbs:3:16: error: unsupported type; only Integer, String, bool, nil and declared classes are supported yet",
+                "s.rbs:3:16: error: unsupported type; only Integer, String, bool, nil, Array[T] and declared classes are supported yet",
             ]
         );
+    }
+
+    #[test]
+    fn resolves_array_types_and_annotations() {
+        let (env, diags) = load(
+            "class Object\n  def f: (Array[Array[String]]) -> Array[bool]\n  def g: () -> Array[nil]\n  def h: () -> Array\nend\n",
+        );
+        let f = &env.object_methods["f"];
+        let strings = Ty::Array(Box::new(Ty::String));
+        assert_eq!(f.sig.params, [Ty::Array(Box::new(strings))]);
+        assert_eq!(f.sig.ret, Ty::Array(Box::new(Ty::Bool)));
+        assert_eq!(
+            diags,
+            [
+                "s.rbs:3:16: error: `Array[nil]` is not supported",
+                "s.rbs:4:16: error: unsupported type; only Integer, String, bool, nil, Array[T] and declared classes are supported yet",
+            ]
+        );
+        assert_eq!(
+            annotation(&env, "Array[Integer]"),
+            Ok(Ty::Array(Box::new(Ty::Int)))
+        );
+        assert!(annotation(&env, "Array[").is_err());
+        assert!(annotation(&env, "untyped").is_err());
     }
 
     #[test]

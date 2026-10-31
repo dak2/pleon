@@ -1,0 +1,21 @@
+fn main {
+b0:
+  v0 = const 10
+  v1 = const 20
+  v2 = const 30
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  v6 = const -3
+  v7 = array.fetch v5, v6
+  call.runtime puts_i64(v7)
+  v8 = const 3
+  v9 = array.fetch v5, v8
+  call.runtime puts_i64(v9)
+  v10 = const 1
+  call.runtime puts_i64(v10)
+  ret
+}
