@@ -45,75 +45,76 @@ b0:
   call.runtime puts_array(v25)
   v28 = array.len v25
   call.runtime puts_i64(v28)
-  v29 = const 16
+  v29 = const 24
   v30 = const 21
-  v31 = call.runtime alloc(v29, v30)
-  call f5(v31)
-  v32 = const 7
-  v33 = call f6(v31, v32)
-  v34 = const 8
-  v35 = call f6(v33, v34)
-  v36 = call f7(v35)
-  call.runtime puts_i64(v36)
-  v37 = call f4(v35)
-  v38 = array.len v37
-  call.runtime puts_i64(v38)
-  v39 = const true
-  v40 = const false
-  v41 = const 2
-  v42 = const 1
-  v43 = call.runtime array_new(v41, v42)
-  array.init v43, 0, v39
-  array.init v43, 1, v40
-  v44 = const 1
-  v45 = array.fetch v43, v44
-  call.runtime puts_bool(v45)
-  v46 = const 1
-  v47 = const 2
+  v31 = const class [0]
+  v32 = call.runtime alloc(v29, v30, v31)
+  call f5(v32)
+  v33 = const 7
+  v34 = call f6(v32, v33)
+  v35 = const 8
+  v36 = call f6(v34, v35)
+  v37 = call f7(v36)
+  call.runtime puts_i64(v37)
+  v38 = call f4(v36)
+  v39 = array.len v38
+  call.runtime puts_i64(v39)
+  v40 = const true
+  v41 = const false
+  v42 = const 2
+  v43 = const 1
+  v44 = call.runtime array_new(v42, v43)
+  array.init v44, 0, v40
+  array.init v44, 1, v41
+  v45 = const 1
+  v46 = array.fetch v44, v45
+  call.runtime puts_bool(v46)
+  v47 = const 1
   v48 = const 2
-  v49 = const 0
-  v50 = call.runtime array_new(v48, v49)
-  array.init v50, 0, v46
-  array.init v50, 1, v47
-  v51 = const 0
+  v49 = const 2
+  v50 = const 0
+  v51 = call.runtime array_new(v49, v50)
+  array.init v51, 0, v47
+  array.init v51, 1, v48
   v52 = const 0
-  v53 = call.runtime array_new(v51, v52)
-  v54 = const 3
-  v55 = const 1
-  v56 = const 0
-  v57 = call.runtime array_new(v55, v56)
-  array.init v57, 0, v54
-  v58 = const 3
+  v53 = const 0
+  v54 = call.runtime array_new(v52, v53)
+  v55 = const 3
+  v56 = const 1
+  v57 = const 0
+  v58 = call.runtime array_new(v56, v57)
+  array.init v58, 0, v55
   v59 = const 3
-  v60 = call.runtime array_new(v58, v59)
-  array.init v60, 0, v50
-  array.init v60, 1, v53
-  array.init v60, 2, v57
-  call.runtime puts_array(v60)
-  v61 = const 0
-  v62 = const 1
-  v63 = const 2
-  v64 = const 0
-  v65 = call.runtime array_new(v63, v64)
-  array.init v65, 0, v61
-  array.init v65, 1, v62
-  v66 = const 2
-  v67 = const 3
-  v68 = const 2
-  v69 = const 0
-  v70 = call.runtime array_new(v68, v69)
-  array.init v70, 0, v66
-  array.init v70, 1, v67
-  v71 = const 2
-  v72 = const 3
-  v73 = call.runtime array_new(v71, v72)
-  array.init v73, 0, v65
-  array.init v73, 1, v70
-  v74 = const 1
-  v75 = array.fetch v73, v74
-  v76 = const 0
-  v77 = array.fetch v75, v76
-  call.runtime puts_i64(v77)
+  v60 = const 3
+  v61 = call.runtime array_new(v59, v60)
+  array.init v61, 0, v51
+  array.init v61, 1, v54
+  array.init v61, 2, v58
+  call.runtime puts_array(v61)
+  v62 = const 0
+  v63 = const 1
+  v64 = const 2
+  v65 = const 0
+  v66 = call.runtime array_new(v64, v65)
+  array.init v66, 0, v62
+  array.init v66, 1, v63
+  v67 = const 2
+  v68 = const 3
+  v69 = const 2
+  v70 = const 0
+  v71 = call.runtime array_new(v69, v70)
+  array.init v71, 0, v67
+  array.init v71, 1, v68
+  v72 = const 2
+  v73 = const 3
+  v74 = call.runtime array_new(v72, v73)
+  array.init v74, 0, v66
+  array.init v74, 1, v71
+  v75 = const 1
+  v76 = array.fetch v74, v75
+  v77 = const 0
+  v78 = array.fetch v76, v77
+  call.runtime puts_i64(v78)
   ret
 }
 fn total {
@@ -165,7 +166,7 @@ b0:
 }
 fn Stack#items {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   ret v1
 }
 fn Stack#initialize {
@@ -173,18 +174,18 @@ b0(v0: Ptr):
   v1 = const 0
   v2 = const 0
   v3 = call.runtime array_new(v1, v2)
-  ivar.set v0, 8, v3
+  ivar.set v0, 16, v3
   ret
 }
 fn Stack#push {
 b0(v0: Ptr, v1: I64):
-  v2 = ivar.get v0, 8
+  v2 = ivar.get v0, 16
   array.push v2, v1
   ret v0
 }
 fn Stack#peek {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   v2 = const -1
   v3 = array.fetch v1, v2
   ret v3

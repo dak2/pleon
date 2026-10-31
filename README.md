@@ -36,8 +36,8 @@ What exists today:
 | MIR | Lowered from the AST and type table, with a text printer and a validator. No optimization passes |
 | Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → object file, plus the `main` glue object. Tested on hand-built MIR and on lowered `tests/programs`, compared with their expected output |
 | Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested the same way as code generation |
-| Runtime | Object header, object allocation (not freed until the GC lands), growable `Array` (one 8-byte slot per element; not freed until the GC lands) and immutable UTF-8 `String` (literals are static read-only objects; others are heap-allocated and not freed until the GC lands). C-ABI functions for startup, shutdown (flushes buffered stdout), `puts`, String operations, and raising on overflow, division by zero and `fetch` outside the array |
-| Tests | `tests/programs` snapshots checked against `ruby` (except deliberate divergences such as overflow and error messages) and run through `pleon run` in debug and `--release`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
+| Runtime | Object header, growable `Array` (one 8-byte slot per element) and immutable UTF-8 `String` (literals are static read-only objects). Objects, arrays and strings are reclaimed by a precise, non-moving mark-sweep GC: each generated function keeps the pointers that live across a call that may collect in one shadow-stack frame, and runtime functions pin what they still read. `PLEON_GC_STRESS=1` collects on every allocation. C-ABI functions for startup, shutdown (flushes buffered stdout), `puts`, String operations, and raising on overflow, division by zero and `fetch` outside the array |
+| Tests | `tests/programs` snapshots checked against `ruby` (except deliberate divergences such as overflow and error messages) and run through `pleon run` in debug, `--release`, and `--release` under `PLEON_GC_STRESS=1`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
 | Incremental builds, packages | Not started |
 
 Dependencies are `clap`, `inkwell` (LLVM), `ruby-prism` and `ruby-rbs`.

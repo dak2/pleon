@@ -276,10 +276,11 @@ pub struct DefInfo {
     pub kind: DefKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewInfo {
     pub class_id: u32,
     pub size: u32,
+    pub pointers: Rc<[u32]>,
     pub init: Option<usize>,
 }
 
@@ -995,6 +996,7 @@ impl Checker<'_, '_> {
         let info = NewInfo {
             class_id: types::runtime_class_id(c),
             size: decl.size,
+            pointers: decl.pointers.clone(),
             init,
         };
         record(&mut self.checked.table.news, node, info);

@@ -1,4 +1,5 @@
 use std::fmt;
+use std::rc::Rc;
 
 use ruby_prism::{
     DefNode, InterpolatedStringNode, LocalVariableOperatorWriteNode, LocalVariableWriteNode, Node,
@@ -82,16 +83,15 @@ impl RuntimeFn {
             RuntimeFn::PutsBool => &[Repr::I8],
             RuntimeFn::PutsStr
             | RuntimeFn::StrLength
-            | RuntimeFn::StrBufFinish
             | RuntimeFn::PutsArray
             | RuntimeFn::ArrayGrow => &[Repr::Ptr],
-            RuntimeFn::StrBufPushStr => &[Repr::Ptr, Repr::Ptr],
-            RuntimeFn::StrBufPushInt => &[Repr::Ptr, Repr::I64],
+            RuntimeFn::StrBufFinish => &[Repr::Raw],
+            RuntimeFn::StrBufPushStr => &[Repr::Raw, Repr::Ptr],
+            RuntimeFn::StrBufPushInt => &[Repr::Raw, Repr::I64],
             RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
             RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
-            RuntimeFn::Alloc | RuntimeFn::ArrayNew | RuntimeFn::IndexError => {
-                &[Repr::I64, Repr::I64]
-            }
+            RuntimeFn::ArrayNew | RuntimeFn::IndexError => &[Repr::I64, Repr::I64],
+            RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
         }
     }
 
@@ -99,15 +99,37 @@ impl RuntimeFn {
         match self {
             RuntimeFn::StrConcat
             | RuntimeFn::IntToS
-            | RuntimeFn::StrBufNew
             | RuntimeFn::StrBufFinish
             | RuntimeFn::Alloc
-            | RuntimeFn::ArrayNew
-            | RuntimeFn::ArrayGrow => Some(Repr::Ptr),
+            | RuntimeFn::ArrayNew => Some(Repr::Ptr),
+            RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
             _ => None,
         }
+    }
+
+    // Not an allowlist of collecting functions: a forgotten entry would free
+    // a live object, while a forgotten entry here only costs a root.
+    pub fn may_collect(self) -> bool {
+        !matches!(
+            self,
+            RuntimeFn::Init
+                | RuntimeFn::Shutdown
+                | RuntimeFn::PutsI64
+                | RuntimeFn::PutsBool
+                | RuntimeFn::PutsStr
+                | RuntimeFn::PutsArray
+                | RuntimeFn::StrEq
+                | RuntimeFn::StrLength
+                | RuntimeFn::StrBufNew
+                | RuntimeFn::StrBufPushStr
+                | RuntimeFn::StrBufPushInt
+                | RuntimeFn::ArrayGrow
+                | RuntimeFn::IntegerOverflow
+                | RuntimeFn::ZeroDivision
+                | RuntimeFn::IndexError
+        )
     }
 
     pub fn noreturn(self) -> bool {
@@ -162,6 +184,10 @@ pub enum Inst {
     ConstFloat {
         dst: Value,
         val: f64,
+    },
+    ConstClass {
+        dst: Value,
+        pointers: Rc<[u32]>,
     },
     IAddOvf {
         dst: Value,
@@ -281,12 +307,13 @@ impl Inst {
         )
     }
 
-    fn dst(&self) -> Option<Value> {
+    pub fn dst(&self) -> Option<Value> {
         match self {
             Inst::ConstInt { dst, .. }
             | Inst::ConstBool { dst, .. }
             | Inst::ConstStr { dst, .. }
             | Inst::ConstFloat { dst, .. }
+            | Inst::ConstClass { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
             | Inst::IMulOvf { dst, .. }
@@ -318,6 +345,7 @@ impl Inst {
                 | Inst::ConstBool { .. }
                 | Inst::ConstStr { .. }
                 | Inst::ConstFloat { .. }
+                | Inst::ConstClass { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::BNot { a, .. }
                 | Inst::IvarGet { obj: a, .. }
@@ -527,6 +555,7 @@ impl Function {
             Inst::ConstBool { dst, .. } => self.operand(*dst, Repr::I8),
             Inst::ConstStr { dst, .. } => self.operand(*dst, Repr::Ptr),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
+            Inst::ConstClass { dst, .. } => self.operand(*dst, Repr::Raw),
             Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
             | Inst::IMulOvf { dst, a, b, .. }
@@ -634,6 +663,76 @@ impl Function {
             }
         }
         Ok(())
+    }
+
+    /// Per value: whether it is a pointer live across a call that may
+    /// collect, so the function must keep it in a GC root slot.
+    // Not every pointer: one dead by the next collecting call needs no
+    // root, and each root is a store that LLVM cannot remove.
+    pub fn gc_roots(&self) -> Vec<bool> {
+        let n = self.value_reprs.len();
+        let mut live_in = vec![ValueSet::new(n); self.blocks.len()];
+        let order = self.reverse_postorder();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &b in order.iter().rev() {
+                let live = self.live_through(b, &live_in, |_, _| {});
+                if live != live_in[b as usize] {
+                    live_in[b as usize] = live;
+                    changed = true;
+                }
+            }
+        }
+        let mut roots = vec![false; n];
+        for &b in &order {
+            self.live_through(b, &live_in, |inst, live| {
+                if !may_collect(inst) {
+                    return;
+                }
+                for v in live.iter() {
+                    if self.value_reprs[v as usize] == Repr::Ptr {
+                        roots[v as usize] = true;
+                    }
+                }
+            });
+        }
+        roots
+    }
+
+    // Walks block `b` backwards from its live-out set, calling `at` with each
+    // instruction and the values live just after it (its result excluded).
+    fn live_through(
+        &self,
+        b: u32,
+        live_in: &[ValueSet],
+        mut at: impl FnMut(&Inst, &ValueSet),
+    ) -> ValueSet {
+        let block = &self.blocks[b as usize];
+        let mut live = ValueSet::new(self.value_reprs.len());
+        for inst in &block.insts {
+            for (s, _) in inst.successors() {
+                let succ = &self.blocks[s.0 as usize];
+                for v in live_in[s.0 as usize].iter() {
+                    if !succ.params.contains(&Value(v)) {
+                        live.insert(v);
+                    }
+                }
+            }
+        }
+        for inst in block.insts.iter().rev() {
+            if let Some(d) = inst.dst() {
+                live.remove(d.0);
+            }
+            at(inst, &live);
+            for v in inst.uses() {
+                live.insert(v.0);
+            }
+        }
+        for p in &block.params {
+            live.remove(p.0);
+        }
+        live
     }
 
     pub fn reverse_postorder(&self) -> Vec<u32> {
@@ -949,6 +1048,7 @@ impl fmt::Display for Inst {
             Inst::ConstBool { val, .. } => write!(f, "const {val}"),
             Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
+            Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
@@ -1111,6 +1211,45 @@ fn lower_def(table: &TypeTable, info: &DefInfo, def: &DefNode<'_>, name: &str) -
     let v = cx.statements(def.body().and_then(|b| b.as_statements_node()));
     cx.finish(v);
     cx.f
+}
+
+#[derive(Clone, PartialEq)]
+struct ValueSet(Box<[u64]>);
+
+impl ValueSet {
+    fn new(values: usize) -> Self {
+        Self(vec![0; values.div_ceil(64)].into())
+    }
+
+    fn insert(&mut self, v: u32) {
+        self.0[v as usize / 64] |= 1 << (v % 64);
+    }
+
+    fn remove(&mut self, v: u32) {
+        self.0[v as usize / 64] &= !(1 << (v % 64));
+    }
+
+    fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().enumerate().flat_map(|(i, &word)| {
+            let mut rest = word;
+            std::iter::from_fn(move || {
+                if rest == 0 {
+                    return None;
+                }
+                let bit = rest.trailing_zeros();
+                rest &= rest - 1;
+                Some(i as u32 * 64 + bit)
+            })
+        })
+    }
+}
+
+fn may_collect(inst: &Inst) -> bool {
+    match inst {
+        Inst::CallStatic { .. } | Inst::CallVtable { .. } => true,
+        Inst::CallRuntime { func, .. } => func.may_collect(),
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1372,7 +1511,7 @@ impl<'a> Lower<'a> {
         let new = receiver
             .as_ref()
             .filter(|r| r.as_constant_read_node().is_some())
-            .and_then(|_| self.table.news.get(&id).copied());
+            .and_then(|_| self.table.news.get(&id).cloned());
         if let Some(new) = new {
             for n in args.iter().flat_map(|a| a.iter()) {
                 operands.extend(self.expr(&n));
@@ -1439,10 +1578,14 @@ impl<'a> Lower<'a> {
             dst,
             val: i64::from(new.class_id),
         });
+        let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass {
+            dst,
+            pointers: new.pointers.clone(),
+        });
         let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
             dst: Some(dst),
             func: RuntimeFn::Alloc,
-            args: smallvec![size, class],
+            args: smallvec![size, class, class_desc],
         });
         if let Some(i) = new.init {
             let mut operands = Args::with_capacity(args.len() + 1);
@@ -1625,7 +1768,7 @@ impl<'a> Lower<'a> {
                     dst,
                     val: literal_len as i64,
                 });
-                let buf = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                let buf = self.value(Repr::Raw, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func: RuntimeFn::StrBufNew,
                     args: smallvec![cap],
@@ -2199,6 +2342,67 @@ pub mod tests {
         ];
         f.block_mut(t).insts = vec![Inst::Return { value: None }];
         assert!(f.validate().unwrap_err().contains("expected I64"));
+    }
+
+    #[test]
+    fn roots_only_pointers_live_across_a_collecting_call() {
+        let mut f = Function::new("f");
+        let (kept, dropped, n) = (
+            f.new_value(Repr::Ptr),
+            f.new_value(Repr::Ptr),
+            f.new_value(Repr::I64),
+        );
+        let (fresh, loop_) = (f.new_value(Repr::Ptr), f.new_block());
+        let (carried, tmp) = (f.new_value(Repr::Ptr), f.new_value(Repr::Ptr));
+        f.blocks[0].insts = vec![
+            Inst::ConstStr {
+                dst: kept,
+                val: Box::default(),
+            },
+            Inst::ConstStr {
+                dst: dropped,
+                val: Box::default(),
+            },
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsStr,
+                args: smallvec![dropped],
+            },
+            Inst::ConstInt { dst: n, val: 1 },
+            Inst::CallRuntime {
+                dst: Some(fresh),
+                func: RuntimeFn::IntToS,
+                args: smallvec![n],
+            },
+            Inst::Jump {
+                target: loop_,
+                args: smallvec![kept],
+            },
+        ];
+        // The block param is live around the loop, across the next `to_s`.
+        f.block_mut(loop_).params = smallvec![carried];
+        f.block_mut(loop_).insts = vec![
+            Inst::CallRuntime {
+                dst: Some(tmp),
+                func: RuntimeFn::IntToS,
+                args: smallvec![n],
+            },
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsStr,
+                args: smallvec![carried],
+            },
+            Inst::Jump {
+                target: loop_,
+                args: smallvec![carried],
+            },
+        ];
+        f.validate().unwrap();
+        let roots = f.gc_roots();
+        assert_eq!(
+            [kept, dropped, n, fresh, carried].map(|v| roots[v.0 as usize]),
+            [true, false, false, false, true]
+        );
     }
 
     fn takes_i64_returns_i64() -> Function {

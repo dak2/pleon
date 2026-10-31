@@ -1,28 +1,29 @@
 fn main {
 b0:
   v0 = const "ann"
-  v1 = const 40
+  v1 = const 48
   v2 = const 16
-  v3 = call.runtime alloc(v1, v2)
-  call f5(v3, v0)
-  v4 = const 40
-  v5 = call f6(v3, v4)
-  v6 = const 70
-  v7 = call f6(v3, v6)
-  call.runtime puts_i64(v7)
-  v8 = call f2(v3)
-  v9 = const 5
-  v10 = isub.ovf v8, v9 else b1
-  v11 = call f3(v3, v10)
-  v12 = const "ok"
-  v13 = call f4(v3, v12)
-  v14 = call f7(v3)
-  call.runtime puts_str(v14)
-  v15 = const 7
-  v16 = call f3(v3, v15)
-  call.runtime puts_i64(v16)
-  v17 = call f2(v3)
+  v3 = const class [0, 2]
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f5(v4, v0)
+  v5 = const 40
+  v6 = call f6(v4, v5)
+  v7 = const 70
+  v8 = call f6(v4, v7)
+  call.runtime puts_i64(v8)
+  v9 = call f2(v4)
+  v10 = const 5
+  v11 = isub.ovf v9, v10 else b1
+  v12 = call f3(v4, v11)
+  v13 = const "ok"
+  v14 = call f4(v4, v13)
+  v15 = call f7(v4)
+  call.runtime puts_str(v15)
+  v16 = const 7
+  v17 = call f3(v4, v16)
   call.runtime puts_i64(v17)
+  v18 = call f2(v4)
+  call.runtime puts_i64(v18)
   ret
 b1:
   call.runtime integer_overflow()
@@ -30,33 +31,33 @@ b1:
 }
 fn Account#owner {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 8
+  v1 = ivar.get v0, 16
   ret v1
 }
 fn Account#balance {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 16
+  v1 = ivar.get v0, 24
   ret v1
 }
 fn Account#balance= {
 b0(v0: Ptr, v1: I64):
-  ivar.set v0, 16, v1
+  ivar.set v0, 24, v1
   ret v1
 }
 fn Account#note= {
 b0(v0: Ptr, v1: Ptr):
-  ivar.set v0, 24, v1
+  ivar.set v0, 32, v1
   ret v1
 }
 fn Account#initialize {
 b0(v0: Ptr, v1: Ptr):
-  ivar.set v0, 8, v1
+  ivar.set v0, 16, v1
   v2 = const 0
-  ivar.set v0, 16, v2
+  ivar.set v0, 24, v2
   v3 = const ""
-  ivar.set v0, 24, v3
+  ivar.set v0, 32, v3
   v4 = const false
-  ivar.set v0, 32, v4
+  ivar.set v0, 40, v4
   ret
 }
 fn Account#deposit {
@@ -86,7 +87,7 @@ b0(v0: Ptr):
   v2 = const ": "
   v3 = call f2(v0)
   v4 = const " "
-  v5 = ivar.get v0, 24
+  v5 = ivar.get v0, 32
   v6 = const 3
   v7 = call.runtime strbuf_new(v6)
   call.runtime strbuf_push_str(v7, v1)
@@ -99,12 +100,12 @@ b0(v0: Ptr):
 }
 fn Account#locked {
 b0(v0: Ptr):
-  v1 = ivar.get v0, 32
+  v1 = ivar.get v0, 40
   ret v1
 }
 fn Account#lock {
 b0(v0: Ptr):
   v1 = const true
-  ivar.set v0, 32, v1
+  ivar.set v0, 40, v1
   ret
 }

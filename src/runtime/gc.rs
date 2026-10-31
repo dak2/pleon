@@ -1,0 +1,298 @@
+// A precise, non-moving mark-sweep collector.
+//
+// Roots are the shadow-stack frames generated code pushes on `pleon_gc_top`
+// (one slot per pointer live across a call that may collect), plus the
+// objects runtime functions pin while they allocate.
+
+use std::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
+use std::cell::RefCell;
+use std::ptr::{NonNull, null_mut};
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+use crate::{
+    CLASS_ARRAY, CLASS_STRING, ELEM_ARRAY, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, FLAG_STATIC,
+    Header, RArray,
+};
+
+pub const FLAG_MARK: u32 = 4;
+
+#[repr(C)]
+pub struct Frame {
+    pub prev: *mut Frame,
+    pub len: usize,
+    pub slots: [*mut Header; 0],
+}
+
+// Not thread-local: generated code reads and writes it with plain loads and
+// stores, and programs are single-threaded.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static pleon_gc_top: AtomicPtr<Frame> = AtomicPtr::new(null_mut());
+
+// Not below this: a small live heap would collect every few allocations.
+const MIN_THRESHOLD: usize = 1 << 20;
+
+struct Heap {
+    objects: Vec<(NonNull<Header>, Layout)>,
+    marks: Vec<*mut Header>,
+    allocated: usize,
+    threshold: usize,
+    stress: bool,
+    collections: u64,
+}
+
+// Not a global `Mutex`: generated programs are single-threaded, and Rust's
+// test threads must not see each other's objects.
+thread_local! {
+    static HEAP: RefCell<Heap> = const {
+        RefCell::new(Heap {
+            objects: Vec::new(),
+            marks: Vec::new(),
+            allocated: 0,
+            threshold: MIN_THRESHOLD,
+            stress: false,
+            collections: 0,
+        })
+    };
+}
+
+pub fn init() {
+    let stress = std::env::var_os("PLEON_GC_STRESS").is_some_and(|v| !v.is_empty() && v != "0");
+    HEAP.with_borrow_mut(|h| h.stress = stress);
+}
+
+/// An object of `layout`, owned by the collector, zeroed if asked. May collect
+/// first, keeping `pins` and what they reach alive.
+pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<Header> {
+    HEAP.with_borrow_mut(|h| {
+        if h.stress || h.allocated >= h.threshold {
+            // SAFETY: every root generated code holds is in a pushed frame,
+            // and `pins` are the objects the caller still reads.
+            unsafe { h.collect(pins) };
+        }
+        // SAFETY: callers ask for at least a header, so the size is non-zero.
+        let raw = unsafe {
+            if zeroed {
+                alloc_zeroed(layout)
+            } else {
+                std::alloc::alloc(layout)
+            }
+        };
+        let Some(p) = NonNull::new(raw.cast::<Header>()) else {
+            handle_alloc_error(layout);
+        };
+        h.allocated += layout.size();
+        h.objects.push((p, layout));
+        p
+    })
+}
+
+/// Counts memory an object owns outside its own allocation, such as an
+/// array's buffer, toward the next collection. Never collects.
+pub fn account(bytes: usize) {
+    HEAP.with_borrow_mut(|h| h.allocated += bytes);
+}
+
+#[cfg(test)]
+pub fn collections() -> u64 {
+    HEAP.with_borrow(|h| h.collections)
+}
+
+#[cfg(test)]
+pub fn live_objects() -> usize {
+    HEAP.with_borrow(|h| h.objects.len())
+}
+
+#[cfg(test)]
+pub fn collect_now() {
+    collect_with_pins(&[]);
+}
+
+#[cfg(test)]
+pub fn collect_with_pins(pins: &[*const Header]) {
+    // SAFETY: tests root what they keep through `pins`.
+    HEAP.with_borrow_mut(|h| unsafe { h.collect(pins) });
+}
+
+impl Heap {
+    // SAFETY: every object reachable from the roots must be live.
+    unsafe fn collect(&mut self, pins: &[*const Header]) {
+        self.collections += 1;
+        let mut frame = pleon_gc_top.load(Ordering::Relaxed);
+        while !frame.is_null() {
+            // SAFETY: generated code links only live frames, each with `len` slots.
+            unsafe {
+                let slots = std::slice::from_raw_parts((*frame).slots.as_ptr(), (*frame).len);
+                for &p in slots {
+                    self.mark(p);
+                }
+                frame = (*frame).prev;
+            }
+        }
+        for &p in pins {
+            // SAFETY: pinned objects are live.
+            unsafe { self.mark(p.cast_mut()) };
+        }
+        while let Some(obj) = self.marks.pop() {
+            // SAFETY: only live objects are pushed.
+            unsafe { self.trace(obj) };
+        }
+        let mut live = 0;
+        self.objects.retain(|&(p, layout)| {
+            // SAFETY: the heap owns every object in the list.
+            unsafe {
+                let header = p.as_ptr();
+                if (*header).flags & FLAG_MARK != 0 {
+                    (*header).flags &= !FLAG_MARK;
+                    live += layout.size() + owned_bytes(header);
+                    return true;
+                }
+                free(header, layout, self.stress);
+                false
+            }
+        });
+        self.allocated = 0;
+        self.threshold = live.max(MIN_THRESHOLD);
+    }
+
+    // SAFETY: `p` must be null or a live object.
+    unsafe fn mark(&mut self, p: *mut Header) {
+        if p.is_null() {
+            return;
+        }
+        // SAFETY: the caller passes a live object; static ones are read-only.
+        unsafe {
+            if (*p).flags & (FLAG_STATIC | FLAG_MARK) != 0 {
+                return;
+            }
+            (*p).flags |= FLAG_MARK;
+        }
+        self.marks.push(p);
+    }
+
+    // SAFETY: `obj` must be live and marked.
+    unsafe fn trace(&mut self, obj: *mut Header) {
+        // SAFETY: the object is live, and its class says where its pointers are.
+        unsafe {
+            match (*obj).class_id {
+                CLASS_STRING => {}
+                CLASS_ARRAY => {
+                    let arr = obj.cast::<RArray>();
+                    let elem = ((*obj).flags >> ELEM_SHIFT) & 0xff;
+                    if matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT) {
+                        for i in 0..(*arr).len as usize {
+                            self.mark((*arr).ptr.add(i).cast::<*mut Header>().read());
+                        }
+                    }
+                }
+                _ => {
+                    let class = (*obj).class;
+                    let slots = obj.add(1).cast::<*mut Header>();
+                    for i in 1..=*class as usize {
+                        self.mark(slots.add(*class.add(i) as usize).read());
+                    }
+                }
+            }
+        }
+    }
+}
+
+// SAFETY: `obj` must be live.
+unsafe fn owned_bytes(obj: *mut Header) -> usize {
+    // SAFETY: the caller passes a live object.
+    unsafe {
+        if (*obj).class_id == CLASS_ARRAY {
+            (*obj.cast::<RArray>()).cap as usize * size_of::<u64>()
+        } else {
+            0
+        }
+    }
+}
+
+// SAFETY: `obj` must be unreachable and allocated by `alloc` with `layout`.
+unsafe fn free(obj: *mut Header, layout: Layout, poison: bool) {
+    // SAFETY: nothing reaches the object any more, so its memory is ours.
+    unsafe {
+        if (*obj).class_id == CLASS_ARRAY {
+            let arr = obj.cast::<RArray>();
+            if (*arr).cap > 0 {
+                let buffer = Layout::array::<u64>((*arr).cap as usize).expect("allocated before");
+                dealloc((*arr).ptr.cast(), buffer);
+            }
+        }
+        // Not left as is under stress: a use after free then reads garbage
+        // and fails the test instead of passing by luck.
+        if poison {
+            obj.cast::<u8>().write_bytes(0xdd, layout.size());
+        }
+        dealloc(obj.cast(), layout);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ELEM_SHIFT, RString, pleon_rt_alloc, pleon_rt_array_grow, pleon_rt_array_new};
+
+    // Not parallel: `pleon_gc_top` is one global, and a frame pushed by one
+    // test must not be walked by another thread's collection.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    static CLASS: [u32; 2] = [1, 1];
+
+    fn string(s: &str) -> *mut Header {
+        crate::pleon_rt_int_to_s(s.len() as i64).cast()
+    }
+
+    #[test]
+    fn frees_what_nothing_reaches_and_keeps_what_pins_reach() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        collect_now();
+        let before = live_objects();
+        let kept = string("kept");
+        let arr = pleon_rt_array_new(0, i64::from(ELEM_STRING));
+        // SAFETY: `arr` is live, and the grown slot is below its length.
+        unsafe { pleon_rt_array_grow(arr).cast::<*mut Header>().write(kept) };
+        let obj = pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        // SAFETY: the object has two slots after its header; the second holds a pointer.
+        unsafe { obj.add(1).cast::<*mut Header>().add(1).write(arr.cast()) };
+        let _garbage = (string("a"), string("b"), pleon_rt_array_new(4, 0));
+        collect_with_pins(&[obj.cast_const()]);
+        assert_eq!(live_objects(), before + 3);
+        // SAFETY: the pinned object reaches the array, which reaches the string.
+        unsafe {
+            assert_eq!((*kept).class_id, crate::CLASS_STRING);
+            assert_eq!((*arr.cast::<Header>()).flags & FLAG_MARK, 0);
+            assert_eq!((*arr.cast::<Header>()).flags >> ELEM_SHIFT, ELEM_STRING);
+            assert_eq!(RString::bytes(kept.cast()), b"4");
+        }
+        collect_now();
+        assert_eq!(live_objects(), before);
+    }
+
+    #[test]
+    fn frames_root_their_slots() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        collect_now();
+        let before = live_objects();
+        let s = string("x");
+        #[repr(C)]
+        struct OneSlot {
+            prev: *mut Frame,
+            len: usize,
+            slot: *mut Header,
+        }
+        let mut frame = OneSlot {
+            prev: pleon_gc_top.load(Ordering::Relaxed),
+            len: 1,
+            slot: s,
+        };
+        pleon_gc_top.store((&raw mut frame).cast(), Ordering::Relaxed);
+        collect_now();
+        assert_eq!(live_objects(), before + 1);
+        pleon_gc_top.store(frame.prev, Ordering::Relaxed);
+        collect_now();
+        assert_eq!(live_objects(), before);
+        assert!(collections() >= 3);
+    }
+}

@@ -52,3 +52,13 @@ class Stack
   def peek: () -> Integer
   attr_reader items: Array[Integer]
 end
+
+class Node
+  @label: String
+  @next: Array[Node]
+
+  def initialize: (String label) -> void
+  def link: (Node other) -> Node
+  def size: () -> Integer
+  attr_reader label: String
+end

@@ -46,10 +46,39 @@ fn read(path: PathBuf) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-const MODES: [&[&str]; 2] = [&[], &["--release"]];
+#[derive(Debug, Clone, Copy)]
+struct Mode {
+    release: bool,
+    gc_stress: bool,
+}
 
-fn pleon_run(rb: &Path, mode: &[&str]) -> Output {
-    pleon().arg("run").args(mode).arg(rel(rb)).output().unwrap()
+// Not stress in every mode: collecting on each allocation is slow, and one
+// mode per build profile is enough to catch a missing root.
+const MODES: [Mode; 3] = [
+    Mode {
+        release: false,
+        gc_stress: false,
+    },
+    Mode {
+        release: true,
+        gc_stress: false,
+    },
+    Mode {
+        release: true,
+        gc_stress: true,
+    },
+];
+
+fn pleon_run(rb: &Path, mode: Mode) -> Output {
+    let mut cmd = pleon();
+    cmd.arg("run");
+    if mode.release {
+        cmd.arg("--release");
+    }
+    if mode.gc_stress {
+        cmd.env("PLEON_GC_STRESS", "1");
+    }
+    cmd.arg(rel(rb)).output().unwrap()
 }
 
 fn assert_no_orphans(dir: &str, ext: &str) {

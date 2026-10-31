@@ -1,6 +1,7 @@
 use std::fmt::Write;
 use std::mem::offset_of;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -14,7 +15,7 @@ use inkwell::targets::{
     ByteOrdering, CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
     TargetTriple,
 };
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, FunctionValue, GlobalValue, IntValue, PhiValue,
     PointerValue,
@@ -208,6 +209,8 @@ struct Unit<'ctx, 'm> {
     runtime_fns: [Option<FunctionValue<'ctx>>; RuntimeFn::COUNT],
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
+    classes: FxHashMap<Rc<[u32]>, GlobalValue<'ctx>>,
+    gc_top: Option<GlobalValue<'ctx>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -240,7 +243,18 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             runtime_fns: [None; RuntimeFn::COUNT],
             overflow_fns: [None; 3],
             strings: FxHashMap::default(),
+            classes: FxHashMap::default(),
+            gc_top: None,
         }
+    }
+
+    fn gc_top(&mut self) -> GlobalValue<'ctx> {
+        if let Some(g) = self.gc_top {
+            return g;
+        }
+        let g = self.module.add_global(self.ptr(), None, "pleon_gc_top");
+        self.gc_top = Some(g);
+        g
     }
 
     fn overflow_fn(&mut self, op: OverflowOp) -> Result<FunctionValue<'ctx>, String> {
@@ -265,7 +279,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             Repr::I64 | Repr::Tagged => self.ctx.i64_type().into(),
             Repr::F64 => self.ctx.f64_type().into(),
             Repr::I8 => self.ctx.i8_type().into(),
-            Repr::Ptr => self.ptr(),
+            Repr::Ptr | Repr::Raw => self.ptr(),
             Repr::None => return None,
         })
     }
@@ -326,6 +340,24 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_initializer(&init);
         self.read_only(g, align_of::<RString>() as u32);
         self.strings.insert(val.into(), g);
+        g
+    }
+
+    // Not one per class: classes with the same pointer slots share a descriptor.
+    fn class(&mut self, pointers: &Rc<[u32]>) -> GlobalValue<'ctx> {
+        if let Some(&g) = self.classes.get(pointers) {
+            return g;
+        }
+        let i32t = self.ctx.i32_type();
+        let words: Vec<_> = std::iter::once(pointers.len() as u32)
+            .chain(pointers.iter().copied())
+            .map(|w| i32t.const_int(u64::from(w), false))
+            .collect();
+        let init = i32t.const_array(&words);
+        let g = self.module.add_global(init.get_type(), None, "");
+        g.set_initializer(&init);
+        self.read_only(g, align_of::<u32>() as u32);
+        self.classes.insert(Rc::clone(pointers), g);
         g
     }
 
@@ -429,6 +461,8 @@ struct FnCx<'u, 'ctx, 'm> {
     fns: &'u [FunctionValue<'ctx>],
     blocks: Vec<Option<(BasicBlock<'ctx>, SmallVec<[PhiValue<'ctx>; 2]>)>>,
     values: Vec<Option<BasicValueEnum<'ctx>>>,
+    slots: Vec<Option<u32>>,
+    frame: Option<(PointerValue<'ctx>, StructType<'ctx>)>,
 }
 
 impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
@@ -445,6 +479,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             fns,
             blocks: vec![None; f.blocks.len()],
             values: vec![None; f.value_reprs.len()],
+            slots: Vec::new(),
+            frame: None,
         }
     }
 
@@ -538,10 +574,86 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         for &i in &order {
             let bb = self.block(BlockId(i))?;
             self.b().position_at_end(bb);
+            if i == 0 {
+                self.push_frame()?;
+            }
+            for &p in &self.f.blocks[i as usize].params {
+                self.root(p)?;
+            }
             for inst in &self.f.blocks[i as usize].insts {
                 self.inst(inst)?;
+                if let Some(d) = inst.dst() {
+                    self.root(d)?;
+                }
             }
         }
+        Ok(())
+    }
+
+    // Not a frame per call site: one per function, zeroed at entry, links
+    // every root slot into the collector's chain until the function returns.
+    fn push_frame(&mut self) -> Result<(), String> {
+        let roots = self.f.gc_roots();
+        let mut n = 0;
+        self.slots = roots
+            .iter()
+            .map(|&r| {
+                r.then(|| {
+                    n += 1;
+                    n - 1
+                })
+            })
+            .collect();
+        if n == 0 {
+            return Ok(());
+        }
+        let ctx = self.unit.ctx;
+        let ptr = self.unit.ptr();
+        let i64t = ctx.i64_type();
+        let ty = ctx.struct_type(&[ptr, i64t.into(), ptr.array_type(n).into()], false);
+        let top = self.unit.gc_top().as_pointer_value();
+        let bd = self.b();
+        let frame = bd.build_alloca(ty, "gc_frame").map_err(err)?;
+        let prev = bd.build_load(ptr, top, "").map_err(err)?;
+        let field = |i| bd.build_struct_gep(ty, frame, i, "").map_err(err);
+        bd.build_store(field(0)?, prev).map_err(err)?;
+        bd.build_store(field(1)?, i64t.const_int(u64::from(n), false))
+            .map_err(err)?;
+        let bytes = i64t.const_int(u64::from(n) * size_of::<usize>() as u64, false);
+        let zero = ctx.i8_type().const_zero();
+        bd.build_memset(field(2)?, align_of::<usize>() as u32, zero, bytes)
+            .map_err(err)?;
+        bd.build_store(top, frame).map_err(err)?;
+        self.frame = Some((frame, ty));
+        Ok(())
+    }
+
+    fn pop_frame(&self) -> Result<(), String> {
+        let Some((frame, ty)) = self.frame else {
+            return Ok(());
+        };
+        let bd = self.b();
+        let prev_at = bd.build_struct_gep(ty, frame, 0, "").map_err(err)?;
+        let prev = bd.build_load(self.unit.ptr(), prev_at, "").map_err(err)?;
+        let top = self.unit.gc_top.ok_or("frame without its global")?;
+        bd.build_store(top.as_pointer_value(), prev).map_err(err)?;
+        Ok(())
+    }
+
+    fn root(&self, v: Value) -> Result<(), String> {
+        let (Some((frame, ty)), Some(&Some(slot))) = (self.frame, self.slots.get(v.0 as usize))
+        else {
+            return Ok(());
+        };
+        let i32t = self.unit.ctx.i32_type();
+        let at = [
+            i32t.const_zero(),
+            i32t.const_int(2, false),
+            i32t.const_int(u64::from(slot), false),
+        ];
+        // SAFETY: the slot index is below the frame's slot count.
+        let p = unsafe { self.b().build_in_bounds_gep(ty, frame, &at, "") }.map_err(err)?;
+        self.b().build_store(p, self.get(v)?).map_err(err)?;
         Ok(())
     }
 
@@ -552,6 +664,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ConstInt { dst, val } => self.set(*dst, i64t.const_int(*val as u64, true)),
             Inst::ConstStr { dst, val } => {
                 let g = self.unit.string(val);
+                self.set(*dst, g.as_pointer_value());
+            }
+            Inst::ConstClass { dst, pointers } => {
+                let g = self.unit.class(pointers);
                 self.set(*dst, g.as_pointer_value());
             }
             Inst::ConstBool { dst, val } => {
@@ -700,6 +816,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.b().build_conditional_branch(c, t, e).map_err(err)?;
             }
             Inst::Return { value } => {
+                self.pop_frame()?;
                 let v = match value {
                     Some(v) if self.has_value(*v) => Some(self.get(*v)?),
                     _ => None,

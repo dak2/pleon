@@ -1,0 +1,4 @@
+[env]
+# Not left unset: `cc` then builds mimalloc for the SDK version, newer than
+# the macOS that `pleon` links for, and ld warns on every compile.
+MACOSX_DEPLOYMENT_TARGET = "11.0"
