@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
-use ruby_prism::{CallNode, Node};
+use ruby_prism::{Node, StatementsNode};
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::diag::Diagnostic;
 use crate::front::{self, SourceUnit};
@@ -33,6 +34,75 @@ impl MethodId {
     pub const INTEGER_SUB: MethodId = MethodId(1);
     pub const INTEGER_MUL: MethodId = MethodId(2);
     pub const KERNEL_PUTS: MethodId = MethodId(3);
+    pub const INTEGER_DIV: MethodId = MethodId(4);
+    pub const INTEGER_MOD: MethodId = MethodId(5);
+    pub const INTEGER_LT: MethodId = MethodId(6);
+    pub const INTEGER_LE: MethodId = MethodId(7);
+    pub const INTEGER_GT: MethodId = MethodId(8);
+    pub const INTEGER_GE: MethodId = MethodId(9);
+    pub const INTEGER_EQ: MethodId = MethodId(10);
+    pub const INTEGER_NE: MethodId = MethodId(11);
+    pub const INTEGER_NEG: MethodId = MethodId(12);
+    pub const BOOL_NOT: MethodId = MethodId(13);
+}
+
+pub const PUTS_INT: u32 = 0;
+pub const PUTS_BOOL: u32 = 1;
+
+// Not looked up in RBS: loading lands in C2.
+// Not an `FnSig`: built-ins take at most one argument, and `Sigs` shares one
+// allocation per shape.
+fn builtin(
+    receiver: Option<&Ty>,
+    name: &str,
+    arg: Option<&Ty>,
+) -> Option<(MethodId, u32, Option<Ty>, Ty)> {
+    let int = |m, ret| Some((m, 0, Some(Ty::Int), ret));
+    let unary = |m, ret| Some((m, 0, None, ret));
+    match (receiver, name) {
+        (Some(Ty::Int), "+") => int(MethodId::INTEGER_ADD, Ty::Int),
+        (Some(Ty::Int), "-") => int(MethodId::INTEGER_SUB, Ty::Int),
+        (Some(Ty::Int), "*") => int(MethodId::INTEGER_MUL, Ty::Int),
+        (Some(Ty::Int), "/") => int(MethodId::INTEGER_DIV, Ty::Int),
+        (Some(Ty::Int), "%") => int(MethodId::INTEGER_MOD, Ty::Int),
+        (Some(Ty::Int), "<") => int(MethodId::INTEGER_LT, Ty::Bool),
+        (Some(Ty::Int), "<=") => int(MethodId::INTEGER_LE, Ty::Bool),
+        (Some(Ty::Int), ">") => int(MethodId::INTEGER_GT, Ty::Bool),
+        (Some(Ty::Int), ">=") => int(MethodId::INTEGER_GE, Ty::Bool),
+        (Some(Ty::Int), "==") => int(MethodId::INTEGER_EQ, Ty::Bool),
+        (Some(Ty::Int), "!=") => int(MethodId::INTEGER_NE, Ty::Bool),
+        (Some(Ty::Int), "-@") => unary(MethodId::INTEGER_NEG, Ty::Int),
+        (Some(Ty::Bool), "!") => unary(MethodId::BOOL_NOT, Ty::Bool),
+        (None, "puts") => {
+            let (overload, param) = match arg {
+                Some(Ty::Bool) => (PUTS_BOOL, Ty::Bool),
+                _ => (PUTS_INT, Ty::Int),
+            };
+            Some((MethodId::KERNEL_PUTS, overload, Some(param), Ty::Nil))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct Sigs(Vec<Rc<FnSig>>);
+
+impl Sigs {
+    fn get(&mut self, param: Option<Ty>, ret: Ty) -> Rc<FnSig> {
+        let found = self
+            .0
+            .iter()
+            .find(|s| s.params == param.as_slice() && s.ret == ret);
+        if let Some(s) = found {
+            return Rc::clone(s);
+        }
+        let sig = Rc::new(FnSig {
+            params: param.into_iter().collect(),
+            ret,
+        });
+        self.0.push(Rc::clone(&sig));
+        sig
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,21 +144,16 @@ pub fn check_unit(unit: &SourceUnit<'_>) -> Result<Checked, Vec<Diagnostic>> {
         unit,
         checked: Checked::default(),
         diagnostics: Vec::new(),
-        int_op_sig: Rc::new(FnSig {
-            params: vec![Ty::Int],
-            ret: Ty::Int,
-        }),
-        puts_sig: Rc::new(FnSig {
-            params: vec![Ty::Int],
-            ret: Ty::Nil,
-        }),
+        locals: Locals::default(),
+        scratch: Vec::new(),
+        sigs: Sigs::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
         return Err(cx.diagnostics);
     }
     for stmt in &unit.statements() {
-        cx.expr(&stmt);
+        cx.expr(&stmt, false);
     }
     if cx.diagnostics.is_empty() {
         Ok(cx.checked)
@@ -97,12 +162,21 @@ pub fn check_unit(unit: &SourceUnit<'_>) -> Result<Checked, Vec<Diagnostic>> {
     }
 }
 
+// Not flow-sensitive types yet: joining differing types needs unions.
+#[derive(Default)]
+struct Locals {
+    index: FxHashMap<Box<[u8]>, usize>,
+    types: Vec<Option<Ty>>,
+    defined: Vec<bool>,
+}
+
 struct Checker<'a, 'u> {
     unit: &'a SourceUnit<'u>,
     checked: Checked,
     diagnostics: Vec<Diagnostic>,
-    int_op_sig: Rc<FnSig>,
-    puts_sig: Rc<FnSig>,
+    locals: Locals,
+    scratch: Vec<Vec<bool>>,
+    sigs: Sigs,
 }
 
 // Not an overwrite: a colliding key would hand codegen another node's entry.
@@ -113,27 +187,66 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
 }
 
 impl Checker<'_, '_> {
-    // Not looked up in RBS: loading lands in C2.
-    fn builtin(&self, receiver: Option<&Ty>, name: &str) -> Option<(MethodId, Rc<FnSig>)> {
-        let (method, sig) = match (receiver, name) {
-            (Some(Ty::Int), "+") => (MethodId::INTEGER_ADD, &self.int_op_sig),
-            (Some(Ty::Int), "-") => (MethodId::INTEGER_SUB, &self.int_op_sig),
-            (Some(Ty::Int), "*") => (MethodId::INTEGER_MUL, &self.int_op_sig),
-            (None, "puts") => (MethodId::KERNEL_PUTS, &self.puts_sig),
-            _ => return None,
-        };
-        Some((method, Rc::clone(sig)))
-    }
-
     // Not a fallback type after an error: that would report one mistake many times.
-    fn expr(&mut self, node: &Node<'_>) -> Option<Ty> {
+    fn expr(&mut self, node: &Node<'_>, used: bool) -> Option<Ty> {
         let ty = if node.as_integer_node().is_some() {
             Ty::Int
+        } else if node.as_true_node().is_some() || node.as_false_node().is_some() {
+            Ty::Bool
+        } else if node.as_nil_node().is_some() {
+            Ty::Nil
         } else if let Some(paren) = node.as_parentheses_node() {
             let inner = front::inner(&paren).expect("validated");
-            return self.expr(&inner);
+            return self.expr(&inner, used);
+        } else if let Some(r) = node.as_local_variable_read_node() {
+            self.read(node, r.name().as_slice())?
+        } else if let Some(w) = node.as_local_variable_write_node() {
+            let ty = self.expr(&w.value(), true);
+            self.assign(node, w.name().as_slice(), ty)?
+        } else if let Some(w) = node.as_local_variable_operator_write_node() {
+            let name = w.name().as_slice();
+            let receiver = self.read(node, name);
+            let op = String::from_utf8_lossy(w.binary_operator().as_slice());
+            let ty = match receiver {
+                Some(r) => self.call(node, &op, Some(r), &[w.value()]),
+                None => None,
+            };
+            self.assign(node, name, ty)?
+        } else if let Some(n) = node.as_and_node() {
+            self.logical(&n.left(), &n.right())?
+        } else if let Some(n) = node.as_or_node() {
+            self.logical(&n.left(), &n.right())?
+        } else if let Some(n) = node.as_if_node() {
+            let ok = self.condition(&n.predicate());
+            let otherwise = n.subsequent();
+            self.branches(node, ok, used, n.statements(), |cx| match otherwise {
+                Some(s) => match s.as_else_node() {
+                    Some(e) => cx.statements(e.statements(), used),
+                    None => cx.expr(&s, used),
+                },
+                None => Some(Ty::Nil),
+            })?
+        } else if let Some(n) = node.as_unless_node() {
+            let ok = self.condition(&n.predicate());
+            let then_ = n.else_clause().and_then(|e| e.statements());
+            self.branches(node, ok, used, then_, |cx| {
+                cx.statements(n.statements(), used)
+            })?
+        } else if let Some(n) = node.as_while_node() {
+            self.loop_(&n.predicate(), n.statements())?
+        } else if let Some(n) = node.as_until_node() {
+            self.loop_(&n.predicate(), n.statements())?
         } else if let Some(call) = node.as_call_node() {
-            self.call(node, &call)?
+            let name = String::from_utf8_lossy(call.name().as_slice());
+            let receiver = match call.receiver() {
+                Some(r) => Some(self.expr(&r, true)?),
+                None => None,
+            };
+            let args: SmallVec<[Node<'_>; 1]> = call
+                .arguments()
+                .map(|a| a.arguments().iter().collect())
+                .unwrap_or_default();
+            self.call(node, &name, receiver, &args)?
         } else {
             unreachable!("validated")
         };
@@ -141,48 +254,195 @@ impl Checker<'_, '_> {
         Some(ty)
     }
 
-    fn call(&mut self, node: &Node<'_>, call: &CallNode<'_>) -> Option<Ty> {
-        let name = String::from_utf8_lossy(call.name().as_slice());
-        let receiver = match call.receiver() {
-            Some(r) => Some(self.expr(&r)?),
-            None => None,
-        };
-        let Some((method, sig)) = self.builtin(receiver.as_ref(), &name) else {
+    fn call(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        receiver: Option<Ty>,
+        args: &[Node<'_>],
+    ) -> Option<Ty> {
+        let mut arg_tys: SmallVec<[Option<Ty>; 1]> = SmallVec::with_capacity(args.len());
+        for arg in args {
+            arg_tys.push(self.expr(arg, true));
+        }
+        let first = arg_tys.first().cloned().flatten();
+        let Some((method, overload, param, ret)) = builtin(receiver.as_ref(), name, first.as_ref())
+        else {
             let on = receiver.map(|t| format!(" for {}", ruby_name(&t)));
             return self.error(
                 node,
                 format!("undefined method `{name}`{}", on.unwrap_or_default()),
             );
         };
-        let arg = call
-            .arguments()
-            .and_then(|a| a.arguments().first())
-            .expect("validated");
-        let [want] = sig.params.as_slice() else {
-            unreachable!("every built-in takes one argument")
-        };
-        let got = self.expr(&arg)?;
-        if &got != want {
-            let msg = format!(
-                "type mismatch: `{name}` expects {}, got {}",
-                ruby_name(want),
-                ruby_name(&got)
-            );
-            return self.error(&arg, msg);
+        let sig = self.sigs.get(param, ret);
+        if args.len() != sig.params.len() {
+            return self.error(node, format!("wrong number of arguments to `{name}`"));
+        }
+        let mut ok = true;
+        for ((arg, got), want) in args.iter().zip(arg_tys).zip(&sig.params) {
+            match got {
+                Some(got) if &got == want => {}
+                Some(got) => {
+                    let msg = format!(
+                        "type mismatch: `{name}` expects {}, got {}",
+                        ruby_name(want),
+                        ruby_name(&got)
+                    );
+                    self.error::<()>(arg, msg);
+                    ok = false;
+                }
+                None => ok = false,
+            }
+        }
+        if !ok {
+            return None;
         }
         let ret = sig.ret.clone();
         let resolution = Resolution {
             method,
-            overload: 0,
+            overload,
             sig,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ret)
     }
 
+    fn read(&mut self, node: &Node<'_>, name: &[u8]) -> Option<Ty> {
+        let i = self.locals.index.get(name).copied();
+        let Some(i) = i.filter(|&i| self.locals.defined.get(i).copied().unwrap_or(false)) else {
+            let name = String::from_utf8_lossy(name);
+            return self.error(
+                node,
+                format!("`{name}` is not assigned on every path here, so it may be nil"),
+            );
+        };
+        self.locals.types[i].clone()
+    }
+
+    fn assign(&mut self, node: &Node<'_>, name: &[u8], ty: Option<Ty>) -> Option<Ty> {
+        let i = match self.locals.index.get(name) {
+            Some(&i) => i,
+            None => {
+                let i = self.locals.types.len();
+                self.locals.index.insert(name.into(), i);
+                self.locals.types.push(ty.clone());
+                i
+            }
+        };
+        if self.locals.defined.len() <= i {
+            self.locals.defined.resize(i + 1, false);
+        }
+        self.locals.defined[i] = true;
+        let ty = ty?;
+        match &self.locals.types[i] {
+            Some(old) if old != &ty => {
+                let msg = format!(
+                    "`{}` holds {}; cannot assign {}",
+                    String::from_utf8_lossy(name),
+                    ruby_name(old),
+                    ruby_name(&ty)
+                );
+                self.error(node, msg)
+            }
+            _ => Some(ty),
+        }
+    }
+
+    fn statements(&mut self, stmts: Option<StatementsNode<'_>>, used: bool) -> Option<Ty> {
+        let Some(stmts) = stmts else {
+            return Some(Ty::Nil);
+        };
+        let body = stmts.body();
+        let last = body.len().saturating_sub(1);
+        let mut ty = Some(Ty::Nil);
+        for (i, stmt) in body.iter().enumerate() {
+            ty = self.expr(&stmt, used && i == last);
+        }
+        ty
+    }
+
+    fn condition(&mut self, node: &Node<'_>) -> bool {
+        match self.expr(node, true) {
+            Some(Ty::Bool) => true,
+            Some(ty) => {
+                let msg = format!("condition must be bool, got {}", ruby_name(&ty));
+                self.error::<()>(node, msg);
+                false
+            }
+            None => false,
+        }
+    }
+
+    // Not truthiness on any value: only `bool` is accepted, so `&&` and `||`
+    // always produce `bool`.
+    fn logical(&mut self, left: &Node<'_>, right: &Node<'_>) -> Option<Ty> {
+        let l = self.condition(left);
+        let before = self.snapshot();
+        let r = self.condition(right);
+        self.restore(before);
+        (l && r).then_some(Ty::Bool)
+    }
+
+    fn branches<'pr>(
+        &mut self,
+        node: &Node<'_>,
+        cond_ok: bool,
+        used: bool,
+        then_: Option<StatementsNode<'pr>>,
+        else_: impl FnOnce(&mut Self) -> Option<Ty>,
+    ) -> Option<Ty> {
+        let before = self.snapshot();
+        let t = self.statements(then_, used);
+        let after_then = std::mem::replace(&mut self.locals.defined, before);
+        let e = else_(self);
+        join(&mut self.locals.defined, &after_then);
+        self.scratch.push(after_then);
+        if !used {
+            return cond_ok.then_some(Ty::Nil);
+        }
+        let (t, e) = (t?, e?);
+        if t != e {
+            let msg = format!(
+                "branches have different types: {} and {}",
+                ruby_name(&t),
+                ruby_name(&e)
+            );
+            return self.error(node, msg);
+        }
+        cond_ok.then_some(t)
+    }
+
+    fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>) -> Option<Ty> {
+        let ok = self.condition(predicate);
+        // Not a fixed point: types never change and the body only adds
+        // assignments, so the loop head sees what it saw on entry.
+        let entry = self.snapshot();
+        self.statements(body, false);
+        self.restore(entry);
+        ok.then_some(Ty::Nil)
+    }
+
+    fn snapshot(&mut self) -> Vec<bool> {
+        let mut saved = self.scratch.pop().unwrap_or_default();
+        saved.clone_from(&self.locals.defined);
+        saved
+    }
+
+    fn restore(&mut self, saved: Vec<bool>) {
+        let current = std::mem::replace(&mut self.locals.defined, saved);
+        self.scratch.push(current);
+    }
+
     fn error<T>(&mut self, node: &Node<'_>, message: impl Into<String>) -> Option<T> {
         self.diagnostics.push(self.unit.error(node, message));
         None
+    }
+}
+
+fn join(defined: &mut Vec<bool>, other: &[bool]) {
+    defined.truncate(other.len());
+    for (d, &o) in defined.iter_mut().zip(other) {
+        *d &= o;
     }
 }
 

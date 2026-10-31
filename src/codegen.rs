@@ -18,7 +18,7 @@ use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
-use crate::mir::{self, BlockId, Function, Inst, RuntimeFn, Value};
+use crate::mir::{self, BlockId, CmpOp, Function, Inst, RuntimeFn, Value};
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,12 +259,28 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let f = self
             .module
             .add_function(rf.symbol(), self.fn_type(rf.params(), rf.ret()), None);
+        for (i, _) in rf
+            .params()
+            .iter()
+            .enumerate()
+            .filter(|&(_, &r)| r == Repr::I8)
+        {
+            self.add_zeroext(f, i as u32);
+        }
         if rf.noreturn() {
             self.add_attr(f, "noreturn");
             self.add_attr(f, "cold");
         }
         self.runtime_fns[rf as usize] = Some(f);
         f
+    }
+
+    fn add_zeroext(&self, f: FunctionValue<'ctx>, param: u32) {
+        let kind = Attribute::get_named_enum_kind_id("zeroext");
+        f.add_attribute(
+            AttributeLoc::Param(param),
+            self.ctx.create_enum_attribute(kind, 0),
+        );
     }
 
     fn add_attr(&self, f: FunctionValue<'ctx>, name: &str) {
@@ -446,6 +462,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let i64t = ctx.i64_type();
         match inst {
             Inst::ConstInt { dst, val } => self.set(*dst, i64t.const_int(*val as u64, true)),
+            Inst::ConstBool { dst, val } => {
+                self.set(*dst, ctx.i8_type().const_int(u64::from(*val), false))
+            }
             Inst::ConstFloat { dst, val } => self.set(*dst, ctx.f64_type().const_float(*val)),
             Inst::IAddOvf { dst, a, b, on_ovf } => {
                 self.int_ovf(OverflowOp::Add, *dst, *a, *b, *on_ovf)?
@@ -455,6 +474,70 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             }
             Inst::IMulOvf { dst, a, b, on_ovf } => {
                 self.int_ovf(OverflowOp::Mul, *dst, *a, *b, *on_ovf)?
+            }
+            Inst::IDivOvf { dst, a, b, on_ovf } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let bd = self.b();
+                let min = i64t.const_int(i64::MIN as u64, true);
+                let neg1 = i64t.const_all_ones();
+                let a_min = bd
+                    .build_int_compare(IntPredicate::EQ, a, min, "")
+                    .map_err(err)?;
+                let b_neg1 = bd
+                    .build_int_compare(IntPredicate::EQ, b, neg1, "")
+                    .map_err(err)?;
+                let of = bd.build_and(a_min, b_neg1, "").map_err(err)?;
+                self.branch_on_overflow(of, *on_ovf)?;
+                let bd = self.b();
+                let q = bd.build_int_signed_div(a, b, "").map_err(err)?;
+                let r = bd.build_int_signed_rem(a, b, "").map_err(err)?;
+                let adjust = self.floor_adjust(r, b)?;
+                let bd = self.b();
+                let adjust = bd.build_int_z_extend(adjust, i64t, "").map_err(err)?;
+                let v = bd.build_int_sub(q, adjust, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IMod { dst, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let bd = self.b();
+                // Not srem by -1: MIN % -1 is undefined in LLVM, and x % -1 == x % 1 == 0.
+                let b_neg1 = bd
+                    .build_int_compare(IntPredicate::EQ, b, i64t.const_all_ones(), "")
+                    .map_err(err)?;
+                let b = bd
+                    .build_select(b_neg1, i64t.const_int(1, false), b, "")
+                    .map_err(err)?
+                    .into_int_value();
+                let r = bd.build_int_signed_rem(a, b, "").map_err(err)?;
+                let adjust = self.floor_adjust(r, b)?;
+                let bd = self.b();
+                let add = bd
+                    .build_select(adjust, b, i64t.const_zero(), "")
+                    .map_err(err)?
+                    .into_int_value();
+                let v = bd.build_int_add(r, add, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::ICmp { dst, op, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let pred = match op {
+                    CmpOp::Eq => IntPredicate::EQ,
+                    CmpOp::Ne => IntPredicate::NE,
+                    CmpOp::Lt => IntPredicate::SLT,
+                    CmpOp::Le => IntPredicate::SLE,
+                    CmpOp::Gt => IntPredicate::SGT,
+                    CmpOp::Ge => IntPredicate::SGE,
+                };
+                let bd = self.b();
+                let c = bd.build_int_compare(pred, a, b, "").map_err(err)?;
+                let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::BNot { dst, a } => {
+                let a = self.int(*a)?;
+                let one = ctx.i8_type().const_int(1, false);
+                let v = self.b().build_xor(a, one, "").map_err(err)?;
+                self.set(*dst, v);
             }
             Inst::FAdd { dst, a, b } => {
                 let (a, b) = (
@@ -563,6 +646,19 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         self.b().position_at_end(cont);
         Ok(())
+    }
+
+    fn floor_adjust(&self, r: IntValue<'ctx>, b: IntValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+        let bd = self.b();
+        let zero = r.get_type().const_zero();
+        let nonzero = bd
+            .build_int_compare(IntPredicate::NE, r, zero, "")
+            .map_err(err)?;
+        let signs = bd.build_xor(r, b, "").map_err(err)?;
+        let differ = bd
+            .build_int_compare(IntPredicate::SLT, signs, zero, "")
+            .map_err(err)?;
+        bd.build_and(nonzero, differ, "").map_err(err)
     }
 }
 

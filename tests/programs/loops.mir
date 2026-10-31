@@ -1,0 +1,58 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 10
+  jump b1(v0, v1)
+b1(v2: I64, v3: I64):
+  v4 = const 0
+  v5 = icmp.eq v3, v4
+  br v5, b2, b3
+b2:
+  call.runtime puts_i64(v2)
+  v9 = const 0
+  v10 = const 0
+  jump b5(v9, v10)
+b3:
+  v6 = iadd.ovf v2, v3 else b4
+  v7 = const 1
+  v8 = isub.ovf v3, v7 else b4
+  jump b1(v6, v8)
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5(v11: I64, v12: I64):
+  v13 = const 4
+  v14 = icmp.slt v11, v13
+  br v14, b6, b7
+b6:
+  v15 = const 0
+  jump b8(v12, v15)
+b7:
+  call.runtime puts_i64(v12)
+  v25 = const 1
+  jump b11(v25)
+b8(v16: I64, v17: I64):
+  v18 = icmp.slt v17, v11
+  br v18, b9, b10
+b9:
+  v19 = imul.ovf v11, v17 else b4
+  v20 = iadd.ovf v16, v19 else b4
+  v21 = const 1
+  v22 = iadd.ovf v17, v21 else b4
+  jump b8(v20, v22)
+b10:
+  v23 = const 1
+  v24 = iadd.ovf v11, v23 else b4
+  jump b5(v24, v16)
+b11(v26: I64):
+  v27 = const 1000
+  v28 = icmp.slt v26, v27
+  br v28, b12, b13
+b12:
+  v29 = const 2
+  v30 = imul.ovf v26, v29 else b4
+  jump b11(v30)
+b13:
+  call.runtime puts_i64(v26)
+  ret
+}

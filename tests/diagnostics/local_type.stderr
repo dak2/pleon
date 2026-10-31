@@ -1,0 +1,1 @@
+tests/diagnostics/local_type.rb:2:1: error: `x` holds Integer; cannot assign bool

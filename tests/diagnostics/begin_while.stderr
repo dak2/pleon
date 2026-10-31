@@ -1,0 +1,1 @@
+tests/diagnostics/begin_while.rb:1:1: error: unsupported syntax: `begin ... end while`

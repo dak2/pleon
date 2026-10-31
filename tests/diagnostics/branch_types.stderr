@@ -1,0 +1,1 @@
+tests/diagnostics/branch_types.rb:1:5: error: branches have different types: Integer and nil

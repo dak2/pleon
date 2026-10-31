@@ -1,0 +1,70 @@
+fn main {
+b0:
+  v0 = const 1
+  jump b1(v0)
+b1(v1: I64):
+  v2 = const 30
+  v3 = icmp.sle v1, v2
+  br v3, b2, b3
+b2:
+  v4 = const 15
+  v5 = const 0
+  v6 = icmp.eq v4, v5
+  br v6, b4, b5
+b3:
+  ret
+b4:
+  call.runtime zero_division()
+  unreachable
+b5:
+  v7 = imod.floor v1, v4
+  v8 = const 0
+  v9 = icmp.eq v7, v8
+  br v9, b7, b8
+b6:
+  call.runtime integer_overflow()
+  unreachable
+b7:
+  v10 = const -15
+  call.runtime puts_i64(v10)
+  jump b17
+b8:
+  v11 = const 3
+  v12 = const 0
+  v13 = icmp.eq v11, v12
+  br v13, b4, b9
+b9:
+  v14 = imod.floor v1, v11
+  v15 = const 0
+  v16 = icmp.eq v14, v15
+  br v16, b10, b11
+b10:
+  v17 = const -3
+  call.runtime puts_i64(v17)
+  jump b16
+b11:
+  v18 = const 5
+  v19 = const 0
+  v20 = icmp.eq v18, v19
+  br v20, b4, b12
+b12:
+  v21 = imod.floor v1, v18
+  v22 = const 0
+  v23 = icmp.eq v21, v22
+  br v23, b13, b14
+b13:
+  v24 = const -5
+  call.runtime puts_i64(v24)
+  jump b15
+b14:
+  call.runtime puts_i64(v1)
+  jump b15
+b15:
+  jump b16
+b16:
+  jump b17
+b17:
+  v25 = const 1
+  v26 = iadd.ovf v1, v25 else b6
+  jump b1(v26)
+}

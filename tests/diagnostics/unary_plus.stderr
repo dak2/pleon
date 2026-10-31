@@ -1,0 +1,1 @@
+tests/diagnostics/unary_plus.rb:1:6: error: unary `+` is only supported on integer literals
