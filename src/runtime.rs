@@ -47,6 +47,11 @@ pub const CLASS_HASH: u32 = 5;
 // `last` and the last value it holds, which is `last - 1` when it excludes `last`.
 pub const CLASS_RANGE: u32 = 6;
 pub const RANGE_SIZE: u32 = 40;
+// Not structs of their own either: a closure is an object of its function
+// pointer, then `self` when it uses it, then its captured cells; a cell is an
+// object of one slot that holds a local the closure shares with its scope.
+pub const CLASS_PROC: u32 = 7;
+pub const CLASS_CELL: u32 = 8;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;

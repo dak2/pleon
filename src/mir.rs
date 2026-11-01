@@ -503,6 +503,16 @@ pub enum Inst {
         offset: u32,
         val: Value,
     },
+    ClosureGet {
+        dst: Value,
+        obj: Value,
+        offset: u32,
+    },
+    ClosureSet {
+        obj: Value,
+        offset: u32,
+        val: Value,
+    },
     // Not a runtime call each: codegen inlines the common path and calls the
     // runtime only to grow or to raise.
     ArrayFetch {
@@ -575,6 +585,18 @@ pub enum Inst {
         slot: u32,
         args: Args,
     },
+    // A lambda's function, stored in the closures that run it.
+    ConstFn {
+        dst: Value,
+        func: FuncId,
+    },
+    // Not checked against a signature: the checker typed the closure, and
+    // its function takes the closure first.
+    CallIndirect {
+        dst: Option<Value>,
+        callee: Value,
+        args: Args,
+    },
     CallRuntime {
         dst: Option<Value>,
         func: RuntimeFn,
@@ -629,6 +651,7 @@ impl Inst {
             | Inst::ConstSym { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
+            | Inst::ConstFn { dst, .. }
             | Inst::ConstNil { dst }
             | Inst::Box { dst, .. }
             | Inst::IsNil { dst, .. }
@@ -650,6 +673,7 @@ impl Inst {
             | Inst::IToF { dst, .. }
             | Inst::FToI { dst, .. }
             | Inst::IvarGet { dst, .. }
+            | Inst::ClosureGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::HashLen { dst, .. }
@@ -658,8 +682,10 @@ impl Inst {
             | Inst::ArrayLen { dst, .. } => Some(*dst),
             Inst::CallStatic { dst, .. }
             | Inst::CallVtable { dst, .. }
+            | Inst::CallIndirect { dst, .. }
             | Inst::CallRuntime { dst, .. } => *dst,
             Inst::IvarSet { .. }
+            | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
             | Inst::SlotSet { .. }
@@ -682,8 +708,10 @@ impl Inst {
                 | Inst::ConstSym { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
+                | Inst::ConstFn { .. }
                 | Inst::ConstNil { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
+                Inst::CallIndirect { callee, args, .. } => (Some(*callee), None, args, &[]),
                 Inst::BNot { a, .. }
                 | Inst::HasBit { mask: a, .. }
                 | Inst::Box { val: a, .. }
@@ -691,13 +719,16 @@ impl Inst {
                 | Inst::Unbox { val: a, .. }
                 | Inst::Test { val: a, .. }
                 | Inst::IvarGet { obj: a, .. }
+                | Inst::ClosureGet { obj: a, .. }
                 | Inst::ArrayLen { arr: a, .. }
                 | Inst::HashLen { hash: a, .. }
                 | Inst::EntryGet { entry: a, .. }
                 | Inst::FUnary { a, .. }
                 | Inst::IToF { a, .. }
                 | Inst::FToI { a, .. } => (Some(*a), None, &[], &[]),
-                Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
+                Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
+                    (Some(*obj), Some(*val), &[], &[])
+                }
                 Inst::ArraySet { arr, index, val } => {
                     (Some(*arr), Some(*val), std::slice::from_ref(index), &[])
                 }
@@ -782,6 +813,7 @@ pub struct Function {
     pub value_reprs: Vec<Repr>,
     pub ret: Option<Repr>,
     pub external: bool,
+    pub closure_bytes: Option<u32>,
 }
 
 impl Function {
@@ -950,7 +982,16 @@ impl Function {
                 self.operand(*dst, Repr::Ptr)
             }
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
-            Inst::ConstClass { dst, .. } => self.operand(*dst, Repr::Raw),
+            Inst::ConstClass { dst, .. } | Inst::ConstFn { dst, .. } => {
+                self.operand(*dst, Repr::Raw)
+            }
+            Inst::CallIndirect { callee, args, .. } => {
+                self.operand(*callee, Repr::Raw)?;
+                match args.first() {
+                    Some(&closure) => self.operand(closure, Repr::Ptr),
+                    None => Err("an indirect call without its closure".into()),
+                }
+            }
             Inst::ConstNil { dst } => self.nilable(*dst),
             Inst::Box { dst, val, from } => {
                 self.operand(*val, from.repr())?;
@@ -1023,7 +1064,10 @@ impl Function {
                 self.operand(*a, Repr::F64)?;
                 self.operand(*dst, Repr::I64)
             }
-            Inst::IvarGet { obj, .. } | Inst::IvarSet { obj, .. } => self.operand(*obj, Repr::Ptr),
+            Inst::IvarGet { obj, .. }
+            | Inst::IvarSet { obj, .. }
+            | Inst::ClosureGet { obj, .. }
+            | Inst::ClosureSet { obj, .. } => self.operand(*obj, Repr::Ptr),
             Inst::ArrayFetch { dst, arr, index } | Inst::ArrayGet { dst, arr, index } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*index, Repr::I64)?;
@@ -1539,6 +1583,12 @@ impl fmt::Display for Inst {
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
+            Inst::ConstFn { func, .. } => write!(f, "const f{}", func.0),
+            Inst::CallIndirect { callee, args, .. } => {
+                write!(f, "call.indirect {callee}(")?;
+                list(f, args)?;
+                f.write_str(")")
+            }
             Inst::ConstNil { .. } => write!(f, "const nil"),
             Inst::Box { val, from, .. } => write!(f, "box.{} {val}", from.name()),
             Inst::Unbox { val, to, .. } => write!(f, "unbox.{} {val}", to.name()),
@@ -1569,6 +1619,10 @@ impl fmt::Display for Inst {
             Inst::FToI { a, .. } => write!(f, "ftoi {a}"),
             Inst::IvarGet { obj, offset, .. } => write!(f, "ivar.get {obj}, {offset}"),
             Inst::IvarSet { obj, offset, val } => write!(f, "ivar.set {obj}, {offset}, {val}"),
+            Inst::ClosureGet { obj, offset, .. } => write!(f, "closure.get {obj}, {offset}"),
+            Inst::ClosureSet { obj, offset, val } => {
+                write!(f, "closure.set {obj}, {offset}, {val}")
+            }
             Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
             Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
@@ -1689,6 +1743,7 @@ pub fn lower_unit(
         .collect();
     debug_assert!(nodes.next().is_none());
     let mut cx = Lower::new(&checked.table, &defs, Function::new(name));
+    cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
         if stmt.as_def_node().is_none()
             && stmt.as_class_node().is_none()
@@ -1719,7 +1774,71 @@ pub fn lower_unit(
         let name = method_symbol(e.class.as_ref().map(|c| &*c.1), &e.name);
         funcs.push(Function::external(name, e.class.is_some(), &e.decl));
     }
+    let mut lambdas = LambdaNodes::default();
+    if !checked.table.lambdas.is_empty() {
+        lambdas.visit(&unit.ast.node());
+    }
+    for (i, info) in checked.table.lambdas.iter().enumerate() {
+        let lambda = lambdas.0[&info.node]
+            .as_lambda_node()
+            .expect("a lambda node");
+        let name = format!("_PLEONlambda{i}${name}");
+        funcs.push(lower_lambda(&checked.table, &defs, info, &lambda, name));
+    }
     funcs
+}
+
+#[derive(Default)]
+struct LambdaNodes<'pr>(FxHashMap<NodeId, Node<'pr>>);
+
+impl<'pr> Visit<'pr> for LambdaNodes<'pr> {
+    fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
+        self.0.insert(NodeId::of(&node.as_node()), node.as_node());
+        ruby_prism::visit_lambda_node(self, node);
+    }
+}
+
+// Not a body with the caller's locals: a lambda may run after its scope
+// ends, so it reaches them through the cells its closure holds.
+fn lower_lambda<'pr>(
+    table: &TypeTable,
+    defs: &[Option<DefNode<'pr>>],
+    info: &check::LambdaInfo,
+    lambda: &ruby_prism::LambdaNode<'pr>,
+    name: String,
+) -> Function {
+    let mut f = Function::new(name);
+    f.ret = info.sig.ret.value_repr();
+    let mut cx = Lower::new(table, defs, f);
+    let obj = cx.f.param(Repr::Ptr);
+    let slots = u32::from(info.uses_self) + info.captures.len() as u32;
+    cx.f.closure_bytes = Some(CLOSURE_SLOTS + 8 * slots);
+    let mut offset = CLOSURE_SLOTS;
+    let mut slot = |cx: &mut Lower<'_, 'pr>| {
+        let at = offset;
+        offset += 8;
+        cx.value(Repr::Ptr, |dst| Inst::ClosureGet {
+            dst,
+            obj,
+            offset: at,
+        })
+    };
+    if info.uses_self {
+        cx.self_val = Some(slot(&mut cx));
+    }
+    for name in &info.captures {
+        let cell = slot(&mut cx);
+        cx.index.insert(name[..].into(), cx.vars.len());
+        cx.vars.push(Var::Cell(cell));
+    }
+    cx.open_cells(NodeId::of(&lambda.as_node()));
+    for (p, ty) in front::lambda_params(lambda).iter().zip(&info.sig.params) {
+        let v = ty.value_repr().map(|r| cx.f.param(r));
+        cx.set_var(p, v);
+    }
+    let v = cx.statements(lambda.body().and_then(|b| b.as_statements_node()));
+    cx.finish(v);
+    cx.f
 }
 
 fn accessor(info: &DefInfo, name: &str, offset: Option<u32>, writer: bool) -> Function {
@@ -1831,7 +1950,7 @@ impl ValueSet {
 
 fn may_collect(inst: &Inst) -> bool {
     match inst {
-        Inst::CallStatic { .. } | Inst::CallVtable { .. } => true,
+        Inst::CallStatic { .. } | Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
         Inst::CallRuntime { func, .. } => func.may_collect(),
         // Not only a tag: an Integer outside 63 bits is boxed on the heap.
         Inst::Box {
@@ -1846,6 +1965,8 @@ enum Var {
     Unset,
     Nil,
     Val(Value),
+    // A local a lambda shares: its cell, which holds the value.
+    Cell(Value),
 }
 
 impl Var {
@@ -1863,6 +1984,9 @@ struct RangeParts {
     obj: Option<Value>,
 }
 
+const CELL_SLOT: u32 = 16;
+const CLOSURE_FN: u32 = 16;
+const CLOSURE_SLOTS: u32 = 24;
 const RANGE_FIRST: u32 = 16;
 const RANGE_LAST: u32 = 24;
 const RANGE_MAX: u32 = 32;
@@ -2083,15 +2207,56 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         &self.table.node_types[&NodeId::of(node)]
     }
 
-    fn var(&self, name: &[u8]) -> Option<Value> {
+    fn var(&mut self, name: &[u8], ty: &Ty) -> Option<Value> {
         match self.index.get(name).map(|&i| self.vars[i]) {
             Some(Var::Val(v)) => Some(v),
             Some(Var::Nil) => None,
+            Some(Var::Cell(obj)) => {
+                let repr = ty.value_repr()?;
+                let offset = CELL_SLOT;
+                Some(self.value(repr, |dst| Inst::IvarGet { dst, obj, offset }))
+            }
             _ => unreachable!("checked local is assigned"),
         }
     }
 
+    // Not left to the first write: a lambda may capture the cell before it.
+    fn open_cells(&mut self, scope: NodeId) {
+        let table = self.table;
+        let Some(cells) = table.cells.get(&scope) else {
+            return;
+        };
+        let traced: Arc<[u32]> = Arc::from([0]);
+        let untraced: Arc<[u32]> = Arc::from([]);
+        for (name, ty) in cells {
+            let pointers = match ty.value_repr() {
+                Some(Repr::Ptr | Repr::Tagged) => Arc::clone(&traced),
+                _ => Arc::clone(&untraced),
+            };
+            let size = i64::from(CELL_SLOT) + 8;
+            let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
+            let class = i64::from(pleon_runtime::CLASS_CELL);
+            let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
+            let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
+            let cell = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::Alloc,
+                args: smallvec![size, class, class_desc],
+            });
+            let i = self.vars.len();
+            self.index.insert(name[..].into(), i);
+            self.vars.push(Var::Cell(cell));
+        }
+    }
+
     fn set_var(&mut self, name: &[u8], v: Option<Value>) {
+        if let Some(&Var::Cell(obj)) = self.index.get(name).and_then(|&i| self.vars.get(i)) {
+            if let Some(val) = v {
+                let offset = CELL_SLOT;
+                self.push(Inst::IvarSet { obj, offset, val });
+            }
+            return;
+        }
         // Not `index.len()`: a block's locals leave the index but keep their slots.
         let next = self.vars.len();
         let i = match self.index.get(name) {
@@ -2202,9 +2367,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
         if let Some(r) = node.as_local_variable_read_node() {
-            let v = self.var(r.name().as_slice());
             let table = self.table;
-            return match table.narrowed.get(&NodeId::of(node)) {
+            let narrowed = table.narrowed.get(&NodeId::of(node));
+            let declared = narrowed.map_or_else(|| self.ty(node), |(wide, _)| wide);
+            let v = self.var(r.name().as_slice(), declared);
+            return match narrowed {
                 Some((wide, narrow)) => self.unbox(v, wide, narrow),
                 None => v,
             };
@@ -2217,8 +2384,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(w) = node.as_local_variable_operator_write_node() {
             let name = w.name().as_slice();
             let table = self.table;
-            let var = self.var(name);
-            let recv = match table.narrowed.get(&NodeId::of(node)) {
+            let narrowed = table.narrowed.get(&NodeId::of(node));
+            let declared = narrowed.map_or_else(|| self.ty(node), |(wide, _)| wide);
+            let var = self.var(name, declared);
+            let recv = match narrowed {
                 Some((wide, narrow)) => self.unbox(var, wide, narrow),
                 None => var,
             }
@@ -2317,6 +2486,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if node.as_range_node().is_some() {
             let parts = self.range_parts(node);
             return Some(self.range_object(parts));
+        }
+        if node.as_lambda_node().is_some() {
+            return Some(self.closure(node));
         }
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
@@ -2434,7 +2606,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             None => {
                 let table = self.table;
                 for (name, from, to) in table.zsupers[&NodeId::of(node)].iter() {
-                    let v = self.var(name);
+                    let v = self.var(name, from);
                     let v = if from == to {
                         v
                     } else {
@@ -2489,6 +2661,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn bind_params(&mut self, def: &DefNode<'pr>, shape: &Params, given: &[Given]) {
+        self.open_cells(NodeId::of(&def.as_node()));
         let mut positional = 0;
         for p in front::def_params(def) {
             let i = match p.kind {
@@ -2888,6 +3061,42 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             max: field(RANGE_MAX),
             obj: Some(obj),
         }
+    }
+
+    fn closure(&mut self, node: &Node<'pr>) -> Value {
+        let table = self.table;
+        let i = table.lambda_index[&NodeId::of(node)];
+        let info = &table.lambdas[i];
+        let mut slots: SmallVec<[Value; 4]> = SmallVec::new();
+        if info.uses_self {
+            slots.push(self.self_val.expect("a lambda in a method has `self`"));
+        }
+        for name in &info.captures {
+            match self.index.get(&name[..]).map(|&j| self.vars[j]) {
+                Some(Var::Cell(cell)) => slots.push(cell),
+                _ => unreachable!("a captured local lives in a cell"),
+            }
+        }
+        let size = i64::from(CLOSURE_SLOTS) + 8 * slots.len() as i64;
+        let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
+        let class = i64::from(pleon_runtime::CLASS_PROC);
+        let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
+        let pointers: Arc<[u32]> = (1..=slots.len() as u32).collect();
+        let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
+        let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::Alloc,
+            args: smallvec![size, class, class_desc],
+        });
+        let func = FuncId((1 + table.defs.len() + table.externs.len() + i) as u32);
+        let val = self.value(Repr::Raw, |dst| Inst::ConstFn { dst, func });
+        let offset = CLOSURE_FN;
+        self.push(Inst::ClosureSet { obj, offset, val });
+        for (k, &val) in slots.iter().enumerate() {
+            let offset = CLOSURE_SLOTS + 8 * k as u32;
+            self.push(Inst::ClosureSet { obj, offset, val });
+        }
+        obj
     }
 
     fn range_object(&mut self, parts: RangeParts) -> Value {
@@ -3424,6 +3633,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(arr);
             }
             MethodId::ARRAY_SET => return Some(self.array_set(node, operands)),
+            MethodId::PROC_CALL => {
+                let obj = operands[0];
+                let offset = CLOSURE_FN;
+                let callee = self.value(Repr::Raw, |dst| Inst::ClosureGet { dst, obj, offset });
+                let ret = self.table.calls[&NodeId::of(node)].sig.ret.value_repr();
+                let dst = ret.map(|r| self.f.new_value(r));
+                let args = operands.iter().copied().collect();
+                self.push(Inst::CallIndirect { dst, callee, args });
+                return dst;
+            }
             MethodId::ARRAY_AT
             | MethodId::ARRAY_FIRST
             | MethodId::ARRAY_LAST
@@ -4458,6 +4677,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .iter()
             .map(|l| (l.as_slice(), self.index.remove_entry(l.as_slice())))
             .collect();
+        self.open_cells(NodeId::of(&block.as_node()));
         for (p, &v) in front::block_params(block).iter().zip(yielded) {
             self.set_var(p, v);
         }

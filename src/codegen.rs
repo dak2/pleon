@@ -16,8 +16,8 @@ use inkwell::targets::{
 };
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FloatValue, FunctionValue, GlobalValue, IntValue,
-    PhiValue, PointerValue,
+    BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue,
+    InstructionValue, IntValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
@@ -605,6 +605,17 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if f.external {
             return Ok(func);
         }
+        if let Some(bytes) = f.closure_bytes {
+            self.add_value_attr(func, AttributeLoc::Param(0), "noundef", 0);
+            self.add_value_attr(func, AttributeLoc::Param(0), "nonnull", 0);
+            self.add_value_attr(func, AttributeLoc::Param(0), "align", 8);
+            self.add_value_attr(
+                func,
+                AttributeLoc::Param(0),
+                "dereferenceable",
+                u64::from(bytes),
+            );
+        }
         // Not external by default: calls are by FuncId within the unit, and
         // only the glue and units that call it reach in.
         if !f.name.starts_with(UNIT_PREFIX) && !exported.contains(&f.name) {
@@ -855,6 +866,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let g = self.unit.class(pointers);
                 self.set(*dst, g.as_pointer_value());
             }
+            Inst::ConstFn { dst, func } => {
+                let f = *self
+                    .fns
+                    .get(func.0 as usize)
+                    .ok_or_else(|| format!("missing function f{}", func.0))?;
+                self.set(*dst, f.as_global_value().as_pointer_value());
+            }
+            Inst::CallIndirect { dst, callee, args } => {
+                let callee = self.get(*callee)?.into_pointer_value();
+                self.call_ptr(*dst, callee, args)?;
+            }
             Inst::ConstBool { dst, val } => {
                 self.set(*dst, ctx.i8_type().const_int(u64::from(*val), false))
             }
@@ -1103,6 +1125,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.get(*val)?;
                 self.b().build_store(slot, v).map_err(err)?;
             }
+            Inst::ClosureGet { dst, obj, offset } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("closure slot without a value")?;
+                let slot = self.ivar_slot(*obj, *offset)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.mark_invariant(v.as_instruction_value())?;
+                self.set(*dst, v);
+            }
+            Inst::ClosureSet { obj, offset, val } => {
+                let slot = self.ivar_slot(*obj, *offset)?;
+                let v = self.get(*val)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.mark_invariant(Some(store))?;
+            }
             Inst::ArrayLen { dst, arr } => {
                 let len = self.array_field(*arr, offset_of!(RArray, len))?;
                 self.set(*dst, len);
@@ -1272,6 +1310,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let sum = bd.build_float_add(r, b, "").map_err(err)?;
         let v = bd.build_select(adjust, sum, r, "").map_err(err)?;
         self.set(dst, v);
+        Ok(())
+    }
+
+    // Not on cell slots: a captured variable's cell is written after capture.
+    fn mark_invariant(&self, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
+        let ctx = self.unit.ctx;
+        let kind = ctx.get_kind_id("invariant.group");
+        if let Some(inst) = inst {
+            inst.set_metadata(ctx.metadata_node(&[]), kind)
+                .map_err(err)?;
+        }
         Ok(())
     }
 
@@ -1611,6 +1660,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .build_load(ptr, entry, "")
             .map_err(err)?
             .into_pointer_value();
+        self.call_ptr(dst, callee, args)
+    }
+
+    fn call_ptr(
+        &mut self,
+        dst: Option<Value>,
+        callee: PointerValue<'ctx>,
+        args: &[Value],
+    ) -> Result<(), String> {
         let params: SmallVec<[Repr; 4]> = args.iter().map(|&a| self.f.repr(a)).collect();
         let ret = dst.map(|d| self.f.repr(d));
         let fn_ty = self.unit.fn_type(&params, ret);

@@ -1,0 +1,102 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 8
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 24
+  v5 = const 7
+  v6 = const class []
+  v7 = call.runtime alloc(v4, v5, v6)
+  v8 = const f6
+  closure.set v7, 16, v8
+  v9 = call f3(v7)
+  call.runtime puts_i64(v9)
+  v10 = const 24
+  v11 = const 39
+  v12 = const class [0]
+  v13 = call.runtime alloc(v10, v11, v12)
+  call f1(v13)
+  v14 = const 2
+  v15 = call f2(v13, v14)
+  call.runtime puts_i64(v15)
+  call f4()
+  v16 = const 0
+  ivar.set v3, 16, v16
+  v17 = const 32
+  v18 = const 7
+  v19 = const class [1]
+  v20 = call.runtime alloc(v17, v18, v19)
+  v21 = const f7
+  closure.set v20, 16, v21
+  closure.set v20, 24, v3
+  v22 = closure.get v20, 16
+  v23 = call.indirect v22(v20)
+  v24 = ivar.get v3, 16
+  call.runtime puts_i64(v24)
+  ret
+}
+fn FnHolder#initialize {
+b0(v0: Ptr):
+  v1 = const 24
+  v2 = const 7
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  v5 = const f5
+  closure.set v4, 16, v5
+  ivar.set v0, 16, v4
+  ret
+}
+fn FnHolder#run_fn {
+b0(v0: Ptr, v1: I64):
+  v2 = ivar.get v0, 16
+  v3 = closure.get v2, 16
+  v4 = call.indirect v3(v2, v1)
+  ret v4
+}
+fn apply_one {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  v3 = call.indirect v2(v0, v1)
+  ret v3
+}
+fn narrow_after_write {
+b0:
+  v0 = const nil
+  v1 = const 5
+  v2 = box.int v1
+  v3 = unbox.int v2
+  v4 = const 1
+  v5 = iadd.ovf v3, v4 else b1
+  call.runtime puts_i64(v5)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  v3 = iadd.ovf v1, v2 else b1
+  ret v3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  v3 = iadd.ovf v1, v2 else b1
+  ret v3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda2$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = const 1
+  ivar.set v1, 16, v2
+  ret v2
+}

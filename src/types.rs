@@ -2,6 +2,7 @@ use std::collections::hash_map::Entry;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ruby_rbs::node::{
     AttrIvarName, AttributeKind, AttributeVisibility, MethodDefinitionKind, MethodDefinitionNode,
@@ -44,7 +45,7 @@ pub enum Ty {
     Range(Box<Ty>),
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
-    Proc(Box<FnSig>),
+    Proc(Arc<FnSig>),
     Var(TyVarId),
     Untyped,
 }
@@ -115,7 +116,7 @@ impl Params {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodDecl {
-    pub sig: Rc<FnSig>,
+    pub sig: Arc<FnSig>,
     pub params: Params,
     pub void: bool,
     pub block: Option<Rc<BlockSig>>,
@@ -134,7 +135,7 @@ impl MethodDecl {
     ) -> Self {
         debug_assert_eq!(params.len(), sig.params.len());
         MethodDecl {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             params,
             void,
             block,
@@ -353,6 +354,10 @@ impl Env {
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
             Ty::Hash(kv) => format!("Hash[{}, {}]", self.ruby_name(&kv.0), self.ruby_name(&kv.1)),
             Ty::Range(elem) => format!("Range[{}]", self.ruby_name(elem)),
+            Ty::Proc(sig) => {
+                let params: Vec<_> = sig.params.iter().map(|p| self.ruby_name(p)).collect();
+                format!("^({}) -> {}", params.join(", "), self.ruby_name(&sig.ret))
+            }
             Ty::Union(members) => match &members[..] {
                 [t, Ty::Nil] => format!("{}?", self.ruby_name(t)),
                 _ => {
@@ -1284,6 +1289,38 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                 _ => unsupported(),
             }
         }
+        RbsNode::ProcType(p) => {
+            let at = p.location();
+            if p.block().is_some() || p.self_type().is_some() {
+                let msg = "procs that take a block or bind `self` are not supported yet";
+                return Err((at, msg.into()));
+            }
+            let RbsNode::FunctionType(f) = p.type_() else {
+                return Err((
+                    at,
+                    "`^(?) -> T` is not allowed; declare the parameters".into(),
+                ));
+            };
+            let only_required = f.optional_positionals().iter().next().is_none()
+                && f.rest_positionals().is_none()
+                && f.trailing_positionals().iter().next().is_none()
+                && f.required_keywords().iter().next().is_none()
+                && f.optional_keywords().iter().next().is_none()
+                && f.rest_keywords().is_none();
+            if !only_required {
+                return Err((at, "only required proc parameters are supported yet".into()));
+            }
+            let params = positional_types(f.required_positionals())
+                .iter()
+                .map(|t| resolve(env, t))
+                .collect::<Result<Vec<_>, _>>()?;
+            // Not a type of its own: a `void` proc gives nil to its caller.
+            let ret = match f.return_type() {
+                RbsNode::VoidType(_) => Ty::Nil,
+                r => resolve(env, &r)?,
+            };
+            Ok(Ty::Proc(Arc::new(FnSig { params, ret })))
+        }
         RbsNode::InterfaceType(t) if t.args().iter().next().is_none() => {
             let c = top_level(&t.name()).and_then(|name| env.class_named(&name));
             match c.filter(|&c| env.class(c).interface) {
@@ -1443,7 +1480,7 @@ impl Ty {
             // Not an element kind of its own: a symbol is a static string.
             Ty::String | Ty::Symbol => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
-            Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) => Some(ELEM_OBJECT),
+            Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) | Ty::Proc(_) => Some(ELEM_OBJECT),
             Ty::Union(_) => Some(ELEM_TAGGED),
             _ => None,
         }
@@ -1518,8 +1555,10 @@ impl Ty {
         };
         let arrays = m.iter().filter(|t| matches!(t, Ty::Array(_)));
         let hashes = m.iter().filter(|t| matches!(t, Ty::Hash(_)));
+        let procs = m.iter().filter(|t| matches!(t, Ty::Proc(_)));
         arrays.count() > 1
             || hashes.count() > 1
+            || procs.count() > 1
             || m.iter()
                 .any(|t| t.value_repr().is_some_and(|r| Boxed::of(r).is_none()))
     }
@@ -1764,6 +1803,33 @@ mod tests {
         let ints = Ty::Array(Box::new(Ty::Int));
         assert_eq!(f.sig.params, [Ty::Hash(Box::new((Ty::Symbol, ints)))]);
         assert_eq!(f.sig.ret, Ty::Hash(Box::new((Ty::String, Ty::Bool))));
+    }
+
+    #[test]
+    fn procs_take_required_parameters() {
+        let (env, diags) = load(
+            "class Object\n  def f: (^(Integer, String) -> bool g) -> ^() -> void\n  def h: (^(?Integer) -> void g) -> void\nend\n",
+        );
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(
+            diags[0].contains("only required proc parameters"),
+            "{diags:?}"
+        );
+        let f = &env.object_methods["f"];
+        let g = FnSig {
+            params: vec![Ty::Int, Ty::String],
+            ret: Ty::Bool,
+        };
+        assert_eq!(f.sig.params, [Ty::Proc(Arc::new(g))]);
+        assert_eq!(
+            env.ruby_name(&f.sig.params[0]),
+            "^(Integer, String) -> bool"
+        );
+        let void = FnSig {
+            params: vec![],
+            ret: Ty::Nil,
+        };
+        assert_eq!(f.sig.ret, Ty::Proc(Arc::new(void)));
     }
 
     #[test]

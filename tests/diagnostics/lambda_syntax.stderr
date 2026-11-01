@@ -1,0 +1,3 @@
+tests/diagnostics/lambda_syntax.rb:2:8: error: `yield` in a lambda is not supported
+tests/diagnostics/lambda_syntax.rb:4:13: error: `next` in a lambda is not supported yet; use `return`
+tests/diagnostics/lambda_syntax.rb:5:5: error: only required lambda parameters are supported yet
