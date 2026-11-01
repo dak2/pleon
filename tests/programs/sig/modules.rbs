@@ -1,0 +1,30 @@
+module Greeting
+  def greet: () -> String
+  def who: () -> String
+end
+
+module Loud
+  def shout: (String text) -> String
+end
+
+class Person
+  include Greeting
+  include Loud
+
+  @name: String
+
+  def initialize: (String name) -> void
+  def who: () -> String
+end
+
+class Robot
+  include Greeting
+end
+
+class Android < Robot
+  def who: () -> String
+end
+
+class Object
+  def welcome: (Greeting g) -> String
+end

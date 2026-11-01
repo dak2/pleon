@@ -1,0 +1,99 @@
+fn main {
+b0:
+  v0 = const "ada"
+  v1 = const 24
+  v2 = const 34
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f4(v4, v0)
+  v5 = call f1(v4)
+  call.runtime puts_str(v5)
+  v6 = const "bob"
+  v7 = const 24
+  v8 = const 34
+  v9 = const class [0]
+  v10 = call.runtime alloc(v7, v8, v9)
+  call f4(v10, v6)
+  v11 = call f1(v10)
+  v12 = call f3(v10, v11)
+  call.runtime puts_str(v12)
+  v13 = const 16
+  v14 = const 35
+  v15 = const class []
+  v16 = call.runtime alloc(v13, v14, v15)
+  v17 = call f1(v16)
+  call.runtime puts_str(v17)
+  v18 = const 16
+  v19 = const 36
+  v20 = const class []
+  v21 = call.runtime alloc(v18, v19, v20)
+  v22 = call f1(v21)
+  call.runtime puts_str(v22)
+  v23 = const "eve"
+  v24 = const 24
+  v25 = const 34
+  v26 = const class [0]
+  v27 = call.runtime alloc(v24, v25, v26)
+  call f4(v27, v23)
+  v28 = call f7(v27)
+  call.runtime puts_str(v28)
+  v29 = const 16
+  v30 = const 35
+  v31 = const class []
+  v32 = call.runtime alloc(v29, v30, v31)
+  v33 = call f7(v32)
+  call.runtime puts_str(v33)
+  v34 = const 16
+  v35 = const 36
+  v36 = const class []
+  v37 = call.runtime alloc(v34, v35, v36)
+  v38 = call f7(v37)
+  call.runtime puts_str(v38)
+  ret
+}
+fn Greeting#greet {
+b0(v0: Ptr):
+  v1 = const "hello, "
+  v2 = call.vtable [8](v0)
+  v3 = const 7
+  v4 = call.runtime strbuf_new(v3)
+  call.runtime strbuf_push_str(v4, v1)
+  call.runtime strbuf_push_str(v4, v2)
+  v5 = call.runtime strbuf_finish(v4)
+  ret v5
+}
+fn Greeting#who {
+b0(v0: Ptr):
+  v1 = const "world"
+  ret v1
+}
+fn Loud#shout {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const "!"
+  v3 = const 1
+  v4 = call.runtime strbuf_new(v3)
+  call.runtime strbuf_push_str(v4, v1)
+  call.runtime strbuf_push_str(v4, v2)
+  v5 = call.runtime strbuf_finish(v4)
+  ret v5
+}
+fn Person#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Person#who {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Android#who {
+b0(v0: Ptr):
+  v1 = const "android"
+  ret v1
+}
+fn welcome {
+b0(v0: Ptr):
+  v1 = call f1(v0)
+  ret v1
+}

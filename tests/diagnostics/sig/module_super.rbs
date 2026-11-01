@@ -1,0 +1,7 @@
+module Plus
+  def f: () -> Integer
+end
+
+class Host
+  include Plus
+end

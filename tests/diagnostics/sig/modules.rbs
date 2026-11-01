@@ -1,0 +1,16 @@
+module Walk
+  def walk: () -> Integer
+end
+
+module Swim
+  def swim: () -> Integer
+end
+
+class Duck
+  include Walk
+  include Swim
+end
+
+class Goose
+  include Walk
+end
