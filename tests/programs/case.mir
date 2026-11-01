@@ -1,0 +1,413 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 2
+  v2 = const 3
+  v3 = const 10
+  v4 = const 42
+  v5 = const 5
+  v6 = const 0
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v0
+  array.init v7, 1, v1
+  array.init v7, 2, v2
+  array.init v7, 3, v3
+  array.init v7, 4, v4
+  v8 = const 0
+  jump b1(v8)
+b1(v9: I64):
+  v10 = array.len v7
+  v11 = icmp.slt v9, v10
+  br v11, b2, b3
+b2:
+  v12 = array.get v7, v9
+  v13 = call f1(v12)
+  call.runtime puts_str(v13)
+  v14 = const 1
+  v15 = iadd.nsw v9, v14
+  jump b1(v15)
+b3:
+  v16 = const -5
+  v17 = call f2(v16)
+  call.runtime puts_i64(v17)
+  v18 = const 0
+  v19 = call f2(v18)
+  call.runtime puts_i64(v19)
+  v20 = const 7
+  v21 = call f2(v20)
+  call.runtime puts_i64(v21)
+  v22 = const "blue"
+  v23 = call f3(v22)
+  call.runtime puts_tagged(v23)
+  v24 = const "red"
+  v25 = call f3(v24)
+  call.runtime puts_tagged(v25)
+  v26 = const "pink"
+  v27 = call f3(v26)
+  v28 = isnil v27
+  call.runtime puts_bool(v28)
+  v29 = const 2.0
+  v30 = const 1
+  v31 = const -9007199254740992
+  v32 = const 9007199254740992
+  v34 = icmp.sge v30, v31
+  br v34, b4, b6
+b4:
+  v35 = icmp.sle v30, v32
+  br v35, b5, b6
+b5:
+  v36 = itof v30
+  v37 = fcmp.oeq v36, v29
+  jump b7(v37)
+b6:
+  v38 = call.runtime int_float_cmp(v30, v29)
+  v39 = const 0
+  v40 = icmp.eq v38, v39
+  jump b7(v40)
+b7(v33: I8):
+  br v33, b8, b9
+b8:
+  v41 = const "one"
+  call.runtime puts_str(v41)
+  jump b17
+b9:
+  v42 = const 2
+  v43 = const -9007199254740992
+  v44 = const 9007199254740992
+  v46 = icmp.sge v42, v43
+  br v46, b10, b12
+b10:
+  v47 = icmp.sle v42, v44
+  br v47, b11, b12
+b11:
+  v48 = itof v42
+  v49 = fcmp.oeq v48, v29
+  jump b13(v49)
+b12:
+  v50 = call.runtime int_float_cmp(v42, v29)
+  v51 = const 0
+  v52 = icmp.eq v50, v51
+  jump b13(v52)
+b13(v45: I8):
+  br v45, b14, b15
+b14:
+  v53 = const "two as float"
+  call.runtime puts_str(v53)
+  jump b16
+b15:
+  jump b16
+b16:
+  jump b17
+b17:
+  v54 = const 3
+  v55 = const 1
+  v56 = call f4(v55)
+  v57 = icmp.eq v54, v56
+  br v57, b18, b19
+b18:
+  jump b24
+b19:
+  v58 = const 3
+  v59 = call f4(v58)
+  v60 = icmp.eq v54, v59
+  br v60, b20, b21
+b20:
+  jump b24
+b21:
+  v61 = const 5
+  v62 = call f4(v61)
+  v63 = icmp.eq v54, v62
+  br v63, b22, b23
+b22:
+  jump b24
+b23:
+  jump b25
+b24:
+  v64 = const "matched"
+  call.runtime puts_str(v64)
+  jump b25
+b25:
+  v65 = const "x"
+  v66 = const "y"
+  v67 = call.runtime str_eq(v65, v66)
+  br v67, b26, b27
+b26:
+  v68 = const "why"
+  jump b28(v68)
+b27:
+  v69 = const "other"
+  jump b28(v69)
+b28(v70: Ptr):
+  call.runtime puts_str(v70)
+  v71 = const 1
+  v72 = const 1.0
+  v73 = const -9007199254740992
+  v74 = const 9007199254740992
+  v76 = icmp.sge v71, v73
+  br v76, b29, b31
+b29:
+  v77 = icmp.sle v71, v74
+  br v77, b30, b31
+b30:
+  v78 = itof v71
+  v79 = fcmp.oeq v78, v72
+  jump b32(v79)
+b31:
+  v80 = call.runtime int_float_cmp(v71, v72)
+  v81 = const 0
+  v82 = icmp.eq v80, v81
+  jump b32(v82)
+b32(v75: I8):
+  br v75, b33, b34
+b33:
+  v83 = const "int is float"
+  call.runtime puts_str(v83)
+  jump b35
+b34:
+  jump b35
+b35:
+  v84 = const 1
+  v85 = const 2.0
+  v86 = const -9007199254740992
+  v87 = const 9007199254740992
+  v89 = icmp.sge v84, v86
+  br v89, b36, b38
+b36:
+  v90 = icmp.sle v84, v87
+  br v90, b37, b38
+b37:
+  v91 = itof v84
+  v92 = fcmp.oeq v91, v85
+  jump b39(v92)
+b38:
+  v93 = call.runtime int_float_cmp(v84, v85)
+  v94 = const 0
+  v95 = icmp.eq v93, v94
+  jump b39(v95)
+b39(v88: I8):
+  br v88, b40, b41
+b40:
+  jump b44
+b41:
+  v96 = const 1
+  v97 = icmp.eq v84, v96
+  br v97, b42, b43
+b42:
+  jump b44
+b43:
+  jump b45
+b44:
+  v98 = const "mixed"
+  call.runtime puts_str(v98)
+  jump b45
+b45:
+  v99 = const 2.5
+  v100 = const 2.5
+  v101 = fcmp.oeq v99, v100
+  br v101, b46, b47
+b46:
+  v102 = const "float is float"
+  call.runtime puts_str(v102)
+  jump b48
+b47:
+  jump b48
+b48:
+  v103 = const 1
+  v104 = const 1
+  v105 = call f5(v103, v104)
+  call.runtime puts_str(v105)
+  v106 = const 1
+  v107 = const 2
+  v108 = call f5(v106, v107)
+  call.runtime puts_str(v108)
+  v109 = const 2
+  v110 = const 1
+  v111 = call f5(v109, v110)
+  call.runtime puts_str(v111)
+  v112 = const 1
+  v113 = call f6(v112)
+  call.runtime puts_str(v113)
+  v114 = const 2
+  v115 = call f6(v114)
+  call.runtime puts_str(v115)
+  v116 = const 0
+  jump b49(v116)
+b49(v117: I64):
+  v118 = const 10
+  v119 = icmp.slt v117, v118
+  br v119, b50, b51
+b50:
+  v120 = const 1
+  v121 = iadd.ovf v117, v120 else b52
+  v122 = const 3
+  v123 = icmp.eq v121, v122
+  br v123, b53, b54
+b51:
+  jump b57(v117)
+b52:
+  call.runtime integer_overflow()
+  unreachable
+b53:
+  jump b57(v121)
+b54:
+  jump b56
+b55:
+  unreachable
+b56:
+  jump b49(v121)
+b57(v124: I64):
+  call.runtime puts_i64(v124)
+  ret
+}
+fn bucket {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const "zero"
+  jump b14(v3)
+b2:
+  v4 = const 1
+  v5 = icmp.eq v0, v4
+  br v5, b3, b4
+b3:
+  jump b9
+b4:
+  v6 = const 2
+  v7 = icmp.eq v0, v6
+  br v7, b5, b6
+b5:
+  jump b9
+b6:
+  v8 = const 3
+  v9 = icmp.eq v0, v8
+  br v9, b7, b8
+b7:
+  jump b9
+b8:
+  v11 = const 10
+  v12 = icmp.eq v0, v11
+  br v12, b10, b11
+b9:
+  v10 = const "small"
+  jump b13(v10)
+b10:
+  v13 = const "ten"
+  jump b12(v13)
+b11:
+  v14 = const "big"
+  jump b12(v14)
+b12(v15: Ptr):
+  jump b13(v15)
+b13(v16: Ptr):
+  jump b14(v16)
+b14(v17: Ptr):
+  ret v17
+}
+fn signum {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.slt v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const -1
+  jump b6(v3)
+b2:
+  v4 = const 0
+  v5 = icmp.sgt v0, v4
+  br v5, b3, b4
+b3:
+  v6 = const 1
+  jump b5(v6)
+b4:
+  v7 = const 0
+  jump b5(v7)
+b5(v8: I64):
+  jump b6(v8)
+b6(v9: I64):
+  ret v9
+}
+fn color {
+b0(v0: Ptr):
+  v1 = const "red"
+  v2 = call.runtime str_eq(v0, v1)
+  br v2, b1, b2
+b1:
+  v3 = const 1
+  v4 = box.int v3
+  jump b9(v4)
+b2:
+  v5 = const "green"
+  v6 = call.runtime str_eq(v0, v5)
+  br v6, b3, b4
+b3:
+  jump b7
+b4:
+  v7 = const "blue"
+  v8 = call.runtime str_eq(v0, v7)
+  br v8, b5, b6
+b5:
+  jump b7
+b6:
+  v12 = const nil
+  jump b8(v12)
+b7:
+  v9 = const 2
+  v10 = box.int v9
+  jump b8(v10)
+b8(v11: Tagged):
+  jump b9(v11)
+b9(v13: Tagged):
+  ret v13
+}
+fn probe {
+b0(v0: I64):
+  v1 = const "probe "
+  v2 = const 6
+  v3 = call.runtime strbuf_new(v2)
+  call.runtime strbuf_push_str(v3, v1)
+  call.runtime strbuf_push_int(v3, v0)
+  v4 = call.runtime strbuf_finish(v3)
+  call.runtime puts_str(v4)
+  ret v0
+}
+fn nested {
+b0(v0: I64, v1: I64):
+  v2 = const 1
+  v3 = icmp.eq v0, v2
+  br v3, b1, b2
+b1:
+  v4 = const 1
+  v5 = icmp.eq v1, v4
+  br v5, b3, b4
+b2:
+  v9 = const "other"
+  jump b6(v9)
+b3:
+  v6 = const "one one"
+  jump b5(v6)
+b4:
+  v7 = const "one other"
+  jump b5(v7)
+b5(v8: Ptr):
+  jump b6(v8)
+b6(v10: Ptr):
+  ret v10
+}
+fn first_hit {
+b0(v0: I64):
+  v1 = const 1
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const "early"
+  ret v3
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v4 = const "late"
+  ret v4
+}

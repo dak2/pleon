@@ -421,6 +421,22 @@ impl Validator<'_, '_> {
                     None => self.expr(&s),
                 }
             }
+        } else if let Some(n) = node.as_case_node() {
+            if let Some(p) = n.predicate() {
+                self.expr(&p);
+            }
+            for w in &n.conditions() {
+                let w = w.as_when_node().expect("a `case` holds `when`s");
+                for c in &w.conditions() {
+                    if c.as_splat_node().is_some() {
+                        self.error(&c, "splats in `when` are not supported yet");
+                    } else {
+                        self.expr(&c);
+                    }
+                }
+                self.statements(w.statements());
+            }
+            self.statements(n.else_clause().and_then(|e| e.statements()));
         } else if let Some(n) = node.as_unless_node() {
             self.expr(&n.predicate());
             self.statements(n.statements());
