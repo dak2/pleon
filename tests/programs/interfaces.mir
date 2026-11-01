@@ -2,36 +2,36 @@ fn main {
 b0:
   v0 = const 3
   v1 = const 24
-  v2 = const 37
+  v2 = const 38
   v3 = const class []
   v4 = call.runtime alloc(v1, v2, v3)
   call f1(v4, v0)
   v5 = call f8(v4)
   call.runtime puts_str(v5)
   v6 = const 16
-  v7 = const 38
+  v7 = const 39
   v8 = const class []
   v9 = call.runtime alloc(v6, v7, v8)
   v10 = call f8(v9)
   call.runtime puts_str(v10)
   v11 = const 16
-  v12 = const 39
+  v12 = const 40
   v13 = const class []
   v14 = call.runtime alloc(v11, v12, v13)
   v15 = call f8(v14)
   call.runtime puts_str(v15)
   v16 = const 5
   v17 = const 24
-  v18 = const 37
+  v18 = const 38
   v19 = const class []
   v20 = call.runtime alloc(v17, v18, v19)
   call f1(v20, v16)
   v21 = const 16
-  v22 = const 38
+  v22 = const 39
   v23 = const class []
   v24 = call.runtime alloc(v21, v22, v23)
   v25 = const 16
-  v26 = const 39
+  v26 = const 40
   v27 = const class []
   v28 = call.runtime alloc(v25, v26, v27)
   v29 = const 3
@@ -43,7 +43,7 @@ b0:
   v32 = call f9(v31)
   call.runtime puts_i64(v32)
   v33 = const 16
-  v34 = const 40
+  v34 = const 41
   v35 = const class []
   v36 = call.runtime alloc(v33, v34, v35)
   v37 = call f7(v36)

@@ -1,0 +1,208 @@
+fn main {
+b0:
+  v0 = const 42
+  v1 = call f8(v0)
+  call.runtime puts_i64(v1)
+  v2 = const "hello"
+  v3 = call f9(v2)
+  call.runtime puts_str(v3)
+  v4 = const 1.5
+  v5 = call f10(v4)
+  call.runtime puts_f64(v5)
+  v6 = const false
+  v7 = const 1
+  v8 = const 2
+  v9 = call f11(v6, v7, v8)
+  call.runtime puts_i64(v9)
+  v10 = const true
+  v11 = const "a"
+  v12 = const "b"
+  v13 = call f12(v10, v11, v12)
+  call.runtime puts_str(v13)
+  v14 = const 7
+  v15 = const 3
+  v16 = call f13(v14, v15)
+  v17 = const 2
+  v18 = array.fetch v16, v17
+  call.runtime puts_i64(v18)
+  v19 = const "x"
+  v20 = const 2
+  v21 = call f14(v19, v20)
+  v22 = array.len v21
+  call.runtime puts_i64(v22)
+  v23 = const 3
+  v24 = const 4
+  v25 = const 2
+  v26 = const 0
+  v27 = call.runtime array_new(v25, v26)
+  array.init v27, 0, v23
+  array.init v27, 1, v24
+  v28 = const 0
+  v29 = call f15(v27, v28)
+  call.runtime puts_i64(v29)
+  v30 = const 0
+  v31 = const 2
+  v32 = call.runtime array_new(v30, v31)
+  v33 = const "none"
+  v34 = call f16(v32, v33)
+  call.runtime puts_str(v34)
+  v35 = const 1
+  v36 = const :"sym"
+  v37 = call f17(v35, v36)
+  v38 = array.len v37
+  call.runtime puts_i64(v38)
+  v39 = const "b"
+  v40 = const 24
+  v41 = const 29
+  v42 = const class [0]
+  v43 = call.runtime alloc(v40, v41, v42)
+  call f1(v43, v39)
+  v44 = const 9
+  v45 = call f18(v43, v44)
+  v46 = array.len v45
+  call.runtime puts_i64(v46)
+  ret
+}
+fn Tagger#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  ret
+}
+extern fn Tagger#tag()
+extern fn identity()
+extern fn choose_one()
+extern fn repeat_value()
+extern fn first_or()
+extern fn swap_pair()
+fn identity[Integer] {
+b0(v0: I64):
+  ret v0
+}
+fn identity[String] {
+b0(v0: Ptr):
+  ret v0
+}
+fn identity[Float] {
+b0(v0: F64):
+  ret v0
+}
+fn choose_one[Integer] {
+b0(v0: I8, v1: I64, v2: I64):
+  br v0, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v2)
+b3(v3: I64):
+  ret v3
+}
+fn choose_one[String] {
+b0(v0: I8, v1: Ptr, v2: Ptr):
+  br v0, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v2)
+b3(v3: Ptr):
+  ret v3
+}
+fn repeat_value[Integer] {
+b0(v0: I64, v1: I64):
+  v2 = const 1
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  v5 = const 1
+  v6 = isub.ovf v1, v5 else b1
+  v7 = const 0
+  jump b2(v7)
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2(v8: I64):
+  v9 = icmp.slt v8, v6
+  br v9, b3, b4
+b3:
+  array.push v4, v0
+  v10 = const 1
+  v11 = iadd.nsw v8, v10
+  jump b2(v11)
+b4:
+  ret v4
+}
+fn repeat_value[String] {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  v3 = const 2
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  v5 = const 1
+  v6 = isub.ovf v1, v5 else b1
+  v7 = const 0
+  jump b2(v7)
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2(v8: I64):
+  v9 = icmp.slt v8, v6
+  br v9, b3, b4
+b3:
+  array.push v4, v0
+  v10 = const 1
+  v11 = iadd.nsw v8, v10
+  jump b2(v11)
+b4:
+  ret v4
+}
+fn first_or[Integer] {
+b0(v0: Ptr, v1: I64):
+  v2 = array.len v0
+  v3 = const 0
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 0
+  v6 = array.fetch v0, v5
+  jump b3(v6)
+b3(v7: I64):
+  ret v7
+}
+fn first_or[String] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 0
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 0
+  v6 = array.fetch v0, v5
+  jump b3(v6)
+b3(v7: Ptr):
+  ret v7
+}
+fn swap_pair[Integer, Symbol] {
+b0(v0: I64, v1: Ptr):
+  v2 = const 1
+  v3 = const 2
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = call f19(v4)
+  ret v5
+}
+fn Tagger#tag[Integer] {
+b0(v0: Ptr, v1: I64):
+  v2 = const 2
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  array.init v4, 1, v1
+  ret v4
+}
+fn identity[Array[Symbol]] {
+b0(v0: Ptr):
+  ret v0
+}

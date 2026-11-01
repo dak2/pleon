@@ -123,6 +123,7 @@ enum Ty {
 | Union | Tagged value (64-bit) | Calls branch on class ID |
 | Interface | Tagged value | Implementing classes are enumerable in the closed world, so calls become branches |
 | Generic `Array[T]` | Monomorphized per type argument | `Array[Integer]` is a contiguous region of i64 |
+| Generic method `[T]` | One function per set of type arguments | The body is checked once with `T` opaque, then again for each instance with `T` replaced, which only fails if the first check was wrong |
 | `untyped` | None | Not compiled. Any `untyped` left after local inference is an error in Strict mode |
 
 **Local inference and checking rules**
@@ -298,7 +299,7 @@ Code generation translates each unit's MIR functions into an LLVM module and emi
 - **Runtime fast paths:** LLVM cannot inline across the boundary into the prebuilt runtime. Hot operations (array length and element access, allocation fast path, tag checks) are MIR instructions lowered inline; only slow paths are `call.runtime`.
 - **Exceptions:** In v1, raising sets a thread-local pending exception and returns to the caller. The caller checks with `check_exc` and branches to a `rescue` block or the function exit. The branch is cheap and needs no platform-specific unwinding. Moving to zero-cost unwinding (`invoke` and landing pads) is considered later.
 - **Stack maps:** Safepoints (where GC may run) are limited to runtime allocation functions and calls to functions that may allocate. GC roots use a shadow stack: MIR liveness picks the pointers live across a safepoint, and codegen gives each function one frame with a slot per such pointer, pushed at entry and popped at return. Not LLVM statepoints: they are experimental and constrain optimization.
-- **Symbols:** Ruby methods get a symbol name that uniquely encodes `Class#name`. Monomorphized generics include type arguments in the name and are emitted as `linkonce_odr` so the linker deduplicates them.
+- **Symbols:** Ruby methods get a symbol name that uniquely encodes `Class#name`. Instances of generic methods include their type arguments in the name, as in `first_or[Integer]`. The whole program is checked together, so every instance is known before code generation and each is emitted once, in the unit that defines the method. Not `linkonce_odr` copies in each caller: a caller's unit does not have the method's body.
 - **Debug info:** Each MIR instruction carries its position in the original `.rb`, written as DWARF through `DIBuilder`.
 - **Cross-unit optimization:** Release builds inline small methods across units from cached MIR. No LLVM LTO; it would make every release link a whole-program step and break the per-unit cache.
 

@@ -66,13 +66,13 @@ b0:
   call.runtime puts_bool(v46)
   v47 = const 1
   v48 = const 32
-  v49 = const 50
+  v49 = const 51
   v50 = const class [0]
   v51 = call.runtime alloc(v48, v49, v50)
   call f10(v51, v47)
   v52 = const 2
   v53 = const 32
-  v54 = const 50
+  v54 = const 51
   v55 = const class [0]
   v56 = call.runtime alloc(v53, v54, v55)
   call f10(v56, v52)
@@ -85,7 +85,7 @@ b1:
 b2:
   v60 = const 3
   v61 = const 32
-  v62 = const 50
+  v62 = const 51
   v63 = const class [0]
   v64 = call.runtime alloc(v61, v62, v63)
   call f10(v64, v60)

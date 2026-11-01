@@ -2,27 +2,27 @@ fn main {
 b0:
   v0 = const "dot"
   v1 = const 24
-  v2 = const 30
+  v2 = const 31
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   call f2(v4, v0)
   v5 = const 2
   v6 = const 3
   v7 = const 40
-  v8 = const 31
+  v8 = const 32
   v9 = const class [0]
   v10 = call.runtime alloc(v7, v8, v9)
   call f8(v10, v5, v6)
   v11 = const 4
   v12 = const 40
-  v13 = const 32
+  v13 = const 33
   v14 = const class [0]
   v15 = call.runtime alloc(v12, v13, v14)
   call f11(v15, v11)
   v16 = const 6
   v17 = const 5
   v18 = const 40
-  v19 = const 33
+  v19 = const 34
   v20 = const class [0]
   v21 = call.runtime alloc(v18, v19, v20)
   call f13(v21, v16, v17)
@@ -53,7 +53,7 @@ b3:
   call.runtime puts_i64(v27)
   v37 = const 3
   v38 = const 40
-  v39 = const 32
+  v39 = const 33
   v40 = const class [0]
   v41 = call.runtime alloc(v38, v39, v40)
   call f11(v41, v37)
@@ -62,7 +62,7 @@ b3:
   v43 = const 1
   v44 = const 7
   v45 = const 40
-  v46 = const 31
+  v46 = const 32
   v47 = const class [0]
   v48 = call.runtime alloc(v45, v46, v47)
   call f8(v48, v43, v44)
@@ -87,7 +87,7 @@ b6:
 b7:
   v58 = const 2
   v59 = const 40
-  v60 = const 32
+  v60 = const 33
   v61 = const class [0]
   v62 = call.runtime alloc(v59, v60, v61)
   call f11(v62, v58)
@@ -113,7 +113,7 @@ b12:
   v72 = const nil
   jump b13(v72)
 b13(v73: Ptr):
-  v74 = is.class v73, 32
+  v74 = is.class v73, 33
   call.runtime puts_bool(v74)
   ret
 }
@@ -234,7 +234,7 @@ b1:
 }
 fn shape_kind {
 b0(v0: Ptr):
-  v1 = is.class v0, 31..33
+  v1 = is.class v0, 32..34
   br v1, b1, b2
 b1:
   v2 = const "rect-like "
