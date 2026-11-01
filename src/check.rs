@@ -707,6 +707,7 @@ pub fn collect<'a, 'u>(
         scratch: Vec::new(),
         sigs: Sigs::default(),
         reachable: true,
+        fetch_read: None,
         method: None,
         class: None,
         in_init: false,
@@ -826,6 +827,7 @@ struct Checker<'a, 'u> {
     scratch: Vec<Vec<bool>>,
     sigs: Sigs,
     reachable: bool,
+    fetch_read: Option<NodeId>,
     method: Option<MethodDecl>,
     class: Option<ClassId>,
     in_init: bool,
@@ -1814,7 +1816,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .is_some_and(|c| c.name().as_slice() == b"Array")
                 {
                     let block = front::block_pass(&call, self.block_param.as_deref());
-                    self.array_new(node, &name, &args, block.as_ref(), used, want)?
+                    self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
                 } else if let Some(class) =
                     receiver.as_ref().and_then(|r| r.as_constant_read_node())
                 {
@@ -1836,6 +1838,14 @@ impl<'a, 'u> Checker<'a, 'u> {
                     let receiver = match receiver {
                         Some(r) => Some(self.expr(&r, true)?),
                         None => None,
+                    };
+                    let name = if name == "[]"
+                        && self.fetch_read == Some(NodeId::of(node))
+                        && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
+                    {
+                        "fetch".into()
+                    } else {
+                        name
                     };
                     match front::block_pass(&call, self.block_param) {
                         Some(block) => {
@@ -1907,19 +1917,50 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(result)
     }
 
-    // Not `Array.new(n)` alone: it fills with nil, which few element types hold.
-    fn array_new(
+    fn class_builtin(
         &mut self,
         node: &Node<'_>,
-        name: &str,
+        (class, name): (&str, &str),
         args: &[Node<'_>],
         block: Option<&front::BlockPass<'_>>,
         used: bool,
         want: Option<&Ty>,
     ) -> Option<Ty> {
-        if name != "new" {
-            return self.error(node, format!("undefined method `{name}` for Array"));
+        match (class, name) {
+            ("Array", "new") => {
+                self.positional_only(node, class, name, args)?;
+                self.array_new(node, args, block, used, want)
+            }
+            _ => self.error(node, format!("undefined method `{name}` for {class}")),
         }
+    }
+
+    fn positional_only(
+        &mut self,
+        node: &Node<'_>,
+        class: &str,
+        name: &str,
+        args: &[Node<'_>],
+    ) -> Option<()> {
+        if args
+            .iter()
+            .any(|a| a.as_keyword_hash_node().is_some() || a.as_splat_node().is_some())
+        {
+            let msg = format!("`{class}.{name}` takes positional arguments only");
+            return self.error(node, msg);
+        }
+        Some(())
+    }
+
+    // Not `Array.new(n)` alone: it fills with nil, which few element types hold.
+    fn array_new(
+        &mut self,
+        node: &Node<'_>,
+        args: &[Node<'_>],
+        block: Option<&front::BlockPass<'_>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
         let elem_want = match want {
             Some(Ty::Array(e)) => Some((**e).clone()),
             _ => None,
@@ -2000,7 +2041,10 @@ impl<'a, 'u> Checker<'a, 'u> {
     ) -> Option<Ty> {
         let recv = w.receiver().expect("validated receiver");
         let index = (w.arguments().and_then(|a| a.arguments().first())).expect("validated index");
-        let recv_ty = self.expr(&recv, true)?;
+        self.fetch_read = Some(NodeId::of(&recv));
+        let recv_ty = self.expr(&recv, true);
+        self.fetch_read = None;
+        let recv_ty = recv_ty?;
         let (index_ty, elem) = match &recv_ty {
             Ty::Array(e) => (Ty::Int, (**e).clone()),
             Ty::Hash(kv) => (kv.0.clone(), kv.1.clone()),

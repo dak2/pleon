@@ -1,0 +1,223 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 2
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  array.init v4, 1, v1
+  v5 = const 3
+  v6 = const 1
+  v7 = const 0
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v5
+  v9 = const 2
+  v10 = const 3
+  v11 = call.runtime array_new(v9, v10)
+  array.init v11, 0, v4
+  array.init v11, 1, v8
+  v12 = const 0
+  v13 = array.fetch v11, v12
+  v14 = const 1
+  v15 = array.fetch v13, v14
+  v16 = const 10
+  v17 = iadd.ovf v15, v16 else b1
+  v18 = array.len v13
+  v19 = icmp.ult v14, v18
+  br v19, b2, b3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  array.set v13, v14, v17
+  jump b10
+b3:
+  v20 = icmp.eq v14, v18
+  br v20, b4, b5
+b4:
+  array.push v13, v17
+  jump b9
+b5:
+  v21 = const 0
+  v22 = icmp.slt v14, v21
+  br v22, b6, b7
+b6:
+  v23 = iadd.nsw v14, v18
+  v24 = icmp.ult v23, v18
+  br v24, b8, b7
+b7:
+  v25 = const 0
+  v26 = call.runtime array_slot(v13, v14, v25)
+  slot.set v26, v17
+  jump b9
+b8:
+  array.set v13, v23, v17
+  jump b9
+b9:
+  jump b10
+b10:
+  v27 = const 1
+  v28 = array.fetch v11, v27
+  v29 = const 0
+  v30 = array.fetch v28, v29
+  v31 = const 4
+  v32 = imul.ovf v30, v31 else b1
+  v33 = array.len v28
+  v34 = icmp.ult v29, v33
+  br v34, b11, b12
+b11:
+  array.set v28, v29, v32
+  jump b19
+b12:
+  v35 = icmp.eq v29, v33
+  br v35, b13, b14
+b13:
+  array.push v28, v32
+  jump b18
+b14:
+  v36 = const 0
+  v37 = icmp.slt v29, v36
+  br v37, b15, b16
+b15:
+  v38 = iadd.nsw v29, v33
+  v39 = icmp.ult v38, v33
+  br v39, b17, b16
+b16:
+  v40 = const 0
+  v41 = call.runtime array_slot(v28, v29, v40)
+  slot.set v41, v32
+  jump b18
+b17:
+  array.set v28, v38, v32
+  jump b18
+b18:
+  jump b19
+b19:
+  v42 = const 0
+  v43 = array.fetch v11, v42
+  v44 = const 1
+  v45 = array.fetch v43, v44
+  call.runtime puts_i64(v45)
+  v46 = const 1
+  v47 = array.fetch v11, v46
+  v48 = const 0
+  v49 = array.fetch v47, v48
+  call.runtime puts_i64(v49)
+  v50 = const 1
+  v51 = const 66304
+  v52 = call.runtime hash_new(v50, v51)
+  v53 = const :"a"
+  v54 = const 1
+  v55 = const 2
+  v56 = const 2
+  v57 = const 0
+  v58 = call.runtime array_new(v56, v57)
+  array.init v58, 0, v54
+  array.init v58, 1, v55
+  v59 = call.runtime hash_insert_obj(v52, v53)
+  v60 = hash.entry v52, v59
+  entry.setvalue v60, v58
+  v61 = const :"a"
+  v62 = call.runtime hash_find_obj(v52, v61)
+  v63 = const 0
+  v64 = icmp.sge v62, v63
+  br v64, b20, b21
+b20:
+  v65 = hash.entry v52, v62
+  v66 = entry.value v65
+  jump b22(v66)
+b21:
+  call.runtime key_error_obj(v52, v61)
+  unreachable
+b22(v67: Ptr):
+  v68 = const 1
+  v69 = array.fetch v67, v68
+  v70 = const 5
+  v71 = iadd.ovf v69, v70 else b1
+  v72 = array.len v67
+  v73 = icmp.ult v68, v72
+  br v73, b23, b24
+b23:
+  array.set v67, v68, v71
+  jump b31
+b24:
+  v74 = icmp.eq v68, v72
+  br v74, b25, b26
+b25:
+  array.push v67, v71
+  jump b30
+b26:
+  v75 = const 0
+  v76 = icmp.slt v68, v75
+  br v76, b27, b28
+b27:
+  v77 = iadd.nsw v68, v72
+  v78 = icmp.ult v77, v72
+  br v78, b29, b28
+b28:
+  v79 = const 0
+  v80 = call.runtime array_slot(v67, v68, v79)
+  slot.set v80, v71
+  jump b30
+b29:
+  array.set v67, v77, v71
+  jump b30
+b30:
+  jump b31
+b31:
+  v81 = const :"a"
+  v82 = call.runtime hash_find_obj(v52, v81)
+  v83 = const 0
+  v84 = icmp.sge v82, v83
+  br v84, b32, b33
+b32:
+  v85 = hash.entry v52, v82
+  v86 = entry.value v85
+  jump b34(v86)
+b33:
+  call.runtime key_error_obj(v52, v81)
+  unreachable
+b34(v87: Ptr):
+  v88 = const 1
+  v89 = array.fetch v87, v88
+  call.runtime puts_i64(v89)
+  v90 = const 2
+  v91 = array.fetch v11, v90
+  v92 = const 0
+  v93 = array.fetch v91, v92
+  v94 = const 1
+  v95 = iadd.ovf v93, v94 else b1
+  v96 = array.len v91
+  v97 = icmp.ult v92, v96
+  br v97, b35, b36
+b35:
+  array.set v91, v92, v95
+  jump b43
+b36:
+  v98 = icmp.eq v92, v96
+  br v98, b37, b38
+b37:
+  array.push v91, v95
+  jump b42
+b38:
+  v99 = const 0
+  v100 = icmp.slt v92, v99
+  br v100, b39, b40
+b39:
+  v101 = iadd.nsw v92, v96
+  v102 = icmp.ult v101, v96
+  br v102, b41, b40
+b40:
+  v103 = const 0
+  v104 = call.runtime array_slot(v91, v92, v103)
+  slot.set v104, v95
+  jump b42
+b41:
+  array.set v91, v101, v95
+  jump b42
+b42:
+  jump b43
+b43:
+  ret
+}

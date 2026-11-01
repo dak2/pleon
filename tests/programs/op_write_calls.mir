@@ -1,0 +1,536 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 51
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  call f1(v3)
+  v4 = const 1
+  v5 = const 4
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v3
+  v7 = const 0
+  v8 = array.fetch v6, v7
+  v9 = const 1
+  v10 = const 0
+  v11 = const 0
+  v12 = call f2(v8, v9, v10, v11)
+  v13 = array.len v6
+  v14 = icmp.ult v7, v13
+  br v14, b1, b2
+b1:
+  array.set v6, v7, v12
+  jump b9
+b2:
+  v15 = icmp.eq v7, v13
+  br v15, b3, b4
+b3:
+  array.push v6, v12
+  jump b8
+b4:
+  v16 = const 0
+  v17 = icmp.slt v7, v16
+  br v17, b5, b6
+b5:
+  v18 = iadd.nsw v7, v13
+  v19 = icmp.ult v18, v13
+  br v19, b7, b6
+b6:
+  v20 = const 0
+  v21 = call.runtime array_slot(v6, v7, v20)
+  slot.set v21, v12
+  jump b8
+b7:
+  array.set v6, v18, v12
+  jump b8
+b8:
+  jump b9
+b9:
+  v22 = const 0
+  v23 = array.fetch v6, v22
+  v24 = call f3(v23)
+  call.runtime puts_i64(v24)
+  v25 = const 16
+  v26 = const 52
+  v27 = const class []
+  v28 = call.runtime alloc(v25, v26, v27)
+  v29 = box.ptr v28
+  v30 = const 16
+  v31 = const 53
+  v32 = const class []
+  v33 = call.runtime alloc(v30, v31, v32)
+  v34 = box.ptr v33
+  v35 = const 2
+  v36 = const 5
+  v37 = call.runtime array_new(v35, v36)
+  array.init v37, 0, v29
+  array.init v37, 1, v34
+  v38 = const 0
+  v39 = array.fetch v37, v38
+  v40 = const 1
+  v41 = unbox.ptr v39
+  v42 = is.class v39, 52
+  br v42, b10, b11
+b10:
+  v43 = call f4(v41, v40)
+  jump b12(v43)
+b11:
+  v44 = call f6(v41, v40)
+  jump b12(v44)
+b12(v45: Tagged):
+  v46 = array.len v37
+  v47 = icmp.ult v38, v46
+  br v47, b13, b14
+b13:
+  array.set v37, v38, v45
+  jump b21
+b14:
+  v48 = icmp.eq v38, v46
+  br v48, b15, b16
+b15:
+  array.push v37, v45
+  jump b20
+b16:
+  v49 = const 0
+  v50 = icmp.slt v38, v49
+  br v50, b17, b18
+b17:
+  v51 = iadd.nsw v38, v46
+  v52 = icmp.ult v51, v46
+  br v52, b19, b18
+b18:
+  v53 = const 0
+  v54 = call.runtime array_slot(v37, v38, v53)
+  slot.set v54, v45
+  jump b20
+b19:
+  array.set v37, v51, v45
+  jump b20
+b20:
+  jump b21
+b21:
+  v55 = const 1
+  v56 = array.fetch v37, v55
+  v57 = const 1
+  v58 = unbox.ptr v56
+  v59 = is.class v56, 52
+  br v59, b22, b23
+b22:
+  v60 = call f4(v58, v57)
+  jump b24(v60)
+b23:
+  v61 = call f6(v58, v57)
+  jump b24(v61)
+b24(v62: Tagged):
+  v63 = array.len v37
+  v64 = icmp.ult v55, v63
+  br v64, b25, b26
+b25:
+  array.set v37, v55, v62
+  jump b33
+b26:
+  v65 = icmp.eq v55, v63
+  br v65, b27, b28
+b27:
+  array.push v37, v62
+  jump b32
+b28:
+  v66 = const 0
+  v67 = icmp.slt v55, v66
+  br v67, b29, b30
+b29:
+  v68 = iadd.nsw v55, v63
+  v69 = icmp.ult v68, v63
+  br v69, b31, b30
+b30:
+  v70 = const 0
+  v71 = call.runtime array_slot(v37, v55, v70)
+  slot.set v71, v62
+  jump b32
+b31:
+  array.set v37, v68, v62
+  jump b32
+b32:
+  jump b33
+b33:
+  v72 = const 0
+  v73 = array.fetch v37, v72
+  v74 = unbox.ptr v73
+  v75 = is.class v73, 52
+  br v75, b34, b35
+b34:
+  v76 = call f5(v74)
+  jump b36(v76)
+b35:
+  v77 = call f7(v74)
+  jump b36(v77)
+b36(v78: Ptr):
+  call.runtime puts_str(v78)
+  v79 = const 1
+  v80 = array.fetch v37, v79
+  v81 = unbox.ptr v80
+  v82 = is.class v80, 52
+  br v82, b37, b38
+b37:
+  v83 = call f5(v81)
+  jump b39(v83)
+b38:
+  v84 = call f7(v81)
+  jump b39(v84)
+b39(v85: Ptr):
+  call.runtime puts_str(v85)
+  v86 = const 1
+  v87 = array.fetch v37, v86
+  v88 = const 1
+  v89 = unbox.ptr v87
+  v90 = is.class v87, 52
+  br v90, b40, b41
+b40:
+  v91 = call f4(v89, v88)
+  jump b42(v91)
+b41:
+  v92 = call f6(v89, v88)
+  jump b42(v92)
+b42(v93: Tagged):
+  v94 = array.len v37
+  v95 = icmp.ult v86, v94
+  br v95, b43, b44
+b43:
+  array.set v37, v86, v93
+  jump b51
+b44:
+  v96 = icmp.eq v86, v94
+  br v96, b45, b46
+b45:
+  array.push v37, v93
+  jump b50
+b46:
+  v97 = const 0
+  v98 = icmp.slt v86, v97
+  br v98, b47, b48
+b47:
+  v99 = iadd.nsw v86, v94
+  v100 = icmp.ult v99, v94
+  br v100, b49, b48
+b48:
+  v101 = const 0
+  v102 = call.runtime array_slot(v37, v86, v101)
+  slot.set v102, v93
+  jump b50
+b49:
+  array.set v37, v99, v93
+  jump b50
+b50:
+  jump b51
+b51:
+  v103 = unbox.ptr v93
+  v104 = is.class v93, 52
+  br v104, b52, b53
+b52:
+  v105 = call f5(v103)
+  jump b54(v105)
+b53:
+  v106 = call f7(v103)
+  jump b54(v106)
+b54(v107: Ptr):
+  call.runtime puts_str(v107)
+  v108 = const 1
+  v109 = const 66816
+  v110 = call.runtime hash_new(v108, v109)
+  v111 = const :"a"
+  v112 = const 16
+  v113 = const 52
+  v114 = const class []
+  v115 = call.runtime alloc(v112, v113, v114)
+  v116 = box.ptr v115
+  v117 = call.runtime hash_insert_obj(v110, v111)
+  v118 = hash.entry v110, v117
+  entry.setvalue v118, v116
+  v119 = const :"a"
+  v120 = call.runtime hash_find_obj(v110, v119)
+  v121 = const 0
+  v122 = icmp.sge v120, v121
+  br v122, b55, b56
+b55:
+  v123 = hash.entry v110, v120
+  v124 = entry.value v123
+  jump b57(v124)
+b56:
+  call.runtime key_error_obj(v110, v119)
+  unreachable
+b57(v125: Tagged):
+  v126 = const 1
+  v127 = unbox.ptr v125
+  v128 = is.class v125, 52
+  br v128, b58, b59
+b58:
+  v129 = call f4(v127, v126)
+  jump b60(v129)
+b59:
+  v130 = call f6(v127, v126)
+  jump b60(v130)
+b60(v131: Tagged):
+  v132 = call.runtime hash_insert_obj(v110, v119)
+  v133 = hash.entry v110, v132
+  entry.setvalue v133, v131
+  v134 = const :"a"
+  v135 = call.runtime hash_find_obj(v110, v134)
+  v136 = const 0
+  v137 = icmp.sge v135, v136
+  br v137, b61, b62
+b61:
+  v138 = hash.entry v110, v135
+  v139 = entry.value v138
+  jump b63(v139)
+b62:
+  call.runtime key_error_obj(v110, v134)
+  unreachable
+b63(v140: Tagged):
+  v141 = unbox.ptr v140
+  v142 = is.class v140, 52
+  br v142, b64, b65
+b64:
+  v143 = call f5(v141)
+  jump b66(v143)
+b65:
+  v144 = call f7(v141)
+  jump b66(v144)
+b66(v145: Ptr):
+  call.runtime puts_str(v145)
+  v146 = const 32
+  v147 = const 54
+  v148 = const class [0, 1]
+  v149 = call.runtime alloc(v146, v147, v148)
+  call f8(v149)
+  v150 = call f9(v149)
+  call.runtime puts_str(v150)
+  v151 = call f10(v149)
+  call.runtime puts_str(v151)
+  ret
+}
+fn Gauge#initialize {
+b0(v0: Ptr):
+  v1 = const 0
+  ivar.set v0, 16, v1
+  ret
+}
+fn Gauge#+ {
+b0(v0: Ptr, v1: I64, v2: I64, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v2)
+b2:
+  v5 = const 100
+  jump b3(v5)
+b3(v6: I64):
+  v7 = iadd.ovf v1, v6 else b4
+  ivar.set v0, 16, v7
+  ret v0
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn Gauge#level {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Ping#+ {
+b0(v0: Ptr, v1: I64):
+  v2 = const 16
+  v3 = const 53
+  v4 = const class []
+  v5 = call.runtime alloc(v2, v3, v4)
+  v6 = box.ptr v5
+  ret v6
+}
+fn Ping#name {
+b0(v0: Ptr):
+  v1 = const "ping"
+  ret v1
+}
+fn Pong#+ {
+b0(v0: Ptr, v1: I64):
+  v2 = const 16
+  v3 = const 52
+  v4 = const class []
+  v5 = call.runtime alloc(v2, v3, v4)
+  v6 = box.ptr v5
+  ret v6
+}
+fn Pong#name {
+b0(v0: Ptr):
+  v1 = const "pong"
+  ret v1
+}
+fn Dial#initialize {
+b0(v0: Ptr):
+  v1 = const 24
+  v2 = const 51
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f1(v4)
+  v5 = const 1
+  v6 = const 4
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v4
+  ivar.set v0, 16, v7
+  v8 = const 16
+  v9 = const 52
+  v10 = const class []
+  v11 = call.runtime alloc(v8, v9, v10)
+  v12 = box.ptr v11
+  v13 = const 16
+  v14 = const 53
+  v15 = const class []
+  v16 = call.runtime alloc(v13, v14, v15)
+  v17 = box.ptr v16
+  v18 = const 2
+  v19 = const 5
+  v20 = call.runtime array_new(v18, v19)
+  array.init v20, 0, v12
+  array.init v20, 1, v17
+  ivar.set v0, 24, v20
+  ret
+}
+fn Dial#read {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 0
+  v3 = array.fetch v1, v2
+  v4 = const 5
+  v5 = const 0
+  v6 = const 0
+  v7 = call f2(v3, v4, v5, v6)
+  v8 = array.len v1
+  v9 = icmp.ult v2, v8
+  br v9, b1, b2
+b1:
+  array.set v1, v2, v7
+  jump b9
+b2:
+  v10 = icmp.eq v2, v8
+  br v10, b3, b4
+b3:
+  array.push v1, v7
+  jump b8
+b4:
+  v11 = const 0
+  v12 = icmp.slt v2, v11
+  br v12, b5, b6
+b5:
+  v13 = iadd.nsw v2, v8
+  v14 = icmp.ult v13, v8
+  br v14, b7, b6
+b6:
+  v15 = const 0
+  v16 = call.runtime array_slot(v1, v2, v15)
+  slot.set v16, v7
+  jump b8
+b7:
+  array.set v1, v13, v7
+  jump b8
+b8:
+  jump b9
+b9:
+  v17 = ivar.get v0, 24
+  v18 = const 0
+  v19 = array.fetch v17, v18
+  v20 = const 1
+  v21 = unbox.ptr v19
+  v22 = is.class v19, 52
+  br v22, b10, b11
+b10:
+  v23 = call f4(v21, v20)
+  jump b12(v23)
+b11:
+  v24 = call f6(v21, v20)
+  jump b12(v24)
+b12(v25: Tagged):
+  v26 = array.len v17
+  v27 = icmp.ult v18, v26
+  br v27, b13, b14
+b13:
+  array.set v17, v18, v25
+  jump b21
+b14:
+  v28 = icmp.eq v18, v26
+  br v28, b15, b16
+b15:
+  array.push v17, v25
+  jump b20
+b16:
+  v29 = const 0
+  v30 = icmp.slt v18, v29
+  br v30, b17, b18
+b17:
+  v31 = iadd.nsw v18, v26
+  v32 = icmp.ult v31, v26
+  br v32, b19, b18
+b18:
+  v33 = const 0
+  v34 = call.runtime array_slot(v17, v18, v33)
+  slot.set v34, v25
+  jump b20
+b19:
+  array.set v17, v31, v25
+  jump b20
+b20:
+  jump b21
+b21:
+  v35 = ivar.get v0, 16
+  v36 = const 0
+  v37 = array.fetch v35, v36
+  v38 = call f3(v37)
+  v39 = call.runtime int_to_s(v38)
+  v40 = ivar.get v0, 24
+  v41 = const 0
+  v42 = array.fetch v40, v41
+  v43 = unbox.ptr v42
+  v44 = is.class v42, 52
+  br v44, b22, b23
+b22:
+  v45 = call f5(v43)
+  jump b24(v45)
+b23:
+  v46 = call f7(v43)
+  jump b24(v46)
+b24(v47: Ptr):
+  v48 = call.runtime str_concat(v39, v47)
+  ret v48
+}
+fn Dial#turn {
+b0(v0: Ptr):
+  v1 = const 24
+  v2 = const 51
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f1(v4)
+  v5 = const 7
+  v6 = const 0
+  v7 = const 0
+  v8 = call f2(v4, v5, v6, v7)
+  v9 = const 16
+  v10 = const 52
+  v11 = const class []
+  v12 = call.runtime alloc(v9, v10, v11)
+  v13 = box.ptr v12
+  v14 = unbox.ptr v13
+  v15 = const 1
+  v16 = call f4(v14, v15)
+  v17 = call f3(v8)
+  v18 = call.runtime int_to_s(v17)
+  v19 = unbox.ptr v16
+  v20 = is.class v16, 52
+  br v20, b1, b2
+b1:
+  v21 = call f5(v19)
+  jump b3(v21)
+b2:
+  v22 = call f7(v19)
+  jump b3(v22)
+b3(v23: Ptr):
+  v24 = call.runtime str_concat(v18, v23)
+  ret v24
+}

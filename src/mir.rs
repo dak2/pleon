@@ -2511,9 +2511,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => var,
             }
             .expect("checked Integer local");
-            let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let res = self.resolved(node);
-            let v = self.call(node, (res.method, res.overload), &[recv, arg]);
+            let arg = self.expr(&w.value());
+            let v = self.call_resolved(node, smallvec![recv], &[arg]);
             let stored = match table.widened.get(&NodeId::of(node)) {
                 Some(to) => self.coerce(v, self.ty(node), to),
                 None => v,
@@ -2534,9 +2533,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(w) = node.as_instance_variable_operator_write_node() {
             let recv = self.ivar_get(node).expect("checked Integer ivar");
-            let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let res = self.resolved(node);
-            let v = self.call(node, (res.method, res.overload), &[recv, arg]);
+            let arg = self.expr(&w.value());
+            let v = self.call_resolved(node, smallvec![recv], &[arg]);
             self.ivar_set(node, v);
             return v;
         }
@@ -2673,15 +2671,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.iterate(node, res.method, &operands, &block);
         }
         operands.extend(recv);
-        self.pass(node, Some(res.method), &vals, &mut operands);
+        self.call_resolved(node, operands, &vals)
+    }
+
+    // Not a test on the last member: the checker proved the value is one of
+    // them, so whatever the others reject is it.
+    fn call_resolved(
+        &mut self,
+        node: &Node<'pr>,
+        mut operands: Args,
+        vals: &[Option<Value>],
+    ) -> Option<Value> {
+        let res = self.resolved(node);
+        self.pass(node, Some(res.method), vals, &mut operands);
         if let Some(arms) = res.arms.as_deref() {
             return self.union_call(node, &arms.0, &operands);
         }
         self.call(node, (res.method, res.overload), &operands)
     }
 
-    // Not a test on the last member: the checker proved the value is one of
-    // them, so whatever the others reject is it.
     fn union_call(
         &mut self,
         node: &Node<'pr>,
@@ -4546,8 +4554,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let recv = self.expr(&recv_node).expect("checked container");
         let key = self.expr(&index).expect("checked index with a value");
         let recv_ty = self.ty(&recv_node);
-        let res = self.resolved(node);
-        let op = (res.method, res.overload);
         match recv_ty {
             Ty::Array(elem) => {
                 let cur = self.value(elem.repr(), |dst| Inst::ArrayFetch {
@@ -4556,9 +4562,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     index: key,
                 });
                 let rhs = self.expr(&w.value());
-                let operands: Args = std::iter::once(cur).chain(rhs).collect();
                 let v = self
-                    .call(node, op, &operands)
+                    .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked element with a value");
                 self.array_store(recv, key, v, false);
                 Some(v)
@@ -4569,9 +4574,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     .hash_op(k, v_ty, v_ty, MethodId::HASH_FETCH, 0, &[recv, key])
                     .expect("checked value with a value");
                 let rhs = self.expr(&w.value());
-                let operands: Args = std::iter::once(cur).chain(rhs).collect();
                 let v = self
-                    .call(node, op, &operands)
+                    .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked value with a value");
                 self.hash_store(recv, k, key, v);
                 Some(v)
