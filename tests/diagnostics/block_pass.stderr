@@ -1,0 +1,9 @@
+tests/diagnostics/block_pass.rb:1:1: error: `&blk` needs a block in the method's declaration at tests/diagnostics/sig/block_pass.rbs:2:3
+tests/diagnostics/block_pass.rb:6:3: error: the method's block takes (Integer), but `each` yields (String)
+tests/diagnostics/block_pass.rb:15:11: error: `&` needs a lambda, got Integer
+tests/diagnostics/block_pass.rb:16:1: error: a lambda cannot be passed to `each` of a Hash yet
+tests/diagnostics/block_pass.rb:17:1: error: `&:to_s` takes one value, but `each_with_index` yields 2
+tests/diagnostics/block_pass.rb:19:1: error: the lambda takes (), but `each` yields (Integer)
+tests/diagnostics/block_pass.rb:20:1: error: the block of `wants_int` must return Integer, got String
+tests/diagnostics/block_pass.rb:22:13: error: `&:to_s` on Integer? is not supported yet
+tests/diagnostics/block_pass.rb:24:1: error: a lambda cannot be passed to `each` of a Hash yet

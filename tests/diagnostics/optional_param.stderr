@@ -1,1 +1,1 @@
-tests/diagnostics/optional_param.rb:1:1: error: only required, optional and keyword parameters are supported yet
+tests/diagnostics/optional_param.rb:1:1: error: only required, optional, keyword and block parameters are supported yet

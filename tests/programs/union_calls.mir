@@ -9,7 +9,7 @@ b1(v1: I64):
 b2:
   v4 = call f11(v1)
   v5 = unbox.ptr v4
-  v6 = is.class v4, 61
+  v6 = is.class v4, 63
   br v6, b4, b5
 b3:
   v23 = const 0
@@ -25,7 +25,7 @@ b6(v9: Ptr):
   v11 = const 1
   v12 = iadd.ovf v1, v11 else b7
   v13 = unbox.ptr v4
-  v14 = is.class v4, 61
+  v14 = is.class v4, 63
   br v14, b8, b9
 b7:
   call.runtime integer_overflow()
@@ -54,7 +54,7 @@ b11(v24: I64):
 b12:
   v27 = call f12(v24)
   v28 = unbox.ptr v27
-  v29 = is.class v27, 61
+  v29 = is.class v27, 63
   br v29, b14, b15
 b13:
   v52 = const 0
@@ -64,7 +64,7 @@ b14:
   v31 = box.int v30
   jump b18(v31)
 b15:
-  v32 = is.class v27, 62..64
+  v32 = is.class v27, 64..66
   br v32, b16, b17
 b16:
   v33 = call f8(v28)
@@ -83,14 +83,14 @@ b19:
   jump b26(v39)
 b20:
   v40 = unbox.ptr v27
-  v41 = is.class v27, 61
+  v41 = is.class v27, 63
   br v41, b21, b22
 b21:
   v42 = call f4(v40)
   v43 = box.int v42
   jump b25(v43)
 b22:
-  v44 = is.class v27, 62..64
+  v44 = is.class v27, 64..66
   br v44, b23, b24
 b23:
   v45 = call f8(v40)
@@ -114,7 +114,7 @@ b27(v53: I64):
 b28:
   v56 = call f21(v53)
   v57 = unbox.ptr v56
-  v58 = is.class v56, 65
+  v58 = is.class v56, 67
   br v58, b30, b31
 b29:
   ret
@@ -131,7 +131,7 @@ b32(v61: Ptr):
   v64 = iadd.ovf v53, v63 else b7
   v65 = const 1
   v66 = unbox.ptr v56
-  v67 = is.class v56, 65
+  v67 = is.class v56, 67
   br v67, b33, b34
 b33:
   v68 = call f16(v66, v62, v64, v65)
@@ -145,7 +145,7 @@ b35(v70: Ptr):
   v72 = const 0
   v73 = const 0
   v74 = unbox.ptr v56
-  v75 = is.class v56, 65
+  v75 = is.class v56, 67
   br v75, b36, b37
 b36:
   v76 = call f16(v74, v71, v72, v73)
@@ -156,7 +156,7 @@ b37:
 b38(v78: Ptr):
   call.runtime puts_str(v78)
   v79 = unbox.ptr v56
-  v80 = is.class v56, 65
+  v80 = is.class v56, 67
   br v80, b39, b40
 b39:
   call f17(v79)
@@ -241,7 +241,7 @@ b0(v0: I64):
 b1:
   v3 = const "tama"
   v4 = const 24
-  v5 = const 61
+  v5 = const 63
   v6 = const class [0]
   v7 = call.runtime alloc(v4, v5, v6)
   call f2(v7, v3)
@@ -254,7 +254,7 @@ b2:
 b3:
   v11 = const "pochi"
   v12 = const 24
-  v13 = const 62
+  v13 = const 64
   v14 = const class [0]
   v15 = call.runtime alloc(v12, v13, v14)
   call f6(v15, v11)
@@ -263,7 +263,7 @@ b3:
 b4:
   v17 = const "koro"
   v18 = const 24
-  v19 = const 63
+  v19 = const 65
   v20 = const class [0]
   v21 = call.runtime alloc(v18, v19, v20)
   call f6(v21, v17)
@@ -284,7 +284,7 @@ b1:
   jump b3(v3)
 b2:
   v4 = const 16
-  v5 = const 64
+  v5 = const 66
   v6 = const class []
   v7 = call.runtime alloc(v4, v5, v6)
   v8 = box.ptr v7
@@ -375,14 +375,14 @@ b0(v0: I64):
   br v2, b1, b2
 b1:
   v3 = const 16
-  v4 = const 65
+  v4 = const 67
   v5 = const class []
   v6 = call.runtime alloc(v3, v4, v5)
   v7 = box.ptr v6
   jump b3(v7)
 b2:
   v8 = const 16
-  v9 = const 66
+  v9 = const 68
   v10 = const class []
   v11 = call.runtime alloc(v8, v9, v10)
   v12 = box.ptr v11

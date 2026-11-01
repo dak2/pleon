@@ -1,0 +1,5 @@
+tests/diagnostics/block_pass_syntax.rb:2:7: error: `blk` is the method's block; only calling it and passing it with `&` are supported yet
+tests/diagnostics/block_pass_syntax.rb:6:3: error: assigning the method's block is not supported
+tests/diagnostics/block_pass_syntax.rb:10:12: error: a lambda cannot use the method's block
+tests/diagnostics/block_pass_syntax.rb:14:12: error: the block parameter `blk` shadows the method's block
+tests/diagnostics/block_pass_syntax.rb:17:1: error: only required, optional, keyword and block parameters are supported yet

@@ -1,0 +1,24 @@
+class Coin
+  @value: Integer
+
+  attr_reader value: Integer
+  def initialize: (Integer value) -> void
+  def big?: () -> bool
+end
+
+class Basket
+  @items: Array[Integer]
+
+  def initialize: () -> void
+  def each: () { (Integer) -> void } -> void
+end
+
+class Object
+  def call_both: () { (Integer) -> void } -> void
+  def map_all: (Array[Integer] xs) { (Integer) -> Integer } -> Array[Integer]
+  def pass_pairs: () { (Integer, Integer) -> void } -> void
+  def yield_pairs: () { (Integer, Integer) -> void } -> void
+  def nest_value: () { (Integer) -> Integer } -> Integer
+  def shadowed: () { (Integer) -> Integer } -> Integer
+  def first_over: (Integer limit) { (Integer) -> Integer } -> Integer
+end

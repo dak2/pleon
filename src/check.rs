@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -698,6 +699,7 @@ pub fn collect<'a, 'u>(
         params: SmallVec::new(),
         captures: Captures::default(),
         inferring: false,
+        block_param: None,
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -818,6 +820,8 @@ struct Checker<'a, 'u> {
     captures: Captures,
     // Inside a lambda whose return type comes from its body.
     inferring: bool,
+    // The current method's `&blk` parameter.
+    block_param: Option<&'u [u8]>,
 }
 
 // The `next`s and `break`s of the innermost loop or block, by offset.
@@ -893,7 +897,7 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
     assert!(previous.is_none(), "NodeId collision at {id:?}");
 }
 
-impl<'a> Checker<'a, '_> {
+impl<'a, 'u> Checker<'a, 'u> {
     fn defined_class(&self, node: &Node<'_>, name: &str) -> Option<ClassId> {
         let c = self.env.class_named(name)?;
         let &(_, start) = self.classes.get(&c)?;
@@ -1226,7 +1230,7 @@ impl<'a> Checker<'a, '_> {
         }
     }
 
-    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'_>, class: Option<ClassId>) {
+    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'u>, class: Option<ClassId>) {
         let name = String::from_utf8_lossy(def.name().as_slice());
         let Some((index, start)) = self.def_entry(class, &name) else {
             return;
@@ -1249,6 +1253,16 @@ impl<'a> Checker<'a, '_> {
             }
         }
         self.method = Some(decl.clone());
+        self.block_param = front::block_param(def);
+        let unblocked = self.block_param.filter(|_| decl.block.is_none());
+        if let Some(b) = unblocked {
+            let msg = format!(
+                "`&{}` needs a block in the method's declaration at {}",
+                String::from_utf8_lossy(b).trim_start_matches('&'),
+                decl.site
+            );
+            self.error::<()>(node, msg);
+        }
         let def_params = front::def_params(def);
         self.params.clear();
         self.params
@@ -1269,8 +1283,11 @@ impl<'a> Checker<'a, '_> {
             self.assign(node, p.name, ty);
         }
         let body = def.body().and_then(|b| b.as_statements_node());
+        let body = body.filter(|_| unblocked.is_none());
         let ty = self.statements(body, !decl.void, (!decl.void).then_some(&decl.sig.ret));
-        if let Some(ty) = ty.filter(|ty| self.reachable && !decl.void && ty != &decl.sig.ret) {
+        if let Some(ty) = ty
+            .filter(|ty| unblocked.is_none() && self.reachable && !decl.void && ty != &decl.sig.ret)
+        {
             let msg = format!(
                 "`{name}` must return {} as declared at {}, but returns {}",
                 self.env.ruby_name(&decl.sig.ret),
@@ -1283,6 +1300,7 @@ impl<'a> Checker<'a, '_> {
             self.initialized(node, Use::Exit);
         }
         self.method = None;
+        self.block_param = None;
         self.current = None;
         self.class = None;
         self.in_init = false;
@@ -1741,7 +1759,11 @@ impl<'a> Checker<'a, '_> {
             } else if let Some(ret) = node.as_return_node() {
                 self.return_(node, &ret)?
             } else if let Some(y) = node.as_yield_node() {
-                self.yield_(node, &y, used, want)?
+                let args: SmallVec<[Node<'_>; 2]> = y
+                    .arguments()
+                    .map(|a| a.arguments().iter().collect())
+                    .unwrap_or_default();
+                self.yield_(node, &args, used, want)?
             } else if node.as_next_node().is_some() || node.as_break_node().is_some() {
                 self.jump(node)?
             } else if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
@@ -1767,6 +1789,11 @@ impl<'a> Checker<'a, '_> {
                             .error(node, format!("`{name}` for {on} does not take a block"));
                     }
                     self.new_(node, class.name().as_slice(), &args)?
+                } else if self
+                    .block_param
+                    .is_some_and(|b| front::block_call(&call, b))
+                {
+                    self.yield_(node, &args, used, want)?
                 } else {
                     let explicit_self = receiver
                         .as_ref()
@@ -1775,7 +1802,7 @@ impl<'a> Checker<'a, '_> {
                         Some(r) => Some(self.expr(&r, true)?),
                         None => None,
                     };
-                    match call.block().and_then(|b| b.as_block_node()) {
+                    match front::block_pass(&call, self.block_param) {
                         Some(block) => {
                             let site = CallSite {
                                 node,
@@ -2588,11 +2615,7 @@ impl<'a> Checker<'a, '_> {
 
     // Not a call that may outlive the block: every block is inlined where it
     // is passed, so it never escapes as a Proc.
-    fn block_call(
-        &mut self,
-        site: CallSite<'_, '_>,
-        block: &ruby_prism::BlockNode<'_>,
-    ) -> Option<Ty> {
+    fn block_call(&mut self, site: CallSite<'_, '_>, block: &front::BlockPass<'_>) -> Option<Ty> {
         let CallSite {
             node,
             name,
@@ -2625,8 +2648,21 @@ impl<'a> Checker<'a, '_> {
         let yielded: SmallVec<[Ty; 2]> = match (&recv, method) {
             (Ty::Hash(kv), MethodId::HASH_EACH) => {
                 // Not one parameter: Ruby would pass it the `[key, value]` pair.
-                if front::block_params(block).len() == 1 {
-                    let msg = format!("the block of `{name}` must take `|key, value|`");
+                let msg = match block {
+                    front::BlockPass::Literal(b) if front::block_params(b).len() == 1 => {
+                        Some(format!("the block of `{name}` must take `|key, value|`"))
+                    }
+                    // Not `|key, value|`: a lambda is strict, so Ruby raises on two parameters
+                    // and hands one the `[key, value]` pair.
+                    front::BlockPass::Proc(_) => Some(format!(
+                        "a lambda cannot be passed to `{name}` of a Hash yet"
+                    )),
+                    front::BlockPass::Symbol(_) => {
+                        Some(format!("the block of `{name}` must take `|key, value|`"))
+                    }
+                    _ => None,
+                };
+                if let Some(msg) = msg {
                     return self.error(node, msg);
                 }
                 smallvec::smallvec![kv.0.clone(), kv.1.clone()]
@@ -2640,7 +2676,7 @@ impl<'a> Checker<'a, '_> {
             _ => smallvec::smallvec![Ty::Int],
         };
         let wants_value = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT);
-        let (value, breaks) = self.block(node, name, block, &yielded, wants_value, None)?;
+        let (value, breaks) = self.pass_block(node, name, block, &yielded, wants_value, None)?;
         let ret = match (method, value) {
             (MethodId::ARRAY_MAP, None) if used => {
                 return self.error(node, "the block of `map` never gives a value");
@@ -2727,7 +2763,7 @@ impl<'a> Checker<'a, '_> {
         site: &CallSite<'_, '_>,
         class: Option<ClassId>,
         decl: &MethodDecl,
-        block: &ruby_prism::BlockNode<'_>,
+        block: &front::BlockPass<'_>,
     ) -> Option<Ty> {
         let CallSite {
             node,
@@ -2747,7 +2783,7 @@ impl<'a> Checker<'a, '_> {
         }
         let want = (!yields.void).then_some(&yields.sig.ret);
         let (value, breaks) =
-            self.block(node, name, block, &yields.sig.params, !yields.void, want)?;
+            self.pass_block(node, name, block, &yields.sig.params, !yields.void, want)?;
         let value = value.unwrap_or(Ty::Nil);
         if !yields.void && !self.env.fits(&value, &yields.sig.ret) {
             let msg = format!(
@@ -2774,15 +2810,11 @@ impl<'a> Checker<'a, '_> {
     fn yield_(
         &mut self,
         node: &Node<'_>,
-        y: &ruby_prism::YieldNode<'_>,
+        args: &[Node<'_>],
         used: bool,
         want: Option<&Ty>,
     ) -> Option<Ty> {
-        let args: SmallVec<[Node<'_>; 2]> = y
-            .arguments()
-            .map(|a| a.arguments().iter().collect())
-            .unwrap_or_default();
-        let arg_tys = self.arg_types(&args);
+        let arg_tys = self.arg_types(args);
         let decl = self
             .method
             .as_ref()
@@ -2794,7 +2826,7 @@ impl<'a> Checker<'a, '_> {
             );
             return self.error(node, msg);
         };
-        if !self.args(node, "yield", &args, arg_tys, &block.sig.params) {
+        if !self.args(node, "yield", args, arg_tys, &block.sig.params) {
             return None;
         }
         if block.void && used && want != Some(&Ty::Nil) {
@@ -2822,6 +2854,102 @@ impl<'a> Checker<'a, '_> {
             let at = self.checked.table.defs[root].node.start;
             self.diagnostics.push(self.unit.error_offset(at, msg));
         }
+    }
+
+    // Not a conversion of the value given: a lambda, a method or the outer
+    // block runs as compiled, so it must take and give the exact types.
+    fn pass_block(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        block: &front::BlockPass<'_>,
+        yielded: &[Ty],
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<BlockOutcome> {
+        let (takes, gives, what) = match block {
+            front::BlockPass::Literal(b) => return self.block(node, name, b, yielded, used, want),
+            front::BlockPass::Outer => {
+                let decl = self
+                    .method
+                    .as_ref()
+                    .expect("validated `&blk` is in a method");
+                let yields = decl.block.clone().expect("checked `&blk` is declared");
+                let gives = (!yields.void).then_some(yields.sig.ret.clone());
+                (
+                    Cow::Owned(yields.sig.params.clone()),
+                    gives,
+                    "the method's block",
+                )
+            }
+            front::BlockPass::Proc(e) => match self.expr(e, true)? {
+                Ty::Proc(sig) => (
+                    Cow::Owned(sig.params.clone()),
+                    Some(sig.ret.clone()),
+                    "the lambda",
+                ),
+                t => {
+                    let msg = format!("`&` needs a lambda, got {}", self.env.ruby_name(&t));
+                    return self.error(e, msg);
+                }
+            },
+            front::BlockPass::Symbol(e) => {
+                let sym = e.as_symbol_node().expect("matched a Symbol");
+                let method = String::from_utf8_lossy(sym.unescaped());
+                let [recv] = yielded else {
+                    let msg = format!(
+                        "`&:{method}` takes one value, but `{name}` yields {}",
+                        yielded.len()
+                    );
+                    return self.error(node, msg);
+                };
+                let unsupported = |cx: &mut Self| {
+                    let msg = format!(
+                        "`&:{method}` on {} is not supported yet",
+                        cx.env.ruby_name(recv)
+                    );
+                    cx.error(e, msg)
+                };
+                if crate::mir::lowers_from_receiver(recv, None) {
+                    return unsupported(self);
+                }
+                let ty = self.call(e, &method, Some(recv.clone()), false, &[], true)?;
+                let resolved = self.checked.table.calls[&NodeId::of(e)].method;
+                if crate::mir::lowers_from_receiver(recv, Some(resolved)) {
+                    return unsupported(self);
+                }
+                record(&mut self.checked.table.node_types, e, ty.clone());
+                (Cow::Borrowed(yielded), Some(ty), "the method")
+            }
+        };
+        if takes != yielded {
+            let tys = |cx: &Self, ts: &[Ty]| {
+                let names: Vec<String> = ts.iter().map(|t| cx.env.ruby_name(t)).collect();
+                format!("({})", names.join(", "))
+            };
+            let msg = format!(
+                "{what} takes {}, but `{name}` yields {}",
+                tys(self, &takes),
+                tys(self, yielded)
+            );
+            return self.error(node, msg);
+        }
+        let gives = gives.filter(|_| used);
+        if used && gives.is_none() {
+            let msg = format!("{what} returns void, but `{name}` needs its value");
+            return self.error(node, msg);
+        }
+        if let (Some(w), Some(g)) = (want, &gives)
+            && w != g
+        {
+            let msg = format!(
+                "the block of `{name}` must return {}, got {}",
+                self.env.ruby_name(w),
+                self.env.ruby_name(g)
+            );
+            return self.error(node, msg);
+        }
+        Some((gives, Vec::new()))
     }
 
     // Not definitely assigned after the block: it may run zero times.
@@ -3048,7 +3176,16 @@ impl<'a> Checker<'a, '_> {
         let inferring = std::mem::replace(&mut self.inferring, sig.is_none());
         let jumps = std::mem::take(&mut self.jumps);
         let want_ret = ret.as_ref().filter(|_| !void);
+        let shadows = params.iter().any(|n| self.block_param == Some(*n));
+        let blk = if shadows {
+            self.block_param.take()
+        } else {
+            None
+        };
         let ty = self.statements(body, !void, want_ret);
+        if shadows {
+            self.block_param = blk;
+        }
         self.jumps = jumps;
         self.inferring = inferring;
         self.in_init = in_init;
