@@ -3,20 +3,37 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+# Not left running: a force push makes the older run's result useless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
 
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-26.04]
+        # Not macOS on PRs: its minutes cost 10x, so it runs only on main.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-26.04"]') || fromJSON('["ubuntu-26.04", "macos-26"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - run: cargo fmt --all --check
+        if: runner.os == 'Linux'
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
@@ -34,7 +51,11 @@ jobs:
           prefix=$(brew --prefix llvm@23 2>/dev/null || brew --prefix llvm)
           "$prefix/bin/llvm-config" --version | grep -q '^23\.'
           echo "LLVM_SYS_231_PREFIX=$prefix" >> "$GITHUB_ENV"
+      # Not saved from PRs: they restore main's cache, so the cache store
+      # keeps one entry per OS instead of one per branch.
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --all-targets -- -D warnings
+        if: runner.os == 'Linux'
       - run: cargo test
