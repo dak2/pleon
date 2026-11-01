@@ -545,8 +545,24 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                     .create_enum_attribute(kind, INACCESSIBLE_MEM_READWRITE),
             );
         }
+        if rf.returns_slot() {
+            self.add_attr(f, "nounwind");
+            self.add_value_attr(f, AttributeLoc::Return, "noundef", 0);
+            self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
+            self.add_value_attr(f, AttributeLoc::Return, "align", 8);
+            self.add_value_attr(f, AttributeLoc::Return, "dereferenceable", 8);
+            self.add_value_attr(f, AttributeLoc::Param(0), "noundef", 0);
+            self.add_value_attr(f, AttributeLoc::Param(0), "nonnull", 0);
+            self.add_value_attr(f, AttributeLoc::Param(1), "noundef", 0);
+            self.add_value_attr(f, AttributeLoc::Param(2), "noundef", 0);
+        }
         self.runtime_fns[rf as usize] = Some(f);
         f
+    }
+
+    fn add_value_attr(&self, f: FunctionValue<'ctx>, loc: AttributeLoc, name: &str, value: u64) {
+        let kind = Attribute::get_named_enum_kind_id(name);
+        f.add_attribute(loc, self.ctx.create_enum_attribute(kind, value));
     }
 
     fn add_zeroext(&self, f: FunctionValue<'ctx>, param: u32) {
@@ -1115,6 +1131,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let slot = self.slot_at(*arr, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.set(*dst, v);
+            }
+            Inst::ArraySet { arr, index, val } => {
+                let at = self.int(*index)?;
+                let slot = self.slot_at(*arr, at)?;
+                let v = self.get(*val)?;
+                self.b().build_store(slot, v).map_err(err)?;
+            }
+            Inst::SlotSet { slot, val } => {
+                let at = self.get(*slot)?.into_pointer_value();
+                let v = self.get(*val)?;
+                self.b().build_store(at, v).map_err(err)?;
             }
             Inst::ArrayPush { arr, val } => {
                 let slot = self.push_slot(*arr)?;

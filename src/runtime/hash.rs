@@ -210,13 +210,12 @@ pub unsafe fn free(h: *mut RHash) {
 /// # Safety
 /// `h` must be a live hash.
 pub unsafe fn objects(h: *const RHash, mut mark: impl FnMut(*mut Header)) {
-    use crate::{ELEM_ARRAY, ELEM_OBJECT, ELEM_STRING};
     unsafe {
         let h = &*h;
         // Not symbols: they are static.
         let keys = h.key_kind() == KEY_STRING;
         let elem = (h.header.flags >> ELEM_SHIFT) & 0xff;
-        let values = matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT);
+        let values = crate::holds_objects(elem);
         for at in 0..h.len as usize {
             if keys {
                 mark(h.key_at(at) as usize as *mut Header);

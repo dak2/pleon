@@ -69,10 +69,11 @@ pub enum RuntimeFn {
     RangeToA,
     RangeSum,
     StepError,
+    ArraySlot,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 43;
+    pub const COUNT: usize = 44;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -119,6 +120,7 @@ impl RuntimeFn {
             RuntimeFn::RangeToA => "pleon_rt_range_to_a",
             RuntimeFn::RangeSum => "pleon_rt_range_sum",
             RuntimeFn::StepError => "pleon_rt_step_error",
+            RuntimeFn::ArraySlot => "pleon_rt_array_slot",
         }
     }
 
@@ -149,6 +151,7 @@ impl RuntimeFn {
                 &[Repr::I64, Repr::I64]
             }
             RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
+            RuntimeFn::ArraySlot => &[Repr::Ptr, Repr::I64, Repr::I64],
             RuntimeFn::HashNew | RuntimeFn::RangeToA | RuntimeFn::RangeSum => {
                 &[Repr::I64, Repr::I64]
             }
@@ -184,7 +187,7 @@ impl RuntimeFn {
             | RuntimeFn::HashInsert
             | RuntimeFn::HashInsertObj => Some(Repr::I64),
             RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp | RuntimeFn::RangeSum => Some(Repr::I64),
-            RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
+            RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow | RuntimeFn::ArraySlot => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
             _ => None,
@@ -209,6 +212,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrBufPushStr
                 | RuntimeFn::StrBufPushInt
                 | RuntimeFn::ArrayGrow
+                | RuntimeFn::ArraySlot
                 | RuntimeFn::IntegerOverflow
                 | RuntimeFn::ZeroDivision
                 | RuntimeFn::IndexError
@@ -231,6 +235,10 @@ impl RuntimeFn {
 
     pub fn inaccessible_only(self) -> bool {
         matches!(self, RuntimeFn::RangeSum)
+    }
+
+    pub fn returns_slot(self) -> bool {
+        matches!(self, RuntimeFn::ArraySlot)
     }
 
     pub fn noreturn(self) -> bool {
@@ -512,6 +520,17 @@ pub enum Inst {
         arr: Value,
         val: Value,
     },
+    // Not bounds-checked: callers test the index against the length first.
+    ArraySet {
+        arr: Value,
+        index: Value,
+        val: Value,
+    },
+    // Not `ArraySet`: the slot comes from the runtime, not from an index.
+    SlotSet {
+        slot: Value,
+        val: Value,
+    },
     ArrayInit {
         arr: Value,
         index: u32,
@@ -642,6 +661,8 @@ impl Inst {
             | Inst::CallRuntime { dst, .. } => *dst,
             Inst::IvarSet { .. }
             | Inst::ArrayPush { .. }
+            | Inst::ArraySet { .. }
+            | Inst::SlotSet { .. }
             | Inst::ArraySetLen { .. }
             | Inst::EntrySet { .. }
             | Inst::ArrayInit { .. }
@@ -677,6 +698,9 @@ impl Inst {
                 | Inst::IToF { a, .. }
                 | Inst::FToI { a, .. } => (Some(*a), None, &[], &[]),
                 Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
+                Inst::ArraySet { arr, index, val } => {
+                    (Some(*arr), Some(*val), std::slice::from_ref(index), &[])
+                }
                 Inst::ArrayFetch {
                     arr: a, index: b, ..
                 }
@@ -691,6 +715,7 @@ impl Inst {
                 | Inst::EntrySet {
                     entry: a, val: b, ..
                 }
+                | Inst::SlotSet { slot: a, val: b }
                 | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
 
                 Inst::IAddNsw { a, b, .. }
@@ -1008,6 +1033,15 @@ impl Function {
                 self.operand(*arr, Repr::Ptr)?;
                 self.element(*val)
             }
+            Inst::ArraySet { arr, index, val } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*val)
+            }
+            Inst::SlotSet { slot, val } => {
+                self.operand(*slot, Repr::Raw)?;
+                self.element(*val)
+            }
             Inst::ArrayLen { dst: n, arr } | Inst::ArraySetLen { arr, len: n } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*n, Repr::I64)
@@ -1085,7 +1119,7 @@ impl Function {
 
     fn element(&self, v: Value) -> Result<(), String> {
         match self.known(v)? {
-            Repr::I64 | Repr::I8 | Repr::Ptr => Ok(()),
+            Repr::I64 | Repr::I8 | Repr::Ptr | Repr::Tagged => Ok(()),
             r => Err(format!("{v} is {r:?}, which no array slot holds")),
         }
     }
@@ -1538,8 +1572,10 @@ impl fmt::Display for Inst {
             Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
             Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
+            Inst::ArraySet { arr, index, val } => write!(f, "array.set {arr}, {index}, {val}"),
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
+            Inst::SlotSet { slot, val } => write!(f, "slot.set {slot}, {val}"),
             Inst::ArraySetLen { arr, len } => write!(f, "array.setlen {arr}, {len}"),
             Inst::HashLen { hash, .. } => write!(f, "hash.len {hash}"),
             Inst::HashEntry { hash, index, .. } => write!(f, "hash.entry {hash}, {index}"),
@@ -3387,6 +3423,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.push(Inst::ArrayPush { arr, val });
                 return Some(arr);
             }
+            MethodId::ARRAY_SET => return Some(self.array_set(node, operands)),
             MethodId::ARRAY_AT
             | MethodId::ARRAY_FIRST
             | MethodId::ARRAY_LAST
@@ -3886,6 +3923,96 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             last = self.expr(&stmt);
         }
         last
+    }
+
+    // Not a runtime call per store: an index inside the array is one unsigned
+    // compare, an append is an inline push and a negative index within range
+    // is one add; only padding and errors go out of line.
+    fn array_set(&mut self, node: &Node<'pr>, operands: &[Value]) -> Value {
+        let (arr, index, val) = (operands[0], operands[1], operands[2]);
+        let call = node.as_call_node().expect("`[]=` is a call");
+        let recv = call.receiver().expect("checked receiver");
+        let pad = matches!(self.ty(&recv), Ty::Array(e) if e.has_nil());
+        let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let inside = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ult,
+            a: index,
+            b: len,
+        });
+        let (t, e) = self.split(inside);
+        let before = self.vars.clone();
+        self.cur = t;
+        self.push(Inst::ArraySet { arr, index, val });
+        let t = self.arm(None, before);
+        self.cur = e;
+        let at_end = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a: index,
+            b: len,
+        });
+        let (push, far) = self.split(at_end);
+        let before = self.vars.clone();
+        self.cur = push;
+        self.push(Inst::ArrayPush { arr, val });
+        let push = self.arm(None, before);
+        self.cur = far;
+        let before = self.vars.clone();
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let negative = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Lt,
+            a: index,
+            b: zero,
+        });
+        let (from_end, slow) = (self.f.new_block(), self.f.new_block());
+        self.push(Inst::Branch {
+            cond: negative,
+            then_: Box::new((from_end, smallvec![])),
+            else_: Box::new((slow, smallvec![])),
+        });
+        self.cur = from_end;
+        let adjusted = self.value(Repr::I64, |dst| Inst::IAddNsw {
+            dst,
+            a: index,
+            b: len,
+        });
+        let in_range = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ult,
+            a: adjusted,
+            b: len,
+        });
+        let wrapped = self.f.new_block();
+        self.push(Inst::Branch {
+            cond: in_range,
+            then_: Box::new((wrapped, smallvec![])),
+            else_: Box::new((slow, smallvec![])),
+        });
+        self.cur = wrapped;
+        self.push(Inst::ArraySet {
+            arr,
+            index: adjusted,
+            val,
+        });
+        let wrapped = self.arm(None, before);
+        self.cur = slow;
+        let pad = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(pad),
+        });
+        let slot = self.value(Repr::Raw, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArraySlot,
+            args: smallvec![arr, index, pad],
+        });
+        self.push(Inst::SlotSet { slot, val });
+        let slow = self.arm(None, Vec::new());
+        self.join([push, wrapped, slow], None);
+        let e = self.arm(None, Vec::new());
+        self.join([t, e], None);
+        val
     }
 
     // Not `ArrayFetch`: outside the array Ruby gives nil instead of raising.

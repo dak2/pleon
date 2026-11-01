@@ -1434,7 +1434,9 @@ impl Ty {
     }
 
     pub fn array_elem_kind(&self) -> Option<u32> {
-        use pleon_runtime::{ELEM_ARRAY, ELEM_BOOL, ELEM_INT, ELEM_OBJECT, ELEM_STRING};
+        use pleon_runtime::{
+            ELEM_ARRAY, ELEM_BOOL, ELEM_INT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED,
+        };
         match self {
             Ty::Int => Some(ELEM_INT),
             Ty::Bool => Some(ELEM_BOOL),
@@ -1442,6 +1444,7 @@ impl Ty {
             Ty::String | Ty::Symbol => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
             Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) => Some(ELEM_OBJECT),
+            Ty::Union(_) => Some(ELEM_TAGGED),
             _ => None,
         }
     }
@@ -1752,13 +1755,9 @@ mod tests {
         let (env, diags) = load(
             "class Object\n  def f: (Hash[Symbol, Array[Integer]] h) -> Hash[String, bool]\n  def g: (Hash[Float, Integer] h) -> void\n  def h: (Hash[Integer, Integer?] h) -> void\nend\n",
         );
-        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert_eq!(diags.len(), 1, "{diags:?}");
         assert!(
             diags[0].contains("`Hash[Float, Integer]` is not supported"),
-            "{diags:?}"
-        );
-        assert!(
-            diags[1].contains("`Hash[Integer, Integer?]` is not supported"),
             "{diags:?}"
         );
         let f = &env.object_methods["f"];
@@ -1942,7 +1941,7 @@ end
     #[test]
     fn resolves_optional_and_union_types() {
         let (env, diags) = load(
-            "class P\nend\nclass Object\n  def f: (Integer?, P | nil, String | Integer | nil) -> (Integer | Integer)\n  def g: (Array[Integer] | Array[String]) -> void\n  def h: (Array[Integer?]) -> void\nend\n",
+            "class P\nend\nclass Object\n  def f: (Integer?, P | nil, String | Integer | nil) -> (Integer | Integer)\n  def g: (Array[Integer] | Array[String]) -> void\n  def h: (Array[Integer?]) -> Array[String | Integer]\nend\n",
         );
         let p = Ty::Instance(env.class_named("P").unwrap(), Box::new([]));
         let f = &env.object_methods["f"];
@@ -1957,9 +1956,11 @@ end
         assert_eq!(f.sig.ret, Ty::Int);
         let names: Vec<_> = f.sig.params.iter().map(|t| env.ruby_name(t)).collect();
         assert_eq!(names, ["Integer?", "P?", "Integer | String | nil"]);
-        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert_eq!(diags.len(), 1, "{diags:?}");
         assert!(diags[0].contains("`Array[Integer] | Array[String]` is not supported"));
-        assert!(diags[1].contains("`Array[Integer?]` is not supported"));
+        let h = &env.object_methods["h"];
+        let opt = Ty::union([Ty::Int, Ty::Nil]);
+        assert_eq!(h.sig.params, [Ty::Array(Box::new(opt))]);
     }
 
     #[test]

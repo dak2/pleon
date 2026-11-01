@@ -1,0 +1,13 @@
+class Memo
+  @slots: Array[Integer?]
+
+  def initialize: () -> void
+  def remember: (Integer n, Integer value) -> void
+  def recall: (Integer n) -> Integer?
+end
+
+class Object
+  def fib_table: (Integer n) -> Array[Integer]
+  def count_known: (Array[String?] names) -> Integer
+  def set_from_end: (Array[Integer] a, Integer k) -> Array[Integer]
+end

@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const "ann"
   v1 = const 48
-  v2 = const 16
+  v2 = const 17
   v3 = const class [0, 2]
   v4 = call.runtime alloc(v1, v2, v3)
   call f5(v4, v0)

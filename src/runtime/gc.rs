@@ -10,8 +10,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::{
-    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_ARRAY, ELEM_OBJECT, ELEM_SHIFT,
-    ELEM_STRING, FLAG_STATIC, Header, RArray,
+    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_SHIFT, FLAG_STATIC, Header, RArray,
 };
 
 pub const FLAG_MARK: u32 = 4;
@@ -181,7 +180,7 @@ impl Heap {
                 CLASS_ARRAY => {
                     let arr = obj.cast::<RArray>();
                     let elem = ((*obj).flags >> ELEM_SHIFT) & 0xff;
-                    if matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT) {
+                    if crate::holds_objects(elem) {
                         for i in 0..(*arr).len as usize {
                             self.mark((*arr).ptr.add(i).cast::<*mut Header>().read());
                         }
@@ -237,7 +236,7 @@ unsafe fn free(obj: *mut Header, layout: Layout, poison: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ELEM_SHIFT, RString, pleon_rt_alloc, pleon_rt_array_grow, pleon_rt_array_new};
+    use crate::{ELEM_STRING, RString, pleon_rt_alloc, pleon_rt_array_grow, pleon_rt_array_new};
 
     // Not parallel: `pleon_gc_top` is one global, and a frame pushed by one
     // test must not be walked by another thread's collection.
