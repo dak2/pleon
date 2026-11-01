@@ -1,0 +1,93 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 2
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  array.init v4, 1, v1
+  v5 = const 1
+  v6 = const 5
+  v7 = array.len v4
+  v8 = icmp.ult v5, v7
+  br v8, b1, b2
+b1:
+  array.set v4, v5, v6
+  jump b9
+b2:
+  v9 = icmp.eq v5, v7
+  br v9, b3, b4
+b3:
+  array.push v4, v6
+  jump b8
+b4:
+  v10 = const 0
+  v11 = icmp.slt v5, v10
+  br v11, b5, b6
+b5:
+  v12 = iadd.nsw v5, v7
+  v13 = icmp.ult v12, v7
+  br v13, b7, b6
+b6:
+  v14 = const 0
+  v15 = call.runtime array_slot(v4, v5, v14)
+  slot.set v15, v6
+  jump b8
+b7:
+  array.set v4, v12, v6
+  jump b8
+b8:
+  jump b9
+b9:
+  v16 = array.len v4
+  v17 = const -1
+  v18 = iadd.nsw v16, v17
+  v19 = icmp.ult v18, v16
+  br v19, b10, b11
+b10:
+  v20 = array.get v4, v18
+  v21 = box.int v20
+  jump b12(v21)
+b11:
+  v22 = const nil
+  jump b12(v22)
+b12(v23: Tagged):
+  call.runtime puts_tagged(v23)
+  v24 = const 4
+  v25 = const 9
+  v26 = array.len v4
+  v27 = icmp.ult v24, v26
+  br v27, b13, b14
+b13:
+  array.set v4, v24, v25
+  jump b21
+b14:
+  v28 = icmp.eq v24, v26
+  br v28, b15, b16
+b15:
+  array.push v4, v25
+  jump b20
+b16:
+  v29 = const 0
+  v30 = icmp.slt v24, v29
+  br v30, b17, b18
+b17:
+  v31 = iadd.nsw v24, v26
+  v32 = icmp.ult v31, v26
+  br v32, b19, b18
+b18:
+  v33 = const 0
+  v34 = call.runtime array_slot(v4, v24, v33)
+  slot.set v34, v25
+  jump b20
+b19:
+  array.set v4, v31, v25
+  jump b20
+b20:
+  jump b21
+b21:
+  v35 = array.len v4
+  call.runtime puts_i64(v35)
+  ret
+}

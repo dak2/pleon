@@ -1,0 +1,1 @@
+IndexError: index 4 would pad the array with nil, which it cannot hold

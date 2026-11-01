@@ -111,6 +111,7 @@ impl MethodId {
     pub const RANGE_SUM: MethodId = MethodId(76);
     pub const RANGE_EACH: MethodId = MethodId(77);
     pub const RANGE_STEP: MethodId = MethodId(78);
+    pub const ARRAY_SET: MethodId = MethodId(79);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -433,14 +434,27 @@ struct Sigs(Vec<Rc<FnSig>>);
 
 impl Sigs {
     fn get(&mut self, param: Option<&Ty>, ret: &Ty) -> Rc<FnSig> {
-        let found = self.0.iter().find(|s| {
-            s.params == param.map(std::slice::from_ref).unwrap_or_default() && s.ret == *ret
-        });
+        self.get_all(param.map(std::slice::from_ref).unwrap_or_default(), ret)
+    }
+
+    fn get_int_and(&mut self, elem: &Ty) -> Rc<FnSig> {
+        let found = self
+            .0
+            .iter()
+            .find(|s| matches!(&s.params[..], [Ty::Int, p] if p == elem) && s.ret == *elem);
+        if let Some(s) = found {
+            return Rc::clone(s);
+        }
+        self.get_all(&[Ty::Int, elem.clone()], elem)
+    }
+
+    fn get_all(&mut self, params: &[Ty], ret: &Ty) -> Rc<FnSig> {
+        let found = self.0.iter().find(|s| s.params == params && s.ret == *ret);
         if let Some(s) = found {
             return Rc::clone(s);
         }
         let sig = Rc::new(FnSig {
-            params: param.into_iter().cloned().collect(),
+            params: params.to_vec(),
             ret: ret.clone(),
         });
         self.0.push(Rc::clone(&sig));
@@ -2353,8 +2367,17 @@ impl<'a> Checker<'a, '_> {
             (method, 0, Rc::new(FnSig { params, ret }))
         } else if let Some(Ty::Array(elem)) = &site.receiver {
             let opt;
-            let (method, param, ret) = match name {
-                "fetch" => (MethodId::ARRAY_FETCH, Some(&Ty::Int), &**elem),
+            let mut set_sig = None;
+            let (method, params, ret): (_, &[Ty], _) = match name {
+                "[]=" => {
+                    set_sig = Some(self.sigs.get_int_and(elem));
+                    (MethodId::ARRAY_SET, &[][..], &**elem)
+                }
+                "fetch" => (
+                    MethodId::ARRAY_FETCH,
+                    std::slice::from_ref(&Ty::Int),
+                    &**elem,
+                ),
                 // Not `T` like RBS core: Ruby gives nil outside the array.
                 "[]" | "first" | "last" | "pop" => {
                     opt = Ty::union([(**elem).clone(), Ty::Nil]);
@@ -2364,26 +2387,30 @@ impl<'a> Checker<'a, '_> {
                         "last" => MethodId::ARRAY_LAST,
                         _ => MethodId::ARRAY_POP,
                     };
-                    (method, (name == "[]").then_some(&Ty::Int), &opt)
-                }
-                // Not supported: it pads with nil, which only `Array[T?]` can hold.
-                "[]=" => {
-                    let msg = "`Array#[]=` is not supported yet; use `<<`";
-                    return self.error(node, msg);
+                    let params = if name == "[]" {
+                        std::slice::from_ref(&Ty::Int)
+                    } else {
+                        &[]
+                    };
+                    (method, params, &opt)
                 }
                 "<<" | "push" => (
                     MethodId::ARRAY_PUSH,
-                    Some(&**elem),
+                    std::slice::from_ref(&**elem),
                     site.receiver.as_ref().expect("matched"),
                 ),
-                "size" | "length" => (MethodId::ARRAY_SIZE, None, &Ty::Int),
-                "empty?" => (MethodId::ARRAY_EMPTY, None, &Ty::Bool),
+                "size" | "length" => (MethodId::ARRAY_SIZE, &[][..], &Ty::Int),
+                "empty?" => (MethodId::ARRAY_EMPTY, &[][..], &Ty::Bool),
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
                     return self.error(node, format!("undefined method `{name}` for {on}"));
                 }
             };
-            (method, 0, self.sigs.get(param, ret))
+            (
+                method,
+                0,
+                set_sig.unwrap_or_else(|| self.sigs.get_all(params, ret)),
+            )
         } else if let Some(array @ Ty::Array(_)) = first
             .as_ref()
             .filter(|_| site.receiver.is_none() && name == "puts")

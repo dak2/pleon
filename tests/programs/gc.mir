@@ -12,7 +12,7 @@ b0:
   call.runtime puts_str(v6)
   v7 = const "root"
   v8 = const 32
-  v9 = const 22
+  v9 = const 23
   v10 = const class [0, 1]
   v11 = call.runtime alloc(v8, v9, v10)
   call f2(v11, v7)
@@ -27,13 +27,13 @@ b2:
   v17 = call.runtime int_to_s(v13)
   v18 = call.runtime str_concat(v16, v17)
   v19 = const 32
-  v20 = const 22
+  v20 = const 23
   v21 = const class [0, 1]
   v22 = call.runtime alloc(v19, v20, v21)
   call f2(v22, v18)
   v23 = const "leaf"
   v24 = const 32
-  v25 = const 22
+  v25 = const 23
   v26 = const class [0, 1]
   v27 = call.runtime alloc(v24, v25, v26)
   call f2(v27, v23)

@@ -2,12 +2,12 @@ fn main {
 b0:
   v0 = const 7
   v1 = const 24
-  v2 = const 19
+  v2 = const 20
   v3 = const class []
   v4 = call.runtime alloc(v1, v2, v3)
   call f1(v4, v0)
   v5 = const 32
-  v6 = const 20
+  v6 = const 21
   v7 = const class [0]
   v8 = call.runtime alloc(v5, v6, v7)
   call f3(v8, v4)

@@ -60,6 +60,13 @@ pub const ELEM_BOOL: u32 = 1;
 pub const ELEM_STRING: u32 = 2;
 pub const ELEM_ARRAY: u32 = 3;
 pub const ELEM_OBJECT: u32 = 4;
+// Not a kind per union: GC and `puts` read the tag, and a nilable object's
+// null is the tagged nil.
+pub const ELEM_TAGGED: u32 = 5;
+
+pub fn holds_objects(elem: u32) -> bool {
+    matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED)
+}
 
 // A hash's key kind, above its value's element kind: keys are compared and
 // hashed by value for Integer, by address for Symbol, by bytes for String.
@@ -142,10 +149,16 @@ impl RString {
     }
 }
 
-fn capacity_overflow() -> ! {
+#[cold]
+#[inline(never)]
+fn raise(msg: std::fmt::Arguments<'_>) -> ! {
     pleon_rt_shutdown();
-    eprintln!("NoMemoryError: failed to allocate memory");
+    eprintln!("{msg}");
     std::process::exit(1);
+}
+
+fn capacity_overflow() -> ! {
+    raise(format_args!("NoMemoryError: failed to allocate memory"))
 }
 
 #[unsafe(no_mangle)]
@@ -260,18 +273,50 @@ pub unsafe extern "C" fn pleon_rt_array_grow(arr: *mut RArray) -> *mut u64 {
     }
 }
 
+/// The slot `arr[index] = v` stores to, out of line: a negative index, an
+/// append, or a gap that `pad` (nonzero for a nilable element) fills with nil.
+///
+/// # Safety
+/// `arr` must be a live array.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_slot(arr: *mut RArray, index: i64, pad: i64) -> *mut u64 {
+    // SAFETY: generated code passes a live array; reserving keeps its address.
+    unsafe {
+        let len = (*arr).len;
+        let at = if index < 0 { index + len } else { index };
+        if at < 0 {
+            raise(format_args!(
+                "IndexError: index {index} too small for array; minimum: -{len}"
+            ));
+        }
+        if at >= len {
+            // Not Ruby's padding: nil does not fit the element type.
+            if at > len && pad == 0 {
+                raise(format_args!(
+                    "IndexError: index {index} would pad the array with nil, which it cannot hold"
+                ));
+            }
+            let need = (at.checked_add(1).and_then(|n| usize::try_from(n).ok()))
+                .unwrap_or_else(|| capacity_overflow());
+            reserve(arr, need);
+            std::slice::from_raw_parts_mut((*arr).ptr.add(len as usize), (at - len) as usize)
+                .fill(TAG_NIL);
+            (*arr).len = need as i64;
+        }
+        (*arr).ptr.add(at as usize)
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_index_error(index: i64, len: i64) -> ! {
     index_error(index, len)
 }
 
 fn index_error(index: i64, len: i64) -> ! {
-    pleon_rt_shutdown();
-    eprintln!(
+    raise(format_args!(
         "IndexError: index {index} outside of array bounds: {}...{len}",
         -len
-    );
-    std::process::exit(1);
+    ))
 }
 
 /// # Safety
@@ -323,6 +368,12 @@ unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
                 unsafe { puts_array(out, slot as usize as *const RArray) };
             }
         }
+        ELEM_TAGGED => {
+            for &slot in slots {
+                // SAFETY: each slot holds a tagged value of a printable union.
+                unsafe { puts_tagged(out, slot) };
+            }
+        }
         _ => unreachable!("the checker rejects `puts` of objects"),
     }
 }
@@ -352,26 +403,47 @@ pub extern "C" fn pleon_rt_box_int(value: i64) -> *mut RInteger {
 /// `value` must be a tagged value of a printable union.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_puts_tagged(value: u64) {
-    match value {
-        TAG_NIL => with_stdout(|out| {
-            let _ = out.write_all(b"\n");
-        }),
-        TAG_FALSE => pleon_rt_puts_bool(0),
-        TAG_TRUE => pleon_rt_puts_bool(1),
-        v if v & TAG_INT != 0 => pleon_rt_puts_i64(v as i64 >> 1),
+    // SAFETY: the caller passes a tagged value of a printable union.
+    with_stdout(|out| unsafe { puts_tagged(out, value) });
+}
+
+// SAFETY: `value` must be a tagged value of a printable union.
+unsafe fn puts_tagged(out: &mut BufWriter<Stdout>, value: u64) {
+    let _ = match value {
+        TAG_NIL => out.write_all(b"\n"),
+        TAG_FALSE => out.write_all(b"false\n"),
+        TAG_TRUE => out.write_all(b"true\n"),
+        v if v & TAG_INT != 0 => write_i64_line(out, v as i64 >> 1),
         v => {
             let obj = v as usize as *const Header;
             // SAFETY: the word is a live object of a printable member.
             unsafe {
                 match (*obj).class_id {
-                    CLASS_INTEGER => pleon_rt_puts_i64((*obj.cast::<RInteger>()).value),
-                    CLASS_STRING | CLASS_SYMBOL => pleon_rt_puts_str(obj.cast()),
-                    CLASS_ARRAY => pleon_rt_puts_array(obj.cast()),
+                    CLASS_INTEGER => write_i64_line(out, (*obj.cast::<RInteger>()).value),
+                    CLASS_STRING | CLASS_SYMBOL => write_str_line(out, RString::bytes(obj.cast())),
+                    CLASS_ARRAY => {
+                        puts_array(out, obj.cast());
+                        Ok(())
+                    }
                     c => unreachable!("class {c} is not printable"),
                 }
             }
         }
+    };
+}
+
+fn write_i64_line(out: &mut BufWriter<Stdout>, value: i64) -> std::io::Result<()> {
+    let mut buf = itoa::Buffer::new();
+    out.write_all(buf.format(value).as_bytes())?;
+    out.write_all(b"\n")
+}
+
+fn write_str_line(out: &mut BufWriter<Stdout>, bytes: &[u8]) -> std::io::Result<()> {
+    out.write_all(bytes)?;
+    if bytes.last() != Some(&b'\n') {
+        out.write_all(b"\n")?;
     }
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
@@ -731,6 +803,20 @@ pub extern "C" fn pleon_rt_integer_overflow() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn array_slots_append_pad_and_count_from_the_end() {
+        let arr = pleon_rt_array_new(2, i64::from(ELEM_TAGGED));
+        // SAFETY: `arr` is a live array of two slots.
+        unsafe {
+            *pleon_rt_array_slot(arr, -1, 1) = 7;
+            *pleon_rt_array_slot(arr, 2, 0) = 9;
+            *pleon_rt_array_slot(arr, 5, 1) = 11;
+            let a = &*arr;
+            let slots = std::slice::from_raw_parts(a.ptr, a.len as usize);
+            assert_eq!(slots[1..], [7, 9, TAG_NIL, TAG_NIL, 11]);
+        }
+    }
 
     #[test]
     fn ranges_sum_and_count_without_overflowing_on_the_way() {

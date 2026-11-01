@@ -1,13 +1,13 @@
 fn main {
 b0:
   v0 = const 16
-  v1 = const 40
+  v1 = const 41
   v2 = const class []
   v3 = call.runtime alloc(v0, v1, v2)
   v4 = call f4(v3)
   call.runtime puts_i64(v4)
   v5 = const 24
-  v6 = const 41
+  v6 = const 42
   v7 = const class []
   v8 = call.runtime alloc(v5, v6, v7)
   call f5(v8)
