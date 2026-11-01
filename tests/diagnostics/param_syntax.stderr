@@ -1,0 +1,3 @@
+tests/diagnostics/param_syntax.rb:1:23: error: `yield` in a default value is not supported
+tests/diagnostics/param_syntax.rb:6:8: error: only `name: value` keyword arguments are supported yet
+tests/diagnostics/param_syntax.rb:7:8: error: only `name: value` keyword arguments are supported yet

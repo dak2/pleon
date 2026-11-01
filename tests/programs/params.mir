@@ -1,0 +1,370 @@
+fn main {
+b0:
+  v0 = const "Ruby"
+  v1 = const nil
+  v2 = const nil
+  v3 = const 0
+  v4 = call f1(v0, v1, v2, v3)
+  call.runtime puts_str(v4)
+  v5 = const "Ruby"
+  v6 = const "Hi"
+  v7 = const nil
+  v8 = const 1
+  v9 = call f1(v5, v6, v7, v8)
+  call.runtime puts_str(v9)
+  v10 = const "Ruby"
+  v11 = const "?"
+  v12 = const nil
+  v13 = const 2
+  v14 = call f1(v10, v12, v11, v13)
+  call.runtime puts_str(v14)
+  v15 = const "Ruby"
+  v16 = const "Hey"
+  v17 = const "."
+  v18 = const 3
+  v19 = call f1(v15, v16, v17, v18)
+  call.runtime puts_str(v19)
+  v20 = const 3
+  v21 = const 0
+  v22 = const 0
+  v23 = call f2(v20, v21, v22)
+  call.runtime puts_i64(v23)
+  v24 = const 2
+  v25 = const 5
+  v26 = const 1
+  v27 = call f2(v25, v24, v26)
+  call.runtime puts_i64(v27)
+  v28 = const 1.5
+  v29 = const 0.0
+  v30 = const 0
+  v31 = call f3(v28, v29, v30)
+  call.runtime puts_f64(v31)
+  v32 = const 1.5
+  v33 = const 4.0
+  v34 = const 1
+  v35 = call f3(v32, v33, v34)
+  call.runtime puts_f64(v35)
+  v36 = const 10
+  v37 = const 0
+  v38 = const 0
+  v39 = const 0
+  v40 = call f4(v37, v36, v38, v39)
+  call.runtime puts_i64(v40)
+  v41 = const 5
+  v42 = const 10
+  v43 = const 2
+  v44 = const 3
+  v45 = call f4(v41, v42, v43, v44)
+  call.runtime puts_i64(v45)
+  v46 = const 10
+  v47 = const 20
+  v48 = const 3
+  v49 = call f6(v46, v47, v48)
+  call.runtime puts_i64(v49)
+  v50 = const 5
+  v51 = const 0
+  v52 = const 2
+  v53 = call f6(v51, v50, v52)
+  call.runtime puts_i64(v53)
+  v54 = const 0
+  v55 = const 0
+  v56 = const 0
+  v57 = call f6(v54, v55, v56)
+  call.runtime puts_i64(v57)
+  v58 = const 0
+  v59 = const 0
+  v60 = const 0
+  v61 = const 32
+  v62 = const 27
+  v63 = const class []
+  v64 = call.runtime alloc(v61, v62, v63)
+  call f8(v64, v58, v59, v60)
+  v65 = call f9(v64)
+  call.runtime puts_str(v65)
+  v66 = const 7
+  v67 = const 0
+  v68 = const 2
+  v69 = const 32
+  v70 = const 27
+  v71 = const class []
+  v72 = call.runtime alloc(v69, v70, v71)
+  call f8(v72, v67, v66, v68)
+  v73 = call f9(v72)
+  call.runtime puts_str(v73)
+  v74 = const 1
+  v75 = const 2
+  v76 = const 3
+  v77 = const 32
+  v78 = const 27
+  v79 = const class []
+  v80 = call.runtime alloc(v77, v78, v79)
+  call f8(v80, v74, v75, v76)
+  v81 = const 0
+  v82 = const 0
+  v83 = const 0
+  v84 = call f10(v80, v81, v82, v83)
+  v85 = call f9(v84)
+  call.runtime puts_str(v85)
+  v86 = const 0
+  v87 = const 0
+  v88 = const 0
+  v89 = const 32
+  v90 = const 27
+  v91 = const class []
+  v92 = call.runtime alloc(v89, v90, v91)
+  call f8(v92, v86, v87, v88)
+  v93 = const 3
+  v94 = const 0
+  v95 = const 1
+  v96 = call f10(v92, v93, v94, v95)
+  v97 = call f9(v96)
+  call.runtime puts_str(v97)
+  v98 = const 0
+  v99 = const 0
+  v100 = const 0
+  v101 = const 32
+  v102 = const 27
+  v103 = const class []
+  v104 = call.runtime alloc(v101, v102, v103)
+  call f8(v104, v98, v99, v100)
+  v105 = const 5
+  v106 = const 0
+  v107 = const 2
+  v108 = call f10(v104, v106, v105, v107)
+  v109 = call f9(v108)
+  call.runtime puts_str(v109)
+  v110 = const 5
+  v111 = const 1
+  v112 = const 0
+  jump b1(v110, v111, v112)
+b1(v113: I64, v114: I64, v115: I64):
+  v116 = icmp.slt v115, v113
+  br v116, b2, b3
+b2:
+  call.runtime puts_i64(v115)
+  v117 = iadd.ovf v115, v114 else b4
+  jump b1(v113, v114, v117)
+b3:
+  jump b5
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5:
+  v118 = const 6
+  v119 = const 3
+  v120 = const 0
+  jump b6(v118, v119, v120)
+b6(v121: I64, v122: I64, v123: I64):
+  v124 = icmp.slt v123, v121
+  br v124, b7, b8
+b7:
+  call.runtime puts_i64(v123)
+  v125 = iadd.ovf v123, v122 else b4
+  jump b6(v121, v122, v125)
+b8:
+  jump b9
+b9:
+  ret
+}
+fn salute {
+b0(v0: Ptr, v1: Ptr, v2: Ptr, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const "Hello"
+  jump b3(v5)
+b3(v6: Ptr):
+  v7 = hasbit v3, 1
+  br v7, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  v8 = const "!"
+  jump b6(v8)
+b6(v9: Ptr):
+  v10 = const ", "
+  v11 = const 2
+  v12 = call.runtime strbuf_new(v11)
+  call.runtime strbuf_push_str(v12, v6)
+  call.runtime strbuf_push_str(v12, v10)
+  call.runtime strbuf_push_str(v12, v0)
+  call.runtime strbuf_push_str(v12, v9)
+  v13 = call.runtime strbuf_finish(v12)
+  ret v13
+}
+fn area {
+b0(v0: I64, v1: I64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v0)
+b3(v4: I64):
+  v5 = imul.ovf v0, v4 else b4
+  ret v5
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn scale {
+b0(v0: F64, v1: F64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const 2.0
+  jump b3(v4)
+b3(v5: F64):
+  v6 = fmul v0, v5
+  ret v6
+}
+fn count {
+b0(v0: I64, v1: I64, v2: I64, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v0)
+b2:
+  v5 = const 0
+  jump b3(v5)
+b3(v6: I64):
+  v7 = hasbit v3, 1
+  br v7, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  v8 = const 1
+  jump b6(v8)
+b6(v9: I64):
+  v10 = const 0
+  jump b7(v10, v6)
+b7(v11: I64, v12: I64):
+  v13 = icmp.slt v12, v1
+  br v13, b8, b9
+b8:
+  v14 = const 1
+  v15 = iadd.ovf v11, v14 else b10
+  v16 = iadd.ovf v12, v9 else b10
+  jump b7(v15, v16)
+b9:
+  ret v11
+b10:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn noisy {
+b0(v0: I64):
+  v1 = const "default "
+  v2 = const 8
+  v3 = call.runtime strbuf_new(v2)
+  call.runtime strbuf_push_str(v3, v1)
+  call.runtime strbuf_push_int(v3, v0)
+  v4 = call.runtime strbuf_finish(v3)
+  call.runtime puts_str(v4)
+  ret v0
+}
+fn choose {
+b0(v0: I64, v1: I64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v0)
+b2:
+  v4 = const 1
+  v5 = call f5(v4)
+  jump b3(v5)
+b3(v6: I64):
+  v7 = hasbit v2, 1
+  br v7, b4, b5
+b4:
+  jump b6(v1)
+b5:
+  v8 = const 2
+  v9 = call f5(v8)
+  jump b6(v9)
+b6(v10: I64):
+  v11 = iadd.ovf v6, v10 else b7
+  ret v11
+b7:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn each_step {
+b0:
+  unreachable
+}
+fn Spot#initialize {
+b0(v0: Ptr, v1: I64, v2: I64, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 0
+  jump b3(v5)
+b3(v6: I64):
+  v7 = hasbit v3, 1
+  br v7, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  v8 = const 0
+  jump b6(v8)
+b6(v9: I64):
+  ivar.set v0, 16, v6
+  ivar.set v0, 24, v9
+  ret
+}
+fn Spot#to_s {
+b0(v0: Ptr):
+  v1 = const "("
+  v2 = ivar.get v0, 16
+  v3 = const ", "
+  v4 = ivar.get v0, 24
+  v5 = const ")"
+  v6 = const 4
+  v7 = call.runtime strbuf_new(v6)
+  call.runtime strbuf_push_str(v7, v1)
+  call.runtime strbuf_push_int(v7, v2)
+  call.runtime strbuf_push_str(v7, v3)
+  call.runtime strbuf_push_int(v7, v4)
+  call.runtime strbuf_push_str(v7, v5)
+  v8 = call.runtime strbuf_finish(v7)
+  ret v8
+}
+fn Spot#shift {
+b0(v0: Ptr, v1: I64, v2: I64, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 1
+  jump b3(v5)
+b3(v6: I64):
+  v7 = hasbit v3, 1
+  br v7, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  jump b6(v6)
+b6(v8: I64):
+  v9 = ivar.get v0, 16
+  v10 = iadd.ovf v9, v6 else b7
+  v11 = ivar.get v0, 24
+  v12 = iadd.ovf v11, v8 else b7
+  v13 = const 3
+  v14 = const 32
+  v15 = const 27
+  v16 = const class []
+  v17 = call.runtime alloc(v14, v15, v16)
+  call f8(v17, v10, v12, v13)
+  ret v17
+b7:
+  call.runtime integer_overflow()
+  unreachable
+}

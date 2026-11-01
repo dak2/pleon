@@ -3,7 +3,8 @@ use std::fmt::{self, Write};
 use std::rc::Rc;
 
 use ruby_prism::{
-    BlockNode, CallNode, ClassNode, DefNode, IntegerNode, Location, Node, NodeList, StatementsNode,
+    BlockNode, CallNode, ClassNode, DefNode, IntegerNode, KeywordHashNode, Location, Node,
+    NodeList, StatementsNode, Visit,
 };
 
 use smallvec::SmallVec;
@@ -122,6 +123,7 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         unit,
         diags: Vec::new(),
         in_def: false,
+        in_default: false,
         in_class: false,
     };
     let mut leading = true;
@@ -230,6 +232,7 @@ struct Validator<'a, 'u> {
     unit: &'a SourceUnit<'u>,
     diags: Vec<Diagnostic>,
     in_def: bool,
+    in_default: bool,
     in_class: bool,
 }
 
@@ -279,19 +282,17 @@ impl Validator<'_, '_> {
             return self.error(node, "singleton methods are not supported yet");
         }
         if let Some(p) = def.parameters() {
-            let only_required = p.optionals().iter().next().is_none()
-                && p.rest().is_none()
+            let supported = p.rest().is_none()
                 && p.posts().iter().next().is_none()
-                && p.keywords().iter().next().is_none()
                 && p.keyword_rest().is_none()
                 && p.block().is_none()
                 && p.requireds()
                     .iter()
                     .all(|r| r.as_required_parameter_node().is_some());
-            if !only_required {
+            if !supported {
                 return self.error(
                     node,
-                    "only required positional parameters are supported yet",
+                    "only required, optional and keyword parameters are supported yet",
                 );
             }
         }
@@ -303,6 +304,20 @@ impl Validator<'_, '_> {
             },
         };
         self.in_def = true;
+        // Not `yield` in a default: a method with a block is inlined at each
+        // call, before its block is bound.
+        self.in_default = true;
+        for p in def_params(def) {
+            if let Some(value) = p.default {
+                let mut writes = LocalWrite(None);
+                writes.visit(&value);
+                if let Some(at) = writes.0 {
+                    self.error_at(&at, "assignment in a default value is not supported yet");
+                }
+                self.expr(&value);
+            }
+        }
+        self.in_default = false;
         self.statements(body);
         self.in_def = false;
     }
@@ -419,6 +434,9 @@ impl Validator<'_, '_> {
         } else if let Some(y) = node.as_yield_node() {
             if !self.in_def {
                 return self.error(node, "`yield` outside a method is not supported");
+            }
+            if self.in_default {
+                return self.error(node, "`yield` in a default value is not supported");
             }
             let args = y.arguments();
             let positional = args.as_ref().is_none_or(|a| {
@@ -548,11 +566,24 @@ impl Validator<'_, '_> {
         if call.is_safe_navigation() {
             return self.error_at(&at, "safe navigation `&.` is not supported");
         }
-        let positional = arguments.as_ref().is_none_or(|a| {
-            !a.is_contains_splat() && !a.is_contains_keywords() && !a.is_contains_forwarding()
-        });
-        if !positional {
-            return self.error_at(&at, format!("`{name}` takes only positional arguments"));
+        let plain = arguments
+            .as_ref()
+            .is_none_or(|a| !a.is_contains_splat() && !a.is_contains_forwarding());
+        if !plain {
+            return self.error_at(
+                &at,
+                format!("`{name}` takes only positional and keyword arguments"),
+            );
+        }
+        let trailing = arguments.as_ref().filter(|a| a.is_contains_keywords());
+        let trailing = trailing.and_then(|a| a.arguments().iter().last());
+        if let Some(kw) = trailing.and_then(|n| n.as_keyword_hash_node()) {
+            if let Some(bad) = kw.elements().iter().find(|e| keyword_arg(e).is_none()) {
+                return self.error(
+                    &bad,
+                    "only `name: value` keyword arguments are supported yet",
+                );
+            }
         }
         if let Some(argc) = argc.filter(|&n| n != args.as_ref().map_or(0, NodeList::len)) {
             let what = if argc == 1 {
@@ -567,7 +598,7 @@ impl Validator<'_, '_> {
         }
         // Not an expression: the class of `is_a?` is a name, not a value.
         let class_arg = is_a_class(call).is_some();
-        for a in args.iter().flat_map(NodeList::iter).filter(|_| !class_arg) {
+        for a in arg_values(call).filter(|_| !class_arg) {
             self.expr(&a);
         }
         if let Some(block) = call.block() {
@@ -611,6 +642,121 @@ impl Validator<'_, '_> {
                 Some(s) => self.statements(Some(s)),
                 None => self.error(&b, format!("unsupported syntax: {}", kind(&b))),
             },
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    Required,
+    Optional,
+    Keyword,
+}
+
+pub struct Param<'pr> {
+    pub name: &'pr [u8],
+    pub kind: ParamKind,
+    pub default: Option<Node<'pr>>,
+}
+
+// In the order Ruby binds them: required, optional, then keywords.
+pub fn def_params<'pr>(def: &DefNode<'pr>) -> SmallVec<[Param<'pr>; 4]> {
+    let mut out = SmallVec::new();
+    let Some(p) = def.parameters() else {
+        return out;
+    };
+    for r in &p.requireds() {
+        let r = r.as_required_parameter_node().expect("validated parameter");
+        out.push(Param {
+            name: r.name().as_slice(),
+            kind: ParamKind::Required,
+            default: None,
+        });
+    }
+    for o in &p.optionals() {
+        let o = o
+            .as_optional_parameter_node()
+            .expect("an optional parameter");
+        out.push(Param {
+            name: o.name().as_slice(),
+            kind: ParamKind::Optional,
+            default: Some(o.value()),
+        });
+    }
+    for k in &p.keywords() {
+        let (name, default) = match (
+            k.as_required_keyword_parameter_node(),
+            k.as_optional_keyword_parameter_node(),
+        ) {
+            (Some(k), _) => (k.name().as_slice(), None),
+            (_, Some(k)) => (k.name().as_slice(), Some(k.value())),
+            _ => unreachable!("a keyword parameter"),
+        };
+        out.push(Param {
+            name,
+            kind: ParamKind::Keyword,
+            default,
+        });
+    }
+    out
+}
+
+// Splits a call's arguments into positionals and the `k: v` pairs Prism
+// gathers into a trailing hash.
+pub fn split_args<'a, 'pr>(
+    args: &'a [Node<'pr>],
+) -> (&'a [Node<'pr>], Option<KeywordHashNode<'pr>>) {
+    match args.split_last() {
+        Some((last, rest)) => match last.as_keyword_hash_node() {
+            Some(kw) => (rest, Some(kw)),
+            None => (args, None),
+        },
+        None => (args, None),
+    }
+}
+
+// Not `"k": v` with escapes or `k:` alone: the name is the key's source
+// text, and an omitted value would read a local by that name.
+pub fn keyword_arg<'pr>(element: &Node<'pr>) -> Option<(&'pr [u8], Node<'pr>)> {
+    let assoc = element.as_assoc_node()?;
+    let key = assoc.key().as_symbol_node()?;
+    let name = key.content_loc().as_slice();
+    let value = assoc.value();
+    (name == key.unescaped() && value.as_implicit_node().is_none()).then_some((name, value))
+}
+
+pub fn keyword_args<'pr>(kw: &KeywordHashNode<'pr>) -> SmallVec<[(&'pr [u8], Node<'pr>); 2]> {
+    let pairs = kw
+        .elements()
+        .iter()
+        .map(|e| keyword_arg(&e).expect("validated keyword"));
+    pairs.collect()
+}
+
+// The values a call passes, in the order they run: positionals, then keywords.
+pub fn arg_values<'pr>(call: &CallNode<'pr>) -> impl Iterator<Item = Node<'pr>> {
+    let args = call.arguments().into_iter();
+    args.flat_map(|a| a.arguments().iter())
+        .flat_map(|a| match a.as_keyword_hash_node() {
+            Some(kw) => Values::Keywords(kw.elements().iter()),
+            None => Values::One(Some(a)),
+        })
+}
+
+enum Values<'pr, K> {
+    One(Option<Node<'pr>>),
+    Keywords(K),
+}
+
+impl<'pr, K: Iterator<Item = Node<'pr>>> Iterator for Values<'pr, K> {
+    type Item = Node<'pr>;
+
+    fn next(&mut self) -> Option<Node<'pr>> {
+        match self {
+            Values::One(n) => n.take(),
+            Values::Keywords(k) => k
+                .next()
+                .map(|e| keyword_arg(&e).expect("validated keyword").1),
         }
     }
 }
@@ -761,6 +907,48 @@ fn receiver_less(call: &CallNode<'_>) -> bool {
 
 pub fn is_dynamic_dispatch(name: &str) -> bool {
     matches!(name, "send" | "public_send" | "__send__")
+}
+
+// Not a local slot per default: the body would read a local that only the
+// path which evaluates the default has assigned.
+struct LocalWrite<'pr>(Option<Location<'pr>>);
+
+impl<'pr> Visit<'pr> for LocalWrite<'pr> {
+    fn visit_local_variable_write_node(&mut self, node: &ruby_prism::LocalVariableWriteNode<'pr>) {
+        self.0.get_or_insert_with(|| node.location());
+        ruby_prism::visit_local_variable_write_node(self, node);
+    }
+
+    fn visit_local_variable_operator_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
+    ) {
+        self.0.get_or_insert_with(|| node.location());
+        ruby_prism::visit_local_variable_operator_write_node(self, node);
+    }
+
+    fn visit_local_variable_or_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableOrWriteNode<'pr>,
+    ) {
+        self.0.get_or_insert_with(|| node.location());
+        ruby_prism::visit_local_variable_or_write_node(self, node);
+    }
+
+    fn visit_local_variable_and_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableAndWriteNode<'pr>,
+    ) {
+        self.0.get_or_insert_with(|| node.location());
+        ruby_prism::visit_local_variable_and_write_node(self, node);
+    }
+
+    fn visit_local_variable_target_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableTargetNode<'pr>,
+    ) {
+        self.0.get_or_insert_with(|| node.location());
+    }
 }
 
 #[cfg(test)]

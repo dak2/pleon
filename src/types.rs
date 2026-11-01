@@ -51,13 +51,93 @@ pub struct BlockSig {
     pub void: bool,
 }
 
+// `FnSig::params` holds required positionals, then optional ones, then
+// keywords in this order; the optional ones also take one trailing i64
+// mask whose bit `flag(i)` says whether the caller passed parameter `i`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Params {
+    pub required: usize,
+    pub optional: usize,
+    pub keywords: Rc<[Keyword]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyword {
+    pub name: Rc<str>,
+    pub required: bool,
+}
+
+impl Params {
+    pub fn positional(n: usize) -> Self {
+        Params {
+            required: n,
+            ..Params::default()
+        }
+    }
+
+    pub fn is_positional(&self) -> bool {
+        self.optional == 0 && self.keywords.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.required + self.optional + self.keywords.len()
+    }
+
+    pub fn keyword(&self, name: &[u8]) -> Option<usize> {
+        let base = self.required + self.optional;
+        let at = self.keywords.iter().position(|k| k.name.as_bytes() == name);
+        at.map(|k| base + k)
+    }
+
+    // For each parameter, the index of the flag that says whether it was passed.
+    pub fn flag_slots(&self) -> impl Iterator<Item = Option<usize>> + '_ {
+        let (required, base) = (self.required, self.required + self.optional);
+        let mut next = 0;
+        (0..self.len()).map(move |i| {
+            let flagged = i >= required && (i < base || !self.keywords[i - base].required);
+            flagged.then(|| {
+                next += 1;
+                next - 1
+            })
+        })
+    }
+
+    pub const MAX_FLAGS: usize = 64;
+
+    pub fn flags(&self) -> usize {
+        self.optional + self.keywords.iter().filter(|k| !k.required).count()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodDecl {
     pub sig: Rc<FnSig>,
+    pub params: Params,
     pub void: bool,
     pub block: Option<Rc<BlockSig>>,
     pub private: bool,
     pub site: Rc<str>,
+}
+
+impl MethodDecl {
+    pub fn new(
+        sig: FnSig,
+        params: Params,
+        void: bool,
+        block: Option<Rc<BlockSig>>,
+        private: bool,
+        site: Rc<str>,
+    ) -> Self {
+        debug_assert_eq!(params.len(), sig.params.len());
+        MethodDecl {
+            sig: Rc::new(sig),
+            params,
+            void,
+            block,
+            private,
+            site,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -448,16 +528,18 @@ impl SigLoader<'_> {
             methods.push((format!("{name}="), vec![ty.clone()]));
         }
         for (method, params) in methods {
-            let decl = MethodDecl {
-                sig: Rc::new(FnSig {
-                    params,
+            let shape = Params::positional(params.len());
+            let decl = MethodDecl::new(
+                FnSig {
                     ret: ty.clone(),
-                }),
-                void: false,
-                block: None,
+                    params,
+                },
+                shape,
+                false,
+                None,
                 private,
-                site: Rc::clone(&site),
-            };
+                Rc::clone(&site),
+            );
             let methods = &mut self.env.classes[c.0 as usize].methods;
             let duplicate = match methods.entry(method) {
                 Entry::Occupied(e) => Some(format!("`{}` is declared twice", e.key())),
@@ -507,22 +589,17 @@ impl SigLoader<'_> {
                 return;
             }
             Some(b) => match self.function(&b.type_(), b.location(), true) {
-                Some((sig, void)) => Some(Rc::new(BlockSig { sig, void })),
+                Some((sig, _, void)) => Some(Rc::new(BlockSig { sig, void })),
                 None => return,
             },
         };
-        let Some((sig, void)) = self.function(&mt.type_(), mt.location(), false) else {
+        let Some((sig, params, void)) = self.function(&mt.type_(), mt.location(), false) else {
             return;
         };
         // Not public even when declared so: Ruby always makes `initialize` private.
         let private = private || (owner.is_some() && name == "initialize");
-        let decl = MethodDecl {
-            sig: Rc::new(sig),
-            void,
-            block,
-            private,
-            site: self.site(m.location().start() as usize),
-        };
+        let site = self.site(m.location().start() as usize);
+        let decl = MethodDecl::new(sig, params, void, block, private, site);
         let methods = match owner {
             None => &mut self.env.object_methods,
             Some(c) => &mut self.env.classes[c.0 as usize].methods,
@@ -537,35 +614,76 @@ impl SigLoader<'_> {
         ty: &RbsNode<'_>,
         at: RBSLocationRange,
         block: bool,
-    ) -> Option<(FnSig, bool)> {
+    ) -> Option<(FnSig, Params, bool)> {
         let RbsNode::FunctionType(f) = ty else {
             self.error(at, "`(?) -> T` is not allowed; declare the parameters");
             return None;
         };
-        if f.optional_positionals().iter().next().is_some()
-            || f.rest_positionals().is_some()
-            || f.trailing_positionals().iter().next().is_some()
+        let has_optional = f.optional_positionals().iter().next().is_some()
             || f.required_keywords().iter().next().is_some()
-            || f.optional_keywords().iter().next().is_some()
+            || f.optional_keywords().iter().next().is_some();
+        if f.rest_positionals().is_some()
+            || f.trailing_positionals().iter().next().is_some()
             || f.rest_keywords().is_some()
+            || (block && has_optional)
         {
-            let what = if block { "block" } else { "positional" };
-            let msg = format!("only required {what} parameters are supported yet");
+            let msg = if block {
+                "only required block parameters are supported yet"
+            } else {
+                "only required, optional and keyword parameters are supported yet"
+            };
             self.error(f.location(), msg);
             return None;
         }
         let mut params = Vec::new();
-        for p in f.required_positionals().iter() {
-            let RbsNode::FunctionParam(p) = p else {
-                unreachable!("a positional is a function param");
-            };
-            params.push(self.ty(&p.type_()));
+        let required = positional_types(f.required_positionals());
+        let optional = positional_types(f.optional_positionals());
+        let shape_required = required.len();
+        let shape_optional = optional.len();
+        for t in required.iter().chain(&optional) {
+            params.push(self.ty(t));
+        }
+        let mut keywords = Vec::new();
+        for (list, required) in [
+            (f.required_keywords(), true),
+            (f.optional_keywords(), false),
+        ] {
+            for (key, param) in list.iter() {
+                let (RbsNode::Symbol(key), RbsNode::FunctionParam(param)) = (key, param) else {
+                    unreachable!("a keyword is a symbol and a function param");
+                };
+                keywords.push(Keyword {
+                    name: Rc::from(key.as_str()),
+                    required,
+                });
+                params.push(self.ty(&param.type_()));
+            }
         }
         let ret = f.return_type();
         let void = matches!(ret, RbsNode::VoidType(_));
         let ret = if void { Some(Ty::Nil) } else { self.ty(&ret) };
-        let params = params.into_iter().collect::<Option<Vec<_>>>()?;
-        Some((FnSig { params, ret: ret? }, void))
+        let params_tys = params.into_iter().collect::<Option<Vec<_>>>()?;
+        let shape = Params {
+            required: shape_required,
+            optional: shape_optional,
+            keywords: keywords.into(),
+        };
+        if shape.flags() > Params::MAX_FLAGS {
+            let msg = format!(
+                "at most {} optional parameters are supported",
+                Params::MAX_FLAGS
+            );
+            self.error(f.location(), msg);
+            return None;
+        }
+        Some((
+            FnSig {
+                params: params_tys,
+                ret: ret?,
+            },
+            shape,
+            void,
+        ))
     }
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
@@ -573,6 +691,14 @@ impl SigLoader<'_> {
             .map_err(|(at, msg)| self.error(at, msg))
             .ok()
     }
+}
+
+fn positional_types<'a>(list: ruby_rbs::node::NodeList<'a>) -> Vec<RbsNode<'a>> {
+    let types = list.iter().map(|p| match p {
+        RbsNode::FunctionParam(p) => p.type_(),
+        _ => unreachable!("a positional is a function param"),
+    });
+    types.collect()
 }
 
 pub fn annotation(env: &Env, text: &str) -> Result<Ty, String> {
@@ -915,13 +1041,27 @@ mod tests {
     }
 
     #[test]
-    fn rejects_overloads_and_optional_params() {
+    fn rejects_overloads_and_rest_params() {
         let (_, diags) = load(
-            "class Object\n  def f: (Integer) -> Integer | (bool) -> bool\n  def g: (?Integer) -> nil\nend\n",
+            "class Object\n  def f: (Integer) -> Integer | (bool) -> bool\n  def g: (*Integer) -> nil\nend\n",
         );
         assert_eq!(diags.len(), 2, "{diags:?}");
         assert!(diags[0].contains("overloads"));
-        assert!(diags[1].contains("required positional"));
+        assert!(diags[1].contains("optional and keyword"));
+    }
+
+    #[test]
+    fn loads_optional_and_keyword_params_in_order() {
+        let (env, diags) =
+            load("class Object\n  def f: (Integer, ?Float, ?b: bool, k: String) -> nil\nend\n");
+        assert!(diags.is_empty(), "{diags:?}");
+        let f = &env.object_methods["f"];
+        assert_eq!(f.sig.params, [Ty::Int, Ty::Float, Ty::String, Ty::Bool]);
+        let p = &f.params;
+        assert_eq!((p.required, p.optional, p.len(), p.flags()), (1, 1, 4, 2));
+        assert_eq!((p.keyword(b"k"), p.keyword(b"b")), (Some(2), Some(3)));
+        let flags: Vec<_> = p.flag_slots().collect();
+        assert_eq!(flags, [None, Some(0), None, Some(1)]);
     }
 
     #[test]

@@ -454,6 +454,33 @@ pub struct TypeTable {
     pub tests: FxHashMap<NodeId, Ty>,
     // Operator writes whose result widens to the local's type when stored.
     pub widened: FxHashMap<NodeId, Ty>,
+    // Calls to methods with optional or keyword parameters: what fills each
+    // parameter, in the callee's parameter order.
+    pub bindings: FxHashMap<NodeId, Box<[Fill]>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fill {
+    Arg(u32),
+    Default,
+}
+
+impl TypeTable {
+    pub fn decl_of(&self, method: MethodId) -> Option<&MethodDecl> {
+        match (method.def_index(), method.extern_index()) {
+            (Some(i), _) => Some(&self.defs[i].decl),
+            (_, Some(i)) => Some(&self.externs[i].decl),
+            _ => None,
+        }
+    }
+
+    pub fn in_class(&self, method: MethodId) -> bool {
+        match (method.def_index(), method.extern_index()) {
+            (Some(i), _) => self.defs[i].class.is_some(),
+            (_, Some(i)) => self.externs[i].class.is_some(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -879,17 +906,14 @@ impl<'a> Checker<'a, '_> {
         let Some(decl) = self.declared(node, class, &name, private) else {
             return;
         };
-        let params = def.parameters().map_or(0, |p| p.requireds().len());
-        if params != decl.sig.params.len() {
-            let msg = format!(
-                "`{name}` takes {} parameters as declared at {}, but defines {params}",
-                decl.sig.params.len(),
-                decl.site
-            );
+        if let Some(msg) = shape_mismatch(&name, &decl, def) {
             self.error::<()>(node, msg);
         }
         self.push_def(node, class, name, decl, DefKind::Def);
         let mut callees = Callees::default();
+        if let Some(p) = def.parameters() {
+            callees.visit(&p.as_node());
+        }
         if let Some(body) = def.body() {
             callees.visit(&body);
         }
@@ -979,12 +1003,22 @@ impl<'a> Checker<'a, '_> {
                 self.declare(&ivar.name, ivar.ty.clone(), assigned);
             }
         }
-        let params = def.parameters().map(|p| p.requireds());
-        for (p, ty) in params.iter().flat_map(|p| p.iter()).zip(&decl.sig.params) {
-            let p = p.as_required_parameter_node().expect("validated parameter");
-            self.assign(node, p.name().as_slice(), Some(ty.clone()));
-        }
         self.method = Some(decl.clone());
+        let mut positional = 0;
+        for p in front::def_params(def) {
+            let i = match p.kind {
+                front::ParamKind::Keyword => decl.params.keyword(p.name),
+                _ => {
+                    positional += 1;
+                    Some(positional - 1)
+                }
+            };
+            let ty = i.and_then(|i| decl.sig.params.get(i)).cloned();
+            if let (Some(value), Some(want)) = (&p.default, &ty) {
+                self.default(value, p.name, want, &decl.site);
+            }
+            self.assign(node, p.name, ty);
+        }
         let body = def.body().and_then(|b| b.as_statements_node());
         let ty = self.statements(body, !decl.void, (!decl.void).then_some(&decl.sig.ret));
         if let Some(ty) = ty.filter(|ty| self.reachable && !decl.void && ty != &decl.sig.ret) {
@@ -1004,6 +1038,21 @@ impl<'a> Checker<'a, '_> {
         self.class = None;
         self.in_init = false;
         (self.locals, self.reachable) = outer;
+    }
+
+    fn default(&mut self, value: &Node<'_>, param: &[u8], want: &Ty, site: &str) {
+        match self.expr_want(value, want) {
+            Some(got) if &got != want => {
+                let msg = format!(
+                    "the default of `{}` must be {} as declared at {site}, got {}",
+                    String::from_utf8_lossy(param),
+                    self.env.ruby_name(want),
+                    self.env.ruby_name(&got)
+                );
+                self.error::<()>(value, msg);
+            }
+            _ => {}
+        }
     }
 
     fn declare(&mut self, name: &Rc<[u8]>, ty: Ty, assigned: bool) {
@@ -1338,19 +1387,24 @@ impl<'a> Checker<'a, '_> {
                 self.import(node, key, &decl.site);
             }
         }
-        let (init, params) = match decl.methods.get("initialize") {
+        let init = match decl.methods.get("initialize") {
             Some(m) => {
                 let init = match self.def_entry(Some(c), "initialize") {
                     Some((i, _)) => MethodId::def(i),
                     None => self.extern_method(node, Some(c), "initialize", m)?,
                 };
-                (Some(init), m.sig.params.as_slice())
+                if !self.user_args(node, "new", args, arg_tys, m) {
+                    return None;
+                }
+                Some(init)
             }
-            None => (None, &[][..]),
+            None => {
+                if !self.args(node, "new", args, arg_tys, &[]) {
+                    return None;
+                }
+                None
+            }
         };
-        if !self.args(node, "new", args, arg_tys, params) {
-            return None;
-        }
         let info = NewInfo {
             class_id: types::runtime_class_id(c),
             size: decl.size,
@@ -1362,6 +1416,9 @@ impl<'a> Checker<'a, '_> {
     }
 
     fn math_sqrt(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
+        if let (_, Some(kw)) = front::split_args(args) {
+            return self.error(&kw.as_node(), "`Math.sqrt` does not take keyword arguments");
+        }
         let [arg] = args else {
             return self.error(node, "`Math.sqrt` takes exactly one argument");
         };
@@ -1628,8 +1685,10 @@ impl<'a> Checker<'a, '_> {
             args,
             used,
         };
+        let mut user = None;
         let (method, overload, sig) = if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
+            user = Some(decl);
             (method, 0, Rc::clone(&decl.sig))
         } else if let (Some(_), "nil?", []) = (&site.receiver, name, args) {
             (MethodId::NIL_P, 0, self.sigs.get(None, &Ty::Bool))
@@ -1716,7 +1775,11 @@ impl<'a> Checker<'a, '_> {
                 return self.error(node, format!("`{name}` needs a block"));
             }
         }
-        if !self.args(node, name, args, arg_tys, &sig.params) {
+        let ok = match user {
+            Some(decl) => self.user_args(node, name, args, arg_tys, decl),
+            None => self.args(node, name, args, arg_tys, &sig.params),
+        };
+        if !ok {
             return None;
         }
         let ret = sig.ret.clone();
@@ -1902,7 +1965,7 @@ impl<'a> Checker<'a, '_> {
             return self.error(node, format!("`{name}` does not take a block"));
         };
         let method = self.user_method(node, class, name, decl, used)?;
-        if !self.args(node, name, args, arg_tys, &decl.sig.params) {
+        if !self.user_args(node, name, args, arg_tys, decl) {
             return None;
         }
         let want = (!yields.void).then_some(&yields.sig.ret);
@@ -2160,6 +2223,10 @@ impl<'a> Checker<'a, '_> {
         arg_tys: SmallVec<[Option<Ty>; 1]>,
         params: &[Ty],
     ) -> bool {
+        if let (_, Some(kw)) = front::split_args(args) {
+            let msg = format!("`{name}` does not take keyword arguments");
+            return self.error::<()>(&kw.as_node(), msg).is_some();
+        }
         if args.len() != params.len() {
             let msg = format!(
                 "wrong number of arguments to `{name}` (given {}, expected {})",
@@ -2168,6 +2235,87 @@ impl<'a> Checker<'a, '_> {
             );
             return self.error::<()>(node, msg).is_some();
         }
+        self.arg_fit(name, args, arg_tys, params)
+    }
+
+    fn user_args(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        args: &[Node<'_>],
+        mut arg_tys: SmallVec<[Option<Ty>; 1]>,
+        decl: &MethodDecl,
+    ) -> bool {
+        let (positional, kw) = front::split_args(args);
+        let (shape, params) = (&decl.params, &decl.sig.params);
+        let most = shape.required + shape.optional;
+        let counted = (shape.required..=most).contains(&positional.len());
+        if !counted {
+            let expected = if shape.optional == 0 {
+                most.to_string()
+            } else {
+                format!("{}..{most}", shape.required)
+            };
+            let msg = format!(
+                "wrong number of arguments to `{name}` (given {}, expected {expected})",
+                positional.len()
+            );
+            self.error::<()>(node, msg);
+        }
+        arg_tys.truncate(positional.len());
+        let n = if counted { positional.len() } else { 0 };
+        let mut ok = counted && self.arg_fit(name, positional, arg_tys, &params[..n]);
+        let mut slots: SmallVec<[Option<u32>; 4]> = (0..n as u32).map(Some).collect();
+        slots.resize(shape.len(), None);
+        let pairs = kw.map(|kw| front::keyword_args(&kw)).unwrap_or_default();
+        for (next, (key, value)) in (n as u32..).zip(&pairs) {
+            let label = String::from_utf8_lossy(key);
+            let Some(i) = shape.keyword(key) else {
+                let msg = format!("`{name}` has no keyword `{label}:`");
+                self.error::<()>(value, msg);
+                ok = false;
+                continue;
+            };
+            if slots[i].replace(next).is_some() {
+                self.error::<()>(value, format!("keyword `{label}:` is given twice"));
+                ok = false;
+                continue;
+            }
+            if !counted {
+                continue;
+            }
+            let got = self.arg_types(std::slice::from_ref(value));
+            let arg = std::slice::from_ref(value);
+            ok &= self.arg_fit(name, arg, got, std::slice::from_ref(&params[i]));
+        }
+        let base = shape.required + shape.optional;
+        for (k, keyword) in shape.keywords.iter().enumerate() {
+            if counted && keyword.required && slots[base + k].is_none() {
+                let msg = format!("`{name}` needs keyword `{}:`", keyword.name);
+                self.error::<()>(node, msg);
+                ok = false;
+            }
+        }
+        if ok && !shape.is_positional() {
+            record(
+                &mut self.checked.table.bindings,
+                node,
+                slots
+                    .into_iter()
+                    .map(|s| s.map_or(Fill::Default, Fill::Arg))
+                    .collect(),
+            );
+        }
+        ok
+    }
+
+    fn arg_fit(
+        &mut self,
+        name: &str,
+        args: &[Node<'_>],
+        arg_tys: SmallVec<[Option<Ty>; 1]>,
+        params: &[Ty],
+    ) -> bool {
         let mut ok = true;
         for ((arg, got), want) in args.iter().zip(arg_tys).zip(params) {
             let got = match got {
@@ -2197,7 +2345,7 @@ impl<'a> Checker<'a, '_> {
     fn arg_types(&mut self, args: &[Node<'_>]) -> SmallVec<[Option<Ty>; 1]> {
         args.iter()
             .map(|a| {
-                if is_empty_array(a) {
+                if is_empty_array(a) || a.as_keyword_hash_node().is_some() {
                     None
                 } else {
                     self.expr(a, true)
@@ -2736,6 +2884,77 @@ impl<'pr> Visit<'pr> for Writes<'pr> {
         self.0.push(node.name().as_slice());
         ruby_prism::visit_local_variable_operator_write_node(self, node);
     }
+}
+
+// Not a match by position for keywords: callers name them, so only the
+// set and which have defaults must agree with the RBS.
+fn shape_mismatch(name: &str, decl: &MethodDecl, def: &ruby_prism::DefNode<'_>) -> Option<String> {
+    let params = front::def_params(def);
+    let count = |kind| params.iter().filter(|p| p.kind == kind).count();
+    let (required, optional) = (
+        count(front::ParamKind::Required),
+        count(front::ParamKind::Optional),
+    );
+    let (shape, site) = (&decl.params, &decl.site);
+    if shape.is_positional() && params.len() == required {
+        return (required != shape.required).then(|| {
+            format!(
+                "`{name}` takes {} parameters as declared at {site}, but defines {required}",
+                shape.required
+            )
+        });
+    }
+    let (want, got) = (shape.required + shape.optional, required + optional);
+    if want != got {
+        return Some(format!(
+            "`{name}` takes {want} positional parameters as declared at {site}, but defines {got}"
+        ));
+    }
+    if let Some((i, p)) = (params.iter().enumerate().take(got))
+        .find(|(i, p)| (*i < shape.required) == p.default.is_some())
+    {
+        let label = String::from_utf8_lossy(p.name);
+        return Some(defaults_differ(
+            "parameter",
+            &label,
+            name,
+            i < shape.required,
+            site,
+        ));
+    }
+    let keywords = params
+        .iter()
+        .filter(|p| p.kind == front::ParamKind::Keyword);
+    for p in keywords.clone() {
+        let label = String::from_utf8_lossy(p.name);
+        let Some(i) = shape.keyword(p.name) else {
+            return Some(format!(
+                "`{name}` defines keyword `{label}:`, which is not declared at {site}"
+            ));
+        };
+        let required = shape.keywords[i - shape.required - shape.optional].required;
+        if required == p.default.is_some() {
+            let label = format!("{label}:");
+            return Some(defaults_differ("keyword", &label, name, required, site));
+        }
+    }
+    let missing =
+        (shape.keywords.iter()).find(|k| !keywords.clone().any(|p| p.name == k.name.as_bytes()));
+    missing.map(|k| {
+        format!(
+            "`{name}` declares keyword `{}:` at {site}, but does not define it",
+            k.name
+        )
+    })
+}
+
+fn defaults_differ(what: &str, label: &str, name: &str, required: bool, site: &str) -> String {
+    let (rbs, rb) = if required {
+        ("required", "has a default")
+    } else {
+        ("optional", "has no default")
+    };
+    format!("{what} `{label}` of `{name}` is {rbs} as declared at {site}, but {rb} here")
 }
 
 fn last<'pr>(stmts: Option<StatementsNode<'pr>>) -> Option<Node<'pr>> {

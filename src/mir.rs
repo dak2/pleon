@@ -8,10 +8,10 @@ use ruby_prism::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::check::{self, Checked, DefInfo, DefKind, MethodId, NodeId, TypeTable};
+use crate::check::{self, Checked, DefInfo, DefKind, Fill, MethodId, NodeId, TypeTable};
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
-use crate::types::{Repr, Ty};
+use crate::types::{MethodDecl, Params, Repr, Ty};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(pub u32);
@@ -377,6 +377,11 @@ pub enum Inst {
         dst: Value,
         a: Value,
     },
+    HasBit {
+        dst: Value,
+        mask: Value,
+        bit: u32,
+    },
     FBin {
         dst: Value,
         op: FOp,
@@ -509,6 +514,7 @@ impl Inst {
             | Inst::IMod { dst, .. }
             | Inst::ICmp { dst, .. }
             | Inst::BNot { dst, .. }
+            | Inst::HasBit { dst, .. }
             | Inst::FBin { dst, .. }
             | Inst::FCmp { dst, .. }
             | Inst::FUnary { dst, .. }
@@ -543,6 +549,7 @@ impl Inst {
                 | Inst::ConstNil { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::BNot { a, .. }
+                | Inst::HasBit { mask: a, .. }
                 | Inst::Box { val: a, .. }
                 | Inst::IsNil { val: a, .. }
                 | Inst::Unbox { val: a, .. }
@@ -629,19 +636,26 @@ pub struct Function {
 }
 
 impl Function {
-    pub fn external(name: impl Into<String>, has_self: bool, sig: &crate::types::FnSig) -> Self {
+    pub fn external(name: impl Into<String>, has_self: bool, decl: &MethodDecl) -> Self {
         let mut f = Function::new(name);
         f.external = true;
-        f.ret = sig.ret.value_repr();
-        let reprs = has_self
-            .then_some(Repr::Ptr)
-            .into_iter()
-            .chain(sig.params.iter().filter_map(Ty::value_repr));
-        for r in reprs {
-            let v = f.new_value(r);
-            f.blocks[0].params.push(v);
+        f.ret = decl.sig.ret.value_repr();
+        if has_self {
+            f.param(Repr::Ptr);
+        }
+        for ty in &decl.sig.params {
+            ty.value_repr().map(|r| f.param(r));
+        }
+        if decl.params.flags() > 0 {
+            f.param(Repr::I64);
         }
         f
+    }
+
+    fn param(&mut self, repr: Repr) -> Value {
+        let v = self.new_value(repr);
+        self.blocks[0].params.push(v);
+        v
     }
 
     pub fn new(name: impl Into<String>) -> Self {
@@ -821,6 +835,10 @@ impl Function {
             }
             Inst::BNot { dst, a } => {
                 self.operand(*a, Repr::I8)?;
+                self.operand(*dst, Repr::I8)
+            }
+            Inst::HasBit { dst, mask, .. } => {
+                self.operand(*mask, Repr::I64)?;
                 self.operand(*dst, Repr::I8)
             }
             Inst::FBin { dst, a, b, .. } => [dst, a, b]
@@ -1347,6 +1365,7 @@ impl fmt::Display for Inst {
             Inst::IMod { a, b, .. } => write!(f, "imod.floor {a}, {b}"),
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
+            Inst::HasBit { mask, bit, .. } => write!(f, "hasbit {mask}, {bit}"),
             Inst::FBin { op, a, b, .. } => write!(f, "{} {a}, {b}", op.name()),
             Inst::FCmp { op, a, b, .. } => write!(f, "fcmp.{} {a}, {b}", op.fname()),
             Inst::FUnary { op, a, .. } => write!(f, "{} {a}", op.name()),
@@ -1487,7 +1506,7 @@ pub fn lower_unit(
     }
     for e in &checked.table.externs {
         let name = method_symbol(e.class.as_ref().map(|c| &*c.1), &e.name);
-        funcs.push(Function::external(name, e.class.is_some(), &e.decl.sig));
+        funcs.push(Function::external(name, e.class.is_some(), &e.decl));
     }
     funcs
 }
@@ -1535,19 +1554,30 @@ fn lower_def<'pr>(
         cx.f.blocks[0].params.push(v);
         cx.self_val = Some(v);
     }
-    let params = def.parameters().map(|p| p.requireds());
-    for (p, ty) in params.iter().flat_map(|p| p.iter()).zip(&sig.params) {
-        let p = p.as_required_parameter_node().expect("validated parameter");
-        let v = ty.value_repr().map(|r| {
-            let v = cx.f.new_value(r);
-            cx.f.blocks[0].params.push(v);
-            v
-        });
-        cx.set_var(p.name().as_slice(), v);
-    }
+    let vals: SmallVec<[Option<Value>; 4]> = (sig.params.iter())
+        .map(|ty| ty.value_repr().map(|r| cx.f.param(r)))
+        .collect();
+    let shape = &info.decl.params;
+    let mask = (shape.flags() > 0).then(|| cx.f.param(Repr::I64));
+    let given: SmallVec<[Given; 4]> = (vals.iter().zip(shape.flag_slots()))
+        .map(|(&v, slot)| match (mask, slot) {
+            (Some(mask), Some(bit)) => Given::Flag(mask, bit as u32, v),
+            _ => Given::Arg(v),
+        })
+        .collect();
+    cx.bind_params(def, shape, &given);
     let v = cx.statements(def.body().and_then(|b| b.as_statements_node()));
     cx.finish(v);
     cx.f
+}
+
+// How a parameter gets its value: from the caller, from its default, or
+// from the caller when its bit in the mask says the caller passed it.
+#[derive(Clone, Copy)]
+enum Given {
+    Arg(Option<Value>),
+    Default,
+    Flag(Value, u32, Option<Value>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2028,7 +2058,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
-        let args = call.arguments().map(|a| a.arguments());
         let id = NodeId::of(node);
         let receiver = call.receiver();
         let new = receiver
@@ -2036,17 +2065,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .filter(|r| r.as_constant_read_node().is_some())
             .and_then(|_| self.table.news.get(&id).cloned());
         if let Some(new) = new {
-            for n in args.iter().flat_map(|a| a.iter()) {
-                operands.extend(self.expr(&n));
-            }
+            let vals: SmallVec<[Option<Value>; 4]> =
+                front::arg_values(&call).map(|n| self.expr(&n)).collect();
+            self.pass(node, new.init, &vals, &mut operands);
             return Some(self.new_(new, operands));
         }
         let res = self.resolved(node);
-        let class_method = match (res.0.def_index(), res.0.extern_index()) {
-            (Some(i), _) => self.table.defs[i].class.is_some(),
-            (_, Some(i)) => self.table.externs[i].class.is_some(),
-            _ => false,
-        };
+        let class_method = self.table.in_class(res.0);
         let recv = match receiver {
             Some(_) if front::is_math_sqrt(&call) => None,
             Some(r) => self.expr(&r),
@@ -2056,9 +2081,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         // Not an error on `None`: nil arguments have no run-time value.
         // Not the class of `is_a?`: it is a name, not a value.
         let class_arg = front::is_a_class(&call).is_some();
-        let vals: SmallVec<[Option<Value>; 4]> = args
-            .iter()
-            .flat_map(|a| a.iter())
+        let vals: SmallVec<[Option<Value>; 4]> = front::arg_values(&call)
             .filter(|_| !class_arg)
             .map(|n| self.expr(&n))
             .collect();
@@ -2071,8 +2094,83 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.iterate(node, res.0, &operands, &block);
         }
         operands.extend(recv);
-        operands.extend(vals.iter().flatten().copied());
+        self.pass(node, Some(res.0), &vals, &mut operands);
         self.call(node, res, &operands)
+    }
+
+    // Puts each value in its parameter's place, with a zero for one left to
+    // its default, then the mask of which optional parameters were passed.
+    fn pass(
+        &mut self,
+        call: &Node<'pr>,
+        method: Option<MethodId>,
+        vals: &[Option<Value>],
+        out: &mut Args,
+    ) {
+        let table = self.table;
+        let decl = method.and_then(|m| table.decl_of(m));
+        let (Some(decl), Some(slots)) = (decl, table.bindings.get(&NodeId::of(call))) else {
+            out.extend(vals.iter().flatten().copied());
+            return;
+        };
+        for (ty, slot) in decl.sig.params.iter().zip(slots) {
+            match slot {
+                Fill::Arg(k) => out.extend(vals[*k as usize]),
+                Fill::Default => out.extend(self.zero(ty)),
+            }
+        }
+        if decl.params.flags() > 0 {
+            let passed = (slots.iter().zip(decl.params.flag_slots()))
+                .filter(|(s, _)| matches!(s, Fill::Arg(_)))
+                .filter_map(|(_, bit)| bit);
+            let mask = passed.fold(0u64, |mask, bit| mask | 1 << bit) as i64;
+            out.push(self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: mask }));
+        }
+    }
+
+    // Not read by the callee: it evaluates the default instead.
+    fn zero(&mut self, ty: &Ty) -> Option<Value> {
+        let repr = ty.value_repr()?;
+        Some(self.value(repr, |dst| match repr {
+            Repr::I64 => Inst::ConstInt { dst, val: 0 },
+            Repr::F64 => Inst::ConstFloat { dst, val: 0.0 },
+            Repr::I8 => Inst::ConstBool { dst, val: false },
+            _ => Inst::ConstNil { dst },
+        }))
+    }
+
+    fn bind_params(&mut self, def: &DefNode<'pr>, shape: &Params, given: &[Given]) {
+        let mut positional = 0;
+        for p in front::def_params(def) {
+            let i = match p.kind {
+                front::ParamKind::Keyword => shape.keyword(p.name).expect("checked keyword"),
+                _ => {
+                    positional += 1;
+                    positional - 1
+                }
+            };
+            match given[i] {
+                Given::Arg(v) => self.set_var(p.name, v),
+                Given::Default => {
+                    let v = self.expr(&p.default.expect("an optional parameter"));
+                    self.set_var(p.name, v);
+                }
+                Given::Flag(mask, bit, v) => {
+                    self.set_var(p.name, v);
+                    let passed = self.value(Repr::I8, |dst| Inst::HasBit { dst, mask, bit });
+                    let (t, e) = self.split(passed);
+                    let (before, live) = (self.vars.clone(), self.live);
+                    self.cur = t;
+                    let given = self.arm(None, before);
+                    self.cur = e;
+                    self.live = live;
+                    let v = self.expr(&p.default.expect("an optional parameter"));
+                    self.set_var(p.name, v);
+                    let missing = self.arm(None, Vec::new());
+                    self.join([given, missing], None);
+                }
+            }
+        }
     }
 
     // Not a call: the callee's body runs here with its own locals, so that
@@ -2101,11 +2199,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             sink,
             arms: Vec::new(),
         };
-        let params = node.parameters().map(|p| p.requireds());
-        for (p, &v) in params.iter().flat_map(|p| p.iter()).zip(args) {
-            let p = p.as_required_parameter_node().expect("validated parameter");
-            self.set_var(p.name().as_slice(), v);
-        }
+        let given: SmallVec<[Given; 4]> = match self.table.bindings.get(&NodeId::of(call)) {
+            Some(slots) => (slots.iter())
+                .map(|s| match s {
+                    Fill::Arg(k) => Given::Arg(args[*k as usize]),
+                    Fill::Default => Given::Default,
+                })
+                .collect(),
+            None => args.iter().map(|&v| Given::Arg(v)).collect(),
+        };
+        self.bind_params(node, &info.decl.params, &given);
         self.ctx = Some(self.frames.len());
         self.frames.push(frame);
         let v = self.statements(node.body().and_then(|b| b.as_statements_node()));
@@ -2459,12 +2562,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         (method, overload): (MethodId, u32),
         operands: &[Value],
     ) -> Option<Value> {
-        let decl = match (method.def_index(), method.extern_index()) {
-            (Some(i), _) => Some(&self.table.defs[i].decl),
-            (_, Some(i)) => Some(&self.table.externs[i].decl),
-            _ => None,
-        };
-        if let Some(decl) = decl {
+        if let Some(decl) = self.table.decl_of(method) {
             let ret = decl.sig.ret.value_repr();
             let dst = ret.map(|r| self.f.new_value(r));
             self.push(Inst::CallStatic {
