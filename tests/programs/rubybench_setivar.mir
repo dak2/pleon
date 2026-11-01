@@ -1,0 +1,57 @@
+fn main {
+b0:
+  v0 = const 48
+  v1 = const 67
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  call f2(v3)
+  call f3(v3)
+  v4 = call f1(v3)
+  call.runtime puts_i64(v4)
+  ret
+}
+fn SetivarBench#levar {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 40
+  ret v1
+}
+fn SetivarBench#initialize {
+b0(v0: Ptr):
+  v1 = const 1
+  ivar.set v0, 16, v1
+  v2 = const 2
+  ivar.set v0, 24, v2
+  v3 = const 3
+  ivar.set v0, 32, v3
+  v4 = const 1
+  ivar.set v0, 40, v4
+  ret
+}
+fn SetivarBench#set_value_loop {
+b0(v0: Ptr):
+  v1 = const 0
+  jump b1(v1)
+b1(v2: I64):
+  v3 = const 1000000
+  v4 = icmp.slt v2, v3
+  br v4, b2, b3
+b2:
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  ivar.set v0, 40, v2
+  v5 = const 1
+  v6 = iadd.nsw v2, v5
+  jump b1(v6)
+b3:
+  ret
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}

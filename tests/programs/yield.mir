@@ -167,7 +167,7 @@ b30:
   array.init v95, 1, v91
   array.init v95, 2, v92
   v96 = const 24
-  v97 = const 74
+  v97 = const 77
   v98 = const class [0]
   v99 = call.runtime alloc(v96, v97, v98)
   call f8(v99, v95)
