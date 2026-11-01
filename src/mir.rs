@@ -237,8 +237,35 @@ impl RuntimeFn {
         )
     }
 
-    pub fn inaccessible_only(self) -> bool {
-        matches!(self, RuntimeFn::RangeSum)
+    // Not for one that can exit or collect: LLVM would drop, merge or move
+    // calls past stores that a collection or an exit can observe.
+    pub fn effects(self) -> Effects {
+        match self {
+            RuntimeFn::IntFloatCmp => Effects::Pure,
+            RuntimeFn::StrEq | RuntimeFn::StrLength => Effects::ReadOnly,
+            RuntimeFn::RangeSum => Effects::Inaccessible,
+            _ => Effects::Any,
+        }
+    }
+
+    // Whether it returns an object no other pointer reaches yet.
+    pub fn fresh(self) -> bool {
+        matches!(
+            self,
+            RuntimeFn::IntToS
+                | RuntimeFn::StrBufNew
+                | RuntimeFn::StrBufFinish
+                | RuntimeFn::Alloc
+                | RuntimeFn::ArrayNew
+                | RuntimeFn::ArrayWithCapacity
+                | RuntimeFn::BoxInt
+                | RuntimeFn::FloatToS
+                | RuntimeFn::SymToS
+                | RuntimeFn::HashNew
+                | RuntimeFn::HashKeys
+                | RuntimeFn::HashValues
+                | RuntimeFn::RangeToA
+        )
     }
 
     pub fn returns_slot(self) -> bool {
@@ -262,6 +289,17 @@ impl RuntimeFn {
     fn name(self) -> &'static str {
         self.symbol().trim_start_matches("pleon_rt_")
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effects {
+    // Reads and writes no memory, and always returns.
+    Pure,
+    // Only reads memory, and always returns.
+    ReadOnly,
+    // Touches only memory no Pleon code can see, such as the overflow exit.
+    Inaccessible,
+    Any,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
