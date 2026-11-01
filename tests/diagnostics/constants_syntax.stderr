@@ -1,0 +1,6 @@
+tests/diagnostics/constants_syntax.rb:2:3: error: constants can only be read in top-level code yet
+tests/diagnostics/constants_syntax.rb:5:10: error: constants can only be read in top-level code yet
+tests/diagnostics/constants_syntax.rb:6:11: error: constants can only be assigned by a top-level statement yet
+tests/diagnostics/constants_syntax.rb:8:8: error: only `new` and `Math.sqrt` are supported on a class yet
+tests/diagnostics/constants_syntax.rb:9:8: error: only `new` and `Math.sqrt` are supported on a class yet
+tests/diagnostics/constants_syntax.rb:11:15: error: only `new` and `Math.sqrt` are supported on a class yet

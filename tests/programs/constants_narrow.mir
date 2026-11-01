@@ -1,0 +1,109 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = array.len v3
+  v5 = const 0
+  v6 = icmp.ult v5, v4
+  br v6, b1, b2
+b1:
+  v7 = array.get v3, v5
+  v8 = box.int v7
+  jump b3(v8)
+b2:
+  v9 = const nil
+  jump b3(v9)
+b3(v10: Tagged):
+  v11 = const 0
+  v12 = const 0
+  v13 = const 0
+  v14 = const 0
+  v15 = icmp.slt v12, v14
+  br v15, b4, b5
+b4:
+  call.runtime negative_size()
+  unreachable
+b5:
+  v16 = call.runtime array_new(v12, v11)
+  v17 = array.data v16
+  jump b6(v14)
+b6(v18: I64):
+  v19 = icmp.slt v18, v12
+  br v19, b7, b8
+b7:
+  data.set v17, v18, v13
+  v20 = const 1
+  v21 = iadd.nsw v18, v20
+  jump b6(v21)
+b8:
+  v22 = array.len v16
+  v23 = const 0
+  v24 = icmp.ult v23, v22
+  br v24, b9, b10
+b9:
+  v25 = array.get v16, v23
+  v26 = box.int v25
+  jump b11(v26)
+b10:
+  v27 = const nil
+  jump b11(v27)
+b11(v28: Tagged):
+  v29 = truthy v10
+  br v29, b12, b13
+b12:
+  v30 = unbox.int v10
+  v31 = const 1
+  v32 = iadd.ovf v30, v31 else b14
+  call.runtime puts_i64(v32)
+  jump b15
+b13:
+  jump b15
+b14:
+  call.runtime integer_overflow()
+  unreachable
+b15:
+  v33 = isnil v28
+  br v33, b16, b17
+b16:
+  jump b18
+b17:
+  v34 = unbox.int v28
+  v35 = const 1
+  v36 = iadd.ovf v34, v35 else b14
+  call.runtime puts_i64(v36)
+  jump b18
+b18:
+  v37 = isnil v28
+  br v37, b19, b20
+b19:
+  v38 = const "none"
+  call.runtime puts_str(v38)
+  jump b21
+b20:
+  jump b21
+b21:
+  v39 = truthy v10
+  br v39, b22, b23
+b22:
+  v40 = unbox.int v10
+  v41 = const 0
+  v42 = icmp.sgt v40, v41
+  jump b24(v42)
+b23:
+  jump b24(v39)
+b24(v43: I8):
+  br v43, b25, b26
+b25:
+  v44 = unbox.int v10
+  v45 = const 10
+  v46 = imul.ovf v44, v45 else b14
+  call.runtime puts_i64(v46)
+  jump b27
+b26:
+  jump b27
+b27:
+  ret
+}
