@@ -1,0 +1,1 @@
+tests/diagnostics/interface_block_method.rb:12:15: error: type mismatch: `count_it` expects _Counted, got Tally

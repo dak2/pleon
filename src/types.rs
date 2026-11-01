@@ -154,6 +154,10 @@ pub struct ClassDecl {
     // A module has no instances, ivars or superclass of its own; its
     // methods take the object of a class that includes it.
     pub module: bool,
+    // An interface is a module no class includes: a class implements it by
+    // declaring each of its methods alike.
+    pub interface: bool,
+    pub implementers: Vec<ClassId>,
     pub superclass: Option<ClassId>,
     // Modules in `include` order; a later one comes first in lookup.
     pub includes: Vec<ClassId>,
@@ -209,6 +213,13 @@ impl Env {
     // superclasses, or a module one of them includes.
     pub fn is_subclass(&self, a: ClassId, b: ClassId) -> bool {
         let (ca, cb) = (self.class(a), self.class(b));
+        if cb.interface {
+            return a == b
+                || !ca.module
+                    && (cb.implementers)
+                        .binary_search_by_key(&ca.runtime_id, |&i| self.class(i).runtime_id)
+                        .is_ok();
+        }
         if cb.module {
             return a == b || cb.includers.contains(&a);
         }
@@ -218,6 +229,9 @@ impl Env {
     // The classes whose instances are a `c`, in class ID order.
     pub fn family(&self, c: ClassId) -> &[ClassId] {
         let class = self.class(c);
+        if class.interface {
+            return &class.implementers;
+        }
         if class.module {
             return &class.includers;
         }
@@ -256,6 +270,9 @@ impl Env {
     // definition: in the closed world the call has one target.
     pub fn dispatch(&self, recv: ClassId, name: &str) -> Option<u32> {
         let (owner, _) = self.lookup(recv, name)?;
+        if self.class(recv).interface {
+            return self.vtable_slots.get(&recv)?.get(name).copied();
+        }
         let overridden = (self.family(recv).iter())
             .any(|&d| self.lookup(d, name).is_some_and(|(o, _)| o != owner));
         if !overridden {
@@ -527,6 +544,7 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
         class.ivars = ivars;
         class.own_ivars = own_ivars;
     }
+    implementers(env, diags);
     let mut vtables: Vec<Vtable> = Vec::new();
     for &c in &env.preorder {
         let class = env.class(c);
@@ -562,7 +580,7 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
             let overridden = family
                 .iter()
                 .any(|&d| env.lookup(d, name).is_some_and(|(o, _)| o != m));
-            if overridden {
+            if overridden || module.interface {
                 vtables.push(Vtable {
                     class: m,
                     method: Rc::from(name.as_str()),
@@ -579,6 +597,44 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
     }
     env.vtables = vtables;
     env.vtable_slots = slots;
+}
+
+// Not covariant returns or contravariant parameters: the vtable calls every
+// implementation through one signature.
+fn implementers(env: &mut Env, diags: &mut Vec<Diagnostic>) {
+    for i in 0..env.classes.len() {
+        let iface = &env.classes[i];
+        if !iface.interface {
+            continue;
+        }
+        let mut names: Vec<&String> = iface.methods.keys().collect();
+        names.sort_unstable();
+        for name in &names {
+            let m = &iface.methods[*name];
+            if m.block.is_some() {
+                let msg = format!("`{}#{name}` cannot take a block yet", iface.name);
+                diags.push(at_site(&m.site, msg));
+            }
+        }
+        let alike = |a: &MethodDecl, b: &MethodDecl| {
+            a.sig == b.sig
+                && a.params == b.params
+                && a.void == b.void
+                && b.block.is_none()
+                && !b.private
+        };
+        let satisfies = |c: ClassId, n: &&String| {
+            let m = &iface.methods[*n];
+            env.lookup(c, n).is_some_and(|(_, d)| alike(m, d))
+        };
+        let found: Vec<ClassId> = match names.split_first() {
+            Some((first, rest)) => (env.preorder.iter().copied())
+                .filter(|&c| satisfies(c, first) && rest.iter().all(|n| satisfies(c, n)))
+                .collect(),
+            None => env.preorder.clone(),
+        };
+        env.classes[i].implementers = found;
+    }
 }
 
 // Not covariant returns or contravariant parameters: the vtable calls every
@@ -725,9 +781,17 @@ impl SigLoader<'_> {
                 m.type_params().iter().next().is_some() || m.self_types().iter().next().is_some(),
                 m.members(),
             ),
+            RbsNode::Interface(i) => (
+                "interface",
+                i.name(),
+                i.location(),
+                i.type_params().iter().next().is_some(),
+                i.members(),
+            ),
             _ => return,
         };
-        let module = kind == "module";
+        let module = kind != "class";
+        let interface = kind == "interface";
         let Some(name) = top_level(&name) else {
             if pass == Pass::Names {
                 self.error(at, format!("namespaced {kind}s are not supported yet"));
@@ -764,6 +828,8 @@ impl SigLoader<'_> {
                     name: Rc::from(name.as_str()),
                     site: self.site(at.start() as usize),
                     module,
+                    interface,
+                    implementers: Vec::new(),
                     superclass: None,
                     includes: Vec::new(),
                     includers: Vec::new(),
@@ -825,9 +891,14 @@ impl SigLoader<'_> {
     fn members(&mut self, members: ruby_rbs::node::NodeList<'_>, owner: Option<ClassId>) {
         let mut private = false;
         let module = owner.is_some_and(|c| self.env.class(c).module);
+        let interface = owner.is_some_and(|c| self.env.class(c).interface);
         for member in members.iter() {
             match member {
                 RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
+                other if interface => {
+                    let msg = "interfaces can only declare methods yet";
+                    self.error(location(&other), msg);
+                }
                 RbsNode::Private(_) => private = true,
                 RbsNode::Public(_) => private = false,
                 RbsNode::Include(i) if owner.is_some() && !module => {
@@ -890,6 +961,13 @@ impl SigLoader<'_> {
         let Some(m) = found.filter(|&m| self.env.class(m).module) else {
             return self.error(i.location(), "`include` takes a module declared in RBS");
         };
+        if self.env.class(m).interface {
+            let msg = format!(
+                "`include` takes a module; `{}` is an interface",
+                self.env.class(m).name
+            );
+            return self.error(i.location(), msg);
+        }
         let class = &mut self.env.classes[c.0 as usize];
         if !class.includes.contains(&m) {
             class.includes.push(m);
@@ -1179,6 +1257,13 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                     None => unsupported(),
                 },
                 _ => unsupported(),
+            }
+        }
+        RbsNode::InterfaceType(t) if t.args().iter().next().is_none() => {
+            let c = top_level(&t.name()).and_then(|name| env.class_named(&name));
+            match c.filter(|&c| env.class(c).interface) {
+                Some(c) => Ok(Ty::Instance(c, Box::new([]))),
+                None => unsupported(),
             }
         }
         _ => unsupported(),
@@ -1593,6 +1678,71 @@ mod tests {
         assert!(diags[2].contains("attributes"), "{diags:?}");
         assert!(diags[3].contains("takes a module"), "{diags:?}");
         assert!(diags[4].contains("`extend` is not supported"), "{diags:?}");
+    }
+
+    #[test]
+    fn classes_implement_interfaces_by_declaring_their_methods_alike() {
+        let (env, diags) = load(
+            "interface _I\n  def f: (Integer x) -> String\nend\nclass A\n  def f: (Integer x) -> String\nend\nclass B < A\nend\nclass C\n  def f: () -> String\nend\nclass D\n  private\n  def f: (Integer x) -> String\nend\nclass Object\n  def g: (_I i) -> void\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let id = |n| env.class_named(n).unwrap();
+        let i = id("_I");
+        assert_eq!(env.class(i).implementers, [id("A"), id("B")]);
+        assert!(!env.is_subclass(id("C"), i) && !env.is_subclass(id("D"), i));
+        assert_eq!(env.dispatch(i, "f"), Some(0));
+        let g = &env.object_methods["g"];
+        assert_eq!(g.sig.params, [Ty::Instance(i, Box::new([]))]);
+    }
+
+    #[test]
+    fn rejects_bad_interfaces() {
+        let (_, diags) = load(
+            "interface _I[T]\nend\ninterface _J\n  include _K\n  def f: () { () -> void } -> void\nend\ninterface _K\nend\n",
+        );
+        assert_eq!(diags.len(), 3, "{diags:?}");
+        assert!(diags[0].contains("type parameters"), "{diags:?}");
+        assert!(diags[1].contains("can only declare methods"), "{diags:?}");
+        assert!(diags[2].contains("`_J#f` cannot take a block"), "{diags:?}");
+    }
+
+    #[test]
+    fn interfaces_are_not_included() {
+        let (env, diags) = load(
+            "interface _I
+  def f: () -> String
+end
+class A
+  include _I
+  def f: () -> String
+end
+",
+        );
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(
+            diags[0].contains("`include` takes a module; `_I` is an interface"),
+            "{diags:?}"
+        );
+        assert!(env.class(env.class_named("A").unwrap()).includes.is_empty());
+    }
+
+    #[test]
+    fn methods_taking_a_block_do_not_implement_blockless_interface_methods() {
+        let (env, diags) = load(
+            "interface _I
+  def f: () -> Integer
+end
+class A
+  def f: () { () -> void } -> Integer
+end
+class B
+  def f: () -> Integer
+end
+",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let i = env.class_named("_I").unwrap();
+        assert_eq!(env.class(i).implementers, [env.class_named("B").unwrap()]);
     }
 
     #[test]

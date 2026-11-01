@@ -1,0 +1,15 @@
+interface _Named
+  def title: () -> String
+end
+
+class Statue
+  def title: () -> Integer
+end
+
+class Book
+  def title: () -> String
+end
+
+class Object
+  def show_title: (_Named n) -> String
+end

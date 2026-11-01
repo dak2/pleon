@@ -1,0 +1,13 @@
+interface _Weighed
+  def weight: () -> Integer
+  def label: () -> String
+end
+
+class Scale
+  def weight: () -> Integer
+  def label: () -> String
+end
+
+class Object
+  def weigh_text: (_Weighed w) -> String
+end

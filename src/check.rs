@@ -1963,16 +1963,19 @@ impl<'a> Checker<'a, '_> {
                 format!("`{name}` takes a block, so it must be defined in the file that calls it");
             return self.error(node, msg);
         }
+        let interface = class.is_some_and(|c| self.env.class(c).interface);
         if let Some(&index) = self.extern_methods.get(&class).and_then(|m| m.get(name)) {
-            let key = self.extern_keys[index].clone();
-            self.import(node, key, &decl.site);
+            if !interface {
+                let key = self.extern_keys[index].clone();
+                self.import(node, key, &decl.site);
+            }
             return Some(MethodId::external(index));
         }
         let class_id = class;
         let class = class.map(|c| (c, Rc::clone(&self.env.class(c).name)));
         let name_rc: Rc<str> = Rc::from(name);
         let key = Key::Method(class.as_ref().map(|c| Rc::clone(&c.1)), Rc::clone(&name_rc));
-        if !self.defined(&key) {
+        if !interface && !self.defined(&key) {
             let label = match (&class, name) {
                 (Some((_, c)), "initialize") => format!("{c}#initialize"),
                 _ => name.to_string(),
@@ -1980,7 +1983,11 @@ impl<'a> Checker<'a, '_> {
             let msg = format!("`{label}` is declared at {} but not defined", decl.site);
             return self.error(node, msg);
         }
-        self.import(node, key.clone(), &decl.site);
+        // Not imported: an interface's methods have no body, and every call
+        // goes through its vtable.
+        if !interface {
+            self.import(node, key.clone(), &decl.site);
+        }
         let index = self.checked.table.externs.len();
         self.extern_methods
             .entry(class_id)

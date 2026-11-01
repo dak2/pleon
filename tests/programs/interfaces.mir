@@ -1,0 +1,124 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = const 24
+  v2 = const 33
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f1(v4, v0)
+  v5 = call f8(v4)
+  call.runtime puts_str(v5)
+  v6 = const 16
+  v7 = const 34
+  v8 = const class []
+  v9 = call.runtime alloc(v6, v7, v8)
+  v10 = call f8(v9)
+  call.runtime puts_str(v10)
+  v11 = const 16
+  v12 = const 35
+  v13 = const class []
+  v14 = call.runtime alloc(v11, v12, v13)
+  v15 = call f8(v14)
+  call.runtime puts_str(v15)
+  v16 = const 5
+  v17 = const 24
+  v18 = const 33
+  v19 = const class []
+  v20 = call.runtime alloc(v17, v18, v19)
+  call f1(v20, v16)
+  v21 = const 16
+  v22 = const 34
+  v23 = const class []
+  v24 = call.runtime alloc(v21, v22, v23)
+  v25 = const 16
+  v26 = const 35
+  v27 = const class []
+  v28 = call.runtime alloc(v25, v26, v27)
+  v29 = const 3
+  v30 = const 4
+  v31 = call.runtime array_new(v29, v30)
+  array.init v31, 0, v20
+  array.init v31, 1, v24
+  array.init v31, 2, v28
+  v32 = call f9(v31)
+  call.runtime puts_i64(v32)
+  v33 = const 16
+  v34 = const 36
+  v35 = const class []
+  v36 = call.runtime alloc(v33, v34, v35)
+  v37 = call f7(v36)
+  call.runtime puts_i64(v37)
+  ret
+}
+fn Crate#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Crate#size {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Crate#label {
+b0(v0: Ptr):
+  v1 = const "crate"
+  ret v1
+}
+fn Jar#size {
+b0(v0: Ptr):
+  v1 = const 1
+  ret v1
+}
+fn Jar#label {
+b0(v0: Ptr):
+  v1 = const "jar"
+  ret v1
+}
+fn BigJar#size {
+b0(v0: Ptr):
+  v1 = const 10
+  ret v1
+}
+fn Lid#size {
+b0(v0: Ptr):
+  v1 = const 0
+  ret v1
+}
+fn sized_text {
+b0(v0: Ptr):
+  v1 = call.vtable [9](v0)
+  v2 = const ": "
+  v3 = call.vtable [10](v0)
+  v4 = const 2
+  v5 = call.runtime strbuf_new(v4)
+  call.runtime strbuf_push_str(v5, v1)
+  call.runtime strbuf_push_str(v5, v2)
+  call.runtime strbuf_push_int(v5, v3)
+  v6 = call.runtime strbuf_finish(v5)
+  ret v6
+}
+fn sized_total {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v2, v1)
+b1(v4: I64, v3: I64):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = call.vtable [10](v7)
+  v9 = iadd.ovf v3, v8 else b4
+  v10 = const 1
+  v11 = iadd.nsw v4, v10
+  jump b1(v11, v9)
+b3:
+  ret v3
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+extern fn _Sized#label(Ptr) -> Ptr
+extern fn _Sized#size(Ptr) -> I64

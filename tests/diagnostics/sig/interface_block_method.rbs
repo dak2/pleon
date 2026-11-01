@@ -1,0 +1,11 @@
+interface _Counted
+  def count: () -> Integer
+end
+
+class Tally
+  def count: () { (Integer) -> void } -> Integer
+end
+
+class Object
+  def count_it: (_Counted c) -> Integer
+end

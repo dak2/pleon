@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const "ada"
   v1 = const 24
-  v2 = const 34
+  v2 = const 41
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   call f4(v4, v0)
@@ -10,7 +10,7 @@ b0:
   call.runtime puts_str(v5)
   v6 = const "bob"
   v7 = const 24
-  v8 = const 34
+  v8 = const 41
   v9 = const class [0]
   v10 = call.runtime alloc(v7, v8, v9)
   call f4(v10, v6)
@@ -18,33 +18,33 @@ b0:
   v12 = call f3(v10, v11)
   call.runtime puts_str(v12)
   v13 = const 16
-  v14 = const 35
+  v14 = const 42
   v15 = const class []
   v16 = call.runtime alloc(v13, v14, v15)
   v17 = call f1(v16)
   call.runtime puts_str(v17)
   v18 = const 16
-  v19 = const 36
+  v19 = const 43
   v20 = const class []
   v21 = call.runtime alloc(v18, v19, v20)
   v22 = call f1(v21)
   call.runtime puts_str(v22)
   v23 = const "eve"
   v24 = const 24
-  v25 = const 34
+  v25 = const 41
   v26 = const class [0]
   v27 = call.runtime alloc(v24, v25, v26)
   call f4(v27, v23)
   v28 = call f7(v27)
   call.runtime puts_str(v28)
   v29 = const 16
-  v30 = const 35
+  v30 = const 42
   v31 = const class []
   v32 = call.runtime alloc(v29, v30, v31)
   v33 = call f7(v32)
   call.runtime puts_str(v33)
   v34 = const 16
-  v35 = const 36
+  v35 = const 43
   v36 = const class []
   v37 = call.runtime alloc(v34, v35, v36)
   v38 = call f7(v37)
@@ -54,7 +54,7 @@ b0:
 fn Greeting#greet {
 b0(v0: Ptr):
   v1 = const "hello, "
-  v2 = call.vtable [9](v0)
+  v2 = call.vtable [13](v0)
   v3 = const 7
   v4 = call.runtime strbuf_new(v3)
   call.runtime strbuf_push_str(v4, v1)
