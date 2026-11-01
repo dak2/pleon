@@ -38,11 +38,11 @@ b9:
   v19 = imul.ovf v11, v17 else b4
   v20 = iadd.ovf v16, v19 else b4
   v21 = const 1
-  v22 = iadd.ovf v17, v21 else b4
+  v22 = iadd.nsw v17, v21
   jump b8(v20, v22)
 b10:
   v23 = const 1
-  v24 = iadd.ovf v11, v23 else b4
+  v24 = iadd.nsw v11, v23
   jump b5(v24, v16)
 b11(v26: I64):
   v27 = const 1000

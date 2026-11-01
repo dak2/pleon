@@ -1283,7 +1283,7 @@ impl Function {
 
     fn element(&self, v: Value) -> Result<(), String> {
         match self.known(v)? {
-            Repr::I64 | Repr::I8 | Repr::Ptr | Repr::Tagged => Ok(()),
+            Repr::I64 | Repr::F64 | Repr::I8 | Repr::Ptr | Repr::Tagged => Ok(()),
             r => Err(format!("{v} is {r:?}, which no array slot holds")),
         }
     }
@@ -1396,6 +1396,73 @@ impl Function {
                 .map(move |(t, _)| (i as u32, t.0))
         });
         reverse_postorder(&Graph::from_edges(self.blocks.len(), edges))
+    }
+
+    // Not any bound: `i < n` leaves `i + 1 <= n`, so only a step of one cannot overflow.
+    fn eliminate_checks(&mut self) {
+        let mut ones = FxHashSet::default();
+        let mut below = FxHashMap::default();
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            match *inst {
+                Inst::ConstInt { dst, val: 1 } => {
+                    ones.insert(dst);
+                }
+                Inst::ICmp {
+                    dst,
+                    op: CmpOp::Lt,
+                    a,
+                    ..
+                } if self.repr(a) == Repr::I64 => {
+                    below.insert(dst, a);
+                }
+                Inst::ICmp {
+                    dst,
+                    op: CmpOp::Gt,
+                    b,
+                    ..
+                } if self.repr(b) == Repr::I64 => {
+                    below.insert(dst, b);
+                }
+                _ => {}
+            }
+        }
+        let n = self.blocks.len();
+        let edges = || {
+            self.blocks.iter().enumerate().flat_map(|(i, b)| {
+                (b.insts.iter().flat_map(|inst| inst.successors()))
+                    .map(move |(t, _)| (i as u32, t.0))
+            })
+        };
+        let mut entries = vec![0u32; n];
+        for (_, t) in edges() {
+            entries[t as usize] += 1;
+        }
+        let guards: Vec<(u32, Value)> = (self.blocks.iter())
+            .filter_map(|b| match b.insts.last()? {
+                Inst::Branch { cond, then_, else_ }
+                    if then_.0 != else_.0 && entries[then_.0.0 as usize] == 1 =>
+                {
+                    Some((then_.0.0, *below.get(cond)?))
+                }
+                _ => None,
+            })
+            .collect();
+        if guards.is_empty() {
+            return;
+        }
+        let dom = Dominators::cooper_harvey_kennedy(&Graph::from_edges(n, edges()));
+        for (x, block) in self.blocks.iter_mut().enumerate() {
+            for inst in &mut block.insts {
+                if let Inst::IAddOvf { dst, a, b, .. } = *inst {
+                    let guarded = guards
+                        .iter()
+                        .any(|&(t, i)| i == a && dom.dominates(t, x as u32));
+                    if guarded && ones.contains(&b) {
+                        *inst = Inst::IAddNsw { dst, a, b };
+                    }
+                }
+            }
+        }
     }
 
     fn segments(&self) -> (Vec<Segment>, Vec<u32>) {
@@ -1917,6 +1984,7 @@ pub fn lower_unit(
         let name = format!("_PLEONlambda{i}${name}");
         funcs.push(lower_lambda(&checked.table, &defs, info, &lambda, name));
     }
+    funcs.iter_mut().for_each(Function::eliminate_checks);
     funcs
 }
 
@@ -3751,7 +3819,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.live = false;
                 None
             }
-            _ => self.coerce(None, &Ty::Nil, out),
+            _ if out.has_nil() => self.coerce(None, &Ty::Nil, out),
+            _ => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: error,
+                    args: smallvec![hash, key],
+                });
+                self.live = false;
+                None
+            }
         };
         let miss = self.arm(miss, Vec::new());
         self.join([hit, miss], out.value_repr())
@@ -4761,9 +4838,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let opt = self.ty(node);
         let arr = operands[0];
         let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let mut reported = None;
         let index = match method {
             MethodId::ARRAY_AT => {
                 let i = operands[1];
+                reported = Some(i);
                 let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
                 let neg = self.value(Repr::I8, |dst| Inst::ICmp {
                     dst,
@@ -4808,7 +4887,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let x = self.coerce(Some(x), elem, opt);
         let hit = self.arm(x, before);
         self.cur = e;
-        let nil = self.coerce(None, &Ty::Nil, opt);
+        let nil = match opt.has_nil() {
+            true => self.coerce(None, &Ty::Nil, opt),
+            false => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::IndexError,
+                    args: smallvec![reported.unwrap_or(index), len],
+                });
+                self.live = false;
+                None
+            }
+        };
         let miss = self.arm(nil, Vec::new());
         self.join([hit, miss], opt.value_repr())
     }

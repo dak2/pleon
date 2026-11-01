@@ -17,7 +17,7 @@ use inkwell::targets::{
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue,
-    InstructionValue, IntValue, PhiValue, PointerValue,
+    InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
@@ -277,6 +277,51 @@ struct Unit<'ctx, 'm> {
     gc_top: Option<GlobalValue<'ctx>>,
     vtables: &'m [Vtable],
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
+    tbaa: Tbaa<'ctx>,
+}
+
+#[derive(Clone, Copy)]
+struct Tbaa<'ctx> {
+    len: MetadataValue<'ctx>,
+    cap: MetadataValue<'ctx>,
+    ptr: MetadataValue<'ctx>,
+    slot: MetadataValue<'ctx>,
+}
+
+impl<'ctx> Tbaa<'ctx> {
+    // Not one scalar type for the header and the slots: a slot store must not
+    // be assumed to clobber `len` or `ptr`, or no loop over an array hoists them.
+    fn new(ctx: &'ctx Context) -> Self {
+        let i64t = ctx.i64_type();
+        let off = |at: usize| BasicMetadataValueEnum::from(i64t.const_int(at as u64, false));
+        let node = |ops: &[BasicMetadataValueEnum<'ctx>]| ctx.metadata_node(ops);
+        let name = |s: &str| BasicMetadataValueEnum::from(ctx.metadata_string(s));
+        let link = |m: MetadataValue<'ctx>| BasicMetadataValueEnum::from(m);
+        let root = node(&[name("pleon")]);
+        let word = node(&[name("word"), link(root), off(0)]);
+        let (len, cap, ptr) = (
+            offset_of!(RArray, len),
+            offset_of!(RArray, cap),
+            offset_of!(RArray, ptr),
+        );
+        let array = node(&[
+            name("RArray"),
+            link(word),
+            off(len),
+            link(word),
+            off(cap),
+            link(word),
+            off(ptr),
+        ]);
+        let field = |at: usize| node(&[link(array), link(word), off(at)]);
+        let slot = node(&[name("slot"), link(root), off(0)]);
+        Tbaa {
+            len: field(len),
+            cap: field(cap),
+            ptr: field(ptr),
+            slot: node(&[link(slot), link(slot), off(0)]),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -320,6 +365,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             gc_top: None,
             vtables,
             vtable_globals: FxHashMap::default(),
+            tbaa: Tbaa::new(ctx),
         }
     }
 
@@ -1242,7 +1288,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let ptr = self.get(*arr)?.into_pointer_value();
                 let at = self.field_ptr(ptr, offset_of!(RArray, len))?;
                 let v = self.get(*len)?;
-                self.b().build_store(at, v).map_err(err)?;
+                let store = self.b().build_store(at, v).map_err(err)?;
+                self.tag(Some(store), self.unit.tbaa.len)?;
             }
             Inst::ArrayFetch { dst, arr, index } => {
                 let ty = self
@@ -1251,6 +1298,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ok_or("element without a value")?;
                 let slot = self.element_slot(*arr, *index)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.tag_slot(v.as_instruction_value())?;
                 self.set(*dst, v);
             }
             Inst::ArrayIndex { dst, arr, index } => {
@@ -1265,21 +1313,19 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let at = self.int(*index)?;
                 let slot = self.slot_at(*arr, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.tag_slot(v.as_instruction_value())?;
                 self.set(*dst, v);
             }
             Inst::ArraySet { arr, index, val } => {
                 let at = self.int(*index)?;
                 let slot = self.slot_at(*arr, at)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag_slot(Some(store))?;
             }
             Inst::ArrayData { dst, arr } => {
                 let arr = self.get(*arr)?.into_pointer_value();
-                let field = self.field_ptr(arr, offset_of!(RArray, ptr))?;
-                let data = self
-                    .b()
-                    .build_load(self.unit.ptr(), field, "")
-                    .map_err(err)?;
+                let data = self.data_ptr(arr)?;
                 self.set(*dst, data);
             }
             Inst::DataSet { data, index, val } => {
@@ -1300,10 +1346,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ArrayPush { arr, val } => {
                 let slot = self.push_slot(*arr)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag_slot(Some(store))?;
             }
             Inst::HashLen { dst, hash } => {
-                let len = self.array_field(*hash, offset_of!(RHash, len))?;
+                let len = self.word_field(*hash, offset_of!(RHash, len), None)?;
                 self.set(*dst, len);
             }
             Inst::HashEntry { dst, hash, index } => {
@@ -1341,7 +1388,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let at = self.unit.ctx.i64_type().const_int(u64::from(*index), false);
                 let slot = self.slot_at(*arr, at)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag_slot(Some(store))?;
             }
             Inst::CallStatic { dst, func, args } => {
                 let f = *self
@@ -1429,6 +1477,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(())
     }
 
+    fn tag(
+        &self,
+        inst: Option<InstructionValue<'ctx>>,
+        tag: MetadataValue<'ctx>,
+    ) -> Result<(), String> {
+        let kind = self.unit.ctx.get_kind_id("tbaa");
+        if let Some(inst) = inst {
+            inst.set_metadata(tag, kind).map_err(err)?;
+        }
+        Ok(())
+    }
+
+    fn tag_slot(&self, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
+        self.tag(inst, self.unit.tbaa.slot)
+    }
+
     // Not on cell slots: a captured variable's cell is written after capture.
     fn mark_invariant(&self, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
         let ctx = self.unit.ctx;
@@ -1460,14 +1524,39 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     }
 
     fn array_field(&self, arr: Value, offset: usize) -> Result<IntValue<'ctx>, String> {
-        let arr = self.get(arr)?.into_pointer_value();
-        let at = self.field_ptr(arr, offset)?;
+        let tbaa = &self.unit.tbaa;
+        let tag = match offset {
+            o if o == offset_of!(RArray, len) => tbaa.len,
+            o if o == offset_of!(RArray, cap) => tbaa.cap,
+            _ => return Err("untagged array field".into()),
+        };
+        self.word_field(arr, offset, Some(tag))
+    }
+
+    fn word_field(
+        &self,
+        obj: Value,
+        offset: usize,
+        tag: Option<MetadataValue<'ctx>>,
+    ) -> Result<IntValue<'ctx>, String> {
+        let obj = self.get(obj)?.into_pointer_value();
+        let at = self.field_ptr(obj, offset)?;
         let i64t = self.unit.ctx.i64_type();
-        Ok(self
+        let load = self.b().build_load(i64t, at, "").map_err(err)?;
+        if let Some(tag) = tag {
+            self.tag(load.as_instruction_value(), tag)?;
+        }
+        Ok(load.into_int_value())
+    }
+
+    fn data_ptr(&self, arr: PointerValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
+        let field = self.field_ptr(arr, offset_of!(RArray, ptr))?;
+        let load = self
             .b()
-            .build_load(i64t, at, "")
-            .map_err(err)?
-            .into_int_value())
+            .build_load(self.unit.ptr(), field, "")
+            .map_err(err)?;
+        self.tag(load.as_instruction_value(), self.unit.tbaa.ptr)?;
+        Ok(load.into_pointer_value())
     }
 
     fn entry_word(&self, entry: Value, word: u32) -> Result<PointerValue<'ctx>, String> {
@@ -1480,19 +1569,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     fn slot_at(&self, arr: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
         let arr = self.get(arr)?.into_pointer_value();
-        let field = self.field_ptr(arr, offset_of!(RArray, ptr))?;
-        let ptr = self
-            .b()
-            .build_load(self.unit.ptr(), field, "")
-            .map_err(err)?;
+        let ptr = self.data_ptr(arr)?;
         const _: () = assert!(ELEM_SLOT == size_of::<i64>());
         let slot = self.unit.ctx.i64_type();
         // SAFETY: callers pass an index below the length.
-        unsafe {
-            self.b()
-                .build_in_bounds_gep(slot, ptr.into_pointer_value(), &[at], "")
-        }
-        .map_err(err)
+        unsafe { self.b().build_in_bounds_gep(slot, ptr, &[at], "") }.map_err(err)
     }
 
     fn after(&self, name: &str) -> Result<BasicBlock<'ctx>, String> {
@@ -1565,7 +1646,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let next = self.b().build_int_add(len, one, "").map_err(err)?;
         let arr_p = self.get(arr)?.into_pointer_value();
         let len_at = self.field_ptr(arr_p, offset_of!(RArray, len))?;
-        self.b().build_store(len_at, next).map_err(err)?;
+        let store = self.b().build_store(len_at, next).map_err(err)?;
+        self.tag(Some(store), self.unit.tbaa.len)?;
         self.b().build_unconditional_branch(join).map_err(err)?;
         self.b().position_at_end(full);
         let f = self.unit.runtime(RuntimeFn::ArrayGrow);

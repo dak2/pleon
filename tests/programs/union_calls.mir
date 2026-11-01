@@ -23,7 +23,7 @@ b5:
 b6(v9: Ptr):
   v10 = const ": "
   v11 = const 1
-  v12 = iadd.ovf v1, v11 else b7
+  v12 = iadd.nsw v1, v11
   v13 = unbox.ptr v4
   v14 = is.class v4, 67
   br v14, b8, b9
@@ -45,7 +45,7 @@ b10(v17: Ptr):
   v20 = call.runtime strbuf_finish(v19)
   call.runtime puts_str(v20)
   v21 = const 1
-  v22 = iadd.ovf v1, v21 else b7
+  v22 = iadd.nsw v1, v21
   jump b1(v22)
 b11(v24: I64):
   v25 = const 4
@@ -105,7 +105,7 @@ b25(v48: Tagged):
 b26(v49: Tagged):
   call.runtime puts_tagged(v49)
   v50 = const 1
-  v51 = iadd.ovf v24, v50 else b7
+  v51 = iadd.nsw v24, v50
   jump b11(v51)
 b27(v53: I64):
   v54 = const 2
@@ -166,7 +166,7 @@ b40:
   jump b41
 b41:
   v81 = const 1
-  v82 = iadd.ovf v53, v81 else b7
+  v82 = iadd.nsw v53, v81
   jump b27(v82)
 }
 fn Cat#name {

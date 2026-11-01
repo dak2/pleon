@@ -1472,10 +1472,11 @@ impl Ty {
 
     pub fn array_elem_kind(&self) -> Option<u32> {
         use pleon_runtime::{
-            ELEM_ARRAY, ELEM_BOOL, ELEM_INT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED,
+            ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED,
         };
         match self {
             Ty::Int => Some(ELEM_INT),
+            Ty::Float => Some(ELEM_FLOAT),
             Ty::Bool => Some(ELEM_BOOL),
             // Not an element kind of its own: a symbol is a static string.
             Ty::String | Ty::Symbol => Some(ELEM_STRING),

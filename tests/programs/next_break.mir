@@ -9,7 +9,7 @@ b1(v2: I64, v3: I64):
   br v5, b2, b3
 b2:
   v6 = const 1
-  v7 = iadd.ovf v2, v6 else b4
+  v7 = iadd.nsw v2, v6
   v8 = const 2
   v9 = const 0
   v10 = icmp.eq v8, v9
@@ -470,7 +470,7 @@ b7:
 b8:
   v14 = iadd.ovf v6, v11 else b4
   v15 = const 1
-  v16 = iadd.ovf v8, v15 else b4
+  v16 = iadd.nsw v8, v15
   jump b1(v4, v5, v14, v7, v16)
 b9:
   ret v6
@@ -507,7 +507,7 @@ b7:
   jump b8
 b8:
   v14 = const 1
-  v15 = iadd.ovf v4, v14 else b9
+  v15 = iadd.nsw v4, v14
   jump b1(v2, v3, v15)
 b9:
   call.runtime integer_overflow()
@@ -547,7 +547,7 @@ b7:
   unreachable
 b8:
   v13 = const 1
-  v14 = iadd.ovf v5, v13 else b6
+  v14 = iadd.nsw v5, v13
   jump b1(v2, v3, v4, v14)
 b9:
   v15 = const -1
