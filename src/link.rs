@@ -2,6 +2,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::check::{Interface, Key};
+use crate::diag::Diagnostic;
+
 #[derive(Debug, Clone)]
 pub struct LinkJob {
     pub objects: Vec<PathBuf>,
@@ -76,6 +81,94 @@ impl Linker for SystemCcLinker {
                 String::from_utf8_lossy(&output.stderr)
             )))
         }
+    }
+}
+
+// Not done by the system linker: its errors name symbols, not Ruby methods,
+// and it cannot see load order.
+// Not checking that imports are defined: the checker did, with every
+// unit's defs.
+pub fn resolve(units: &[(&str, &Interface)], loaders: &[Vec<usize>]) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    let mut defined: FxHashMap<&Key, (usize, usize)> = FxHashMap::default();
+    for (u, (_, i)) in units.iter().enumerate() {
+        for (d, (key, at)) in i.defines.iter().enumerate() {
+            if let Some(&(v, e)) = defined.get(key) {
+                let first = &units[v].1.defines[e].1;
+                let msg = format!("`{key}` is defined twice; also at {}", site(first));
+                diags.push(with_message(at, msg));
+            } else {
+                defined.insert(key, (u, d));
+            }
+        }
+    }
+    let target = |u: usize, import: u32| defined.get(&units[u].1.imports[import as usize].key);
+    let mut seen = FxHashSet::default();
+    let mut reported = FxHashSet::default();
+    let mut stack = Vec::new();
+    for (u, (_, i)) in units.iter().enumerate() {
+        for &origin in &i.top {
+            seen.clear();
+            stack.push((u, origin));
+            while let Some((from, import)) = stack.pop() {
+                let Some(&(w, d)) = target(from, import) else {
+                    continue;
+                };
+                if !seen.insert((w, d)) {
+                    continue;
+                }
+                if w >= u {
+                    let first = &i.imports[origin as usize];
+                    // Not one per import: `Box.new(2).v` imports three keys at one site.
+                    if reported.insert((u, first.at.line, first.at.column, w)) {
+                        let reached = &units[from].1.imports[import as usize].key;
+                        let back = w == u || loaders[u].contains(&w);
+                        diags.push(with_message(
+                            &first.at,
+                            load_order(&first.key, reached, units[w].0, back),
+                        ));
+                    }
+                    break;
+                }
+                stack.extend(units[w].1.reach[d].iter().map(|&j| (w, j)));
+            }
+            stack.clear();
+        }
+    }
+    diags
+}
+
+fn load_order(first: &Key, reached: &Key, defined_in: &str, back: bool) -> String {
+    let verb = |k: &Key| match k {
+        Key::Class(_) => "uses",
+        Key::Method(..) => "calls",
+    };
+    let what = if first == reached {
+        let used = match first {
+            Key::Class(_) => "used",
+            Key::Method(..) => "called",
+        };
+        format!("`{first}` is {used}")
+    } else {
+        format!("`{first}` {} `{reached}`", verb(first))
+    };
+    if back {
+        format!(
+            "{what} while {defined_in} is still loading; calls back into a loading file are not supported"
+        )
+    } else {
+        format!("{what} before {defined_in} is loaded; require_relative it first")
+    }
+}
+
+fn site(d: &Diagnostic) -> String {
+    format!("{}:{}:{}", d.path, d.line, d.column)
+}
+
+fn with_message(at: &Diagnostic, message: String) -> Diagnostic {
+    Diagnostic {
+        message,
+        ..at.clone()
     }
 }
 
@@ -276,7 +369,7 @@ mod tests {
         let unit = dir.join("spike.o");
         let backend = codegen::Codegen::new(opt).unwrap();
         backend
-            .emit_unit(&[f], codegen::Artifact::Object, &unit)
+            .emit_unit(&[f], &Default::default(), codegen::Artifact::Object, &unit)
             .unwrap();
         let glue = glue_object(&dir);
         backend.emit_glue(&[init], &glue).unwrap();

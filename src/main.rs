@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::codegen::{Artifact, Codegen, OptLevel};
 use crate::diag::Diagnostic;
@@ -86,10 +87,6 @@ fn user<E: std::fmt::Display>(what: impl std::fmt::Display) -> impl FnOnce(E) ->
     move |e| Failure::User(format!("{what}: {e}"))
 }
 
-fn read_source(entry: &Path) -> Result<Vec<u8>, Failure> {
-    std::fs::read(entry).map_err(user(entry.display()))
-}
-
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Build {
@@ -118,15 +115,13 @@ fn main() -> ExitCode {
             release,
             args,
         } => run(&entry, opt_level(release), &args),
-        Command::Check { entry } => read_source(&entry).and_then(|source| {
-            let (root, _) = locate(&entry)?;
-            let path = path_str(&entry);
-            let funcs = check(&path, &root, &path, &source)?;
-            // Not left to codegen: `check` never reaches it.
-            mir::validate_unit(&funcs)
-                .map_err(|e| Failure::Internal(format!("invalid MIR: {e}")))?;
-            Ok(ExitCode::SUCCESS)
-        }),
+        Command::Check { entry } => load(&entry)
+            .and_then(|program| check_program(&program))
+            .and_then(|(units, _)| {
+                // Not left to codegen: `check` never reaches it.
+                units.iter().try_for_each(|u| validate(u))?;
+                Ok(ExitCode::SUCCESS)
+            }),
     };
     match result {
         Ok(code) => code,
@@ -168,13 +163,136 @@ fn rejected(diags: Vec<Diagnostic>) -> Failure {
     report(&diags).err().unwrap_or(Failure::Compile)
 }
 
-fn check(
-    path: &str,
-    root: &Path,
-    unit_name: &str,
-    source: &[u8],
-) -> Result<Vec<mir::Function>, Failure> {
-    let unit = front::parse(path, source).map_err(rejected)?;
+fn validate(funcs: &[mir::Function]) -> Result<(), Failure> {
+    mir::validate_unit(funcs).map_err(|e| Failure::Internal(format!("invalid MIR: {e}")))
+}
+
+struct Source {
+    path: String,
+    abs: PathBuf,
+    rel: PathBuf,
+    parent: Option<usize>,
+    unit: front::SourceUnit<'static>,
+}
+
+// Not in require order: units are kept in initialization order, each
+// after the files it requires, so the glue calls them as listed.
+struct Program {
+    root: PathBuf,
+    units: Vec<Source>,
+    unit_of: Vec<usize>,
+}
+
+fn load(entry: &Path) -> Result<Program, Failure> {
+    let (root, _) = locate(entry)?;
+    let abs = entry.canonicalize().map_err(user(entry.display()))?;
+    let mut loader = Loader {
+        root,
+        loading: FxHashMap::default(),
+        unit_of: Vec::new(),
+        units: Vec::new(),
+        diags: Vec::new(),
+    };
+    loader.visit(abs, path_str(entry), None)?;
+    report(&loader.diags)?;
+    Ok(Program {
+        root: loader.root,
+        units: loader.units,
+        unit_of: loader.unit_of,
+    })
+}
+
+struct Loader {
+    root: PathBuf,
+    loading: FxHashMap<PathBuf, bool>,
+    unit_of: Vec<usize>,
+    units: Vec<Source>,
+    diags: Vec<Diagnostic>,
+}
+
+impl Loader {
+    fn visit(&mut self, abs: PathBuf, path: String, parent: Option<usize>) -> Result<(), Failure> {
+        self.loading.insert(abs.clone(), true);
+        let id = self.unit_of.len();
+        self.unit_of.push(usize::MAX);
+        // Not freed: the AST borrows the source until the process exits.
+        let source: &'static [u8] =
+            Box::leak(std::fs::read(&abs).map_err(user(&path))?.into_boxed_slice());
+        let unit = match front::parse(&path, source) {
+            Ok(unit) => unit,
+            Err(diags) => {
+                self.diags.extend(diags);
+                self.loading.insert(abs, false);
+                return Ok(());
+            }
+        };
+        let dir = abs.parent().unwrap_or(Path::new("/"));
+        let shown_dir = Path::new(&path).parent().unwrap_or(Path::new(""));
+        for (lit, at) in front::requires(&unit) {
+            let lit = String::from_utf8_lossy(lit);
+            // Not the literal as is: Ruby appends `.rb` the same way.
+            let file = if lit.ends_with(".rb") {
+                lit.to_string()
+            } else {
+                format!("{lit}.rb")
+            };
+            let shown = path_str(&lexical(&shown_dir.join(&file)));
+            let Ok(target) = dir.join(&file).canonicalize() else {
+                let msg = format!("cannot load `{lit}`: {shown} does not exist");
+                self.diags.push(unit.error_offset(at, msg));
+                continue;
+            };
+            if !target.starts_with(&self.root) {
+                let msg = format!(
+                    "cannot load `{lit}`: {shown} is outside the project root {}",
+                    self.root.display()
+                );
+                self.diags.push(unit.error_offset(at, msg));
+                continue;
+            }
+            match self.loading.get(&target) {
+                Some(true) => {
+                    let msg =
+                        format!("`{lit}` is still loading; circular requires are not supported");
+                    self.diags.push(unit.error_offset(at, msg));
+                }
+                Some(false) => {}
+                None => self.visit(target, shown, Some(id))?,
+            }
+        }
+        self.loading.insert(abs.clone(), false);
+        self.unit_of[id] = self.units.len();
+        let rel = abs.strip_prefix(&self.root).unwrap_or(&abs).to_path_buf();
+        self.units.push(Source {
+            path,
+            abs,
+            rel,
+            parent,
+            unit,
+        });
+        Ok(())
+    }
+}
+
+// Not `canonicalize`: diagnostics keep the path relative, as typed.
+fn lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn load_env(root: &Path) -> Result<types::Env, Failure> {
     // Not the canonical path: diagnostics name files as the user would type them.
     let cwd = std::env::current_dir().and_then(|d| d.canonicalize());
     let sig = match cwd.as_deref().map(|cwd| root.strip_prefix(cwd)) {
@@ -183,13 +301,67 @@ fn check(
     };
     let (env, diags) = types::load_sig_dir(&sig).map_err(user(sig.display()))?;
     report(&diags)?;
-    let checked = check::check_unit(&unit, &env).map_err(rejected)?;
-    Ok(mir::lower_unit(
-        &unit,
-        &checked,
-        &codegen::unit_symbol(unit_name),
-        |c, m| codegen::method_symbol(c.unwrap_or("Object"), m, false),
-    ))
+    Ok(env)
+}
+
+fn method_symbol(class: Option<&str>, method: &str) -> String {
+    codegen::method_symbol(class.unwrap_or("Object"), method, false)
+}
+
+fn check_program(
+    program: &Program,
+) -> Result<(Vec<Vec<mir::Function>>, FxHashSet<String>), Failure> {
+    let env = load_env(&program.root)?;
+    let mut diags = Vec::new();
+    let mut collected = Vec::with_capacity(program.units.len());
+    for s in &program.units {
+        match check::collect(&s.unit, &env) {
+            Ok(c) => collected.push(c),
+            Err(d) => diags.extend(d),
+        }
+    }
+    report(&diags)?;
+    let defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
+    let mut checked = Vec::with_capacity(collected.len());
+    for c in collected {
+        match c.check(&defined) {
+            Ok(c) => checked.push(c),
+            Err(d) => diags.extend(d),
+        }
+    }
+    report(&diags)?;
+    let interfaces: Vec<_> = (program.units.iter().zip(&checked))
+        .map(|(s, c)| (s.path.as_str(), &c.interface))
+        .collect();
+    let parent_of: Vec<Option<usize>> = (program.units.iter()).map(|s| s.parent).collect();
+    let loaders: Vec<Vec<usize>> = (parent_of.iter())
+        .map(|&p| {
+            let mut chain = Vec::new();
+            let mut at = p;
+            while let Some(id) = at {
+                let unit = program.unit_of[id];
+                chain.push(unit);
+                at = parent_of[unit];
+            }
+            chain.reverse();
+            chain
+        })
+        .collect();
+    report(&link::resolve(&interfaces, &loaders))?;
+    let exported = (checked.iter())
+        .flat_map(|c| &c.interface.imports)
+        .filter_map(|i| match &i.key {
+            check::Key::Method(class, name) => Some(method_symbol(class.as_deref(), name)),
+            check::Key::Class(_) => None,
+        })
+        .collect();
+    let units = (program.units.iter().zip(&checked))
+        .map(|(s, c)| {
+            let name = codegen::unit_symbol(&path_str(&s.rel));
+            mir::lower_unit(&s.unit, c, &name, method_symbol)
+        })
+        .collect();
+    Ok((units, exported))
 }
 
 // Not the path as typed: the cache location and the unit symbol must not
@@ -214,62 +386,81 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
     root.join(".pleon-cache").join(profile)
 }
 
-fn check_entry(
-    entry: &Path,
-    output: &Path,
-) -> Result<(PathBuf, PathBuf, Vec<mir::Function>), Failure> {
-    let path = path_str(entry);
-    let source = read_source(entry)?;
-    let (root, rel) = locate(entry)?;
-    // Not a plain path comparison: `-o` may name the source through a symlink.
-    if output.canonicalize().ok() == entry.canonicalize().ok() {
+type Checked = (Program, Vec<Vec<mir::Function>>, FxHashSet<String>);
+
+fn check_entry(entry: &Path, output: &Path) -> Result<Checked, Failure> {
+    let program = load(entry)?;
+    // Not a plain path comparison: `-o` may name a source through a symlink.
+    let out = output.canonicalize().ok();
+    if program.units.iter().any(|s| out.as_ref() == Some(&s.abs)) {
         return Err(Failure::User(format!(
             "{}: output would overwrite the source",
             output.display()
         )));
     }
-    let funcs = check(&path, &root, &path_str(&rel), &source)?;
-    Ok((root, rel, funcs))
+    let (units, exported) = check_program(&program)?;
+    Ok((program, units, exported))
 }
 
 fn emit_ir(entry: &Path, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
-    let (_, _, funcs) = check_entry(entry, output)?;
+    let (_, units, exported) = check_entry(entry, output)?;
     match kind {
         Emit::Mir => {
-            mir::validate_unit(&funcs)
-                .map_err(|e| Failure::Internal(format!("invalid MIR: {e}")))?;
+            units.iter().try_for_each(|u| validate(u))?;
             let file = std::fs::File::create(output).map_err(user(output.display()))?;
             let mut w = BufWriter::new(file);
-            funcs
+            units
                 .iter()
+                .flatten()
                 .try_for_each(|f| write!(w, "{f}"))
                 .and_then(|()| w.flush())
                 .map_err(user(output.display()))
         }
         Emit::LlvmIr => Codegen::new(opt)
             .map_err(internal("LLVM"))?
-            .emit_unit(&funcs, Artifact::Ir, output)
+            .emit_program_ir(&units, &exported, output)
             .map_err(internal(output.display())),
     }
 }
 
 fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
-    let (root, rel, funcs) = check_entry(entry, output)?;
-    let cache = cache_dir(&root, opt);
-    // Not skipping unchanged units yet: cache keys come in M3.
-    let unit_obj = cache.join("obj").join(format!("{}.o", rel.display()));
-    // Not one glue.o per cache: concurrent builds of different entries would share it.
-    let glue = cache.join("obj").join(format!("{}.glue.o", rel.display()));
-    let obj_dir = unit_obj.parent().unwrap_or(&cache);
-    std::fs::create_dir_all(obj_dir).map_err(internal(obj_dir.display()))?;
+    let (program, units, exported) = check_entry(entry, output)?;
+    let obj_dir = cache_dir(&program.root, opt).join("obj");
+    let mut objects: Vec<PathBuf> = (program.units.iter())
+        .map(|s| obj_dir.join(format!("{}.o", s.rel.display())))
+        .collect();
+    // Not skipping unchanged units yet: cache keys come with incremental builds.
+    // Not one shared Codegen: each thread needs its own target machine.
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (units.iter().zip(&objects))
+            .map(|(funcs, obj)| {
+                let exported = &exported;
+                let obj_dir = &obj_dir;
+                scope.spawn(move || -> Result<(), Failure> {
+                    let dir = obj.parent().unwrap_or(obj_dir);
+                    std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
+                    Codegen::new(opt)
+                        .map_err(internal("LLVM"))?
+                        .emit_unit(funcs, exported, Artifact::Object, obj)
+                        .map_err(internal(obj.display()))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .try_for_each(|h| h.join().expect("codegen thread panicked"))
+    })?;
     let cg = Codegen::new(opt).map_err(internal("LLVM"))?;
-    cg.emit_unit(&funcs, Artifact::Object, &unit_obj)
-        .map_err(internal(unit_obj.display()))?;
-    cg.emit_glue(&[funcs[0].name.clone()], &glue)
+    let entry_rel = &program.units.last().expect("the entry is loaded").rel;
+    // Not one glue.o per cache: concurrent builds of different entries would share it.
+    let glue = obj_dir.join(format!("{}.glue.o", entry_rel.display()));
+    let inits: Vec<String> = units.iter().map(|u| u[0].name.clone()).collect();
+    cg.emit_glue(&inits, &glue)
         .map_err(internal(glue.display()))?;
+    objects.push(glue);
     SystemCcLinker
         .link(&LinkJob {
-            objects: vec![unit_obj, glue],
+            objects,
             runtime: link::find_runtime().map_err(internal("runtime"))?,
             output: output.to_path_buf(),
         })

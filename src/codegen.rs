@@ -1,7 +1,6 @@
 use std::fmt::Write;
 use std::mem::offset_of;
 use std::path::Path;
-use std::rc::Rc;
 use std::sync::OnceLock;
 
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -78,18 +77,53 @@ impl Codegen {
         Ok(Codegen { machine, opt })
     }
 
-    pub fn emit_unit(&self, funcs: &[Function], kind: Artifact, out: &Path) -> Result<(), String> {
-        mir::validate_unit(funcs)?;
+    pub fn emit_unit(
+        &self,
+        funcs: &[Function],
+        exported: &FxHashSet<String>,
+        kind: Artifact,
+        out: &Path,
+    ) -> Result<(), String> {
         let ctx = Context::create();
-        let mut unit = Unit::new(&ctx, "unit", &self.machine);
+        let unit = self.build_unit(&ctx, funcs, exported)?;
+        unit.finish(self.opt == OptLevel::Release, kind, out)
+    }
+
+    // Not one file per unit: `--emit llvm-ir` writes the whole program as one
+    // module, linked like the executable would be.
+    pub fn emit_program_ir(
+        &self,
+        units: &[Vec<Function>],
+        exported: &FxHashSet<String>,
+        out: &Path,
+    ) -> Result<(), String> {
+        let ctx = Context::create();
+        let mut built = units
+            .iter()
+            .map(|funcs| self.build_unit(&ctx, funcs, exported));
+        let first = built.next().ok_or("no units")??;
+        for unit in built {
+            first.module.link_in_module(unit?.module).map_err(err)?;
+        }
+        first.finish(self.opt == OptLevel::Release, Artifact::Ir, out)
+    }
+
+    fn build_unit<'ctx>(
+        &'ctx self,
+        ctx: &'ctx Context,
+        funcs: &[Function],
+        exported: &FxHashSet<String>,
+    ) -> Result<Unit<'ctx, 'ctx>, String> {
+        mir::validate_unit(funcs)?;
+        let mut unit = Unit::new(ctx, "unit", &self.machine);
         let fns = funcs
             .iter()
-            .map(|f| unit.declare(f))
+            .map(|f| unit.declare(f, exported))
             .collect::<Result<Vec<_>, _>>()?;
-        for (f, &func) in funcs.iter().zip(&fns) {
+        for (f, &func) in funcs.iter().zip(&fns).filter(|(f, _)| !f.external) {
             FnCx::new(&mut unit, f, func, &fns).translate()?;
         }
-        unit.finish(self.opt == OptLevel::Release, kind, out)
+        Ok(unit)
     }
 
     pub fn emit_glue(&self, unit_inits: &[String], out: &Path) -> Result<(), String> {
@@ -212,7 +246,7 @@ struct Unit<'ctx, 'm> {
     runtime_fns: [Option<FunctionValue<'ctx>>; RuntimeFn::COUNT],
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
-    classes: FxHashMap<Rc<[u32]>, GlobalValue<'ctx>>,
+    classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
 }
 
@@ -347,7 +381,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
     }
 
     // Not one per class: classes with the same pointer slots share a descriptor.
-    fn class(&mut self, pointers: &Rc<[u32]>) -> GlobalValue<'ctx> {
+    fn class(&mut self, pointers: &std::sync::Arc<[u32]>) -> GlobalValue<'ctx> {
         if let Some(&g) = self.classes.get(pointers) {
             return g;
         }
@@ -360,7 +394,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let g = self.module.add_global(init.get_type(), None, "");
         g.set_initializer(&init);
         self.read_only(g, align_of::<u32>() as u32);
-        self.classes.insert(Rc::clone(pointers), g);
+        self.classes.insert(std::sync::Arc::clone(pointers), g);
         g
     }
 
@@ -410,7 +444,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         );
     }
 
-    fn declare(&mut self, f: &Function) -> Result<FunctionValue<'ctx>, String> {
+    fn declare(
+        &mut self,
+        f: &Function,
+        exported: &FxHashSet<String>,
+    ) -> Result<FunctionValue<'ctx>, String> {
         if is_reserved(&f.name) || self.module.get_function(&f.name).is_some() {
             return Err(format!("symbol {} is reserved or declared twice", f.name));
         }
@@ -427,9 +465,12 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let func = self
             .module
             .add_function(&f.name, self.fn_type(&params, f.ret), None);
-        // Not external: calls are by FuncId within the unit, and only the glue
-        // reaches in, through the initializer symbol.
-        if !f.name.starts_with(UNIT_PREFIX) {
+        if f.external {
+            return Ok(func);
+        }
+        // Not external by default: calls are by FuncId within the unit, and
+        // only the glue and units that call it reach in.
+        if !f.name.starts_with(UNIT_PREFIX) && !exported.contains(&f.name) {
             func.set_linkage(Linkage::Internal);
         }
         // Not one shared .text on ELF: `--gc-sections` can only drop whole
@@ -1305,7 +1346,9 @@ mod tests {
     }
 
     fn emit_unit(funcs: &[Function], opt: OptLevel) -> Result<Vec<u8>, String> {
-        emit_bytes(opt, |c, out| c.emit_unit(funcs, Artifact::Object, out))
+        emit_bytes(opt, |c, out| {
+            c.emit_unit(funcs, &FxHashSet::default(), Artifact::Object, out)
+        })
     }
 
     fn emit_glue(inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {
@@ -1487,6 +1530,44 @@ mod tests {
             .collect();
         assert_eq!(global.len(), 1, "{global:?}");
         assert!(global[0].ends_with(&init), "{global:?}");
+    }
+
+    #[test]
+    fn exported_and_external_functions_are_visible_to_the_linker() {
+        use object::{Object, ObjectSymbol};
+        let callee = method_symbol("Object", "elsewhere", false);
+        let mut caller = Function::new(method_symbol("Object", "here", false));
+        caller.blocks[0].insts = vec![
+            Inst::CallStatic {
+                dst: None,
+                func: mir::FuncId(1),
+                args: smallvec::smallvec![],
+            },
+            Inst::Return { value: None },
+        ];
+        let sig = crate::types::FnSig {
+            params: vec![],
+            ret: crate::types::Ty::Nil,
+        };
+        let funcs = [caller, Function::external(&callee, false, &sig)];
+        let exported = FxHashSet::from_iter([funcs[0].name.clone()]);
+        let bytes = emit_bytes(OptLevel::Debug, |c, out| {
+            c.emit_unit(&funcs, &exported, Artifact::Object, out)
+        })
+        .unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        let named = |s: &object::Symbol<'_, '_>, name: &str| s.name().unwrap().ends_with(name);
+        let symbols: Vec<_> = file.symbols().filter(|s| s.is_global()).collect();
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.is_definition() && named(s, &funcs[0].name))
+        );
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.is_undefined() && named(s, &callee))
+        );
     }
 
     #[test]

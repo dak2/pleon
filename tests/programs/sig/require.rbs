@@ -1,0 +1,20 @@
+class Tile
+  @side: Integer
+
+  def initialize: (Integer side) -> void
+  def area: () -> Integer
+end
+
+class Object
+  private
+
+  def doubled: (Integer n) -> Integer
+  def hello_to: (String name) -> String
+end
+
+class Ledger
+  @owner: String
+
+  def initialize: (String owner) -> void
+  attr_reader owner: String
+end

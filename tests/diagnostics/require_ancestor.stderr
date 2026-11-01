@@ -1,0 +1,1 @@
+tests/diagnostics/require/ancestor_lib.rb:2:3: error: `front` is called while tests/diagnostics/require/ancestor.rb is still loading; calls back into a loading file are not supported

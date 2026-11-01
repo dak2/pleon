@@ -74,7 +74,7 @@ pub struct ClassDecl {
     pub ivars: Vec<IvarDecl>,
     pub methods: FxHashMap<String, MethodDecl>,
     pub size: u32,
-    pub pointers: Rc<[u32]>,
+    pub pointers: std::sync::Arc<[u32]>,
 }
 
 impl ClassDecl {
@@ -342,7 +342,7 @@ impl SigLoader<'_> {
                     ivars: Vec::new(),
                     methods: FxHashMap::default(),
                     size: 0,
-                    pointers: Rc::from([]),
+                    pointers: std::sync::Arc::from([]),
                 });
                 return;
             }

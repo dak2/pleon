@@ -1,0 +1,1 @@
+tests/diagnostics/require_dup.rb:3:1: error: `dup_value` is defined twice; also at tests/diagnostics/require/dup.rb:1:1

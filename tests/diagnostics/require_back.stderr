@@ -1,0 +1,1 @@
+tests/diagnostics/require_back.rb:3:6: error: `back` calls `front` while tests/diagnostics/require_back.rb is still loading; calls back into a loading file are not supported
