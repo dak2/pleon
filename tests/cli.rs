@@ -454,15 +454,6 @@ fn point_example_runs() {
     }
 }
 
-// Not run: they are sized to take seconds, and `run.sh` checks their output.
-#[test]
-fn bench_examples_check() {
-    for rb in files("examples/bench", "rb") {
-        let out = pleon().arg("check").arg(&rb).output().unwrap();
-        assert!(out.status.success(), "{}: {}", rel(&rb), text(&out.stderr));
-    }
-}
-
 #[test]
 fn explicit_entry_ignores_manifest_name_and_run_caches_by_relative_path() {
     let dir = std::env::temp_dir().join(format!("pleon-explicit-{}", std::process::id()));
