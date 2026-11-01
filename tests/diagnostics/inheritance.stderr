@@ -1,0 +1,6 @@
+tests/diagnostics/inheritance.rb:7:5: error: no superclass method for `Animal#speak`
+tests/diagnostics/inheritance.rb:17:5: error: assign `@tricks` before `super`: `Animal#initialize` may call methods that read it
+tests/diagnostics/inheritance.rb:28:5: error: bare `super` passes `Puppy#initialize`'s parameters, which `Dog#initialize` does not take; pass them as `super(...)`
+tests/diagnostics/inheritance.rb:32:1: error: `Cat` must be defined as `class Cat < Animal`, as declared at tests/diagnostics/sig/inheritance.rbs:20:1
+tests/diagnostics/inheritance.rb:38:1: error: `Fish` must be defined as `class Fish < Animal`, as declared at tests/diagnostics/sig/inheritance.rbs:24:1
+tests/diagnostics/inheritance.rb:41:6: error: `Fish#speak` is declared at tests/diagnostics/sig/inheritance.rbs:25:3 but not defined

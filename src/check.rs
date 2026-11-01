@@ -450,8 +450,8 @@ pub struct TypeTable {
     pub coercions: FxHashMap<NodeId, Ty>,
     // Local reads narrowed from their declared union: (declared, narrowed).
     pub narrowed: FxHashMap<NodeId, (Ty, Ty)>,
-    // `is_a?` calls whose receiver may hold the member they test.
-    pub tests: FxHashMap<NodeId, Ty>,
+    // `is_a?` calls whose receiver may hold what they test.
+    pub tests: FxHashMap<NodeId, IsA>,
     // Operator writes whose result widens to the local's type when stored.
     pub widened: FxHashMap<NodeId, Ty>,
     // Calls to methods with optional or keyword parameters: what fills each
@@ -459,6 +459,24 @@ pub struct TypeTable {
     pub bindings: FxHashMap<NodeId, Box<[Fill]>>,
     // `when` values: the `==` that compares the `case` subject with each.
     pub whens: FxHashMap<NodeId, (MethodId, u32)>,
+    // Calls that subclasses override: the slot in `Env::vtables`.
+    pub virtuals: FxHashMap<NodeId, u32>,
+    // Bare `super`s: each parameter passed on, as declared and as wanted.
+    pub zsupers: FxHashMap<NodeId, Box<[Passed]>>,
+}
+
+// A parameter a bare `super` passes on: its name, its type, and the type
+// the superclass's method takes.
+pub type Passed = (Rc<[u8]>, Ty, Ty);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsA {
+    // The tested member, or for a class, the class itself.
+    pub ty: Ty,
+    pub always: bool,
+    // For a class: its run-time IDs, and whether every member the receiver
+    // may hold that passes is a subclass of it, so non-nil means it passes.
+    pub class: Option<(u32, u32, bool)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -533,6 +551,7 @@ pub fn collect<'a, 'u>(
         extern_keys: Vec::new(),
         define_keys: Vec::new(),
         refs: Vec::new(),
+        params: SmallVec::new(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -562,6 +581,7 @@ impl<'a, 'u> Collected<'a, 'u> {
                 let Some(c) = cx.defined_class(&stmt, &class) else {
                     continue;
                 };
+                cx.inherits(&stmt, &class, c);
                 for d in front::class_body(&class) {
                     if let Some(def) = d.as_def_node() {
                         cx.def(&d, &def, Some(c));
@@ -638,6 +658,7 @@ struct Checker<'a, 'u> {
     // (caller def, callee def) for each call that passes a block.
     block_calls: Vec<(usize, usize)>,
     jumps: Vec<Jumps>,
+    params: SmallVec<[Rc<[u8]>; 4]>,
 }
 
 // The `next`s and `break`s of the innermost loop or block, by offset.
@@ -673,6 +694,8 @@ enum Use<'a> {
 
 enum Callee<'pr> {
     Implicit(&'pr [u8]),
+    Inherited(&'pr [u8]),
+    Super,
     Explicit(&'pr [u8]),
     New(&'pr [u8]),
 }
@@ -692,6 +715,16 @@ impl<'pr> Visit<'pr> for Callees<'pr> {
         });
         ruby_prism::visit_call_node(self, node);
     }
+
+    fn visit_super_node(&mut self, node: &ruby_prism::SuperNode<'pr>) {
+        self.0.push(Callee::Super);
+        ruby_prism::visit_super_node(self, node);
+    }
+
+    fn visit_forwarding_super_node(&mut self, node: &ruby_prism::ForwardingSuperNode<'pr>) {
+        self.0.push(Callee::Super);
+        ruby_prism::visit_forwarding_super_node(self, node);
+    }
 }
 
 // Not an overwrite: a colliding key would hand codegen another node's entry.
@@ -706,6 +739,12 @@ impl<'a> Checker<'a, '_> {
         let c = self.env.class_named(&front::class_name(class))?;
         let &(_, start) = self.classes.get(&c)?;
         (start == NodeId::of(node).start).then_some(c)
+    }
+
+    // The `initialize` that `new` runs, when this unit defines it.
+    fn init_entry(&self, c: ClassId) -> Option<(usize, u32)> {
+        let (owner, _) = self.env.lookup(c, "initialize")?;
+        self.def_entry(Some(owner), "initialize")
     }
 
     fn def_entry(&self, class: Option<ClassId>, name: &str) -> Option<(usize, u32)> {
@@ -749,7 +788,9 @@ impl<'a> Checker<'a, '_> {
                 }
             }
             let decl = self.env.class(c);
-            let unassigned = decl.ivars.iter().any(|i| i.ty != Ty::Nil);
+            // Not the inherited ones: the inherited `initialize` assigns them.
+            let own = &decl.ivars[decl.own_ivars..];
+            let unassigned = own.iter().any(|i| !i.ty.has_nil());
             if unassigned && self.def_entry(Some(c), "initialize").is_none() {
                 let msg = format!(
                     "`{name}` declares instance variables, so it must define `initialize` to assign them"
@@ -776,7 +817,7 @@ impl<'a> Checker<'a, '_> {
             })
             .collect();
         for &(c, _) in &self.class_items {
-            let init = self.def_entry(Some(c), "initialize");
+            let init = self.init_entry(c);
             edges.push(init.map(|(i, _)| i).into_iter().collect());
         }
         let starts: Vec<u32> = (self.checked.table.defs.iter().map(|d| d.node.start))
@@ -818,10 +859,37 @@ impl<'a> Checker<'a, '_> {
             self.def_entry(class, &name).map(|(i, _)| i)
         };
         match *callee {
-            Callee::Implicit(name) => {
-                out.extend(owner.and_then(|c| def(Some(c), name)));
+            // Not the owner's alone: a subclass may override it, and an
+            // inherited one belongs to a superclass. Not other classes: no
+            // receiver of the owner's can reach them.
+            Callee::Implicit(name) if owner.is_some() => {
+                let owner = owner.expect("guarded");
                 out.extend(def(None, name));
+                let name = String::from_utf8_lossy(name);
+                let up = self.env.ancestors(owner);
+                let up = up.scan(false, |done, a| {
+                    let stop =
+                        std::mem::replace(done, self.env.class(a).methods.contains_key(&*name));
+                    (!stop).then_some(a)
+                });
+                let reach: SmallVec<[ClassId; 8]> =
+                    up.chain(self.env.subtree(owner).iter().copied()).collect();
+                self.reachable(&name, &reach, out);
             }
+            Callee::Implicit(name) => out.extend(def(None, name)),
+            Callee::Inherited(name) => {
+                let Some(owner) = owner else { return };
+                let name = String::from_utf8_lossy(name);
+                let up = self.env.ancestors(owner).skip(1);
+                let up = up.scan(false, |done, a| {
+                    let stop =
+                        std::mem::replace(done, self.env.class(a).methods.contains_key(&*name));
+                    (!stop).then_some(a)
+                });
+                let reach: SmallVec<[ClassId; 8]> = up.collect();
+                self.reachable(&name, &reach, out);
+            }
+            Callee::Super => unreachable!("replaced by the method's name"),
             Callee::Explicit(name) => {
                 let entries = self.defs.get(&*String::from_utf8_lossy(name));
                 for entry in entries.into_iter().flatten().filter(|e| e.0.is_some()) {
@@ -832,6 +900,15 @@ impl<'a> Checker<'a, '_> {
                 let class = self.env.class_named(&String::from_utf8_lossy(class));
                 let item = class.and_then(|c| self.classes.get(&c));
                 out.extend(item.map(|&(i, _)| i));
+            }
+        }
+    }
+
+    fn reachable(&self, name: &str, classes: &[ClassId], out: &mut SmallVec<[usize; 4]>) {
+        let entries = self.defs.get(name).into_iter().flatten();
+        for &(class, item, _) in entries {
+            if class.is_some_and(|c| classes.contains(&c)) {
+                out.push(item);
             }
         }
     }
@@ -918,6 +995,11 @@ impl<'a> Checker<'a, '_> {
         }
         if let Some(body) = def.body() {
             callees.visit(&body);
+        }
+        for c in &mut callees.0 {
+            if let Callee::Super = c {
+                *c = Callee::Inherited(def.name().as_slice());
+            }
         }
         called.push(callees.0);
     }
@@ -1006,8 +1088,12 @@ impl<'a> Checker<'a, '_> {
             }
         }
         self.method = Some(decl.clone());
+        let def_params = front::def_params(def);
+        self.params.clear();
+        self.params
+            .extend(def_params.iter().map(|p| Rc::from(p.name)));
         let mut positional = 0;
-        for p in front::def_params(def) {
+        for p in def_params {
             let i = match p.kind {
                 front::ParamKind::Keyword => decl.params.keyword(p.name),
                 _ => {
@@ -1040,6 +1126,147 @@ impl<'a> Checker<'a, '_> {
         self.class = None;
         self.in_init = false;
         (self.locals, self.reachable) = outer;
+    }
+
+    // Not only a match with RBS: Ruby looks the superclass up when the class
+    // is defined, so it must be defined first.
+    fn inherits(&mut self, node: &Node<'_>, class: &ruby_prism::ClassNode<'_>, c: ClassId) {
+        let env = self.env;
+        let decl = env.class(c);
+        let written = front::superclass_name(class).filter(|n| n != "Object");
+        let declared = decl.superclass.map(|p| &*env.class(p).name);
+        if written.as_deref() != declared {
+            let msg = match declared {
+                Some(p) => format!(
+                    "`{0}` must be defined as `class {0} < {p}`, as declared at {1}",
+                    decl.name, decl.site
+                ),
+                None => format!(
+                    "`{}` has no superclass in its declaration at {}",
+                    decl.name, decl.site
+                ),
+            };
+            return self.error::<()>(node, msg).unwrap_or(());
+        }
+        let Some(p) = decl.superclass else {
+            return;
+        };
+        let parent = env.class(p);
+        match self.classes.get(&p) {
+            Some(&(_, start)) if start < NodeId::of(node).start => {}
+            Some(_) => {
+                let msg = format!("`{}` is used before its definition", parent.name);
+                self.error::<()>(node, msg);
+            }
+            None => {
+                let key = Key::Class(Rc::clone(&parent.name));
+                if !self.defined(&key) {
+                    let msg = format!(
+                        "`{}` is declared at {} but not defined",
+                        parent.name, parent.site
+                    );
+                    self.error::<()>(node, msg);
+                    return;
+                }
+                self.import(node, key, &parent.site);
+            }
+        }
+    }
+
+    fn super_(&mut self, node: &Node<'_>, used: bool) -> Option<Ty> {
+        let env = self.env;
+        let c = self.class.expect("validated `super` is in a class");
+        let index = self.current.expect("validated `super` is in a method");
+        let name = self.checked.table.defs[index].name.clone();
+        let label = || format!("{}#{name}", env.class(c).name);
+        let found = env.class(c).superclass.and_then(|p| env.lookup(p, &name));
+        let Some((owner, decl)) = found else {
+            // Not an error: Ruby ends the chain at Object#initialize, which takes nothing.
+            let passed = front::super_args(node).map_or(self.params.len(), |a| a.len());
+            if name == "initialize" && passed == 0 {
+                return Some(Ty::Nil);
+            }
+            return self.error(node, format!("no superclass method for `{}`", label()));
+        };
+        if decl.block.is_some() {
+            let msg = format!(
+                "`super` to `{}#{name}`, which takes a block, is not supported yet",
+                env.class(owner).name
+            );
+            return self.error(node, msg);
+        }
+        let parent = env.class(c).superclass.expect("found in a superclass");
+        let mut early = None;
+        if self.in_init {
+            // Not after: the superclass's `initialize` may call an override
+            // that reads them.
+            let own = &env.class(c).ivars[env.class(c).own_ivars..];
+            let missing = own.iter().find(|ivar| {
+                let i = self.locals.index[&*ivar.name];
+                !self.locals.defined.get(i).copied().unwrap_or(false)
+            });
+            early = missing.map(|ivar| {
+                format!(
+                    "assign `{}` before `super`: `{}#initialize` may call methods that read it",
+                    String::from_utf8_lossy(&ivar.name),
+                    env.class(parent).name
+                )
+            });
+        }
+        // Not only on success: a wrong `super` would also report every
+        // inherited ivar as unassigned.
+        if self.in_init && name == "initialize" {
+            for ivar in &env.class(parent).ivars {
+                let i = self.locals.index[&*ivar.name];
+                self.locals.defined[i] = true;
+            }
+        }
+        if let Some(msg) = early {
+            return self.error(node, msg);
+        }
+        let method = self.user_method(node, Some(owner), &name, decl, used)?;
+        match front::super_args(node) {
+            Some(args) => {
+                let arg_tys = self.arg_types(&args);
+                if !self.user_args(node, "super", &args, arg_tys, decl) {
+                    return None;
+                }
+            }
+            None => {
+                let own = self.method.as_ref().expect("in a method");
+                let fits = own.params.is_positional()
+                    && decl.params.is_positional()
+                    && own.sig.params.len() == decl.sig.params.len()
+                    && (own.sig.params.iter().zip(&decl.sig.params)).all(|(a, b)| env.fits(a, b));
+                let passed: Option<Box<[_]>> = fits.then(|| {
+                    (self.params.iter())
+                        .zip(&own.sig.params)
+                        .zip(&decl.sig.params)
+                        .map(|((n, a), b)| (Rc::clone(n), a.clone(), b.clone()))
+                        .collect()
+                });
+                let Some(passed) = passed else {
+                    let msg = format!(
+                        "bare `super` passes `{}`'s parameters, which `{}#{name}` does not take; pass them as `super(...)`",
+                        label(),
+                        env.class(owner).name
+                    );
+                    return self.error(node, msg);
+                };
+                record(&mut self.checked.table.zsupers, node, passed);
+            }
+        }
+        let resolution = Resolution {
+            method,
+            overload: 0,
+            sig: Rc::clone(&decl.sig),
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(if decl.void {
+            Ty::Nil
+        } else {
+            decl.sig.ret.clone()
+        })
     }
 
     fn default(&mut self, value: &Node<'_>, param: &[u8], want: &Ty, site: &str) {
@@ -1275,6 +1502,8 @@ impl<'a> Checker<'a, '_> {
                 self.yield_(node, &y, used, want)?
             } else if node.as_next_node().is_some() || node.as_break_node().is_some() {
                 self.jump(node)?
+            } else if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
+                self.super_(node, used)?
             } else if let Some(call) = node.as_call_node() {
                 let name = String::from_utf8_lossy(call.name().as_slice());
                 let args: SmallVec<[Node<'_>; 1]> = call
@@ -1324,7 +1553,7 @@ impl<'a> Checker<'a, '_> {
             };
         record(&mut self.checked.table.node_types, node, ty.clone());
         match want {
-            Some(w) if w != &ty && ty.fits(w) => {
+            Some(w) if w != &ty && self.env.fits(&ty, w) => {
                 self.coerce(node, w.clone());
                 Some(w.clone())
             }
@@ -1361,7 +1590,7 @@ impl<'a> Checker<'a, '_> {
         let index = self.locals.index.get(name).copied();
         let declared = index.and_then(|i| self.locals.types[i].clone());
         let held = match (&declared, &result) {
-            (Some(d), Some(r)) if r.fits(d) => Some(d.clone()),
+            (Some(d), Some(r)) if self.env.fits(r, d) => Some(d.clone()),
             _ => result.clone(),
         };
         let held = self.assign(node, name, held)?;
@@ -1399,11 +1628,11 @@ impl<'a> Checker<'a, '_> {
                 self.import(node, key, &decl.site);
             }
         }
-        let init = match decl.methods.get("initialize") {
-            Some(m) => {
-                let init = match self.def_entry(Some(c), "initialize") {
+        let init = match env.lookup(c, "initialize") {
+            Some((owner, m)) => {
+                let init = match self.def_entry(Some(owner), "initialize") {
                     Some((i, _)) => MethodId::def(i),
-                    None => self.extern_method(node, Some(c), "initialize", m)?,
+                    None => self.extern_method(node, Some(owner), "initialize", m)?,
                 };
                 if !self.user_args(node, "new", args, arg_tys, m) {
                     return None;
@@ -1418,7 +1647,7 @@ impl<'a> Checker<'a, '_> {
             }
         };
         let info = NewInfo {
-            class_id: types::runtime_class_id(c),
+            class_id: decl.runtime_id,
             size: decl.size,
             pointers: decl.pointers.clone(),
             init,
@@ -1527,6 +1756,40 @@ impl<'a> Checker<'a, '_> {
         Some(MethodId::def(index))
     }
 
+    // Not the classes no unit defines: nothing can make one, so the vtable
+    // leaves their entries empty.
+    fn virtual_call(&mut self, node: &Node<'_>, recv: ClassId, name: &str) -> Option<()> {
+        let env = self.env;
+        let Some(slot) = env.dispatch(recv, name) else {
+            return Some(());
+        };
+        let mut owners: SmallVec<[ClassId; 4]> = SmallVec::new();
+        for &d in env.subtree(recv) {
+            let defined = self.classes.contains_key(&d)
+                || self.defined(&Key::Class(Rc::clone(&env.class(d).name)));
+            let owner = env.lookup(d, name).map(|(o, _)| o);
+            if let Some(o) = owner.filter(|o| defined && !owners.contains(o)) {
+                owners.push(o);
+            }
+        }
+        // Not a reference for load order: an override runs only on an
+        // instance of its class, which exists only once that class is defined.
+        for owner in owners {
+            if self.def_entry(Some(owner), name).is_some() {
+                continue;
+            }
+            let class = env.class(owner);
+            let key = Key::Method(Some(Rc::clone(&class.name)), Rc::from(name));
+            if !self.defined(&key) {
+                let site = &class.methods[name].site;
+                let msg = format!("`{key}` is declared at {site} but not defined");
+                return self.error(node, msg);
+            }
+        }
+        record(&mut self.checked.table.virtuals, node, slot);
+        Some(())
+    }
+
     // Not checked here: whether another unit defines it, and loads first,
     // is up to linking, which sees every unit's interface.
     fn extern_method(
@@ -1614,7 +1877,7 @@ impl<'a> Checker<'a, '_> {
             edges[from.unwrap_or(top)].push(to);
         }
         for (k, &(c, _)) in self.class_items.iter().enumerate() {
-            if let Some((i, _)) = self.def_entry(Some(c), "initialize") {
+            if let Some((i, _)) = self.init_entry(c) {
                 edges[defs + k].push(Ref::Def(i));
             }
         }
@@ -1700,6 +1963,15 @@ impl<'a> Checker<'a, '_> {
         let mut user = None;
         let (method, overload, sig) = if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
+            if c.is_some() {
+                let recv = match &site.receiver {
+                    Some(Ty::Instance(r, _)) => *r,
+                    _ => self
+                        .class
+                        .expect("an implicit call to a class's method is in it"),
+                };
+                self.virtual_call(node, recv, name)?;
+            }
             user = Some(decl);
             (method, 0, Rc::clone(&decl.sig))
         } else if let (Some(_), "nil?", []) = (&site.receiver, name, args) {
@@ -1810,20 +2082,46 @@ impl<'a> Checker<'a, '_> {
             return self.error(node, "`is_a?` needs a receiver");
         };
         let class = String::from_utf8_lossy(class);
-        let member = |m: &Ty| match (&*class, m) {
-            ("Integer", Ty::Int) | ("String", Ty::String) | ("NilClass", Ty::Nil) => true,
-            ("Array", Ty::Array(_)) => true,
-            (name, Ty::Instance(c, _)) => &*self.env.class(*c).name == name,
-            _ => false,
+        let env = self.env;
+        let test = if let Some(c) = env.class_named(&class) {
+            let tested = Ty::Instance(c, Box::new([]));
+            let mut may = false;
+            let mut every = true;
+            let mut always = true;
+            for m in receiver.members() {
+                if let Some(n) = Probe::Is(tested.clone()).narrowed(env, m, true) {
+                    may = true;
+                    every &= &n == m;
+                }
+                always &= matches!(m, Ty::Instance(a, _) if env.is_subclass(*a, c));
+            }
+            let decl = env.class(c);
+            may.then_some(IsA {
+                ty: tested,
+                always,
+                class: Some((decl.runtime_id, decl.subtree_end, every)),
+            })
+        } else {
+            let member = |m: &Ty| {
+                matches!(
+                    (&*class, m),
+                    ("Integer", Ty::Int)
+                        | ("String", Ty::String)
+                        | ("NilClass", Ty::Nil)
+                        | ("Array", Ty::Array(_))
+                )
+            };
+            if !matches!(&*class, "Integer" | "String" | "NilClass" | "Array") {
+                return self.error(node, format!("`is_a?({class})` is not supported"));
+            }
+            (receiver.members().iter().find(|m| member(m))).map(|m| IsA {
+                ty: m.clone(),
+                always: m == receiver,
+                class: None,
+            })
         };
-        let known = matches!(&*class, "Integer" | "String" | "NilClass" | "Array")
-            || self.env.class_named(&class).is_some();
-        if !known {
-            return self.error(node, format!("`is_a?({class})` is not supported"));
-        }
-        if let Some(m) = receiver.members().iter().find(|m| member(m)) {
-            let m = m.clone();
-            record(&mut self.checked.table.tests, node, m);
+        if let Some(test) = test {
+            record(&mut self.checked.table.tests, node, test);
         }
         let resolution = Resolution {
             method: MethodId::IS_A,
@@ -1917,16 +2215,11 @@ impl<'a> Checker<'a, '_> {
     ) -> Option<(Option<ClassId>, &'a MethodDecl)> {
         let env: &'a Env = self.env;
         match receiver {
-            None => {
-                let own = self
-                    .class
-                    .and_then(|c| env.class(c).methods.get(name).map(|m| (c, m)));
-                match own {
-                    Some((c, m)) => Some((Some(c), m)),
-                    None => env.object_methods.get(name).map(|m| (None, m)),
-                }
-            }
-            Some(Ty::Instance(c, _)) => env.class(*c).methods.get(name).map(|m| (Some(*c), m)),
+            None => match self.class.and_then(|c| env.lookup(c, name)) {
+                Some((c, m)) => Some((Some(c), m)),
+                None => env.object_methods.get(name).map(|m| (None, m)),
+            },
+            Some(Ty::Instance(c, _)) => env.lookup(*c, name).map(|(c, m)| (Some(c), m)),
             Some(_) => None,
         }
     }
@@ -1984,7 +2277,7 @@ impl<'a> Checker<'a, '_> {
         let (value, breaks) =
             self.block(node, name, block, &yields.sig.params, !yields.void, want)?;
         let value = value.unwrap_or(Ty::Nil);
-        if !yields.void && !value.fits(&yields.sig.ret) {
+        if !yields.void && !self.env.fits(&value, &yields.sig.ret) {
             let msg = format!(
                 "the block of `{name}` must return {}, got {}",
                 self.env.ruby_name(&yields.sig.ret),
@@ -2114,7 +2407,9 @@ impl<'a> Checker<'a, '_> {
             value: v,
         } in jumps.nexts.iter().filter(|_| used)
         {
-            let shortcut = want.filter(|w| t.fits(w) && value.as_ref().is_none_or(|c| c.fits(w)));
+            let env = self.env;
+            let shortcut =
+                want.filter(|w| env.fits(t, w) && value.as_ref().is_none_or(|c| env.fits(c, w)));
             if let Some(w) = shortcut {
                 if let Some(v) = v.filter(|_| t != w) {
                     self.widen(v, w.clone());
@@ -2156,7 +2451,9 @@ impl<'a> Checker<'a, '_> {
         if !used {
             return Some(ret);
         }
-        let joined = Ty::union(breaks.iter().map(|b| b.ty.clone()).chain([ret.clone()]));
+        let joined = self
+            .env
+            .union(breaks.iter().map(|b| b.ty.clone()).chain([ret.clone()]));
         if joined.untaggable() {
             let arrays = breaks
                 .iter()
@@ -2336,7 +2633,7 @@ impl<'a> Checker<'a, '_> {
             };
             match got {
                 Some(got) if &got == want => {}
-                Some(got) if got.fits(want) => self.coerce(arg, want.clone()),
+                Some(got) if self.env.fits(&got, want) => self.coerce(arg, want.clone()),
                 Some(got) => {
                     let msg = format!(
                         "type mismatch: `{name}` expects {}, got {}",
@@ -2525,7 +2822,7 @@ impl<'a> Checker<'a, '_> {
             }
             let declared = self.locals.types[i].as_ref();
             let joined = match (mine.or(declared), theirs.or(declared)) {
-                (Some(a), Some(b)) => Some(Ty::union([a.clone(), b.clone()])),
+                (Some(a), Some(b)) => Some(self.env.union([a.clone(), b.clone()])),
                 _ => None,
             };
             self.narrow(i, joined);
@@ -2688,7 +2985,7 @@ impl<'a> Checker<'a, '_> {
                 (MethodId::NIL_P, 0) => (x, Probe::Is(Ty::Nil)),
                 (MethodId::NIL_P, _) => (x, Probe::IsNot(Ty::Nil)),
                 (MethodId::IS_A, _) => match table.tests.get(&id) {
-                    Some(t) => (x, Probe::Is(t.clone())),
+                    Some(t) => (x, Probe::Is(t.ty.clone())),
                     None => return Split::default(),
                 },
                 _ => return Split::default(),
@@ -2696,14 +2993,14 @@ impl<'a> Checker<'a, '_> {
         } else {
             return Split::default();
         };
+        let env = self.env;
         let side = |holds: bool| -> Facts {
             let members: SmallVec<[Ty; 4]> = (ty.members().iter())
-                .filter(|m| test.may(m, holds))
-                .cloned()
+                .filter_map(|m| test.narrowed(env, m, holds))
                 .collect();
             match members.is_empty() {
                 true => Facts::new(),
-                false => smallvec::smallvec![(i, Ty::union(members))],
+                false => smallvec::smallvec![(i, env.union(members))],
             }
         };
         (side(true), side(false))
@@ -2857,8 +3154,8 @@ impl<'a> Checker<'a, '_> {
             return Some(t.clone());
         }
         let joined = match want {
-            Some(w) if t.fits(w) && e.fits(w) => w.clone(),
-            _ => Ty::union([t.clone(), e.clone()]),
+            Some(w) if self.env.fits(t, w) && self.env.fits(e, w) => w.clone(),
+            _ => self.env.union([t.clone(), e.clone()]),
         };
         if joined.untaggable() {
             let msg = format!(
@@ -2949,15 +3246,25 @@ enum Probe {
 }
 
 impl Probe {
-    // Whether a value of member `m` may make the probe give `holds`.
-    fn may(&self, m: &Ty, holds: bool) -> bool {
-        match self {
+    // What a value of member `m` is known to be when the probe gives
+    // `holds`, or `None` when it cannot give that.
+    fn narrowed(&self, env: &Env, m: &Ty, holds: bool) -> Option<Ty> {
+        let may = match self {
             // Not one side only: `false` is a bool and falsy.
             Probe::Truthy if m == &Ty::Bool => true,
             Probe::Truthy => (m != &Ty::Nil) == holds,
+            Probe::Is(t @ Ty::Instance(c, _)) => match m {
+                Ty::Instance(a, _) if env.is_subclass(*a, *c) => holds,
+                // Not ruled out: a subclass of `m` may be one of `c`'s.
+                Ty::Instance(a, _) if env.is_subclass(*c, *a) => {
+                    return Some(if holds { t.clone() } else { m.clone() });
+                }
+                _ => !holds,
+            },
             Probe::Is(t) => (m == t) == holds,
             Probe::IsNot(t) => (m != t) == holds,
-        }
+        };
+        may.then(|| m.clone())
     }
 }
 

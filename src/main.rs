@@ -387,7 +387,7 @@ fn method_symbol(class: Option<&str>, method: &str) -> String {
 
 fn check_program(
     program: &Program,
-) -> Result<(Vec<Vec<mir::Function>>, FxHashSet<String>), Failure> {
+) -> Result<(Vec<Vec<mir::Function>>, codegen::Program), Failure> {
     let env = load_env(program)?;
     let mut diags = Vec::new();
     let mut collected = Vec::with_capacity(program.units.len());
@@ -425,20 +425,51 @@ fn check_program(
         })
         .collect();
     report(&link::resolve(&interfaces, &loaders))?;
-    let exported = (checked.iter())
+    let mut exported: FxHashSet<String> = (checked.iter())
         .flat_map(|c| &c.interface.imports)
         .filter_map(|i| match &i.key {
             check::Key::Method(class, name) => Some(method_symbol(class.as_deref(), name)),
             check::Key::Class(_) => None,
         })
         .collect();
+    let vtables = vtables(&env, &defined);
+    exported.extend(
+        vtables
+            .iter()
+            .flat_map(|v| v.entries.iter().flatten().cloned()),
+    );
     let units = (program.units.iter().zip(&checked))
         .map(|(s, c)| {
             let name = codegen::unit_symbol(&path_str(&s.rel));
             mir::lower_unit(&s.unit, c, &name, method_symbol)
         })
         .collect();
-    Ok((units, exported))
+    Ok((units, codegen::Program { exported, vtables }))
+}
+
+// Not only the entries calls may reach: a class no unit defines has none,
+// and every other entry the checker made sure is defined.
+fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable> {
+    use std::rc::Rc;
+    let vtables = env.vtables.iter().map(|vt| {
+        let entries = (env.subtree(vt.class).iter())
+            .map(|&d| {
+                let class = check::Key::Class(Rc::clone(&env.class(d).name));
+                let (owner, _) = env.lookup(d, &vt.method)?;
+                let owner = &env.class(owner).name;
+                let method = check::Key::Method(Some(Rc::clone(owner)), Rc::clone(&vt.method));
+                (defined.contains(&class) && defined.contains(&method))
+                    .then(|| method_symbol(Some(owner), &vt.method))
+            })
+            .collect();
+        let class = env.class(vt.class);
+        mir::Vtable {
+            symbol: codegen::vtable_symbol(&class.name, &vt.method),
+            base: class.runtime_id,
+            entries,
+        }
+    });
+    vtables.collect()
 }
 
 // Not the path as typed: the cache location and the unit symbol must not
@@ -459,7 +490,7 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
     root.join(".pleon-cache").join(profile)
 }
 
-type Checked = (Program, Vec<Vec<mir::Function>>, FxHashSet<String>);
+type Checked = (Program, Vec<Vec<mir::Function>>, codegen::Program);
 
 fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
     let program = load(target)?;
@@ -471,12 +502,12 @@ fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
             output.display()
         )));
     }
-    let (units, exported) = check_program(&program)?;
-    Ok((program, units, exported))
+    let (units, shared) = check_program(&program)?;
+    Ok((program, units, shared))
 }
 
 fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
-    let (_, units, exported) = check_entry(target, output)?;
+    let (_, units, shared) = check_entry(target, output)?;
     match kind {
         Emit::Mir => {
             units.iter().try_for_each(|u| validate(u))?;
@@ -491,13 +522,13 @@ fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(
         }
         Emit::LlvmIr => Codegen::new(opt)
             .map_err(internal("LLVM"))?
-            .emit_program_ir(&units, &exported, output)
+            .emit_program_ir(&units, &shared, output)
             .map_err(internal(output.display())),
     }
 }
 
 fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
-    let (program, units, exported) = check_entry(target, output)?;
+    let (program, units, shared) = check_entry(target, output)?;
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
         .map(|s| obj_dir.join(format!("{}.o", s.rel.display())))
@@ -507,14 +538,14 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     std::thread::scope(|scope| {
         let handles: Vec<_> = (units.iter().zip(&objects))
             .map(|(funcs, obj)| {
-                let exported = &exported;
+                let shared = &shared;
                 let obj_dir = &obj_dir;
                 scope.spawn(move || -> Result<(), Failure> {
                     let dir = obj.parent().unwrap_or(obj_dir);
                     std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
                     Codegen::new(opt)
                         .map_err(internal("LLVM"))?
-                        .emit_unit(funcs, exported, Artifact::Object, obj)
+                        .emit_unit(funcs, shared, Artifact::Object, obj)
                         .map_err(internal(obj.display()))
                 })
             })
@@ -528,7 +559,7 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     // Not one glue.o per cache: concurrent builds of different entries would share it.
     let glue = obj_dir.join(format!("{}.glue.o", entry_rel.display()));
     let inits: Vec<String> = units.iter().map(|u| u[0].name.clone()).collect();
-    cg.emit_glue(&inits, &glue)
+    cg.emit_glue(&inits, &shared.vtables, &glue)
         .map_err(internal(glue.display()))?;
     objects.push(glue);
     SystemCcLinker

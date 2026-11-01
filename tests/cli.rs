@@ -477,3 +477,24 @@ fn explicit_entry_ignores_manifest_name_and_run_caches_by_relative_path() {
     assert!(dir.join(".pleon-cache/debug/bin/sub/x").is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn emit_llvm_ir_defines_vtables() {
+    let dir = std::env::temp_dir().join(format!("pleon-emit-vt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ll = dir.join("inheritance.ll");
+    let out = pleon()
+        .args([
+            "build",
+            "tests/programs/inheritance.rb",
+            "--emit",
+            "llvm-ir",
+            "-o",
+        ])
+        .arg(&ll)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(read(ll).contains("@_PLEONvt"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

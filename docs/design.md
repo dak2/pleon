@@ -276,11 +276,11 @@ The layout is nearly the same as CRuby's VALUE, so existing knowledge applies wh
 
 | Receiver type | Strategy | Why |
 | --- | --- | --- |
-| Class without subclasses | Direct call | In the closed world there is exactly one target |
-| Class with subclasses | vtable (slot number) | The hierarchy is fixed from RBS; slot numbers are assigned in the glue unit |
+| No subclass of the receiver's class overrides the method | Direct call | In the closed world there is exactly one target |
+| Some subclass overrides it | vtable | The hierarchy is fixed from RBS |
 | Union, interface | Branch on class ID | Finite candidates. Above 4, a table indexed by class ID is used |
 
-Within a unit, vtable slot numbers are referenced as "method name symbols" and resolved at link time. So adding a method to one file does not force recompiling other files.
+Class IDs are assigned in preorder over the RBS class tree, so a class and its subclasses are one range of IDs: `is_a?` is a range check. Each overridden method gets one vtable, owned by the class that declares it first: an array of function pointers indexed by class ID minus that class's ID. The glue unit defines the tables; units refer to them by symbol, so changing a method body never recompiles another unit.
 
 ## Code generation
 

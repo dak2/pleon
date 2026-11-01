@@ -151,10 +151,17 @@ pub struct IvarDecl {
 pub struct ClassDecl {
     pub name: Rc<str>,
     pub site: Rc<str>,
+    pub superclass: Option<ClassId>,
+    // Inherited ivars first, so a subclass keeps its parent's offsets.
     pub ivars: Vec<IvarDecl>,
+    pub own_ivars: usize,
     pub methods: FxHashMap<String, MethodDecl>,
     pub size: u32,
     pub pointers: std::sync::Arc<[u32]>,
+    // Run-time class IDs in preorder: a class's subclasses are the IDs in
+    // `runtime_id..subtree_end`.
+    pub runtime_id: u32,
+    pub subtree_end: u32,
 }
 
 impl ClassDecl {
@@ -163,11 +170,22 @@ impl ClassDecl {
     }
 }
 
+// A method that some subclass overrides, called through a table indexed by
+// the receiver's class ID minus that of `class`, which declares it first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vtable {
+    pub class: ClassId,
+    pub method: Rc<str>,
+}
+
 #[derive(Debug, Default)]
 pub struct Env {
     pub object_methods: FxHashMap<String, MethodDecl>,
     pub classes: Vec<ClassDecl>,
     pub class_index: FxHashMap<String, ClassId>,
+    pub preorder: Vec<ClassId>,
+    pub vtables: Vec<Vtable>,
+    vtable_slots: FxHashMap<ClassId, FxHashMap<Rc<str>, u32>>,
 }
 
 impl Env {
@@ -177,6 +195,90 @@ impl Env {
 
     pub fn class_named(&self, name: &str) -> Option<ClassId> {
         self.class_index.get(name).copied()
+    }
+
+    pub fn is_subclass(&self, a: ClassId, b: ClassId) -> bool {
+        let (a, b) = (self.class(a), self.class(b));
+        (b.runtime_id..b.subtree_end).contains(&a.runtime_id)
+    }
+
+    pub fn subtree(&self, c: ClassId) -> &[ClassId] {
+        let c = self.class(c);
+        let first = (c.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize;
+        &self.preorder[first..first + (c.subtree_end - c.runtime_id) as usize]
+    }
+
+    pub fn ancestors(&self, c: ClassId) -> impl Iterator<Item = ClassId> + '_ {
+        std::iter::successors(Some(c), |&c| self.class(c).superclass)
+    }
+
+    // The nearest class from `c` up that declares `name`.
+    pub fn lookup(&self, c: ClassId, name: &str) -> Option<(ClassId, &MethodDecl)> {
+        self.ancestors(c)
+            .find_map(|a| self.class(a).methods.get(name).map(|m| (a, m)))
+    }
+
+    // Not a vtable when no subclass of the receiver's class overrides it:
+    // in the closed world the call has one target.
+    pub fn dispatch(&self, recv: ClassId, name: &str) -> Option<u32> {
+        let (owner, _) = self.lookup(recv, name)?;
+        let overridden = self.subtree(recv)[1..]
+            .iter()
+            .any(|&d| self.class(d).methods.contains_key(name));
+        if !overridden {
+            return None;
+        }
+        let first = self
+            .ancestors(owner)
+            .filter(|&a| self.class(a).methods.contains_key(name))
+            .last()?;
+        self.vtable_slots.get(&first)?.get(name).copied()
+    }
+
+    // The classes whose definitions of `name` a call on `recv` may reach.
+    pub fn impls(&self, recv: ClassId, name: &str) -> SmallVec<[ClassId; 4]> {
+        let mut out: SmallVec<[ClassId; 4]> = SmallVec::new();
+        for &d in self.subtree(recv) {
+            if let Some((owner, _)) = self.lookup(d, name) {
+                if !out.contains(&owner) {
+                    out.push(owner);
+                }
+            }
+        }
+        out
+    }
+
+    // Not covariant in `Array[T]` (S1): element types must match exactly.
+    pub fn fits(&self, got: &Ty, want: &Ty) -> bool {
+        got == want
+            || got.members().iter().all(|t| {
+                want.members().iter().any(|w| match (t, w) {
+                    (Ty::Instance(a, _), Ty::Instance(b, _)) => self.is_subclass(*a, *b),
+                    _ => t == w,
+                })
+            })
+    }
+
+    // Not `Ty::union` alone: a member whose superclass is also a member adds nothing.
+    pub fn union(&self, members: impl IntoIterator<Item = Ty>) -> Ty {
+        let ty = Ty::union(members);
+        let Ty::Union(m) = &ty else {
+            return ty;
+        };
+        let covered = |t: &Ty| {
+            let Ty::Instance(a, _) = t else {
+                return false;
+            };
+            m.iter().any(|w| match w {
+                Ty::Instance(b, _) => a != b && self.is_subclass(*a, *b),
+                _ => false,
+            })
+        };
+        if !m.iter().any(covered) {
+            return ty;
+        }
+        let kept: SmallVec<[Ty; 4]> = m.iter().filter(|t| !covered(t)).cloned().collect();
+        Ty::union(kept)
     }
 
     // Not `Debug`: diagnostics name types as Ruby code spells them.
@@ -221,11 +323,6 @@ const BUILTIN_CLASSES: &[&str] = &[
     "BasicObject",
     "Kernel",
 ];
-
-// Not the class index alone: core classes such as String own the low IDs.
-pub fn runtime_class_id(id: ClassId) -> u32 {
-    pleon_runtime::FIRST_USER_CLASS + id.0
-}
 
 // Not packed by size: one 8-byte slot per ivar keeps every offset aligned.
 const IVAR_SLOT: u32 = 8;
@@ -291,6 +388,7 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
             }
         }
     }
+    hierarchy(&mut env, &mut diags);
     for class in &mut env.classes {
         let mut next = size_of::<pleon_runtime::Header>() as u32;
         let mut slot = 0;
@@ -310,6 +408,149 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
         class.pointers = pointers.into();
     }
     (env, diags)
+}
+
+// Not checked while loading: a superclass may be declared after its subclass.
+fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
+    let n = env.classes.len();
+    for c in 0..n {
+        let mut at = env.classes[c].superclass;
+        let mut steps = 0;
+        while let Some(p) = at {
+            steps += 1;
+            if p.0 as usize == c || steps > n {
+                let class = &env.classes[c];
+                let msg = format!("`{}` inherits from itself", class.name);
+                diags.push(at_site(&class.site, msg));
+                env.classes[c].superclass = None;
+                break;
+            }
+            at = env.classes[p.0 as usize].superclass;
+        }
+    }
+    let mut children: Vec<SmallVec<[ClassId; 2]>> = vec![SmallVec::new(); n];
+    for (c, class) in env.classes.iter().enumerate() {
+        if let Some(p) = class.superclass {
+            children[p.0 as usize].push(ClassId(c as u32));
+        }
+    }
+    let mut stack: Vec<ClassId> = (0..n as u32)
+        .rev()
+        .map(ClassId)
+        .filter(|&c| env.class(c).superclass.is_none())
+        .collect();
+    while let Some(c) = stack.pop() {
+        env.classes[c.0 as usize].runtime_id =
+            pleon_runtime::FIRST_USER_CLASS + env.preorder.len() as u32;
+        env.preorder.push(c);
+        stack.extend(children[c.0 as usize].iter().rev().copied());
+    }
+    for k in (0..n).rev() {
+        let c = env.preorder[k].0 as usize;
+        let end = (children[c].iter())
+            .map(|d| env.classes[d.0 as usize].subtree_end)
+            .max()
+            .unwrap_or(env.classes[c].runtime_id + 1);
+        env.classes[c].subtree_end = end;
+    }
+    for k in 0..n {
+        let c = env.preorder[k];
+        let Some(p) = env.class(c).superclass else {
+            continue;
+        };
+        let mut ivars = env.class(p).ivars.clone();
+        let own_ivars = ivars.len();
+        for ivar in std::mem::take(&mut env.classes[c.0 as usize].ivars) {
+            match ivars.iter().find(|i| i.name == ivar.name) {
+                Some(i) if i.ty != ivar.ty => {
+                    let msg = format!(
+                        "`{}` is declared in `{}` with another type",
+                        String::from_utf8_lossy(&ivar.name),
+                        env.class(p).name
+                    );
+                    diags.push(at_site(&env.class(c).site, msg));
+                }
+                Some(_) => {}
+                None => ivars.push(ivar),
+            }
+        }
+        let class = &mut env.classes[c.0 as usize];
+        class.ivars = ivars;
+        class.own_ivars = own_ivars;
+        overrides(env, c, p, diags);
+    }
+    let mut vtables = Vec::new();
+    for &c in &env.preorder {
+        let class = env.class(c);
+        let mut names: Vec<&String> = class.methods.keys().collect();
+        names.sort_unstable();
+        for name in names {
+            let introduces = class
+                .superclass
+                .is_none_or(|p| env.lookup(p, name).is_none());
+            let overridden = env.subtree(c)[1..]
+                .iter()
+                .any(|&d| env.class(d).methods.contains_key(name));
+            if introduces && overridden && name != "initialize" {
+                vtables.push(Vtable {
+                    class: c,
+                    method: Rc::from(name.as_str()),
+                });
+            }
+        }
+    }
+    let mut slots: FxHashMap<ClassId, FxHashMap<Rc<str>, u32>> = FxHashMap::default();
+    for (slot, v) in vtables.iter().enumerate() {
+        slots
+            .entry(v.class)
+            .or_default()
+            .insert(Rc::clone(&v.method), slot as u32);
+    }
+    env.vtables = vtables;
+    env.vtable_slots = slots;
+}
+
+// Not covariant returns or contravariant parameters: the vtable calls every
+// override through one signature.
+fn overrides(env: &Env, c: ClassId, parent: ClassId, diags: &mut Vec<Diagnostic>) {
+    let class = env.class(c);
+    let mut names: Vec<(&String, &MethodDecl)> = class.methods.iter().collect();
+    names.sort_unstable_by_key(|(n, _)| *n);
+    for (name, decl) in names {
+        if name == "initialize" {
+            continue;
+        }
+        let Some((owner, base)) = env.lookup(parent, name) else {
+            continue;
+        };
+        let label = format!("{}#{name}", class.name);
+        let over = format!("{}#{name}", env.class(owner).name);
+        let msg = if decl.block.is_some() || base.block.is_some() {
+            format!(
+                "`{label}` overrides `{over}`, but overriding methods that take a block is not supported yet"
+            )
+        } else if decl.sig != base.sig
+            || decl.params != base.params
+            || decl.void != base.void
+            || decl.private != base.private
+        {
+            format!(
+                "`{label}` overrides `{over}`, so it must be declared the same way as at {}",
+                base.site
+            )
+        } else {
+            continue;
+        };
+        diags.push(at_site(&decl.site, msg));
+    }
+}
+
+fn at_site(site: &str, msg: String) -> Diagnostic {
+    let mut parts = site.rsplitn(3, ':');
+    let column = parts.next().and_then(|c| c.parse().ok()).unwrap_or(1);
+    let line = parts.next().and_then(|l| l.parse().ok()).unwrap_or(1);
+    let path: Rc<str> = Rc::from(parts.next().unwrap_or(site));
+    Diagnostic::error(&path, line, column, msg)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -393,10 +634,9 @@ impl SigLoader<'_> {
             }
             return;
         };
-        if class.type_params().iter().next().is_some() || class.super_class().is_some() {
+        if class.type_params().iter().next().is_some() {
             if pass == Pass::Names {
-                let msg =
-                    format!("`{name}`: type parameters and superclasses are not supported yet");
+                let msg = format!("`{name}`: type parameters are not supported yet");
                 self.error(class.location(), msg);
             }
             return;
@@ -419,10 +659,14 @@ impl SigLoader<'_> {
                 self.env.classes.push(ClassDecl {
                     name: Rc::from(name.as_str()),
                     site: self.site(class.location().start() as usize),
+                    superclass: None,
                     ivars: Vec::new(),
+                    own_ivars: 0,
                     methods: FxHashMap::default(),
                     size: 0,
                     pointers: std::sync::Arc::from([]),
+                    runtime_id: 0,
+                    subtree_end: 0,
                 });
                 return;
             }
@@ -431,7 +675,39 @@ impl SigLoader<'_> {
         if pass == Pass::Names {
             return;
         }
+        if let Some(sup) = class.super_class() {
+            let Some(c) = owner else {
+                self.error(sup.location(), "`Object` cannot have a superclass");
+                return;
+            };
+            self.superclass(c, &sup);
+        }
         self.members(class, owner);
+    }
+
+    fn superclass(&mut self, c: ClassId, sup: &ruby_rbs::node::ClassSuperNode<'_>) {
+        if sup.args().iter().next().is_some() {
+            return self.error(sup.location(), "generic superclasses are not supported yet");
+        }
+        let parent = match top_level(&sup.name()).as_deref() {
+            Some("Object") => None,
+            Some(name) => match self.env.class_named(name) {
+                Some(p) => Some(p),
+                None => {
+                    let msg = format!("superclass `{name}` must be a class declared in RBS");
+                    return self.error(sup.location(), msg);
+                }
+            },
+            None => return self.error(sup.location(), "namespaced classes are not supported yet"),
+        };
+        let class = &mut self.env.classes[c.0 as usize];
+        match (class.superclass, parent) {
+            (Some(had), Some(p)) if had != p => {
+                let msg = format!("`{}` is declared with another superclass", class.name);
+                self.error(sup.location(), msg);
+            }
+            _ => class.superclass = class.superclass.or(parent),
+        }
     }
 
     fn members(&mut self, class: &ClassNode<'_>, owner: Option<ClassId>) {
@@ -1095,6 +1371,78 @@ mod tests {
         assert_eq!(line.size, 32);
         assert!(!line.methods["length"].private);
         assert!(line.methods["helper"].private);
+    }
+
+    #[test]
+    fn subclasses_extend_the_parent_layout_and_take_preorder_ids() {
+        let (env, diags) = load(
+            "class B < A\n  @y: String\nend\nclass A\n  @x: Integer\nend\nclass C < A\nend\nclass D < B\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let id = |n: &str| env.class_named(n).unwrap();
+        let (a, b, c, d) = (id("A"), id("B"), id("C"), id("D"));
+        let names: Vec<_> = env.preorder.iter().map(|&k| &*env.class(k).name).collect();
+        assert_eq!(names, ["A", "B", "D", "C"]);
+        assert!(env.is_subclass(d, a) && env.is_subclass(b, b) && !env.is_subclass(c, b));
+        let offsets: Vec<_> = env
+            .class(d)
+            .ivars
+            .iter()
+            .map(|i| (&*i.name, i.offset))
+            .collect();
+        assert_eq!(offsets, [(&b"@x"[..], Some(16)), (&b"@y"[..], Some(24))]);
+        assert_eq!(env.class(b).own_ivars, 1);
+        assert_eq!(&*env.class(d).pointers, [1]);
+    }
+
+    #[test]
+    fn overridden_methods_get_a_vtable_and_must_match() {
+        let (env, diags) = load(
+            "class A\n  def f: () -> Integer\n  def g: () -> Integer\n  def h: () -> Integer\nend\nclass B < A\n  def f: () -> Integer\n  def g: () -> String\nend\nclass C < B\n  def h: () -> Integer\nend\n",
+        );
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(diags[0].contains("`B#g` overrides `A#g`"), "{diags:?}");
+        let id = |n: &str| env.class_named(n).unwrap();
+        let methods: Vec<_> = env
+            .vtables
+            .iter()
+            .map(|v| (&*env.class(v.class).name, &*v.method))
+            .collect();
+        assert_eq!(methods, [("A", "f"), ("A", "g"), ("A", "h")]);
+        assert_eq!(env.dispatch(id("A"), "f"), Some(0));
+        assert_eq!(env.dispatch(id("B"), "f"), None);
+        assert_eq!(env.dispatch(id("B"), "h"), Some(2));
+        assert_eq!(&env.impls(id("A"), "h")[..], [id("A"), id("C")]);
+    }
+
+    #[test]
+    fn rejects_bad_superclasses() {
+        let (_, diags) = load(
+            "class A < A\nend\nclass B < Nope\nend\nclass C < Array[Integer]\nend\nclass D\n  @x: Integer\nend\nclass E < D\n  @x: String\nend\nclass F < D\nend\nclass F < E\nend\n",
+        );
+        assert_eq!(diags.len(), 5, "{diags:?}");
+        assert!(
+            diags[0].contains("must be a class declared in RBS"),
+            "{diags:?}"
+        );
+        assert!(diags[1].contains("generic superclasses"), "{diags:?}");
+        assert!(diags[2].contains("another superclass"), "{diags:?}");
+        assert!(diags[3].contains("inherits from itself"), "{diags:?}");
+        assert!(
+            diags[4].contains("declared in `D` with another type"),
+            "{diags:?}"
+        );
+    }
+
+    #[test]
+    fn subtyping_follows_superclasses() {
+        let (env, _) = load("class A\nend\nclass B < A\nend\n");
+        let ty = |n: &str| Ty::Instance(env.class_named(n).unwrap(), Box::new([]));
+        let (a, b) = (ty("A"), ty("B"));
+        assert!(env.fits(&b, &a) && !env.fits(&a, &b));
+        assert!(env.fits(&b, &Ty::union([a.clone(), Ty::Nil])));
+        assert_eq!(env.union([a.clone(), b.clone()]), a);
+        assert!(!env.fits(&Ty::Array(Box::new(b)), &Ty::Array(Box::new(a))));
     }
 
     #[test]

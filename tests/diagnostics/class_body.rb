@@ -1,4 +1,4 @@
-class Pair < Late
+class Pair < Late.new
 end
 
 class Bare
