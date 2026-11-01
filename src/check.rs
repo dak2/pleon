@@ -899,7 +899,10 @@ impl<'pr> Visit<'pr> for Callees<'pr> {
         let name = node.name().as_slice();
         self.0.push(match node.receiver() {
             None => Callee::Implicit(name),
-            Some(r) => match r.as_constant_read_node() {
+            Some(r) => match r
+                .as_constant_read_node()
+                .filter(|_| front::class_call(node))
+            {
                 Some(c) => Callee::New(c.name().as_slice()),
                 None => Callee::Explicit(name),
             },
@@ -1703,7 +1706,38 @@ impl<'a, 'u> Checker<'a, 'u> {
             } else if let Some(r) = node.as_local_variable_read_node() {
                 self.read(node, r.name().as_slice())?
             } else if let Some(w) = node.as_local_variable_write_node() {
-                self.local_write(node, &w)?
+                self.local_write(node, w.name().as_slice(), w.value())?
+            } else if let Some(w) = node.as_constant_write_node() {
+                let name = w.name().as_slice();
+                if self.locals.index.contains_key(name) {
+                    let msg = format!(
+                        "constant `{}` is already assigned",
+                        String::from_utf8_lossy(name)
+                    );
+                    return self.error(node, msg);
+                }
+                self.local_write(node, name, w.value())?
+            } else if let Some(r) = node.as_constant_read_node() {
+                let name = r.name().as_slice();
+                if !self.locals.index.contains_key(name) {
+                    let name = String::from_utf8_lossy(name);
+                    let msg = match self.env.class_named(&name) {
+                        Some(_) => {
+                            format!("`{name}` is a class; only `{name}.new` is supported on it yet")
+                        }
+                        None if &*name == "Array" => {
+                            "only `Array.new` is supported on `Array` yet".to_string()
+                        }
+                        None if &*name == "Math" => {
+                            "only `Math.sqrt` is supported on `Math` yet".to_string()
+                        }
+                        None => format!(
+                            "uninitialized constant `{name}`; assign it in top-level code above"
+                        ),
+                    };
+                    return self.error(node, msg);
+                }
+                self.read(node, name)?
             } else if let Some(w) = node.as_local_variable_operator_write_node() {
                 self.operator_write(
                     node,
@@ -1810,15 +1844,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                         return self.error(node, "`Math.sqrt` does not take a block");
                     }
                     self.math_sqrt(node, &args)?
-                } else if receiver
-                    .as_ref()
-                    .and_then(|r| r.as_constant_read_node())
-                    .is_some_and(|c| c.name().as_slice() == b"Array")
+                } else if front::class_call(&call)
+                    && receiver
+                        .as_ref()
+                        .and_then(|r| r.as_constant_read_node())
+                        .is_some_and(|c| c.name().as_slice() == b"Array")
                 {
                     let block = front::block_pass(&call, self.block_param);
                     self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
-                } else if let Some(class) =
-                    receiver.as_ref().and_then(|r| r.as_constant_read_node())
+                } else if let Some(class) = receiver
+                    .as_ref()
+                    .and_then(|r| r.as_constant_read_node())
+                    .filter(|_| front::class_call(&call))
                 {
                     if call.block().is_some() {
                         let on = String::from_utf8_lossy(class.name().as_slice());
@@ -3732,12 +3769,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
-    fn local_write(
-        &mut self,
-        node: &Node<'_>,
-        w: &ruby_prism::LocalVariableWriteNode<'_>,
-    ) -> Option<Ty> {
-        let name = w.name().as_slice();
+    fn local_write(&mut self, node: &Node<'_>, name: &[u8], value: Node<'_>) -> Option<Ty> {
         let annotated = match self.unit.annotation(node.location().end()) {
             Some((text, at)) => match types::annotation(self.env, text) {
                 Ok(ty) => Some(ty),
@@ -3754,8 +3786,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             .get(name)
             .and_then(|&i| self.locals.types[i].clone());
         let ty = match annotated.as_ref().or(held.as_ref()) {
-            Some(want) => self.expr_want(&w.value(), want),
-            None => self.expr(&w.value(), true),
+            Some(want) => self.expr_want(&value, want),
+            None => self.expr(&value, true),
         };
         if let (Some(want), Some(got)) = (&annotated, &ty) {
             if want != got {
@@ -3774,7 +3806,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             .checked
             .table
             .node_types
-            .get(&NodeId::of(&innermost(w.value())));
+            .get(&NodeId::of(&innermost(value)));
         if let Some(v) = value.filter(|v| **v != held) {
             let (i, v) = (self.locals.index[name], v.clone());
             self.narrow(i, Some(v));

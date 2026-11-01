@@ -1,0 +1,67 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = const "pleon"
+  v2 = const 1
+  v3 = const 2
+  v4 = const 2
+  v5 = const 0
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v2
+  array.init v6, 1, v3
+  v7 = const 2
+  v8 = imul.ovf v0, v7 else b1
+  call.runtime puts_i64(v8)
+  call.runtime puts_str(v1)
+  v9 = const 0
+  v10 = const 0
+  v11 = icmp.slt v0, v10
+  br v11, b2, b3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  call.runtime negative_size()
+  unreachable
+b3:
+  v12 = call.runtime array_with_capacity(v0, v9)
+  jump b4(v10)
+b4(v13: I64):
+  v14 = icmp.slt v13, v0
+  br v14, b5, b6
+b5:
+  v15 = iadd.ovf v13, v0 else b1
+  array.push v12, v15
+  v16 = const 1
+  v17 = iadd.nsw v13, v16
+  jump b4(v17)
+b6:
+  call.runtime puts_array(v12)
+  v18 = const 0
+  jump b7(v18)
+b7(v19: I64):
+  v20 = icmp.slt v19, v0
+  br v20, b8, b9
+b8:
+  v21 = array.len v6
+  v22 = iadd.ovf v21, v19 else b1
+  call.runtime puts_i64(v22)
+  v23 = const 1
+  v24 = iadd.nsw v19, v23
+  jump b7(v24)
+b9:
+  v25 = const 0
+  v26 = const 0
+  jump b10(v25, v26)
+b10(v27: I64, v28: I64):
+  v29 = icmp.slt v28, v0
+  br v29, b11, b12
+b11:
+  v30 = iadd.ovf v27, v0 else b1
+  v31 = const 1
+  v32 = iadd.ovf v28, v31 else b1
+  jump b10(v30, v32)
+b12:
+  call.runtime puts_i64(v27)
+  ret
+}

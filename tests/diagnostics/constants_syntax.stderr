@@ -1,0 +1,3 @@
+tests/diagnostics/constants_syntax.rb:2:3: error: constants can only be read in top-level code yet
+tests/diagnostics/constants_syntax.rb:5:10: error: constants can only be read in top-level code yet
+tests/diagnostics/constants_syntax.rb:6:11: error: constants can only be assigned by a top-level statement yet

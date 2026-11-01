@@ -2485,17 +2485,24 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(paren) = node.as_parentheses_node() {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
-        if let Some(r) = node.as_local_variable_read_node() {
+        let read = (node.as_local_variable_read_node().map(|r| r.name()))
+            .or_else(|| node.as_constant_read_node().map(|r| r.name()));
+        if let Some(name) = read {
             let table = self.table;
             let narrowed = table.narrowed.get(&NodeId::of(node));
             let declared = narrowed.map_or_else(|| self.ty(node), |(wide, _)| wide);
-            let v = self.var(r.name().as_slice(), declared);
+            let v = self.var(name.as_slice(), declared);
             return match narrowed {
                 Some((wide, narrow)) => self.unbox(v, wide, narrow),
                 None => v,
             };
         }
         if let Some(w) = node.as_local_variable_write_node() {
+            let v = self.expr(&w.value());
+            self.set_var(w.name().as_slice(), v);
+            return v;
+        }
+        if let Some(w) = node.as_constant_write_node() {
             let v = self.expr(&w.value());
             self.set_var(w.name().as_slice(), v);
             return v;
