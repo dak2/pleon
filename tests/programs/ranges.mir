@@ -285,7 +285,7 @@ b54:
   ivar.set v154, 24, v150
   ivar.set v154, 32, v150
   v155 = const 24
-  v156 = const 51
+  v156 = const 53
   v157 = const class [0]
   v158 = call.runtime alloc(v155, v156, v157)
   call f1(v158, v154)
@@ -306,7 +306,7 @@ b54:
   ivar.set v169, 24, v163
   ivar.set v169, 32, v165
   v170 = const 24
-  v171 = const 51
+  v171 = const 53
   v172 = const class [0]
   v173 = call.runtime alloc(v170, v171, v172)
   call f1(v173, v169)

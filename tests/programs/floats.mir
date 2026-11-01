@@ -307,7 +307,7 @@ b47:
   v181 = const 0.0
   v182 = const 1.5
   v183 = const 32
-  v184 = const 26
+  v184 = const 28
   v185 = const class []
   v186 = call.runtime alloc(v183, v184, v185)
   call f1(v186, v181, v182)

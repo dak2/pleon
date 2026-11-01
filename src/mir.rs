@@ -2004,20 +2004,54 @@ fn is_range_method(method: MethodId) -> bool {
         || (MethodId::RANGE_INCLUDE.0..=MethodId::RANGE_STEP.0).contains(&method.0)
 }
 
+// Not `Blk::Symbol`'s receiver-less lowering: these read the call's own node.
+// `None` before the call resolves, when only the receiver's type is known.
+pub fn lowers_from_receiver(recv: &Ty, method: Option<MethodId>) -> bool {
+    matches!(recv, Ty::Range(_) | Ty::Hash(_) | Ty::Nil)
+        || recv.has_nil()
+        || method.is_some_and(|m| {
+            matches!(
+                m,
+                MethodId::IS_A
+                    | MethodId::NIL_P
+                    | MethodId::ARRAY_FIRST
+                    | MethodId::ARRAY_LAST
+                    | MethodId::ARRAY_POP
+            )
+        })
+}
+
+// The locals a loop body assigns; `.1` when it may run a block that
+// assigns any of the caller's. `.2` is the method's `&blk` parameter.
 #[derive(Default)]
-struct Assigned<'pr>(FxHashSet<&'pr [u8]>, bool);
+struct Assigned<'pr>(FxHashSet<&'pr [u8]>, bool, Option<&'pr [u8]>);
 
 impl<'pr> Assigned<'pr> {
-    fn of(block: &BlockNode<'pr>) -> Self {
-        let mut assigned = Self::default();
-        if let Some(b) = front::block_body(block) {
-            assigned.visit(&b.as_node());
+    fn of(block: &Blk<'pr>, blk: Option<&'pr [u8]>) -> Self {
+        let mut assigned = Self(FxHashSet::default(), false, blk);
+        match block {
+            Blk::Node(b) => {
+                if let Some(b) = front::block_body(b) {
+                    assigned.visit(&b.as_node());
+                }
+            }
+            Blk::Outer => assigned.1 = true,
+            Blk::Proc(..) | Blk::Symbol(_) => {}
         }
         assigned
     }
 }
 
 impl<'pr> Visit<'pr> for Assigned<'pr> {
+    fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        let blk = self.2;
+        let outer = matches!(front::block_pass(node, blk), Some(front::BlockPass::Outer));
+        if outer || blk.is_some_and(|b| front::block_call(node, b)) {
+            self.1 = true;
+        }
+        ruby_prism::visit_call_node(self, node);
+    }
+
     // Not only the names written here: the block that `yield` runs may
     // assign any local of the methods it was passed through.
     fn visit_yield_node(&mut self, node: &ruby_prism::YieldNode<'pr>) {
@@ -2039,10 +2073,22 @@ impl<'pr> Visit<'pr> for Assigned<'pr> {
     }
 }
 
+// What runs where a method yields.
+enum Blk<'pr> {
+    Node(BlockNode<'pr>),
+    // The block of the method that passed it on, run where that method yields.
+    Outer,
+    // A closure, its parameter count and the repr of its result.
+    Proc(Value, usize, Option<Repr>),
+    Symbol(Node<'pr>),
+}
+
 // An inlined method with a block: its `return`s become arms of a join, and
 // its `yield`s run `block` in the caller's scope.
 struct Frame<'pr> {
-    block: Option<BlockNode<'pr>>,
+    block: Option<Blk<'pr>>,
+    // The method's `&blk` parameter.
+    blk: Option<&'pr [u8]>,
     outer_ctx: Option<usize>,
     outer_index: FxHashMap<Box<[u8]>, usize>,
     outer_self: Option<Value>,
@@ -2163,6 +2209,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn value(&mut self, repr: Repr, inst: impl FnOnce(Value) -> Inst) -> Value {
         let dst = self.f.new_value(repr);
         self.push(inst(dst));
+        dst
+    }
+
+    // Not IvarGet for the function pointer: ClosureGet carries
+    // !invariant.group, which lets O3 devirtualize and inline the call.
+    fn call_closure(
+        &mut self,
+        obj: Value,
+        args: impl IntoIterator<Item = Value>,
+        ret: Option<Repr>,
+    ) -> Option<Value> {
+        let offset = CLOSURE_FN;
+        let callee = self.value(Repr::Raw, |dst| Inst::ClosureGet { dst, obj, offset });
+        let dst = ret.map(|r| self.f.new_value(r));
+        self.push(Inst::CallIndirect {
+            dst,
+            callee,
+            args: args.into_iter().collect(),
+        });
         dst
     }
 
@@ -2491,6 +2556,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.closure(node));
         }
         let call = node.as_call_node().expect("validated expression");
+        if self.blk().is_some_and(|b| front::block_call(&call, b)) {
+            let vals: SmallVec<[Option<Value>; 2]> =
+                front::arg_values(&call).map(|a| self.expr(&a)).collect();
+            let repr = self.ty(node).value_repr();
+            let v = self.yield_(&vals, repr);
+            return v.filter(|_| repr.is_some());
+        }
         let mut operands = Args::new();
         let id = NodeId::of(node);
         let receiver = call.receiver();
@@ -2513,7 +2585,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let args: Args = front::arg_values(&call)
                 .map(|n| self.expr(&n).expect("checked Integer argument"))
                 .collect();
-            return match call.block().and_then(|b| b.as_block_node()) {
+            return match self.block_of(&call) {
                 Some(block) => self.range_iterate(node, res.method, parts, &args, &block),
                 None => Some(self.range_call(res.method, parts, &args)),
             };
@@ -2532,7 +2604,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .filter(|_| !class_arg)
             .map(|n| self.expr(&n))
             .collect();
-        if let Some(block) = call.block().and_then(|b| b.as_block_node()) {
+        if let Some(block) = self.block_of(&call) {
             if let Some(i) = res.method.def_index() {
                 return self.inline(node, i, recv, &vals, block);
             }
@@ -2703,7 +2775,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         def: usize,
         recv: Option<Value>,
         args: &[Option<Value>],
-        block: BlockNode<'pr>,
+        block: Blk<'pr>,
     ) -> Option<Value> {
         let node = self.defs[def]
             .as_ref()
@@ -2713,6 +2785,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let sink = self.push_sink(call);
         let frame = Frame {
             block: Some(block),
+            blk: front::block_param(node),
             outer_ctx: self.ctx,
             outer_index: std::mem::take(&mut self.index),
             outer_self: std::mem::replace(&mut self.self_val, callee_self),
@@ -2760,6 +2833,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let arms = frame.arms.into_iter().chain(sink.arms);
         self.join(arms, ret)
+    }
+
+    // Not before the arguments: like Ruby, `&f` is evaluated after them.
+    fn block_of(&mut self, call: &ruby_prism::CallNode<'pr>) -> Option<Blk<'pr>> {
+        Some(match front::block_pass(call, self.blk())? {
+            front::BlockPass::Literal(b) => Blk::Node(b),
+            front::BlockPass::Outer => Blk::Outer,
+            front::BlockPass::Symbol(sym) => Blk::Symbol(sym),
+            front::BlockPass::Proc(e) => {
+                let Ty::Proc(sig) = self.ty(&e) else {
+                    unreachable!("checked `&` on a lambda")
+                };
+                let (arity, ret) = (sig.params.len(), sig.ret.value_repr());
+                Blk::Proc(self.expr(&e).expect("a lambda has a value"), arity, ret)
+            }
+        })
     }
 
     fn widen_ret(&mut self, v: Option<Value>, ret: &Ty, call: &Node<'pr>) -> Option<Value> {
@@ -2854,7 +2943,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let callee_index = std::mem::replace(&mut self.index, outer_index);
         let callee_self = std::mem::replace(&mut self.self_val, outer_self);
         self.ctx = outer_ctx;
-        let v = self.block_body(&block, args, value, sink);
+        let v = self.run_block(&block, args, value, sink);
         let frame = &mut self.frames[i];
         frame.block = Some(block);
         frame.outer_index = std::mem::replace(&mut self.index, callee_index);
@@ -2870,7 +2959,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         node: &Node<'pr>,
         method: MethodId,
         operands: &[Value],
-        block: &BlockNode<'pr>,
+        block: &Blk<'pr>,
     ) -> Option<Value> {
         let recv = operands[0];
         let table = self.table;
@@ -2889,7 +2978,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 (recv, operands[1], CmpOp::Le, Some(operands[1]))
             };
             self.counted_loop(
-                &Assigned::of(block),
+                &Assigned::of(block, self.blk()),
                 start,
                 last,
                 |cx, i| {
@@ -2901,7 +2990,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     })
                 },
                 |cx, i| {
-                    cx.block_body(block, &[Some(i)], None, sink);
+                    cx.run_block(block, &[Some(i)], None, sink);
                 },
             );
             let v = self.widen_ret(Some(recv), ret, node);
@@ -2915,7 +3004,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let (key_repr, value_repr) = (kv.0.repr(), kv.1.repr());
             let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
             self.counted_loop(
-                &Assigned::of(block),
+                &Assigned::of(block, self.blk()),
                 zero,
                 None,
                 |cx, i| {
@@ -2943,7 +3032,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         MethodId::HASH_EACH_KEY => smallvec![Some(word(cx, 0, key_repr))],
                         _ => smallvec![Some(word(cx, 1, value_repr))],
                     };
-                    cx.block_body(block, &yielded, None, sink);
+                    cx.run_block(block, &yielded, None, sink);
                 },
             );
             let v = self.widen_ret(Some(recv), ret, node);
@@ -2976,7 +3065,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         // Not the length on entry: like Ruby, the block may grow the array,
         // and the loop runs to its current end.
         self.counted_loop(
-            &Assigned::of(block),
+            &Assigned::of(block, self.blk()),
             zero,
             None,
             |cx, i| {
@@ -2999,7 +3088,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     MethodId::ARRAY_SELECT => Some(Repr::I8),
                     _ => None,
                 };
-                let v = cx.block_body(block, &[Some(x), Some(i)], value, sink);
+                let v = cx.run_block(block, &[Some(x), Some(i)], value, sink);
                 if !cx.live {
                     return;
                 }
@@ -3218,7 +3307,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         method: MethodId,
         parts: RangeParts,
         args: &[Value],
-        block: &BlockNode<'pr>,
+        block: &Blk<'pr>,
     ) -> Option<Value> {
         let table = self.table;
         let repr = self.ty(node).value_repr();
@@ -3274,7 +3363,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let before = self.vars.clone();
             self.cur = enter;
             self.looped(
-                &Assigned::of(block),
+                &Assigned::of(block, self.blk()),
                 Some(parts.first),
                 |cx, _| {
                     let always = cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
@@ -3282,7 +3371,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 },
                 |cx, i| {
                     let i = i.expect("counted");
-                    cx.block_body(block, &[Some(i)], None, sink);
+                    cx.run_block(block, &[Some(i)], None, sink);
                     if !cx.live {
                         return (None, None);
                     }
@@ -3303,7 +3392,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.join([ran, empty], None);
         } else {
             self.counted_loop(
-                &Assigned::of(block),
+                &Assigned::of(block, self.blk()),
                 parts.first,
                 Some(max),
                 within,
@@ -3316,7 +3405,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         MethodId::ARRAY_SELECT => Some(Repr::I8),
                         _ => None,
                     };
-                    let v = cx.block_body(block, &[Some(i)], value, sink);
+                    let v = cx.run_block(block, &[Some(i)], value, sink);
                     if !cx.live {
                         return;
                     }
@@ -3634,14 +3723,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::ARRAY_SET => return Some(self.array_set(node, operands)),
             MethodId::PROC_CALL => {
-                let obj = operands[0];
-                let offset = CLOSURE_FN;
-                let callee = self.value(Repr::Raw, |dst| Inst::ClosureGet { dst, obj, offset });
                 let ret = self.table.calls[&NodeId::of(node)].sig.ret.value_repr();
-                let dst = ret.map(|r| self.f.new_value(r));
-                let args = operands.iter().copied().collect();
-                self.push(Inst::CallIndirect { dst, callee, args });
-                return dst;
+                return self.call_closure(operands[0], operands.iter().copied(), ret);
             }
             MethodId::ARRAY_AT
             | MethodId::ARRAY_FIRST
@@ -4663,6 +4746,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    fn blk(&self) -> Option<&'pr [u8]> {
+        self.ctx.and_then(|i| self.frames[i].blk)
+    }
+
+    // Not every yielded value for a closure or a method: like Ruby, a block
+    // ignores the extra ones, and the checker matched the others.
+    fn run_block(
+        &mut self,
+        block: &Blk<'pr>,
+        yielded: &[Option<Value>],
+        value: Option<Repr>,
+        sink: usize,
+    ) -> Option<Value> {
+        match *block {
+            Blk::Node(ref b) => self.block_body(b, yielded, value, sink),
+            Blk::Outer => self.yield_(yielded, value),
+            Blk::Proc(obj, arity, ret) => {
+                let args = std::iter::once(obj).chain(yielded[..arity].iter().flatten().copied());
+                self.call_closure(obj, args, ret)
+            }
+            Blk::Symbol(ref sym) => {
+                let res = self.resolved(sym);
+                let mut operands: Args = yielded[0].into_iter().collect();
+                self.pass(sym, Some(res.method), &[], &mut operands);
+                if let Some(arms) = res.arms.as_deref() {
+                    return self.union_call(sym, &arms.0, &operands);
+                }
+                self.call(sym, (res.method, res.overload), &operands)
+            }
+        }
+    }
+
     // Not a new scope for every local: only the block's own, which shadow
     // the caller's for the body and vanish after it.
     fn block_body(
@@ -4698,7 +4813,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn loop_(&mut self, predicate: &Node<'pr>, body: Option<StatementsNode<'pr>>, while_: bool) {
-        let mut assigned = Assigned::default();
+        let mut assigned = Assigned(FxHashSet::default(), false, self.blk());
         assigned.visit(predicate);
         if let Some(b) = &body {
             assigned.visit(&b.as_node());

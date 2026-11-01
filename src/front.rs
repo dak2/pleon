@@ -128,6 +128,7 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         in_class: false,
         lambdas: 0,
         jump: Jump::None,
+        block_param: None,
     };
     let mut leading = true;
     for stmt in &unit.statements() {
@@ -289,6 +290,8 @@ struct Validator<'a, 'u> {
     // Lambdas around the node, and what `next` and `break` there leave.
     lambdas: u32,
     jump: Jump,
+    // The name of the method's `&blk` parameter, `&` when anonymous.
+    block_param: Option<&'u [u8]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -298,7 +301,7 @@ enum Jump {
     Lambda,
 }
 
-impl Validator<'_, '_> {
+impl<'u> Validator<'_, 'u> {
     fn error(&mut self, node: &Node<'_>, message: impl Into<String>) {
         self.diags.push(self.unit.error(node, message));
     }
@@ -309,7 +312,7 @@ impl Validator<'_, '_> {
 
     // Not `class` in any position: one inside a branch or a method would
     // define a class at run time (C1).
-    fn class(&mut self, node: &Node<'_>, class: &ClassNode<'_>) {
+    fn class(&mut self, node: &Node<'_>, class: &ClassNode<'u>) {
         if class.constant_path().as_constant_read_node().is_none() {
             return self.error(node, "namespaced classes are not supported yet");
         }
@@ -340,7 +343,7 @@ impl Validator<'_, '_> {
         self.in_class = false;
     }
 
-    fn module(&mut self, node: &Node<'_>, module: &ruby_prism::ModuleNode<'_>) {
+    fn module(&mut self, node: &Node<'u>, module: &ruby_prism::ModuleNode<'_>) {
         if module.constant_path().as_constant_read_node().is_none() {
             return self.error(node, "namespaced modules are not supported yet");
         }
@@ -364,7 +367,7 @@ impl Validator<'_, '_> {
 
     // Not `def` in any position: one inside a branch or a method would
     // define methods at run time (C1).
-    fn def(&mut self, node: &Node<'_>, def: &DefNode<'_>) {
+    fn def(&mut self, node: &Node<'_>, def: &DefNode<'u>) {
         if def.receiver().is_some() {
             return self.error(node, "singleton methods are not supported yet");
         }
@@ -372,14 +375,15 @@ impl Validator<'_, '_> {
             let supported = p.rest().is_none()
                 && p.posts().iter().next().is_none()
                 && p.keyword_rest().is_none()
-                && p.block().is_none()
+                && p.block()
+                    .is_none_or(|b| b.as_block_parameter_node().is_some())
                 && p.requireds()
                     .iter()
                     .all(|r| r.as_required_parameter_node().is_some());
             if !supported {
                 return self.error(
                     node,
-                    "only required, optional and keyword parameters are supported yet",
+                    "only required, optional, keyword and block parameters are supported yet",
                 );
             }
         }
@@ -391,6 +395,7 @@ impl Validator<'_, '_> {
             },
         };
         self.in_def = true;
+        self.block_param = block_param(def);
         // Not `yield` in a default: a method with a block is inlined at each
         // call, before its block is bound.
         self.in_default = true;
@@ -407,6 +412,24 @@ impl Validator<'_, '_> {
         self.in_default = false;
         self.statements(body);
         self.in_def = false;
+        self.block_param = None;
+    }
+
+    fn is_block_param(&self, name: &[u8]) -> bool {
+        self.block_param == Some(name)
+    }
+
+    // Not a value: the block of an inlined method exists only at its calls,
+    // so it can be called or passed on but not kept.
+    fn use_block_param(&mut self, node: &Node<'_>) {
+        if self.lambdas > 0 {
+            self.error(node, "a lambda cannot use the method's block");
+        } else if self.in_default {
+            self.error(
+                node,
+                "the method's block in a default value is not supported",
+            );
+        }
     }
 
     // Not `return`, `next` or `break` as an expression: its value would feed
@@ -452,8 +475,15 @@ impl Validator<'_, '_> {
             || node.as_false_node().is_some()
             || node.as_nil_node().is_some()
             || node.as_float_node().is_some()
-            || node.as_local_variable_read_node().is_some()
         {
+        } else if let Some(r) = node.as_local_variable_read_node() {
+            if self.is_block_param(r.name().as_slice()) {
+                let msg = format!(
+                    "`{}` is the method's block; only calling it and passing it with `&` are supported yet",
+                    String::from_utf8_lossy(r.name().as_slice())
+                );
+                self.error(node, msg);
+            }
         } else if let Some(string) = node.as_string_node() {
             if std::str::from_utf8(string.unescaped()).is_err() {
                 self.error(node, "string literal must be valid UTF-8");
@@ -505,8 +535,14 @@ impl Validator<'_, '_> {
                 None => self.error(node, "parentheses must hold exactly one expression"),
             }
         } else if let Some(w) = node.as_local_variable_write_node() {
+            if self.is_block_param(w.name().as_slice()) {
+                return self.error(node, "assigning the method's block is not supported");
+            }
             self.expr(&w.value());
         } else if let Some(w) = node.as_local_variable_operator_write_node() {
+            if self.is_block_param(w.name().as_slice()) {
+                return self.error(node, "assigning the method's block is not supported");
+            }
             self.operator_write(node, w.binary_operator().as_slice(), &w.value());
         } else if node.as_instance_variable_read_node().is_some() {
             self.in_method(node, IVAR_OUTSIDE);
@@ -769,7 +805,10 @@ impl Validator<'_, '_> {
             };
             return self.error_at(&at, format!("`{name}` takes {what}"));
         }
-        if let Some(r) = receiver.as_ref().filter(|_| !class_receiver) {
+        let blk = self.block_param;
+        if blk.is_some_and(|b| block_call(call, b)) {
+            self.use_block_param(node);
+        } else if let Some(r) = receiver.as_ref().filter(|_| !class_receiver) {
             self.expr(r);
         }
         // Not an expression: the class of `is_a?` is a name, not a value.
@@ -777,11 +816,25 @@ impl Validator<'_, '_> {
         for a in arg_values(call).filter(|_| !class_arg) {
             self.expr(&a);
         }
-        if let Some(block) = call.block() {
-            match block.as_block_node() {
-                Some(b) => self.block(&block, &b),
-                None => self.error(&block, "passing a block with `&` is not supported"),
+        let Some(block) = call.block() else {
+            return;
+        };
+        if let Some(b) = block.as_block_node() {
+            return self.block(&block, &b);
+        }
+        let pass = block
+            .as_block_argument_node()
+            .expect("a call's block is a literal or `&`");
+        match pass.expression() {
+            None => self.use_block_param(&block),
+            Some(e) if e.as_symbol_node().is_some() => self.expr(&e),
+            Some(e)
+                if e.as_local_variable_read_node()
+                    .is_some_and(|r| self.is_block_param(r.name().as_slice())) =>
+            {
+                self.use_block_param(&block)
             }
+            Some(e) => self.expr(&e),
         }
     }
 
@@ -798,6 +851,16 @@ impl Validator<'_, '_> {
             }
             if !only_required(&p) {
                 return self.error(node, "only required block parameters are supported yet");
+            }
+            if let Some(name) = required_params(block.parameters())
+                .into_iter()
+                .find(|n| self.is_block_param(n))
+            {
+                let msg = format!(
+                    "the block parameter `{}` shadows the method's block",
+                    String::from_utf8_lossy(name)
+                );
+                return self.error(node, msg);
             }
         }
         let outer = std::mem::replace(&mut self.jump, Jump::Loop);
@@ -824,11 +887,20 @@ impl Validator<'_, '_> {
                 return self.error(node, "only required lambda parameters are supported yet");
             }
         }
+        let shadows = lambda_params(lambda).iter().any(|n| self.is_block_param(n));
+        let blk = if shadows {
+            self.block_param.take()
+        } else {
+            None
+        };
         self.lambdas += 1;
         let outer = std::mem::replace(&mut self.jump, Jump::Lambda);
         self.body(lambda.body());
         self.jump = outer;
         self.lambdas -= 1;
+        if shadows {
+            self.block_param = blk;
+        }
     }
 }
 
@@ -985,6 +1057,54 @@ pub fn super_args<'pr>(node: &Node<'pr>) -> Option<SmallVec<[Node<'pr>; 4]>> {
 
 pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
     required_params(block.parameters())
+}
+
+// `&` for an anonymous block parameter.
+pub fn block_param<'pr>(def: &DefNode<'pr>) -> Option<&'pr [u8]> {
+    let b = def.parameters()?.block()?.as_block_parameter_node()?;
+    Some(b.name().map_or(b"&", |n| n.as_slice()))
+}
+
+// `blk.call(...)`, `blk.(...)`, `blk.yield(...)` or `blk[...]` on the
+// method's block parameter `blk`.
+pub fn block_call(call: &CallNode<'_>, blk: &[u8]) -> bool {
+    call.block().is_none()
+        && matches!(call.name().as_slice(), b"call" | b"yield" | b"[]")
+        && call
+            .receiver()
+            .and_then(|r| r.as_local_variable_read_node())
+            .is_some_and(|r| r.name().as_slice() == blk)
+}
+
+// What a call passes as its block.
+pub enum BlockPass<'pr> {
+    Literal(BlockNode<'pr>),
+    // The method's own block, passed on with `&blk` or `&`.
+    Outer,
+    // `&:name`: calls `name` on the yielded value.
+    Symbol(Node<'pr>),
+    // `&f` for a Proc `f`.
+    Proc(Node<'pr>),
+}
+
+pub fn block_pass<'pr>(call: &CallNode<'pr>, blk: Option<&[u8]>) -> Option<BlockPass<'pr>> {
+    let block = call.block()?;
+    if let Some(b) = block.as_block_node() {
+        return Some(BlockPass::Literal(b));
+    }
+    let pass = block.as_block_argument_node()?;
+    Some(match pass.expression() {
+        None => BlockPass::Outer,
+        Some(e) if e.as_symbol_node().is_some() => BlockPass::Symbol(e),
+        Some(e)
+            if blk.is_some()
+                && e.as_local_variable_read_node()
+                    .is_some_and(|r| Some(r.name().as_slice()) == blk) =>
+        {
+            BlockPass::Outer
+        }
+        Some(e) => BlockPass::Proc(e),
+    })
 }
 
 pub fn lambda_params<'pr>(lambda: &ruby_prism::LambdaNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {

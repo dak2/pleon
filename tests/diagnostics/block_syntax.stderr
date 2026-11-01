@@ -1,4 +1,3 @@
 tests/diagnostics/block_syntax.rb:1:9: error: numbered block parameters and `it` are not supported yet
 tests/diagnostics/block_syntax.rb:2:9: error: block-local variables are not supported yet
 tests/diagnostics/block_syntax.rb:3:9: error: only required block parameters are supported yet
-tests/diagnostics/block_syntax.rb:4:9: error: passing a block with `&` is not supported
