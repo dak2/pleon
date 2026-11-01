@@ -1,0 +1,20 @@
+class Spot
+  @x: Integer
+  @y: Integer
+
+  def initialize: (?x: Integer, ?y: Integer) -> void
+  def to_s: () -> String
+  def shift: (?Integer dx, ?dy: Integer) -> Spot
+end
+
+class Object
+  private
+
+  def salute: (String name, ?String greeting, ?punct: String) -> String
+  def area: (w: Integer, ?h: Integer) -> Integer
+  def scale: (Float x, ?Float by) -> Float
+  def count: (?Integer from, to: Integer, ?step: Integer) -> Integer
+  def noisy: (Integer v) -> Integer
+  def choose: (?Integer a, ?b: Integer) -> Integer
+  def each_step: (Integer n, ?Integer step) { (Integer) -> void } -> void
+end

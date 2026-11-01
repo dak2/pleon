@@ -9,7 +9,7 @@ class Object
   private
 
   def doubled: (Integer n) -> Integer
-  def hello_to: (String name) -> String
+  def hello_to: (String name, ?String greeting, ?mark: String) -> String
 end
 
 class Ledger

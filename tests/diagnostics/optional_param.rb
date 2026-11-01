@@ -1,3 +1,3 @@
-def square(x = 1)
-  x
+def square(*xs)
+  1
 end

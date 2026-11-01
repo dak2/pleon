@@ -873,6 +873,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::HasBit { dst, mask, bit } => {
+                let mask = self.int(*mask)?;
+                let bd = self.b();
+                let bits = i64t.const_int(1 << bit, false);
+                let and = bd.build_and(mask, bits, "").map_err(err)?;
+                let set = bd
+                    .build_int_compare(IntPredicate::NE, and, i64t.const_zero(), "")
+                    .map_err(err)?;
+                let v = bd.build_int_z_extend(set, ctx.i8_type(), "").map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::BNot { dst, a } => {
                 let a = self.int(*a)?;
                 let one = ctx.i8_type().const_int(1, false);
@@ -1648,11 +1659,18 @@ mod tests {
             },
             Inst::Return { value: None },
         ];
-        let sig = crate::types::FnSig {
-            params: vec![],
-            ret: crate::types::Ty::Nil,
-        };
-        let funcs = [caller, Function::external(&callee, false, &sig)];
+        let decl = crate::types::MethodDecl::new(
+            crate::types::FnSig {
+                params: vec![],
+                ret: crate::types::Ty::Nil,
+            },
+            crate::types::Params::default(),
+            true,
+            None,
+            false,
+            "s.rbs:1:1".into(),
+        );
+        let funcs = [caller, Function::external(&callee, false, &decl)];
         let exported = FxHashSet::from_iter([funcs[0].name.clone()]);
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
             c.emit_unit(&funcs, &exported, Artifact::Object, out)
