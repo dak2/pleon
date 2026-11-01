@@ -1,0 +1,12 @@
+class Inventory
+  @counts: Hash[String, Integer]
+
+  def initialize: () -> void
+  def add: (String item, Integer n) -> void
+  def count: (String item) -> Integer
+  def report: () -> void
+end
+
+class Object
+  def word_lengths: (Array[String] words) -> Hash[String, Integer]
+end

@@ -10,8 +10,8 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::{
-    CLASS_ARRAY, CLASS_INTEGER, CLASS_STRING, ELEM_ARRAY, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING,
-    FLAG_STATIC, Header, RArray,
+    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_ARRAY, ELEM_OBJECT, ELEM_SHIFT,
+    ELEM_STRING, FLAG_STATIC, Header, RArray,
 };
 
 pub const FLAG_MARK: u32 = 4;
@@ -177,6 +177,7 @@ impl Heap {
         unsafe {
             match (*obj).class_id {
                 CLASS_STRING | CLASS_INTEGER => {}
+                CLASS_HASH => crate::hash::objects(obj.cast(), |p| self.mark(p)),
                 CLASS_ARRAY => {
                     let arr = obj.cast::<RArray>();
                     let elem = ((*obj).flags >> ELEM_SHIFT) & 0xff;
@@ -202,10 +203,10 @@ impl Heap {
 unsafe fn owned_bytes(obj: *mut Header) -> usize {
     // SAFETY: the caller passes a live object.
     unsafe {
-        if (*obj).class_id == CLASS_ARRAY {
-            (*obj.cast::<RArray>()).cap as usize * size_of::<u64>()
-        } else {
-            0
+        match (*obj).class_id {
+            CLASS_ARRAY => (*obj.cast::<RArray>()).cap as usize * size_of::<u64>(),
+            CLASS_HASH => crate::hash::owned_bytes(obj.cast()),
+            _ => 0,
         }
     }
 }
@@ -220,6 +221,9 @@ unsafe fn free(obj: *mut Header, layout: Layout, poison: bool) {
                 let buffer = Layout::array::<u64>((*arr).cap as usize).expect("allocated before");
                 dealloc((*arr).ptr.cast(), buffer);
             }
+        }
+        if (*obj).class_id == CLASS_HASH {
+            crate::hash::free(obj.cast());
         }
         // Not left as is under stress: a use after free then reads garbage
         // and fails the test instead of passing by luck.

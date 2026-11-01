@@ -13,6 +13,11 @@ mod gc;
 
 pub use gc::{FLAG_MARK, Frame, pleon_gc_top};
 
+#[path = "runtime/hash.rs"]
+pub mod hash;
+
+pub use hash::RHash;
+
 // Not std's stdout: it is line-buffered even when piped, so every `puts`
 // would be a write syscall. The generated `main` never goes through Rust's
 // runtime, so nothing flushes this on exit except `pleon_rt_shutdown`.
@@ -37,6 +42,7 @@ pub const CLASS_INTEGER: u32 = 3;
 // Not a table index: a symbol is a static `RString` with this class ID, one
 // per name across units, so equal symbols are the same address.
 pub const CLASS_SYMBOL: u32 = 4;
+pub const CLASS_HASH: u32 = 5;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -50,6 +56,13 @@ pub const ELEM_BOOL: u32 = 1;
 pub const ELEM_STRING: u32 = 2;
 pub const ELEM_ARRAY: u32 = 3;
 pub const ELEM_OBJECT: u32 = 4;
+
+// A hash's key kind, above its value's element kind: keys are compared and
+// hashed by value for Integer, by address for Symbol, by bytes for String.
+pub const KEY_SHIFT: u32 = 16;
+pub const KEY_INT: u32 = 0;
+pub const KEY_SYMBOL: u32 = 1;
+pub const KEY_STRING: u32 = 2;
 
 // Not packed by element size: one 8-byte slot per element keeps the layout
 // independent of the element type, and each slot holds its value at its start.
@@ -174,7 +187,11 @@ pub extern "C" fn pleon_rt_array_with_capacity(cap: i64, elem: i64) -> *mut RArr
 }
 
 fn array_with_capacity(cap: i64, elem: i64) -> *mut RArray {
-    let arr = gc::alloc(Layout::new::<RArray>(), false, &[])
+    array_pinned(cap, elem, &[])
+}
+
+fn array_pinned(cap: i64, elem: i64, pins: &[*const Header]) -> *mut RArray {
+    let arr = gc::alloc(Layout::new::<RArray>(), false, pins)
         .as_ptr()
         .cast::<RArray>();
     // SAFETY: `arr` is a fresh allocation sized for an `RArray`. Reserving

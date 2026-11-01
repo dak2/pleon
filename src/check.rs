@@ -90,6 +90,18 @@ impl MethodId {
     pub const SYMBOL_EQ: MethodId = MethodId(55);
     pub const SYMBOL_NE: MethodId = MethodId(56);
     pub const SYMBOL_TO_S: MethodId = MethodId(57);
+    pub const HASH_AT: MethodId = MethodId(58);
+    pub const HASH_SET: MethodId = MethodId(59);
+    pub const HASH_FETCH: MethodId = MethodId(60);
+    pub const HASH_KEY_P: MethodId = MethodId(61);
+    pub const HASH_SIZE: MethodId = MethodId(62);
+    pub const HASH_EMPTY: MethodId = MethodId(63);
+    pub const HASH_DELETE: MethodId = MethodId(64);
+    pub const HASH_KEYS: MethodId = MethodId(65);
+    pub const HASH_VALUES: MethodId = MethodId(66);
+    pub const HASH_EACH: MethodId = MethodId(67);
+    pub const HASH_EACH_KEY: MethodId = MethodId(68);
+    pub const HASH_EACH_VALUE: MethodId = MethodId(69);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1547,6 +1559,8 @@ impl<'a> Checker<'a, '_> {
                 Ty::String
             } else if let Some(array) = node.as_array_node() {
                 self.array(node, &array, want)?
+            } else if let Some(hash) = node.as_hash_node() {
+                self.hash(node, &hash, want)?
             } else if let Some(paren) = node.as_parentheses_node() {
                 let inner = front::inner(&paren).expect("validated");
                 return self.expr_as(&inner, used, want);
@@ -2252,6 +2266,43 @@ impl<'a> Checker<'a, '_> {
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);
+        } else if let Some(Ty::Hash(kv)) = &site.receiver {
+            let (k, v) = (&kv.0, &kv.1);
+            let opt = || Ty::union([v.clone(), Ty::Nil]);
+            let (method, overload, params, ret) = match (name, args.len()) {
+                ("[]", _) => (MethodId::HASH_AT, 0, vec![k.clone()], opt()),
+                ("[]=", _) => (MethodId::HASH_SET, 0, vec![k.clone(), v.clone()], v.clone()),
+                ("fetch", 2) => (
+                    MethodId::HASH_FETCH,
+                    1,
+                    vec![k.clone(), v.clone()],
+                    v.clone(),
+                ),
+                ("fetch", _) => (MethodId::HASH_FETCH, 0, vec![k.clone()], v.clone()),
+                ("key?" | "has_key?" | "include?" | "member?", _) => {
+                    (MethodId::HASH_KEY_P, 0, vec![k.clone()], Ty::Bool)
+                }
+                ("size" | "length", _) => (MethodId::HASH_SIZE, 0, vec![], Ty::Int),
+                ("empty?", _) => (MethodId::HASH_EMPTY, 0, vec![], Ty::Bool),
+                ("delete", _) => (MethodId::HASH_DELETE, 0, vec![k.clone()], opt()),
+                ("keys", _) => (
+                    MethodId::HASH_KEYS,
+                    0,
+                    vec![],
+                    Ty::Array(Box::new(k.clone())),
+                ),
+                ("values", _) => (
+                    MethodId::HASH_VALUES,
+                    0,
+                    vec![],
+                    Ty::Array(Box::new(v.clone())),
+                ),
+                _ => {
+                    let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
+                    return self.error(node, format!("undefined method `{name}` for {on}"));
+                }
+            };
+            (method, overload, Rc::new(FnSig { params, ret }))
         } else if let Some(Ty::Array(elem)) = &site.receiver {
             let opt;
             let (method, param, ret) = match name {
@@ -2383,11 +2434,12 @@ impl<'a> Checker<'a, '_> {
                         | ("Symbol", Ty::Symbol)
                         | ("NilClass", Ty::Nil)
                         | ("Array", Ty::Array(_))
+                        | ("Hash", Ty::Hash(_))
                 )
             };
             if !matches!(
                 &*class,
-                "Integer" | "String" | "Symbol" | "NilClass" | "Array"
+                "Integer" | "String" | "Symbol" | "NilClass" | "Array" | "Hash"
             ) {
                 return self.error(node, format!("`is_a?({class})` is not supported"));
             }
@@ -2445,14 +2497,22 @@ impl<'a> Checker<'a, '_> {
         if !self.args(node, name, args, arg_tys, param.as_slice()) {
             return None;
         }
-        let elem = match &recv {
-            Ty::Array(elem) => (**elem).clone(),
-            _ => Ty::Int,
-        };
-        let yielded: SmallVec<[Ty; 2]> = if method == MethodId::ARRAY_EACH_WITH_INDEX {
-            smallvec::smallvec![elem, Ty::Int]
-        } else {
-            smallvec::smallvec![elem]
+        let yielded: SmallVec<[Ty; 2]> = match (&recv, method) {
+            (Ty::Hash(kv), MethodId::HASH_EACH) => {
+                // Not one parameter: Ruby would pass it the `[key, value]` pair.
+                if front::block_params(block).len() == 1 {
+                    let msg = format!("the block of `{name}` must take `|key, value|`");
+                    return self.error(node, msg);
+                }
+                smallvec::smallvec![kv.0.clone(), kv.1.clone()]
+            }
+            (Ty::Hash(kv), MethodId::HASH_EACH_KEY) => smallvec::smallvec![kv.0.clone()],
+            (Ty::Hash(kv), _) => smallvec::smallvec![kv.1.clone()],
+            (Ty::Array(elem), MethodId::ARRAY_EACH_WITH_INDEX) => {
+                smallvec::smallvec![(**elem).clone(), Ty::Int]
+            }
+            (Ty::Array(elem), _) => smallvec::smallvec![(**elem).clone()],
+            _ => smallvec::smallvec![Ty::Int],
         };
         let wants_value = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT);
         let (value, breaks) = self.block(node, name, block, &yielded, wants_value, None)?;
@@ -2951,6 +3011,78 @@ impl<'a> Checker<'a, '_> {
         self.expr_as(node, true, Some(want))
     }
 
+    // Whether `e` has the type its siblings set in `slot`, or the wanted one.
+    fn sibling(
+        &mut self,
+        e: &Node<'_>,
+        slot: &mut Option<Ty>,
+        want: Option<&Ty>,
+        what: &str,
+    ) -> bool {
+        let ty = match want.or(slot.as_ref()) {
+            Some(w) => self.expr_want(e, w),
+            None => self.expr(e, true),
+        };
+        match (ty, &*slot) {
+            (None, _) => false,
+            (Some(t), None) => {
+                *slot = Some(t);
+                true
+            }
+            (Some(t), Some(first)) if &t == first => true,
+            (Some(t), Some(first)) => {
+                let msg = format!(
+                    "{what} must share one type: {} and {}",
+                    self.env.ruby_name(first),
+                    self.env.ruby_name(&t)
+                );
+                self.error::<()>(e, msg).is_some()
+            }
+        }
+    }
+
+    fn hash(
+        &mut self,
+        node: &Node<'_>,
+        hash: &ruby_prism::HashNode<'_>,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let (want_key, want_value) = match want {
+            Some(Ty::Hash(kv)) => (Some(&kv.0), Some(&kv.1)),
+            _ => (None, None),
+        };
+        let (mut key, mut value) = (None, None);
+        let mut ok = true;
+        for e in &hash.elements() {
+            let assoc = e.as_assoc_node().expect("validated hash element");
+            ok &= self.sibling(&assoc.key(), &mut key, want_key, "hash keys");
+            ok &= self.sibling(&assoc.value(), &mut value, want_value, "hash values");
+        }
+        if !ok {
+            return None;
+        }
+        match (key, value) {
+            (Some(k), Some(v)) => match Ty::hash(k, v) {
+                Ok(ty) => Some(ty),
+                Err(ty) => {
+                    let msg = format!("`{}` is not supported", self.env.ruby_name(&ty));
+                    self.error(node, msg)
+                }
+            },
+            _ => match want {
+                Some(ty @ Ty::Hash(_)) => Some(ty.clone()),
+                Some(ty) => {
+                    let msg = format!("type mismatch: expected {}, got a Hash", self.env.ruby_name(ty));
+                    self.error(node, msg)
+                }
+                None => self.error(
+                    node,
+                    "cannot infer the key and value types of `{}`; annotate it, as in `h = {} #: Hash[Symbol, Integer]`",
+                ),
+            },
+        }
+    }
+
     fn array(
         &mut self,
         node: &Node<'_>,
@@ -2965,23 +3097,7 @@ impl<'a> Checker<'a, '_> {
         let mut ok = true;
         for e in &array.elements() {
             // Not only the outer type: `[[1], []]` types the empty one by its sibling.
-            let ty = match want_elem.or(elem.as_ref()) {
-                Some(w) => self.expr_want(&e, w),
-                None => self.expr(&e, true),
-            };
-            match (ty, &elem) {
-                (None, _) => ok = false,
-                (Some(t), None) => elem = Some(t),
-                (Some(t), Some(first)) if &t == first => {}
-                (Some(t), Some(first)) => {
-                    let msg = format!(
-                        "array elements must share one type: {} and {}",
-                        self.env.ruby_name(first),
-                        self.env.ruby_name(&t)
-                    );
-                    ok = self.error::<()>(&e, msg).is_some();
-                }
-            }
+            ok &= self.sibling(&e, &mut elem, want_elem, "array elements");
         }
         if !ok {
             return None;
@@ -3518,6 +3634,9 @@ pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
         (Ty::Array(_), "each_with_index") => Some(MethodId::ARRAY_EACH_WITH_INDEX),
         (Ty::Array(_), "map") => Some(MethodId::ARRAY_MAP),
         (Ty::Array(_), "select" | "filter") => Some(MethodId::ARRAY_SELECT),
+        (Ty::Hash(_), "each" | "each_pair") => Some(MethodId::HASH_EACH),
+        (Ty::Hash(_), "each_key") => Some(MethodId::HASH_EACH_KEY),
+        (Ty::Hash(_), "each_value") => Some(MethodId::HASH_EACH_VALUE),
         _ => None,
     }
 }
@@ -3652,9 +3771,13 @@ fn last<'pr>(stmts: Option<StatementsNode<'pr>>) -> Option<Node<'pr>> {
     stmts.and_then(|s| s.body().iter().last())
 }
 
+// Not typed on its own: `[]` and `{}` take their types from where they go.
 fn is_empty_array(node: &Node<'_>) -> bool {
     node.as_array_node()
         .is_some_and(|a| a.elements().iter().next().is_none())
+        || node
+            .as_hash_node()
+            .is_some_and(|h| h.elements().iter().next().is_none())
 }
 
 // Not objects: Ruby prints them through `to_s`, which user classes may override.

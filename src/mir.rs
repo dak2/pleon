@@ -56,10 +56,20 @@ pub enum RuntimeFn {
     StrBufPushFloat,
     MathDomain,
     SymToS,
+    HashNew,
+    HashFind,
+    HashFindObj,
+    HashInsert,
+    HashInsertObj,
+    HashRemoveAt,
+    HashKeys,
+    HashValues,
+    KeyError,
+    KeyErrorObj,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 30;
+    pub const COUNT: usize = 40;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -93,6 +103,16 @@ impl RuntimeFn {
             RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
             RuntimeFn::MathDomain => "pleon_rt_math_domain",
             RuntimeFn::SymToS => "pleon_rt_sym_to_s",
+            RuntimeFn::HashNew => "pleon_rt_hash_new",
+            RuntimeFn::HashFind => "pleon_rt_hash_find",
+            RuntimeFn::HashFindObj => "pleon_rt_hash_find_obj",
+            RuntimeFn::HashInsert => "pleon_rt_hash_insert",
+            RuntimeFn::HashInsertObj => "pleon_rt_hash_insert_obj",
+            RuntimeFn::HashRemoveAt => "pleon_rt_hash_remove_at",
+            RuntimeFn::HashKeys => "pleon_rt_hash_keys",
+            RuntimeFn::HashValues => "pleon_rt_hash_values",
+            RuntimeFn::KeyError => "pleon_rt_key_error",
+            RuntimeFn::KeyErrorObj => "pleon_rt_key_error_obj",
         }
     }
 
@@ -123,6 +143,16 @@ impl RuntimeFn {
                 &[Repr::I64, Repr::I64]
             }
             RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
+            RuntimeFn::HashNew => &[Repr::I64, Repr::I64],
+            RuntimeFn::HashFind
+            | RuntimeFn::HashInsert
+            | RuntimeFn::HashRemoveAt
+            | RuntimeFn::HashKeys
+            | RuntimeFn::HashValues
+            | RuntimeFn::KeyError => &[Repr::Ptr, Repr::I64],
+            RuntimeFn::HashFindObj | RuntimeFn::HashInsertObj | RuntimeFn::KeyErrorObj => {
+                &[Repr::Ptr, Repr::Ptr]
+            }
         }
     }
 
@@ -136,7 +166,14 @@ impl RuntimeFn {
             | RuntimeFn::ArrayWithCapacity
             | RuntimeFn::BoxInt
             | RuntimeFn::SymToS
+            | RuntimeFn::HashNew
+            | RuntimeFn::HashKeys
+            | RuntimeFn::HashValues
             | RuntimeFn::FloatToS => Some(Repr::Ptr),
+            RuntimeFn::HashFind
+            | RuntimeFn::HashFindObj
+            | RuntimeFn::HashInsert
+            | RuntimeFn::HashInsertObj => Some(Repr::I64),
             RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp => Some(Repr::I64),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
@@ -171,6 +208,13 @@ impl RuntimeFn {
                 | RuntimeFn::IntFloatCmp
                 | RuntimeFn::StrBufPushFloat
                 | RuntimeFn::MathDomain
+                | RuntimeFn::HashFind
+                | RuntimeFn::HashFindObj
+                | RuntimeFn::HashInsert
+                | RuntimeFn::HashInsertObj
+                | RuntimeFn::HashRemoveAt
+                | RuntimeFn::KeyError
+                | RuntimeFn::KeyErrorObj
         )
     }
 
@@ -181,6 +225,8 @@ impl RuntimeFn {
                 | RuntimeFn::ZeroDivision
                 | RuntimeFn::IndexError
                 | RuntimeFn::MathDomain
+                | RuntimeFn::KeyError
+                | RuntimeFn::KeyErrorObj
         )
     }
 
@@ -458,6 +504,27 @@ pub enum Inst {
         arr: Value,
         len: Value,
     },
+    HashLen {
+        dst: Value,
+        hash: Value,
+    },
+    // Not kept across an insert: growing moves the entries.
+    HashEntry {
+        dst: Value,
+        hash: Value,
+        index: Value,
+    },
+    // Word 0 of an entry is its key, word 1 its value.
+    EntryGet {
+        dst: Value,
+        entry: Value,
+        word: u32,
+    },
+    EntrySet {
+        entry: Value,
+        word: u32,
+        val: Value,
+    },
     CallStatic {
         dst: Option<Value>,
         func: FuncId,
@@ -544,6 +611,9 @@ impl Inst {
             | Inst::IvarGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
+            | Inst::HashLen { dst, .. }
+            | Inst::HashEntry { dst, .. }
+            | Inst::EntryGet { dst, .. }
             | Inst::ArrayLen { dst, .. } => Some(*dst),
             Inst::CallStatic { dst, .. }
             | Inst::CallVtable { dst, .. }
@@ -551,6 +621,7 @@ impl Inst {
             Inst::IvarSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySetLen { .. }
+            | Inst::EntrySet { .. }
             | Inst::ArrayInit { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -578,6 +649,8 @@ impl Inst {
                 | Inst::Test { val: a, .. }
                 | Inst::IvarGet { obj: a, .. }
                 | Inst::ArrayLen { arr: a, .. }
+                | Inst::HashLen { hash: a, .. }
+                | Inst::EntryGet { entry: a, .. }
                 | Inst::FUnary { a, .. }
                 | Inst::IToF { a, .. }
                 | Inst::FToI { a, .. } => (Some(*a), None, &[], &[]),
@@ -590,6 +663,12 @@ impl Inst {
                 }
                 | Inst::ArrayPush { arr: a, val: b }
                 | Inst::ArraySetLen { arr: a, len: b }
+                | Inst::HashEntry {
+                    hash: a, index: b, ..
+                }
+                | Inst::EntrySet {
+                    entry: a, val: b, ..
+                }
                 | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
 
                 Inst::IAddNsw { a, b, .. }
@@ -908,6 +987,31 @@ impl Function {
             Inst::ArrayLen { dst: n, arr } | Inst::ArraySetLen { arr, len: n } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*n, Repr::I64)
+            }
+            Inst::HashLen { dst, hash } => {
+                self.operand(*hash, Repr::Ptr)?;
+                self.operand(*dst, Repr::I64)
+            }
+            Inst::HashEntry { dst, hash, index } => {
+                self.operand(*hash, Repr::Ptr)?;
+                self.operand(*index, Repr::I64)?;
+                self.operand(*dst, Repr::Raw)
+            }
+            Inst::EntryGet {
+                dst: v,
+                entry,
+                word,
+            }
+            | Inst::EntrySet {
+                entry,
+                word,
+                val: v,
+            } => {
+                if *word > 1 {
+                    return Err(format!("an entry has no word {word}"));
+                }
+                self.operand(*entry, Repr::Raw)?;
+                self.element(*v)
             }
             Inst::CallRuntime { dst, func, args } => {
                 if args.len() != func.params().len() {
@@ -1412,6 +1516,18 @@ impl fmt::Display for Inst {
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
             Inst::ArraySetLen { arr, len } => write!(f, "array.setlen {arr}, {len}"),
+            Inst::HashLen { hash, .. } => write!(f, "hash.len {hash}"),
+            Inst::HashEntry { hash, index, .. } => write!(f, "hash.entry {hash}, {index}"),
+            Inst::EntryGet { entry, word, .. } => {
+                write!(f, "entry.{} {entry}", ["key", "value"][*word as usize])
+            }
+            Inst::EntrySet { entry, word, val } => {
+                write!(
+                    f,
+                    "entry.set{} {entry}, {val}",
+                    ["key", "value"][*word as usize]
+                )
+            }
             Inst::CallStatic { func, args, .. } => {
                 write!(f, "call f{}(", func.0)?;
                 list(f, args)?;
@@ -2103,6 +2219,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(array) = node.as_array_node() {
             return Some(self.array(node, &array));
         }
+        if let Some(hash) = node.as_hash_node() {
+            return Some(self.hash(node, &hash));
+        }
         if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
             return self.super_(node);
         }
@@ -2509,6 +2628,48 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let v = self.widen_ret(Some(recv), ret, node);
             return self.close_sink(v, repr);
         }
+        if let Ty::Hash(kv) = self.ty(&node
+            .as_call_node()
+            .and_then(|c| c.receiver())
+            .expect("an iterator has a receiver"))
+        {
+            let (key_repr, value_repr) = (kv.0.repr(), kv.1.repr());
+            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            self.counted_loop(
+                &Assigned::of(block),
+                zero,
+                None,
+                |cx, i| {
+                    let len = cx.value(Repr::I64, |dst| Inst::HashLen { dst, hash: recv });
+                    cx.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Lt,
+                        a: i,
+                        b: len,
+                    })
+                },
+                |cx, i| {
+                    let entry = cx.value(Repr::Raw, |dst| Inst::HashEntry {
+                        dst,
+                        hash: recv,
+                        index: i,
+                    });
+                    let word = |cx: &mut Self, word, repr| {
+                        cx.value(repr, |dst| Inst::EntryGet { dst, entry, word })
+                    };
+                    let yielded: SmallVec<[Option<Value>; 2]> = match method {
+                        MethodId::HASH_EACH => {
+                            smallvec![Some(word(cx, 0, key_repr)), Some(word(cx, 1, value_repr))]
+                        }
+                        MethodId::HASH_EACH_KEY => smallvec![Some(word(cx, 0, key_repr))],
+                        _ => smallvec![Some(word(cx, 1, value_repr))],
+                    };
+                    cx.block_body(block, &yielded, None, sink);
+                },
+            );
+            let v = self.widen_ret(Some(recv), ret, node);
+            return self.close_sink(v, repr);
+        }
         let result = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT).then(|| {
             let (_, kind) = out_elem.expect("checked map or select returns an Array");
             let kind = i64::from(kind.expect("checked storable element"));
@@ -2584,6 +2745,153 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         );
         let value = self.widen_ret(Some(result.unwrap_or(recv)), ret, node);
         self.close_sink(value, repr)
+    }
+
+    fn hash(&mut self, node: &Node<'pr>, hash: &ruby_prism::HashNode<'pr>) -> Value {
+        let Ty::Hash(kv) = self.ty(node) else {
+            unreachable!("checked Hash literal")
+        };
+        let (k, v) = (&kv.0, &kv.1);
+        let elem = v.array_elem_kind().expect("checked storable value");
+        let flags =
+            i64::from(k.key_kind() << pleon_runtime::KEY_SHIFT | elem << pleon_runtime::ELEM_SHIFT);
+        let n = hash.elements().len() as i64;
+        let cap = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: n });
+        let flags = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: flags });
+        let h = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::HashNew,
+            args: smallvec![cap, flags],
+        });
+        for e in &hash.elements() {
+            let assoc = e.as_assoc_node().expect("validated hash element");
+            let key = self.expr(&assoc.key()).expect("a key has a value");
+            let val = self.expr(&assoc.value()).expect("a value has a value");
+            self.hash_store(h, k, key, val);
+        }
+        h
+    }
+
+    fn hash_store(&mut self, hash: Value, key_ty: &Ty, key: Value, val: Value) {
+        let func = match key_ty.repr() {
+            Repr::Ptr => RuntimeFn::HashInsertObj,
+            _ => RuntimeFn::HashInsert,
+        };
+        let index = self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func,
+            args: smallvec![hash, key],
+        });
+        let entry = self.value(Repr::Raw, |dst| Inst::HashEntry { dst, hash, index });
+        self.push(Inst::EntrySet {
+            entry,
+            word: 1,
+            val,
+        });
+    }
+
+    fn hash_call(
+        &mut self,
+        node: &Node<'pr>,
+        method: MethodId,
+        overload: u32,
+        operands: &[Value],
+    ) -> Option<Value> {
+        let call = node.as_call_node().expect("a Hash method is a call");
+        let Ty::Hash(kv) = self.ty(&call.receiver().expect("checked receiver")) else {
+            unreachable!("checked Hash receiver")
+        };
+        let (k, v) = (&kv.0, &kv.1);
+        let hash = operands[0];
+        match method {
+            MethodId::HASH_SIZE => {
+                return Some(self.value(Repr::I64, |dst| Inst::HashLen { dst, hash }));
+            }
+            MethodId::HASH_EMPTY => {
+                let len = self.value(Repr::I64, |dst| Inst::HashLen { dst, hash });
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                return Some(self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: len,
+                    b: zero,
+                }));
+            }
+            MethodId::HASH_KEYS | MethodId::HASH_VALUES => {
+                let (func, of) = match method {
+                    MethodId::HASH_KEYS => (RuntimeFn::HashKeys, k),
+                    _ => (RuntimeFn::HashValues, v),
+                };
+                let kind = i64::from(of.array_elem_kind().expect("checked storable"));
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: kind });
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func,
+                    args: smallvec![hash, kind],
+                }));
+            }
+            MethodId::HASH_SET => {
+                let (key, val) = (operands[1], operands[2]);
+                self.hash_store(hash, k, key, val);
+                return Some(val);
+            }
+            _ => {}
+        }
+        let key = operands[1];
+        let (find, error) = match k.repr() {
+            Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
+            _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
+        };
+        let index = self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: find,
+            args: smallvec![hash, key],
+        });
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let found = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ge,
+            a: index,
+            b: zero,
+        });
+        if method == MethodId::HASH_KEY_P {
+            return Some(found);
+        }
+        let out = self.ty(node);
+        let (t, e) = self.split(found);
+        let before = self.vars.clone();
+        self.cur = t;
+        let entry = self.value(Repr::Raw, |dst| Inst::HashEntry { dst, hash, index });
+        let x = self.value(v.repr(), |dst| Inst::EntryGet {
+            dst,
+            entry,
+            word: 1,
+        });
+        if method == MethodId::HASH_DELETE {
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::HashRemoveAt,
+                args: smallvec![hash, index],
+            });
+        }
+        let x = self.coerce(Some(x), v, out);
+        let hit = self.arm(x, before);
+        self.cur = e;
+        let miss = match (method, overload) {
+            (MethodId::HASH_FETCH, 1) => Some(operands[2]),
+            (MethodId::HASH_FETCH, _) => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: error,
+                    args: smallvec![hash, key],
+                });
+                self.live = false;
+                None
+            }
+            _ => self.coerce(None, &Ty::Nil, out),
+        };
+        let miss = self.arm(miss, Vec::new());
+        self.join([hit, miss], out.value_repr())
     }
 
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
@@ -2755,6 +3063,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(v);
             }
             MethodId::IS_A => return Some(self.is_a(node, operands.first().copied())),
+            MethodId::HASH_AT
+            | MethodId::HASH_SET
+            | MethodId::HASH_FETCH
+            | MethodId::HASH_KEY_P
+            | MethodId::HASH_SIZE
+            | MethodId::HASH_EMPTY
+            | MethodId::HASH_DELETE
+            | MethodId::HASH_KEYS
+            | MethodId::HASH_VALUES => return self.hash_call(node, method, overload, operands),
             MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
                 let mut val = operands[0];
                 if self.f.repr(val) == Repr::Ptr {
@@ -2864,6 +3181,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             (Ty::Array(_), _) => {
                 Test::Class(pleon_runtime::CLASS_ARRAY, pleon_runtime::CLASS_ARRAY + 1)
+            }
+            (Ty::Hash(_), _) => {
+                Test::Class(pleon_runtime::CLASS_HASH, pleon_runtime::CLASS_HASH + 1)
             }
             (t, _) => unreachable!("no test for {t:?}"),
         };

@@ -38,6 +38,8 @@ pub enum Ty {
     String,
     Instance(ClassId, Box<[Ty]>),
     Array(Box<Ty>),
+    // Keys are Integer, Symbol or String; values are what an array holds.
+    Hash(Box<(Ty, Ty)>),
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
     Proc(Box<FnSig>),
@@ -347,6 +349,7 @@ impl Env {
             Ty::String => "String".into(),
             Ty::Instance(c, _) => self.class(*c).name.to_string(),
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
+            Ty::Hash(kv) => format!("Hash[{}, {}]", self.ruby_name(&kv.0), self.ruby_name(&kv.1)),
             Ty::Union(members) => match &members[..] {
                 [t, Ty::Nil] => format!("{}?", self.ruby_name(t)),
                 _ => {
@@ -1253,6 +1256,13 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                     }
                     Ok(Ty::Array(Box::new(elem)))
                 }
+                (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
+                    let (key, value) = (resolve(env, &key)?, resolve(env, &value)?);
+                    Ty::hash(key, value).map_err(|ty| {
+                        let msg = format!("`{}` is not supported", env.ruby_name(&ty));
+                        (location(node), msg)
+                    })
+                }
                 (Some(name), None, _) => match env.class_named(name) {
                     Some(c) => Ok(Ty::Instance(c, Box::new([]))),
                     None => unsupported(),
@@ -1287,7 +1297,7 @@ fn union(
             let msg = format!("`{}` is not supported", env.ruby_name(&ty));
             return Err((location(node), msg));
         }
-        if m.iter().filter(|t| matches!(t, Ty::Array(_))).count() > 1 {
+        if ty.untaggable() {
             let msg = format!("`{}` is not supported", env.ruby_name(&ty));
             return Err((location(node), msg));
         }
@@ -1396,7 +1406,12 @@ impl Ty {
             Ty::Float => Repr::F64,
             Ty::Bool => Repr::I8,
             Ty::Nil => Repr::None,
-            Ty::Symbol | Ty::String | Ty::Instance(..) | Ty::Array(_) | Ty::Proc(_) => Repr::Ptr,
+            Ty::Symbol
+            | Ty::String
+            | Ty::Instance(..)
+            | Ty::Array(_)
+            | Ty::Hash(_)
+            | Ty::Proc(_) => Repr::Ptr,
             Ty::Union(members) if is_nilable_object(members) => Repr::Ptr,
             Ty::Union(_) | Ty::Interface(..) | Ty::Untyped => Repr::Tagged,
             Ty::Var(_) => unreachable!("type variables are erased by monomorphization"),
@@ -1411,8 +1426,24 @@ impl Ty {
             // Not an element kind of its own: a symbol is a static string.
             Ty::String | Ty::Symbol => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
-            Ty::Instance(..) => Some(ELEM_OBJECT),
+            Ty::Instance(..) | Ty::Hash(_) => Some(ELEM_OBJECT),
             _ => None,
+        }
+    }
+
+    // Not any key: only these have a hash and equality the runtime knows.
+    pub fn hash(key: Ty, value: Ty) -> Result<Ty, Ty> {
+        let ok =
+            matches!(key, Ty::Int | Ty::Symbol | Ty::String) && value.array_elem_kind().is_some();
+        let ty = Ty::Hash(Box::new((key, value)));
+        if ok { Ok(ty) } else { Err(ty) }
+    }
+
+    pub fn key_kind(&self) -> u32 {
+        match self {
+            Ty::Symbol => pleon_runtime::KEY_SYMBOL,
+            Ty::String => pleon_runtime::KEY_STRING,
+            _ => pleon_runtime::KEY_INT,
         }
     }
 
@@ -1446,6 +1477,7 @@ impl Ty {
             Ty::Symbol => (3, 0),
             Ty::String => (4, 0),
             Ty::Array(_) => (5, 0),
+            Ty::Hash(_) => (5, 1),
             Ty::Instance(c, _) => (6, c.0),
             Ty::Nil => (u8::MAX, 0),
             _ => (7, 0),
@@ -1466,7 +1498,9 @@ impl Ty {
             return false;
         };
         let arrays = m.iter().filter(|t| matches!(t, Ty::Array(_)));
+        let hashes = m.iter().filter(|t| matches!(t, Ty::Hash(_)));
         arrays.count() > 1
+            || hashes.count() > 1
             || m.iter()
                 .any(|t| t.value_repr().is_some_and(|r| Boxed::of(r).is_none()))
     }
@@ -1695,6 +1729,26 @@ mod tests {
         assert_eq!(env.dispatch(i, "f"), Some(0));
         let g = &env.object_methods["g"];
         assert_eq!(g.sig.params, [Ty::Instance(i, Box::new([]))]);
+    }
+
+    #[test]
+    fn hashes_take_integer_symbol_or_string_keys() {
+        let (env, diags) = load(
+            "class Object\n  def f: (Hash[Symbol, Array[Integer]] h) -> Hash[String, bool]\n  def g: (Hash[Float, Integer] h) -> void\n  def h: (Hash[Integer, Integer?] h) -> void\nend\n",
+        );
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert!(
+            diags[0].contains("`Hash[Float, Integer]` is not supported"),
+            "{diags:?}"
+        );
+        assert!(
+            diags[1].contains("`Hash[Integer, Integer?]` is not supported"),
+            "{diags:?}"
+        );
+        let f = &env.object_methods["f"];
+        let ints = Ty::Array(Box::new(Ty::Int));
+        assert_eq!(f.sig.params, [Ty::Hash(Box::new((Ty::Symbol, ints)))]);
+        assert_eq!(f.sig.ret, Ty::Hash(Box::new((Ty::String, Ty::Bool))));
     }
 
     #[test]

@@ -1,0 +1,63 @@
+fn main {
+b0:
+  v0 = const true
+  v1 = call f1(v0)
+  call.runtime puts_i64(v1)
+  v2 = const false
+  v3 = call f1(v2)
+  call.runtime puts_i64(v3)
+  ret
+}
+fn hash_or_array {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 1
+  v2 = const 1
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = box.ptr v4
+  jump b3(v5)
+b2:
+  v6 = const 1
+  v7 = const 65536
+  v8 = call.runtime hash_new(v6, v7)
+  v9 = const :"a"
+  v10 = const 1
+  v11 = call.runtime hash_insert_obj(v8, v9)
+  v12 = hash.entry v8, v11
+  entry.setvalue v12, v10
+  v13 = box.ptr v8
+  jump b3(v13)
+b3(v14: Tagged):
+  v15 = is.class v14, 5
+  br v15, b4, b5
+b4:
+  v16 = unbox.ptr v14
+  v17 = const :"a"
+  v18 = call.runtime hash_find_obj(v16, v17)
+  v19 = const 0
+  v20 = icmp.sge v18, v19
+  br v20, b6, b7
+b5:
+  v26 = unbox.ptr v14
+  v27 = array.len v26
+  jump b10(v27)
+b6:
+  v21 = hash.entry v16, v18
+  v22 = entry.value v21
+  jump b8(v22)
+b7:
+  call.runtime key_error_obj(v16, v17)
+  unreachable
+b8(v23: I64):
+  v24 = const 10
+  v25 = iadd.ovf v23, v24 else b9
+  jump b10(v25)
+b9:
+  call.runtime integer_overflow()
+  unreachable
+b10(v28: I64):
+  ret v28
+}

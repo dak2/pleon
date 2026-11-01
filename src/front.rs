@@ -464,6 +464,15 @@ impl Validator<'_, '_> {
             for e in &array.elements() {
                 self.expr(&e);
             }
+        } else if let Some(hash) = node.as_hash_node() {
+            for e in &hash.elements() {
+                let Some(assoc) = e.as_assoc_node() else {
+                    self.error(&e, "splats in hash literals are not supported yet");
+                    continue;
+                };
+                self.expr(&assoc.key());
+                self.expr(&assoc.value());
+            }
         } else if let Some(paren) = node.as_parentheses_node() {
             match inner(&paren) {
                 Some(inner) => self.expr(&inner),

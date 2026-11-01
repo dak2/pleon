@@ -22,7 +22,7 @@ use inkwell::values::{
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
     CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray,
-    RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
+    RHash, RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -1103,6 +1103,41 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.get(*val)?;
                 self.b().build_store(slot, v).map_err(err)?;
             }
+            Inst::HashLen { dst, hash } => {
+                let len = self.array_field(*hash, offset_of!(RHash, len))?;
+                self.set(*dst, len);
+            }
+            Inst::HashEntry { dst, hash, index } => {
+                let h = self.get(*hash)?.into_pointer_value();
+                let field = self.field_ptr(h, offset_of!(RHash, entries))?;
+                let entries = self
+                    .b()
+                    .build_load(self.unit.ptr(), field, "")
+                    .map_err(err)?;
+                let entry_ty = ctx.i64_type().array_type(2);
+                let at = self.int(*index)?;
+                // SAFETY: callers pass an index below the length.
+                let entry = unsafe {
+                    self.b()
+                        .build_in_bounds_gep(entry_ty, entries.into_pointer_value(), &[at], "")
+                }
+                .map_err(err)?;
+                self.set(*dst, entry);
+            }
+            Inst::EntryGet { dst, entry, word } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("entry word without a value")?;
+                let slot = self.entry_word(*entry, *word)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::EntrySet { entry, word, val } => {
+                let slot = self.entry_word(*entry, *word)?;
+                let v = self.get(*val)?;
+                self.b().build_store(slot, v).map_err(err)?;
+            }
             Inst::ArrayInit { arr, index, val } => {
                 let at = self.unit.ctx.i64_type().const_int(u64::from(*index), false);
                 let slot = self.slot_at(*arr, at)?;
@@ -1223,6 +1258,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .build_load(i64t, at, "")
             .map_err(err)?
             .into_int_value())
+    }
+
+    fn entry_word(&self, entry: Value, word: u32) -> Result<PointerValue<'ctx>, String> {
+        let entry = self.get(entry)?.into_pointer_value();
+        let i64t = self.unit.ctx.i64_type();
+        let at = i64t.const_int(u64::from(word), false);
+        // SAFETY: an entry is two words.
+        unsafe { self.b().build_in_bounds_gep(i64t, entry, &[at], "") }.map_err(err)
     }
 
     fn slot_at(&self, arr: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
