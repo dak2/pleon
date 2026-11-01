@@ -87,6 +87,9 @@ impl MethodId {
     pub const FLOAT_ABS: MethodId = MethodId(52);
     pub const INTEGER_TO_F: MethodId = MethodId(53);
     pub const MATH_SQRT: MethodId = MethodId(54);
+    pub const SYMBOL_EQ: MethodId = MethodId(55);
+    pub const SYMBOL_NE: MethodId = MethodId(56);
+    pub const SYMBOL_TO_S: MethodId = MethodId(57);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -117,6 +120,7 @@ pub const PUTS_STRING: u32 = 2;
 pub const PUTS_ARRAY: u32 = 3;
 pub const PUTS_UNION: u32 = 4;
 pub const PUTS_FLOAT: u32 = 5;
+pub const PUTS_SYMBOL: u32 = 6;
 
 pub const WITH_SAME: u32 = 0;
 pub const WITH_OTHER: u32 = 1;
@@ -296,6 +300,63 @@ const BUILTINS: &[Builtin] = &[
     unary(Ty::Float, "round", MethodId::FLOAT_ROUND, Ty::Int, None),
     unary(Ty::Float, "abs", MethodId::FLOAT_ABS, Ty::Float, None),
     unary(Ty::Int, "to_f", MethodId::INTEGER_TO_F, Ty::Float, None),
+    builtin_row(
+        Some(Ty::Symbol),
+        "==",
+        Some(Ty::Symbol),
+        Ty::Bool,
+        MethodId::SYMBOL_EQ,
+        None,
+    ),
+    Builtin {
+        receiver: Some(Ty::Symbol),
+        name: "==",
+        param: Some(Ty::String),
+        ret: Ty::Bool,
+        method: MethodId::SYMBOL_EQ,
+        overload: 1,
+        runtime: None,
+    },
+    builtin_row(
+        Some(Ty::Symbol),
+        "!=",
+        Some(Ty::Symbol),
+        Ty::Bool,
+        MethodId::SYMBOL_NE,
+        None,
+    ),
+    Builtin {
+        receiver: Some(Ty::Symbol),
+        name: "!=",
+        param: Some(Ty::String),
+        ret: Ty::Bool,
+        method: MethodId::SYMBOL_NE,
+        overload: 1,
+        runtime: None,
+    },
+    unary(
+        Ty::Symbol,
+        "to_s",
+        MethodId::SYMBOL_TO_S,
+        Ty::String,
+        Some(RuntimeFn::SymToS),
+    ),
+    // Not a runtime function of its own: a symbol is laid out as a string.
+    unary(
+        Ty::Symbol,
+        "length",
+        MethodId::STRING_LENGTH,
+        Ty::Int,
+        Some(RuntimeFn::StrLength),
+    ),
+    unary(
+        Ty::Symbol,
+        "size",
+        MethodId::STRING_LENGTH,
+        Ty::Int,
+        Some(RuntimeFn::StrLength),
+    ),
+    puts(Ty::Symbol, PUTS_SYMBOL, RuntimeFn::PutsStr),
 ];
 
 fn builtins() -> impl Iterator<Item = &'static Builtin> + Clone {
@@ -322,6 +383,19 @@ pub fn builtin_for(method: MethodId, overload: u32) -> Option<&'static Builtin> 
 }
 
 fn builtin(receiver: Option<&Ty>, name: &str, arg: Option<&Ty>) -> Option<&'static Builtin> {
+    // Not a nil check: `Symbol?` is a pointer with nil as null, so the address compare is exact.
+    let symbol = Ty::Symbol;
+    let receiver = match receiver {
+        Some(r @ Ty::Union(m))
+            if matches!(name, "==" | "!=")
+                && m.len() == 2
+                && m.contains(&Ty::Symbol)
+                && r.has_nil() =>
+        {
+            Some(&symbol)
+        }
+        r => r,
+    };
     let mut rows = BY_NAME
         .get(name)?
         .iter()
@@ -1448,6 +1522,8 @@ impl<'a> Checker<'a, '_> {
                 Ty::Nil
             } else if node.as_string_node().is_some() {
                 Ty::String
+            } else if node.as_symbol_node().is_some() {
+                Ty::Symbol
             } else if let Some(string) = node.as_interpolated_string_node() {
                 let mut ok = true;
                 for part in &string.parts() {
@@ -1457,7 +1533,7 @@ impl<'a> Checker<'a, '_> {
                         .and_then(|s| s.body().first());
                     match embedded.map(|e| (self.expr(&e, true), e)) {
                         None => {}
-                        Some((Some(Ty::Int | Ty::Float | Ty::String), _)) => {}
+                        Some((Some(Ty::Int | Ty::Float | Ty::String | Ty::Symbol), _)) => {}
                         Some((Some(ty), e)) => {
                             let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
                             ok = self.error::<()>(&e, msg).is_some();
@@ -2304,11 +2380,15 @@ impl<'a> Checker<'a, '_> {
                     (&*class, m),
                     ("Integer", Ty::Int)
                         | ("String", Ty::String)
+                        | ("Symbol", Ty::Symbol)
                         | ("NilClass", Ty::Nil)
                         | ("Array", Ty::Array(_))
                 )
             };
-            if !matches!(&*class, "Integer" | "String" | "NilClass" | "Array") {
+            if !matches!(
+                &*class,
+                "Integer" | "String" | "Symbol" | "NilClass" | "Array"
+            ) {
                 return self.error(node, format!("`is_a?({class})` is not supported"));
             }
             (receiver.members().iter().find(|m| member(m))).map(|m| IsA {
@@ -3580,7 +3660,7 @@ fn is_empty_array(node: &Node<'_>) -> bool {
 // Not objects: Ruby prints them through `to_s`, which user classes may override.
 fn printable(ty: &Ty) -> bool {
     match ty {
-        Ty::Int | Ty::Bool | Ty::String => true,
+        Ty::Int | Ty::Bool | Ty::String | Ty::Symbol => true,
         Ty::Array(elem) => printable(elem),
         Ty::Union(members) => members.iter().all(|m| m == &Ty::Nil || printable(m)),
         _ => false,

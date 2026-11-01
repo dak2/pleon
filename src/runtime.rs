@@ -34,6 +34,9 @@ pub struct Header {
 pub const CLASS_STRING: u32 = 1;
 pub const CLASS_ARRAY: u32 = 2;
 pub const CLASS_INTEGER: u32 = 3;
+// Not a table index: a symbol is a static `RString` with this class ID, one
+// per name across units, so equal symbols are the same address.
+pub const CLASS_SYMBOL: u32 = 4;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -341,7 +344,7 @@ pub unsafe extern "C" fn pleon_rt_puts_tagged(value: u64) {
             unsafe {
                 match (*obj).class_id {
                     CLASS_INTEGER => pleon_rt_puts_i64((*obj.cast::<RInteger>()).value),
-                    CLASS_STRING => pleon_rt_puts_str(obj.cast()),
+                    CLASS_STRING | CLASS_SYMBOL => pleon_rt_puts_str(obj.cast()),
                     CLASS_ARRAY => pleon_rt_puts_array(obj.cast()),
                     c => unreachable!("class {c} is not printable"),
                 }
@@ -434,6 +437,14 @@ pub unsafe extern "C" fn pleon_rt_str_length(s: *const RString) -> i64 {
 pub extern "C" fn pleon_rt_int_to_s(value: i64) -> *mut RString {
     let mut buf = itoa::Buffer::new();
     RString::new(&[buf.format(value).as_bytes()], &[])
+}
+
+/// # Safety
+/// `sym` must point to a symbol.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_sym_to_s(sym: *const RString) -> *mut RString {
+    // SAFETY: generated code passes only symbols, which are static.
+    RString::new(&[unsafe { RString::bytes(sym) }], &[])
 }
 
 pub struct StrBuf(Vec<u8>);

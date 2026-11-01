@@ -442,6 +442,10 @@ impl Validator<'_, '_> {
             if std::str::from_utf8(string.unescaped()).is_err() {
                 self.error(node, "string literal must be valid UTF-8");
             }
+        } else if let Some(sym) = node.as_symbol_node() {
+            if std::str::from_utf8(sym.unescaped()).is_err() {
+                self.error(node, "symbol literal must be valid UTF-8");
+            }
         } else if let Some(string) = node.as_interpolated_string_node() {
             for part in &string.parts() {
                 match part.as_embedded_statements_node() {

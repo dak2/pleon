@@ -1,0 +1,11 @@
+class Light
+  attr_reader state: Symbol
+
+  def initialize: (Symbol state) -> void
+  def next_state: () -> Symbol
+end
+
+class Object
+  def sym_or_str: (Integer i) -> (Symbol | String)
+  def color_code: (Symbol c) -> Integer
+end

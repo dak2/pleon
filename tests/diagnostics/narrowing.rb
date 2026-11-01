@@ -15,7 +15,7 @@ unless x.nil?
   x = maybe(2)
   puts x + 1
 end
-puts x.is_a?(Symbol)
+puts x.is_a?(Regexp)
 if 5
   puts 1
 end

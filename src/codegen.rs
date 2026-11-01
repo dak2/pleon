@@ -21,8 +21,8 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
-    CLASS_INTEGER, CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RInteger,
-    RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
+    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray,
+    RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -268,6 +268,7 @@ struct Unit<'ctx, 'm> {
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
     float_fns: [Option<FunctionValue<'ctx>>; FUn::COUNT],
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
+    symbols: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
     vtables: &'m [Vtable],
@@ -310,6 +311,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             overflow_fns: [None; 3],
             float_fns: [None; FUn::COUNT],
             strings: FxHashMap::default(),
+            symbols: FxHashMap::default(),
             classes: FxHashMap::default(),
             gc_top: None,
             vtables,
@@ -424,6 +426,28 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if let Some(&g) = self.strings.get(val) {
             return g;
         }
+        let g = self.static_string(val, CLASS_STRING, "");
+        self.read_only(g, align_of::<RString>() as u32);
+        self.strings.insert(val.into(), g);
+        g
+    }
+
+    // Not private: every unit names a symbol by the same global, and the
+    // linker keeps one, so equal symbols share an address.
+    fn symbol(&mut self, name: &[u8]) -> GlobalValue<'ctx> {
+        if let Some(g) = self.symbols.get(name) {
+            return *g;
+        }
+        let symbol = format!("_PLEONsym.{}", escape(&String::from_utf8_lossy(name)));
+        let g = self.static_string(name, CLASS_SYMBOL, &symbol);
+        g.set_constant(true);
+        g.set_linkage(Linkage::LinkOnceODR);
+        g.set_alignment(align_of::<RString>() as u32);
+        self.symbols.insert(name.into(), g);
+        g
+    }
+
+    fn static_string(&mut self, val: &[u8], class_id: u32, name: &str) -> GlobalValue<'ctx> {
         let bytes = self.ctx.const_string(val, false);
         let bytes_g = self.module.add_global(bytes.get_type(), None, "");
         bytes_g.set_initializer(&bytes);
@@ -440,7 +464,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         put(
             &mut obj,
             header + offset_of!(Header, class_id),
-            &CLASS_STRING.to_ne_bytes(),
+            &class_id.to_ne_bytes(),
         );
         put(
             &mut obj,
@@ -459,10 +483,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             raw(&obj[end..]).into(),
         ];
         let init = self.ctx.const_struct(&fields, true);
-        let g = self.module.add_global(init.get_type(), None, "");
+        let g = self.module.add_global(init.get_type(), None, name);
         g.set_initializer(&init);
-        self.read_only(g, align_of::<RString>() as u32);
-        self.strings.insert(val.into(), g);
         g
     }
 
@@ -796,6 +818,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let g = self.unit.string(val);
                 self.set(*dst, g.as_pointer_value());
             }
+            Inst::ConstSym { dst, name } => {
+                let g = self.unit.symbol(name);
+                self.set(*dst, g.as_pointer_value());
+            }
             Inst::ConstClass { dst, pointers } => {
                 let g = self.unit.class(pointers);
                 self.set(*dst, g.as_pointer_value());
@@ -930,19 +956,34 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.set(*dst, v);
             }
             Inst::ICmp { dst, op, a, b } => {
-                let (a, b) = (self.int(*a)?, self.int(*b)?);
-                let pred = match op {
-                    CmpOp::Eq => IntPredicate::EQ,
-                    CmpOp::Ne => IntPredicate::NE,
-                    CmpOp::Lt => IntPredicate::SLT,
-                    CmpOp::Le => IntPredicate::SLE,
-                    CmpOp::Gt => IntPredicate::SGT,
-                    CmpOp::Ge => IntPredicate::SGE,
-                    CmpOp::Ult => IntPredicate::ULT,
-                };
-                let bd = self.b();
-                let c = bd.build_int_compare(pred, a, b, "").map_err(err)?;
-                let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
+                let cmp = match self.get(*a)? {
+                    BasicValueEnum::PointerValue(pa) => {
+                        let pb = self.get(*b)?.into_pointer_value();
+                        let pred = match op {
+                            CmpOp::Ne => IntPredicate::NE,
+                            _ => IntPredicate::EQ,
+                        };
+                        self.b().build_int_compare(pred, pa, pb, "")
+                    }
+                    _ => {
+                        let (a, b) = (self.int(*a)?, self.int(*b)?);
+                        let pred = match op {
+                            CmpOp::Eq => IntPredicate::EQ,
+                            CmpOp::Ne => IntPredicate::NE,
+                            CmpOp::Lt => IntPredicate::SLT,
+                            CmpOp::Le => IntPredicate::SLE,
+                            CmpOp::Gt => IntPredicate::SGT,
+                            CmpOp::Ge => IntPredicate::SGE,
+                            CmpOp::Ult => IntPredicate::ULT,
+                        };
+                        self.b().build_int_compare(pred, a, b, "")
+                    }
+                }
+                .map_err(err)?;
+                let v = self
+                    .b()
+                    .build_int_z_extend(cmp, ctx.i8_type(), "")
+                    .map_err(err)?;
                 self.set(*dst, v);
             }
             Inst::HasBit { dst, mask, bit } => {

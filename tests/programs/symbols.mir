@@ -1,0 +1,260 @@
+fn main {
+b0:
+  v0 = const :"red"
+  v1 = const 24
+  v2 = const 54
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  call f2(v4, v0)
+  v5 = const 4
+  v6 = const 0
+  jump b1(v6, v4)
+b1(v8: I64, v7: Ptr):
+  v9 = icmp.slt v8, v5
+  br v9, b2, b3
+b2:
+  v10 = call f1(v7)
+  call.runtime puts_str(v10)
+  v11 = call f3(v7)
+  v12 = const 24
+  v13 = const 54
+  v14 = const class [0]
+  v15 = call.runtime alloc(v12, v13, v14)
+  call f2(v15, v11)
+  v16 = const 1
+  v17 = iadd.nsw v8, v16
+  jump b1(v17, v15)
+b3:
+  v18 = const :"hello"
+  v19 = call.runtime sym_to_s(v18)
+  v20 = const "!"
+  v21 = call.runtime str_concat(v19, v20)
+  call.runtime puts_str(v21)
+  v22 = const "state="
+  v23 = call f1(v7)
+  v24 = const 6
+  v25 = call.runtime strbuf_new(v24)
+  call.runtime strbuf_push_str(v25, v22)
+  call.runtime strbuf_push_str(v25, v23)
+  v26 = call.runtime strbuf_finish(v25)
+  call.runtime puts_str(v26)
+  v27 = const :"abc"
+  v28 = call.runtime str_length(v27)
+  call.runtime puts_i64(v28)
+  v29 = const :"red"
+  v30 = const :"red"
+  v31 = icmp.eq v29, v30
+  call.runtime puts_bool(v31)
+  v32 = const :"red"
+  v33 = const :"blue"
+  v34 = icmp.eq v32, v33
+  call.runtime puts_bool(v34)
+  v35 = const :"a"
+  v36 = const :"b"
+  v37 = const :"c"
+  v38 = const 3
+  v39 = const 2
+  v40 = call.runtime array_new(v38, v39)
+  array.init v40, 0, v35
+  array.init v40, 1, v36
+  array.init v40, 2, v37
+  call.runtime puts_array(v40)
+  v41 = const 0
+  v42 = call f4(v41)
+  call.runtime puts_tagged(v42)
+  v43 = const 1
+  v44 = call f4(v43)
+  call.runtime puts_tagged(v44)
+  v45 = const 0
+  v46 = call f4(v45)
+  v47 = is.class v46, 4
+  call.runtime puts_bool(v47)
+  v48 = const :"red"
+  v49 = call f5(v48)
+  v50 = const :"green"
+  v51 = call f5(v50)
+  v52 = iadd.ovf v49, v51 else b4
+  v53 = const :"blue"
+  v54 = call f5(v53)
+  v55 = iadd.ovf v52, v54 else b4
+  call.runtime puts_i64(v55)
+  v56 = const :"\0"
+  v57 = const :"\0a"
+  v58 = icmp.eq v56, v57
+  call.runtime puts_bool(v58)
+  v59 = const :"\0a"
+  v60 = call.runtime str_length(v59)
+  call.runtime puts_i64(v60)
+  v61 = const :"a\0"
+  v62 = const :"a"
+  v63 = icmp.eq v61, v62
+  call.runtime puts_bool(v63)
+  v64 = const :"a\0"
+  v65 = call.runtime str_length(v64)
+  call.runtime puts_i64(v65)
+  v66 = const :"foo bar"
+  call.runtime puts_str(v66)
+  v67 = const :"foo bar"
+  v68 = const :"foo bar"
+  v69 = icmp.eq v67, v68
+  call.runtime puts_bool(v69)
+  v70 = const 0
+  v71 = const 2
+  v72 = call.runtime array_new(v70, v71)
+  v73 = array.len v40
+  v74 = const 0
+  v75 = icmp.ult v74, v73
+  br v75, b5, b6
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5:
+  v76 = array.get v40, v74
+  jump b7(v76)
+b6:
+  v77 = const nil
+  jump b7(v77)
+b7(v78: Ptr):
+  v79 = array.len v72
+  v80 = const 0
+  v81 = icmp.ult v80, v79
+  br v81, b8, b9
+b8:
+  v82 = array.get v72, v80
+  jump b10(v82)
+b9:
+  v83 = const nil
+  jump b10(v83)
+b10(v84: Ptr):
+  v85 = const :"a"
+  v86 = icmp.eq v78, v85
+  call.runtime puts_bool(v86)
+  v87 = const :"a"
+  v88 = icmp.ne v78, v87
+  call.runtime puts_bool(v88)
+  v89 = const :"b"
+  v90 = icmp.eq v78, v89
+  call.runtime puts_bool(v90)
+  v91 = const :"a"
+  v92 = icmp.eq v84, v91
+  call.runtime puts_bool(v92)
+  v93 = const :"a"
+  v94 = icmp.ne v84, v93
+  call.runtime puts_bool(v94)
+  v95 = const :"a"
+  v96 = icmp.eq v78, v95
+  br v96, b11, b12
+b11:
+  v97 = const "is a"
+  call.runtime puts_str(v97)
+  jump b16
+b12:
+  v98 = const :"b"
+  v99 = icmp.eq v78, v98
+  br v99, b13, b14
+b13:
+  v100 = const "is b"
+  call.runtime puts_str(v100)
+  jump b15
+b14:
+  v101 = const "other"
+  call.runtime puts_str(v101)
+  jump b15
+b15:
+  jump b16
+b16:
+  v102 = const :"a"
+  v103 = icmp.eq v84, v102
+  br v103, b17, b18
+b17:
+  v104 = const "is a"
+  call.runtime puts_str(v104)
+  jump b19
+b18:
+  v105 = const "other"
+  call.runtime puts_str(v105)
+  jump b19
+b19:
+  v106 = const :"a"
+  v107 = const "a"
+  v108 = icmp.eq v106, v107
+  call.runtime puts_bool(v108)
+  v109 = const :"a"
+  v110 = const "a"
+  v111 = icmp.ne v109, v110
+  call.runtime puts_bool(v111)
+  ret
+}
+fn Light#state {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Light#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Light#next_state {
+b0(v0: Ptr):
+  v1 = call f1(v0)
+  v2 = const :"red"
+  v3 = icmp.eq v1, v2
+  br v3, b1, b2
+b1:
+  v4 = const :"green"
+  jump b6(v4)
+b2:
+  v5 = const :"green"
+  v6 = icmp.eq v1, v5
+  br v6, b3, b4
+b3:
+  v7 = const :"yellow"
+  jump b5(v7)
+b4:
+  v8 = const :"red"
+  jump b5(v8)
+b5(v9: Ptr):
+  jump b6(v9)
+b6(v10: Ptr):
+  ret v10
+}
+fn sym_or_str {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const :"zero"
+  v4 = box.ptr v3
+  jump b3(v4)
+b2:
+  v5 = const "many"
+  v6 = box.ptr v5
+  jump b3(v6)
+b3(v7: Tagged):
+  ret v7
+}
+fn color_code {
+b0(v0: Ptr):
+  v1 = const :"red"
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const 1
+  jump b6(v3)
+b2:
+  v4 = const :"green"
+  v5 = icmp.ne v0, v4
+  br v5, b3, b4
+b3:
+  v6 = const 3
+  jump b5(v6)
+b4:
+  v7 = const 2
+  jump b5(v7)
+b5(v8: I64):
+  jump b6(v8)
+b6(v9: I64):
+  ret v9
+}

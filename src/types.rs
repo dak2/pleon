@@ -1243,6 +1243,7 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                 (Some("Integer"), None, _) => Ok(Ty::Int),
                 (Some("Float"), None, _) => Ok(Ty::Float),
                 (Some("String"), None, _) => Ok(Ty::String),
+                (Some("Symbol"), None, _) => Ok(Ty::Symbol),
                 (Some("Array"), Some(elem), None) => {
                     let elem = resolve(env, &elem)?;
                     // Not `Array[nil]`: its elements would have no slot to live in.
@@ -1407,7 +1408,8 @@ impl Ty {
         match self {
             Ty::Int => Some(ELEM_INT),
             Ty::Bool => Some(ELEM_BOOL),
-            Ty::String => Some(ELEM_STRING),
+            // Not an element kind of its own: a symbol is a static string.
+            Ty::String | Ty::Symbol => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
             Ty::Instance(..) => Some(ELEM_OBJECT),
             _ => None,
@@ -1514,7 +1516,7 @@ mod tests {
     #[test]
     fn rejects_untyped_and_unsupported_types() {
         let (env, diags) =
-            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> Symbol\nend\n");
+            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> Regexp\nend\n");
         assert!(env.object_methods.is_empty());
         assert_eq!(
             diags,
