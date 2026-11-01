@@ -811,6 +811,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     CmpOp::Le => IntPredicate::SLE,
                     CmpOp::Gt => IntPredicate::SGT,
                     CmpOp::Ge => IntPredicate::SGE,
+                    CmpOp::Ult => IntPredicate::ULT,
                 };
                 let bd = self.b();
                 let c = bd.build_int_compare(pred, a, b, "").map_err(err)?;
@@ -848,6 +849,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ArrayLen { dst, arr } => {
                 let len = self.array_field(*arr, offset_of!(RArray, len))?;
                 self.set(*dst, len);
+            }
+            Inst::ArraySetLen { arr, len } => {
+                let ptr = self.get(*arr)?.into_pointer_value();
+                let at = self.field_ptr(ptr, offset_of!(RArray, len))?;
+                let v = self.get(*len)?;
+                self.b().build_store(at, v).map_err(err)?;
             }
             Inst::ArrayFetch { dst, arr, index } => {
                 let ty = self

@@ -1,0 +1,16 @@
+class Shelf
+  @n: Integer
+
+  def initialize: (Integer n) -> void
+  def n: () -> Integer
+end
+
+class Object
+  def second_or_zero: (Array[Integer] ys) -> Integer
+  def even_or_all: (Array[Integer] ys) -> (Integer | Array[Integer])
+  def show_even: (Array[Integer] ys) -> Integer
+  def each_number: (Array[Integer] ys) { (Integer) -> void } -> nil
+  def find_over: (Array[Integer] ys, Integer limit) -> Integer?
+  def visit: (Array[Integer] ys) { (Integer) -> Integer? } -> void
+  def labels: (Array[Integer] ys) -> void
+end
