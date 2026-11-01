@@ -1,0 +1,11 @@
+class FnHolder
+  @f: ^(Integer) -> Integer
+
+  def initialize: () -> void
+  def run_fn: (Integer x) -> Integer
+end
+
+class Object
+  def apply_one: (^(Integer) -> Integer f) -> Integer
+  def narrow_after_write: () -> void
+end

@@ -60,7 +60,7 @@ b0:
   call.runtime puts_i64(v41)
   v42 = const 1
   v43 = const 40
-  v44 = const 65
+  v44 = const 67
   v45 = const class [1, 2]
   v46 = call.runtime alloc(v43, v44, v45)
   call f8(v46, v42)
@@ -69,7 +69,7 @@ b0:
   call.runtime puts_bool(v48)
   v49 = const 2
   v50 = const 40
-  v51 = const 65
+  v51 = const 67
   v52 = const class [1, 2]
   v53 = call.runtime alloc(v50, v51, v52)
   call f8(v53, v49)

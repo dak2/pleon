@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use ruby_prism::{CallNode, Node, StatementsNode, Visit};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -112,6 +112,7 @@ impl MethodId {
     pub const RANGE_EACH: MethodId = MethodId(77);
     pub const RANGE_STEP: MethodId = MethodId(78);
     pub const ARRAY_SET: MethodId = MethodId(79);
+    pub const PROC_CALL: MethodId = MethodId(80);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -430,34 +431,34 @@ fn builtin(receiver: Option<&Ty>, name: &str, arg: Option<&Ty>) -> Option<&'stat
 }
 
 #[derive(Default)]
-struct Sigs(Vec<Rc<FnSig>>);
+struct Sigs(Vec<Arc<FnSig>>);
 
 impl Sigs {
-    fn get(&mut self, param: Option<&Ty>, ret: &Ty) -> Rc<FnSig> {
+    fn get(&mut self, param: Option<&Ty>, ret: &Ty) -> Arc<FnSig> {
         self.get_all(param.map(std::slice::from_ref).unwrap_or_default(), ret)
     }
 
-    fn get_int_and(&mut self, elem: &Ty) -> Rc<FnSig> {
+    fn get_int_and(&mut self, elem: &Ty) -> Arc<FnSig> {
         let found = self
             .0
             .iter()
             .find(|s| matches!(&s.params[..], [Ty::Int, p] if p == elem) && s.ret == *elem);
         if let Some(s) = found {
-            return Rc::clone(s);
+            return Arc::clone(s);
         }
         self.get_all(&[Ty::Int, elem.clone()], elem)
     }
 
-    fn get_all(&mut self, params: &[Ty], ret: &Ty) -> Rc<FnSig> {
+    fn get_all(&mut self, params: &[Ty], ret: &Ty) -> Arc<FnSig> {
         let found = self.0.iter().find(|s| s.params == params && s.ret == *ret);
         if let Some(s) = found {
-            return Rc::clone(s);
+            return Arc::clone(s);
         }
-        let sig = Rc::new(FnSig {
+        let sig = Arc::new(FnSig {
             params: params.to_vec(),
             ret: ret.clone(),
         });
-        self.0.push(Rc::clone(&sig));
+        self.0.push(Arc::clone(&sig));
         sig
     }
 }
@@ -472,7 +473,7 @@ pub enum Mode {
 pub struct Resolution {
     pub method: MethodId,
     pub overload: u32,
-    pub sig: Rc<FnSig>,
+    pub sig: Arc<FnSig>,
     pub arms: Option<Box<UnionArms>>,
 }
 
@@ -496,6 +497,17 @@ pub struct DefInfo {
     pub decl: MethodDecl,
     pub node: NodeId,
     pub kind: DefKind,
+}
+
+pub type Cell = (Rc<[u8]>, Ty);
+
+#[derive(Debug, Clone)]
+pub struct LambdaInfo {
+    pub node: NodeId,
+    pub sig: FnSig,
+    // The cells it captures from enclosing scopes, in slot order.
+    pub captures: Vec<Rc<[u8]>>,
+    pub uses_self: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -558,6 +570,12 @@ pub struct TypeTable {
     pub breaks: FxHashMap<NodeId, bool>,
     // Range iterations whose value is used, so a literal range needs an object.
     pub kept_ranges: FxHashSet<NodeId>,
+    // Lambda literals in source order; each lowers to a function of its own.
+    pub lambdas: Vec<LambdaInfo>,
+    pub lambda_index: FxHashMap<NodeId, usize>,
+    // Locals a lambda shares with the scope that owns them, by that scope's
+    // node: they live in cells, created where the scope starts.
+    pub cells: FxHashMap<NodeId, Vec<Cell>>,
     // Expressions whose value widens to a union, keyed by the innermost node.
     pub coercions: FxHashMap<NodeId, Ty>,
     // Local reads narrowed from their declared union: (declared, narrowed).
@@ -658,6 +676,7 @@ pub fn collect<'a, 'u>(
         checked: Checked::default(),
         diagnostics: Vec::new(),
         locals: Locals::default(),
+        scopes: Vec::new(),
         scratch: Vec::new(),
         sigs: Sigs::default(),
         reachable: true,
@@ -677,11 +696,14 @@ pub fn collect<'a, 'u>(
         define_keys: Vec::new(),
         refs: Vec::new(),
         params: SmallVec::new(),
+        captures: Captures::default(),
+        inferring: false,
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
         return Err(cx.diagnostics);
     }
+    cx.captures = Captures::of(unit);
     cx.collect_defs();
     cx.define_keys = cx.define_keys();
     Ok(Collected(cx))
@@ -696,6 +718,7 @@ impl<'a, 'u> Collected<'a, 'u> {
         let mut cx = self.0;
         cx.program = Some(program);
         let unit = cx.unit;
+        cx.scopes.push(NodeId::of(&unit.ast.node()));
         for stmt in &unit.statements() {
             if front::require_path(&stmt).is_some() {
                 continue;
@@ -736,6 +759,10 @@ impl<'a, 'u> Collected<'a, 'u> {
 struct Locals {
     index: FxHashMap<Rc<[u8]>, usize>,
     types: Vec<Option<Ty>>,
+    // The scope that owns each local.
+    owners: Vec<NodeId>,
+    // Whether a lambda assigns each local.
+    shared: Vec<bool>,
     defined: Vec<bool>,
     // The type a local holds here when narrower than declared.
     narrow: Narrow,
@@ -767,6 +794,7 @@ struct Checker<'a, 'u> {
     checked: Checked,
     diagnostics: Vec<Diagnostic>,
     locals: Locals,
+    scopes: Vec<NodeId>,
     scratch: Vec<Vec<bool>>,
     sigs: Sigs,
     reachable: bool,
@@ -787,6 +815,9 @@ struct Checker<'a, 'u> {
     block_calls: Vec<(usize, usize)>,
     jumps: Vec<Jumps>,
     params: SmallVec<[Rc<[u8]>; 4]>,
+    captures: Captures,
+    // Inside a lambda whose return type comes from its body.
+    inferring: bool,
 }
 
 // The `next`s and `break`s of the innermost loop or block, by offset.
@@ -1206,6 +1237,7 @@ impl<'a> Checker<'a, '_> {
         let decl = self.checked.table.defs[index].decl.clone();
         self.current = Some(index);
         let outer = (std::mem::take(&mut self.locals), self.reachable);
+        self.scopes.push(NodeId::of(node));
         self.class = class;
         self.in_init = class.is_some() && name == "initialize";
         if let Some(c) = class {
@@ -1254,6 +1286,7 @@ impl<'a> Checker<'a, '_> {
         self.current = None;
         self.class = None;
         self.in_init = false;
+        self.scopes.pop();
         (self.locals, self.reachable) = outer;
     }
 
@@ -1430,7 +1463,7 @@ impl<'a> Checker<'a, '_> {
         let resolution = Resolution {
             method,
             overload: 0,
-            sig: Rc::clone(&decl.sig),
+            sig: Arc::clone(&decl.sig),
             arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
@@ -1456,10 +1489,18 @@ impl<'a> Checker<'a, '_> {
         }
     }
 
+    fn push_shared(&mut self, name: &Rc<[u8]>) {
+        let owner = self.scope();
+        let shared = self.captures.written.contains(&(Rc::clone(name), owner));
+        self.locals.shared.push(shared);
+    }
+
     fn declare(&mut self, name: &Rc<[u8]>, ty: Ty, assigned: bool) {
         let i = self.locals.types.len();
         self.locals.index.insert(Rc::clone(name), i);
         self.locals.types.push(Some(ty));
+        self.locals.owners.push(self.scope());
+        self.push_shared(name);
         self.locals.defined.resize(i + 1, false);
         self.locals.defined[i] = assigned;
     }
@@ -1489,6 +1530,10 @@ impl<'a> Checker<'a, '_> {
 
     fn return_(&mut self, node: &Node<'_>, ret: &ruby_prism::ReturnNode<'_>) -> Option<Ty> {
         let arg = ret.arguments().and_then(|a| a.arguments().first());
+        if self.inferring {
+            let msg = "annotate the lambda's type to use `return` in it, as in `f = -> { return 1 } #: ^() -> Integer`";
+            return self.error(node, msg);
+        }
         let decl = self
             .method
             .clone()
@@ -1586,6 +1631,8 @@ impl<'a> Checker<'a, '_> {
                 self.array(node, &array, want)?
             } else if let Some(hash) = node.as_hash_node() {
                 self.hash(node, &hash, want)?
+            } else if let Some(lambda) = node.as_lambda_node() {
+                self.lambda(node, &lambda, want)?
             } else if let Some(range) = node.as_range_node() {
                 let ends = [range.left(), range.right()].map(|e| e.expect("validated ends"));
                 let mut ok = true;
@@ -2068,7 +2115,7 @@ impl<'a> Checker<'a, '_> {
             );
             return self.error(node, msg);
         }
-        let sig = Rc::new(FnSig {
+        let sig = Arc::new(FnSig {
             params: decl.sig.params.clone(),
             ret: ret.clone(),
         });
@@ -2272,7 +2319,7 @@ impl<'a> Checker<'a, '_> {
                 self.virtual_call(node, recv, name)?;
             }
             user = Some(decl);
-            (method, 0, Rc::clone(&decl.sig))
+            (method, 0, Arc::clone(&decl.sig))
         } else if let (Some(_), "nil?", []) = (&site.receiver, name, args) {
             (MethodId::NIL_P, 0, self.sigs.get(None, &Ty::Bool))
         } else if let (Some(r), "==" | "!=", [a]) = (&site.receiver, name, args)
@@ -2345,7 +2392,7 @@ impl<'a> Checker<'a, '_> {
                     return self.error(node, format!("undefined method `{name}` for {on}"));
                 }
             };
-            (method, overload, Rc::new(FnSig { params, ret }))
+            (method, overload, Arc::new(FnSig { params, ret }))
         } else if let Some(Ty::Range(elem)) = &site.receiver {
             let elem = (**elem).clone();
             let (method, params, ret) = match name {
@@ -2364,7 +2411,9 @@ impl<'a> Checker<'a, '_> {
                     return self.error(node, msg);
                 }
             };
-            (method, 0, Rc::new(FnSig { params, ret }))
+            (method, 0, Arc::new(FnSig { params, ret }))
+        } else if let (Some(Ty::Proc(sig)), "call" | "[]" | "===") = (&site.receiver, name) {
+            (MethodId::PROC_CALL, 0, Arc::clone(sig))
         } else if let Some(Ty::Array(elem)) = &site.receiver {
             let opt;
             let mut set_sig = None;
@@ -2715,7 +2764,7 @@ impl<'a> Checker<'a, '_> {
         let resolution = Resolution {
             method,
             overload: 0,
-            sig: Rc::clone(&decl.sig),
+            sig: Arc::clone(&decl.sig),
             arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
@@ -2927,9 +2976,136 @@ impl<'a> Checker<'a, '_> {
         Some(Ty::Nil)
     }
 
+    // Not a closure over narrowed types: the lambda may run after its
+    // captured locals change, so inside it they hold their declared types.
+    fn lambda(
+        &mut self,
+        node: &Node<'_>,
+        lambda: &ruby_prism::LambdaNode<'_>,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let params = front::lambda_params(lambda);
+        let wanted = want.and_then(|w| {
+            (w.members().iter()).find_map(|m| match m {
+                Ty::Proc(sig) => Some((**sig).clone()),
+                _ => None,
+            })
+        });
+        let sig = match wanted {
+            Some(sig) if sig.params.len() == params.len() => Some(sig),
+            Some(sig) => {
+                let msg = format!(
+                    "the lambda takes {} parameter{}, but `{}` takes {}",
+                    params.len(),
+                    if params.len() == 1 { "" } else { "s" },
+                    self.env.ruby_name(&Ty::Proc(Arc::new(sig.clone()))),
+                    sig.params.len()
+                );
+                return self.error(node, msg);
+            }
+            None if params.is_empty() => None,
+            None => {
+                let msg = "cannot infer the parameter types of a lambda; annotate it, as in `f = ->(x) { x * 2 } #: ^(Integer) -> Integer`";
+                return self.error(node, msg);
+            }
+        };
+        let id = NodeId::of(node);
+        let uses_self = self.class.is_some() && self.captures.self_users.contains(&id);
+        if uses_self {
+            self.initialized(node, Use::SelfRef)?;
+        }
+        let body = lambda.body().and_then(|b| b.as_statements_node());
+        if let Some(b) = &body {
+            self.forget_writes(&b.as_node());
+        }
+        let narrow = std::mem::take(&mut self.locals.narrow);
+        let shadowed = self.enter_scope(node, lambda.locals());
+        let (entry, reachable) = (self.snapshot(), self.reachable);
+        self.reachable = true;
+        let param_tys = sig.as_ref().map_or_else(Vec::new, |s| s.params.clone());
+        for (p, ty) in params.iter().zip(&param_tys) {
+            self.declare(&Rc::from(*p), ty.clone(), true);
+        }
+        let ret = sig.as_ref().map(|s| s.ret.clone());
+        let void = ret.as_ref().is_some_and(|r| *r == Ty::Nil);
+        let decl = MethodDecl::new(
+            FnSig {
+                params: param_tys.clone(),
+                ret: ret.clone().unwrap_or(Ty::Nil),
+            },
+            types::Params {
+                required: params.len(),
+                optional: 0,
+                keywords: Rc::from([]),
+            },
+            void,
+            None,
+            false,
+            Rc::from("its type"),
+        );
+        let method = self.method.replace(decl);
+        let in_init = std::mem::replace(&mut self.in_init, false);
+        let inferring = std::mem::replace(&mut self.inferring, sig.is_none());
+        let jumps = std::mem::take(&mut self.jumps);
+        let want_ret = ret.as_ref().filter(|_| !void);
+        let ty = self.statements(body, !void, want_ret);
+        self.jumps = jumps;
+        self.inferring = inferring;
+        self.in_init = in_init;
+        self.method = method;
+        let reached = std::mem::replace(&mut self.reachable, reachable);
+        self.restore(entry);
+        self.leave_block(shadowed);
+        self.locals.narrow = narrow;
+        let ty = ty?;
+        let sig = match sig {
+            Some(sig) if void || !reached || ty == sig.ret => sig,
+            Some(sig) => {
+                let msg = format!(
+                    "the lambda must return {}, got {}",
+                    self.env.ruby_name(&sig.ret),
+                    self.env.ruby_name(&ty)
+                );
+                return self.error(node, msg);
+            }
+            None => FnSig {
+                params: Vec::new(),
+                ret: if reached { ty } else { Ty::Nil },
+            },
+        };
+        let captured = self.captures.lambdas.remove(&id).unwrap_or_default();
+        for (name, owner) in &captured {
+            let i = self.locals.index[name];
+            let ty = self.locals.types[i]
+                .clone()
+                .expect("a captured local has a type");
+            let cells = self.checked.table.cells.entry(*owner).or_default();
+            if !cells.iter().any(|(n, _)| n == name) {
+                cells.push((Rc::clone(name), ty));
+            }
+        }
+        let table = &mut self.checked.table;
+        table.lambda_index.insert(id, table.lambdas.len());
+        table.lambdas.push(LambdaInfo {
+            node: id,
+            sig: sig.clone(),
+            captures: captured.into_iter().map(|(n, _)| n).collect(),
+            uses_self,
+        });
+        Some(Ty::Proc(Arc::new(sig)))
+    }
+
     fn enter_block(&mut self, block: &ruby_prism::BlockNode<'_>) -> Shadowed {
-        block
-            .locals()
+        self.enter_scope(&block.as_node(), block.locals())
+    }
+
+    fn scope(&self) -> NodeId {
+        *self.scopes.last().expect("the program scope is never left")
+    }
+
+    fn enter_scope(&mut self, node: &Node<'_>, locals: ruby_prism::ConstantList<'_>) -> Shadowed {
+        self.scopes.push(NodeId::of(node));
+        locals
             .iter()
             .map(|l| {
                 let name: Rc<[u8]> = Rc::from(l.as_slice());
@@ -2940,6 +3116,7 @@ impl<'a> Checker<'a, '_> {
     }
 
     fn leave_block(&mut self, shadowed: Shadowed) {
+        self.scopes.pop();
         for (name, prev) in shadowed.into_iter().rev() {
             match prev {
                 Some(i) => self.locals.index.insert(name, i),
@@ -3052,7 +3229,7 @@ impl<'a> Checker<'a, '_> {
         let mut ok = true;
         for ((arg, got), want) in args.iter().zip(arg_tys).zip(params) {
             let got = match got {
-                None if is_empty_array(arg) => self.expr_want(arg, want),
+                None if needs_want(arg) => self.expr_want(arg, want),
                 got => got,
             };
             match got {
@@ -3073,12 +3250,12 @@ impl<'a> Checker<'a, '_> {
         ok
     }
 
-    // Not checked yet for an empty `[]`: its type comes from the parameter it
-    // fills, which is known only once the call resolves.
+    // Not checked yet for an empty `[]` or a lambda: its type comes from the
+    // parameter it fills, which is known only once the call resolves.
     fn arg_types(&mut self, args: &[Node<'_>]) -> SmallVec<[Option<Ty>; 1]> {
         args.iter()
             .map(|a| {
-                if is_empty_array(a) || a.as_keyword_hash_node().is_some() {
+                if needs_want(a) || a.as_keyword_hash_node().is_some() {
                     None
                 } else {
                     self.expr(a, true)
@@ -3257,8 +3434,12 @@ impl<'a> Checker<'a, '_> {
 
     // Not narrowed to bare nil: it has no value to unbox, and `puts x` on it
     // would refuse a program that was accepted before.
+    // Not narrowed when a lambda assigns it: calling the lambda anywhere could
+    // undo what a test proved.
     fn narrow(&mut self, i: usize, ty: Option<Ty>) {
-        let ty = ty.filter(|t| *t != Ty::Nil && Some(t) != self.locals.types[i].as_ref());
+        let shared = self.locals.shared[i];
+        let ty =
+            ty.filter(|t| !shared && *t != Ty::Nil && Some(t) != self.locals.types[i].as_ref());
         let at = self.locals.narrow.iter().position(|(j, _)| *j == i);
         match (at, ty) {
             (Some(at), Some(ty)) => self.locals.narrow[at].1 = ty,
@@ -3335,8 +3516,11 @@ impl<'a> Checker<'a, '_> {
             Some(&i) => i,
             None => {
                 let i = self.locals.types.len();
-                self.locals.index.insert(Rc::from(name), i);
+                let name: Rc<[u8]> = Rc::from(name);
+                self.locals.index.insert(Rc::clone(&name), i);
                 self.locals.types.push(ty.clone());
+                self.locals.owners.push(self.scope());
+                self.push_shared(&name);
                 i
             }
         };
@@ -3771,6 +3955,148 @@ fn innermost<'pr>(node: Node<'pr>) -> Node<'pr> {
     }
 }
 
+// A local a lambda reaches, and the scope that owns it.
+type Reached = (Rc<[u8]>, NodeId);
+
+// Which locals lambdas reach outside themselves. Prism's `depth` counts the
+// block and lambda scopes between a use and the scope that owns the local.
+#[derive(Default)]
+struct Captures {
+    scopes: Vec<(NodeId, bool)>,
+    // Per lambda: the outer locals it reaches, with the scope owning each.
+    lambdas: FxHashMap<NodeId, Vec<Reached>>,
+    written: FxHashSet<Reached>,
+    self_users: FxHashSet<NodeId>,
+}
+
+impl Captures {
+    fn of(unit: &SourceUnit<'_>) -> Self {
+        let mut c = Captures::default();
+        let program = unit.ast.node();
+        c.scopes.push((NodeId::of(&program), false));
+        c.visit(&program);
+        c
+    }
+
+    fn scoped(&mut self, node: &Node<'_>, lambda: bool, visit: impl FnOnce(&mut Self)) {
+        self.scopes.push((NodeId::of(node), lambda));
+        visit(self);
+        self.scopes.pop();
+    }
+
+    fn reach(&mut self, name: &[u8], depth: u32, write: bool) {
+        let Some(owner) = self.scopes.len().checked_sub(1 + depth as usize) else {
+            return;
+        };
+        let crossed = &self.scopes[owner + 1..];
+        if !crossed.iter().any(|&(_, lambda)| lambda) {
+            return;
+        }
+        let scope = self.scopes[owner].0;
+        let known = (self.written.iter())
+            .chain(self.lambdas.values().flatten())
+            .find(|(n, o)| *o == scope && **n == *name);
+        let name = match known {
+            Some((n, _)) => Rc::clone(n),
+            None => Rc::from(name),
+        };
+        let reached = (name, scope);
+        for &(id, _) in crossed.iter().filter(|&&(_, lambda)| lambda) {
+            let names = self.lambdas.entry(id).or_default();
+            if !names.contains(&reached) {
+                names.push(reached.clone());
+            }
+        }
+        if write {
+            self.written.insert(reached);
+        }
+    }
+
+    fn use_self(&mut self) {
+        let lambdas = self.scopes.iter().filter(|&&(_, lambda)| lambda);
+        self.self_users.extend(lambdas.map(|&(id, _)| id));
+    }
+}
+
+impl<'pr> Visit<'pr> for Captures {
+    fn visit_def_node(&mut self, node: &ruby_prism::DefNode<'pr>) {
+        self.scoped(&node.as_node(), false, |c| {
+            ruby_prism::visit_def_node(c, node)
+        });
+    }
+
+    fn visit_block_node(&mut self, node: &ruby_prism::BlockNode<'pr>) {
+        self.scoped(&node.as_node(), false, |c| {
+            ruby_prism::visit_block_node(c, node)
+        });
+    }
+
+    fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
+        let id = NodeId::of(&node.as_node());
+        self.lambdas.entry(id).or_default();
+        self.scoped(&node.as_node(), true, |c| {
+            ruby_prism::visit_lambda_node(c, node)
+        });
+    }
+
+    fn visit_self_node(&mut self, _: &ruby_prism::SelfNode<'pr>) {
+        self.use_self();
+    }
+
+    fn visit_instance_variable_read_node(&mut self, _: &ruby_prism::InstanceVariableReadNode<'pr>) {
+        self.use_self();
+    }
+
+    fn visit_instance_variable_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableWriteNode<'pr>,
+    ) {
+        self.use_self();
+        ruby_prism::visit_instance_variable_write_node(self, node);
+    }
+
+    fn visit_instance_variable_operator_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableOperatorWriteNode<'pr>,
+    ) {
+        self.use_self();
+        ruby_prism::visit_instance_variable_operator_write_node(self, node);
+    }
+
+    fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        if node.receiver().is_none() {
+            self.use_self();
+        }
+        ruby_prism::visit_call_node(self, node);
+    }
+
+    fn visit_super_node(&mut self, node: &ruby_prism::SuperNode<'pr>) {
+        self.use_self();
+        ruby_prism::visit_super_node(self, node);
+    }
+
+    fn visit_forwarding_super_node(&mut self, _: &ruby_prism::ForwardingSuperNode<'pr>) {
+        self.use_self();
+    }
+
+    fn visit_local_variable_read_node(&mut self, node: &ruby_prism::LocalVariableReadNode<'pr>) {
+        self.reach(node.name().as_slice(), node.depth(), false);
+    }
+
+    fn visit_local_variable_write_node(&mut self, node: &ruby_prism::LocalVariableWriteNode<'pr>) {
+        self.reach(node.name().as_slice(), node.depth(), true);
+        ruby_prism::visit_local_variable_write_node(self, node);
+    }
+
+    fn visit_local_variable_operator_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
+    ) {
+        self.reach(node.name().as_slice(), node.depth(), true);
+        ruby_prism::visit_local_variable_operator_write_node(self, node);
+    }
+}
+
 #[derive(Default)]
 struct Writes<'pr>(SmallVec<[&'pr [u8]; 4]>);
 
@@ -3871,6 +4197,11 @@ fn is_empty_array(node: &Node<'_>) -> bool {
         || node
             .as_hash_node()
             .is_some_and(|h| h.elements().iter().next().is_none())
+}
+
+// Not typed on its own either: a lambda's parameter types come from where it goes.
+fn needs_want(node: &Node<'_>) -> bool {
+    is_empty_array(node) || node.as_lambda_node().is_some()
 }
 
 // Not objects: Ruby prints them through `to_s`, which user classes may override.

@@ -1,0 +1,372 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 8
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 24
+  v5 = const 8
+  v6 = const class []
+  v7 = call.runtime alloc(v4, v5, v6)
+  v8 = const 3
+  v9 = call f4(v8)
+  v10 = const 4
+  v11 = closure.get v9, 16
+  v12 = call.indirect v11(v9, v10)
+  call.runtime puts_i64(v12)
+  v13 = const 1
+  v14 = call f5(v9, v13)
+  call.runtime puts_i64(v14)
+  v15 = const 24
+  v16 = const 7
+  v17 = const class []
+  v18 = call.runtime alloc(v15, v16, v17)
+  v19 = const f8
+  closure.set v18, 16, v19
+  v20 = const 5
+  v21 = closure.get v18, 16
+  v22 = call.indirect v21(v18, v20)
+  call.runtime puts_i64(v22)
+  v23 = const 6
+  v24 = closure.get v18, 16
+  v25 = call.indirect v24(v18, v23)
+  call.runtime puts_i64(v25)
+  v26 = const 0
+  ivar.set v3, 16, v26
+  v27 = const 32
+  v28 = const 7
+  v29 = const class [1]
+  v30 = call.runtime alloc(v27, v28, v29)
+  v31 = const f9
+  closure.set v30, 16, v31
+  closure.set v30, 24, v3
+  v32 = const 5
+  v33 = closure.get v30, 16
+  v34 = call.indirect v33(v30, v32)
+  v35 = const 7
+  v36 = closure.get v30, 16
+  v37 = call.indirect v36(v30, v35)
+  v38 = ivar.get v3, 16
+  call.runtime puts_i64(v38)
+  v39 = const 10
+  ivar.set v7, 16, v39
+  v40 = const 32
+  v41 = const 7
+  v42 = const class [1]
+  v43 = call.runtime alloc(v40, v41, v42)
+  v44 = const f10
+  closure.set v43, 16, v44
+  closure.set v43, 24, v7
+  v45 = const 20
+  ivar.set v7, 16, v45
+  v46 = closure.get v43, 16
+  v47 = call.indirect v46(v43)
+  call.runtime puts_i64(v47)
+  v48 = const 0
+  v49 = const 4
+  v50 = call.runtime array_new(v48, v49)
+  v51 = const 1
+  v52 = const 2
+  v53 = const 3
+  v54 = const 3
+  v55 = const 0
+  v56 = call.runtime array_new(v54, v55)
+  array.init v56, 0, v51
+  array.init v56, 1, v52
+  array.init v56, 2, v53
+  v57 = const 0
+  jump b1(v57)
+b1(v58: I64):
+  v59 = array.len v56
+  v60 = icmp.slt v58, v59
+  br v60, b2, b3
+b2:
+  v61 = array.get v56, v58
+  v62 = const 24
+  v63 = const 8
+  v64 = const class []
+  v65 = call.runtime alloc(v62, v63, v64)
+  ivar.set v65, 16, v61
+  v66 = const 32
+  v67 = const 7
+  v68 = const class [1]
+  v69 = call.runtime alloc(v66, v67, v68)
+  v70 = const f11
+  closure.set v69, 16, v70
+  closure.set v69, 24, v65
+  array.push v50, v69
+  v71 = const 1
+  v72 = iadd.nsw v58, v71
+  jump b1(v72)
+b3:
+  v73 = const 0
+  jump b4(v73)
+b4(v74: I64):
+  v75 = array.len v50
+  v76 = icmp.slt v74, v75
+  br v76, b5, b6
+b5:
+  v77 = array.get v50, v74
+  v78 = closure.get v77, 16
+  v79 = call.indirect v78(v77)
+  call.runtime puts_i64(v79)
+  v80 = const 1
+  v81 = iadd.nsw v74, v80
+  jump b4(v81)
+b6:
+  v82 = const 24
+  v83 = const 40
+  v84 = const class []
+  v85 = call.runtime alloc(v82, v83, v84)
+  call f1(v85)
+  v86 = call f2(v85)
+  v87 = closure.get v86, 16
+  v88 = call.indirect v87(v86)
+  v89 = closure.get v86, 16
+  v90 = call.indirect v89(v86)
+  v91 = call f3(v85)
+  call.runtime puts_i64(v91)
+  v92 = const 24
+  v93 = const 7
+  v94 = const class []
+  v95 = call.runtime alloc(v92, v93, v94)
+  v96 = const f12
+  closure.set v95, 16, v96
+  v97 = closure.get v95, 16
+  call.indirect v97(v95)
+  v98 = const 24
+  v99 = const 7
+  v100 = const class []
+  v101 = call.runtime alloc(v98, v99, v100)
+  v102 = const f14
+  closure.set v101, 16, v102
+  v103 = const 1
+  v104 = closure.get v101, 16
+  v105 = call.indirect v104(v101, v103)
+  v106 = const 2
+  v107 = closure.get v105, 16
+  v108 = call.indirect v107(v105, v106)
+  call.runtime puts_i64(v108)
+  v109 = const 24
+  v110 = const 7
+  v111 = const class []
+  v112 = call.runtime alloc(v109, v110, v111)
+  v113 = const f15
+  closure.set v112, 16, v113
+  v114 = const -5
+  v115 = closure.get v112, 16
+  v116 = call.indirect v115(v112, v114)
+  call.runtime puts_i64(v116)
+  v117 = const 5
+  v118 = closure.get v112, 16
+  v119 = call.indirect v118(v112, v117)
+  call.runtime puts_i64(v119)
+  v120 = const 0
+  v121 = const 4
+  v122 = call.runtime array_new(v120, v121)
+  v123 = const 3
+  v124 = const 0
+  jump b7(v124)
+b7(v125: I64):
+  v126 = icmp.slt v125, v123
+  br v126, b8, b9
+b8:
+  v127 = const 24
+  v128 = const 8
+  v129 = const class [0]
+  v130 = call.runtime alloc(v127, v128, v129)
+  v131 = const "n"
+  v132 = call.runtime int_to_s(v125)
+  v133 = call.runtime str_concat(v131, v132)
+  ivar.set v130, 16, v133
+  v134 = const 32
+  v135 = const 7
+  v136 = const class [1]
+  v137 = call.runtime alloc(v134, v135, v136)
+  v138 = const f16
+  closure.set v137, 16, v138
+  closure.set v137, 24, v130
+  array.push v122, v137
+  v139 = const 1
+  v140 = iadd.nsw v125, v139
+  jump b7(v140)
+b9:
+  v141 = const 0
+  jump b10(v141)
+b10(v142: I64):
+  v143 = array.len v122
+  v144 = icmp.slt v142, v143
+  br v144, b11, b12
+b11:
+  v145 = array.get v122, v142
+  v146 = closure.get v145, 16
+  v147 = call.indirect v146(v145)
+  call.runtime puts_str(v147)
+  v148 = const 1
+  v149 = iadd.nsw v142, v148
+  jump b10(v149)
+b12:
+  ret
+}
+fn Tally#initialize {
+b0(v0: Ptr):
+  v1 = const 0
+  ivar.set v0, 16, v1
+  ret
+}
+fn Tally#incrementer {
+b0(v0: Ptr):
+  v1 = const 32
+  v2 = const 7
+  v3 = const class [1]
+  v4 = call.runtime alloc(v1, v2, v3)
+  v5 = const f6
+  closure.set v4, 16, v5
+  closure.set v4, 24, v0
+  ret v4
+}
+fn Tally#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn make_adder {
+b0(v0: I64):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v0
+  v5 = const 32
+  v6 = const 7
+  v7 = const class [1]
+  v8 = call.runtime alloc(v5, v6, v7)
+  v9 = const f7
+  closure.set v8, 16, v9
+  closure.set v8, 24, v4
+  ret v8
+}
+fn apply_twice {
+b0(v0: Ptr, v1: I64):
+  v2 = closure.get v0, 16
+  v3 = call.indirect v2(v0, v1)
+  v4 = closure.get v0, 16
+  v5 = call.indirect v4(v0, v3)
+  ret v5
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  v3 = const 1
+  v4 = iadd.ovf v2, v3 else b1
+  ivar.set v1, 16, v4
+  ret v4
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v2: I64):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = iadd.ovf v2, v3 else b1
+  ret v4
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda2$main {
+b0(v0: Ptr, v1: I64):
+  v2 = imul.ovf v1, v1 else b1
+  ret v2
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda3$main {
+b0(v0: Ptr, v2: I64):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = iadd.ovf v3, v2 else b1
+  ivar.set v1, 16, v4
+  ret v4
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda4$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  ret v2
+}
+fn _PLEONlambda5$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  v3 = const 10
+  v4 = imul.ovf v2, v3 else b1
+  ret v4
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda6$main {
+b0(v0: Ptr):
+  v1 = const "hi"
+  call.runtime puts_str(v1)
+  ret
+}
+fn _PLEONlambda7$main {
+b0(v0: Ptr, v2: I64):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = iadd.ovf v3, v2 else b1
+  ret v4
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda8$main {
+b0(v0: Ptr, v5: I64):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v5
+  v6 = const 32
+  v7 = const 7
+  v8 = const class [1]
+  v9 = call.runtime alloc(v6, v7, v8)
+  v10 = const f13
+  closure.set v9, 16, v10
+  closure.set v9, 24, v4
+  ret v9
+}
+fn _PLEONlambda9$main {
+b0(v0: Ptr, v1: I64):
+  v2 = const 0
+  v3 = icmp.slt v1, v2
+  br v3, b1, b2
+b1:
+  v4 = const 0
+  ret v4
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v5 = const 2
+  v6 = imul.ovf v1, v5 else b5
+  ret v6
+b5:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn _PLEONlambda10$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  ret v2
+}

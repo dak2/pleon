@@ -1,0 +1,12 @@
+class Tally
+  @count: Integer
+
+  def initialize: () -> void
+  def incrementer: () -> ^() -> Integer
+  def count: () -> Integer
+end
+
+class Object
+  def make_adder: (Integer n) -> ^(Integer) -> Integer
+  def apply_twice: (^(Integer) -> Integer f, Integer x) -> Integer
+end

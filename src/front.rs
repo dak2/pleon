@@ -126,6 +126,8 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         in_def: false,
         in_default: false,
         in_class: false,
+        lambdas: 0,
+        jump: Jump::None,
     };
     let mut leading = true;
     for stmt in &unit.statements() {
@@ -284,6 +286,16 @@ struct Validator<'a, 'u> {
     in_def: bool,
     in_default: bool,
     in_class: bool,
+    // Lambdas around the node, and what `next` and `break` there leave.
+    lambdas: u32,
+    jump: Jump,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Jump {
+    None,
+    Loop,
+    Lambda,
 }
 
 impl Validator<'_, '_> {
@@ -401,7 +413,7 @@ impl Validator<'_, '_> {
     // one that never completes.
     fn stmt(&mut self, node: &Node<'_>) {
         let (word, args) = if let Some(ret) = node.as_return_node() {
-            if !self.in_def {
+            if !self.in_def && self.lambdas == 0 {
                 return self.error(node, "`return` outside a method is not supported");
             }
             ("return", ret.arguments())
@@ -412,6 +424,10 @@ impl Validator<'_, '_> {
         } else {
             return self.expr(node);
         };
+        if word != "return" && self.jump == Jump::Lambda {
+            let msg = format!("`{word}` in a lambda is not supported yet; use `return`");
+            return self.error(node, msg);
+        }
         let args = args.map(|a| a.arguments());
         let mut args = args.iter().flat_map(NodeList::iter);
         match (args.next(), args.next()) {
@@ -473,6 +489,8 @@ impl Validator<'_, '_> {
                 self.expr(&assoc.key());
                 self.expr(&assoc.value());
             }
+        } else if let Some(lambda) = node.as_lambda_node() {
+            self.lambda(node, &lambda);
         } else if let Some(range) = node.as_range_node() {
             match (range.left(), range.right()) {
                 (Some(l), Some(r)) => {
@@ -547,6 +565,9 @@ impl Validator<'_, '_> {
             if !self.in_def {
                 return self.error(node, "`yield` outside a method is not supported");
             }
+            if self.lambdas > 0 {
+                return self.error(node, "`yield` in a lambda is not supported");
+            }
             if self.in_default {
                 return self.error(node, "`yield` in a default value is not supported");
             }
@@ -594,6 +615,9 @@ impl Validator<'_, '_> {
         };
         if block.is_some() {
             return self.error(node, "`super` with a block is not supported yet");
+        }
+        if self.lambdas > 0 {
+            return self.error(node, "`super` in a lambda is not supported yet");
         }
         let plain = args
             .as_ref()
@@ -644,7 +668,9 @@ impl Validator<'_, '_> {
             return self.error(node, "unsupported syntax: `begin ... end while`");
         }
         self.expr(predicate);
+        let outer = std::mem::replace(&mut self.jump, Jump::Loop);
         self.statements(body);
+        self.jump = outer;
     }
 
     fn call(&mut self, node: &Node<'_>, call: &CallNode<'_>) {
@@ -770,23 +796,17 @@ impl Validator<'_, '_> {
             if p.locals().iter().next().is_some() {
                 return self.error(node, "block-local variables are not supported yet");
             }
-            if let Some(params) = p.parameters() {
-                let only_required = params.optionals().iter().next().is_none()
-                    && params.rest().is_none()
-                    && params.posts().iter().next().is_none()
-                    && params.keywords().iter().next().is_none()
-                    && params.keyword_rest().is_none()
-                    && params.block().is_none()
-                    && params
-                        .requireds()
-                        .iter()
-                        .all(|r| r.as_required_parameter_node().is_some());
-                if !only_required {
-                    return self.error(node, "only required block parameters are supported yet");
-                }
+            if !only_required(&p) {
+                return self.error(node, "only required block parameters are supported yet");
             }
         }
-        match block.body() {
+        let outer = std::mem::replace(&mut self.jump, Jump::Loop);
+        self.body(block.body());
+        self.jump = outer;
+    }
+
+    fn body(&mut self, body: Option<Node<'_>>) {
+        match body {
             None => {}
             Some(b) => match b.as_statements_node() {
                 Some(s) => self.statements(Some(s)),
@@ -794,6 +814,37 @@ impl Validator<'_, '_> {
             },
         }
     }
+
+    fn lambda(&mut self, node: &Node<'_>, lambda: &ruby_prism::LambdaNode<'_>) {
+        if let Some(p) = lambda.parameters() {
+            let ok = p
+                .as_block_parameters_node()
+                .is_some_and(|p| p.locals().iter().next().is_none() && only_required(&p));
+            if !ok {
+                return self.error(node, "only required lambda parameters are supported yet");
+            }
+        }
+        self.lambdas += 1;
+        let outer = std::mem::replace(&mut self.jump, Jump::Lambda);
+        self.body(lambda.body());
+        self.jump = outer;
+        self.lambdas -= 1;
+    }
+}
+
+fn only_required(p: &ruby_prism::BlockParametersNode<'_>) -> bool {
+    p.parameters().is_none_or(|params| {
+        params.optionals().iter().next().is_none()
+            && params.rest().is_none()
+            && params.posts().iter().next().is_none()
+            && params.keywords().iter().next().is_none()
+            && params.keyword_rest().is_none()
+            && params.block().is_none()
+            && params
+                .requireds()
+                .iter()
+                .all(|r| r.as_required_parameter_node().is_some())
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -933,9 +984,15 @@ pub fn super_args<'pr>(node: &Node<'pr>) -> Option<SmallVec<[Node<'pr>; 4]>> {
 }
 
 pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
-    let params = block
-        .parameters()
-        .and_then(|p| p.as_block_parameters_node());
+    required_params(block.parameters())
+}
+
+pub fn lambda_params<'pr>(lambda: &ruby_prism::LambdaNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
+    required_params(lambda.parameters())
+}
+
+fn required_params<'pr>(params: Option<Node<'pr>>) -> SmallVec<[&'pr [u8]; 2]> {
+    let params = params.and_then(|p| p.as_block_parameters_node());
     let params = params.and_then(|p| p.parameters());
     params
         .iter()
