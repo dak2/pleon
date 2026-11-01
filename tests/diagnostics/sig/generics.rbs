@@ -1,0 +1,6 @@
+class Object
+  def gen_id: [T] (T x) -> T
+  def gen_len: [T] (T x) -> Integer
+  def gen_ret: [T] (T x) -> T
+  def gen_free: [T] () -> Array[T]
+end

@@ -1,0 +1,3 @@
+class Object
+  def ann_unknown: [T] (T x) -> Array[T]
+end

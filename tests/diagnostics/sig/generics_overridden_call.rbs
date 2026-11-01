@@ -1,0 +1,27 @@
+class GodBase
+  def m: [T] (T x) -> T
+end
+
+class GodSub < GodBase
+  def m: [U] (U x) -> U
+end
+
+class GodCat
+  def m: [T] (T x) -> T
+end
+
+class GodDog
+  def m: [T] (T x) -> T
+end
+
+interface _GodG
+  def g: [T] (T x) -> T
+end
+
+class GodImpl
+  def g: [T] (T x) -> T
+end
+
+class Object
+  def use_god: (_GodG o) -> Integer
+end

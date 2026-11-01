@@ -1,0 +1,1 @@
+tests/diagnostics/generics_growth.rb:2:3: error: the type arguments of `grow` nest more than 16 deep; does its body call it with a larger type each time?

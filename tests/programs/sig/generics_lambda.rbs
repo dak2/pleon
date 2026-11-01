@@ -1,0 +1,4 @@
+class Object
+  def lam_wrap: [T] (T v) -> T
+  def lam_apply: [T] (T v, Integer n) -> Integer
+end

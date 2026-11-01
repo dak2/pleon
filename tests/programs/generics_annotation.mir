@@ -1,0 +1,30 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = call f2(v0)
+  v2 = array.len v1
+  call.runtime puts_i64(v2)
+  v3 = const "a"
+  v4 = call f3(v3)
+  v5 = const 0
+  v6 = array.fetch v4, v5
+  call.runtime puts_str(v6)
+  ret
+}
+extern fn ann_collect()
+fn ann_collect[Integer] {
+b0(v0: I64):
+  v1 = const 0
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.push v3, v0
+  ret v3
+}
+fn ann_collect[String] {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 2
+  v3 = call.runtime array_new(v1, v2)
+  array.push v3, v0
+  ret v3
+}

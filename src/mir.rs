@@ -9,7 +9,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use crate::check::{
-    self, Checked, DefInfo, DefKind, Fill, MethodId, NodeId, Resolution, TypeTable,
+    self, Checked, DefInfo, DefKind, Fill, LambdaOwner, MethodId, NodeId, Resolution, TypeTable,
+    UnitTable,
 };
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
@@ -927,6 +928,13 @@ impl Function {
         if decl.params.flags() > 0 {
             f.param(Repr::I64);
         }
+        f
+    }
+
+    // Not a body: calls reach a generic method's instances, never the method.
+    pub fn placeholder(name: impl Into<String>) -> Self {
+        let mut f = Function::new(name);
+        f.external = true;
         f
     }
 
@@ -1922,6 +1930,7 @@ pub fn lower_unit(
     name: &str,
     method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
+    let shared = &checked.shared;
     let mut nodes = Vec::new();
     for stmt in &unit.statements() {
         if let Some(def) = stmt.as_def_node() {
@@ -1931,7 +1940,7 @@ pub fn lower_unit(
         }
     }
     let mut nodes = nodes.into_iter();
-    let defs: Vec<Option<DefNode<'_>>> = (checked.table.defs.iter())
+    let defs: Vec<Option<DefNode<'_>>> = (checked.shared.defs.iter())
         .map(|info| {
             (info.kind == DefKind::Def).then(|| {
                 let def = nodes.next().expect("one DefNode per checked def");
@@ -1941,7 +1950,7 @@ pub fn lower_unit(
         })
         .collect();
     debug_assert!(nodes.next().is_none());
-    let mut cx = Lower::new(&checked.table, &defs, Function::new(name));
+    let mut cx = Lower::new(&checked.table, &checked.shared, &defs, Function::new(name));
     cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
         if stmt.as_def_node().is_none()
@@ -1954,35 +1963,73 @@ pub fn lower_unit(
     }
     cx.finish(None);
     let mut funcs = vec![cx.f];
-    for (info, def) in checked.table.defs.iter().zip(&defs) {
+    for (info, def) in checked.shared.defs.iter().zip(&defs) {
         let name = method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name);
         funcs.push(match (info.kind, def) {
             // Not lowered on its own: every call inlines it with its block.
+            // Not lowered as declared: each instance lowers with its types.
+            _ if !info.decl.type_params.is_empty() => Function::placeholder(name),
             (DefKind::Def, Some(_)) if info.decl.block.is_some() => {
                 let mut f = Function::new(name);
                 f.blocks[0].insts.push(Inst::Unreachable);
                 f
             }
-            (DefKind::Def, Some(def)) => lower_def(&checked.table, &defs, info, def, &name),
+            (DefKind::Def, Some(def)) => lower_def(
+                &checked.table,
+                &checked.shared,
+                &defs,
+                info.class.is_some(),
+                &info.decl,
+                def,
+                &name,
+            ),
             (DefKind::Reader(offset), _) => accessor(info, &name, offset, false),
             (DefKind::Writer(offset), _) => accessor(info, &name, offset, true),
             (DefKind::Def, None) => unreachable!("a def has its node"),
         });
     }
-    for e in &checked.table.externs {
+    for e in &checked.shared.externs {
         let name = method_symbol(e.class.as_ref().map(|c| &*c.1), &e.name);
-        funcs.push(Function::external(name, e.class.is_some(), &e.decl));
+        funcs.push(match e.decl.type_params.is_empty() {
+            true => Function::external(name, e.class.is_some(), &e.decl),
+            false => Function::placeholder(name),
+        });
     }
     let mut lambdas = LambdaNodes::default();
-    if !checked.table.lambdas.is_empty() {
+    if !checked.shared.lambdas.is_empty() {
         lambdas.visit(&unit.ast.node());
     }
-    for (i, info) in checked.table.lambdas.iter().enumerate() {
+    for (i, info) in checked.shared.lambdas.iter().enumerate() {
         let lambda = lambdas.0[&info.node]
             .as_lambda_node()
             .expect("a lambda node");
         let name = format!("_PLEONlambda{i}${name}");
-        funcs.push(lower_lambda(&checked.table, &defs, info, &lambda, name));
+        funcs.push(match info.owner {
+            LambdaOwner::Generic => Function::placeholder(name),
+            LambdaOwner::Main => lower_lambda(&checked.table, shared, &defs, info, &lambda, name),
+            LambdaOwner::Instance(k) => {
+                let (_, table) = shared.instances[k as usize].body.as_ref().expect("a body");
+                lower_lambda(table, shared, &defs, info, &lambda, name)
+            }
+        });
+    }
+    for inst in &checked.shared.instances {
+        let name = method_symbol(inst.class.as_ref().map(|c| &*c.1), &inst.name);
+        funcs.push(match &inst.body {
+            Some((index, table)) => {
+                let def = defs[*index].as_ref().expect("a generic method is a def");
+                lower_def(
+                    table,
+                    shared,
+                    &defs,
+                    inst.class.is_some(),
+                    &inst.decl,
+                    def,
+                    &name,
+                )
+            }
+            None => Function::external(name, inst.class.is_some(), &inst.decl),
+        });
     }
     funcs.iter_mut().for_each(Function::eliminate_checks);
     funcs
@@ -2002,6 +2049,7 @@ impl<'pr> Visit<'pr> for LambdaNodes<'pr> {
 // ends, so it reaches them through the cells its closure holds.
 fn lower_lambda<'pr>(
     table: &TypeTable,
+    shared: &UnitTable,
     defs: &[Option<DefNode<'pr>>],
     info: &check::LambdaInfo,
     lambda: &ruby_prism::LambdaNode<'pr>,
@@ -2009,7 +2057,7 @@ fn lower_lambda<'pr>(
 ) -> Function {
     let mut f = Function::new(name);
     f.ret = info.sig.ret.value_repr();
-    let mut cx = Lower::new(table, defs, f);
+    let mut cx = Lower::new(table, shared, defs, f);
     let obj = cx.f.param(Repr::Ptr);
     let slots = u32::from(info.uses_self) + info.captures.len() as u32;
     cx.f.closure_bytes = Some(CLOSURE_SLOTS + 8 * slots);
@@ -2070,16 +2118,18 @@ fn accessor(info: &DefInfo, name: &str, offset: Option<u32>, writer: bool) -> Fu
 
 fn lower_def<'pr>(
     table: &TypeTable,
+    shared: &UnitTable,
     defs: &[Option<DefNode<'pr>>],
-    info: &DefInfo,
+    has_class: bool,
+    decl: &MethodDecl,
     def: &DefNode<'pr>,
     name: &str,
 ) -> Function {
     let mut f = Function::new(name);
-    let sig = &info.decl.sig;
+    let sig = &decl.sig;
     f.ret = sig.ret.value_repr();
-    let mut cx = Lower::new(table, defs, f);
-    if info.class.is_some() {
+    let mut cx = Lower::new(table, shared, defs, f);
+    if has_class {
         let v = cx.f.new_value(Repr::Ptr);
         cx.f.blocks[0].params.push(v);
         cx.self_val = Some(v);
@@ -2087,7 +2137,7 @@ fn lower_def<'pr>(
     let vals: SmallVec<[Option<Value>; 4]> = (sig.params.iter())
         .map(|ty| ty.value_repr().map(|r| cx.f.param(r)))
         .collect();
-    let shape = &info.decl.params;
+    let shape = &decl.params;
     let mask = (shape.flags() > 0).then(|| cx.f.param(Repr::I64));
     let given: SmallVec<[Given; 4]> = (vals.iter().zip(shape.flag_slots()))
         .map(|(&v, slot)| match (mask, slot) {
@@ -2322,6 +2372,7 @@ struct Arm {
 
 struct Lower<'a, 'pr> {
     table: &'a TypeTable,
+    shared: &'a UnitTable,
     defs: &'a [Option<DefNode<'pr>>],
     frames: Vec<Frame<'pr>>,
     ctx: Option<usize>,
@@ -2342,9 +2393,15 @@ struct Lower<'a, 'pr> {
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
-    fn new(table: &'a TypeTable, defs: &'a [Option<DefNode<'pr>>], f: Function) -> Self {
+    fn new(
+        table: &'a TypeTable,
+        shared: &'a UnitTable,
+        defs: &'a [Option<DefNode<'pr>>],
+        f: Function,
+    ) -> Self {
         Lower {
             table,
+            shared,
             defs,
             frames: Vec::new(),
             ctx: None,
@@ -2807,7 +2864,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => Some(self.range_call(res.method, parts, &args)),
             };
         }
-        let class_method = self.table.in_class(res.method);
+        let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::is_math_sqrt(&call) => None,
             Some(r) => self.expr(&r),
@@ -2928,7 +2985,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         out: &mut Args,
     ) {
         let table = self.table;
-        let decl = method.and_then(|m| table.decl_of(m));
+        let decl = method.and_then(|m| self.callee_decl(call, m));
         let (Some(decl), Some(slots)) = (decl, table.bindings.get(&NodeId::of(call))) else {
             out.extend(vals.iter().flatten().copied());
             return;
@@ -3007,7 +3064,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let node = self.defs[def]
             .as_ref()
             .expect("a def with a block has its node");
-        let info = &self.table.defs[def];
+        let info = &self.shared.defs[def];
         let callee_self = if info.class.is_some() { recv } else { None };
         let sink = self.push_sink(call);
         let frame = Frame {
@@ -3047,8 +3104,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.index = frame.outer_index;
         self.self_val = frame.outer_self;
         let sink = self.sinks.pop().expect("pushed above");
-        let table = self.table;
-        let (decl, ty) = (&table.defs[def].decl.sig.ret, self.ty(call));
+        let (decl, ty) = (&self.shared.defs[def].decl.sig.ret, self.ty(call));
         let mut ret = frame.ret.filter(|_| sink.arms.is_empty() || sink.valued);
         if sink.valued && decl != ty {
             for arm in frame.arms.iter_mut().filter(|a| a.live) {
@@ -3382,7 +3438,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn closure(&mut self, node: &Node<'pr>) -> Value {
         let table = self.table;
         let i = table.lambda_index[&NodeId::of(node)];
-        let info = &table.lambdas[i];
+        let info = &self.shared.lambdas[i];
         let mut slots: SmallVec<[Value; 4]> = SmallVec::new();
         if info.uses_self {
             slots.push(self.self_val.expect("a lambda in a method has `self`"));
@@ -3404,7 +3460,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::Alloc,
             args: smallvec![size, class, class_desc],
         });
-        let func = FuncId((1 + table.defs.len() + table.externs.len() + i) as u32);
+        let func = FuncId((1 + self.shared.defs.len() + self.shared.externs.len() + i) as u32);
         let val = self.value(Repr::Raw, |dst| Inst::ConstFn { dst, func });
         let offset = CLOSURE_FN;
         self.push(Inst::ClosureSet { obj, offset, val });
@@ -4010,10 +4066,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn func_id(&self, method: MethodId) -> FuncId {
         let index = match (method.def_index(), method.extern_index()) {
             (Some(i), _) => i,
-            (_, Some(i)) => self.table.defs.len() + i,
+            (_, Some(i)) => self.shared.defs.len() + i,
             _ => unreachable!("only user methods are called by FuncId"),
         };
         FuncId(index as u32 + 1)
+    }
+
+    fn callee_decl(&self, node: &Node<'pr>, method: MethodId) -> Option<&'a MethodDecl> {
+        let table = self.table;
+        match table.instance_calls.get(&NodeId::of(node)) {
+            Some(&i) => Some(&self.shared.instances[i as usize].decl),
+            None => self.shared.decl_of(method),
+        }
     }
 
     fn resolved(&self, node: &Node<'pr>) -> &'a Resolution {
@@ -4047,7 +4111,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         operands: &[Value],
     ) -> Option<Value> {
         let table = self.table;
-        if let Some(decl) = table.decl_of(method) {
+        if let Some(&i) = table.instance_calls.get(&NodeId::of(node)) {
+            let ret = &self.shared.instances[i as usize].decl.sig.ret;
+            let dst = ret.value_repr().map(|r| self.f.new_value(r));
+            let shared = self.shared;
+            let base = 1 + shared.defs.len() + shared.externs.len() + shared.lambdas.len();
+            self.push(Inst::CallStatic {
+                dst,
+                func: FuncId((base + i as usize) as u32),
+                args: operands.iter().copied().collect(),
+            });
+            return dst;
+        }
+        if let Some(decl) = self.shared.decl_of(method) {
             let slot = table.virtuals.get(&NodeId::of(node)).copied();
             return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
