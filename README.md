@@ -194,7 +194,7 @@ $ target/debug/pleon build --release examples/fizzbuzz/fizzbuzz.rb -o fizzbuzz &
 
 Method types come from `sig/**/*.rbs` (or the `sig` directory set in `pleon.toml`) under the project root: the nearest directory with a `pleon.toml`, or the entry's directory if there is none. Objects go to `.pleon-cache/` there.
 
-[`examples/bench`](examples/bench) holds small benchmarks; `examples/bench/run.sh target/release/pleon` checks their output against `ruby` and prints wall times for pleon, ruby and ruby --yjit.
+Benchmarks against CRuby and YJIT live in [dak2/pleon-bench](https://github.com/dak2/pleon-bench).
 
 Differential tests compare against `ruby` on PATH; without it they are skipped locally and fail in CI. `UPDATE_EXPECT=1 cargo test` rewrites expected files (diagnostics, MIR snapshots).
 
