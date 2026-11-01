@@ -4770,9 +4770,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let opt = self.ty(node);
         let arr = operands[0];
         let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let mut reported = None;
         let index = match method {
             MethodId::ARRAY_AT => {
                 let i = operands[1];
+                reported = Some(i);
                 let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
                 let neg = self.value(Repr::I8, |dst| Inst::ICmp {
                     dst,
@@ -4823,7 +4825,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: RuntimeFn::IndexError,
-                    args: smallvec![index, len],
+                    args: smallvec![reported.unwrap_or(index), len],
                 });
                 self.live = false;
                 None

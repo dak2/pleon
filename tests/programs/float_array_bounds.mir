@@ -22,7 +22,7 @@ b4:
   v11 = array.get v3, v9
   jump b6(v11)
 b5:
-  call.runtime index_error(v9, v5)
+  call.runtime index_error(v4, v5)
   unreachable
 b6(v12: F64):
   call.runtime puts_f64(v12)
@@ -43,7 +43,7 @@ b10:
   v20 = array.get v3, v18
   jump b12(v20)
 b11:
-  call.runtime index_error(v18, v14)
+  call.runtime index_error(v13, v14)
   unreachable
 b12(v21: F64):
   call.runtime puts_f64(v21)
