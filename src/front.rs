@@ -345,6 +345,7 @@ impl Validator<'_, '_> {
         } else if node.as_true_node().is_some()
             || node.as_false_node().is_some()
             || node.as_nil_node().is_some()
+            || node.as_float_node().is_some()
             || node.as_local_variable_read_node().is_some()
         {
         } else if let Some(string) = node.as_string_node() {
@@ -515,14 +516,19 @@ impl Validator<'_, '_> {
         let class_receiver = receiver
             .as_ref()
             .is_some_and(|r| r.as_constant_read_node().is_some());
-        if class_receiver && name != "new" {
-            return self.error_at(&at, "only `new` is supported on a class yet");
+        if class_receiver && name != "new" && !is_math_sqrt(call) {
+            return self.error_at(
+                &at,
+                "only `new` and `Math.sqrt` are supported on a class yet",
+            );
         }
         // Not checked here: whether a call names a declared method, or the
         // arity of one with a receiver, is up to the checker, which has the
         // RBS and the receiver's type.
         let argc = match check::arity(&name) {
             Some((true, _)) if receiver.is_some() => None,
+            // Not an error here: a user method of that name may take the call.
+            Some((true, _)) if receiver.is_none() => None,
             Some((false, argc)) if receiver.is_none() => Some(argc),
             Some((needs_receiver, _)) => {
                 let need = if needs_receiver {
@@ -739,6 +745,14 @@ pub fn forbidden_call(name: &str) -> Option<Constraint> {
         "instance_variable_get" | "instance_variable_set" => Some(Constraint::ReadOnlyReflection),
         _ => None,
     }
+}
+
+pub fn is_math_sqrt(call: &CallNode<'_>) -> bool {
+    let math = call
+        .receiver()
+        .and_then(|r| r.as_constant_read_node())
+        .is_some_and(|c| c.name().as_slice() == b"Math");
+    math && call.name().as_slice() == b"sqrt"
 }
 
 fn receiver_less(call: &CallNode<'_>) -> bool {

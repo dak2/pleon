@@ -47,10 +47,16 @@ pub enum RuntimeFn {
     PutsArray,
     BoxInt,
     PutsTagged,
+    PutsF64,
+    FloatToS,
+    FloatToI,
+    IntFloatCmp,
+    StrBufPushFloat,
+    MathDomain,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 23;
+    pub const COUNT: usize = 29;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -77,6 +83,12 @@ impl RuntimeFn {
             RuntimeFn::PutsArray => "pleon_rt_puts_array",
             RuntimeFn::BoxInt => "pleon_rt_box_int",
             RuntimeFn::PutsTagged => "pleon_rt_puts_tagged",
+            RuntimeFn::PutsF64 => "pleon_rt_puts_f64",
+            RuntimeFn::FloatToS => "pleon_rt_float_to_s",
+            RuntimeFn::FloatToI => "pleon_rt_float_to_i",
+            RuntimeFn::IntFloatCmp => "pleon_rt_int_float_cmp",
+            RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
+            RuntimeFn::MathDomain => "pleon_rt_math_domain",
         }
     }
 
@@ -85,7 +97,11 @@ impl RuntimeFn {
             RuntimeFn::Init
             | RuntimeFn::Shutdown
             | RuntimeFn::IntegerOverflow
-            | RuntimeFn::ZeroDivision => &[],
+            | RuntimeFn::ZeroDivision
+            | RuntimeFn::MathDomain => &[],
+            RuntimeFn::PutsF64 | RuntimeFn::FloatToS | RuntimeFn::FloatToI => &[Repr::F64],
+            RuntimeFn::IntFloatCmp => &[Repr::I64, Repr::F64],
+            RuntimeFn::StrBufPushFloat => &[Repr::Raw, Repr::F64],
             RuntimeFn::PutsI64 | RuntimeFn::BoxInt => &[Repr::I64],
             RuntimeFn::PutsTagged => &[Repr::Tagged],
             RuntimeFn::PutsBool => &[Repr::I8],
@@ -113,7 +129,9 @@ impl RuntimeFn {
             | RuntimeFn::Alloc
             | RuntimeFn::ArrayNew
             | RuntimeFn::ArrayWithCapacity
-            | RuntimeFn::BoxInt => Some(Repr::Ptr),
+            | RuntimeFn::BoxInt
+            | RuntimeFn::FloatToS => Some(Repr::Ptr),
+            RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp => Some(Repr::I64),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
@@ -142,13 +160,21 @@ impl RuntimeFn {
                 | RuntimeFn::IntegerOverflow
                 | RuntimeFn::ZeroDivision
                 | RuntimeFn::IndexError
+                | RuntimeFn::PutsF64
+                | RuntimeFn::FloatToI
+                | RuntimeFn::IntFloatCmp
+                | RuntimeFn::StrBufPushFloat
+                | RuntimeFn::MathDomain
         )
     }
 
     pub fn noreturn(self) -> bool {
         matches!(
             self,
-            RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::IndexError
+            RuntimeFn::IntegerOverflow
+                | RuntimeFn::ZeroDivision
+                | RuntimeFn::IndexError
+                | RuntimeFn::MathDomain
         )
     }
 
@@ -178,6 +204,76 @@ impl CmpOp {
             CmpOp::Gt => "sgt",
             CmpOp::Ge => "sge",
             CmpOp::Ult => "ult",
+        }
+    }
+
+    fn swapped(self) -> CmpOp {
+        match self {
+            CmpOp::Lt => CmpOp::Gt,
+            CmpOp::Gt => CmpOp::Lt,
+            CmpOp::Le => CmpOp::Ge,
+            CmpOp::Ge => CmpOp::Le,
+            op => op,
+        }
+    }
+
+    fn fname(self) -> &'static str {
+        match self {
+            CmpOp::Eq => "oeq",
+            CmpOp::Ne => "une",
+            CmpOp::Lt => "olt",
+            CmpOp::Le => "ole",
+            CmpOp::Gt => "ogt",
+            CmpOp::Ge => "oge",
+            CmpOp::Ult => "invalid",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    // Not IEEE `frem`: floored, like Ruby's `Float#%`.
+    Mod,
+}
+
+impl FOp {
+    fn name(self) -> &'static str {
+        match self {
+            FOp::Add => "fadd",
+            FOp::Sub => "fsub",
+            FOp::Mul => "fmul",
+            FOp::Div => "fdiv",
+            FOp::Mod => "fmod.floor",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FUn {
+    Neg,
+    Abs,
+    Floor,
+    Ceil,
+    // Not to even: half away from zero, like Ruby's `Float#round`.
+    Round,
+    Sqrt,
+}
+
+impl FUn {
+    pub const COUNT: usize = 6;
+
+    fn name(self) -> &'static str {
+        match self {
+            FUn::Neg => "fneg",
+            FUn::Abs => "fabs",
+            FUn::Floor => "ffloor",
+            FUn::Ceil => "fceil",
+            FUn::Round => "fround",
+            FUn::Sqrt => "fsqrt",
         }
     }
 }
@@ -281,10 +377,30 @@ pub enum Inst {
         dst: Value,
         a: Value,
     },
-    FAdd {
+    FBin {
         dst: Value,
+        op: FOp,
         a: Value,
         b: Value,
+    },
+    FCmp {
+        dst: Value,
+        op: CmpOp,
+        a: Value,
+        b: Value,
+    },
+    FUnary {
+        dst: Value,
+        op: FUn,
+        a: Value,
+    },
+    IToF {
+        dst: Value,
+        a: Value,
+    },
+    FToI {
+        dst: Value,
+        a: Value,
     },
     IvarGet {
         dst: Value,
@@ -362,6 +478,9 @@ type Edge<'a> = (BlockId, &'a [Value]);
 
 const _: () = assert!(std::mem::size_of::<Inst>() <= 40);
 
+const I64_END: f64 = 9_223_372_036_854_775_808.0;
+const EXACT_INT_END: i64 = 1 << 53;
+
 impl Inst {
     pub fn is_terminator(&self) -> bool {
         matches!(
@@ -390,7 +509,11 @@ impl Inst {
             | Inst::IMod { dst, .. }
             | Inst::ICmp { dst, .. }
             | Inst::BNot { dst, .. }
-            | Inst::FAdd { dst, .. }
+            | Inst::FBin { dst, .. }
+            | Inst::FCmp { dst, .. }
+            | Inst::FUnary { dst, .. }
+            | Inst::IToF { dst, .. }
+            | Inst::FToI { dst, .. }
             | Inst::IvarGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
@@ -425,7 +548,10 @@ impl Inst {
                 | Inst::Unbox { val: a, .. }
                 | Inst::Test { val: a, .. }
                 | Inst::IvarGet { obj: a, .. }
-                | Inst::ArrayLen { arr: a, .. } => (Some(*a), None, &[], &[]),
+                | Inst::ArrayLen { arr: a, .. }
+                | Inst::FUnary { a, .. }
+                | Inst::IToF { a, .. }
+                | Inst::FToI { a, .. } => (Some(*a), None, &[], &[]),
                 Inst::IvarSet { obj, val, .. } => (Some(*obj), Some(*val), &[], &[]),
                 Inst::ArrayFetch {
                     arr: a, index: b, ..
@@ -444,7 +570,8 @@ impl Inst {
                 | Inst::IDivOvf { a, b, .. }
                 | Inst::IMod { a, b, .. }
                 | Inst::ICmp { a, b, .. }
-                | Inst::FAdd { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
+                | Inst::FBin { a, b, .. }
+                | Inst::FCmp { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
                 Inst::CallStatic { args, .. }
                 | Inst::CallVtable { args, .. }
                 | Inst::CallRuntime { args, .. }
@@ -696,9 +823,29 @@ impl Function {
                 self.operand(*a, Repr::I8)?;
                 self.operand(*dst, Repr::I8)
             }
-            Inst::FAdd { dst, a, b } => [dst, a, b]
+            Inst::FBin { dst, a, b, .. } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::F64)),
+            Inst::FCmp { dst, op, a, b } => {
+                if *op == CmpOp::Ult {
+                    return Err("floats have no unsigned comparison".into());
+                }
+                self.operand(*a, Repr::F64)?;
+                self.operand(*b, Repr::F64)?;
+                self.operand(*dst, Repr::I8)
+            }
+            Inst::FUnary { dst, a, .. } => {
+                self.operand(*a, Repr::F64)?;
+                self.operand(*dst, Repr::F64)
+            }
+            Inst::IToF { dst, a } => {
+                self.operand(*a, Repr::I64)?;
+                self.operand(*dst, Repr::F64)
+            }
+            Inst::FToI { dst, a } => {
+                self.operand(*a, Repr::F64)?;
+                self.operand(*dst, Repr::I64)
+            }
             Inst::IvarGet { obj, .. } | Inst::IvarSet { obj, .. } => self.operand(*obj, Repr::Ptr),
             Inst::ArrayFetch { dst, arr, index } | Inst::ArrayGet { dst, arr, index } => {
                 self.operand(*arr, Repr::Ptr)?;
@@ -1200,7 +1347,11 @@ impl fmt::Display for Inst {
             Inst::IMod { a, b, .. } => write!(f, "imod.floor {a}, {b}"),
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
-            Inst::FAdd { a, b, .. } => write!(f, "fadd {a}, {b}"),
+            Inst::FBin { op, a, b, .. } => write!(f, "{} {a}, {b}", op.name()),
+            Inst::FCmp { op, a, b, .. } => write!(f, "fcmp.{} {a}, {b}", op.fname()),
+            Inst::FUnary { op, a, .. } => write!(f, "{} {a}", op.name()),
+            Inst::IToF { a, .. } => write!(f, "itof {a}"),
+            Inst::FToI { a, .. } => write!(f, "ftoi {a}"),
             Inst::IvarGet { obj, offset, .. } => write!(f, "ivar.get {obj}, {offset}"),
             Inst::IvarSet { obj, offset, val } => write!(f, "ivar.set {obj}, {offset}, {val}"),
             Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
@@ -1399,6 +1550,13 @@ fn lower_def<'pr>(
     cx.f
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Str,
+    Int,
+    Float,
+}
+
 #[derive(Clone, PartialEq)]
 struct ValueSet(Box<[u64]>);
 
@@ -1536,6 +1694,7 @@ struct Lower<'a, 'pr> {
     cur: BlockId,
     ovf: Option<BlockId>,
     zero_div: Option<BlockId>,
+    math_domain: Option<BlockId>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
@@ -1555,6 +1714,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             cur: BlockId(0),
             ovf: None,
             zero_div: None,
+            math_domain: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
@@ -1747,6 +1907,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let val = front::integer_value(&int).expect("validated literal");
             return Some(self.node_value(node, |dst| Inst::ConstInt { dst, val }));
         }
+        if let Some(float) = node.as_float_node() {
+            let val = float.value();
+            return Some(self.node_value(node, |dst| Inst::ConstFloat { dst, val }));
+        }
         if node.as_true_node().is_some() || node.as_false_node().is_some() {
             let val = node.as_true_node().is_some();
             return Some(self.node_value(node, |dst| Inst::ConstBool { dst, val }));
@@ -1884,6 +2048,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => false,
         };
         let recv = match receiver {
+            Some(_) if front::is_math_sqrt(&call) => None,
             Some(r) => self.expr(&r),
             None if class_method => Some(self.self_val.expect("checked call inside a class")),
             None => None,
@@ -2401,6 +2566,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let a = operands[0];
             return Some(self.node_value(node, |dst| Inst::BNot { dst, a }));
         }
+        if let Some(v) = self.numeric(method, overload, operands) {
+            return Some(v);
+        }
         if method == MethodId::INTEGER_NEG {
             let a = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
             let (b, on_ovf) = (operands[0], self.ovf_block());
@@ -2467,7 +2635,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not pairwise `StrConcat`: k parts would allocate k-1 times and recopy
     // the prefix each time.
     fn interpolate(&mut self, string: &InterpolatedStringNode<'pr>) -> Value {
-        let mut parts: SmallVec<[(Value, bool); 4]> = SmallVec::new();
+        let mut parts: SmallVec<[(Value, Part); 4]> = SmallVec::new();
         let mut literal_len = 0;
         for part in &string.parts() {
             if let Some(literal) = part.as_string_node() {
@@ -2475,7 +2643,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             let Some(embedded) = part.as_embedded_statements_node() else {
                 let v = self.expr(&part).expect("string literal part");
-                parts.push((v, false));
+                parts.push((v, Part::Str));
                 continue;
             };
             // `#{}` is `nil.to_s`.
@@ -2484,9 +2652,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             };
             let v = self.expr(&e).expect("checked Integer or String");
             match self.ty(&e) {
-                Ty::String => parts.push((v, false)),
-                Ty::Int => parts.push((v, true)),
-                t => unreachable!("checked Integer or String, got {t:?}"),
+                Ty::String => parts.push((v, Part::Str)),
+                Ty::Int => parts.push((v, Part::Int)),
+                Ty::Float => parts.push((v, Part::Float)),
+                t => unreachable!("checked Integer, Float or String, got {t:?}"),
             }
         }
         match parts[..] {
@@ -2494,10 +2663,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 dst,
                 val: Box::default(),
             }),
-            [(v, false)] => v,
-            [(v, true)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            [(v, Part::Str)] => v,
+            [(v, part)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                 dst: Some(dst),
-                func: RuntimeFn::IntToS,
+                func: if part == Part::Int {
+                    RuntimeFn::IntToS
+                } else {
+                    RuntimeFn::FloatToS
+                },
                 args: smallvec![v],
             }),
             _ => {
@@ -2510,13 +2683,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::StrBufNew,
                     args: smallvec![cap],
                 });
-                for (v, is_int) in parts {
+                for (v, part) in parts {
                     self.push(Inst::CallRuntime {
                         dst: None,
-                        func: if is_int {
-                            RuntimeFn::StrBufPushInt
-                        } else {
-                            RuntimeFn::StrBufPushStr
+                        func: match part {
+                            Part::Str => RuntimeFn::StrBufPushStr,
+                            Part::Int => RuntimeFn::StrBufPushInt,
+                            Part::Float => RuntimeFn::StrBufPushFloat,
                         },
                         args: smallvec![buf, v],
                     });
@@ -2528,6 +2701,244 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 })
             }
         }
+    }
+
+    // Not part of `call`'s Integer path: Float operands mix in by overload,
+    // and Integer ones convert first, as Ruby's coercion does.
+    fn numeric(&mut self, method: MethodId, overload: u32, ops: &[Value]) -> Option<Value> {
+        let (un, to_int) = match method {
+            MethodId::FLOAT_NEG => (FUn::Neg, false),
+            MethodId::FLOAT_ABS => (FUn::Abs, false),
+            MethodId::FLOAT_FLOOR => (FUn::Floor, true),
+            MethodId::FLOAT_CEIL => (FUn::Ceil, true),
+            MethodId::FLOAT_ROUND => (FUn::Round, true),
+            MethodId::FLOAT_TO_I => return Some(self.float_to_int(ops[0])),
+            MethodId::INTEGER_TO_F => return Some(self.int_to_float(ops[0])),
+            MethodId::MATH_SQRT => return Some(self.sqrt(ops[0], overload)),
+            _ => return self.numeric_binary(method, overload, ops),
+        };
+        let a = ops[0];
+        let v = self.value(Repr::F64, |dst| Inst::FUnary { dst, op: un, a });
+        if !to_int {
+            return Some(v);
+        }
+        Some(self.float_to_int(v))
+    }
+
+    // Not `fptosi` alone: out of range or NaN it is poison, and Ruby raises there.
+    fn float_to_int(&mut self, v: Value) -> Value {
+        let lo = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: -I64_END });
+        let hi = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: I64_END });
+        let (slow, above, fast, join) = (
+            self.f.new_block(),
+            self.f.new_block(),
+            self.f.new_block(),
+            self.f.new_block(),
+        );
+        let result = self.f.new_value(Repr::I64);
+        self.f.block_mut(join).params.push(result);
+        let at_least = self.value(Repr::I8, |dst| Inst::FCmp {
+            dst,
+            op: CmpOp::Ge,
+            a: v,
+            b: lo,
+        });
+        self.push(Inst::Branch {
+            cond: at_least,
+            then_: Box::new((above, smallvec![])),
+            else_: Box::new((slow, smallvec![])),
+        });
+        self.cur = above;
+        let below = self.value(Repr::I8, |dst| Inst::FCmp {
+            dst,
+            op: CmpOp::Lt,
+            a: v,
+            b: hi,
+        });
+        self.push(Inst::Branch {
+            cond: below,
+            then_: Box::new((fast, smallvec![])),
+            else_: Box::new((slow, smallvec![])),
+        });
+        self.cur = fast;
+        let exact = self.value(Repr::I64, |dst| Inst::FToI { dst, a: v });
+        self.push(Inst::Jump {
+            target: join,
+            args: smallvec![exact],
+        });
+        self.cur = slow;
+        let raised = self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::FloatToI,
+            args: smallvec![v],
+        });
+        self.push(Inst::Jump {
+            target: join,
+            args: smallvec![raised],
+        });
+        self.cur = join;
+        result
+    }
+
+    fn numeric_binary(&mut self, method: MethodId, overload: u32, ops: &[Value]) -> Option<Value> {
+        use MethodId as M;
+        let (float_recv, op) = match method {
+            M::FLOAT_ADD | M::FLOAT_SUB | M::FLOAT_MUL | M::FLOAT_DIV | M::FLOAT_MOD => {
+                (true, None)
+            }
+            M::FLOAT_LT => (true, Some(CmpOp::Lt)),
+            M::FLOAT_LE => (true, Some(CmpOp::Le)),
+            M::FLOAT_GT => (true, Some(CmpOp::Gt)),
+            M::FLOAT_GE => (true, Some(CmpOp::Ge)),
+            M::FLOAT_EQ => (true, Some(CmpOp::Eq)),
+            M::FLOAT_NE => (true, Some(CmpOp::Ne)),
+            _ if overload != check::WITH_OTHER => return None,
+            M::INTEGER_ADD | M::INTEGER_SUB | M::INTEGER_MUL | M::INTEGER_DIV | M::INTEGER_MOD => {
+                (false, None)
+            }
+            M::INTEGER_LT => (false, Some(CmpOp::Lt)),
+            M::INTEGER_LE => (false, Some(CmpOp::Le)),
+            M::INTEGER_GT => (false, Some(CmpOp::Gt)),
+            M::INTEGER_GE => (false, Some(CmpOp::Ge)),
+            M::INTEGER_EQ => (false, Some(CmpOp::Eq)),
+            M::INTEGER_NE => (false, Some(CmpOp::Ne)),
+            _ => return None,
+        };
+        let (a, b) = (ops[0], ops[1]);
+        let mixed = overload == check::WITH_OTHER;
+        if let Some(op) = op {
+            return Some(match (mixed, float_recv) {
+                (false, _) => self.value(Repr::I8, |dst| Inst::FCmp { dst, op, a, b }),
+                (true, false) => self.int_float_cmp(a, b, op),
+                (true, true) => self.int_float_cmp(b, a, op.swapped()),
+            });
+        }
+        let (a, b) = match (mixed, float_recv) {
+            (false, _) => (a, b),
+            (true, false) => (self.int_to_float(a), b),
+            (true, true) => (a, self.int_to_float(b)),
+        };
+        let op = match method {
+            M::FLOAT_ADD | M::INTEGER_ADD => FOp::Add,
+            M::FLOAT_SUB | M::INTEGER_SUB => FOp::Sub,
+            M::FLOAT_MUL | M::INTEGER_MUL => FOp::Mul,
+            M::FLOAT_DIV | M::INTEGER_DIV => FOp::Div,
+            _ => {
+                // Not NaN like IEEE: Ruby raises for a zero divisor of `%`.
+                let zero = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 });
+                let is_zero = self.value(Repr::I8, |dst| Inst::FCmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: b,
+                    b: zero,
+                });
+                let raise = self.zero_div_block();
+                self.branch_to(is_zero, raise);
+                FOp::Mod
+            }
+        };
+        Some(self.value(Repr::F64, |dst| Inst::FBin { dst, op, a, b }))
+    }
+
+    fn int_to_float(&mut self, a: Value) -> Value {
+        self.value(Repr::F64, |dst| Inst::IToF { dst, a })
+    }
+
+    fn sqrt(&mut self, x: Value, overload: u32) -> Value {
+        let a = if overload == check::WITH_OTHER {
+            self.int_to_float(x)
+        } else {
+            x
+        };
+        let zero = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 });
+        let negative = self.value(Repr::I8, |dst| Inst::FCmp {
+            dst,
+            op: CmpOp::Lt,
+            a,
+            b: zero,
+        });
+        let raise = self.raise_block(|cx| &mut cx.math_domain, RuntimeFn::MathDomain);
+        self.branch_to(negative, raise);
+        self.value(Repr::F64, |dst| Inst::FUnary {
+            dst,
+            op: FUn::Sqrt,
+            a,
+        })
+    }
+
+    fn int_float_cmp(&mut self, i: Value, f: Value, op: CmpOp) -> Value {
+        let bound = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+        let (lo, hi) = (bound(self, -EXACT_INT_END), bound(self, EXACT_INT_END));
+        let (above, exact, slow, join) = (
+            self.f.new_block(),
+            self.f.new_block(),
+            self.f.new_block(),
+            self.f.new_block(),
+        );
+        let result = self.f.new_value(Repr::I8);
+        self.f.block_mut(join).params.push(result);
+        let at_least = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ge,
+            a: i,
+            b: lo,
+        });
+        self.push(Inst::Branch {
+            cond: at_least,
+            then_: Box::new((above, smallvec![])),
+            else_: Box::new((slow, smallvec![])),
+        });
+        self.cur = above;
+        let at_most = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Le,
+            a: i,
+            b: hi,
+        });
+        self.push(Inst::Branch {
+            cond: at_most,
+            then_: Box::new((exact, smallvec![])),
+            else_: Box::new((slow, smallvec![])),
+        });
+        self.cur = exact;
+        let a = self.int_to_float(i);
+        let narrow = self.value(Repr::I8, |dst| Inst::FCmp { dst, op, a, b: f });
+        self.push(Inst::Jump {
+            target: join,
+            args: smallvec![narrow],
+        });
+        self.cur = slow;
+        let r = self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::IntFloatCmp,
+            args: smallvec![i, f],
+        });
+        // Not a plain signed compare: 2 means NaN, which no ordering holds.
+        let (op, val) = match op {
+            CmpOp::Lt => (CmpOp::Eq, -1),
+            CmpOp::Gt => (CmpOp::Eq, 1),
+            CmpOp::Le => (CmpOp::Le, 0),
+            CmpOp::Ge => (CmpOp::Ult, 2),
+            op => (op, 0),
+        };
+        let b = bound(self, val);
+        let wide = self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a: r, b });
+        self.push(Inst::Jump {
+            target: join,
+            args: smallvec![wide],
+        });
+        self.cur = join;
+        result
+    }
+
+    fn branch_to(&mut self, cond: Value, raise: BlockId) {
+        let ok = self.f.new_block();
+        self.push(Inst::Branch {
+            cond,
+            then_: Box::new((raise, smallvec![])),
+            else_: Box::new((ok, smallvec![])),
+        });
+        self.cur = ok;
     }
 
     fn check_nonzero(&mut self, b: Value) {
@@ -3305,8 +3716,9 @@ pub mod tests {
     #[test]
     fn rejects_float_add_on_integers() {
         let mut f = puts_sum("main", 1, 2);
-        f.blocks[0].insts[2] = Inst::FAdd {
+        f.blocks[0].insts[2] = Inst::FBin {
             dst: Value(2),
+            op: FOp::Add,
             a: Value(0),
             b: Value(1),
         };

@@ -1,1 +1,3 @@
-tests/diagnostics/float.rb:2:6: error: unsupported syntax: FloatNode
+tests/diagnostics/float.rb:1:5: error: branches have different types: Integer and Float
+tests/diagnostics/float.rb:7:6: error: `Array[Float]` is not supported
+tests/diagnostics/float.rb:8:16: error: `Math.sqrt` expects Float or Integer, got String

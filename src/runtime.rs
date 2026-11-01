@@ -476,6 +476,183 @@ pub extern "C" fn pleon_rt_zero_division() -> ! {
     std::process::exit(1);
 }
 
+// Not a Vec: the longest output ("-1.2345678901234567e+308") is 24 bytes, so a heap buffer is waste.
+pub struct FloatBuf {
+    bytes: [u8; 32],
+    len: usize,
+}
+
+impl FloatBuf {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+
+    fn push(&mut self, b: u8) {
+        self.bytes[self.len] = b;
+        self.len += 1;
+    }
+
+    fn extend_from_slice(&mut self, s: &[u8]) {
+        self.bytes[self.len..self.len + s.len()].copy_from_slice(s);
+        self.len += s.len();
+    }
+
+    fn push_zeros(&mut self, n: usize) {
+        self.bytes[self.len..self.len + n].fill(b'0');
+        self.len += n;
+    }
+}
+
+// Not Rust's `Display`: Ruby switches to exponent form outside 1e-4..1e16
+// and always keeps a fractional digit.
+pub fn format_float(x: f64) -> FloatBuf {
+    let mut out = FloatBuf {
+        bytes: [0; 32],
+        len: 0,
+    };
+    write_float(x, &mut out);
+    out
+}
+
+fn write_float(x: f64, out: &mut FloatBuf) {
+    if x.is_nan() {
+        return out.extend_from_slice(b"NaN");
+    }
+    if x.is_infinite() {
+        return out.extend_from_slice(if x < 0.0 { b"-Infinity" } else { b"Infinity" });
+    }
+    if x.is_sign_negative() {
+        out.push(b'-');
+    }
+    if x == 0.0 {
+        return out.extend_from_slice(b"0.0");
+    }
+    // Not a String: `{:e}` gives the shortest round-trip digits without one.
+    let mut sci = [0u8; 32];
+    let len = {
+        let mut cursor = &mut sci[..];
+        let _ = write!(cursor, "{:e}", x.abs());
+        32 - cursor.len()
+    };
+    let sci = &sci[..len];
+    let e_at = sci.iter().position(|&b| b == b'e').unwrap_or(len);
+    let exp_text = sci.get(e_at + 1..).unwrap_or(&[]);
+    let (exp_negative, exp_digits) = match exp_text.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        _ => (false, exp_text),
+    };
+    let exp_abs = exp_digits
+        .iter()
+        .fold(0i32, |acc, &b| acc * 10 + i32::from(b - b'0'));
+    let exp = if exp_negative { -exp_abs } else { exp_abs };
+    let mut digits = [0u8; 20];
+    let mut n = 0;
+    for &b in sci[..e_at].iter().filter(|b| b.is_ascii_digit()) {
+        digits[n] = b;
+        n += 1;
+    }
+    let digits = &digits[..n];
+    if (-4..=14).contains(&exp) || (exp == 15 && digits.len() > 16) {
+        if exp < 0 {
+            out.extend_from_slice(b"0.");
+            out.push_zeros((-exp - 1) as usize);
+            out.extend_from_slice(digits);
+        } else {
+            let int_len = exp as usize + 1;
+            let (int, frac) = digits.split_at(int_len.min(digits.len()));
+            out.extend_from_slice(int);
+            out.push_zeros(int_len - int.len());
+            out.push(b'.');
+            out.extend_from_slice(if frac.is_empty() { b"0" } else { frac });
+        }
+    } else {
+        out.push(digits[0]);
+        out.push(b'.');
+        out.extend_from_slice(if digits.len() > 1 { &digits[1..] } else { b"0" });
+        out.push(b'e');
+        out.push(if exp < 0 { b'-' } else { b'+' });
+        let mut buf = itoa::Buffer::new();
+        let e = buf.format(exp.unsigned_abs());
+        if e.len() < 2 {
+            out.push(b'0');
+        }
+        out.extend_from_slice(e.as_bytes());
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_puts_f64(value: f64) {
+    let mut line = format_float(value);
+    line.push(b'\n');
+    with_stdout(|out| {
+        let _ = out.write_all(line.as_bytes());
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_float_to_s(value: f64) -> *mut RString {
+    RString::new(&[format_float(value).as_bytes()], &[])
+}
+
+/// # Safety
+/// `buf` must come from `pleon_rt_strbuf_new` and not be finished.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_strbuf_push_float(buf: *mut StrBuf, value: f64) {
+    // SAFETY: generated code passes a live builder.
+    unsafe { (*buf).0.extend_from_slice(format_float(value).as_bytes()) };
+}
+
+const I64_END: f64 = 9_223_372_036_854_775_808.0;
+
+// Not Bignum outside i64: like Integer arithmetic, it raises instead (S5).
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_float_to_i(value: f64) -> i64 {
+    if value.is_nan() || value.is_infinite() {
+        let msg = format_float(value);
+        pleon_rt_shutdown();
+        eprintln!(
+            "FloatDomainError: {}",
+            String::from_utf8_lossy(msg.as_bytes())
+        );
+        std::process::exit(1);
+    }
+    // Not `as` alone: it saturates, and Ruby would give a Bignum.
+    if !(-I64_END..I64_END).contains(&value) {
+        pleon_rt_integer_overflow();
+    }
+    value as i64
+}
+
+// Not `i as f64`: Integers above 2**53 would round to equal a nearby Float.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
+    if f.is_nan() {
+        return 2;
+    }
+    if f >= I64_END {
+        return -1;
+    }
+    if f < -I64_END {
+        return 1;
+    }
+    let t = f.trunc();
+    let ti = t as i64;
+    match i.cmp(&ti) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Greater => 1,
+        std::cmp::Ordering::Equal if f > t => -1,
+        std::cmp::Ordering::Equal if f < t => 1,
+        std::cmp::Ordering::Equal => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_math_domain() -> ! {
+    pleon_rt_shutdown();
+    eprintln!("Math::DomainError: Numerical argument is out of domain - sqrt");
+    std::process::exit(1);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_integer_overflow() -> ! {
     pleon_rt_shutdown();
@@ -486,6 +663,46 @@ pub extern "C" fn pleon_rt_integer_overflow() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floats_format_like_ruby() {
+        let cases = [
+            (1.0, "1.0"),
+            (100.0, "100.0"),
+            (-0.0, "-0.0"),
+            (2.5, "2.5"),
+            (1.0 / 3.0, "0.3333333333333333"),
+            (1e14, "100000000000000.0"),
+            (1e15, "1.0e+15"),
+            (1234567890123456.8, "1234567890123456.8"),
+            (1e15 + 1.0, "1.000000000000001e+15"),
+            (1.5e15, "1.5e+15"),
+            (1e20, "1.0e+20"),
+            (1e100, "1.0e+100"),
+            (0.0001, "0.0001"),
+            (0.0001234, "0.0001234"),
+            (0.00001, "1.0e-05"),
+            (1.234e-5, "1.234e-05"),
+            (123_456_789.123_456_79, "123456789.12345679"),
+            (f64::NAN, "NaN"),
+            (f64::INFINITY, "Infinity"),
+            (f64::NEG_INFINITY, "-Infinity"),
+        ];
+        for (x, want) in cases {
+            let out = format_float(x);
+            assert_eq!(std::str::from_utf8(out.as_bytes()).unwrap(), want, "{x:?}");
+        }
+    }
+
+    #[test]
+    fn integer_float_comparison_is_exact() {
+        assert_eq!(pleon_rt_int_float_cmp(1, 1.0), 0);
+        assert_eq!(pleon_rt_int_float_cmp(1, 1.5), -1);
+        assert_eq!(pleon_rt_int_float_cmp(-1, -1.5), 1);
+        assert_eq!(pleon_rt_int_float_cmp((1 << 53) + 1, 9007199254740992.0), 1);
+        assert_eq!(pleon_rt_int_float_cmp(i64::MAX, 9.3e18), -1);
+        assert_eq!(pleon_rt_int_float_cmp(0, f64::NAN), 2);
+    }
 
     fn text(s: *const RString) -> String {
         // SAFETY: tests pass strings the runtime just built.
