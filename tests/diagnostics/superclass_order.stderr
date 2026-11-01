@@ -1,0 +1,1 @@
+tests/diagnostics/superclass_order.rb:1:1: error: `Base` is used before its definition

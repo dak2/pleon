@@ -284,7 +284,8 @@ pub enum Test {
     Truthy,
     Int,
     Bool,
-    Class(u32),
+    // A class ID in `lo..hi`: a class and its subclasses.
+    Class(u32, u32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -478,6 +479,15 @@ pub enum Inst {
 }
 
 pub type Args = SmallVec<[Value; 4]>;
+
+// The table `CallVtable` reads: one function per class ID from `base` on,
+// or `None` for a class no unit defines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vtable {
+    pub symbol: String,
+    pub base: u32,
+    pub entries: Vec<Option<String>>,
+}
 
 type Edge<'a> = (BlockId, &'a [Value]);
 
@@ -816,6 +826,8 @@ impl Function {
             Inst::Test { dst, val, test } => {
                 match test {
                     Test::Truthy => self.nilable(*val)?,
+                    // Not tagged only: an object of a class with subclasses may be one.
+                    Test::Class(..) if self.known(*val)? == Repr::Ptr => {}
                     _ => self.operand(*val, Repr::Tagged)?,
                 }
                 self.operand(*dst, Repr::I8)
@@ -1353,7 +1365,8 @@ impl fmt::Display for Inst {
                 Test::Truthy => write!(f, "truthy {val}"),
                 Test::Int => write!(f, "is.int {val}"),
                 Test::Bool => write!(f, "is.bool {val}"),
-                Test::Class(c) => write!(f, "is.class {val}, {c}"),
+                Test::Class(c, end) if *end == c + 1 => write!(f, "is.class {val}, {c}"),
+                Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
             },
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
@@ -2063,6 +2076,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(array) = node.as_array_node() {
             return Some(self.array(node, &array));
         }
+        if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
+            return self.super_(node);
+        }
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
         let id = NodeId::of(node);
@@ -2102,6 +2118,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         operands.extend(recv);
         self.pass(node, Some(res.0), &vals, &mut operands);
+        self.call(node, res, &operands)
+    }
+
+    // Not through the vtable: `super` names the superclass's method.
+    fn super_(&mut self, node: &Node<'pr>) -> Option<Value> {
+        // Not a call: `super` to Object#initialize has nothing to run.
+        let call = self.table.calls.get(&NodeId::of(node))?;
+        let res = (call.method, call.overload);
+        let mut operands = Args::new();
+        operands.push(self.self_val.expect("checked `super` is in a class"));
+        match front::super_args(node) {
+            Some(args) => {
+                let vals: SmallVec<[Option<Value>; 4]> =
+                    front::flatten_args(args).map(|n| self.expr(&n)).collect();
+                self.pass(node, Some(res.0), &vals, &mut operands);
+            }
+            None => {
+                let table = self.table;
+                for (name, from, to) in table.zsupers[&NodeId::of(node)].iter() {
+                    let v = self.var(name);
+                    let v = if from == to {
+                        v
+                    } else {
+                        self.coerce(v, from, to)
+                    };
+                    operands.extend(v);
+                }
+            }
+        }
         self.call(node, res, &operands)
     }
 
@@ -2572,10 +2617,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(decl) = self.table.decl_of(method) {
             let ret = decl.sig.ret.value_repr();
             let dst = ret.map(|r| self.f.new_value(r));
-            self.push(Inst::CallStatic {
-                dst,
-                func: self.func_id(method),
-                args: operands.iter().copied().collect(),
+            let args = operands.iter().copied().collect();
+            self.push(match self.table.virtuals.get(&NodeId::of(node)) {
+                Some(&slot) => Inst::CallVtable { dst, slot, args },
+                None => Inst::CallStatic {
+                    dst,
+                    func: self.func_id(method),
+                    args,
+                },
             });
             return dst;
         }
@@ -2710,29 +2759,28 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let call = node.as_call_node().expect("`is_a?` is a call");
         let recv_ty = self.ty(&call.receiver().expect("checked `is_a?` has a receiver"));
         let table = self.table;
-        let test = match table.tests.get(&NodeId::of(node)) {
-            None => Err(false),
-            Some(m) if m == recv_ty => Err(true),
-            Some(m) => Ok(m),
-        };
-        let m = match test {
-            Err(val) => return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val }),
-            Ok(m) => m,
+        let m = match table.tests.get(&NodeId::of(node)) {
+            None => return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+            Some(t) if t.always => {
+                return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+            }
+            Some(t) => t,
         };
         let val = recv.expect("a union has a run-time value");
-        let test = match m {
-            Ty::Nil => return self.value(Repr::I8, |dst| Inst::IsNil { dst, val }),
+        let test = match (&m.ty, m.class) {
+            (Ty::Nil, _) => return self.value(Repr::I8, |dst| Inst::IsNil { dst, val }),
             // Not a class check: a nullable pointer holds one class or nil.
-            _ if recv_ty.repr() == Repr::Ptr => {
-                let test = Test::Truthy;
-                return self.value(Repr::I8, |dst| Inst::Test { dst, val, test });
+            (_, None | Some((_, _, true))) if recv_ty.repr() == Repr::Ptr => Test::Truthy,
+            (_, Some((lo, hi, _))) => Test::Class(lo, hi),
+            (Ty::Int, _) => Test::Int,
+            (Ty::Bool, _) => Test::Bool,
+            (Ty::String, _) => {
+                Test::Class(pleon_runtime::CLASS_STRING, pleon_runtime::CLASS_STRING + 1)
             }
-            Ty::Int => Test::Int,
-            Ty::Bool => Test::Bool,
-            Ty::String => Test::Class(pleon_runtime::CLASS_STRING),
-            Ty::Array(_) => Test::Class(pleon_runtime::CLASS_ARRAY),
-            Ty::Instance(c, _) => Test::Class(crate::types::runtime_class_id(*c)),
-            t => unreachable!("no test for {t:?}"),
+            (Ty::Array(_), _) => {
+                Test::Class(pleon_runtime::CLASS_ARRAY, pleon_runtime::CLASS_ARRAY + 1)
+            }
+            (t, _) => unreachable!("no test for {t:?}"),
         };
         self.value(Repr::I8, |dst| Inst::Test { dst, val, test })
     }

@@ -226,6 +226,12 @@ pub fn class_name(class: &ClassNode<'_>) -> String {
     String::from_utf8_lossy(class.name().as_slice()).into_owned()
 }
 
+pub fn superclass_name(class: &ClassNode<'_>) -> Option<String> {
+    let sup = class.superclass()?;
+    let name = sup.as_constant_read_node()?.name();
+    Some(String::from_utf8_lossy(name.as_slice()).into_owned())
+}
+
 const IVAR_OUTSIDE: &str = "instance variables are only supported in a class's methods";
 
 struct Validator<'a, 'u> {
@@ -251,8 +257,11 @@ impl Validator<'_, '_> {
         if class.constant_path().as_constant_read_node().is_none() {
             return self.error(node, "namespaced classes are not supported yet");
         }
-        if class.superclass().is_some() {
-            return self.error(node, "superclasses are not supported yet");
+        if let Some(sup) = class
+            .superclass()
+            .filter(|s| s.as_constant_read_node().is_none())
+        {
+            return self.error(&sup, "a superclass must be a class name");
         }
         if let Some(body) = class.body().filter(|b| b.as_statements_node().is_none()) {
             return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
@@ -464,6 +473,8 @@ impl Validator<'_, '_> {
             for a in args.iter().flat_map(|a| a.arguments().iter()) {
                 self.expr(&a);
             }
+        } else if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
+            self.super_(node);
         } else if node.as_def_node().is_some() {
             self.error(
                 node,
@@ -478,6 +489,40 @@ impl Validator<'_, '_> {
             );
         } else {
             self.error(node, format!("unsupported syntax: {}", kind(node)));
+        }
+    }
+
+    fn super_(&mut self, node: &Node<'_>) {
+        if !self.in_method(node, "`super` is only supported in a class's methods") {
+            return;
+        }
+        let (args, block) = match node.as_super_node() {
+            Some(s) => (s.arguments(), s.block()),
+            None => {
+                let s = node.as_forwarding_super_node().expect("matched");
+                (None, s.block().map(|b| b.as_node()))
+            }
+        };
+        if block.is_some() {
+            return self.error(node, "`super` with a block is not supported yet");
+        }
+        let plain = args
+            .as_ref()
+            .is_none_or(|a| !a.is_contains_splat() && !a.is_contains_forwarding());
+        if !plain {
+            return self.error(node, "`super` takes only positional and keyword arguments");
+        }
+        let all: SmallVec<[Node<'_>; 4]> = args.iter().flat_map(|a| a.arguments().iter()).collect();
+        if let (_, Some(kw)) = split_args(&all) {
+            if let Some(bad) = kw.elements().iter().find(|e| keyword_arg(e).is_none()) {
+                return self.error(
+                    &bad,
+                    "only `name: value` keyword arguments are supported yet",
+                );
+            }
+        }
+        for a in flatten_args(all) {
+            self.expr(&a);
         }
     }
 
@@ -751,8 +796,17 @@ pub fn keyword_args<'pr>(kw: &KeywordHashNode<'pr>) -> SmallVec<[(&'pr [u8], Nod
 
 // The values a call passes, in the order they run: positionals, then keywords.
 pub fn arg_values<'pr>(call: &CallNode<'pr>) -> impl Iterator<Item = Node<'pr>> {
-    let args = call.arguments().into_iter();
-    args.flat_map(|a| a.arguments().iter())
+    flatten_args(
+        call.arguments()
+            .into_iter()
+            .flat_map(|a| a.arguments().iter()),
+    )
+}
+
+pub fn flatten_args<'pr>(
+    args: impl IntoIterator<Item = Node<'pr>>,
+) -> impl Iterator<Item = Node<'pr>> {
+    args.into_iter()
         .flat_map(|a| match a.as_keyword_hash_node() {
             Some(kw) => Values::Keywords(kw.elements().iter()),
             None => Values::One(Some(a)),
@@ -775,6 +829,18 @@ impl<'pr, K: Iterator<Item = Node<'pr>>> Iterator for Values<'pr, K> {
                 .map(|e| keyword_arg(&e).expect("validated keyword").1),
         }
     }
+}
+
+// The arguments of `super(...)` as written; `None` for a bare `super`,
+// which passes the method's own parameters.
+pub fn super_args<'pr>(node: &Node<'pr>) -> Option<SmallVec<[Node<'pr>; 4]>> {
+    let s = node.as_super_node()?;
+    Some(
+        s.arguments()
+            .iter()
+            .flat_map(|a| a.arguments().iter())
+            .collect(),
+    )
 }
 
 pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {

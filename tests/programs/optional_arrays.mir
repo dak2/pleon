@@ -554,13 +554,13 @@ b115(v293: Tagged):
   call.runtime puts_tagged(v293)
   v294 = const 1
   v295 = const 24
-  v296 = const 26
+  v296 = const 32
   v297 = const class []
   v298 = call.runtime alloc(v295, v296, v297)
   call f8(v298, v294)
   v299 = const 2
   v300 = const 24
-  v301 = const 26
+  v301 = const 32
   v302 = const class []
   v303 = call.runtime alloc(v300, v301, v302)
   call f8(v303, v299)

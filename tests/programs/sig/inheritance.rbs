@@ -1,0 +1,35 @@
+class Shape
+  attr_reader name: String
+
+  def initialize: (String name) -> void
+  def area: () -> Integer
+  def describe: () -> String
+  def sides: () -> Integer
+end
+
+class Rect < Shape
+  attr_reader w: Integer
+  attr_reader h: Integer
+
+  def initialize: (Integer w, Integer h) -> void
+  def area: () -> Integer
+  def sides: () -> Integer
+end
+
+class Square < Rect
+  def initialize: (Integer side) -> void
+  def describe: () -> String
+end
+
+class Tri < Shape
+  @base: Integer
+  @height: Integer
+
+  def initialize: (Integer base, Integer height) -> void
+  def area: () -> Integer
+  def sides: () -> Integer
+end
+
+class Object
+  def shape_kind: (Shape s) -> String
+end

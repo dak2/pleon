@@ -27,7 +27,9 @@ use pleon_runtime::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use crate::mir::{self, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value};
+use crate::mir::{
+    self, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value, Vtable,
+};
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,18 @@ fn escape(s: &str) -> String {
     out
 }
 
+// What every unit of a program shares: the symbols other units or the glue
+// reach, and the vtables.
+#[derive(Debug, Default)]
+pub struct Program {
+    pub exported: FxHashSet<String>,
+    pub vtables: Vec<Vtable>,
+}
+
+pub fn vtable_symbol(class: &str, method: &str) -> String {
+    format!("_PLEONvt{}.{}", escape(class), escape(method))
+}
+
 pub struct Codegen {
     machine: TargetMachine,
     opt: OptLevel,
@@ -80,12 +94,12 @@ impl Codegen {
     pub fn emit_unit(
         &self,
         funcs: &[Function],
-        exported: &FxHashSet<String>,
+        program: &Program,
         kind: Artifact,
         out: &Path,
     ) -> Result<(), String> {
         let ctx = Context::create();
-        let unit = self.build_unit(&ctx, funcs, exported)?;
+        let unit = self.build_unit(&ctx, funcs, program)?;
         unit.finish(self.opt == OptLevel::Release, kind, out)
     }
 
@@ -94,17 +108,18 @@ impl Codegen {
     pub fn emit_program_ir(
         &self,
         units: &[Vec<Function>],
-        exported: &FxHashSet<String>,
+        program: &Program,
         out: &Path,
     ) -> Result<(), String> {
         let ctx = Context::create();
         let mut built = units
             .iter()
-            .map(|funcs| self.build_unit(&ctx, funcs, exported));
-        let first = built.next().ok_or("no units")??;
+            .map(|funcs| self.build_unit(&ctx, funcs, program));
+        let mut first = built.next().ok_or("no units")??;
         for unit in built {
             first.module.link_in_module(unit?.module).map_err(err)?;
         }
+        first.define_vtables(&program.vtables);
         first.finish(self.opt == OptLevel::Release, Artifact::Ir, out)
     }
 
@@ -112,13 +127,13 @@ impl Codegen {
         &'ctx self,
         ctx: &'ctx Context,
         funcs: &[Function],
-        exported: &FxHashSet<String>,
+        program: &'ctx Program,
     ) -> Result<Unit<'ctx, 'ctx>, String> {
         mir::validate_unit(funcs)?;
-        let mut unit = Unit::new(ctx, "unit", &self.machine);
+        let mut unit = Unit::new(ctx, "unit", &self.machine, &program.vtables);
         let fns = funcs
             .iter()
-            .map(|f| unit.declare(f, exported))
+            .map(|f| unit.declare(f, &program.exported))
             .collect::<Result<Vec<_>, _>>()?;
         for (f, &func) in funcs.iter().zip(&fns).filter(|(f, _)| !f.external) {
             FnCx::new(&mut unit, f, func, &fns).translate()?;
@@ -126,9 +141,15 @@ impl Codegen {
         Ok(unit)
     }
 
-    pub fn emit_glue(&self, unit_inits: &[String], out: &Path) -> Result<(), String> {
+    pub fn emit_glue(
+        &self,
+        unit_inits: &[String],
+        vtables: &[Vtable],
+        out: &Path,
+    ) -> Result<(), String> {
         let ctx = Context::create();
-        let mut unit = Unit::new(&ctx, "glue", &self.machine);
+        let mut unit = Unit::new(&ctx, "glue", &self.machine, &[]);
+        unit.define_vtables(vtables);
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -249,6 +270,8 @@ struct Unit<'ctx, 'm> {
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
+    vtables: &'m [Vtable],
+    vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -269,7 +292,12 @@ impl OverflowOp {
 }
 
 impl<'ctx, 'm> Unit<'ctx, 'm> {
-    fn new(ctx: &'ctx Context, name: &str, machine: &'m TargetMachine) -> Self {
+    fn new(
+        ctx: &'ctx Context,
+        name: &str,
+        machine: &'m TargetMachine,
+        vtables: &'m [Vtable],
+    ) -> Self {
         let module = ctx.create_module(name);
         module.set_triple(&machine.get_triple());
         module.set_data_layout(&machine.get_target_data().get_data_layout());
@@ -284,6 +312,50 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             strings: FxHashMap::default(),
             classes: FxHashMap::default(),
             gc_top: None,
+            vtables,
+            vtable_globals: FxHashMap::default(),
+        }
+    }
+
+    fn vtable(&mut self, slot: u32) -> Result<(GlobalValue<'ctx>, u32), String> {
+        let vt = self
+            .vtables
+            .get(slot as usize)
+            .ok_or_else(|| format!("no vtable {slot}"))?;
+        if let Some(&g) = self.vtable_globals.get(&slot) {
+            return Ok((g, vt.base));
+        }
+        let ty = self.ptr().array_type(vt.entries.len() as u32);
+        let g = match self.module.get_global(&vt.symbol) {
+            Some(g) => g,
+            None => self.module.add_global(ty, None, &vt.symbol),
+        };
+        self.vtable_globals.insert(slot, g);
+        Ok((g, vt.base))
+    }
+
+    // Not internal: every unit that calls through a table reads it by name.
+    fn define_vtables(&mut self, vtables: &[Vtable]) {
+        let ptr = self.ptr().into_pointer_type();
+        let void_ty = self.ctx.void_type().fn_type(&[], false);
+        for vt in vtables {
+            let entries: Vec<_> = (vt.entries.iter())
+                .map(|e| match e {
+                    Some(name) => {
+                        let f = (self.module.get_function(name))
+                            .unwrap_or_else(|| self.module.add_function(name, void_ty, None));
+                        f.as_global_value().as_pointer_value()
+                    }
+                    None => ptr.const_null(),
+                })
+                .collect();
+            let init = ptr.const_array(&entries);
+            let g = match self.module.get_global(&vt.symbol) {
+                Some(g) => g,
+                None => self.module.add_global(init.get_type(), None, &vt.symbol),
+            };
+            g.set_initializer(&init);
+            g.set_constant(true);
         }
     }
 
@@ -1003,7 +1075,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ok_or_else(|| format!("call to missing function f{}", func.0))?;
                 self.call(f, *dst, args)?;
             }
-            Inst::CallVtable { .. } => return Err("vtable calls are not supported yet".into()),
+            Inst::CallVtable { dst, slot, args } => self.call_vtable(*dst, *slot, args)?,
             Inst::CallRuntime { dst, func, args } => {
                 let f = self.unit.runtime(*func);
                 self.call(f, *dst, args)?;
@@ -1251,12 +1323,18 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     fn test(&mut self, val: Value, test: Test) -> Result<IntValue<'ctx>, String> {
         let i64t = self.unit.ctx.i64_type();
-        let v = match self.get(val)? {
+        let v = match (self.get(val)?, test) {
+            // Not a header load: the object word is 8-byte aligned like a
+            // tagged pointer, so the same check reads its class.
+            (BasicValueEnum::PointerValue(p), Test::Class(lo, hi)) => {
+                let v = self.b().build_ptr_to_int(p, i64t, "").map_err(err)?;
+                return self.class_is(v, lo, hi);
+            }
             // Not a tag check: a nullable pointer is true unless null.
-            BasicValueEnum::PointerValue(p) => {
+            (BasicValueEnum::PointerValue(p), _) => {
                 return self.b().build_is_not_null(p, "").map_err(err);
             }
-            v => v.into_int_value(),
+            (v, _) => v.into_int_value(),
         };
         let bd = self.b();
         let is = |a: u64| bd.build_int_compare(IntPredicate::EQ, v, i64t.const_int(a, false), "");
@@ -1279,15 +1357,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let fixnum = bd
                     .build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
                     .map_err(err)?;
-                let boxed = self.class_is(v, CLASS_INTEGER)?;
+                let boxed = self.class_is(v, CLASS_INTEGER, CLASS_INTEGER + 1)?;
                 self.b().build_or(fixnum, boxed, "").map_err(err)
             }
-            Test::Class(c) => self.class_is(v, c),
+            Test::Class(lo, hi) => self.class_is(v, lo, hi),
         }
     }
 
     // Not a load on every value: only an object word has a header to read.
-    fn class_is(&mut self, v: IntValue<'ctx>, class: u32) -> Result<IntValue<'ctx>, String> {
+    fn class_is(&mut self, v: IntValue<'ctx>, lo: u32, hi: u32) -> Result<IntValue<'ctx>, String> {
         let ctx = self.unit.ctx;
         let (i64t, i32t) = (ctx.i64_type(), ctx.i32_type());
         let entry = self.b().get_insert_block().ok_or("no insert block")?;
@@ -1313,14 +1391,26 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let at = self.field_ptr(p, offset_of!(Header, class_id))?;
         let bd = self.b();
         let id = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
-        let same = bd
-            .build_int_compare(
+        let same = if hi == lo + 1 {
+            bd.build_int_compare(
                 IntPredicate::EQ,
                 id,
-                i32t.const_int(u64::from(class), false),
+                i32t.const_int(u64::from(lo), false),
                 "",
             )
-            .map_err(err)?;
+            .map_err(err)?
+        } else {
+            let off = bd
+                .build_int_sub(id, i32t.const_int(u64::from(lo), false), "")
+                .map_err(err)?;
+            bd.build_int_compare(
+                IntPredicate::ULT,
+                off,
+                i32t.const_int(u64::from(hi - lo), false),
+                "",
+            )
+            .map_err(err)?
+        };
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(join);
         let phi = bd.build_phi(ctx.bool_type(), "").map_err(err)?;
@@ -1369,6 +1459,45 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         self.b()
             .build_int_compare(IntPredicate::NE, v, v.get_type().const_zero(), "")
             .map_err(err)
+    }
+
+    fn call_vtable(&mut self, dst: Option<Value>, slot: u32, args: &[Value]) -> Result<(), String> {
+        let (table, base) = self.unit.vtable(slot)?;
+        let ctx = self.unit.ctx;
+        let (i64t, i32t) = (ctx.i64_type(), ctx.i32_type());
+        let obj = self.get(*args.first().ok_or("a vtable call without self")?)?;
+        let at = self.field_ptr(obj.into_pointer_value(), offset_of!(Header, class_id))?;
+        let ptr = self.unit.ptr();
+        let bd = self.b();
+        let id = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
+        let id = bd.build_int_z_extend(id, i64t, "").map_err(err)?;
+        let index = bd
+            .build_int_sub(id, i64t.const_int(u64::from(base), false), "")
+            .map_err(err)?;
+        // SAFETY: a receiver's class is in the table's subtree, which the checker
+        // resolved from the class hierarchy.
+        let entry = unsafe { bd.build_in_bounds_gep(ptr, table.as_pointer_value(), &[index], "") }
+            .map_err(err)?;
+        let callee = bd
+            .build_load(ptr, entry, "")
+            .map_err(err)?
+            .into_pointer_value();
+        let params: SmallVec<[Repr; 4]> = args.iter().map(|&a| self.f.repr(a)).collect();
+        let ret = dst.map(|d| self.f.repr(d));
+        let fn_ty = self.unit.fn_type(&params, ret);
+        let vals = self.args(args)?;
+        let call = self
+            .b()
+            .build_indirect_call(fn_ty, callee, &vals, "")
+            .map_err(err)?;
+        if let Some(d) = dst {
+            let v = call
+                .try_as_basic_value()
+                .basic()
+                .ok_or_else(|| format!("{d} is the result of a void call"))?;
+            self.set(d, v);
+        }
+        Ok(())
     }
 
     fn call(
@@ -1461,12 +1590,12 @@ mod tests {
 
     fn emit_unit(funcs: &[Function], opt: OptLevel) -> Result<Vec<u8>, String> {
         emit_bytes(opt, |c, out| {
-            c.emit_unit(funcs, &FxHashSet::default(), Artifact::Object, out)
+            c.emit_unit(funcs, &Program::default(), Artifact::Object, out)
         })
     }
 
     fn emit_glue(inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {
-        emit_bytes(opt, |c, out| c.emit_glue(inits, out))
+        emit_bytes(opt, |c, out| c.emit_glue(inits, &[], out))
     }
 
     #[test]
@@ -1671,9 +1800,12 @@ mod tests {
             "s.rbs:1:1".into(),
         );
         let funcs = [caller, Function::external(&callee, false, &decl)];
-        let exported = FxHashSet::from_iter([funcs[0].name.clone()]);
+        let program = Program {
+            exported: FxHashSet::from_iter([funcs[0].name.clone()]),
+            vtables: Vec::new(),
+        };
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
-            c.emit_unit(&funcs, &exported, Artifact::Object, out)
+            c.emit_unit(&funcs, &program, Artifact::Object, out)
         })
         .unwrap();
         let file = object::File::parse(&*bytes).unwrap();

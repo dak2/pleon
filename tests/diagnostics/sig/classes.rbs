@@ -56,3 +56,12 @@ class Shelf
 
   def initialize: () -> void
 end
+
+class Caller
+  def run: () -> Integer
+  def helper: () -> Integer
+end
+
+class Stranger
+  def helper: () -> Integer
+end

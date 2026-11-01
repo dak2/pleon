@@ -75,7 +75,7 @@ b0:
   v59 = const 0
   v60 = const 0
   v61 = const 32
-  v62 = const 27
+  v62 = const 33
   v63 = const class []
   v64 = call.runtime alloc(v61, v62, v63)
   call f8(v64, v58, v59, v60)
@@ -85,7 +85,7 @@ b0:
   v67 = const 0
   v68 = const 2
   v69 = const 32
-  v70 = const 27
+  v70 = const 33
   v71 = const class []
   v72 = call.runtime alloc(v69, v70, v71)
   call f8(v72, v67, v66, v68)
@@ -95,7 +95,7 @@ b0:
   v75 = const 2
   v76 = const 3
   v77 = const 32
-  v78 = const 27
+  v78 = const 33
   v79 = const class []
   v80 = call.runtime alloc(v77, v78, v79)
   call f8(v80, v74, v75, v76)
@@ -109,7 +109,7 @@ b0:
   v87 = const 0
   v88 = const 0
   v89 = const 32
-  v90 = const 27
+  v90 = const 33
   v91 = const class []
   v92 = call.runtime alloc(v89, v90, v91)
   call f8(v92, v86, v87, v88)
@@ -123,7 +123,7 @@ b0:
   v99 = const 0
   v100 = const 0
   v101 = const 32
-  v102 = const 27
+  v102 = const 33
   v103 = const class []
   v104 = call.runtime alloc(v101, v102, v103)
   call f8(v104, v98, v99, v100)
@@ -359,7 +359,7 @@ b6(v8: I64):
   v12 = iadd.ovf v11, v8 else b7
   v13 = const 3
   v14 = const 32
-  v15 = const 27
+  v15 = const 33
   v16 = const class []
   v17 = call.runtime alloc(v14, v15, v16)
   call f8(v17, v10, v12, v13)

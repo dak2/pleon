@@ -62,3 +62,14 @@ class Node
   def size: () -> Integer
   attr_reader label: String
 end
+
+class Greeter
+  def hi: () -> String
+end
+
+class Counted < Greeter
+  @n: Integer
+
+  def initialize: (Integer n) -> void
+  def show: () -> String
+end
