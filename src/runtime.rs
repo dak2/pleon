@@ -799,6 +799,13 @@ pub extern "C" fn pleon_rt_step_error(step: i64) -> ! {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_negative_size() -> ! {
+    pleon_rt_shutdown();
+    eprintln!("ArgumentError: negative array size");
+    std::process::exit(1);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_integer_overflow() -> ! {
     pleon_rt_shutdown();
     eprintln!("RangeError: integer overflow");

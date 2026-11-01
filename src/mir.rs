@@ -70,10 +70,11 @@ pub enum RuntimeFn {
     RangeSum,
     StepError,
     ArraySlot,
+    NegativeSize,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 44;
+    pub const COUNT: usize = 45;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -121,6 +122,7 @@ impl RuntimeFn {
             RuntimeFn::RangeSum => "pleon_rt_range_sum",
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
+            RuntimeFn::NegativeSize => "pleon_rt_negative_size",
         }
     }
 
@@ -130,6 +132,7 @@ impl RuntimeFn {
             | RuntimeFn::Shutdown
             | RuntimeFn::IntegerOverflow
             | RuntimeFn::ZeroDivision
+            | RuntimeFn::NegativeSize
             | RuntimeFn::MathDomain => &[],
             RuntimeFn::PutsF64 | RuntimeFn::FloatToS | RuntimeFn::FloatToI => &[Repr::F64],
             RuntimeFn::IntFloatCmp => &[Repr::I64, Repr::F64],
@@ -230,6 +233,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
+                | RuntimeFn::NegativeSize
         )
     }
 
@@ -251,6 +255,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::StepError
+                | RuntimeFn::NegativeSize
         )
     }
 
@@ -302,6 +307,23 @@ impl CmpOp {
             CmpOp::Gt => "ogt",
             CmpOp::Ge => "oge",
             CmpOp::Ult => "invalid",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitOp {
+    And,
+    Or,
+    Xor,
+}
+
+impl BitOp {
+    fn name(self) -> &'static str {
+        match self {
+            BitOp::And => "iand",
+            BitOp::Or => "ior",
+            BitOp::Xor => "ixor",
         }
     }
 }
@@ -419,8 +441,19 @@ pub enum Inst {
         a: Value,
         b: Value,
     },
+    ISubNsw {
+        dst: Value,
+        a: Value,
+        b: Value,
+    },
     ISubWrap {
         dst: Value,
+        a: Value,
+        b: Value,
+    },
+    Select {
+        dst: Value,
+        cond: Value,
         a: Value,
         b: Value,
     },
@@ -452,6 +485,22 @@ pub enum Inst {
         dst: Value,
         a: Value,
         b: Value,
+    },
+    IBit {
+        dst: Value,
+        op: BitOp,
+        a: Value,
+        b: Value,
+    },
+    // Not LLVM's shifts: a negative count shifts the other way, a right
+    // shift past the width gives the sign, and a left one that loses bits
+    // overflows, like Ruby's `<<` and `>>` before a Bignum.
+    IShift {
+        dst: Value,
+        left: bool,
+        a: Value,
+        b: Value,
+        on_ovf: BlockId,
     },
     ICmp {
         dst: Value,
@@ -526,8 +575,24 @@ pub enum Inst {
         arr: Value,
         index: Value,
     },
+    // Not `ArrayFetch`: yields the index, counted from the start, for a store to reuse.
+    ArrayIndex {
+        dst: Value,
+        arr: Value,
+        index: Value,
+    },
     ArrayPush {
         arr: Value,
+        val: Value,
+    },
+    // Not reloaded per store: a fill loop that calls nothing keeps the buffer.
+    ArrayData {
+        dst: Value,
+        arr: Value,
+    },
+    DataSet {
+        data: Value,
+        index: Value,
         val: Value,
     },
     // Not bounds-checked: callers test the index against the length first.
@@ -658,12 +723,17 @@ impl Inst {
             | Inst::Unbox { dst, .. }
             | Inst::Test { dst, .. }
             | Inst::IAddNsw { dst, .. }
+            | Inst::ISubNsw { dst, .. }
             | Inst::ISubWrap { dst, .. }
+            | Inst::Select { dst, .. }
+            | Inst::ArrayData { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
             | Inst::IMulOvf { dst, .. }
             | Inst::IDivOvf { dst, .. }
             | Inst::IMod { dst, .. }
+            | Inst::IBit { dst, .. }
+            | Inst::IShift { dst, .. }
             | Inst::ICmp { dst, .. }
             | Inst::BNot { dst, .. }
             | Inst::HasBit { dst, .. }
@@ -676,6 +746,7 @@ impl Inst {
             | Inst::ClosureGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
+            | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
@@ -688,6 +759,7 @@ impl Inst {
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
+            | Inst::DataSet { .. }
             | Inst::SlotSet { .. }
             | Inst::ArraySetLen { .. }
             | Inst::EntrySet { .. }
@@ -696,6 +768,17 @@ impl Inst {
             | Inst::Branch { .. }
             | Inst::Return { .. }
             | Inst::Unreachable => None,
+        }
+    }
+
+    pub fn may_resize(&self) -> bool {
+        match self {
+            Inst::CallStatic { .. }
+            | Inst::CallVtable { .. }
+            | Inst::CallIndirect { .. }
+            | Inst::ArraySetLen { .. } => true,
+            Inst::CallRuntime { func, .. } => !func.noreturn(),
+            _ => false,
         }
     }
 
@@ -721,6 +804,7 @@ impl Inst {
                 | Inst::IvarGet { obj: a, .. }
                 | Inst::ClosureGet { obj: a, .. }
                 | Inst::ArrayLen { arr: a, .. }
+                | Inst::ArrayData { arr: a, .. }
                 | Inst::HashLen { hash: a, .. }
                 | Inst::EntryGet { entry: a, .. }
                 | Inst::FUnary { a, .. }
@@ -732,10 +816,19 @@ impl Inst {
                 Inst::ArraySet { arr, index, val } => {
                     (Some(*arr), Some(*val), std::slice::from_ref(index), &[])
                 }
+                Inst::DataSet { data, index, val } => {
+                    (Some(*data), Some(*val), std::slice::from_ref(index), &[])
+                }
+                Inst::Select { cond, a, b, .. } => {
+                    (Some(*cond), Some(*a), std::slice::from_ref(b), &[])
+                }
                 Inst::ArrayFetch {
                     arr: a, index: b, ..
                 }
                 | Inst::ArrayGet {
+                    arr: a, index: b, ..
+                }
+                | Inst::ArrayIndex {
                     arr: a, index: b, ..
                 }
                 | Inst::ArrayPush { arr: a, val: b }
@@ -750,12 +843,15 @@ impl Inst {
                 | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
 
                 Inst::IAddNsw { a, b, .. }
+                | Inst::ISubNsw { a, b, .. }
                 | Inst::ISubWrap { a, b, .. }
                 | Inst::IAddOvf { a, b, .. }
                 | Inst::ISubOvf { a, b, .. }
                 | Inst::IMulOvf { a, b, .. }
                 | Inst::IDivOvf { a, b, .. }
                 | Inst::IMod { a, b, .. }
+                | Inst::IBit { a, b, .. }
+                | Inst::IShift { a, b, .. }
                 | Inst::ICmp { a, b, .. }
                 | Inst::FBin { a, b, .. }
                 | Inst::FCmp { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
@@ -778,7 +874,8 @@ impl Inst {
             Inst::IAddOvf { on_ovf, .. }
             | Inst::ISubOvf { on_ovf, .. }
             | Inst::IMulOvf { on_ovf, .. }
-            | Inst::IDivOvf { on_ovf, .. } => Some(*on_ovf),
+            | Inst::IDivOvf { on_ovf, .. }
+            | Inst::IShift { on_ovf, .. } => Some(*on_ovf),
             _ => None,
         }
     }
@@ -1015,12 +1112,15 @@ impl Function {
                 self.operand(*dst, Repr::I8)
             }
             Inst::IAddNsw { dst, a, b }
+            | Inst::ISubNsw { dst, a, b }
             | Inst::ISubWrap { dst, a, b }
             | Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
             | Inst::IMulOvf { dst, a, b, .. }
             | Inst::IDivOvf { dst, a, b, .. }
-            | Inst::IMod { dst, a, b } => [dst, a, b]
+            | Inst::IMod { dst, a, b }
+            | Inst::IBit { dst, a, b, .. }
+            | Inst::IShift { dst, a, b, .. } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::I64)),
             // Not only integers: symbols compare by address.
@@ -1073,12 +1173,32 @@ impl Function {
                 self.operand(*index, Repr::I64)?;
                 self.element(*dst)
             }
+            Inst::ArrayIndex { dst, arr, index } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*index, Repr::I64)?;
+                self.operand(*dst, Repr::I64)
+            }
             Inst::ArrayPush { arr, val } | Inst::ArrayInit { arr, val, .. } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.element(*val)
             }
             Inst::ArraySet { arr, index, val } => {
                 self.operand(*arr, Repr::Ptr)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*val)
+            }
+            Inst::Select { dst, cond, a, b } => {
+                self.operand(*cond, Repr::I8)?;
+                [dst, a, b]
+                    .iter()
+                    .try_for_each(|&&v| self.operand(v, Repr::I64))
+            }
+            Inst::ArrayData { dst, arr } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*dst, Repr::Raw)
+            }
+            Inst::DataSet { data, index, val } => {
+                self.operand(*data, Repr::Raw)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*val)
             }
@@ -1601,7 +1721,11 @@ impl fmt::Display for Inst {
                 Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
             },
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
+            Inst::ISubNsw { a, b, .. } => write!(f, "isub.nsw {a}, {b}"),
             Inst::ISubWrap { a, b, .. } => write!(f, "isub.wrap {a}, {b}"),
+            Inst::Select { cond, a, b, .. } => write!(f, "select {cond}, {a}, {b}"),
+            Inst::ArrayData { arr, .. } => write!(f, "array.data {arr}"),
+            Inst::DataSet { data, index, val } => write!(f, "data.set {data}, {index}, {val}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
@@ -1609,6 +1733,13 @@ impl fmt::Display for Inst {
                 write!(f, "idiv.floor.ovf {a}, {b} else {on_ovf}")
             }
             Inst::IMod { a, b, .. } => write!(f, "imod.floor {a}, {b}"),
+            Inst::IBit { op, a, b, .. } => write!(f, "{} {a}, {b}", op.name()),
+            Inst::IShift {
+                left, a, b, on_ovf, ..
+            } => {
+                let op = if *left { "ishl" } else { "ishr" };
+                write!(f, "{op}.ovf {a}, {b} else {on_ovf}")
+            }
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
             Inst::HasBit { mask, bit, .. } => write!(f, "hasbit {mask}, {bit}"),
@@ -1625,6 +1756,7 @@ impl fmt::Display for Inst {
             }
             Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
             Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
+            Inst::ArrayIndex { arr, index, .. } => write!(f, "array.index {arr}, {index}"),
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
             Inst::ArraySet { arr, index, val } => write!(f, "array.set {arr}, {index}, {val}"),
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
@@ -2131,7 +2263,9 @@ struct Lower<'a, 'pr> {
     cur: BlockId,
     ovf: Option<BlockId>,
     zero_div: Option<BlockId>,
+    clobbers: u32,
     math_domain: Option<BlockId>,
+    negative_size: Option<BlockId>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
@@ -2152,7 +2286,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             cur: BlockId(0),
             ovf: None,
             zero_div: None,
+            clobbers: 0,
             math_domain: None,
+            negative_size: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
@@ -2202,6 +2338,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn push(&mut self, inst: Inst) {
+        self.clobbers += inst.may_resize() as u32;
         let cur = self.cur;
         self.f.block_mut(cur).insts.push(inst);
     }
@@ -2457,9 +2594,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => var,
             }
             .expect("checked Integer local");
-            let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let res = self.resolved(node);
-            let v = self.call(node, (res.method, res.overload), &[recv, arg]);
+            let arg = self.expr(&w.value());
+            let v = self.call_resolved(node, smallvec![recv], &[arg]);
             let stored = match table.widened.get(&NodeId::of(node)) {
                 Some(to) => self.coerce(v, self.ty(node), to),
                 None => v,
@@ -2475,11 +2611,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.ivar_set(node, v);
             return v;
         }
+        if let Some(w) = node.as_index_operator_write_node() {
+            return self.index_operator_write(node, &w);
+        }
         if let Some(w) = node.as_instance_variable_operator_write_node() {
             let recv = self.ivar_get(node).expect("checked Integer ivar");
-            let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let res = self.resolved(node);
-            let v = self.call(node, (res.method, res.overload), &[recv, arg]);
+            let arg = self.expr(&w.value());
+            let v = self.call_resolved(node, smallvec![recv], &[arg]);
             self.ivar_set(node, v);
             return v;
         }
@@ -2565,6 +2703,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let mut operands = Args::new();
         let id = NodeId::of(node);
+        let res = self.table.calls.get(&id);
+        if res.map(|r| r.method) == Some(MethodId::ARRAY_NEW) {
+            return self.array_new(node, &call);
+        }
         let receiver = call.receiver();
         let new = receiver
             .as_ref()
@@ -2576,7 +2718,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.pass(node, new.init, &vals, &mut operands);
             return Some(self.new_(new, operands));
         }
-        let res = self.resolved(node);
+        let res = res.expect("resolved call");
         if let Some(r) = receiver
             .as_ref()
             .filter(|r| is_range_method(res.method) && matches!(self.ty(r), Ty::Range(_)))
@@ -2613,15 +2755,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.iterate(node, res.method, &operands, &block);
         }
         operands.extend(recv);
-        self.pass(node, Some(res.method), &vals, &mut operands);
+        self.call_resolved(node, operands, &vals)
+    }
+
+    // Not a test on the last member: the checker proved the value is one of
+    // them, so whatever the others reject is it.
+    fn call_resolved(
+        &mut self,
+        node: &Node<'pr>,
+        mut operands: Args,
+        vals: &[Option<Value>],
+    ) -> Option<Value> {
+        let res = self.resolved(node);
+        self.pass(node, Some(res.method), vals, &mut operands);
         if let Some(arms) = res.arms.as_deref() {
             return self.union_call(node, &arms.0, &operands);
         }
         self.call(node, (res.method, res.overload), &operands)
     }
 
-    // Not a test on the last member: the checker proved the value is one of
-    // them, so whatever the others reject is it.
     fn union_call(
         &mut self,
         node: &Node<'pr>,
@@ -3494,7 +3646,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let Ty::Hash(kv) = self.ty(&call.receiver().expect("checked receiver")) else {
             unreachable!("checked Hash receiver")
         };
-        let (k, v) = (&kv.0, &kv.1);
+        let out = self.ty(node);
+        self.hash_op(&kv.0, &kv.1, out, method, overload, operands)
+    }
+
+    fn hash_op(
+        &mut self,
+        k: &Ty,
+        v: &Ty,
+        out: &Ty,
+        method: MethodId,
+        overload: u32,
+        operands: &[Value],
+    ) -> Option<Value> {
         let hash = operands[0];
         match method {
             MethodId::HASH_SIZE => {
@@ -3550,7 +3714,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if method == MethodId::HASH_KEY_P {
             return Some(found);
         }
-        let out = self.ty(node);
         let (t, e) = self.split(found);
         let before = self.vars.clone();
         self.cur = t;
@@ -3585,6 +3748,99 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let miss = self.arm(miss, Vec::new());
         self.join([hit, miss], out.value_repr())
+    }
+
+    fn array_new(&mut self, node: &Node<'pr>, call: &ruby_prism::CallNode<'pr>) -> Option<Value> {
+        let Ty::Array(elem) = self.ty(node) else {
+            unreachable!("checked `Array.new` builds an Array")
+        };
+        let kind = i64::from(elem.array_elem_kind().expect("checked storable element"));
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: kind });
+        let args: SmallVec<[Option<Value>; 2]> =
+            front::arg_values(call).map(|a| self.expr(&a)).collect();
+        let Some(&Some(n)) = args.first() else {
+            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::ArrayNew,
+                args: smallvec![zero, kind],
+            }));
+        };
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let negative = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Lt,
+            a: n,
+            b: zero,
+        });
+        let raise = self.raise_block(|cx| &mut cx.negative_size, RuntimeFn::NegativeSize);
+        self.branch_to(negative, raise);
+        let block = self.block_of(call);
+        // Not `ArrayNew` for a block: the length must stay below what is stored,
+        // since the block can collect.
+        let func = if block.is_some() {
+            RuntimeFn::ArrayWithCapacity
+        } else {
+            RuntimeFn::ArrayNew
+        };
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func,
+            args: smallvec![n, kind],
+        });
+        let sink = block.as_ref().map(|_| self.push_sink(node));
+        let assigned = match &block {
+            Some(b) => Assigned::of(b, self.blk()),
+            None => Assigned(FxHashSet::default(), false, None),
+        };
+        let fill = args.get(1).copied().flatten();
+        let elem_repr = elem.value_repr();
+        let data = block
+            .is_none()
+            .then(|| self.value(Repr::Raw, |dst| Inst::ArrayData { dst, arr }));
+        self.counted_loop(
+            &assigned,
+            zero,
+            None,
+            |cx, i| {
+                cx.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Lt,
+                    a: i,
+                    b: n,
+                })
+            },
+            |cx, i| match (&block, sink, data) {
+                (Some(b), Some(sink), _) => {
+                    let val = cx.run_block(b, &[Some(i)], elem_repr, sink);
+                    if cx.live {
+                        let val = val.expect("checked element with a value");
+                        cx.push(Inst::ArraySet { arr, index: i, val });
+                        let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+                        let len = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: one });
+                        cx.push(Inst::ArraySetLen { arr, len });
+                    }
+                }
+                (_, _, Some(data)) => {
+                    let val = fill.expect("checked element with a value");
+                    cx.push(Inst::DataSet {
+                        data,
+                        index: i,
+                        val,
+                    });
+                }
+                _ => unreachable!("a fill loop has no block"),
+            },
+        );
+        match sink {
+            Some(_) => {
+                let repr = self.ty(node).value_repr();
+                let ret = &self.table.calls[&NodeId::of(node)].sig.ret;
+                let v = self.widen_ret(Some(arr), ret, node);
+                self.close_sink(v, repr)
+            }
+            None => Some(arr),
+        }
     }
 
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
@@ -3817,6 +4073,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let a = operands[0];
             return Some(self.node_value(node, |dst| Inst::BNot { dst, a }));
         }
+        if let Some(v) = self.integer(method, operands) {
+            return Some(v);
+        }
         if let Some(v) = self.numeric(method, overload, operands) {
             return Some(v);
         }
@@ -3979,6 +4238,69 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(v);
         }
         Some(self.float_to_int(v))
+    }
+
+    fn integer(&mut self, method: MethodId, ops: &[Value]) -> Option<Value> {
+        let a = ops[0];
+        let int = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+        let bit = |cx: &mut Self, op, a, b| cx.value(Repr::I64, |dst| Inst::IBit { dst, op, a, b });
+        let test = |cx: &mut Self, op, a, val| {
+            let b = int(cx, val);
+            cx.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b })
+        };
+        Some(match method {
+            MethodId::INTEGER_AND => bit(self, BitOp::And, a, ops[1]),
+            MethodId::INTEGER_OR => bit(self, BitOp::Or, a, ops[1]),
+            MethodId::INTEGER_XOR => bit(self, BitOp::Xor, a, ops[1]),
+            MethodId::INTEGER_INVERT => {
+                let ones = int(self, -1);
+                bit(self, BitOp::Xor, a, ones)
+            }
+            MethodId::INTEGER_SHL | MethodId::INTEGER_SHR => {
+                let (b, on_ovf) = (ops[1], self.ovf_block());
+                let left = method == MethodId::INTEGER_SHL;
+                self.value(Repr::I64, |dst| Inst::IShift {
+                    dst,
+                    left,
+                    a,
+                    b,
+                    on_ovf,
+                })
+            }
+            MethodId::INTEGER_ABS => {
+                let is_min = test(self, CmpOp::Eq, a, i64::MIN);
+                let on_ovf = self.ovf_block();
+                self.branch_to(is_min, on_ovf);
+                let negative = test(self, CmpOp::Lt, a, 0);
+                let zero = int(self, 0);
+                let negated = self.value(Repr::I64, |dst| Inst::ISubNsw { dst, a: zero, b: a });
+                self.value(Repr::I64, |dst| Inst::Select {
+                    dst,
+                    cond: negative,
+                    a: negated,
+                    b: a,
+                })
+            }
+            MethodId::INTEGER_EVEN | MethodId::INTEGER_ODD => {
+                let one = int(self, 1);
+                let low = bit(self, BitOp::And, a, one);
+                let op = if method == MethodId::INTEGER_EVEN {
+                    CmpOp::Eq
+                } else {
+                    CmpOp::Ne
+                };
+                test(self, op, low, 0)
+            }
+            MethodId::INTEGER_ZERO => test(self, CmpOp::Eq, a, 0),
+            MethodId::INTEGER_SUCC | MethodId::INTEGER_PRED => {
+                let (b, on_ovf) = (int(self, 1), self.ovf_block());
+                self.value(Repr::I64, |dst| match method {
+                    MethodId::INTEGER_SUCC => Inst::IAddOvf { dst, a, b, on_ovf },
+                    _ => Inst::ISubOvf { dst, a, b, on_ovf },
+                })
+            }
+            _ => return None,
+        })
     }
 
     // Not `fptosi` alone: out of range or NaN it is poison, and Ruby raises there.
@@ -4235,6 +4557,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let call = node.as_call_node().expect("`[]=` is a call");
         let recv = call.receiver().expect("checked receiver");
         let pad = matches!(self.ty(&recv), Ty::Array(e) if e.has_nil());
+        self.array_store(arr, index, val, pad);
+        val
+    }
+
+    fn array_store(&mut self, arr: Value, index: Value, val: Value, pad: bool) {
         let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -4314,7 +4641,103 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.join([push, wrapped, slow], None);
         let e = self.arm(None, Vec::new());
         self.join([t, e], None);
-        val
+    }
+
+    // Not re-reading after the right side: like Ruby, it is evaluated after
+    // the element is read, and the store finds the slot again.
+    fn index_operator_write(
+        &mut self,
+        node: &Node<'pr>,
+        w: &ruby_prism::IndexOperatorWriteNode<'pr>,
+    ) -> Option<Value> {
+        let recv_node = w.receiver().expect("checked receiver");
+        let index = (w.arguments().and_then(|a| a.arguments().first())).expect("checked index");
+        let recv = self.expr(&recv_node).expect("checked container");
+        let key = self.expr(&index).expect("checked index with a value");
+        let recv_ty = self.ty(&recv_node);
+        match recv_ty {
+            Ty::Array(elem) => {
+                let at = self.value(Repr::I64, |dst| Inst::ArrayIndex {
+                    dst,
+                    arr: recv,
+                    index: key,
+                });
+                let cur = self.value(elem.repr(), |dst| Inst::ArrayGet {
+                    dst,
+                    arr: recv,
+                    index: at,
+                });
+                let before = self.clobbers;
+                let rhs = self.expr(&w.value());
+                let v = self
+                    .call_resolved(node, smallvec![cur], &[rhs])
+                    .expect("checked element with a value");
+                if self.clobbers == before {
+                    self.push(Inst::ArraySet {
+                        arr: recv,
+                        index: at,
+                        val: v,
+                    });
+                } else {
+                    self.array_store(recv, key, v, false);
+                }
+                Some(v)
+            }
+            Ty::Hash(kv) => {
+                let (k, v_ty) = (&kv.0, &kv.1);
+                let (find, error) = match k.repr() {
+                    Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
+                    _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
+                };
+                let index = self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: find,
+                    args: smallvec![recv, key],
+                });
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                let found = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Ge,
+                    a: index,
+                    b: zero,
+                });
+                let (hit, miss) = self.split(found);
+                self.cur = miss;
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: error,
+                    args: smallvec![recv, key],
+                });
+                self.push(Inst::Unreachable);
+                self.cur = hit;
+                let entry = self.value(Repr::Raw, |dst| Inst::HashEntry {
+                    dst,
+                    hash: recv,
+                    index,
+                });
+                let cur = self.value(v_ty.repr(), |dst| Inst::EntryGet {
+                    dst,
+                    entry,
+                    word: 1,
+                });
+                let before = self.clobbers;
+                let rhs = self.expr(&w.value());
+                let v = self
+                    .call_resolved(node, smallvec![cur], &[rhs])
+                    .expect("checked value with a value");
+                if self.clobbers == before {
+                    self.push(Inst::EntrySet {
+                        entry,
+                        word: 1,
+                        val: v,
+                    });
+                } else {
+                    self.hash_store(recv, k, key, v);
+                }
+                Some(v)
+            }
+            _ => unreachable!("checked Array or Hash receiver"),
+        }
     }
 
     // Not `ArrayFetch`: outside the array Ruby gives nil instead of raising.

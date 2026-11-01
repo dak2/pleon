@@ -1,0 +1,20 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 3
+  v2 = ishl.ovf v0, v1 else b1
+  v3 = const 4
+  v4 = ior v2, v3
+  call.runtime puts_i64(v4)
+  v5 = const 1
+  v6 = ishr.ovf v4, v5 else b1
+  v7 = const 5
+  v8 = iand v6, v7
+  v9 = const 7
+  v10 = ixor v8, v9
+  call.runtime puts_i64(v10)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}

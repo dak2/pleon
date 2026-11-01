@@ -1,0 +1,36 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = const 3
+  v2 = ishl.ovf v0, v1 else b1
+  call.runtime puts_i64(v2)
+  v3 = const 61
+  v4 = ishl.ovf v0, v3 else b1
+  call.runtime puts_i64(v4)
+  v5 = const 1
+  v6 = ishr.ovf v0, v5 else b1
+  call.runtime puts_i64(v6)
+  v7 = const 63
+  v8 = ishr.ovf v0, v7 else b1
+  call.runtime puts_i64(v8)
+  v9 = const -3
+  v10 = const 3
+  v11 = ishl.ovf v9, v10 else b1
+  call.runtime puts_i64(v11)
+  v12 = const 1
+  v13 = ishr.ovf v9, v12 else b1
+  call.runtime puts_i64(v13)
+  v14 = const 63
+  v15 = ishr.ovf v9, v14 else b1
+  call.runtime puts_i64(v15)
+  v16 = const 64
+  v17 = ishr.ovf v9, v16 else b1
+  call.runtime puts_i64(v17)
+  v18 = const 0
+  v19 = ishl.ovf v0, v18 else b1
+  call.runtime puts_i64(v19)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}

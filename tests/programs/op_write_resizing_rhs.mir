@@ -1,0 +1,156 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 0
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 1
+  v4 = const 5
+  v5 = call.runtime hash_insert(v2, v3)
+  v6 = hash.entry v2, v5
+  entry.setvalue v6, v4
+  v7 = const 1
+  v8 = call.runtime hash_find(v2, v7)
+  v9 = const 0
+  v10 = icmp.sge v8, v9
+  br v10, b1, b2
+b1:
+  v11 = hash.entry v2, v8
+  v12 = entry.value v11
+  v13 = call f1(v2)
+  v14 = iadd.ovf v12, v13 else b3
+  v15 = call.runtime hash_insert(v2, v7)
+  v16 = hash.entry v2, v15
+  entry.setvalue v16, v14
+  v17 = const 1
+  v18 = call.runtime hash_find(v2, v17)
+  v19 = const 0
+  v20 = icmp.sge v18, v19
+  br v20, b4, b5
+b2:
+  call.runtime key_error(v2, v7)
+  unreachable
+b3:
+  call.runtime integer_overflow()
+  unreachable
+b4:
+  v21 = hash.entry v2, v18
+  v22 = entry.value v21
+  jump b6(v22)
+b5:
+  call.runtime key_error(v2, v17)
+  unreachable
+b6(v23: I64):
+  call.runtime puts_i64(v23)
+  v24 = hash.len v2
+  call.runtime puts_i64(v24)
+  v25 = const 1
+  v26 = const 2
+  v27 = const 3
+  v28 = const 3
+  v29 = const 0
+  v30 = call.runtime array_new(v28, v29)
+  array.init v30, 0, v25
+  array.init v30, 1, v26
+  array.init v30, 2, v27
+  v31 = const 2
+  v32 = array.index v30, v31
+  v33 = array.get v30, v32
+  v34 = call f2(v30)
+  v35 = iadd.ovf v33, v34 else b3
+  v36 = array.len v30
+  v37 = icmp.ult v31, v36
+  br v37, b7, b8
+b7:
+  array.set v30, v31, v35
+  jump b15
+b8:
+  v38 = icmp.eq v31, v36
+  br v38, b9, b10
+b9:
+  array.push v30, v35
+  jump b14
+b10:
+  v39 = const 0
+  v40 = icmp.slt v31, v39
+  br v40, b11, b12
+b11:
+  v41 = iadd.nsw v31, v36
+  v42 = icmp.ult v41, v36
+  br v42, b13, b12
+b12:
+  v43 = const 0
+  v44 = call.runtime array_slot(v30, v31, v43)
+  slot.set v44, v35
+  jump b14
+b13:
+  array.set v30, v41, v35
+  jump b14
+b14:
+  jump b15
+b15:
+  call.runtime puts_array(v30)
+  v45 = const 1
+  v46 = const 2
+  v47 = const 3
+  v48 = const 3
+  v49 = const 0
+  v50 = call.runtime array_new(v48, v49)
+  array.init v50, 0, v45
+  array.init v50, 1, v46
+  array.init v50, 2, v47
+  v51 = const -1
+  v52 = array.index v50, v51
+  v53 = array.get v50, v52
+  v54 = const 10
+  v55 = iadd.ovf v53, v54 else b3
+  array.set v50, v52, v55
+  v56 = const 0
+  v57 = array.index v50, v56
+  v58 = array.get v50, v57
+  v59 = const 1
+  v60 = iadd.ovf v58, v59 else b3
+  array.set v50, v57, v60
+  call.runtime puts_array(v50)
+  ret
+}
+fn grow {
+b0(v0: Ptr):
+  v1 = const 10
+  jump b1(v1)
+b1(v2: I64):
+  v3 = const 40
+  v4 = icmp.slt v2, v3
+  br v4, b2, b3
+b2:
+  v5 = call.runtime hash_insert(v0, v2)
+  v6 = hash.entry v0, v5
+  entry.setvalue v6, v2
+  v7 = const 1
+  v8 = iadd.ovf v2, v7 else b4
+  jump b1(v8)
+b3:
+  v9 = const 1
+  ret v9
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn shrink {
+b0(v0: Ptr):
+  v1 = array.len v0
+  v2 = const -1
+  v3 = iadd.nsw v1, v2
+  v4 = icmp.ult v3, v1
+  br v4, b1, b2
+b1:
+  v5 = array.get v0, v3
+  array.setlen v0, v3
+  v6 = box.int v5
+  jump b3(v6)
+b2:
+  v7 = const nil
+  jump b3(v7)
+b3(v8: Tagged):
+  v9 = const 10
+  ret v9
+}

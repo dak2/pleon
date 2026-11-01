@@ -1,0 +1,35 @@
+fn main {
+b0:
+  v0 = const -5
+  v1 = call f1(v0)
+  call.runtime puts_i64(v1)
+  v2 = const 5
+  v3 = call f1(v2)
+  call.runtime puts_i64(v3)
+  v4 = const 0
+  v5 = call f1(v4)
+  call.runtime puts_i64(v5)
+  v6 = const -9223372036854775807
+  v7 = call f1(v6)
+  call.runtime puts_i64(v7)
+  v8 = const 9223372036854775807
+  v9 = call f1(v8)
+  call.runtime puts_i64(v9)
+  ret
+}
+fn magnitude {
+b0(v0: I64):
+  v1 = const -9223372036854775808
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  v3 = const 0
+  v4 = icmp.slt v0, v3
+  v5 = const 0
+  v6 = isub.nsw v5, v0
+  v7 = select v4, v6, v0
+  ret v7
+}

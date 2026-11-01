@@ -28,7 +28,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::mir::{
-    self, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value, Vtable,
+    self, BitOp, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value, Vtable,
 };
 use crate::types::Repr;
 
@@ -954,6 +954,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.b().build_int_nsw_add(a, b, "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::ISubNsw { dst, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let v = self.b().build_int_nsw_sub(a, b, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::Select { dst, cond, a, b } => {
+                let c = self.truthy(*cond)?;
+                let (a, b) = (self.get(*a)?, self.get(*b)?);
+                let v = self.b().build_select(c, a, b, "").map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::ISubWrap { dst, a, b } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let v = self.b().build_int_sub(a, b, "").map_err(err)?;
@@ -1009,6 +1020,88 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .map_err(err)?
                     .into_int_value();
                 let v = bd.build_int_add(r, add, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IBit { dst, op, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let bd = self.b();
+                let v = match op {
+                    BitOp::And => bd.build_and(a, b, ""),
+                    BitOp::Or => bd.build_or(a, b, ""),
+                    BitOp::Xor => bd.build_xor(a, b, ""),
+                }
+                .map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IShift {
+                dst,
+                left,
+                a,
+                b,
+                on_ovf,
+            } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let bd = self.b();
+                // Not the general path for an in-width constant: only one direction can run.
+                if let Some(n @ 0..64) = b.get_sign_extended_constant() {
+                    let n = i64t.const_int(n as u64, false);
+                    let v = if *left {
+                        let shifted = bd.build_left_shift(a, n, "").map_err(err)?;
+                        let back = bd.build_right_shift(shifted, n, true, "").map_err(err)?;
+                        let of = bd
+                            .build_int_compare(IntPredicate::NE, back, a, "")
+                            .map_err(err)?;
+                        self.branch_on_overflow(of, *on_ovf)?;
+                        shifted
+                    } else {
+                        bd.build_right_shift(a, n, true, "").map_err(err)?
+                    };
+                    self.set(*dst, v);
+                    return Ok(());
+                }
+                let zero = i64t.const_zero();
+                let max = i64t.const_int(63, false);
+                let neg = bd.build_int_sub(zero, b, "").map_err(err)?;
+                let b_neg = bd
+                    .build_int_compare(IntPredicate::SLT, b, zero, "")
+                    .map_err(err)?;
+                // Not signed counts: -i64::MIN wraps to 2**63, which as
+                // unsigned is past the width like the shift it stands for.
+                let (up, down, use_up) = if *left {
+                    let pos = bd.build_not(b_neg, "").map_err(err)?;
+                    (b, neg, pos)
+                } else {
+                    (neg, b, b_neg)
+                };
+                let clamp = |n| -> Result<IntValue<'_>, String> {
+                    let past = bd
+                        .build_int_compare(IntPredicate::UGT, n, max, "")
+                        .map_err(err)?;
+                    let v = bd.build_select(past, max, n, "").map_err(err)?;
+                    Ok(v.into_int_value())
+                };
+                let up_n = clamp(up)?;
+                let shifted = bd.build_left_shift(a, up_n, "").map_err(err)?;
+                let back = bd.build_right_shift(shifted, up_n, true, "").map_err(err)?;
+                let lost = bd
+                    .build_int_compare(IntPredicate::NE, back, a, "")
+                    .map_err(err)?;
+                let wide = bd
+                    .build_int_compare(IntPredicate::UGT, up, max, "")
+                    .map_err(err)?;
+                let nonzero = bd
+                    .build_int_compare(IntPredicate::NE, a, zero, "")
+                    .map_err(err)?;
+                let wide_lost = bd.build_and(wide, nonzero, "").map_err(err)?;
+                let lost = bd.build_or(lost, wide_lost, "").map_err(err)?;
+                let of = bd.build_and(use_up, lost, "").map_err(err)?;
+                let down_n = clamp(down)?;
+                let right = bd.build_right_shift(a, down_n, true, "").map_err(err)?;
+                let v = bd
+                    .build_select(use_up, shifted, right, "")
+                    .map_err(err)?
+                    .into_int_value();
+                self.branch_on_overflow(of, *on_ovf)?;
                 self.set(*dst, v);
             }
             Inst::ICmp { dst, op, a, b } => {
@@ -1160,6 +1253,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::ArrayIndex { dst, arr, index } => {
+                let at = self.element_index(*arr, *index)?;
+                self.set(*dst, at);
+            }
             Inst::ArrayGet { dst, arr, index } => {
                 let ty = self
                     .unit
@@ -1173,6 +1270,25 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ArraySet { arr, index, val } => {
                 let at = self.int(*index)?;
                 let slot = self.slot_at(*arr, at)?;
+                let v = self.get(*val)?;
+                self.b().build_store(slot, v).map_err(err)?;
+            }
+            Inst::ArrayData { dst, arr } => {
+                let arr = self.get(*arr)?.into_pointer_value();
+                let field = self.field_ptr(arr, offset_of!(RArray, ptr))?;
+                let data = self
+                    .b()
+                    .build_load(self.unit.ptr(), field, "")
+                    .map_err(err)?;
+                self.set(*dst, data);
+            }
+            Inst::DataSet { data, index, val } => {
+                let data = self.get(*data)?.into_pointer_value();
+                let at = self.int(*index)?;
+                let slot = self.unit.ctx.i64_type();
+                // SAFETY: callers pass an index below the length.
+                let slot =
+                    unsafe { self.b().build_in_bounds_gep(slot, data, &[at], "") }.map_err(err)?;
                 let v = self.get(*val)?;
                 self.b().build_store(slot, v).map_err(err)?;
             }
@@ -1387,6 +1503,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     // Not a runtime call per `fetch`: an index inside the array is two
     // compares and a load; only a miss leaves the inline path, to raise.
     fn element_slot(&mut self, arr: Value, index: Value) -> Result<PointerValue<'ctx>, String> {
+        let at = self.element_index(arr, index)?;
+        self.slot_at(arr, at)
+    }
+
+    fn element_index(&mut self, arr: Value, index: Value) -> Result<IntValue<'ctx>, String> {
         let len = self.array_field(arr, offset_of!(RArray, len))?;
         let index_v = self.int(index)?;
         let entry = self.b().get_insert_block().ok_or("no insert block")?;
@@ -1420,7 +1541,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         bd.position_at_end(hit);
         let at = bd.build_phi(ctx.i64_type(), "").map_err(err)?;
         at.add_incoming(&[(&index_v, entry), (&from_end, miss)]);
-        self.slot_at(arr, at.as_basic_value().into_int_value())
+        Ok(at.as_basic_value().into_int_value())
     }
 
     fn push_slot(&mut self, arr: Value) -> Result<PointerValue<'ctx>, String> {

@@ -1,0 +1,107 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 2
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  array.init v4, 1, v1
+  v5 = const 3
+  v6 = const 1
+  v7 = const 0
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v5
+  v9 = const 2
+  v10 = const 3
+  v11 = call.runtime array_new(v9, v10)
+  array.init v11, 0, v4
+  array.init v11, 1, v8
+  v12 = const 0
+  v13 = array.fetch v11, v12
+  v14 = const 1
+  v15 = array.index v13, v14
+  v16 = array.get v13, v15
+  v17 = const 10
+  v18 = iadd.ovf v16, v17 else b1
+  array.set v13, v15, v18
+  v19 = const 1
+  v20 = array.fetch v11, v19
+  v21 = const 0
+  v22 = array.index v20, v21
+  v23 = array.get v20, v22
+  v24 = const 4
+  v25 = imul.ovf v23, v24 else b1
+  array.set v20, v22, v25
+  v26 = const 0
+  v27 = array.fetch v11, v26
+  v28 = const 1
+  v29 = array.fetch v27, v28
+  call.runtime puts_i64(v29)
+  v30 = const 1
+  v31 = array.fetch v11, v30
+  v32 = const 0
+  v33 = array.fetch v31, v32
+  call.runtime puts_i64(v33)
+  v34 = const 1
+  v35 = const 66304
+  v36 = call.runtime hash_new(v34, v35)
+  v37 = const :"a"
+  v38 = const 1
+  v39 = const 2
+  v40 = const 2
+  v41 = const 0
+  v42 = call.runtime array_new(v40, v41)
+  array.init v42, 0, v38
+  array.init v42, 1, v39
+  v43 = call.runtime hash_insert_obj(v36, v37)
+  v44 = hash.entry v36, v43
+  entry.setvalue v44, v42
+  v45 = const :"a"
+  v46 = call.runtime hash_find_obj(v36, v45)
+  v47 = const 0
+  v48 = icmp.sge v46, v47
+  br v48, b2, b3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  v49 = hash.entry v36, v46
+  v50 = entry.value v49
+  jump b4(v50)
+b3:
+  call.runtime key_error_obj(v36, v45)
+  unreachable
+b4(v51: Ptr):
+  v52 = const 1
+  v53 = array.index v51, v52
+  v54 = array.get v51, v53
+  v55 = const 5
+  v56 = iadd.ovf v54, v55 else b1
+  array.set v51, v53, v56
+  v57 = const :"a"
+  v58 = call.runtime hash_find_obj(v36, v57)
+  v59 = const 0
+  v60 = icmp.sge v58, v59
+  br v60, b5, b6
+b5:
+  v61 = hash.entry v36, v58
+  v62 = entry.value v61
+  jump b7(v62)
+b6:
+  call.runtime key_error_obj(v36, v57)
+  unreachable
+b7(v63: Ptr):
+  v64 = const 1
+  v65 = array.fetch v63, v64
+  call.runtime puts_i64(v65)
+  v66 = const 2
+  v67 = array.fetch v11, v66
+  v68 = const 0
+  v69 = array.index v67, v68
+  v70 = array.get v67, v69
+  v71 = const 1
+  v72 = iadd.ovf v70, v71 else b1
+  array.set v67, v69, v72
+  ret
+}
