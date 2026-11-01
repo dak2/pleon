@@ -238,7 +238,7 @@ b49(v117: I64):
   br v119, b50, b51
 b50:
   v120 = const 1
-  v121 = iadd.ovf v117, v120 else b52
+  v121 = iadd.nsw v117, v120
   v122 = const 3
   v123 = icmp.eq v121, v122
   br v123, b53, b54

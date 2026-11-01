@@ -62,7 +62,7 @@ b10(v29: I64, v30: I64):
 b11:
   v32 = iadd.ovf v29, v0 else b1
   v33 = const 1
-  v34 = iadd.ovf v30, v33 else b1
+  v34 = iadd.nsw v30, v33
   jump b10(v32, v34)
 b12:
   call.runtime puts_i64(v29)

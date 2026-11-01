@@ -86,7 +86,7 @@ b16(v42: I64):
 b17:
   v44 = const 0
   v45 = const 1
-  v46 = iadd.ovf v42, v45 else b6
+  v46 = iadd.nsw v42, v45
   v47 = const 0
   v48 = icmp.slt v46, v47
   br v48, b1, b19

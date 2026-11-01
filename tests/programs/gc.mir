@@ -40,7 +40,7 @@ b2:
   v28 = call f3(v22, v27)
   v29 = call f3(v11, v22)
   v30 = const 1
-  v31 = iadd.ovf v13, v30 else b4
+  v31 = iadd.nsw v13, v30
   jump b1(v31)
 b3:
   v32 = call f4(v11)
@@ -75,7 +75,7 @@ b6:
   array.init v51, 1, v48
   array.push v38, v51
   v52 = const 1
-  v53 = iadd.ovf v40, v52 else b4
+  v53 = iadd.nsw v40, v52
   jump b5(v53)
 b7:
   v54 = const 19
@@ -158,6 +158,6 @@ b8:
   jump b9
 b9:
   v22 = const 1
-  v23 = iadd.ovf v5, v22 else b4
+  v23 = iadd.nsw v5, v22
   jump b1(v23)
 }

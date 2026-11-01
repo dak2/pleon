@@ -1,0 +1,5 @@
+class Object
+  def scale_floats: (Array[Float] xs, Float k) -> Array[Float]
+  def skip_floats: (Array[Float] xs, Float k) -> Array[Float]
+  def count_upto: (Integer n) -> Integer
+end

@@ -68,6 +68,7 @@ pub const ELEM_OBJECT: u32 = 4;
 // Not a kind per union: GC and `puts` read the tag, and a nilable object's
 // null is the tagged nil.
 pub const ELEM_TAGGED: u32 = 5;
+pub const ELEM_FLOAT: u32 = 6;
 
 pub fn holds_objects(elem: u32) -> bool {
     matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED)
@@ -377,6 +378,13 @@ unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
             for &slot in slots {
                 // SAFETY: each slot holds a tagged value of a printable union.
                 unsafe { puts_tagged(out, slot) };
+            }
+        }
+        ELEM_FLOAT => {
+            for &slot in slots {
+                let mut line = format_float(f64::from_bits(slot));
+                line.push(b'\n');
+                let _ = out.write_all(line.as_bytes());
             }
         }
         _ => unreachable!("the checker rejects `puts` of objects"),

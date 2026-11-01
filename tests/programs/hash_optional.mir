@@ -73,7 +73,7 @@ b10(v22: Ptr):
   v24 = hash.entry v2, v23
   entry.setvalue v24, v22
   v25 = const 1
-  v26 = iadd.ovf v4, v25 else b6
+  v26 = iadd.nsw v4, v25
   jump b1(v26)
 b11:
   v47 = hash.entry v29, v44

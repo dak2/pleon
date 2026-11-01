@@ -2659,7 +2659,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         } else if let Some(Ty::Hash(kv)) = &site.receiver {
             let (k, v) = (&kv.0, &kv.1);
-            let opt = || Ty::union([v.clone(), Ty::Nil]);
+            // Not `Float?`: no union holds a Float, so a missing key raises.
+            let opt = || match v {
+                Ty::Float => Ty::Float,
+                _ => Ty::union([v.clone(), Ty::Nil]),
+            };
             let (method, overload, params, ret) = match (name, args.len()) {
                 ("[]", _) => (MethodId::HASH_AT, 0, vec![k.clone()], opt()),
                 ("[]=", _) => (MethodId::HASH_SET, 0, vec![k.clone(), v.clone()], v.clone()),
@@ -2729,8 +2733,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                     &**elem,
                 ),
                 // Not `T` like RBS core: Ruby gives nil outside the array.
+                // Not `Float?` for floats: no union holds a Float, so
+                // outside the array they raise IndexError instead.
                 "[]" | "first" | "last" | "pop" => {
-                    opt = Ty::union([(**elem).clone(), Ty::Nil]);
+                    opt = match **elem {
+                        Ty::Float => Ty::Float,
+                        _ => Ty::union([(**elem).clone(), Ty::Nil]),
+                    };
                     let method = match name {
                         "[]" => MethodId::ARRAY_AT,
                         "first" => MethodId::ARRAY_FIRST,
@@ -3310,7 +3319,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     // Not an error on a `break` of another type: the call's value becomes
-    // a union, unless that would hold two Array types.
+    // a union, unless that union cannot be tagged (two Arrays, or a Float).
     fn breaks(
         &mut self,
         node: &Node<'_>,
@@ -3330,10 +3339,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             .env
             .union(breaks.iter().map(|b| b.ty.clone()).chain([ret.clone()]));
         if joined.untaggable() {
-            let arrays = breaks
+            let clashing: Vec<_> = breaks
                 .iter()
-                .filter(|b| matches!(b.ty, Ty::Array(_)) && b.ty != ret);
-            for JumpOut { at, ty, .. } in arrays {
+                .filter(|b| b.ty != ret && self.env.union([b.ty.clone(), ret.clone()]).untaggable())
+                .collect();
+            for JumpOut { at, ty, .. } in clashing {
                 let msg = format!(
                     "`break` gives {}, but `{name}` returns {}",
                     self.env.ruby_name(ty),
@@ -4625,7 +4635,7 @@ fn needs_want(node: &Node<'_>) -> bool {
 // Not objects: Ruby prints them through `to_s`, which user classes may override.
 fn printable(ty: &Ty) -> bool {
     match ty {
-        Ty::Int | Ty::Bool | Ty::String | Ty::Symbol => true,
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol => true,
         Ty::Array(elem) => printable(elem),
         Ty::Union(members) => members.iter().all(|m| m == &Ty::Nil || printable(m)),
         _ => false,

@@ -20,7 +20,7 @@ b2:
   v13 = array.fetch v9, v10
   v14 = iadd.ovf v8, v13 else b4
   v15 = const 1
-  v16 = iadd.ovf v10, v15 else b4
+  v16 = iadd.nsw v10, v15
   jump b1(v14, v9, v16)
 b3:
   jump b5
@@ -139,7 +139,7 @@ b27:
   v80 = iadd.ovf v78, v79 else b4
   call.runtime puts_i64(v80)
   v81 = const 1
-  v82 = iadd.ovf v75, v81 else b4
+  v82 = iadd.nsw v75, v81
   jump b26(v72, v73, v74, v82)
 b28:
   jump b29
@@ -253,7 +253,7 @@ b7:
   unreachable
 b8:
   v12 = const 1
-  v13 = iadd.ovf v4, v12 else b6
+  v13 = iadd.nsw v4, v12
   jump b1(v2, v3, v13)
 b9:
   v14 = const 0

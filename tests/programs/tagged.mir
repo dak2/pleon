@@ -130,7 +130,7 @@ b6:
   unreachable
 b7:
   v7 = const 1
-  v8 = iadd.ovf v2, v7 else b8
+  v8 = iadd.nsw v2, v7
   jump b1(v8)
 b8:
   call.runtime integer_overflow()
@@ -268,7 +268,7 @@ b1(v3: Tagged, v4: I64):
 b2:
   v6 = box.int v4
   v7 = const 1
-  v8 = iadd.ovf v4, v7 else b4
+  v8 = iadd.nsw v4, v7
   jump b1(v6, v8)
 b3:
   ret v3

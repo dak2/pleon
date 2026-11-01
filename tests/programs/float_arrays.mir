@@ -1,0 +1,249 @@
+fn main {
+b0:
+  v0 = const 1.5
+  v1 = const 2.25
+  v2 = const -0.5
+  v3 = const 3
+  v4 = const 6
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  call.runtime puts_array(v5)
+  v6 = const 1
+  v7 = array.len v5
+  v8 = const 0
+  v9 = icmp.slt v6, v8
+  br v9, b1, b2
+b1:
+  v10 = iadd.nsw v6, v7
+  jump b3(v10)
+b2:
+  jump b3(v6)
+b3(v11: I64):
+  v12 = icmp.ult v11, v7
+  br v12, b4, b5
+b4:
+  v13 = array.get v5, v11
+  jump b6(v13)
+b5:
+  call.runtime index_error(v6, v7)
+  unreachable
+b6(v14: F64):
+  call.runtime puts_f64(v14)
+  v15 = array.len v5
+  v16 = const 0
+  v17 = icmp.ult v16, v15
+  br v17, b7, b8
+b7:
+  v18 = array.get v5, v16
+  jump b9(v18)
+b8:
+  call.runtime index_error(v16, v15)
+  unreachable
+b9(v19: F64):
+  v20 = array.len v5
+  v21 = const -1
+  v22 = iadd.nsw v20, v21
+  v23 = icmp.ult v22, v20
+  br v23, b10, b11
+b10:
+  v24 = array.get v5, v22
+  jump b12(v24)
+b11:
+  call.runtime index_error(v22, v20)
+  unreachable
+b12(v25: F64):
+  v26 = fadd v19, v25
+  call.runtime puts_f64(v26)
+  v27 = const 4.0
+  array.push v5, v27
+  v28 = const 0
+  v29 = const 0.125
+  v30 = array.len v5
+  v31 = icmp.ult v28, v30
+  br v31, b13, b14
+b13:
+  array.set v5, v28, v29
+  jump b21
+b14:
+  v32 = icmp.eq v28, v30
+  br v32, b15, b16
+b15:
+  array.push v5, v29
+  jump b20
+b16:
+  v33 = const 0
+  v34 = icmp.slt v28, v33
+  br v34, b17, b18
+b17:
+  v35 = iadd.nsw v28, v30
+  v36 = icmp.ult v35, v30
+  br v36, b19, b18
+b18:
+  v37 = const 0
+  v38 = call.runtime array_slot(v5, v28, v37)
+  slot.set v38, v29
+  jump b20
+b19:
+  array.set v5, v35, v29
+  jump b20
+b20:
+  jump b21
+b21:
+  v39 = const 1
+  v40 = array.index v5, v39
+  v41 = array.get v5, v40
+  v42 = const 1.0
+  v43 = fadd v41, v42
+  array.set v5, v40, v43
+  call.runtime puts_array(v5)
+  v44 = const 3
+  v45 = const 2
+  v46 = const 0
+  v47 = icmp.slt v45, v46
+  br v47, b22, b23
+b22:
+  call.runtime negative_size()
+  unreachable
+b23:
+  v48 = call.runtime array_with_capacity(v45, v44)
+  jump b24(v46)
+b24(v49: I64):
+  v50 = icmp.slt v49, v45
+  br v50, b25, b26
+b25:
+  v51 = const 6
+  v52 = const 3
+  v53 = const 0.5
+  v54 = itof v49
+  v55 = fmul v54, v53
+  v56 = const 0
+  v57 = icmp.slt v52, v56
+  br v57, b22, b27
+b26:
+  v68 = const 1
+  v69 = array.fetch v48, v68
+  v70 = const 2
+  v71 = array.index v69, v70
+  v72 = array.get v69, v71
+  v73 = const 3.0
+  v74 = fmul v72, v73
+  array.set v69, v71, v74
+  call.runtime puts_array(v48)
+  v75 = array.len v5
+  v76 = const 6
+  v77 = call.runtime array_with_capacity(v75, v76)
+  v78 = const 0
+  jump b31(v78)
+b27:
+  v58 = call.runtime array_new(v52, v51)
+  v59 = array.data v58
+  jump b28(v56)
+b28(v60: I64):
+  v61 = icmp.slt v60, v52
+  br v61, b29, b30
+b29:
+  data.set v59, v60, v55
+  v62 = const 1
+  v63 = iadd.nsw v60, v62
+  jump b28(v63)
+b30:
+  array.set v48, v49, v58
+  v64 = const 1
+  v65 = iadd.nsw v49, v64
+  array.setlen v48, v65
+  v66 = const 1
+  v67 = iadd.nsw v49, v66
+  jump b24(v67)
+b31(v79: I64):
+  v80 = array.len v5
+  v81 = icmp.slt v79, v80
+  br v81, b32, b33
+b32:
+  v82 = array.get v5, v79
+  v83 = const 2
+  v84 = itof v83
+  v85 = fmul v82, v84
+  array.push v77, v85
+  v86 = const 1
+  v87 = iadd.nsw v79, v86
+  jump b31(v87)
+b33:
+  call.runtime puts_array(v77)
+  v88 = const 0.0
+  v89 = const 0
+  jump b34(v89, v88)
+b34(v91: I64, v90: F64):
+  v92 = array.len v5
+  v93 = icmp.slt v91, v92
+  br v93, b35, b36
+b35:
+  v94 = array.get v5, v91
+  v95 = fadd v90, v94
+  v96 = const 1
+  v97 = iadd.nsw v91, v96
+  jump b34(v97, v95)
+b36:
+  call.runtime puts_f64(v90)
+  v98 = const 2
+  v99 = const 67072
+  v100 = call.runtime hash_new(v98, v99)
+  v101 = const :"a"
+  v102 = const 0.5
+  v103 = call.runtime hash_insert_obj(v100, v101)
+  v104 = hash.entry v100, v103
+  entry.setvalue v104, v102
+  v105 = const :"b"
+  v106 = const 1.5
+  v107 = call.runtime hash_insert_obj(v100, v105)
+  v108 = hash.entry v100, v107
+  entry.setvalue v108, v106
+  v109 = const :"a"
+  v110 = call.runtime hash_find_obj(v100, v109)
+  v111 = const 0
+  v112 = icmp.sge v110, v111
+  br v112, b37, b38
+b37:
+  v113 = hash.entry v100, v110
+  v114 = entry.value v113
+  v115 = const 0.25
+  v116 = fadd v114, v115
+  entry.setvalue v113, v116
+  v117 = const :"a"
+  v118 = call.runtime hash_find_obj(v100, v117)
+  v119 = const 0
+  v120 = icmp.sge v118, v119
+  br v120, b39, b40
+b38:
+  call.runtime key_error_obj(v100, v109)
+  unreachable
+b39:
+  v121 = hash.entry v100, v118
+  v122 = entry.value v121
+  jump b41(v122)
+b40:
+  call.runtime key_error_obj(v100, v117)
+  unreachable
+b41(v123: F64):
+  call.runtime puts_f64(v123)
+  v124 = const 6
+  v125 = call.runtime hash_values(v100, v124)
+  call.runtime puts_array(v125)
+  v126 = const :"b"
+  v127 = call.runtime hash_find_obj(v100, v126)
+  v128 = const 0
+  v129 = icmp.sge v127, v128
+  br v129, b42, b43
+b42:
+  v130 = hash.entry v100, v127
+  v131 = entry.value v130
+  call.runtime hash_remove_at(v100, v127)
+  jump b44(v131)
+b43:
+  call.runtime key_error_obj(v100, v126)
+  unreachable
+b44(v132: F64):
+  call.runtime puts_f64(v132)
+  ret
+}

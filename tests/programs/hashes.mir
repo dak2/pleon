@@ -179,7 +179,7 @@ b27:
   v109 = hash.entry v102, v108
   entry.setvalue v109, v107
   v110 = const 1
-  v111 = iadd.ovf v104, v110 else b25
+  v111 = iadd.nsw v104, v110
   jump b26(v111)
 b28:
   v112 = hash.len v102

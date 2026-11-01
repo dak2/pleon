@@ -1,0 +1,96 @@
+fn main {
+b0:
+  v0 = const 6
+  v1 = const 5
+  v2 = const 1.5
+  v3 = const 0
+  v4 = icmp.slt v1, v3
+  br v4, b1, b2
+b1:
+  call.runtime negative_size()
+  unreachable
+b2:
+  v5 = call.runtime array_new(v1, v0)
+  v6 = array.data v5
+  jump b3(v3)
+b3(v7: I64):
+  v8 = icmp.slt v7, v1
+  br v8, b4, b5
+b4:
+  data.set v6, v7, v2
+  v9 = const 1
+  v10 = iadd.nsw v7, v9
+  jump b3(v10)
+b5:
+  v11 = const 2.0
+  v12 = call f1(v5, v11)
+  call.runtime puts_array(v12)
+  v13 = const 2.0
+  v14 = call f2(v5, v13)
+  call.runtime puts_array(v14)
+  v15 = const 3
+  v16 = call f3(v15)
+  call.runtime puts_i64(v16)
+  ret
+}
+fn scale_floats {
+b0(v0: Ptr, v1: F64):
+  v2 = const 0
+  v3 = array.len v0
+  jump b1(v2)
+b1(v4: I64):
+  v5 = icmp.slt v4, v3
+  br v5, b2, b3
+b2:
+  v6 = array.index v0, v4
+  v7 = array.get v0, v6
+  v8 = fmul v7, v1
+  array.set v0, v6, v8
+  v9 = const 1
+  v10 = iadd.nsw v4, v9
+  jump b1(v10)
+b3:
+  ret v0
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn skip_floats {
+b0(v0: Ptr, v1: F64):
+  v2 = const 0
+  v3 = array.len v0
+  jump b1(v2)
+b1(v4: I64):
+  v5 = icmp.slt v4, v3
+  br v5, b2, b3
+b2:
+  v6 = array.index v0, v4
+  v7 = array.get v0, v6
+  v8 = fmul v7, v1
+  array.set v0, v6, v8
+  v9 = const 2
+  v10 = iadd.ovf v4, v9 else b4
+  jump b1(v10)
+b3:
+  ret v0
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn count_upto {
+b0(v0: I64):
+  v1 = const 0
+  jump b1(v1)
+b1(v2: I64):
+  v3 = icmp.sle v2, v0
+  br v3, b2, b3
+b2:
+  v4 = const 1
+  v5 = iadd.ovf v2, v4 else b4
+  jump b1(v5)
+b3:
+  ret v2
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
