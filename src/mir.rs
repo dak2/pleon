@@ -66,10 +66,13 @@ pub enum RuntimeFn {
     HashValues,
     KeyError,
     KeyErrorObj,
+    RangeToA,
+    RangeSum,
+    StepError,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 40;
+    pub const COUNT: usize = 43;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -113,6 +116,9 @@ impl RuntimeFn {
             RuntimeFn::HashValues => "pleon_rt_hash_values",
             RuntimeFn::KeyError => "pleon_rt_key_error",
             RuntimeFn::KeyErrorObj => "pleon_rt_key_error_obj",
+            RuntimeFn::RangeToA => "pleon_rt_range_to_a",
+            RuntimeFn::RangeSum => "pleon_rt_range_sum",
+            RuntimeFn::StepError => "pleon_rt_step_error",
         }
     }
 
@@ -126,7 +132,7 @@ impl RuntimeFn {
             RuntimeFn::PutsF64 | RuntimeFn::FloatToS | RuntimeFn::FloatToI => &[Repr::F64],
             RuntimeFn::IntFloatCmp => &[Repr::I64, Repr::F64],
             RuntimeFn::StrBufPushFloat => &[Repr::Raw, Repr::F64],
-            RuntimeFn::PutsI64 | RuntimeFn::BoxInt => &[Repr::I64],
+            RuntimeFn::PutsI64 | RuntimeFn::BoxInt | RuntimeFn::StepError => &[Repr::I64],
             RuntimeFn::PutsTagged => &[Repr::Tagged],
             RuntimeFn::PutsBool => &[Repr::I8],
             RuntimeFn::PutsStr
@@ -143,7 +149,9 @@ impl RuntimeFn {
                 &[Repr::I64, Repr::I64]
             }
             RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
-            RuntimeFn::HashNew => &[Repr::I64, Repr::I64],
+            RuntimeFn::HashNew | RuntimeFn::RangeToA | RuntimeFn::RangeSum => {
+                &[Repr::I64, Repr::I64]
+            }
             RuntimeFn::HashFind
             | RuntimeFn::HashInsert
             | RuntimeFn::HashRemoveAt
@@ -169,12 +177,13 @@ impl RuntimeFn {
             | RuntimeFn::HashNew
             | RuntimeFn::HashKeys
             | RuntimeFn::HashValues
+            | RuntimeFn::RangeToA
             | RuntimeFn::FloatToS => Some(Repr::Ptr),
             RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
             | RuntimeFn::HashInsert
             | RuntimeFn::HashInsertObj => Some(Repr::I64),
-            RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp => Some(Repr::I64),
+            RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp | RuntimeFn::RangeSum => Some(Repr::I64),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
@@ -215,7 +224,13 @@ impl RuntimeFn {
                 | RuntimeFn::HashRemoveAt
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
+                | RuntimeFn::RangeSum
+                | RuntimeFn::StepError
         )
+    }
+
+    pub fn inaccessible_only(self) -> bool {
+        matches!(self, RuntimeFn::RangeSum)
     }
 
     pub fn noreturn(self) -> bool {
@@ -227,6 +242,7 @@ impl RuntimeFn {
                 | RuntimeFn::MathDomain
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
+                | RuntimeFn::StepError
         )
     }
 
@@ -391,6 +407,11 @@ pub enum Inst {
         test: Test,
     },
     IAddNsw {
+        dst: Value,
+        a: Value,
+        b: Value,
+    },
+    ISubWrap {
         dst: Value,
         a: Value,
         b: Value,
@@ -595,6 +616,7 @@ impl Inst {
             | Inst::Unbox { dst, .. }
             | Inst::Test { dst, .. }
             | Inst::IAddNsw { dst, .. }
+            | Inst::ISubWrap { dst, .. }
             | Inst::IAddOvf { dst, .. }
             | Inst::ISubOvf { dst, .. }
             | Inst::IMulOvf { dst, .. }
@@ -672,6 +694,7 @@ impl Inst {
                 | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
 
                 Inst::IAddNsw { a, b, .. }
+                | Inst::ISubWrap { a, b, .. }
                 | Inst::IAddOvf { a, b, .. }
                 | Inst::ISubOvf { a, b, .. }
                 | Inst::IMulOvf { a, b, .. }
@@ -926,6 +949,7 @@ impl Function {
                 self.operand(*dst, Repr::I8)
             }
             Inst::IAddNsw { dst, a, b }
+            | Inst::ISubWrap { dst, a, b }
             | Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
             | Inst::IMulOvf { dst, a, b, .. }
@@ -1493,6 +1517,7 @@ impl fmt::Display for Inst {
                 Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
             },
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
+            Inst::ISubWrap { a, b, .. } => write!(f, "isub.wrap {a}, {b}"),
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
@@ -1793,6 +1818,32 @@ impl Var {
     }
 }
 
+// A range's ends, and the object that holds them once it has one.
+#[derive(Clone, Copy)]
+struct RangeParts {
+    first: Value,
+    last: Value,
+    max: Value,
+    obj: Option<Value>,
+}
+
+const RANGE_FIRST: u32 = 16;
+const RANGE_LAST: u32 = 24;
+const RANGE_MAX: u32 = 32;
+
+fn range_literal<'pr>(node: &Node<'pr>) -> Option<ruby_prism::RangeNode<'pr>> {
+    match node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+        Some(inner) => range_literal(&inner),
+        None => node.as_range_node(),
+    }
+}
+
+// Not the receiver's type alone: `Math` in `Math.sqrt` has none.
+fn is_range_method(method: MethodId) -> bool {
+    matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT)
+        || (MethodId::RANGE_INCLUDE.0..=MethodId::RANGE_STEP.0).contains(&method.0)
+}
+
 #[derive(Default)]
 struct Assigned<'pr>(FxHashSet<&'pr [u8]>, bool);
 
@@ -1879,6 +1930,7 @@ struct Lower<'a, 'pr> {
     vars: Vec<Var>,
     live: bool,
     self_val: Option<Value>,
+    no_pointers: Arc<[u32]>,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
@@ -1899,6 +1951,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             vars: Vec::new(),
             live: true,
             self_val: None,
+            no_pointers: Arc::from([]),
         }
     }
 
@@ -2225,6 +2278,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
             return self.super_(node);
         }
+        if node.as_range_node().is_some() {
+            let parts = self.range_parts(node);
+            return Some(self.range_object(parts));
+        }
         let call = node.as_call_node().expect("validated expression");
         let mut operands = Args::new();
         let id = NodeId::of(node);
@@ -2240,6 +2297,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.new_(new, operands));
         }
         let res = self.resolved(node);
+        if let Some(r) = receiver
+            .as_ref()
+            .filter(|r| is_range_method(res.method) && matches!(self.ty(r), Ty::Range(_)))
+        {
+            let parts = self.range_parts(r);
+            let args: Args = front::arg_values(&call)
+                .map(|n| self.expr(&n).expect("checked Integer argument"))
+                .collect();
+            return match call.block().and_then(|b| b.as_block_node()) {
+                Some(block) => self.range_iterate(node, res.method, parts, &args, &block),
+                None => Some(self.range_call(res.method, parts, &args)),
+            };
+        }
         let class_method = self.table.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::is_math_sqrt(&call) => None,
@@ -2744,6 +2814,295 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             },
         );
         let value = self.widen_ret(Some(result.unwrap_or(recv)), ret, node);
+        self.close_sink(value, repr)
+    }
+
+    // Not an object for a literal receiver: `(1..n).each` needs only its ends.
+    fn range_parts(&mut self, node: &Node<'pr>) -> RangeParts {
+        if let Some(r) = range_literal(node) {
+            let mut end = |e: Option<Node<'pr>>| {
+                self.expr(&e.expect("validated range end"))
+                    .expect("checked Integer end")
+            };
+            let (first, last) = (end(r.left()), end(r.right()));
+            let max = if r.is_exclude_end() {
+                let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+                let on_ovf = self.ovf_block();
+                self.value(Repr::I64, |dst| Inst::ISubOvf {
+                    dst,
+                    a: last,
+                    b: one,
+                    on_ovf,
+                })
+            } else {
+                last
+            };
+            return RangeParts {
+                first,
+                last,
+                max,
+                obj: None,
+            };
+        }
+        let obj = self.expr(node).expect("checked range value");
+        let mut field = |offset| self.value(Repr::I64, |dst| Inst::IvarGet { dst, obj, offset });
+        RangeParts {
+            first: field(RANGE_FIRST),
+            last: field(RANGE_LAST),
+            max: field(RANGE_MAX),
+            obj: Some(obj),
+        }
+    }
+
+    fn range_object(&mut self, parts: RangeParts) -> Value {
+        if let Some(obj) = parts.obj {
+            return obj;
+        }
+        let size = i64::from(pleon_runtime::RANGE_SIZE);
+        let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
+        let class = i64::from(pleon_runtime::CLASS_RANGE);
+        let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
+        let pointers = self.no_pointers.clone();
+        let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
+        let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::Alloc,
+            args: smallvec![size, class, class_desc],
+        });
+        for (offset, val) in [
+            (RANGE_FIRST, parts.first),
+            (RANGE_LAST, parts.last),
+            (RANGE_MAX, parts.max),
+        ] {
+            self.push(Inst::IvarSet { obj, offset, val });
+        }
+        obj
+    }
+
+    // Not a branch-free `&&`: MIR has no bitwise ops on bools, and LLVM
+    // turns this diamond into a `select` anyway.
+    fn range_include(&mut self, parts: RangeParts, x: Value) -> Value {
+        let op = CmpOp::Le;
+        let (a, b) = (parts.first, x);
+        let above = self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
+        self.choose(
+            above,
+            Repr::I8,
+            |cx| {
+                let (a, b) = (x, parts.max);
+                cx.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b })
+            },
+            |cx| cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+        )
+    }
+
+    fn choose(
+        &mut self,
+        cond: Value,
+        repr: Repr,
+        then_: impl FnOnce(&mut Self) -> Value,
+        else_: impl FnOnce(&mut Self) -> Value,
+    ) -> Value {
+        let (t, e) = self.split(cond);
+        let before = self.vars.clone();
+        self.cur = t;
+        let v = then_(self);
+        let t = self.arm(Some(v), before);
+        self.cur = e;
+        let v = else_(self);
+        let e = self.arm(Some(v), Vec::new());
+        self.join([t, e], Some(repr)).expect("both arms are live")
+    }
+
+    fn range_size(&mut self, parts: RangeParts) -> Value {
+        let (a, b) = (parts.max, parts.first);
+        let empty = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Lt,
+            a,
+            b,
+        });
+        self.choose(
+            empty,
+            Repr::I64,
+            |cx| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+            |cx| {
+                let on_ovf = cx.ovf_block();
+                let d = cx.value(Repr::I64, |dst| Inst::ISubOvf { dst, a, b, on_ovf });
+                let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+                cx.value(Repr::I64, |dst| Inst::IAddOvf {
+                    dst,
+                    a: d,
+                    b: one,
+                    on_ovf,
+                })
+            },
+        )
+    }
+
+    fn range_call(&mut self, method: MethodId, parts: RangeParts, args: &[Value]) -> Value {
+        let ends = smallvec![parts.first, parts.max];
+        match method {
+            MethodId::RANGE_INCLUDE => self.range_include(parts, args[0]),
+            MethodId::RANGE_FIRST => parts.first,
+            MethodId::RANGE_LAST => parts.last,
+            MethodId::RANGE_SIZE => self.range_size(parts),
+            MethodId::RANGE_EXCLUDE_END => self.value(Repr::I8, |dst| Inst::ICmp {
+                dst,
+                op: CmpOp::Ne,
+                a: parts.last,
+                b: parts.max,
+            }),
+            MethodId::RANGE_TO_A => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::RangeToA,
+                args: ends,
+            }),
+            MethodId::RANGE_SUM => self.value(Repr::I64, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::RangeSum,
+                args: ends,
+            }),
+            _ => unreachable!("checked Range method {method:?}"),
+        }
+    }
+
+    fn range_iterate(
+        &mut self,
+        node: &Node<'pr>,
+        method: MethodId,
+        parts: RangeParts,
+        args: &[Value],
+        block: &BlockNode<'pr>,
+    ) -> Option<Value> {
+        let table = self.table;
+        let repr = self.ty(node).value_repr();
+        let ret = &table.calls[&NodeId::of(node)].sig.ret;
+        let sink = self.push_sink(node);
+        let result = match (method, ret) {
+            (MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT, Ty::Array(e)) => {
+                let kind = i64::from(e.array_elem_kind().expect("checked storable element"));
+                let (func, cap) = if method == MethodId::ARRAY_MAP {
+                    (RuntimeFn::ArrayWithCapacity, self.range_size(parts))
+                } else {
+                    let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                    (RuntimeFn::ArrayNew, zero)
+                };
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: kind });
+                Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func,
+                    args: smallvec![cap, kind],
+                }))
+            }
+            _ => None,
+        };
+        let max = parts.max;
+        let within = |cx: &mut Self, i| {
+            cx.value(Repr::I8, |dst| Inst::ICmp {
+                dst,
+                op: CmpOp::Le,
+                a: i,
+                b: max,
+            })
+        };
+        if method == MethodId::RANGE_STEP {
+            let step = args[0];
+            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            let bad = self.value(Repr::I8, |dst| Inst::ICmp {
+                dst,
+                op: CmpOp::Le,
+                a: step,
+                b: zero,
+            });
+            let (t, e) = self.split(bad);
+            self.cur = t;
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::StepError,
+                args: smallvec![step],
+            });
+            self.push(Inst::Unreachable);
+            self.cur = e;
+            let nonempty = within(self, parts.first);
+            let (enter, skip) = self.split(nonempty);
+            let before = self.vars.clone();
+            self.cur = enter;
+            self.looped(
+                &Assigned::of(block),
+                Some(parts.first),
+                |cx, _| {
+                    let always = cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+                    cx.split(always)
+                },
+                |cx, i| {
+                    let i = i.expect("counted");
+                    cx.block_body(block, &[Some(i)], None, sink);
+                    if !cx.live {
+                        return (None, None);
+                    }
+                    let left = cx.value(Repr::I64, |dst| Inst::ISubWrap { dst, a: max, b: i });
+                    let stop = cx.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Ult,
+                        a: left,
+                        b: step,
+                    });
+                    let next = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: step });
+                    (Some(next), Some(stop))
+                },
+            );
+            let ran = self.arm(None, before);
+            self.cur = skip;
+            let empty = self.arm(None, Vec::new());
+            self.join([ran, empty], None);
+        } else {
+            self.counted_loop(
+                &Assigned::of(block),
+                parts.first,
+                Some(max),
+                within,
+                |cx, i| {
+                    let value = match method {
+                        MethodId::ARRAY_MAP => match ret {
+                            Ty::Array(e) => Some(e.repr()),
+                            _ => None,
+                        },
+                        MethodId::ARRAY_SELECT => Some(Repr::I8),
+                        _ => None,
+                    };
+                    let v = cx.block_body(block, &[Some(i)], value, sink);
+                    if !cx.live {
+                        return;
+                    }
+                    match (method, result) {
+                        (MethodId::ARRAY_MAP, Some(arr)) => {
+                            let val = v.expect("checked storable block value");
+                            cx.push(Inst::ArrayPush { arr, val });
+                        }
+                        (MethodId::ARRAY_SELECT, Some(arr)) => {
+                            let (keep, cont) = cx.split(v.expect("checked bool block value"));
+                            cx.cur = keep;
+                            cx.push(Inst::ArrayPush { arr, val: i });
+                            cx.push(Inst::Jump {
+                                target: cont,
+                                args: smallvec![],
+                            });
+                            cx.cur = cont;
+                        }
+                        _ => {}
+                    }
+                },
+            );
+        }
+        let value = match result {
+            Some(arr) => Some(arr),
+            None if self.live && table.kept_ranges.contains(&NodeId::of(node)) => {
+                Some(self.range_object(parts))
+            }
+            None => None,
+        };
+        let value = self.widen_ret(value, ret, node);
         self.close_sink(value, repr)
     }
 
@@ -3713,12 +4072,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let Some(subject) = subject else {
             return self.cond(cond);
         };
-        let v = self.expr(cond);
-        let (a, b) = (
-            subject.expect("checked subject has a value"),
-            v.expect("checked `when` value has a value"),
-        );
+        let a = subject.expect("checked subject has a value");
         let res = self.table.whens[&NodeId::of(cond)];
+        if res.0 == MethodId::RANGE_INCLUDE {
+            let parts = self.range_parts(cond);
+            return self.range_include(parts, a);
+        }
+        let b = self.expr(cond).expect("checked `when` value has a value");
         if matches!(
             res,
             (MethodId::INTEGER_EQ, check::WITH_SAME) | (MethodId::SYMBOL_EQ, _)

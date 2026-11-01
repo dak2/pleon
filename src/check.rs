@@ -102,6 +102,15 @@ impl MethodId {
     pub const HASH_EACH: MethodId = MethodId(67);
     pub const HASH_EACH_KEY: MethodId = MethodId(68);
     pub const HASH_EACH_VALUE: MethodId = MethodId(69);
+    pub const RANGE_INCLUDE: MethodId = MethodId(70);
+    pub const RANGE_FIRST: MethodId = MethodId(71);
+    pub const RANGE_LAST: MethodId = MethodId(72);
+    pub const RANGE_SIZE: MethodId = MethodId(73);
+    pub const RANGE_EXCLUDE_END: MethodId = MethodId(74);
+    pub const RANGE_TO_A: MethodId = MethodId(75);
+    pub const RANGE_SUM: MethodId = MethodId(76);
+    pub const RANGE_EACH: MethodId = MethodId(77);
+    pub const RANGE_STEP: MethodId = MethodId(78);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -533,6 +542,8 @@ pub struct TypeTable {
     pub news: FxHashMap<NodeId, NewInfo>,
     // Calls whose block has a `break`: whether its value is the call's.
     pub breaks: FxHashMap<NodeId, bool>,
+    // Range iterations whose value is used, so a literal range needs an object.
+    pub kept_ranges: FxHashSet<NodeId>,
     // Expressions whose value widens to a union, keyed by the innermost node.
     pub coercions: FxHashMap<NodeId, Ty>,
     // Local reads narrowed from their declared union: (declared, narrowed).
@@ -1561,6 +1572,24 @@ impl<'a> Checker<'a, '_> {
                 self.array(node, &array, want)?
             } else if let Some(hash) = node.as_hash_node() {
                 self.hash(node, &hash, want)?
+            } else if let Some(range) = node.as_range_node() {
+                let ends = [range.left(), range.right()].map(|e| e.expect("validated ends"));
+                let mut ok = true;
+                for e in &ends {
+                    match self.expr_want(e, &Ty::Int) {
+                        Some(Ty::Int) => {}
+                        Some(t) => {
+                            let on = self.env.ruby_name(&t);
+                            let msg = format!("a range must have Integer ends, got {on}");
+                            ok = self.error::<()>(e, msg).is_some();
+                        }
+                        None => ok = false,
+                    }
+                }
+                if !ok {
+                    return None;
+                }
+                Ty::Range(Box::new(Ty::Int))
             } else if let Some(paren) = node.as_parentheses_node() {
                 let inner = front::inner(&paren).expect("validated");
                 return self.expr_as(&inner, used, want);
@@ -2303,6 +2332,25 @@ impl<'a> Checker<'a, '_> {
                 }
             };
             (method, overload, Rc::new(FnSig { params, ret }))
+        } else if let Some(Ty::Range(elem)) = &site.receiver {
+            let elem = (**elem).clone();
+            let (method, params, ret) = match name {
+                "include?" | "member?" | "cover?" | "===" => {
+                    (MethodId::RANGE_INCLUDE, vec![elem], Ty::Bool)
+                }
+                "first" | "begin" => (MethodId::RANGE_FIRST, vec![], elem),
+                "last" | "end" => (MethodId::RANGE_LAST, vec![], elem),
+                "size" | "count" => (MethodId::RANGE_SIZE, vec![], Ty::Int),
+                "exclude_end?" => (MethodId::RANGE_EXCLUDE_END, vec![], Ty::Bool),
+                "to_a" => (MethodId::RANGE_TO_A, vec![], Ty::Array(Box::new(elem))),
+                "sum" => (MethodId::RANGE_SUM, vec![], elem),
+                _ => {
+                    let on = self.env.ruby_name(site.receiver.as_ref().expect("matched"));
+                    let msg = format!("undefined method `{name}` for {on}");
+                    return self.error(node, msg);
+                }
+            };
+            (method, 0, Rc::new(FnSig { params, ret }))
         } else if let Some(Ty::Array(elem)) = &site.receiver {
             let opt;
             let (method, param, ret) = match name {
@@ -2493,7 +2541,8 @@ impl<'a> Checker<'a, '_> {
             }
             None => return self.error(node, format!("`{name}` does not take a block")),
         };
-        let param = (method == MethodId::INTEGER_UPTO).then_some(Ty::Int);
+        let param =
+            matches!(method, MethodId::INTEGER_UPTO | MethodId::RANGE_STEP).then_some(Ty::Int);
         if !self.args(node, name, args, arg_tys, param.as_slice()) {
             return None;
         }
@@ -2535,9 +2584,13 @@ impl<'a> Checker<'a, '_> {
                 );
                 return self.error(node, msg);
             }
+            (MethodId::ARRAY_SELECT, _) if let Ty::Range(e) = &recv => Ty::Array(e.clone()),
             _ => recv,
         };
         let sig = self.sigs.get(param.as_ref(), &ret);
+        if used && matches!(method, MethodId::RANGE_EACH | MethodId::RANGE_STEP) {
+            self.checked.table.kept_ranges.insert(NodeId::of(node));
+        }
         let ty = self.breaks(node, name, breaks, ret, used)?;
         let resolution = Resolution {
             method,
@@ -3496,7 +3549,8 @@ impl<'a> Checker<'a, '_> {
         ty.filter(|_| ok)
     }
 
-    // Not `===`: for the values `when` takes yet, it is `==`. Only the first
+    // Not `===` in general: for the values `when` takes yet, it is `==`, or
+    // `include?` for a range of integers. Only the first
     // value always runs, so locals the others assign stay unassigned.
     fn when_test(&mut self, subject: Option<&Ty>, w: &ruby_prism::WhenNode<'_>) -> Option<Split> {
         let conds = w.conditions();
@@ -3519,6 +3573,14 @@ impl<'a> Checker<'a, '_> {
                 ok = false;
                 continue;
             };
+            if matches!((subject, &ty), (Ty::Int, Ty::Range(e)) if **e == Ty::Int) {
+                record(
+                    &mut self.checked.table.whens,
+                    c,
+                    (MethodId::RANGE_INCLUDE, 0),
+                );
+                continue;
+            }
             let eq =
                 builtin(Some(subject), "==", Some(&ty)).filter(|b| b.param.as_ref() == Some(&ty));
             match eq {
@@ -3637,6 +3699,10 @@ pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
         (Ty::Hash(_), "each" | "each_pair") => Some(MethodId::HASH_EACH),
         (Ty::Hash(_), "each_key") => Some(MethodId::HASH_EACH_KEY),
         (Ty::Hash(_), "each_value") => Some(MethodId::HASH_EACH_VALUE),
+        (Ty::Range(_), "each") => Some(MethodId::RANGE_EACH),
+        (Ty::Range(_), "step") => Some(MethodId::RANGE_STEP),
+        (Ty::Range(_), "map") => Some(MethodId::ARRAY_MAP),
+        (Ty::Range(_), "select" | "filter") => Some(MethodId::ARRAY_SELECT),
         _ => None,
     }
 }

@@ -40,6 +40,8 @@ pub enum Ty {
     Array(Box<Ty>),
     // Keys are Integer, Symbol or String; values are what an array holds.
     Hash(Box<(Ty, Ty)>),
+    // Both ends are the element type; only Integer is supported.
+    Range(Box<Ty>),
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
     Proc(Box<FnSig>),
@@ -350,6 +352,7 @@ impl Env {
             Ty::Instance(c, _) => self.class(*c).name.to_string(),
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
             Ty::Hash(kv) => format!("Hash[{}, {}]", self.ruby_name(&kv.0), self.ruby_name(&kv.1)),
+            Ty::Range(elem) => format!("Range[{}]", self.ruby_name(elem)),
             Ty::Union(members) => match &members[..] {
                 [t, Ty::Nil] => format!("{}?", self.ruby_name(t)),
                 _ => {
@@ -375,6 +378,7 @@ const BUILTIN_CLASSES: &[&str] = &[
     "Proc",
     "Array",
     "Hash",
+    "Range",
     "Comparable",
     "Module",
     "Class",
@@ -1256,6 +1260,16 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                     }
                     Ok(Ty::Array(Box::new(elem)))
                 }
+                (Some("Range"), Some(elem), None) => match resolve(env, &elem)? {
+                    Ty::Int => Ok(Ty::Range(Box::new(Ty::Int))),
+                    other => {
+                        let msg = format!(
+                            "`Range[{}]` is not supported, only `Range[Integer]`",
+                            env.ruby_name(&other)
+                        );
+                        Err((location(node), msg))
+                    }
+                },
                 (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
                     let (key, value) = (resolve(env, &key)?, resolve(env, &value)?);
                     Ty::hash(key, value).map_err(|ty| {
@@ -1411,6 +1425,7 @@ impl Ty {
             | Ty::Instance(..)
             | Ty::Array(_)
             | Ty::Hash(_)
+            | Ty::Range(_)
             | Ty::Proc(_) => Repr::Ptr,
             Ty::Union(members) if is_nilable_object(members) => Repr::Ptr,
             Ty::Union(_) | Ty::Interface(..) | Ty::Untyped => Repr::Tagged,
@@ -1426,7 +1441,7 @@ impl Ty {
             // Not an element kind of its own: a symbol is a static string.
             Ty::String | Ty::Symbol => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
-            Ty::Instance(..) | Ty::Hash(_) => Some(ELEM_OBJECT),
+            Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) => Some(ELEM_OBJECT),
             _ => None,
         }
     }
@@ -1478,6 +1493,7 @@ impl Ty {
             Ty::String => (4, 0),
             Ty::Array(_) => (5, 0),
             Ty::Hash(_) => (5, 1),
+            Ty::Range(_) => (5, 2),
             Ty::Instance(c, _) => (6, c.0),
             Ty::Nil => (u8::MAX, 0),
             _ => (7, 0),
@@ -1749,6 +1765,22 @@ mod tests {
         let ints = Ty::Array(Box::new(Ty::Int));
         assert_eq!(f.sig.params, [Ty::Hash(Box::new((Ty::Symbol, ints)))]);
         assert_eq!(f.sig.ret, Ty::Hash(Box::new((Ty::String, Ty::Bool))));
+    }
+
+    #[test]
+    fn ranges_hold_integers_only() {
+        let (env, diags) = load(
+            "class Object\n  def f: (Range[Integer] r) -> Range[Integer]?\n  def g: (Range[Float] r) -> void\nend\n",
+        );
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(
+            diags[0].contains("`Range[Float]` is not supported"),
+            "{diags:?}"
+        );
+        let f = &env.object_methods["f"];
+        let range = Ty::Range(Box::new(Ty::Int));
+        assert_eq!(f.sig.ret, Ty::union([range.clone(), Ty::Nil]));
+        assert_eq!(f.sig.params, [range]);
     }
 
     #[test]

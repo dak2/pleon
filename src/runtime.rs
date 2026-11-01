@@ -43,6 +43,10 @@ pub const CLASS_INTEGER: u32 = 3;
 // per name across units, so equal symbols are the same address.
 pub const CLASS_SYMBOL: u32 = 4;
 pub const CLASS_HASH: u32 = 5;
+// Not a struct of its own: a range is an object of three i64 slots, `first`,
+// `last` and the last value it holds, which is `last - 1` when it excludes `last`.
+pub const CLASS_RANGE: u32 = 6;
+pub const RANGE_SIZE: u32 = 40;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -681,6 +685,42 @@ pub extern "C" fn pleon_rt_math_domain() -> ! {
     std::process::exit(1);
 }
 
+// Not a Ruby error: Pleon integers are 64-bit, and a larger count would not fit.
+fn range_len(first: i64, max: i64) -> i64 {
+    let len = (i128::from(max) - i128::from(first) + 1).max(0);
+    i64::try_from(len).unwrap_or_else(|_| pleon_rt_integer_overflow())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_range_to_a(first: i64, max: i64) -> *mut RArray {
+    let len = range_len(first, max);
+    let arr = array_with_capacity(len, i64::from(ELEM_INT));
+    // SAFETY: `arr` is a fresh array with room for `len` slots.
+    unsafe {
+        let slots = std::slice::from_raw_parts_mut((*arr).ptr, len as usize);
+        for (slot, at) in slots.iter_mut().zip(0..) {
+            *slot = (first + at) as u64;
+        }
+        (*arr).len = len;
+    }
+    arr
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_range_sum(first: i64, max: i64) -> i64 {
+    let len = i128::from(range_len(first, max));
+    let sum = (i128::from(first) + i128::from(max)) * len / 2;
+    i64::try_from(sum).unwrap_or_else(|_| pleon_rt_integer_overflow())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_step_error(step: i64) -> ! {
+    pleon_rt_shutdown();
+    let why = if step == 0 { "0" } else { "negative" };
+    eprintln!("ArgumentError: step can't be {why}");
+    std::process::exit(1);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_integer_overflow() -> ! {
     pleon_rt_shutdown();
@@ -691,6 +731,25 @@ pub extern "C" fn pleon_rt_integer_overflow() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranges_sum_and_count_without_overflowing_on_the_way() {
+        assert_eq!(pleon_rt_range_sum(1, 100), 5050);
+        assert_eq!(pleon_rt_range_sum(5, 4), 0);
+        assert_eq!(pleon_rt_range_sum(-3, 3), 0);
+        assert_eq!(pleon_rt_range_sum(i64::MAX - 1, i64::MAX - 1), i64::MAX - 1);
+        assert_eq!(range_len(i64::MIN, i64::MIN + 2), 3);
+        assert_eq!(range_len(3, 1), 0);
+    }
+
+    #[test]
+    fn range_to_a_stops_at_the_i64_bound() {
+        let arr = pleon_rt_range_to_a(i64::MAX - 1, i64::MAX);
+        // SAFETY: `arr` is a live array returned above.
+        let (len, slots) = unsafe { ((*arr).len, std::slice::from_raw_parts((*arr).ptr, 2)) };
+        assert_eq!(len, 2);
+        assert_eq!(slots, [(i64::MAX - 1) as u64, i64::MAX as u64]);
+    }
 
     #[test]
     fn floats_format_like_ruby() {

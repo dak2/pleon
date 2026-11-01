@@ -1,0 +1,2 @@
+tests/diagnostics/range_syntax.rb:1:12: error: beginless and endless ranges are not supported yet
+tests/diagnostics/range_syntax.rb:2:14: error: beginless and endless ranges are not supported yet
