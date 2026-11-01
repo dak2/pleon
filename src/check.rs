@@ -685,7 +685,7 @@ pub struct Checked {
 pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
     let collected = collect(unit, env)?;
     let program = collected.defines().collect();
-    collected.check(&program)
+    collected.check(&program, &FxHashMap::default(), 0)
 }
 
 pub struct Collected<'a, 'u>(Checker<'a, 'u>);
@@ -700,6 +700,8 @@ pub fn collect<'a, 'u>(
         unit,
         env,
         program: None,
+        constants: None,
+        index: 0,
         checked: Checked::default(),
         diagnostics: Vec::new(),
         locals: Locals::default(),
@@ -743,9 +745,24 @@ impl<'a, 'u> Collected<'a, 'u> {
         self.0.define_keys.iter().cloned()
     }
 
-    pub fn check(self, program: &'a FxHashSet<Key>) -> Result<Checked, Vec<Diagnostic>> {
+    pub fn constants(&self) -> impl Iterator<Item = Rc<[u8]>> + '_ {
+        self.0.unit.statements().into_iter().filter_map(|s| {
+            let w = s.as_constant_write_node()?;
+            Some(Rc::from(w.name().as_slice()))
+        })
+    }
+
+    // `constants` maps each name to the first unit that assigns it.
+    pub fn check(
+        self,
+        program: &'a FxHashSet<Key>,
+        constants: &'a FxHashMap<Rc<[u8]>, usize>,
+        index: usize,
+    ) -> Result<Checked, Vec<Diagnostic>> {
         let mut cx = self.0;
         cx.program = Some(program);
+        cx.constants = Some(constants);
+        cx.index = index;
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
         for stmt in &unit.statements() {
@@ -820,6 +837,8 @@ struct Checker<'a, 'u> {
     unit: &'a SourceUnit<'u>,
     env: &'a Env,
     program: Option<&'a FxHashSet<Key>>,
+    constants: Option<&'a FxHashMap<Rc<[u8]>, usize>>,
+    index: usize,
     checked: Checked,
     diagnostics: Vec<Diagnostic>,
     locals: Locals,
@@ -899,7 +918,10 @@ impl<'pr> Visit<'pr> for Callees<'pr> {
         let name = node.name().as_slice();
         self.0.push(match node.receiver() {
             None => Callee::Implicit(name),
-            Some(r) => match r.as_constant_read_node() {
+            Some(r) => match r
+                .as_constant_read_node()
+                .filter(|_| front::class_call(node))
+            {
                 Some(c) => Callee::New(c.name().as_slice()),
                 None => Callee::Explicit(name),
             },
@@ -1703,7 +1725,43 @@ impl<'a, 'u> Checker<'a, 'u> {
             } else if let Some(r) = node.as_local_variable_read_node() {
                 self.read(node, r.name().as_slice())?
             } else if let Some(w) = node.as_local_variable_write_node() {
-                self.local_write(node, &w)?
+                self.local_write(node, w.name().as_slice(), w.value())?
+            } else if let Some(w) = node.as_constant_write_node() {
+                let name = w.name().as_slice();
+                let taken = self.assigned_elsewhere(name);
+                if taken || self.locals.index.contains_key(name) {
+                    let msg = format!(
+                        "constant `{}` is already assigned",
+                        String::from_utf8_lossy(name)
+                    );
+                    return self.error(node, msg);
+                }
+                self.local_write(node, name, w.value())?
+            } else if let Some(r) = node.as_constant_read_node() {
+                let name = r.name().as_slice();
+                if !self.locals.index.contains_key(name) {
+                    let name = String::from_utf8_lossy(name);
+                    let msg = match self.env.class_named(&name) {
+                        Some(_) => {
+                            format!("`{name}` is a class; only `{name}.new` is supported on it yet")
+                        }
+                        None if &*name == "Array" => {
+                            "only `Array.new` is supported on `Array` yet".to_string()
+                        }
+                        None if &*name == "Math" => {
+                            "only `Math.sqrt` is supported on `Math` yet".to_string()
+                        }
+                        None if self.assigned_elsewhere(name.as_bytes()) => format!(
+                            "constant `{name}` is assigned in another file; \
+                             constants are not shared between files yet"
+                        ),
+                        None => format!(
+                            "uninitialized constant `{name}`; assign it in top-level code above"
+                        ),
+                    };
+                    return self.error(node, msg);
+                }
+                self.read(node, name)?
             } else if let Some(w) = node.as_local_variable_operator_write_node() {
                 self.operator_write(
                     node,
@@ -1810,15 +1868,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                         return self.error(node, "`Math.sqrt` does not take a block");
                     }
                     self.math_sqrt(node, &args)?
-                } else if receiver
-                    .as_ref()
-                    .and_then(|r| r.as_constant_read_node())
-                    .is_some_and(|c| c.name().as_slice() == b"Array")
+                } else if front::class_call(&call)
+                    && receiver
+                        .as_ref()
+                        .and_then(|r| r.as_constant_read_node())
+                        .is_some_and(|c| c.name().as_slice() == b"Array")
                 {
                     let block = front::block_pass(&call, self.block_param);
                     self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
-                } else if let Some(class) =
-                    receiver.as_ref().and_then(|r| r.as_constant_read_node())
+                } else if let Some(class) = receiver
+                    .as_ref()
+                    .and_then(|r| r.as_constant_read_node())
+                    .filter(|_| front::class_call(&call))
                 {
                     if call.block().is_some() {
                         let on = String::from_utf8_lossy(class.name().as_slice());
@@ -3732,12 +3793,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
-    fn local_write(
-        &mut self,
-        node: &Node<'_>,
-        w: &ruby_prism::LocalVariableWriteNode<'_>,
-    ) -> Option<Ty> {
-        let name = w.name().as_slice();
+    fn local_write(&mut self, node: &Node<'_>, name: &[u8], value: Node<'_>) -> Option<Ty> {
         let annotated = match self.unit.annotation(node.location().end()) {
             Some((text, at)) => match types::annotation(self.env, text) {
                 Ok(ty) => Some(ty),
@@ -3754,8 +3810,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             .get(name)
             .and_then(|&i| self.locals.types[i].clone());
         let ty = match annotated.as_ref().or(held.as_ref()) {
-            Some(want) => self.expr_want(&w.value(), want),
-            None => self.expr(&w.value(), true),
+            Some(want) => self.expr_want(&value, want),
+            None => self.expr(&value, true),
         };
         if let (Some(want), Some(got)) = (&annotated, &ty) {
             if want != got {
@@ -3774,7 +3830,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             .checked
             .table
             .node_types
-            .get(&NodeId::of(&innermost(w.value())));
+            .get(&NodeId::of(&innermost(value)));
         if let Some(v) = value.filter(|v| **v != held) {
             let (i, v) = (self.locals.index[name], v.clone());
             self.narrow(i, Some(v));
@@ -3972,13 +4028,21 @@ impl<'a, 'u> Checker<'a, 'u> {
         })
     }
 
+    fn assigned_elsewhere(&self, name: &[u8]) -> bool {
+        let first = self.constants.and_then(|c| c.get(name));
+        first.is_some_and(|&u| u != self.index)
+    }
+
     // What a tested local holds on each side: `x`, `x = v`, `x.nil?`,
     // `x == nil`, `x != nil` and `x.is_a?(C)`.
     fn facts(&self, node: &Node<'_>) -> Split {
         let local = |n: &Node<'_>| {
             let name = match n.as_local_variable_write_node() {
                 Some(w) => w.name(),
-                None => n.as_local_variable_read_node()?.name(),
+                None => match n.as_local_variable_read_node() {
+                    Some(r) => r.name(),
+                    None => n.as_constant_read_node()?.name(),
+                },
             };
             let i = *self.locals.index.get(name.as_slice())?;
             let ty = held(&self.locals.narrow, i).or(self.locals.types[i].as_ref())?;

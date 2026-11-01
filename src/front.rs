@@ -142,6 +142,8 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
             v.class(&stmt, &class);
         } else if let Some(module) = stmt.as_module_node() {
             v.module(&stmt, &module);
+        } else if let Some(w) = stmt.as_constant_write_node() {
+            v.expr(&w.value());
         } else {
             v.stmt(&stmt);
         }
@@ -648,13 +650,23 @@ impl<'u> Validator<'_, 'u> {
         } else if node.as_module_node().is_some() {
             self.error(node, "`module` is only supported at the top level");
         } else if node.as_constant_read_node().is_some() {
+            // Not in a method or lambda: a constant lives with the top-level
+            // locals, which only top-level code and its blocks share.
+            if self.outside_top_level() {
+                self.error(node, "constants can only be read in top-level code yet");
+            }
+        } else if node.as_constant_write_node().is_some() {
             self.error(
                 node,
-                "constants are only supported as the receiver of `new`",
+                "constants can only be assigned by a top-level statement yet",
             );
         } else {
             self.error(node, format!("unsupported syntax: {}", kind(node)));
         }
+    }
+
+    fn outside_top_level(&self) -> bool {
+        self.in_def || self.in_class || self.lambdas > 0
     }
 
     fn super_(&mut self, node: &Node<'_>) {
@@ -762,10 +774,11 @@ impl<'u> Validator<'_, 'u> {
                 ),
             );
         }
-        let class_receiver = receiver
+        let class_receiver = class_call(call) || is_math_sqrt(call);
+        let constant_receiver = receiver
             .as_ref()
             .is_some_and(|r| r.as_constant_read_node().is_some());
-        if class_receiver && name != "new" && !is_math_sqrt(call) {
+        if constant_receiver && !class_receiver && self.outside_top_level() {
             return self.error_at(
                 &at,
                 "only `new` and `Math.sqrt` are supported on a class yet",
@@ -1076,6 +1089,14 @@ pub fn super_args<'pr>(node: &Node<'pr>) -> Option<SmallVec<[Node<'pr>; 4]>> {
 
 pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
     required_params(block.parameters())
+}
+
+// Not every constant receiver: other calls on one call its value.
+pub fn class_call(call: &CallNode<'_>) -> bool {
+    call.name().as_slice() == b"new"
+        && call
+            .receiver()
+            .is_some_and(|r| r.as_constant_read_node().is_some())
 }
 
 // `&` for an anonymous block parameter.

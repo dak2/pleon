@@ -399,9 +399,15 @@ fn check_program(
     }
     report(&diags)?;
     let defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
+    let mut constants = FxHashMap::default();
+    for (i, c) in collected.iter().enumerate() {
+        for name in c.constants() {
+            constants.entry(name).or_insert(i);
+        }
+    }
     let mut checked = Vec::with_capacity(collected.len());
-    for c in collected {
-        match c.check(&defined) {
+    for (i, c) in collected.into_iter().enumerate() {
+        match c.check(&defined, &constants, i) {
             Ok(c) => checked.push(c),
             Err(d) => diags.extend(d),
         }
