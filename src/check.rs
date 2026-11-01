@@ -457,6 +457,8 @@ pub struct TypeTable {
     // Calls to methods with optional or keyword parameters: what fills each
     // parameter, in the callee's parameter order.
     pub bindings: FxHashMap<NodeId, Box<[Fill]>>,
+    // `when` values: the `==` that compares the `case` subject with each.
+    pub whens: FxHashMap<NodeId, (MethodId, u32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1240,6 +1242,16 @@ impl<'a> Checker<'a, '_> {
                     }
                 });
                 ty.filter(|_| ok)?
+            } else if let Some(n) = node.as_case_node() {
+                let subject = match n.predicate() {
+                    Some(p) => Some(self.expr(&p, true)?),
+                    None => None,
+                };
+                let whens: SmallVec<[ruby_prism::WhenNode<'_>; 4]> = (n.conditions().iter())
+                    .map(|w| w.as_when_node().expect("validated `when`"))
+                    .collect();
+                let else_ = n.else_clause();
+                self.when_arms(node, subject.as_ref(), &whens, else_.as_ref(), used, want)?
             } else if let Some(n) = node.as_unless_node() {
                 let facts = self.condition(&n.predicate(), false);
                 let ok = facts.is_some();
@@ -2745,6 +2757,94 @@ impl<'a> Checker<'a, '_> {
 
     // The union of both arms, or `want` when both fit it; each arm's last
     // value widens to it. An arm without one is nil, which MIR fills in.
+    // Not one n-way join: each `when` is an `if` whose `else` is the rest,
+    // so locals, narrowing and widening follow `elsif`, keyed by the next `when`.
+    fn when_arms<'pr>(
+        &mut self,
+        level: &Node<'_>,
+        subject: Option<&Ty>,
+        whens: &[ruby_prism::WhenNode<'pr>],
+        else_: Option<&ruby_prism::ElseNode<'pr>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let Some((w, rest)) = whens.split_first() else {
+            return match else_ {
+                Some(e) => self.statements(e.statements(), used, want),
+                None => Some(Ty::Nil),
+            };
+        };
+        let facts = self.when_test(subject, w);
+        let ok = facts.is_some();
+        let next = rest.first().map(|n| n.as_node());
+        let lasts = [
+            last(w.statements()),
+            match rest.first() {
+                Some(n) => Some(n.as_node()),
+                None => else_.and_then(|e| last(e.statements())),
+            },
+        ];
+        let facts = facts.unwrap_or_default();
+        let ty = self.branches(level, used, want, (facts, lasts), w.statements(), |cx| {
+            let Some(next) = &next else {
+                return match else_ {
+                    Some(e) => cx.statements(e.statements(), used, want),
+                    None => Some(Ty::Nil),
+                };
+            };
+            let ty = cx.when_arms(next, subject, rest, else_, used, want)?;
+            record(&mut cx.checked.table.node_types, next, ty.clone());
+            Some(ty)
+        });
+        ty.filter(|_| ok)
+    }
+
+    // Not `===`: for the values `when` takes yet, it is `==`. Only the first
+    // value always runs, so locals the others assign stay unassigned.
+    fn when_test(&mut self, subject: Option<&Ty>, w: &ruby_prism::WhenNode<'_>) -> Option<Split> {
+        let conds = w.conditions();
+        let single = conds.len() == 1;
+        let mut ok = true;
+        let mut facts = None;
+        let mut saved = None;
+        for (i, c) in conds.iter().enumerate() {
+            let c = &c;
+            if i == 1 {
+                saved = Some(self.snapshot());
+            }
+            let Some(subject) = subject else {
+                let split = self.condition(c, false);
+                ok &= split.is_some();
+                facts = split.filter(|_| single);
+                continue;
+            };
+            let Some(ty) = self.expr(c, true) else {
+                ok = false;
+                continue;
+            };
+            let eq =
+                builtin(Some(subject), "==", Some(&ty)).filter(|b| b.param.as_ref() == Some(&ty));
+            match eq {
+                Some(b) => {
+                    record(&mut self.checked.table.whens, c, (b.method, b.overload));
+                }
+                None => {
+                    let msg = format!(
+                        "`when` cannot compare {} with {} yet",
+                        self.env.ruby_name(subject),
+                        self.env.ruby_name(&ty)
+                    );
+                    self.error::<()>(c, msg);
+                    ok = false;
+                }
+            }
+        }
+        if let Some(saved) = saved {
+            self.restore(saved);
+        }
+        ok.then(|| facts.unwrap_or_default())
+    }
+
     fn join_arms(
         &mut self,
         node: &Node<'_>,

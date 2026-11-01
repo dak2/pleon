@@ -1,0 +1,2 @@
+tests/diagnostics/case_when.rb:3:6: error: `when` cannot compare Integer with String yet
+tests/diagnostics/case_when.rb:7:8: error: `m` is not assigned on every path here, so it may be nil

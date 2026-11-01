@@ -2,8 +2,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use ruby_prism::{
-    BlockNode, DefNode, InterpolatedStringNode, LocalVariableOperatorWriteNode,
-    LocalVariableWriteNode, Node, ReturnNode, StatementsNode, Visit,
+    BlockNode, DefNode, ElseNode, InterpolatedStringNode, LocalVariableOperatorWriteNode,
+    LocalVariableWriteNode, Node, ReturnNode, StatementsNode, Visit, WhenNode,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
@@ -2020,6 +2020,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => None,
             });
         }
+        if let Some(n) = node.as_case_node() {
+            let subject = n.predicate().map(|p| self.expr(&p));
+            let whens: SmallVec<[WhenNode<'pr>; 4]> = (n.conditions().iter())
+                .map(|w| w.as_when_node().expect("validated `when`"))
+                .collect();
+            return self.when_arms(node, subject, &whens, n.else_clause().as_ref());
+        }
         if let Some(n) = node.as_unless_node() {
             let then_ = n.else_clause().and_then(|e| e.statements());
             return self.branches(node, &n.predicate(), then_, |cx| {
@@ -3178,6 +3185,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     ) -> Option<Value> {
         let repr = self.ty(node).value_repr();
         let c = self.cond(predicate);
+        self.branch_on(repr, c, then_, else_)
+    }
+
+    fn branch_on(
+        &mut self,
+        repr: Option<Repr>,
+        c: Value,
+        then_: Option<StatementsNode<'pr>>,
+        else_: impl FnOnce(&mut Self) -> Option<Value>,
+    ) -> Option<Value> {
         let (t, e) = self.split(c);
         let (before, live) = (self.vars.clone(), self.live);
         self.cur = t;
@@ -3188,6 +3205,72 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let v = else_(self);
         let else_arm = self.arm(v, Vec::new());
         self.join([then_arm, else_arm], repr)
+    }
+
+    fn when_arms(
+        &mut self,
+        level: &Node<'pr>,
+        subject: Option<Option<Value>>,
+        whens: &[WhenNode<'pr>],
+        else_: Option<&ElseNode<'pr>>,
+    ) -> Option<Value> {
+        let Some((w, rest)) = whens.split_first() else {
+            return else_.and_then(|e| self.statements(e.statements()));
+        };
+        let mut matched: SmallVec<[Arm; 2]> = SmallVec::new();
+        for cond in w.conditions().iter() {
+            let v = self.when_test(subject, &cond);
+            let (t, e) = self.split(v);
+            matched.push(Arm {
+                block: t,
+                vars: self.vars.clone(),
+                value: None,
+                live: self.live,
+            });
+            self.cur = e;
+        }
+        let (unmatched, else_block, live) = (std::mem::take(&mut self.vars), self.cur, self.live);
+        if matched.len() == 1 {
+            let only = matched.pop().expect("a `when` has a value");
+            (self.cur, self.vars) = (only.block, only.vars);
+        } else {
+            self.join(matched, None);
+        }
+        let repr = self.ty(level).value_repr();
+        let v = self.statements(w.statements());
+        let then_arm = self.arm(v, unmatched);
+        self.cur = else_block;
+        self.live = live;
+        let v = match rest.first().map(|n| n.as_node()) {
+            None => else_.and_then(|e| self.statements(e.statements())),
+            Some(next) => {
+                let v = self.when_arms(&next, subject, rest, else_);
+                let table = self.table;
+                match table.coercions.get(&NodeId::of(&next)) {
+                    Some(to) => self.coerce(v, self.ty(&next), to),
+                    None => v,
+                }
+            }
+        };
+        let else_arm = self.arm(v, Vec::new());
+        self.join([then_arm, else_arm], repr)
+    }
+
+    fn when_test(&mut self, subject: Option<Option<Value>>, cond: &Node<'pr>) -> Value {
+        let Some(subject) = subject else {
+            return self.cond(cond);
+        };
+        let v = self.expr(cond);
+        let (a, b) = (
+            subject.expect("checked subject has a value"),
+            v.expect("checked `when` value has a value"),
+        );
+        let res = self.table.whens[&NodeId::of(cond)];
+        if res == (MethodId::INTEGER_EQ, check::WITH_SAME) {
+            let op = CmpOp::Eq;
+            return self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
+        }
+        self.call(cond, res, &[a, b]).expect("`==` gives a bool")
     }
 
     fn join(&mut self, arms: impl IntoIterator<Item = Arm>, result: Option<Repr>) -> Option<Value> {

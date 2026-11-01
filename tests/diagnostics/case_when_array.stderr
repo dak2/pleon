@@ -1,0 +1,1 @@
+tests/diagnostics/case_when_array.rb:3:6: error: `when` cannot compare Array[Integer] with Array[Integer] yet

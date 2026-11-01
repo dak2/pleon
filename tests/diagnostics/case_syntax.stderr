@@ -1,0 +1,2 @@
+tests/diagnostics/case_syntax.rb:3:6: error: splats in `when` are not supported yet
+tests/diagnostics/case_syntax.rb:5:1: error: unsupported syntax: CaseMatchNode
