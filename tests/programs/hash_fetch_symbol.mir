@@ -1,0 +1,42 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 65536
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const :"alice"
+  v4 = const 30
+  v5 = call.runtime hash_insert_obj(v2, v3)
+  v6 = hash.entry v2, v5
+  entry.setvalue v6, v4
+  v7 = const :"alice"
+  v8 = call.runtime hash_find_obj(v2, v7)
+  v9 = const 0
+  v10 = icmp.sge v8, v9
+  br v10, b1, b2
+b1:
+  v11 = hash.entry v2, v8
+  v12 = entry.value v11
+  jump b3(v12)
+b2:
+  call.runtime key_error_obj(v2, v7)
+  unreachable
+b3(v13: I64):
+  call.runtime puts_i64(v13)
+  v14 = const :"zz"
+  v15 = call.runtime hash_find_obj(v2, v14)
+  v16 = const 0
+  v17 = icmp.sge v15, v16
+  br v17, b4, b5
+b4:
+  v18 = hash.entry v2, v15
+  v19 = entry.value v18
+  jump b6(v19)
+b5:
+  call.runtime key_error_obj(v2, v14)
+  unreachable
+b6(v20: I64):
+  call.runtime puts_i64(v20)
+  v21 = const 1
+  call.runtime puts_i64(v21)
+  ret
+}

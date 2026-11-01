@@ -1,0 +1,5 @@
+class Object
+  def gc_words: (Integer n) -> Hash[String, Array[String]]
+  def gc_nested: (Integer n) -> Hash[Symbol, Hash[Symbol, Array[Integer]]]
+  def gc_boxed: (Integer n) -> Array[Hash[Integer, String]]
+end

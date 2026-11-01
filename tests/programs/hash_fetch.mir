@@ -1,0 +1,47 @@
+fn main {
+b0:
+  v0 = const 2
+  v1 = const 0
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 1
+  v4 = const 10
+  v5 = call.runtime hash_insert(v2, v3)
+  v6 = hash.entry v2, v5
+  entry.setvalue v6, v4
+  v7 = const 2
+  v8 = const 20
+  v9 = call.runtime hash_insert(v2, v7)
+  v10 = hash.entry v2, v9
+  entry.setvalue v10, v8
+  v11 = const 2
+  v12 = call.runtime hash_find(v2, v11)
+  v13 = const 0
+  v14 = icmp.sge v12, v13
+  br v14, b1, b2
+b1:
+  v15 = hash.entry v2, v12
+  v16 = entry.value v15
+  jump b3(v16)
+b2:
+  call.runtime key_error(v2, v11)
+  unreachable
+b3(v17: I64):
+  call.runtime puts_i64(v17)
+  v18 = const 3
+  v19 = call.runtime hash_find(v2, v18)
+  v20 = const 0
+  v21 = icmp.sge v19, v20
+  br v21, b4, b5
+b4:
+  v22 = hash.entry v2, v19
+  v23 = entry.value v22
+  jump b6(v23)
+b5:
+  call.runtime key_error(v2, v18)
+  unreachable
+b6(v24: I64):
+  call.runtime puts_i64(v24)
+  v25 = const 1
+  call.runtime puts_i64(v25)
+  ret
+}
