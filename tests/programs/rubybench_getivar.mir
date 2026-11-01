@@ -1,0 +1,64 @@
+fn main {
+b0:
+  v0 = const 48
+  v1 = const 66
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  call f1(v3)
+  v4 = call f2(v3)
+  call.runtime puts_i64(v4)
+  ret
+}
+fn GetivarBench#initialize {
+b0(v0: Ptr):
+  v1 = const 1
+  ivar.set v0, 16, v1
+  v2 = const 2
+  ivar.set v0, 24, v2
+  v3 = const 3
+  ivar.set v0, 32, v3
+  v4 = const 1
+  ivar.set v0, 40, v4
+  ret
+}
+fn GetivarBench#get_value_loop {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: I64, v4: I64):
+  v5 = const 1000000
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = ivar.get v0, 40
+  v8 = iadd.ovf v3, v7 else b4
+  v9 = ivar.get v0, 40
+  v10 = iadd.ovf v8, v9 else b4
+  v11 = ivar.get v0, 40
+  v12 = iadd.ovf v10, v11 else b4
+  v13 = ivar.get v0, 40
+  v14 = iadd.ovf v12, v13 else b4
+  v15 = ivar.get v0, 40
+  v16 = iadd.ovf v14, v15 else b4
+  v17 = ivar.get v0, 40
+  v18 = iadd.ovf v16, v17 else b4
+  v19 = ivar.get v0, 40
+  v20 = iadd.ovf v18, v19 else b4
+  v21 = ivar.get v0, 40
+  v22 = iadd.ovf v20, v21 else b4
+  v23 = ivar.get v0, 40
+  v24 = iadd.ovf v22, v23 else b4
+  v25 = ivar.get v0, 40
+  v26 = iadd.ovf v24, v25 else b4
+  v27 = const 1
+  v28 = iadd.ovf v4, v27 else b4
+  jump b1(v26, v28)
+b3:
+  ret v3
+b4:
+  call.runtime integer_overflow()
+  unreachable
+b5:
+  unreachable
+}

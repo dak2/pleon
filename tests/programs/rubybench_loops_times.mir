@@ -1,0 +1,90 @@
+fn main {
+b0:
+  v0 = const 5
+  v1 = const 7
+  v2 = const 0
+  v3 = const 10000
+  v4 = const 0
+  v5 = const 0
+  v6 = icmp.slt v3, v5
+  br v6, b1, b2
+b1:
+  call.runtime negative_size()
+  unreachable
+b2:
+  v7 = call.runtime array_new(v3, v2)
+  v8 = array.data v7
+  jump b3(v5)
+b3(v9: I64):
+  v10 = icmp.slt v9, v3
+  br v10, b4, b5
+b4:
+  data.set v8, v9, v4
+  v11 = const 1
+  v12 = iadd.nsw v9, v11
+  jump b3(v12)
+b5:
+  v13 = const 4000
+  v14 = const 0
+  jump b6(v14)
+b6(v15: I64):
+  v16 = icmp.slt v15, v13
+  br v16, b7, b8
+b7:
+  v17 = const 4000
+  v18 = const 0
+  jump b9(v18)
+b8:
+  v34 = array.len v7
+  v35 = const 0
+  v36 = icmp.slt v1, v35
+  br v36, b15, b16
+b9(v19: I64):
+  v20 = icmp.slt v19, v17
+  br v20, b10, b11
+b10:
+  v21 = array.index v7, v15
+  v22 = array.get v7, v21
+  v23 = const 0
+  v24 = icmp.eq v0, v23
+  br v24, b12, b13
+b11:
+  v29 = array.index v7, v15
+  v30 = array.get v7, v29
+  v31 = iadd.ovf v30, v1 else b14
+  array.set v7, v29, v31
+  v32 = const 1
+  v33 = iadd.nsw v15, v32
+  jump b6(v33)
+b12:
+  call.runtime zero_division()
+  unreachable
+b13:
+  v25 = imod.floor v19, v0
+  v26 = iadd.ovf v22, v25 else b14
+  array.set v7, v21, v26
+  v27 = const 1
+  v28 = iadd.nsw v19, v27
+  jump b9(v28)
+b14:
+  call.runtime integer_overflow()
+  unreachable
+b15:
+  v37 = iadd.nsw v1, v34
+  jump b17(v37)
+b16:
+  jump b17(v1)
+b17(v38: I64):
+  v39 = icmp.ult v38, v34
+  br v39, b18, b19
+b18:
+  v40 = array.get v7, v38
+  v41 = box.int v40
+  jump b20(v41)
+b19:
+  v42 = const nil
+  jump b20(v42)
+b20(v43: Tagged):
+  call.runtime puts_tagged(v43)
+  ret
+}
