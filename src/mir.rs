@@ -1452,6 +1452,77 @@ impl Function {
     }
 }
 
+// Not run on debug builds: their MIR stays what the source says, which
+// the snapshots and a debugger follow.
+pub fn optimize(funcs: &mut [Function]) {
+    for f in funcs.iter_mut() {
+        direct_closure_calls(f);
+    }
+}
+
+// Not through the closure: a closure whose literal is in this function runs
+// the lambda that literal names, since nothing writes its function slot again.
+fn direct_closure_calls(f: &mut Function) {
+    let mut fresh: FxHashSet<Value> = FxHashSet::default();
+    let mut funcs: FxHashMap<Value, FuncId> = FxHashMap::default();
+    let mut stored: FxHashMap<Value, FuncId> = FxHashMap::default();
+    let mut loaded: FxHashMap<Value, Value> = FxHashMap::default();
+    for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        match *inst {
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::Alloc,
+                ..
+            } => {
+                fresh.insert(dst);
+            }
+            Inst::ConstFn { dst, func } => {
+                funcs.insert(dst, func);
+            }
+            Inst::IvarSet {
+                obj,
+                offset: CLOSURE_FN,
+                val,
+            }
+            | Inst::ClosureSet {
+                obj,
+                offset: CLOSURE_FN,
+                val,
+            } if fresh.contains(&obj) => {
+                if let Some(&func) = funcs.get(&val) {
+                    stored.insert(obj, func);
+                }
+            }
+            Inst::IvarGet {
+                dst,
+                obj,
+                offset: CLOSURE_FN,
+            }
+            | Inst::ClosureGet {
+                dst,
+                obj,
+                offset: CLOSURE_FN,
+            } => {
+                loaded.insert(dst, obj);
+            }
+            _ => {}
+        }
+    }
+    for inst in f.blocks.iter_mut().flat_map(|b| &mut b.insts) {
+        let Inst::CallIndirect { dst, callee, args } = inst else {
+            continue;
+        };
+        let Some(&func) = loaded.get(callee).and_then(|obj| stored.get(obj)) else {
+            continue;
+        };
+        *inst = Inst::CallStatic {
+            dst: *dst,
+            func,
+            args: std::mem::take(args),
+        };
+    }
+}
+
 pub fn validate_unit(funcs: &[Function]) -> Result<(), String> {
     funcs.iter().try_for_each(Function::validate)?;
     funcs.iter().try_for_each(|f| {
@@ -5307,6 +5378,25 @@ pub mod tests {
             })
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn closure_literals_are_called_directly() {
+        use crate::{check, types};
+        let (env, _) = types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        let src = "f = ->(x) { x * 2 } #: ^(Integer) -> Integer\nputs f.(3)\ng = f\nputs [1, 2].map(&g).size\n";
+        let unit = front::parse("t.rb", src.as_bytes()).unwrap();
+        let checked = check::check_unit(&unit, &env).unwrap();
+        let mut funcs = lower_unit(&unit, &checked, "main", |_, m| m.to_string());
+        let indirect = |f: &Function| {
+            (f.blocks.iter().flat_map(|b| &b.insts))
+                .filter(|i| matches!(i, Inst::CallIndirect { .. }))
+                .count()
+        };
+        assert_eq!(indirect(&funcs[0]), 2);
+        optimize(&mut funcs);
+        validate_unit(&funcs).unwrap();
+        assert_eq!(indirect(&funcs[0]), 0, "{}", funcs[0]);
     }
 
     #[test]

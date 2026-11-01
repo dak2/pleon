@@ -533,7 +533,10 @@ fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
 }
 
 fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
-    let (_, units, shared) = check_entry(target, output)?;
+    let (_, mut units, shared) = check_entry(target, output)?;
+    if opt == OptLevel::Release {
+        units.iter_mut().for_each(|u| mir::optimize(u));
+    }
     match kind {
         Emit::Mir => {
             units.iter().try_for_each(|u| validate(u))?;
@@ -554,7 +557,10 @@ fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(
 }
 
 fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
-    let (program, units, shared) = check_entry(target, output)?;
+    let (program, mut units, shared) = check_entry(target, output)?;
+    if opt == OptLevel::Release {
+        units.iter_mut().for_each(|u| mir::optimize(u));
+    }
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
         .map(|s| obj_dir.join(format!("{}.o", s.rel.display())))
