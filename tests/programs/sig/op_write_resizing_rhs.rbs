@@ -1,0 +1,4 @@
+class Object
+  def grow: (Hash[Integer, Integer] h) -> Integer
+  def shrink: (Array[Integer] a) -> Integer
+end

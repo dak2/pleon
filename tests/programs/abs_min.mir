@@ -1,0 +1,20 @@
+fn main {
+b0:
+  v0 = const -9223372036854775807
+  v1 = const 1
+  v2 = isub.ovf v0, v1 else b1
+  v3 = const -9223372036854775808
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  v5 = const 0
+  v6 = icmp.slt v2, v5
+  v7 = const 0
+  v8 = isub.nsw v7, v2
+  v9 = select v6, v8, v2
+  call.runtime puts_i64(v9)
+  ret
+}

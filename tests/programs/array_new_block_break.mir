@@ -1,0 +1,154 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 4
+  v2 = const 0
+  v3 = icmp.slt v1, v2
+  br v3, b1, b2
+b1:
+  call.runtime negative_size()
+  unreachable
+b2:
+  v4 = call.runtime array_with_capacity(v1, v0)
+  jump b3(v2)
+b3(v5: I64):
+  v6 = icmp.slt v5, v1
+  br v6, b4, b5
+b4:
+  v7 = imul.ovf v5, v5 else b6
+  array.set v4, v5, v7
+  v8 = const 1
+  v9 = iadd.nsw v5, v8
+  array.setlen v4, v9
+  v10 = const 1
+  v11 = iadd.nsw v5, v10
+  jump b3(v11)
+b5:
+  call.runtime puts_array(v4)
+  v12 = const 2
+  v13 = const 3
+  v14 = const 0
+  v15 = icmp.slt v13, v14
+  br v15, b1, b7
+b6:
+  call.runtime integer_overflow()
+  unreachable
+b7:
+  v16 = call.runtime array_with_capacity(v13, v12)
+  jump b8(v14)
+b8(v17: I64):
+  v18 = icmp.slt v17, v13
+  br v18, b9, b10
+b9:
+  v19 = const "n"
+  v20 = call.runtime int_to_s(v17)
+  v21 = call.runtime str_concat(v19, v20)
+  array.set v16, v17, v21
+  v22 = const 1
+  v23 = iadd.nsw v17, v22
+  array.setlen v16, v23
+  v24 = const 1
+  v25 = iadd.nsw v17, v24
+  jump b8(v25)
+b10:
+  call.runtime puts_array(v16)
+  v26 = const 2
+  v27 = const 3
+  v28 = const "x"
+  v29 = const 0
+  v30 = icmp.slt v27, v29
+  br v30, b1, b11
+b11:
+  v31 = call.runtime array_new(v27, v26)
+  v32 = array.data v31
+  jump b12(v29)
+b12(v33: I64):
+  v34 = icmp.slt v33, v27
+  br v34, b13, b14
+b13:
+  data.set v32, v33, v28
+  v35 = const 1
+  v36 = iadd.nsw v33, v35
+  jump b12(v36)
+b14:
+  call.runtime puts_array(v31)
+  v37 = const 3
+  v38 = const 2
+  v39 = const 0
+  v40 = icmp.slt v38, v39
+  br v40, b1, b15
+b15:
+  v41 = call.runtime array_with_capacity(v38, v37)
+  jump b16(v39)
+b16(v42: I64):
+  v43 = icmp.slt v42, v38
+  br v43, b17, b18
+b17:
+  v44 = const 0
+  v45 = const 1
+  v46 = iadd.ovf v42, v45 else b6
+  v47 = const 0
+  v48 = icmp.slt v46, v47
+  br v48, b1, b19
+b18:
+  v59 = const 1
+  v60 = array.fetch v41, v59
+  call.runtime puts_array(v60)
+  v61 = const 0
+  v62 = const 0
+  v63 = const 5
+  v64 = const 0
+  v65 = icmp.slt v63, v64
+  br v65, b1, b23
+b19:
+  v49 = call.runtime array_new(v46, v44)
+  v50 = array.data v49
+  jump b20(v47)
+b20(v51: I64):
+  v52 = icmp.slt v51, v46
+  br v52, b21, b22
+b21:
+  data.set v50, v51, v42
+  v53 = const 1
+  v54 = iadd.nsw v51, v53
+  jump b20(v54)
+b22:
+  array.set v41, v42, v49
+  v55 = const 1
+  v56 = iadd.nsw v42, v55
+  array.setlen v41, v56
+  v57 = const 1
+  v58 = iadd.nsw v42, v57
+  jump b16(v58)
+b23:
+  v66 = call.runtime array_with_capacity(v63, v62)
+  jump b24(v64, v61)
+b24(v68: I64, v67: I64):
+  v69 = icmp.slt v68, v63
+  br v69, b25, b26
+b25:
+  v70 = const 1
+  v71 = iadd.ovf v67, v70 else b6
+  v72 = const 2
+  v73 = icmp.eq v68, v72
+  br v73, b27, b28
+b26:
+  jump b31(v67)
+b27:
+  jump b31(v71)
+b28:
+  jump b30
+b29:
+  unreachable
+b30:
+  array.set v66, v68, v68
+  v74 = const 1
+  v75 = iadd.nsw v68, v74
+  array.setlen v66, v75
+  v76 = const 1
+  v77 = iadd.nsw v68, v76
+  jump b24(v77, v71)
+b31(v78: I64):
+  call.runtime puts_i64(v78)
+  ret
+}

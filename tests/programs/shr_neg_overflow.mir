@@ -1,0 +1,11 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const -63
+  v2 = ishr.ovf v0, v1 else b1
+  call.runtime puts_i64(v2)
+  ret
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}

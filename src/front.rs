@@ -544,6 +544,25 @@ impl<'u> Validator<'_, 'u> {
                 return self.error(node, "assigning the method's block is not supported");
             }
             self.operator_write(node, w.binary_operator().as_slice(), &w.value());
+        } else if let Some(w) = node.as_index_operator_write_node() {
+            let args = w.arguments().map(|a| a.arguments());
+            let one = args.as_ref().is_some_and(|a| a.len() == 1)
+                && args.iter().flat_map(NodeList::iter).all(|a| {
+                    a.as_splat_node().is_none()
+                        && a.as_keyword_hash_node().is_none()
+                        && a.as_block_argument_node().is_none()
+                });
+            if w.is_safe_navigation() || w.block().is_some() || !one {
+                return self.error(node, "`[]` with an operator takes exactly one index");
+            }
+            match w.receiver() {
+                Some(r) => self.expr(&r),
+                None => return self.error(node, "`[]` needs a receiver"),
+            }
+            for a in args.iter().flat_map(NodeList::iter) {
+                self.expr(&a);
+            }
+            self.operator_write(node, w.binary_operator().as_slice(), &w.value());
         } else if node.as_instance_variable_read_node().is_some() {
             self.in_method(node, IVAR_OUTSIDE);
         } else if let Some(w) = node.as_instance_variable_write_node() {

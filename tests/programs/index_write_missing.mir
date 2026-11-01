@@ -1,0 +1,58 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 65536
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const :"a"
+  v4 = const 1
+  v5 = call.runtime hash_insert_obj(v2, v3)
+  v6 = hash.entry v2, v5
+  entry.setvalue v6, v4
+  v7 = const :"a"
+  v8 = call.runtime hash_find_obj(v2, v7)
+  v9 = const 0
+  v10 = icmp.sge v8, v9
+  br v10, b1, b2
+b1:
+  v11 = hash.entry v2, v8
+  v12 = entry.value v11
+  v13 = const 1
+  v14 = iadd.ovf v12, v13 else b3
+  entry.setvalue v11, v14
+  v15 = const :"a"
+  v16 = call.runtime hash_find_obj(v2, v15)
+  v17 = const 0
+  v18 = icmp.sge v16, v17
+  br v18, b4, b5
+b2:
+  call.runtime key_error_obj(v2, v7)
+  unreachable
+b3:
+  call.runtime integer_overflow()
+  unreachable
+b4:
+  v19 = hash.entry v2, v16
+  v20 = entry.value v19
+  v21 = box.int v20
+  jump b6(v21)
+b5:
+  v22 = const nil
+  jump b6(v22)
+b6(v23: Tagged):
+  call.runtime puts_tagged(v23)
+  v24 = const :"b"
+  v25 = call.runtime hash_find_obj(v2, v24)
+  v26 = const 0
+  v27 = icmp.sge v25, v26
+  br v27, b7, b8
+b7:
+  v28 = hash.entry v2, v25
+  v29 = entry.value v28
+  v30 = const 1
+  v31 = iadd.ovf v29, v30 else b3
+  entry.setvalue v28, v31
+  ret
+b8:
+  call.runtime key_error_obj(v2, v24)
+  unreachable
+}
