@@ -1,0 +1,147 @@
+fn main {
+b0:
+  v0 = const 5
+  v1 = const 7
+  v2 = const 0
+  v3 = const 10000
+  v4 = const 0
+  v5 = const 0
+  v6 = icmp.slt v3, v5
+  br v6, b1, b2
+b1:
+  call.runtime negative_size()
+  unreachable
+b2:
+  v7 = call.runtime array_with_capacity(v3, v2)
+  jump b3(v5)
+b3(v8: I64):
+  v9 = icmp.slt v8, v3
+  br v9, b4, b5
+b4:
+  array.push v7, v4
+  v10 = const 1
+  v11 = iadd.nsw v8, v10
+  jump b3(v11)
+b5:
+  v12 = const 4000
+  v13 = const 0
+  jump b6(v13)
+b6(v14: I64):
+  v15 = icmp.slt v14, v12
+  br v15, b7, b8
+b7:
+  v16 = const 4000
+  v17 = const 0
+  jump b9(v17)
+b8:
+  v49 = array.len v7
+  v50 = const 0
+  v51 = icmp.slt v1, v50
+  br v51, b33, b34
+b9(v18: I64):
+  v19 = icmp.slt v18, v16
+  br v19, b10, b11
+b10:
+  v20 = array.fetch v7, v14
+  v21 = const 0
+  v22 = icmp.eq v0, v21
+  br v22, b12, b13
+b11:
+  v36 = array.fetch v7, v14
+  v37 = iadd.ovf v36, v1 else b14
+  v38 = array.len v7
+  v39 = icmp.ult v14, v38
+  br v39, b24, b25
+b12:
+  call.runtime zero_division()
+  unreachable
+b13:
+  v23 = imod.floor v18, v0
+  v24 = iadd.ovf v20, v23 else b14
+  v25 = array.len v7
+  v26 = icmp.ult v14, v25
+  br v26, b15, b16
+b14:
+  call.runtime integer_overflow()
+  unreachable
+b15:
+  array.set v7, v14, v24
+  jump b23
+b16:
+  v27 = icmp.eq v14, v25
+  br v27, b17, b18
+b17:
+  array.push v7, v24
+  jump b22
+b18:
+  v28 = const 0
+  v29 = icmp.slt v14, v28
+  br v29, b19, b20
+b19:
+  v30 = iadd.nsw v14, v25
+  v31 = icmp.ult v30, v25
+  br v31, b21, b20
+b20:
+  v32 = const 0
+  v33 = call.runtime array_slot(v7, v14, v32)
+  slot.set v33, v24
+  jump b22
+b21:
+  array.set v7, v30, v24
+  jump b22
+b22:
+  jump b23
+b23:
+  v34 = const 1
+  v35 = iadd.nsw v18, v34
+  jump b9(v35)
+b24:
+  array.set v7, v14, v37
+  jump b32
+b25:
+  v40 = icmp.eq v14, v38
+  br v40, b26, b27
+b26:
+  array.push v7, v37
+  jump b31
+b27:
+  v41 = const 0
+  v42 = icmp.slt v14, v41
+  br v42, b28, b29
+b28:
+  v43 = iadd.nsw v14, v38
+  v44 = icmp.ult v43, v38
+  br v44, b30, b29
+b29:
+  v45 = const 0
+  v46 = call.runtime array_slot(v7, v14, v45)
+  slot.set v46, v37
+  jump b31
+b30:
+  array.set v7, v43, v37
+  jump b31
+b31:
+  jump b32
+b32:
+  v47 = const 1
+  v48 = iadd.nsw v14, v47
+  jump b6(v48)
+b33:
+  v52 = iadd.nsw v1, v49
+  jump b35(v52)
+b34:
+  jump b35(v1)
+b35(v53: I64):
+  v54 = icmp.ult v53, v49
+  br v54, b36, b37
+b36:
+  v55 = array.get v7, v53
+  v56 = box.int v55
+  jump b38(v56)
+b37:
+  v57 = const nil
+  jump b38(v57)
+b38(v58: Tagged):
+  call.runtime puts_tagged(v58)
+  ret
+}

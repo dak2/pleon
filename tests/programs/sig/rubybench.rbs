@@ -1,0 +1,33 @@
+class Object
+  def add: (left: Integer, right: Integer) -> Integer
+end
+
+class AttrAccessorBench
+  @v0: Integer
+  @v1: Integer
+  @v2: Integer
+
+  attr_accessor levar: Integer
+  def initialize: () -> void
+  def get_value_loop: () -> Integer
+end
+
+class GetivarBench
+  @v0: Integer
+  @v1: Integer
+  @v2: Integer
+  @levar: Integer
+
+  def initialize: () -> void
+  def get_value_loop: () -> Integer
+end
+
+class SetivarBench
+  @v0: Integer
+  @v1: Integer
+  @v3: Integer
+
+  attr_reader levar: Integer
+  def initialize: () -> void
+  def set_value_loop: () -> void
+end

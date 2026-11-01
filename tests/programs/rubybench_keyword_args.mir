@@ -1,0 +1,40 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 500000
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: I64):
+  v5 = icmp.slt v4, v1
+  br v5, b2, b3
+b2:
+  v6 = const 1
+  v7 = const 0
+  v8 = call f1(v6, v7)
+  v9 = iadd.ovf v3, v8 else b4
+  v10 = const 1
+  v11 = const 1
+  v12 = call f1(v10, v11)
+  v13 = iadd.ovf v9, v12 else b4
+  v14 = const 1
+  v15 = const 9
+  v16 = call f1(v14, v15)
+  v17 = iadd.ovf v13, v16 else b4
+  v18 = const 1
+  v19 = iadd.nsw v4, v18
+  jump b1(v19, v17)
+b3:
+  call.runtime puts_i64(v3)
+  ret
+b4:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn add {
+b0(v0: I64, v1: I64):
+  v2 = iadd.ovf v0, v1 else b1
+  ret v2
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
