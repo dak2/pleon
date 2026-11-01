@@ -1,0 +1,1 @@
+tests/diagnostics/interface_undefined_method.rb:6:6: error: `Scale#label` is declared at tests/diagnostics/sig/interface_undefined_method.rbs:8:3 but not defined

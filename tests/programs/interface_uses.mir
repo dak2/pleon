@@ -1,0 +1,130 @@
+fn main {
+b0:
+  v0 = const 16
+  v1 = const 31
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 24
+  v5 = const 32
+  v6 = const class [0]
+  v7 = call.runtime alloc(v4, v5, v6)
+  call f4(v7, v3)
+  v8 = call f5(v7)
+  call.runtime puts_i64(v8)
+  v9 = const 16
+  v10 = const 30
+  v11 = const class []
+  v12 = call.runtime alloc(v9, v10, v11)
+  v13 = const 24
+  v14 = const 32
+  v15 = const class [0]
+  v16 = call.runtime alloc(v13, v14, v15)
+  call f4(v16, v12)
+  v17 = call f5(v16)
+  call.runtime puts_i64(v17)
+  v18 = const 16
+  v19 = const 30
+  v20 = const class []
+  v21 = call.runtime alloc(v18, v19, v20)
+  v22 = const 16
+  v23 = const 31
+  v24 = const class []
+  v25 = call.runtime alloc(v22, v23, v24)
+  v26 = call f6(v21, v25)
+  v27 = call.vtable [8](v26)
+  call.runtime puts_i64(v27)
+  v28 = const 16
+  v29 = const 30
+  v30 = const class []
+  v31 = call.runtime alloc(v28, v29, v30)
+  v32 = call f7(v31)
+  call.runtime puts_i64(v32)
+  v33 = const nil
+  v34 = call f7(v33)
+  call.runtime puts_i64(v34)
+  v35 = const 16
+  v36 = const 31
+  v37 = const class []
+  v38 = call.runtime alloc(v35, v36, v37)
+  v39 = call f8(v38)
+  call.runtime puts_str(v39)
+  v40 = const 16
+  v41 = const 30
+  v42 = const class []
+  v43 = call.runtime alloc(v40, v41, v42)
+  v44 = call f8(v43)
+  call.runtime puts_str(v44)
+  ret
+}
+fn Pebble#weight {
+b0(v0: Ptr):
+  v1 = const 3
+  ret v1
+}
+fn Brick#weight {
+b0(v0: Ptr):
+  v1 = const 9
+  ret v1
+}
+fn Brick#stones {
+b0(v0: Ptr):
+  v1 = const 4
+  ret v1
+}
+fn Scale#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Scale#reading {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = call.vtable [8](v1)
+  ret v2
+}
+fn heaviest {
+b0(v0: Ptr, v1: Ptr):
+  v2 = call.vtable [8](v0)
+  v3 = call.vtable [8](v1)
+  v4 = icmp.sgt v2, v3
+  br v4, b1, b2
+b1:
+  jump b3(v0)
+b2:
+  jump b3(v1)
+b3(v5: Ptr):
+  ret v5
+}
+fn maybe {
+b0(v0: Ptr):
+  v1 = truthy v0
+  br v1, b1, b2
+b1:
+  v2 = call.vtable [8](v0)
+  jump b3(v2)
+b2:
+  v3 = const -1
+  jump b3(v3)
+b3(v4: I64):
+  ret v4
+}
+fn brick_or_other {
+b0(v0: Ptr):
+  v1 = is.class v0, 31
+  br v1, b1, b2
+b1:
+  v2 = const "brick "
+  v3 = call f3(v0)
+  v4 = const 6
+  v5 = call.runtime strbuf_new(v4)
+  call.runtime strbuf_push_str(v5, v2)
+  call.runtime strbuf_push_int(v5, v3)
+  v6 = call.runtime strbuf_finish(v5)
+  jump b3(v6)
+b2:
+  v7 = const "other"
+  jump b3(v7)
+b3(v8: Ptr):
+  ret v8
+}
+extern fn _Weighty#weight(Ptr) -> I64

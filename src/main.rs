@@ -454,6 +454,9 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
     let vtables = env.vtables.iter().map(|vt| {
         let entries = (env.table_classes(vt.class).iter())
             .map(|&d| {
+                if !env.is_subclass(d, vt.class) {
+                    return None;
+                }
                 let class = check::Key::Class(Rc::clone(&env.class(d).name));
                 let (owner, _) = env.lookup(d, &vt.method)?;
                 let owner = &env.class(owner).name;
