@@ -399,9 +399,22 @@ fn check_program(
     }
     report(&diags)?;
     let defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
-    let mut checked = Vec::with_capacity(collected.len());
+    let mut checking = Vec::with_capacity(collected.len());
     for c in collected {
-        match c.check(&defined) {
+        match c.check_top(&defined) {
+            Ok(c) => checking.push(c),
+            Err(d) => diags.extend(d),
+        }
+    }
+    report(&diags)?;
+    report(
+        &check::instantiate(&env, &mut checking)
+            .err()
+            .unwrap_or_default(),
+    )?;
+    let mut checked = Vec::with_capacity(checking.len());
+    for c in checking {
+        match c.finish() {
             Ok(c) => checked.push(c),
             Err(d) => diags.extend(d),
         }
@@ -432,6 +445,11 @@ fn check_program(
             check::Key::Class(_) => None,
         })
         .collect();
+    exported.extend(
+        (checked.iter())
+            .flat_map(|c| &c.table.instances)
+            .map(|i| method_symbol(i.class.as_ref().map(|c| &*c.1), &i.name)),
+    );
     let vtables = vtables(&env, &defined);
     exported.extend(
         vtables

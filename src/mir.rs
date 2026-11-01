@@ -876,6 +876,13 @@ impl Function {
         f
     }
 
+    // Not a body: calls reach a generic method's instances, never the method.
+    pub fn placeholder(name: impl Into<String>) -> Self {
+        let mut f = Function::new(name);
+        f.external = true;
+        f
+    }
+
     fn param(&mut self, repr: Repr) -> Value {
         let v = self.new_value(repr);
         self.blocks[0].params.push(v);
@@ -1811,6 +1818,8 @@ pub fn lower_unit(
         let name = method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name);
         funcs.push(match (info.kind, def) {
             // Not lowered on its own: every call inlines it with its block.
+            // Not lowered as declared: each instance lowers with its types.
+            _ if !info.decl.type_params.is_empty() => Function::placeholder(name),
             (DefKind::Def, Some(_)) if info.decl.block.is_some() => {
                 let mut f = Function::new(name);
                 f.blocks[0].insts.push(Inst::Unreachable);
@@ -1824,7 +1833,10 @@ pub fn lower_unit(
     }
     for e in &checked.table.externs {
         let name = method_symbol(e.class.as_ref().map(|c| &*c.1), &e.name);
-        funcs.push(Function::external(name, e.class.is_some(), &e.decl));
+        funcs.push(match e.decl.type_params.is_empty() {
+            true => Function::external(name, e.class.is_some(), &e.decl),
+            false => Function::placeholder(name),
+        });
     }
     let mut lambdas = LambdaNodes::default();
     if !checked.table.lambdas.is_empty() {
@@ -1836,6 +1848,20 @@ pub fn lower_unit(
             .expect("a lambda node");
         let name = format!("_PLEONlambda{i}${name}");
         funcs.push(lower_lambda(&checked.table, &defs, info, &lambda, name));
+    }
+    for inst in &checked.table.instances {
+        let name = method_symbol(inst.class.as_ref().map(|c| &*c.1), &inst.name);
+        funcs.push(match &inst.body {
+            Some((index, table)) => {
+                let info = DefInfo {
+                    decl: inst.decl.clone(),
+                    ..checked.table.defs[*index].clone()
+                };
+                let def = defs[*index].as_ref().expect("a generic method is a def");
+                lower_def(table, &defs, &info, def, &name)
+            }
+            None => Function::external(name, inst.class.is_some(), &inst.decl),
+        });
     }
     funcs
 }
@@ -2776,7 +2802,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         out: &mut Args,
     ) {
         let table = self.table;
-        let decl = method.and_then(|m| table.decl_of(m));
+        let decl = method.and_then(|m| self.callee_decl(call, m));
         let (Some(decl), Some(slots)) = (decl, table.bindings.get(&NodeId::of(call))) else {
             out.extend(vals.iter().flatten().copied());
             return;
@@ -3843,6 +3869,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         FuncId(index as u32 + 1)
     }
 
+    fn callee_decl(&self, node: &Node<'pr>, method: MethodId) -> Option<&'a MethodDecl> {
+        let table = self.table;
+        match table.instance_calls.get(&NodeId::of(node)) {
+            Some(&i) => Some(&table.instances[i as usize].decl),
+            None => table.decl_of(method),
+        }
+    }
+
     fn resolved(&self, node: &Node<'pr>) -> &'a Resolution {
         &self.table.calls[&NodeId::of(node)]
     }
@@ -3874,6 +3908,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         operands: &[Value],
     ) -> Option<Value> {
         let table = self.table;
+        if let Some(&i) = table.instance_calls.get(&NodeId::of(node)) {
+            let ret = &table.instances[i as usize].decl.sig.ret;
+            let dst = ret.value_repr().map(|r| self.f.new_value(r));
+            let base = 1 + table.defs.len() + table.externs.len() + table.lambdas.len();
+            self.push(Inst::CallStatic {
+                dst,
+                func: FuncId((base + i as usize) as u32),
+                args: operands.iter().copied().collect(),
+            });
+            return dst;
+        }
         if let Some(decl) = table.decl_of(method) {
             let slot = table.virtuals.get(&NodeId::of(node)).copied();
             return self.dispatch(&decl.sig.ret, method, slot, operands);
