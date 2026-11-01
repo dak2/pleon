@@ -1,0 +1,307 @@
+fn main {
+b0:
+  v0 = const 1.5
+  v1 = const 2.25
+  v2 = const -0.5
+  v3 = const 3
+  v4 = const 6
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  call.runtime puts_array(v5)
+  v6 = const 1
+  v7 = array.len v5
+  v8 = const 0
+  v9 = icmp.slt v6, v8
+  br v9, b1, b2
+b1:
+  v10 = iadd.nsw v6, v7
+  jump b3(v10)
+b2:
+  jump b3(v6)
+b3(v11: I64):
+  v12 = icmp.ult v11, v7
+  br v12, b4, b5
+b4:
+  v13 = array.get v5, v11
+  jump b6(v13)
+b5:
+  call.runtime index_error(v11, v7)
+  unreachable
+b6(v14: F64):
+  call.runtime puts_f64(v14)
+  v15 = array.len v5
+  v16 = const 0
+  v17 = icmp.ult v16, v15
+  br v17, b7, b8
+b7:
+  v18 = array.get v5, v16
+  jump b9(v18)
+b8:
+  call.runtime index_error(v16, v15)
+  unreachable
+b9(v19: F64):
+  v20 = array.len v5
+  v21 = const -1
+  v22 = iadd.nsw v20, v21
+  v23 = icmp.ult v22, v20
+  br v23, b10, b11
+b10:
+  v24 = array.get v5, v22
+  jump b12(v24)
+b11:
+  call.runtime index_error(v22, v20)
+  unreachable
+b12(v25: F64):
+  v26 = fadd v19, v25
+  call.runtime puts_f64(v26)
+  v27 = const 4.0
+  array.push v5, v27
+  v28 = const 0
+  v29 = const 0.125
+  v30 = array.len v5
+  v31 = icmp.ult v28, v30
+  br v31, b13, b14
+b13:
+  array.set v5, v28, v29
+  jump b21
+b14:
+  v32 = icmp.eq v28, v30
+  br v32, b15, b16
+b15:
+  array.push v5, v29
+  jump b20
+b16:
+  v33 = const 0
+  v34 = icmp.slt v28, v33
+  br v34, b17, b18
+b17:
+  v35 = iadd.nsw v28, v30
+  v36 = icmp.ult v35, v30
+  br v36, b19, b18
+b18:
+  v37 = const 0
+  v38 = call.runtime array_slot(v5, v28, v37)
+  slot.set v38, v29
+  jump b20
+b19:
+  array.set v5, v35, v29
+  jump b20
+b20:
+  jump b21
+b21:
+  v39 = const 1
+  v40 = array.fetch v5, v39
+  v41 = const 1.0
+  v42 = fadd v40, v41
+  v43 = array.len v5
+  v44 = icmp.ult v39, v43
+  br v44, b22, b23
+b22:
+  array.set v5, v39, v42
+  jump b30
+b23:
+  v45 = icmp.eq v39, v43
+  br v45, b24, b25
+b24:
+  array.push v5, v42
+  jump b29
+b25:
+  v46 = const 0
+  v47 = icmp.slt v39, v46
+  br v47, b26, b27
+b26:
+  v48 = iadd.nsw v39, v43
+  v49 = icmp.ult v48, v43
+  br v49, b28, b27
+b27:
+  v50 = const 0
+  v51 = call.runtime array_slot(v5, v39, v50)
+  slot.set v51, v42
+  jump b29
+b28:
+  array.set v5, v48, v42
+  jump b29
+b29:
+  jump b30
+b30:
+  call.runtime puts_array(v5)
+  v52 = const 3
+  v53 = const 2
+  v54 = const 0
+  v55 = icmp.slt v53, v54
+  br v55, b31, b32
+b31:
+  call.runtime negative_size()
+  unreachable
+b32:
+  v56 = call.runtime array_with_capacity(v53, v52)
+  jump b33(v54)
+b33(v57: I64):
+  v58 = icmp.slt v57, v53
+  br v58, b34, b35
+b34:
+  v59 = const 6
+  v60 = const 3
+  v61 = const 0.5
+  v62 = itof v57
+  v63 = fmul v62, v61
+  v64 = const 0
+  v65 = icmp.slt v60, v64
+  br v65, b31, b36
+b35:
+  v73 = const 1
+  v74 = array.fetch v56, v73
+  v75 = const 2
+  v76 = array.fetch v74, v75
+  v77 = const 3.0
+  v78 = fmul v76, v77
+  v79 = array.len v74
+  v80 = icmp.ult v75, v79
+  br v80, b40, b41
+b36:
+  v66 = call.runtime array_with_capacity(v60, v59)
+  jump b37(v64)
+b37(v67: I64):
+  v68 = icmp.slt v67, v60
+  br v68, b38, b39
+b38:
+  array.push v66, v63
+  v69 = const 1
+  v70 = iadd.nsw v67, v69
+  jump b37(v70)
+b39:
+  array.push v56, v66
+  v71 = const 1
+  v72 = iadd.nsw v57, v71
+  jump b33(v72)
+b40:
+  array.set v74, v75, v78
+  jump b48
+b41:
+  v81 = icmp.eq v75, v79
+  br v81, b42, b43
+b42:
+  array.push v74, v78
+  jump b47
+b43:
+  v82 = const 0
+  v83 = icmp.slt v75, v82
+  br v83, b44, b45
+b44:
+  v84 = iadd.nsw v75, v79
+  v85 = icmp.ult v84, v79
+  br v85, b46, b45
+b45:
+  v86 = const 0
+  v87 = call.runtime array_slot(v74, v75, v86)
+  slot.set v87, v78
+  jump b47
+b46:
+  array.set v74, v84, v78
+  jump b47
+b47:
+  jump b48
+b48:
+  call.runtime puts_array(v56)
+  v88 = array.len v5
+  v89 = const 6
+  v90 = call.runtime array_with_capacity(v88, v89)
+  v91 = const 0
+  jump b49(v91)
+b49(v92: I64):
+  v93 = array.len v5
+  v94 = icmp.slt v92, v93
+  br v94, b50, b51
+b50:
+  v95 = array.get v5, v92
+  v96 = const 2
+  v97 = itof v96
+  v98 = fmul v95, v97
+  array.push v90, v98
+  v99 = const 1
+  v100 = iadd.nsw v92, v99
+  jump b49(v100)
+b51:
+  call.runtime puts_array(v90)
+  v101 = const 0.0
+  v102 = const 0
+  jump b52(v102, v101)
+b52(v104: I64, v103: F64):
+  v105 = array.len v5
+  v106 = icmp.slt v104, v105
+  br v106, b53, b54
+b53:
+  v107 = array.get v5, v104
+  v108 = fadd v103, v107
+  v109 = const 1
+  v110 = iadd.nsw v104, v109
+  jump b52(v110, v108)
+b54:
+  call.runtime puts_f64(v103)
+  v111 = const 2
+  v112 = const 67072
+  v113 = call.runtime hash_new(v111, v112)
+  v114 = const :"a"
+  v115 = const 0.5
+  v116 = call.runtime hash_insert_obj(v113, v114)
+  v117 = hash.entry v113, v116
+  entry.setvalue v117, v115
+  v118 = const :"b"
+  v119 = const 1.5
+  v120 = call.runtime hash_insert_obj(v113, v118)
+  v121 = hash.entry v113, v120
+  entry.setvalue v121, v119
+  v122 = const :"a"
+  v123 = call.runtime hash_find_obj(v113, v122)
+  v124 = const 0
+  v125 = icmp.sge v123, v124
+  br v125, b55, b56
+b55:
+  v126 = hash.entry v113, v123
+  v127 = entry.value v126
+  jump b57(v127)
+b56:
+  call.runtime key_error_obj(v113, v122)
+  unreachable
+b57(v128: F64):
+  v129 = const 0.25
+  v130 = fadd v128, v129
+  v131 = call.runtime hash_insert_obj(v113, v122)
+  v132 = hash.entry v113, v131
+  entry.setvalue v132, v130
+  v133 = const :"a"
+  v134 = call.runtime hash_find_obj(v113, v133)
+  v135 = const 0
+  v136 = icmp.sge v134, v135
+  br v136, b58, b59
+b58:
+  v137 = hash.entry v113, v134
+  v138 = entry.value v137
+  jump b60(v138)
+b59:
+  call.runtime key_error_obj(v113, v133)
+  unreachable
+b60(v139: F64):
+  call.runtime puts_f64(v139)
+  v140 = const 6
+  v141 = call.runtime hash_values(v113, v140)
+  call.runtime puts_array(v141)
+  v142 = const :"b"
+  v143 = call.runtime hash_find_obj(v113, v142)
+  v144 = const 0
+  v145 = icmp.sge v143, v144
+  br v145, b61, b62
+b61:
+  v146 = hash.entry v113, v143
+  v147 = entry.value v146
+  call.runtime hash_remove_at(v113, v143)
+  jump b63(v147)
+b62:
+  call.runtime key_error_obj(v113, v142)
+  unreachable
+b63(v148: F64):
+  call.runtime puts_f64(v148)
+  ret
+}
