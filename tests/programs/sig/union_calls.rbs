@@ -1,0 +1,50 @@
+class Cat
+  attr_reader name: String
+
+  def initialize: (String name) -> void
+  def speak: (Integer times) -> String
+  def legs: () -> Integer
+end
+
+class Dog
+  attr_reader name: String
+
+  def initialize: (String name) -> void
+  def speak: (Integer times) -> String
+  def legs: () -> Integer
+end
+
+class Puppy < Dog
+  def speak: (Integer times) -> String
+end
+
+class Fish
+  def legs: () -> nil
+end
+
+module Greets
+  def greet: () -> String
+  def who: () -> String
+end
+
+class Owl
+  include Greets
+
+  def who: () -> String
+  def mark: (by: String, ?times: Integer) -> String
+  def hush: () -> void
+end
+
+class Newt
+  include Greets
+
+  def who: () -> String
+  def mark: (by: String, ?times: Integer) -> String
+  def hush: () -> void
+end
+
+class Object
+  def small: (Integer i) -> (Owl | Newt)
+  def choose_pet: (Integer i) -> (Cat | Dog)
+  def any_animal: (Integer i) -> (Cat | Dog | Fish)
+end

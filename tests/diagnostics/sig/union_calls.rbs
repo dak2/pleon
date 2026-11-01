@@ -1,0 +1,54 @@
+class Lion
+  def roar: (Integer n) -> Integer
+  def size: () -> Integer
+  def paws: () { (Integer) -> void } -> void
+
+  private
+
+  def hidden: () -> Integer
+end
+
+class Hawk
+  def roar: (String s) -> Integer
+  def size: () -> Integer
+  def paws: () { (Integer) -> void } -> void
+  def hidden: () -> Integer
+end
+
+class Eel
+end
+
+class Object
+  def zoo: (Integer i) -> (Lion | Hawk)
+  def tank: (Integer i) -> (Lion | Eel)
+  def mixed: (Integer i) -> (Lion | Integer)
+end
+
+class Gull
+  def wing: () -> Integer
+  def tags: () -> Array[Integer]
+  def cry: () -> void
+  def flap: (Integer n) -> Integer
+end
+
+class Crow
+  def wing: () -> Float
+  def tags: () -> Array[String]
+  def cry: () -> Integer
+  def flap: (?Integer n) -> Integer
+end
+
+module Named
+  def label: () -> String
+end
+
+class Droid
+  include Named
+end
+
+class Object
+  def bird: (Integer i) -> (Gull | Crow)
+  def named: (Integer i) -> (Named | Gull)
+  def maybe_gull: (Integer i) -> (Gull | nil)
+  def maybe_gull_crow: (Integer i) -> (Gull | Crow | nil)
+end

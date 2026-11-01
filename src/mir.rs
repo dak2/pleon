@@ -8,7 +8,9 @@ use ruby_prism::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
-use crate::check::{self, Checked, DefInfo, DefKind, Fill, MethodId, NodeId, TypeTable};
+use crate::check::{
+    self, Checked, DefInfo, DefKind, Fill, MethodId, NodeId, Resolution, TypeTable,
+};
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
 use crate::types::{MethodDecl, Params, Repr, Ty};
@@ -1995,7 +1997,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             .expect("checked Integer local");
             let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let v = self.call(node, self.resolved(node), &[recv, arg]);
+            let res = self.resolved(node);
+            let v = self.call(node, (res.method, res.overload), &[recv, arg]);
             let stored = match table.widened.get(&NodeId::of(node)) {
                 Some(to) => self.coerce(v, self.ty(node), to),
                 None => v,
@@ -2014,7 +2017,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(w) = node.as_instance_variable_operator_write_node() {
             let recv = self.ivar_get(node).expect("checked Integer ivar");
             let arg = self.expr(&w.value()).expect("checked Integer operand");
-            let v = self.call(node, self.resolved(node), &[recv, arg]);
+            let res = self.resolved(node);
+            let v = self.call(node, (res.method, res.overload), &[recv, arg]);
             self.ivar_set(node, v);
             return v;
         }
@@ -2095,7 +2099,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.new_(new, operands));
         }
         let res = self.resolved(node);
-        let class_method = self.table.in_class(res.0);
+        let class_method = self.table.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::is_math_sqrt(&call) => None,
             Some(r) => self.expr(&r),
@@ -2110,16 +2114,61 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .map(|n| self.expr(&n))
             .collect();
         if let Some(block) = call.block().and_then(|b| b.as_block_node()) {
-            if let Some(i) = res.0.def_index() {
+            if let Some(i) = res.method.def_index() {
                 return self.inline(node, i, recv, &vals, block);
             }
             operands.extend(recv);
             operands.extend(vals.iter().flatten().copied());
-            return self.iterate(node, res.0, &operands, &block);
+            return self.iterate(node, res.method, &operands, &block);
         }
         operands.extend(recv);
-        self.pass(node, Some(res.0), &vals, &mut operands);
-        self.call(node, res, &operands)
+        self.pass(node, Some(res.method), &vals, &mut operands);
+        if let Some(arms) = res.arms.as_deref() {
+            return self.union_call(node, &arms.0, &operands);
+        }
+        self.call(node, (res.method, res.overload), &operands)
+    }
+
+    // Not a test on the last member: the checker proved the value is one of
+    // them, so whatever the others reject is it.
+    fn union_call(
+        &mut self,
+        node: &Node<'pr>,
+        arms: &'a [check::UnionArm],
+        operands: &[Value],
+    ) -> Option<Value> {
+        let mut operands: Args = operands.iter().copied().collect();
+        let ty = self.ty(node);
+        let repr = ty.value_repr();
+        let recv = operands[0];
+        let to = Boxed::Ptr;
+        operands[0] = self.value(Repr::Ptr, |dst| Inst::Unbox { dst, val: recv, to });
+        let (last, tested) = arms.split_last().expect("a union has members");
+        let mut done = SmallVec::<[Arm; 4]>::new();
+        let before = self.vars.clone();
+        for arm in tested {
+            let (lo, hi) = arm.class;
+            let test = Test::Class(lo, hi);
+            let c = self.value(Repr::I8, |dst| Inst::Test {
+                dst,
+                val: recv,
+                test,
+            });
+            let (t, e) = self.split(c);
+            self.cur = t;
+            let v = self.union_arm(arm, ty, &operands);
+            done.push(self.arm(v, before.clone()));
+            self.cur = e;
+        }
+        let v = self.union_arm(last, ty, &operands);
+        done.push(self.arm(v, Vec::new()));
+        self.join(done, repr)
+    }
+
+    fn union_arm(&mut self, arm: &check::UnionArm, ty: &Ty, operands: &Args) -> Option<Value> {
+        let dst = self.dispatch(&arm.ret, arm.method, arm.slot, operands);
+        ty.value_repr()?;
+        self.coerce(dst, &arm.ret, ty)
     }
 
     // Not through the vtable: `super` names the superclass's method.
@@ -2604,9 +2653,28 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         FuncId(index as u32 + 1)
     }
 
-    fn resolved(&self, node: &Node<'pr>) -> (MethodId, u32) {
-        let res = &self.table.calls[&NodeId::of(node)];
-        (res.method, res.overload)
+    fn resolved(&self, node: &Node<'pr>) -> &'a Resolution {
+        &self.table.calls[&NodeId::of(node)]
+    }
+
+    fn dispatch(
+        &mut self,
+        ret: &Ty,
+        method: MethodId,
+        slot: Option<u32>,
+        operands: &[Value],
+    ) -> Option<Value> {
+        let dst = ret.value_repr().map(|r| self.f.new_value(r));
+        let args = operands.iter().copied().collect();
+        self.push(match slot {
+            Some(slot) => Inst::CallVtable { dst, slot, args },
+            None => Inst::CallStatic {
+                dst,
+                func: self.func_id(method),
+                args,
+            },
+        });
+        dst
     }
 
     fn call(
@@ -2615,19 +2683,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         (method, overload): (MethodId, u32),
         operands: &[Value],
     ) -> Option<Value> {
-        if let Some(decl) = self.table.decl_of(method) {
-            let ret = decl.sig.ret.value_repr();
-            let dst = ret.map(|r| self.f.new_value(r));
-            let args = operands.iter().copied().collect();
-            self.push(match self.table.virtuals.get(&NodeId::of(node)) {
-                Some(&slot) => Inst::CallVtable { dst, slot, args },
-                None => Inst::CallStatic {
-                    dst,
-                    func: self.func_id(method),
-                    args,
-                },
-            });
-            return dst;
+        let table = self.table;
+        if let Some(decl) = table.decl_of(method) {
+            let slot = table.virtuals.get(&NodeId::of(node)).copied();
+            return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
         match method {
             MethodId::ARRAY_FETCH => {

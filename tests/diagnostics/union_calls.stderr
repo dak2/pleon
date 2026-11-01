@@ -1,0 +1,12 @@
+tests/diagnostics/union_calls.rb:30:1: error: `roar` must be declared alike in `Lion` and `Hawk` to be called on Lion | Hawk
+tests/diagnostics/union_calls.rb:31:1: error: undefined method `size` for Eel in Lion | Eel
+tests/diagnostics/union_calls.rb:32:1: error: a call on Lion | Hawk cannot pass a block yet
+tests/diagnostics/union_calls.rb:33:1: error: private method `hidden` called for Lion
+tests/diagnostics/union_calls.rb:34:1: error: undefined method `size` for Integer | Lion
+tests/diagnostics/union_calls.rb:65:1: error: `wing` returns Integer in Gull but Float in Crow, so a call on Gull | Crow has no one type
+tests/diagnostics/union_calls.rb:66:1: error: `tags` returns Array[Integer] in Gull but Array[String] in Crow, so a call on Gull | Crow has no one type
+tests/diagnostics/union_calls.rb:67:1: error: `cry` must be declared alike in `Gull` and `Crow` to be called on Gull | Crow
+tests/diagnostics/union_calls.rb:68:1: error: `flap` must be declared alike in `Gull` and `Crow` to be called on Gull | Crow
+tests/diagnostics/union_calls.rb:69:1: error: a call on Gull | Named is not supported yet: Named is a module
+tests/diagnostics/union_calls.rb:70:1: error: `wing` called on Gull?, which may be nil; test with `nil?` or `is_a?` first
+tests/diagnostics/union_calls.rb:71:1: error: `wing` called on Gull | Crow | nil, which may be nil; test with `nil?` or `is_a?` first
