@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::fmt::{self, Write};
 use std::rc::Rc;
@@ -136,6 +137,8 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
             v.def(&stmt, &def);
         } else if let Some(class) = stmt.as_class_node() {
             v.class(&stmt, &class);
+        } else if let Some(module) = stmt.as_module_node() {
+            v.module(&stmt, &module);
         } else {
             v.stmt(&stmt);
         }
@@ -171,6 +174,47 @@ pub fn requires<'pr>(unit: &'pr SourceUnit<'_>) -> Vec<(&'pr [u8], u32)> {
 pub fn class_body<'pr>(class: &ClassNode<'pr>) -> impl Iterator<Item = Node<'pr>> {
     let body = class.body().and_then(|b| b.as_statements_node());
     body.into_iter().flat_map(|b| b.body().iter())
+}
+
+// A top-level `class` or `module`: its name, whether it is a module, and its body.
+pub struct Definition<'pr> {
+    pub name: Cow<'pr, str>,
+    pub module: bool,
+    body: Option<Node<'pr>>,
+}
+
+impl<'pr> Definition<'pr> {
+    pub fn of(stmt: &Node<'pr>) -> Option<Self> {
+        let (name, module, body) = match (stmt.as_class_node(), stmt.as_module_node()) {
+            (Some(c), _) => (c.name(), false, c.body()),
+            (_, Some(m)) => (m.name(), true, m.body()),
+            _ => return None,
+        };
+        Some(Definition {
+            name: String::from_utf8_lossy(name.as_slice()),
+            module,
+            body,
+        })
+    }
+
+    pub fn body(&self) -> impl Iterator<Item = Node<'pr>> + '_ {
+        let body = self.body.as_ref().and_then(|b| b.as_statements_node());
+        body.into_iter().flat_map(|b| b.body().iter())
+    }
+}
+
+// The module of an `include M` in a class body.
+pub fn include_name<'pr>(stmt: &Node<'pr>) -> Option<&'pr [u8]> {
+    let call = stmt.as_call_node()?;
+    if call.receiver().is_some() || call.block().is_some() || call.name().as_slice() != b"include" {
+        return None;
+    }
+    let args = call.arguments()?.arguments();
+    let (Some(arg), 1) = (args.first(), args.len()) else {
+        return None;
+    };
+    let name = arg.as_constant_read_node()?.name();
+    Some(name.as_slice())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -274,10 +318,32 @@ impl Validator<'_, '_> {
                 if attribute_names(&stmt).is_none() {
                     self.error(&stmt, format!("`{name}` takes only Symbol literals"));
                 }
+            } else if include_name(&stmt).is_none() && visibility(&stmt).is_none() {
+                self.error(
+                    &stmt,
+                    "only `def`, `attr_*`, `include`, `private` and `public` are supported in a class body yet",
+                );
+            }
+        }
+        self.in_class = false;
+    }
+
+    fn module(&mut self, node: &Node<'_>, module: &ruby_prism::ModuleNode<'_>) {
+        if module.constant_path().as_constant_read_node().is_none() {
+            return self.error(node, "namespaced modules are not supported yet");
+        }
+        if let Some(body) = module.body().filter(|b| b.as_statements_node().is_none()) {
+            return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
+        }
+        let def = Definition::of(node).expect("a module");
+        self.in_class = true;
+        for stmt in def.body() {
+            if let Some(d) = stmt.as_def_node() {
+                self.def(&stmt, &d);
             } else if visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `attr_*`, `private` and `public` are supported in a class body yet",
+                    "only `def`, `private` and `public` are supported in a module body yet",
                 );
             }
         }
@@ -482,6 +548,8 @@ impl Validator<'_, '_> {
             );
         } else if node.as_class_node().is_some() {
             self.error(node, "`class` is only supported at the top level");
+        } else if node.as_module_node().is_some() {
+            self.error(node, "`module` is only supported at the top level");
         } else if node.as_constant_read_node().is_some() {
             self.error(
                 node,

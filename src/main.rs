@@ -452,7 +452,7 @@ fn check_program(
 fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable> {
     use std::rc::Rc;
     let vtables = env.vtables.iter().map(|vt| {
-        let entries = (env.subtree(vt.class).iter())
+        let entries = (env.table_classes(vt.class).iter())
             .map(|&d| {
                 let class = check::Key::Class(Rc::clone(&env.class(d).name));
                 let (owner, _) = env.lookup(d, &vt.method)?;
@@ -465,7 +465,12 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
         let class = env.class(vt.class);
         mir::Vtable {
             symbol: codegen::vtable_symbol(&class.name, &vt.method),
-            base: class.runtime_id,
+            // Not `runtime_id`: a module has none, and its table covers every class.
+            base: if class.module {
+                pleon_runtime::FIRST_USER_CLASS
+            } else {
+                class.runtime_id
+            },
             entries,
         }
     });

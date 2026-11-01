@@ -1,0 +1,1 @@
+tests/diagnostics/module_super.rb:3:5: error: `super` in a module method is not supported yet

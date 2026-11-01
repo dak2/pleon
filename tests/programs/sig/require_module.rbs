@@ -1,0 +1,24 @@
+module Describable
+  def describe: () -> String
+  def label: () -> String
+  def size: () -> Integer
+end
+
+class Carton
+  include Describable
+
+  @items: Integer
+
+  def initialize: (Integer items) -> void
+  def label: () -> String
+  def size: () -> Integer
+end
+
+class Sack
+  include Describable
+
+  def label: () -> String
+end
+class Tote
+  include Describable
+end

@@ -1476,8 +1476,8 @@ pub fn lower_unit(
     for stmt in &unit.statements() {
         if let Some(def) = stmt.as_def_node() {
             nodes.push(def);
-        } else if let Some(class) = stmt.as_class_node() {
-            nodes.extend(front::class_body(&class).filter_map(|d| d.as_def_node()));
+        } else if let Some(definition) = front::Definition::of(&stmt) {
+            nodes.extend(definition.body().filter_map(|d| d.as_def_node()));
         }
     }
     let mut nodes = nodes.into_iter();
@@ -1495,6 +1495,7 @@ pub fn lower_unit(
     for stmt in &unit.statements() {
         if stmt.as_def_node().is_none()
             && stmt.as_class_node().is_none()
+            && stmt.as_module_node().is_none()
             && front::require_path(&stmt).is_none()
         {
             cx.expr(&stmt);

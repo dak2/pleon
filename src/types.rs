@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ruby_rbs::node::{
-    AttrIvarName, AttributeKind, AttributeVisibility, ClassNode, MethodDefinitionKind,
-    MethodDefinitionNode, Node as RbsNode, RBSLocationRange, TypeNameNode,
+    AttrIvarName, AttributeKind, AttributeVisibility, MethodDefinitionKind, MethodDefinitionNode,
+    Node as RbsNode, RBSLocationRange, TypeNameNode,
 };
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
@@ -151,7 +151,15 @@ pub struct IvarDecl {
 pub struct ClassDecl {
     pub name: Rc<str>,
     pub site: Rc<str>,
+    // A module has no instances, ivars or superclass of its own; its
+    // methods take the object of a class that includes it.
+    pub module: bool,
     pub superclass: Option<ClassId>,
+    // Modules in `include` order; a later one comes first in lookup.
+    pub includes: Vec<ClassId>,
+    // For a module, the classes that include it, directly or through a
+    // superclass, in preorder.
+    pub includers: Vec<ClassId>,
     // Inherited ivars first, so a subclass keeps its parent's offsets.
     pub ivars: Vec<IvarDecl>,
     pub own_ivars: usize,
@@ -197,48 +205,78 @@ impl Env {
         self.class_index.get(name).copied()
     }
 
+    // Whether an instance of `a` is a `b`: `b` is `a`, one of its
+    // superclasses, or a module one of them includes.
     pub fn is_subclass(&self, a: ClassId, b: ClassId) -> bool {
-        let (a, b) = (self.class(a), self.class(b));
-        (b.runtime_id..b.subtree_end).contains(&a.runtime_id)
+        let (ca, cb) = (self.class(a), self.class(b));
+        if cb.module {
+            return a == b || cb.includers.contains(&a);
+        }
+        !ca.module && (cb.runtime_id..cb.subtree_end).contains(&ca.runtime_id)
     }
 
-    pub fn subtree(&self, c: ClassId) -> &[ClassId] {
-        let c = self.class(c);
-        let first = (c.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize;
-        &self.preorder[first..first + (c.subtree_end - c.runtime_id) as usize]
+    // The classes whose instances are a `c`, in class ID order.
+    pub fn family(&self, c: ClassId) -> &[ClassId] {
+        let class = self.class(c);
+        if class.module {
+            return &class.includers;
+        }
+        let first = (class.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize;
+        &self.preorder[first..first + (class.subtree_end - class.runtime_id) as usize]
+    }
+
+    // The class IDs a vtable owned by `c` covers: its subtree, or for a
+    // module, every class, since includers are not one range.
+    pub fn table_classes(&self, c: ClassId) -> &[ClassId] {
+        let class = self.class(c);
+        if class.module {
+            return &self.preorder;
+        }
+        let first = (class.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize;
+        &self.preorder[first..first + (class.subtree_end - class.runtime_id) as usize]
     }
 
     pub fn ancestors(&self, c: ClassId) -> impl Iterator<Item = ClassId> + '_ {
         std::iter::successors(Some(c), |&c| self.class(c).superclass)
     }
 
-    // The nearest class from `c` up that declares `name`.
+    pub fn mro(&self, c: ClassId) -> impl Iterator<Item = ClassId> + '_ {
+        self.ancestors(c).flat_map(move |a| {
+            std::iter::once(a).chain(self.class(a).includes.iter().rev().copied())
+        })
+    }
+
+    // Who defines `name` for instances of `c`: the first in its MRO.
     pub fn lookup(&self, c: ClassId, name: &str) -> Option<(ClassId, &MethodDecl)> {
-        self.ancestors(c)
+        self.mro(c)
             .find_map(|a| self.class(a).methods.get(name).map(|m| (a, m)))
     }
 
-    // Not a vtable when no subclass of the receiver's class overrides it:
-    // in the closed world the call has one target.
+    // Not a vtable when every class the receiver may be finds the same
+    // definition: in the closed world the call has one target.
     pub fn dispatch(&self, recv: ClassId, name: &str) -> Option<u32> {
         let (owner, _) = self.lookup(recv, name)?;
-        let overridden = self.subtree(recv)[1..]
-            .iter()
-            .any(|&d| self.class(d).methods.contains_key(name));
+        let overridden = (self.family(recv).iter())
+            .any(|&d| self.lookup(d, name).is_some_and(|(o, _)| o != owner));
         if !overridden {
             return None;
         }
         let first = self
-            .ancestors(owner)
-            .filter(|&a| self.class(a).methods.contains_key(name))
+            .ancestors(recv)
+            .filter_map(|a| {
+                std::iter::once(a)
+                    .chain(self.class(a).includes.iter().rev().copied())
+                    .find(|&x| self.class(x).methods.contains_key(name))
+            })
             .last()?;
         self.vtable_slots.get(&first)?.get(name).copied()
     }
 
-    // The classes whose definitions of `name` a call on `recv` may reach.
+    // The classes and modules whose definitions of `name` a call on `recv`
+    // may reach.
     pub fn impls(&self, recv: ClassId, name: &str) -> SmallVec<[ClassId; 4]> {
         let mut out: SmallVec<[ClassId; 4]> = SmallVec::new();
-        for &d in self.subtree(recv) {
+        for &d in self.family(recv) {
             if let Some((owner, _)) = self.lookup(d, name) {
                 if !out.contains(&owner) {
                     out.push(owner);
@@ -437,7 +475,7 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
     let mut stack: Vec<ClassId> = (0..n as u32)
         .rev()
         .map(ClassId)
-        .filter(|&c| env.class(c).superclass.is_none())
+        .filter(|&c| env.class(c).superclass.is_none() && !env.class(c).module)
         .collect();
     while let Some(c) = stack.pop() {
         env.classes[c.0 as usize].runtime_id =
@@ -445,7 +483,7 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
         env.preorder.push(c);
         stack.extend(children[c.0 as usize].iter().rev().copied());
     }
-    for k in (0..n).rev() {
+    for k in (0..env.preorder.len()).rev() {
         let c = env.preorder[k].0 as usize;
         let end = (children[c].iter())
             .map(|d| env.classes[d.0 as usize].subtree_end)
@@ -453,8 +491,19 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
             .unwrap_or(env.classes[c].runtime_id + 1);
         env.classes[c].subtree_end = end;
     }
-    for k in 0..n {
+    for k in 0..env.preorder.len() {
         let c = env.preorder[k];
+        let modules: SmallVec<[ClassId; 8]> = env.mro(c).filter(|&m| env.class(m).module).collect();
+        for m in modules {
+            let includers = &mut env.classes[m.0 as usize].includers;
+            if !includers.contains(&c) {
+                includers.push(c);
+            }
+        }
+    }
+    for k in 0..env.preorder.len() {
+        let c = env.preorder[k];
+        overrides(env, c, diags);
         let Some(p) = env.class(c).superclass else {
             continue;
         };
@@ -477,23 +526,45 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
         let class = &mut env.classes[c.0 as usize];
         class.ivars = ivars;
         class.own_ivars = own_ivars;
-        overrides(env, c, p, diags);
     }
-    let mut vtables = Vec::new();
+    let mut vtables: Vec<Vtable> = Vec::new();
     for &c in &env.preorder {
         let class = env.class(c);
+        let family = env.family(c);
         let mut names: Vec<&String> = class.methods.keys().collect();
         names.sort_unstable();
         for name in names {
-            let introduces = class
+            let inherited = class
                 .superclass
-                .is_none_or(|p| env.lookup(p, name).is_none());
-            let overridden = env.subtree(c)[1..]
+                .is_some_and(|p| env.lookup(p, name).is_some());
+            if inherited || name == "initialize" {
+                continue;
+            }
+            let overridden = family
                 .iter()
-                .any(|&d| env.class(d).methods.contains_key(name));
-            if introduces && overridden && name != "initialize" {
+                .any(|&d| env.lookup(d, name).is_some_and(|(o, _)| o != c));
+            if overridden {
                 vtables.push(Vtable {
                     class: c,
+                    method: Rc::from(name.as_str()),
+                });
+            }
+        }
+    }
+    // Not only through an includer: a call on a module's `self` dispatches
+    // on whichever class includes it.
+    for (m, module) in env.classes.iter().enumerate().filter(|(_, c)| c.module) {
+        let m = ClassId(m as u32);
+        let family = env.family(m);
+        let mut names: Vec<&String> = module.methods.keys().collect();
+        names.sort_unstable();
+        for name in names {
+            let overridden = family
+                .iter()
+                .any(|&d| env.lookup(d, name).is_some_and(|(o, _)| o != m));
+            if overridden {
+                vtables.push(Vtable {
+                    class: m,
                     method: Rc::from(name.as_str()),
                 });
             }
@@ -512,36 +583,49 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
 
 // Not covariant returns or contravariant parameters: the vtable calls every
 // override through one signature.
-fn overrides(env: &Env, c: ClassId, parent: ClassId, diags: &mut Vec<Diagnostic>) {
+fn overrides(env: &Env, c: ClassId, diags: &mut Vec<Diagnostic>) {
     let class = env.class(c);
-    let mut names: Vec<(&String, &MethodDecl)> = class.methods.iter().collect();
-    names.sort_unstable_by_key(|(n, _)| *n);
-    for (name, decl) in names {
+    let mut names: Vec<&String> = (class.includes.iter())
+        .flat_map(|&m| env.class(m).methods.keys())
+        .chain(class.methods.keys())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    for name in names {
         if name == "initialize" {
             continue;
         }
-        let Some((owner, base)) = env.lookup(parent, name) else {
+        // Every definition the name has from `c` up, nearest first.
+        let mut chain = env
+            .mro(c)
+            .filter_map(|a| env.class(a).methods.get(name).map(|d| (a, d)));
+        let Some((owner, decl)) = chain.next() else {
             continue;
         };
-        let label = format!("{}#{name}", class.name);
-        let over = format!("{}#{name}", env.class(owner).name);
-        let msg = if decl.block.is_some() || base.block.is_some() {
-            format!(
-                "`{label}` overrides `{over}`, but overriding methods that take a block is not supported yet"
-            )
-        } else if decl.sig != base.sig
-            || decl.params != base.params
-            || decl.void != base.void
-            || decl.private != base.private
-        {
-            format!(
-                "`{label}` overrides `{over}`, so it must be declared the same way as at {}",
-                base.site
-            )
-        } else {
-            continue;
-        };
-        diags.push(at_site(&decl.site, msg));
+        for (base_owner, base) in chain {
+            let blocked = decl.block.is_some() || base.block.is_some();
+            let mismatch = decl.sig != base.sig
+                || decl.params != base.params
+                || decl.void != base.void
+                || decl.private != base.private;
+            if !blocked && !mismatch {
+                continue;
+            }
+            let label = format!("{}#{name}", env.class(owner).name);
+            let over = format!("{}#{name}", env.class(base_owner).name);
+            let msg = if blocked {
+                format!(
+                    "`{label}` overrides `{over}`, but overriding methods that take a block is not supported yet"
+                )
+            } else {
+                format!(
+                    "`{label}` overrides `{over}`, so it must be declared the same way as at {}",
+                    base.site
+                )
+            };
+            diags.push(at_site(&decl.site, msg));
+            break;
+        }
     }
 }
 
@@ -624,42 +708,65 @@ impl SigLoader<'_> {
     }
 
     // Not an error on other declarations: nothing can refer to them yet.
+    // Not an error on other declarations: nothing can refer to them yet.
     fn declaration(&mut self, decl: &RbsNode<'_>, pass: Pass) {
-        let RbsNode::Class(class) = decl else {
-            return;
+        let (kind, name, at, generic, members) = match decl {
+            RbsNode::Class(c) => (
+                "class",
+                c.name(),
+                c.location(),
+                c.type_params().iter().next().is_some(),
+                c.members(),
+            ),
+            RbsNode::Module(m) => (
+                "module",
+                m.name(),
+                m.location(),
+                m.type_params().iter().next().is_some() || m.self_types().iter().next().is_some(),
+                m.members(),
+            ),
+            _ => return,
         };
-        let Some(name) = top_level(&class.name()) else {
+        let module = kind == "module";
+        let Some(name) = top_level(&name) else {
             if pass == Pass::Names {
-                self.error(class.location(), "namespaced classes are not supported yet");
+                self.error(at, format!("namespaced {kind}s are not supported yet"));
             }
             return;
         };
-        if class.type_params().iter().next().is_some() {
+        if generic {
             if pass == Pass::Names {
-                let msg = format!("`{name}`: type parameters are not supported yet");
-                self.error(class.location(), msg);
+                let msg = format!("`{name}`: type parameters and self types are not supported yet");
+                self.error(at, msg);
             }
             return;
         }
         let owner = match name.as_str() {
-            "Object" => None,
-            _ if BUILTIN_CLASSES.contains(&name.as_str()) => {
+            "Object" if !module => None,
+            _ if BUILTIN_CLASSES.contains(&name.as_str()) || name == "Object" => {
                 if pass == Pass::Names {
                     let msg = format!("reopening `{name}` is not supported");
-                    self.error(class.location(), msg);
+                    self.error(at, msg);
                 }
                 return;
             }
             _ if pass == Pass::Names => {
-                if self.env.class_index.contains_key(&name) {
+                if let Some(c) = self.env.class_named(&name) {
+                    if self.env.class(c).module != module {
+                        let msg = format!("`{name}` is declared as both a class and a module");
+                        self.error(at, msg);
+                    }
                     return;
                 }
                 let id = ClassId(self.env.classes.len() as u32);
                 self.env.class_index.insert(name.clone(), id);
                 self.env.classes.push(ClassDecl {
                     name: Rc::from(name.as_str()),
-                    site: self.site(class.location().start() as usize),
+                    site: self.site(at.start() as usize),
+                    module,
                     superclass: None,
+                    includes: Vec::new(),
+                    includers: Vec::new(),
                     ivars: Vec::new(),
                     own_ivars: 0,
                     methods: FxHashMap::default(),
@@ -670,19 +777,24 @@ impl SigLoader<'_> {
                 });
                 return;
             }
-            _ => self.env.class_named(&name),
+            _ => match self.env.class_named(&name) {
+                Some(c) if self.env.class(c).module == module => Some(c),
+                _ => return,
+            },
         };
         if pass == Pass::Names {
             return;
         }
-        if let Some(sup) = class.super_class() {
-            let Some(c) = owner else {
-                self.error(sup.location(), "`Object` cannot have a superclass");
-                return;
-            };
-            self.superclass(c, &sup);
+        if let RbsNode::Class(class) = decl {
+            if let Some(sup) = class.super_class() {
+                let Some(c) = owner else {
+                    self.error(sup.location(), "`Object` cannot have a superclass");
+                    return;
+                };
+                self.superclass(c, &sup);
+            }
         }
-        self.members(class, owner);
+        self.members(members, owner);
     }
 
     fn superclass(&mut self, c: ClassId, sup: &ruby_rbs::node::ClassSuperNode<'_>) {
@@ -710,13 +822,35 @@ impl SigLoader<'_> {
         }
     }
 
-    fn members(&mut self, class: &ClassNode<'_>, owner: Option<ClassId>) {
+    fn members(&mut self, members: ruby_rbs::node::NodeList<'_>, owner: Option<ClassId>) {
         let mut private = false;
-        for member in class.members().iter() {
+        let module = owner.is_some_and(|c| self.env.class(c).module);
+        for member in members.iter() {
             match member {
                 RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
                 RbsNode::Private(_) => private = true,
                 RbsNode::Public(_) => private = false,
+                RbsNode::Include(i) if owner.is_some() && !module => {
+                    self.include(owner.expect("matched"), &i);
+                }
+                RbsNode::Extend(e) => {
+                    self.error(e.location(), "`extend` is not supported yet");
+                }
+                RbsNode::InstanceVariable(v) if module => {
+                    self.error(
+                        v.location(),
+                        "modules cannot declare instance variables yet",
+                    );
+                }
+                RbsNode::AttrReader(a) if module => {
+                    self.error(a.location(), "modules cannot declare attributes yet");
+                }
+                RbsNode::AttrWriter(a) if module => {
+                    self.error(a.location(), "modules cannot declare attributes yet");
+                }
+                RbsNode::AttrAccessor(a) if module => {
+                    self.error(a.location(), "modules cannot declare attributes yet");
+                }
                 RbsNode::InstanceVariable(v) if owner.is_some() => {
                     let name: Rc<[u8]> = Rc::from(v.name().as_str().as_bytes());
                     let Some(ty) = self.ty(&v.type_()) else {
@@ -745,6 +879,20 @@ impl SigLoader<'_> {
                     self.error(location(&other), msg);
                 }
             }
+        }
+    }
+
+    fn include(&mut self, c: ClassId, i: &ruby_rbs::node::IncludeNode<'_>) {
+        if i.args().iter().next().is_some() {
+            return self.error(i.location(), "generic modules are not supported yet");
+        }
+        let found = top_level(&i.name()).and_then(|n| self.env.class_named(&n));
+        let Some(m) = found.filter(|&m| self.env.class(m).module) else {
+            return self.error(i.location(), "`include` takes a module declared in RBS");
+        };
+        let class = &mut self.env.classes[c.0 as usize];
+        if !class.includes.contains(&m) {
+            class.includes.push(m);
         }
     }
 
@@ -1413,6 +1561,38 @@ mod tests {
         assert_eq!(env.dispatch(id("B"), "f"), None);
         assert_eq!(env.dispatch(id("B"), "h"), Some(2));
         assert_eq!(&env.impls(id("A"), "h")[..], [id("A"), id("C")]);
+    }
+
+    #[test]
+    fn modules_come_between_a_class_and_its_superclass() {
+        let (env, diags) = load(
+            "module M\n  def f: () -> Integer\n  def g: () -> Integer\nend\nmodule N\n  def f: () -> Integer\nend\nclass A\n  def g: () -> Integer\nend\nclass B < A\n  include M\n  include N\nend\nclass C\n  include M\n  def f: () -> Integer\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let id = |n: &str| env.class_named(n).unwrap();
+        let owner = |c: &str, m: &str| env.lookup(id(c), m).map(|(o, _)| &*env.class(o).name);
+        assert_eq!(
+            (owner("B", "f"), owner("B", "g"), owner("C", "f")),
+            (Some("N"), Some("M"), Some("C"))
+        );
+        assert!(env.is_subclass(id("B"), id("M")) && !env.is_subclass(id("A"), id("M")));
+        assert_eq!(env.family(id("M")), [id("B"), id("C")]);
+        assert!(env.preorder.iter().all(|&c| !env.class(c).module));
+        assert!(env.dispatch(id("M"), "f").is_some());
+        assert_eq!(env.dispatch(id("B"), "f"), None);
+    }
+
+    #[test]
+    fn rejects_bad_module_members() {
+        let (_, diags) = load(
+            "module M\n  @x: Integer\n  attr_reader y: Integer\nend\nclass A\n  include A\n  extend M\nend\nclass M\nend\n",
+        );
+        assert_eq!(diags.len(), 5, "{diags:?}");
+        assert!(diags[0].contains("both a class and a module"), "{diags:?}");
+        assert!(diags[1].contains("instance variables"), "{diags:?}");
+        assert!(diags[2].contains("attributes"), "{diags:?}");
+        assert!(diags[3].contains("takes a module"), "{diags:?}");
+        assert!(diags[4].contains("`extend` is not supported"), "{diags:?}");
     }
 
     #[test]

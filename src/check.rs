@@ -577,12 +577,15 @@ impl<'a, 'u> Collected<'a, 'u> {
             }
             if let Some(def) = stmt.as_def_node() {
                 cx.def(&stmt, &def, None);
-            } else if let Some(class) = stmt.as_class_node() {
-                let Some(c) = cx.defined_class(&stmt, &class) else {
+            } else if let Some(definition) = front::Definition::of(&stmt) {
+                let Some(c) = cx.defined_class(&stmt, &definition.name) else {
                     continue;
                 };
-                cx.inherits(&stmt, &class, c);
-                for d in front::class_body(&class) {
+                if let Some(class) = stmt.as_class_node() {
+                    cx.inherits(&stmt, &class, c);
+                }
+                cx.includes(&stmt, &definition, c);
+                for d in definition.body() {
                     if let Some(def) = d.as_def_node() {
                         cx.def(&d, &def, Some(c));
                     }
@@ -735,8 +738,8 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
 }
 
 impl<'a> Checker<'a, '_> {
-    fn defined_class(&self, node: &Node<'_>, class: &ruby_prism::ClassNode<'_>) -> Option<ClassId> {
-        let c = self.env.class_named(&front::class_name(class))?;
+    fn defined_class(&self, node: &Node<'_>, name: &str) -> Option<ClassId> {
+        let c = self.env.class_named(name)?;
         let &(_, start) = self.classes.get(&c)?;
         (start == NodeId::of(node).start).then_some(c)
     }
@@ -760,31 +763,33 @@ impl<'a> Checker<'a, '_> {
                 self.collect_def(&stmt, &def, None, false, &mut called);
                 continue;
             }
-            let Some(class) = stmt.as_class_node() else {
+            let Some(definition) = front::Definition::of(&stmt) else {
                 continue;
             };
-            let name = front::class_name(&class);
-            let Some(c) = self.env.class_named(&name) else {
+            let name = &*definition.name;
+            let kind = if definition.module { "module" } else { "class" };
+            let found = self.env.class_named(name);
+            let Some(c) = found.filter(|&c| self.env.class(c).module == definition.module) else {
                 let msg = format!(
-                    "`{name}` has no RBS declaration; declare `class {name}` in an RBS file"
+                    "`{name}` has no RBS declaration; declare `{kind} {name}` in an RBS file"
                 );
                 self.error::<()>(&stmt, msg);
                 continue;
             };
             if self.class_items.iter().any(|&(d, _)| d == c) {
-                let msg = format!("`{name}` is defined twice; reopening classes is not supported");
+                let msg = format!("`{name}` is defined twice; reopening {kind}s is not supported");
                 self.error::<()>(&stmt, msg);
                 continue;
             }
             self.class_items.push((c, NodeId::of(&stmt).start));
             let mut private = false;
-            for d in front::class_body(&class) {
+            for d in definition.body() {
                 if let Some(def) = d.as_def_node() {
                     self.collect_def(&d, &def, Some(c), private, &mut called);
                 } else if let Some(attr) = front::attribute(&d) {
                     self.collect_attribute(&d, attr, c, private, &mut called);
-                } else {
-                    private = front::visibility(&d).expect("validated class body");
+                } else if let Some(p) = front::visibility(&d) {
+                    private = p;
                 }
             }
             let decl = self.env.class(c);
@@ -866,21 +871,20 @@ impl<'a> Checker<'a, '_> {
                 let owner = owner.expect("guarded");
                 out.extend(def(None, name));
                 let name = String::from_utf8_lossy(name);
-                let up = self.env.ancestors(owner);
-                let up = up.scan(false, |done, a| {
-                    let stop =
-                        std::mem::replace(done, self.env.class(a).methods.contains_key(&*name));
+                let env = self.env;
+                let up = env.mro(owner).scan(false, |done, a| {
+                    let stop = std::mem::replace(done, env.class(a).methods.contains_key(&*name));
                     (!stop).then_some(a)
                 });
                 let reach: SmallVec<[ClassId; 8]> =
-                    up.chain(self.env.subtree(owner).iter().copied()).collect();
+                    up.chain(env.family(owner).iter().copied()).collect();
                 self.reachable(&name, &reach, out);
             }
             Callee::Implicit(name) => out.extend(def(None, name)),
             Callee::Inherited(name) => {
                 let Some(owner) = owner else { return };
                 let name = String::from_utf8_lossy(name);
-                let up = self.env.ancestors(owner).skip(1);
+                let up = self.env.mro(owner).skip(1);
                 let up = up.scan(false, |done, a| {
                     let stop =
                         std::mem::replace(done, self.env.class(a).methods.contains_key(&*name));
@@ -1148,27 +1152,64 @@ impl<'a> Checker<'a, '_> {
             };
             return self.error::<()>(node, msg).unwrap_or(());
         }
-        let Some(p) = decl.superclass else {
-            return;
-        };
-        let parent = env.class(p);
-        match self.classes.get(&p) {
+        if let Some(p) = decl.superclass {
+            self.used_at_definition(node, p);
+        }
+    }
+
+    // Not only RBS: `include` runs in the class body, so the Ruby code must
+    // include the same modules in the same order, already defined.
+    fn includes(&mut self, node: &Node<'_>, definition: &front::Definition<'_>, c: ClassId) {
+        let env = self.env;
+        let decl = env.class(c);
+        let written: SmallVec<[(&[u8], Node<'_>); 2]> = (definition.body())
+            .filter_map(|d| front::include_name(&d).map(|n| (n, d)))
+            .collect();
+        let declared = decl.includes.iter().map(|&m| env.class(m).name.as_bytes());
+        if !written.iter().map(|&(n, _)| n).eq(declared) {
+            let names: Vec<_> = decl.includes.iter().map(|&m| &*env.class(m).name).collect();
+            let msg = match names.is_empty() {
+                true => format!(
+                    "`{}` includes no modules in its declaration at {}",
+                    decl.name, decl.site
+                ),
+                false => format!(
+                    "`{}` must include {} in this order, as declared at {}",
+                    decl.name,
+                    names
+                        .iter()
+                        .map(|n| format!("`{n}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    decl.site
+                ),
+            };
+            return self.error::<()>(node, msg).unwrap_or(());
+        }
+        for ((_, at), &m) in written.iter().zip(&decl.includes) {
+            self.used_at_definition(at, m);
+        }
+    }
+
+    fn used_at_definition(&mut self, node: &Node<'_>, c: ClassId) {
+        let used = self.env.class(c);
+        match self.classes.get(&c) {
             Some(&(_, start)) if start < NodeId::of(node).start => {}
             Some(_) => {
-                let msg = format!("`{}` is used before its definition", parent.name);
+                let msg = format!("`{}` is used before its definition", used.name);
                 self.error::<()>(node, msg);
             }
             None => {
-                let key = Key::Class(Rc::clone(&parent.name));
+                let key = Key::Class(Rc::clone(&used.name));
                 if !self.defined(&key) {
                     let msg = format!(
                         "`{}` is declared at {} but not defined",
-                        parent.name, parent.site
+                        used.name, used.site
                     );
                     self.error::<()>(node, msg);
                     return;
                 }
-                self.import(node, key, &parent.site);
+                self.import(node, key, &used.site);
             }
         }
     }
@@ -1179,7 +1220,13 @@ impl<'a> Checker<'a, '_> {
         let index = self.current.expect("validated `super` is in a method");
         let name = self.checked.table.defs[index].name.clone();
         let label = || format!("{}#{name}", env.class(c).name);
-        let found = env.class(c).superclass.and_then(|p| env.lookup(p, &name));
+        if env.class(c).module {
+            return self.error(node, "`super` in a module method is not supported yet");
+        }
+        let found = env
+            .mro(c)
+            .skip(1)
+            .find_map(|a| env.class(a).methods.get(&*name).map(|d| (a, d)));
         let Some((owner, decl)) = found else {
             // Not an error: Ruby ends the chain at Object#initialize, which takes nothing.
             let passed = front::super_args(node).map_or(self.params.len(), |a| a.len());
@@ -1195,7 +1242,6 @@ impl<'a> Checker<'a, '_> {
             );
             return self.error(node, msg);
         }
-        let parent = env.class(c).superclass.expect("found in a superclass");
         let mut early = None;
         if self.in_init {
             // Not after: the superclass's `initialize` may call an override
@@ -1209,14 +1255,14 @@ impl<'a> Checker<'a, '_> {
                 format!(
                     "assign `{}` before `super`: `{}#initialize` may call methods that read it",
                     String::from_utf8_lossy(&ivar.name),
-                    env.class(parent).name
+                    env.class(owner).name
                 )
             });
         }
         // Not only on success: a wrong `super` would also report every
         // inherited ivar as unassigned.
         if self.in_init && name == "initialize" {
-            for ivar in &env.class(parent).ivars {
+            for ivar in &env.class(owner).ivars {
                 let i = self.locals.index[&*ivar.name];
                 self.locals.defined[i] = true;
             }
@@ -1360,8 +1406,9 @@ impl<'a> Checker<'a, '_> {
             }
             None => {
                 let msg = format!(
-                    "`{}` is not declared in `class {}`",
+                    "`{}` is not declared in `{} {}`",
                     String::from_utf8_lossy(name),
+                    if class.module { "module" } else { "class" },
                     class.name
                 );
                 self.error(node, msg)
@@ -1613,6 +1660,9 @@ impl<'a> Checker<'a, '_> {
         };
         let env = self.env;
         let decl = env.class(c);
+        if decl.module {
+            return self.error(node, format!("undefined method `new` for module `{name}`"));
+        }
         match self.classes.get(&c) {
             Some(&(item, _)) => {
                 self.ordered(node, item)?;
@@ -1764,7 +1814,7 @@ impl<'a> Checker<'a, '_> {
             return Some(());
         };
         let mut owners: SmallVec<[ClassId; 4]> = SmallVec::new();
-        for &d in env.subtree(recv) {
+        for &d in env.family(recv) {
             let defined = self.classes.contains_key(&d)
                 || self.defined(&Key::Class(Rc::clone(&env.class(d).name)));
             let owner = env.lookup(d, name).map(|(o, _)| o);
@@ -2083,6 +2133,12 @@ impl<'a> Checker<'a, '_> {
         };
         let class = String::from_utf8_lossy(class);
         let env = self.env;
+        if env.class_named(&class).is_some_and(|c| env.class(c).module) {
+            return self.error(
+                node,
+                format!("`is_a?({class})` on a module is not supported yet"),
+            );
+        }
         let test = if let Some(c) = env.class_named(&class) {
             let tested = Ty::Instance(c, Box::new([]));
             let mut may = false;

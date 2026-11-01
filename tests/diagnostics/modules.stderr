@@ -1,0 +1,4 @@
+tests/diagnostics/modules.rb:1:1: error: `Duck` must include `Walk`, `Swim` in this order, as declared at tests/diagnostics/sig/modules.rbs:9:1
+tests/diagnostics/modules.rb:8:5: error: `@steps` is not declared in `module Walk`
+tests/diagnostics/modules.rb:16:1: error: undefined method `new` for module `Walk`
+tests/diagnostics/modules.rb:17:6: error: `is_a?(Walk)` on a module is not supported yet
