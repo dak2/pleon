@@ -55,10 +55,11 @@ pub enum RuntimeFn {
     IntFloatCmp,
     StrBufPushFloat,
     MathDomain,
+    SymToS,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 29;
+    pub const COUNT: usize = 30;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -91,6 +92,7 @@ impl RuntimeFn {
             RuntimeFn::IntFloatCmp => "pleon_rt_int_float_cmp",
             RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
             RuntimeFn::MathDomain => "pleon_rt_math_domain",
+            RuntimeFn::SymToS => "pleon_rt_sym_to_s",
         }
     }
 
@@ -108,6 +110,7 @@ impl RuntimeFn {
             RuntimeFn::PutsTagged => &[Repr::Tagged],
             RuntimeFn::PutsBool => &[Repr::I8],
             RuntimeFn::PutsStr
+            | RuntimeFn::SymToS
             | RuntimeFn::StrLength
             | RuntimeFn::PutsArray
             | RuntimeFn::ArrayGrow => &[Repr::Ptr],
@@ -132,6 +135,7 @@ impl RuntimeFn {
             | RuntimeFn::ArrayNew
             | RuntimeFn::ArrayWithCapacity
             | RuntimeFn::BoxInt
+            | RuntimeFn::SymToS
             | RuntimeFn::FloatToS => Some(Repr::Ptr),
             RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp => Some(Repr::I64),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow => Some(Repr::Raw),
@@ -303,6 +307,10 @@ pub enum Inst {
     ConstStr {
         dst: Value,
         val: Box<[u8]>,
+    },
+    ConstSym {
+        dst: Value,
+        name: Box<[u8]>,
     },
     ConstFloat {
         dst: Value,
@@ -511,6 +519,7 @@ impl Inst {
             Inst::ConstInt { dst, .. }
             | Inst::ConstBool { dst, .. }
             | Inst::ConstStr { dst, .. }
+            | Inst::ConstSym { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
             | Inst::ConstNil { dst }
@@ -556,6 +565,7 @@ impl Inst {
                 Inst::ConstInt { .. }
                 | Inst::ConstBool { .. }
                 | Inst::ConstStr { .. }
+                | Inst::ConstSym { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
                 | Inst::ConstNil { .. }
@@ -809,7 +819,9 @@ impl Function {
         match inst {
             Inst::ConstInt { dst, .. } => self.operand(*dst, Repr::I64),
             Inst::ConstBool { dst, .. } => self.operand(*dst, Repr::I8),
-            Inst::ConstStr { dst, .. } => self.operand(*dst, Repr::Ptr),
+            Inst::ConstStr { dst, .. } | Inst::ConstSym { dst, .. } => {
+                self.operand(*dst, Repr::Ptr)
+            }
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::ConstClass { dst, .. } => self.operand(*dst, Repr::Raw),
             Inst::ConstNil { dst } => self.nilable(*dst),
@@ -842,9 +854,14 @@ impl Function {
             | Inst::IMod { dst, a, b } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::I64)),
-            Inst::ICmp { dst, a, b, .. } => {
-                self.operand(*a, Repr::I64)?;
-                self.operand(*b, Repr::I64)?;
+            // Not only integers: symbols compare by address.
+            Inst::ICmp { dst, op, a, b } => {
+                let repr = match self.known(*a)? {
+                    Repr::Ptr if matches!(op, CmpOp::Eq | CmpOp::Ne) => Repr::Ptr,
+                    _ => Repr::I64,
+                };
+                self.operand(*a, repr)?;
+                self.operand(*b, repr)?;
                 self.operand(*dst, Repr::I8)
             }
             Inst::BNot { dst, a } => {
@@ -1357,6 +1374,7 @@ impl fmt::Display for Inst {
             Inst::ConstInt { val, .. } => write!(f, "const {val}"),
             Inst::ConstBool { val, .. } => write!(f, "const {val}"),
             Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
+            Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
             Inst::ConstNil { .. } => write!(f, "const nil"),
@@ -1967,6 +1985,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(string) = node.as_string_node() {
             let val = string.unescaped().into();
             return Some(self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val }));
+        }
+        if let Some(sym) = node.as_symbol_node() {
+            let name = sym.unescaped().into();
+            return Some(self.value(Repr::Ptr, |dst| Inst::ConstSym { dst, name }));
         }
         if let Some(string) = node.as_interpolated_string_node() {
             return Some(self.interpolate(&string));
@@ -2790,8 +2812,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let (a, b) = (operands[0], operands[1]);
         let cmp = match method {
-            MethodId::INTEGER_EQ => Some(CmpOp::Eq),
-            MethodId::INTEGER_NE => Some(CmpOp::Ne),
+            MethodId::INTEGER_EQ | MethodId::SYMBOL_EQ => Some(CmpOp::Eq),
+            MethodId::INTEGER_NE | MethodId::SYMBOL_NE => Some(CmpOp::Ne),
             MethodId::INTEGER_LT => Some(CmpOp::Lt),
             MethodId::INTEGER_LE => Some(CmpOp::Le),
             MethodId::INTEGER_GT => Some(CmpOp::Gt),
@@ -2837,6 +2859,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (Ty::String, _) => {
                 Test::Class(pleon_runtime::CLASS_STRING, pleon_runtime::CLASS_STRING + 1)
             }
+            (Ty::Symbol, _) => {
+                Test::Class(pleon_runtime::CLASS_SYMBOL, pleon_runtime::CLASS_SYMBOL + 1)
+            }
             (Ty::Array(_), _) => {
                 Test::Class(pleon_runtime::CLASS_ARRAY, pleon_runtime::CLASS_ARRAY + 1)
             }
@@ -2865,7 +2890,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             };
             let v = self.expr(&e).expect("checked Integer or String");
             match self.ty(&e) {
-                Ty::String => parts.push((v, Part::Str)),
+                Ty::String | Ty::Symbol => parts.push((v, Part::Str)),
                 Ty::Int => parts.push((v, Part::Int)),
                 Ty::Float => parts.push((v, Part::Float)),
                 t => unreachable!("checked Integer, Float or String, got {t:?}"),
@@ -3374,7 +3399,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             v.expect("checked `when` value has a value"),
         );
         let res = self.table.whens[&NodeId::of(cond)];
-        if res == (MethodId::INTEGER_EQ, check::WITH_SAME) {
+        if matches!(
+            res,
+            (MethodId::INTEGER_EQ, check::WITH_SAME) | (MethodId::SYMBOL_EQ, _)
+        ) {
             let op = CmpOp::Eq;
             return self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
         }

@@ -256,7 +256,7 @@ Values with a single known type are kept unboxed; tagged values are used only fo
 | `...000` | Pointer to a heap object (8-byte aligned) |
 | `...1` | Integer (63-bit). Out of range is a pointer to a boxed Integer |
 | `...10` | Float (immediate with low bits rounded; values that cannot be represented are boxed) |
-| Fixed values | `false` (`0x04`), `true` (`0x14`), Symbol (ID carried in `...1100`) |
+| Fixed values | `false` (`0x04`), `true` (`0x14`) |
 
 The layout is nearly the same as CRuby's VALUE, so existing knowledge applies when debugging and the runtime can borrow from CRuby's implementation. Unlike CRuby, `nil` is 0: a nil nullable pointer, a nil tagged value and a zeroed instance variable are then the same word.
 
@@ -309,6 +309,8 @@ The runtime is a Rust `staticlib`, prebuilt per target and shipped with the comp
 - **GC (v1):** Non-moving mark-sweep (`src/runtime/gc.rs`). Objects come from the system allocator and carry their mark bit in the header; slabs per size class with mark bitmaps come once allocation shows up in profiles. Roots are the shadow stack and objects the runtime pins while it allocates, traced precisely; a class's pointer slots are a 64-bit mask passed at allocation. A collection runs when the bytes allocated since the last one reach the live size (at least 1 MiB). v1 is single-threaded.
 - **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once stack map precision is confirmed.
 - **String:** UTF-8 bytes with length, capacity and a frozen flag. Literals live in read-only memory and are copied only when mutated.
+- **Symbol:** A static string object with its own class ID, one global per name (`linkonce_odr`), so the linker keeps one per program and `==` compares addresses. Not an immediate ID: a symbol then prints and interpolates like a string, and units need no shared ID table.
+- **Symbol, dynamic:** Not reachable by address identity alone: a future `String#to_sym` cannot find the static globals. The extension is a runtime intern table seeded from the static symbols, which then need registering (a dedicated section or a per-unit table). Not keyed by address: it varies between runs.
 - **Array:** Monomorphized per element type. `Array[Integer]` is a contiguous region of i64, `Array[Float]` of f64, objects of pointers, unions of tagged values.
 - **Hash:** Insertion-ordered open addressing (an index array plus an entry array). Key `hash` / `eql?` are monomorphized and called statically. `Symbol` and `Integer` keys get dedicated fast implementations.
 - **Bignum:** Linked only with `--int-overflow=promote`. Uses a pure-Rust bignum crate, no C library dependency.
