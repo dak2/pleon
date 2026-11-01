@@ -17,7 +17,7 @@ use inkwell::targets::{
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue,
-    InstructionValue, IntValue, PhiValue, PointerValue,
+    InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
@@ -284,6 +284,14 @@ struct Unit<'ctx, 'm> {
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
 }
 
+// The memory a load or store touches, for type-based alias analysis:
+// arrays' and hashes' length, capacity and buffer fields, or array elements.
+#[derive(Debug, Clone, Copy)]
+enum Access {
+    Header,
+    Element,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum OverflowOp {
     Add,
@@ -520,6 +528,20 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_linkage(Linkage::Private);
         g.set_unnamed_addr(true);
         g.set_alignment(align);
+    }
+
+    // Not one type for all memory: an element store then looks like it may
+    // change an array's length or buffer, and LLVM rereads them every iteration.
+    fn tbaa(&self, access: Access) -> MetadataValue<'ctx> {
+        let ctx = self.ctx;
+        let zero = ctx.i64_type().const_zero();
+        let root = ctx.metadata_node(&[ctx.metadata_string("pleon tbaa").into()]);
+        let name = match access {
+            Access::Header => "array header",
+            Access::Element => "array element",
+        };
+        let ty = ctx.metadata_node(&[ctx.metadata_string(name).into(), root.into(), zero.into()]);
+        ctx.metadata_node(&[ty.into(), ty.into(), zero.into()])
     }
 
     fn runtime(&mut self, rf: RuntimeFn) -> FunctionValue<'ctx> {
@@ -1256,7 +1278,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let ptr = self.get(*arr)?.into_pointer_value();
                 let at = self.field_ptr(ptr, offset_of!(RArray, len))?;
                 let v = self.get(*len)?;
-                self.b().build_store(at, v).map_err(err)?;
+                self.store(at, v, Access::Header)?;
             }
             Inst::ArrayFetch { dst, arr, index } => {
                 let ty = self
@@ -1264,7 +1286,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ty(self.f.repr(*dst))
                     .ok_or("element without a value")?;
                 let slot = self.element_slot(*arr, *index)?;
-                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                let v = self.load(ty, slot, Access::Element)?;
                 self.set(*dst, v);
             }
             Inst::ArrayIndex { dst, arr, index } => {
@@ -1278,14 +1300,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ok_or("element without a value")?;
                 let at = self.int(*index)?;
                 let slot = self.slot_at(*arr, at)?;
-                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                let v = self.load(ty, slot, Access::Element)?;
                 self.set(*dst, v);
             }
             Inst::ArraySet { arr, index, val } => {
                 let at = self.int(*index)?;
                 let slot = self.slot_at(*arr, at)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                self.store(slot, v, Access::Element)?;
             }
             Inst::ArrayData { dst, arr } => {
                 let arr = self.get(*arr)?.into_pointer_value();
@@ -1309,12 +1331,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::SlotSet { slot, val } => {
                 let at = self.get(*slot)?.into_pointer_value();
                 let v = self.get(*val)?;
-                self.b().build_store(at, v).map_err(err)?;
+                self.store(at, v, Access::Element)?;
             }
             Inst::ArrayPush { arr, val } => {
                 let slot = self.push_slot(*arr)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                self.store(slot, v, Access::Element)?;
             }
             Inst::HashLen { dst, hash } => {
                 let len = self.array_field(*hash, offset_of!(RHash, len))?;
@@ -1355,7 +1377,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let at = self.unit.ctx.i64_type().const_int(u64::from(*index), false);
                 let slot = self.slot_at(*arr, at)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                self.store(slot, v, Access::Element)?;
             }
             Inst::CallStatic { dst, func, args } => {
                 let f = *self
@@ -1473,15 +1495,39 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         unsafe { self.b().build_in_bounds_gep(i8t, obj, &[at], "") }.map_err(err)
     }
 
+    fn tag(&self, inst: Option<InstructionValue<'ctx>>, access: Access) -> Result<(), String> {
+        let inst = inst.ok_or("an access that is no instruction")?;
+        let kind = self.unit.ctx.get_kind_id("tbaa");
+        inst.set_metadata(self.unit.tbaa(access), kind)
+            .map_err(|e| e.to_string())
+    }
+
+    fn load(
+        &self,
+        ty: impl BasicType<'ctx>,
+        at: PointerValue<'ctx>,
+        access: Access,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let v = self.b().build_load(ty, at, "").map_err(err)?;
+        self.tag(v.as_instruction_value(), access)?;
+        Ok(v)
+    }
+
+    fn store(
+        &self,
+        at: PointerValue<'ctx>,
+        v: impl BasicValue<'ctx>,
+        access: Access,
+    ) -> Result<(), String> {
+        let inst = self.b().build_store(at, v).map_err(err)?;
+        self.tag(Some(inst), access)
+    }
+
     fn array_field(&self, arr: Value, offset: usize) -> Result<IntValue<'ctx>, String> {
         let arr = self.get(arr)?.into_pointer_value();
         let at = self.field_ptr(arr, offset)?;
         let i64t = self.unit.ctx.i64_type();
-        Ok(self
-            .b()
-            .build_load(i64t, at, "")
-            .map_err(err)?
-            .into_int_value())
+        Ok(self.load(i64t, at, Access::Header)?.into_int_value())
     }
 
     fn entry_word(&self, entry: Value, word: u32) -> Result<PointerValue<'ctx>, String> {
@@ -1495,10 +1541,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn slot_at(&self, arr: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
         let arr = self.get(arr)?.into_pointer_value();
         let field = self.field_ptr(arr, offset_of!(RArray, ptr))?;
-        let ptr = self
-            .b()
-            .build_load(self.unit.ptr(), field, "")
-            .map_err(err)?;
+        let ptr = self.load(self.unit.ptr(), field, Access::Header)?;
         const _: () = assert!(ELEM_SLOT == size_of::<i64>());
         let slot = self.unit.ctx.i64_type();
         // SAFETY: callers pass an index below the length.
@@ -1579,7 +1622,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let next = self.b().build_int_add(len, one, "").map_err(err)?;
         let arr_p = self.get(arr)?.into_pointer_value();
         let len_at = self.field_ptr(arr_p, offset_of!(RArray, len))?;
-        self.b().build_store(len_at, next).map_err(err)?;
+        self.store(len_at, next, Access::Header)?;
         self.b().build_unconditional_branch(join).map_err(err)?;
         self.b().position_at_end(full);
         let f = self.unit.runtime(RuntimeFn::ArrayGrow);
@@ -2095,6 +2138,48 @@ mod tests {
             .collect();
         assert_eq!(global.len(), 1, "{global:?}");
         assert!(global[0].ends_with(&init), "{global:?}");
+    }
+
+    #[test]
+    fn element_stores_do_not_alias_array_headers() {
+        let mut f = Function::new(method_symbol("Object", "tbaa", false));
+        let (arr, i) = (f.new_value(Repr::Ptr), f.new_value(Repr::I64));
+        let x = f.new_value(Repr::I64);
+        f.blocks[0].params = smallvec::smallvec![arr, i];
+        f.blocks[0].insts = vec![
+            Inst::ArrayGet {
+                dst: x,
+                arr,
+                index: i,
+            },
+            Inst::ArraySet {
+                arr,
+                index: i,
+                val: x,
+            },
+            Inst::Return { value: None },
+        ];
+        let program = Program {
+            exported: FxHashSet::default(),
+            vtables: Vec::new(),
+        };
+        let bytes = emit_bytes(OptLevel::Debug, |c, out| {
+            c.emit_unit(&[f], &program, Artifact::Ir, out)
+        })
+        .unwrap();
+        let ir = String::from_utf8(bytes).unwrap();
+        let tag = |what: &str| {
+            let line = (ir.lines())
+                .find(|l| l.contains(what) && l.contains("!tbaa "))
+                .unwrap_or_else(|| panic!("no tagged `{what}` in {ir}"));
+            line.rsplit("!tbaa ").next().unwrap().to_string()
+        };
+        let (header, element) = (tag("load ptr"), tag("store i64"));
+        assert!(
+            ir.contains("!\"array header\"") && ir.contains("!\"array element\""),
+            "{ir}"
+        );
+        assert_ne!(header, element, "{ir}");
     }
 
     #[test]
