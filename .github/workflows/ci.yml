@@ -37,13 +37,33 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.4"
-      - name: Install LLVM 23
+      # Not the whole /usr/lib/llvm-23: llvm.sh also installs clang and lldb,
+      # and pleon links only the static LLVM libraries through llvm-config.
+      - name: Restore LLVM 23
         if: runner.os == 'Linux'
+        id: llvm
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-23
+          key: llvm-23-${{ matrix.os }}-${{ runner.arch }}-v1
+      - name: Install LLVM 23
+        if: runner.os == 'Linux' && steps.llvm.outputs.cache-hit != 'true'
         run: |
           wget -q https://apt.llvm.org/llvm.sh
           sudo bash llvm.sh 23
           sudo apt-get install -y llvm-23-dev libpolly-23-dev libzstd-dev
-          echo "LLVM_SYS_231_PREFIX=/usr/lib/llvm-23" >> "$GITHUB_ENV"
+          src=/usr/lib/llvm-23 dst=$HOME/llvm-23
+          mkdir -p "$dst/bin" "$dst/lib" "$dst/include"
+          cp -L "$src/bin/llvm-config" "$dst/bin/"
+          cp -RL "$src/include/llvm" "$src/include/llvm-c" "$dst/include/"
+          cp -L "$src"/lib/libLLVM*.a "$src"/lib/libPolly*.a "$dst/lib/"
+      - name: Use LLVM 23
+        if: runner.os == 'Linux'
+        run: |
+          pkgs="zlib1g-dev libzstd-dev libncurses-dev libxml2-dev"
+          sudo apt-get install -y $pkgs || { sudo apt-get update -q && sudo apt-get install -y $pkgs; }
+          ~/llvm-23/bin/llvm-config --version | grep -q '^23\.'
+          echo "LLVM_SYS_231_PREFIX=$HOME/llvm-23" >> "$GITHUB_ENV"
       - name: Install LLVM 23
         if: runner.os == 'macOS'
         run: |
