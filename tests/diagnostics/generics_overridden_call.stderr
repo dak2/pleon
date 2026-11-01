@@ -1,0 +1,3 @@
+tests/diagnostics/generics_overridden_call.rb:25:1: error: `m` is generic and overridden, which is not supported yet
+tests/diagnostics/generics_overridden_call.rb:27:1: error: this call to generic `m` is not supported yet
+tests/diagnostics/generics_overridden_call.rb:36:3: error: `g` is generic and overridden, which is not supported yet

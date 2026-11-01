@@ -1,0 +1,4 @@
+tests/diagnostics/generics.rb:6:3: error: undefined method `size` for T
+tests/diagnostics/generics.rb:9:1: error: `gen_ret` must return T as declared at tests/diagnostics/sig/generics.rbs:4:3, but returns Integer
+tests/diagnostics/generics.rb:17:1: error: `T` of `gen_id` cannot be nil
+tests/diagnostics/generics.rb:18:1: error: cannot infer `T` of `gen_free` from its arguments

@@ -1,0 +1,4 @@
+class Object
+  def kw_pick: [T] (a: T, ?b: Integer) -> T
+  def kw_opt: [T] (T x, ?T y) -> T
+end

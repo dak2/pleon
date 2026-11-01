@@ -1,0 +1,72 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const "x"
+  v2 = const 1
+  v3 = call f3(v1, v0, v2)
+  call.runtime puts_str(v3)
+  v4 = const 2.5
+  v5 = const 0
+  v6 = const 0
+  v7 = call f4(v4, v5, v6)
+  call.runtime puts_f64(v7)
+  v8 = const "a"
+  v9 = const "z"
+  v10 = const 1
+  v11 = call f5(v8, v9, v10)
+  call.runtime puts_str(v11)
+  v12 = const 1
+  v13 = const 0
+  v14 = const 0
+  v15 = call f6(v12, v13, v14)
+  call.runtime puts_i64(v15)
+  ret
+}
+extern fn kw_pick()
+extern fn kw_opt()
+fn kw_pick[String] {
+b0(v0: Ptr, v1: I64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const 0
+  jump b3(v4)
+b3(v5: I64):
+  ret v0
+}
+fn kw_pick[Float] {
+b0(v0: F64, v1: I64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const 0
+  jump b3(v4)
+b3(v5: I64):
+  ret v0
+}
+fn kw_opt[String] {
+b0(v0: Ptr, v1: Ptr, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v0)
+b3(v4: Ptr):
+  ret v4
+}
+fn kw_opt[Integer] {
+b0(v0: I64, v1: I64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v0)
+b3(v4: I64):
+  ret v4
+}

@@ -1,0 +1,3 @@
+class Object
+  def ann_collect: [T] (T x) -> Array[T]
+end

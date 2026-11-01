@@ -122,6 +122,8 @@ pub struct MethodDecl {
     pub block: Option<Rc<BlockSig>>,
     pub private: bool,
     pub site: Rc<str>,
+    // A generic method's type parameters; its signature names them as `Ty::Var`.
+    pub type_params: Rc<[TyVarId]>,
 }
 
 impl MethodDecl {
@@ -141,6 +143,53 @@ impl MethodDecl {
             block,
             private,
             site,
+            type_params: Rc::new([]),
+        }
+    }
+
+    // Not `==` on signatures: each declaration names its own type parameters,
+    // so equal generic signatures differ in which variables they use.
+    pub fn same_sig(&self, other: &MethodDecl) -> bool {
+        match (self.type_params.len(), other.type_params.len()) {
+            (0, 0) => self.sig == other.sig,
+            (a, b) if a != b => false,
+            _ => *self.sig == other.renamed_sig(self),
+        }
+    }
+
+    pub fn same_params(&self, other: &MethodDecl) -> bool {
+        match (self.type_params.len(), other.type_params.len()) {
+            (0, 0) => self.sig.params == other.sig.params,
+            (a, b) if a != b => false,
+            _ => self.sig.params == other.renamed_sig(self).params,
+        }
+    }
+
+    fn renamed_sig(&self, to: &MethodDecl) -> FnSig {
+        let map: Vec<(TyVarId, Ty)> = (self.type_params.iter().copied())
+            .zip(to.type_params.iter().map(|&v| Ty::Var(v)))
+            .collect();
+        FnSig {
+            params: self.sig.params.iter().map(|t| t.subst(&map)).collect(),
+            ret: self.sig.ret.subst(&map),
+        }
+    }
+
+    pub fn instantiate(&self, args: &[Ty]) -> MethodDecl {
+        let map: Vec<(TyVarId, Ty)> = self
+            .type_params
+            .iter()
+            .copied()
+            .zip(args.iter().cloned())
+            .collect();
+        let sig = FnSig {
+            params: self.sig.params.iter().map(|t| t.subst(&map)).collect(),
+            ret: self.sig.ret.subst(&map),
+        };
+        MethodDecl {
+            sig: Arc::new(sig),
+            type_params: Rc::new([]),
+            ..self.clone()
         }
     }
 }
@@ -203,6 +252,8 @@ pub struct Env {
     pub preorder: Vec<ClassId>,
     pub vtables: Vec<Vtable>,
     vtable_slots: FxHashMap<ClassId, FxHashMap<Rc<str>, u32>>,
+    // The names of generic methods' type parameters, by `TyVarId`.
+    pub ty_vars: Vec<Rc<str>>,
 }
 
 impl Env {
@@ -365,6 +416,7 @@ impl Env {
                     names.join(" | ")
                 }
             },
+            Ty::Var(v) => self.ty_vars[v.0 as usize].to_string(),
             _ => "an object".into(),
         }
     }
@@ -449,6 +501,7 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
                 line_starts,
                 env: &mut env,
                 diags: &mut diags,
+                vars: Vec::new(),
             };
             for decl in sig.declarations().iter() {
                 cx.declaration(&decl, pass);
@@ -629,7 +682,7 @@ fn implementers(env: &mut Env, diags: &mut Vec<Diagnostic>) {
             }
         }
         let alike = |a: &MethodDecl, b: &MethodDecl| {
-            a.sig == b.sig
+            a.same_sig(b)
                 && a.params == b.params
                 && a.void == b.void
                 && b.block.is_none()
@@ -672,7 +725,7 @@ fn overrides(env: &Env, c: ClassId, diags: &mut Vec<Diagnostic>) {
         };
         for (base_owner, base) in chain {
             let blocked = decl.block.is_some() || base.block.is_some();
-            let mismatch = decl.sig != base.sig
+            let mismatch = !decl.same_sig(base)
                 || decl.params != base.params
                 || decl.void != base.void
                 || decl.private != base.private;
@@ -752,6 +805,8 @@ struct SigLoader<'a> {
     line_starts: &'a [usize],
     env: &'a mut Env,
     diags: &'a mut Vec<Diagnostic>,
+    // The type parameters of the method being declared.
+    vars: Vec<(Rc<str>, TyVarId)>,
 }
 
 impl SigLoader<'_> {
@@ -1087,33 +1142,36 @@ impl SigLoader<'_> {
         let RbsNode::MethodType(mt) = overload.method_type() else {
             unreachable!("an overload holds a method type");
         };
-        if mt.type_params().iter().next().is_some() {
-            self.error(mt.location(), "generic methods are not supported yet");
-            return;
+        let mut type_params = Vec::new();
+        for p in mt.type_params().iter() {
+            let RbsNode::TypeParam(p) = p else {
+                unreachable!("a method's type params are TypeParams");
+            };
+            if p.upper_bound().is_some() || p.lower_bound().is_some() || p.default_type().is_some()
+            {
+                self.error(
+                    p.location(),
+                    "bounds and defaults of type parameters are not supported yet",
+                );
+                return;
+            }
+            let id = TyVarId(self.env.ty_vars.len() as u32);
+            let name: Rc<str> = Rc::from(p.name().as_str());
+            self.env.ty_vars.push(Rc::clone(&name));
+            self.vars.push((name, id));
+            type_params.push(id);
         }
-        let block = match mt.block() {
-            None => None,
-            // Not `?{ ... }`: an optional block needs `block_given?`.
-            Some(b) if !b.required() => {
-                self.error(b.location(), "optional blocks are not supported yet");
-                return;
-            }
-            Some(b) if b.self_type().is_some() => {
-                self.error(b.location(), "`self` bindings of blocks are not supported");
-                return;
-            }
-            Some(b) => match self.function(&b.type_(), b.location(), true) {
-                Some((sig, _, void)) => Some(Rc::new(BlockSig { sig, void })),
-                None => return,
-            },
-        };
-        let Some((sig, params, void)) = self.function(&mt.type_(), mt.location(), false) else {
+        let generic = !type_params.is_empty();
+        let decl = self.method_type(&mt, generic);
+        self.vars.clear();
+        let Some((sig, params, void, block)) = decl else {
             return;
         };
         // Not public even when declared so: Ruby always makes `initialize` private.
         let private = private || (owner.is_some() && name == "initialize");
         let site = self.site(m.location().start() as usize);
-        let decl = MethodDecl::new(sig, params, void, block, private, site);
+        let mut decl = MethodDecl::new(sig, params, void, block, private, site);
+        decl.type_params = type_params.into();
         let methods = match owner {
             None => &mut self.env.object_methods,
             Some(c) => &mut self.env.classes[c.0 as usize].methods,
@@ -1121,6 +1179,40 @@ impl SigLoader<'_> {
         if methods.insert(name.clone(), decl).is_some() {
             self.error(m.location(), format!("`{name}` is declared twice"));
         }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn method_type(
+        &mut self,
+        mt: &ruby_rbs::node::MethodTypeNode<'_>,
+        generic: bool,
+    ) -> Option<(FnSig, Params, bool, Option<Rc<BlockSig>>)> {
+        let block = match mt.block() {
+            None => None,
+            // Not inlined per instantiation yet: a block method's body lowers at each call.
+            Some(b) if generic => {
+                self.error(
+                    b.location(),
+                    "generic methods that take a block are not supported yet",
+                );
+                return None;
+            }
+            // Not `?{ ... }`: an optional block needs `block_given?`.
+            Some(b) if !b.required() => {
+                self.error(b.location(), "optional blocks are not supported yet");
+                return None;
+            }
+            Some(b) if b.self_type().is_some() => {
+                self.error(b.location(), "`self` bindings of blocks are not supported");
+                return None;
+            }
+            Some(b) => {
+                let (sig, _, void) = self.function(&b.type_(), b.location(), true)?;
+                Some(Rc::new(BlockSig { sig, void }))
+            }
+        };
+        let (sig, params, void) = self.function(&mt.type_(), mt.location(), false)?;
+        Some((sig, params, void, block))
     }
 
     fn function(
@@ -1201,7 +1293,7 @@ impl SigLoader<'_> {
     }
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
-        resolve(self.env, node)
+        resolve(self.env, &self.vars, node)
             .map_err(|(at, msg)| self.error(at, msg))
             .ok()
     }
@@ -1215,20 +1307,34 @@ fn positional_types<'a>(list: ruby_rbs::node::NodeList<'a>) -> Vec<RbsNode<'a>> 
     types.collect()
 }
 
-pub fn annotation(env: &Env, text: &str) -> Result<Ty, String> {
+fn is_type_variable_name(name: &str) -> bool {
+    matches!(name.as_bytes(), [b'A'..=b'Z'])
+}
+
+pub fn annotation(env: &Env, vars: &[(Rc<str>, TyVarId)], text: &str) -> Result<Ty, String> {
     // Not a type parser of its own: ruby-rbs parses whole signatures only,
-    // so the annotation becomes the body of a type alias.
-    let src = format!("type pleon_annotation = {text}");
+    // so the annotation becomes the body of a type alias, whose parameters
+    // are what makes the method's type parameters variables.
+    let names: Vec<&str> = vars.iter().map(|(n, _)| &**n).collect();
+    let params = match names.is_empty() {
+        true => String::new(),
+        false => format!("[{}]", names.join(", ")),
+    };
+    let src = format!("type pleon_annotation{params} = {text}");
     let sig = ruby_rbs::node::parse(&src)
         .map_err(|msg| format!("invalid type annotation `{text}`: {msg}"))?;
     let decl = sig.declarations().iter().next();
     let Some(RbsNode::TypeAlias(alias)) = decl else {
         return Err(format!("`{text}` is not a type"));
     };
-    resolve(env, &alias.type_()).map_err(|(_, msg)| msg)
+    resolve(env, vars, &alias.type_()).map_err(|(_, msg)| msg)
 }
 
-fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, String)> {
+fn resolve(
+    env: &Env,
+    vars: &[(Rc<str>, TyVarId)],
+    node: &RbsNode<'_>,
+) -> Result<Ty, (RBSLocationRange, String)> {
     let unsupported = || {
         let msg = match node {
             // S3: `untyped` would let any value through unchecked.
@@ -1243,9 +1349,9 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
     match node {
         RbsNode::BoolType(_) => Ok(Ty::Bool),
         RbsNode::NilType(_) => Ok(Ty::Nil),
-        RbsNode::OptionalType(t) => union(env, node, [resolve(env, &t.type_())?, Ty::Nil]),
+        RbsNode::OptionalType(t) => union(env, node, [resolve(env, vars, &t.type_())?, Ty::Nil]),
         RbsNode::UnionType(u) => {
-            let members = u.types().iter().map(|t| resolve(env, &t));
+            let members = u.types().iter().map(|t| resolve(env, vars, &t));
             union(env, node, members.collect::<Result<Vec<_>, _>>()?)
         }
         RbsNode::ClassInstanceType(t) => {
@@ -1257,7 +1363,7 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                 (Some("String"), None, _) => Ok(Ty::String),
                 (Some("Symbol"), None, _) => Ok(Ty::Symbol),
                 (Some("Array"), Some(elem), None) => {
-                    let elem = resolve(env, &elem)?;
+                    let elem = resolve(env, vars, &elem)?;
                     // Not `Array[nil]`: its elements would have no slot to live in.
                     if elem.array_elem_kind().is_none() {
                         let msg = format!("`Array[{}]` is not supported", env.ruby_name(&elem));
@@ -1265,7 +1371,7 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                     }
                     Ok(Ty::Array(Box::new(elem)))
                 }
-                (Some("Range"), Some(elem), None) => match resolve(env, &elem)? {
+                (Some("Range"), Some(elem), None) => match resolve(env, vars, &elem)? {
                     Ty::Int => Ok(Ty::Range(Box::new(Ty::Int))),
                     other => {
                         let msg = format!(
@@ -1276,7 +1382,7 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                     }
                 },
                 (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
-                    let (key, value) = (resolve(env, &key)?, resolve(env, &value)?);
+                    let (key, value) = (resolve(env, vars, &key)?, resolve(env, vars, &value)?);
                     Ty::hash(key, value).map_err(|ty| {
                         let msg = format!("`{}` is not supported", env.ruby_name(&ty));
                         (location(node), msg)
@@ -1284,6 +1390,10 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
                 }
                 (Some(name), None, _) => match env.class_named(name) {
                     Some(c) => Ok(Ty::Instance(c, Box::new([]))),
+                    None if is_type_variable_name(name) => {
+                        let msg = format!("`{name}` is not a type parameter of this method");
+                        Err((location(node), msg))
+                    }
                     None => unsupported(),
                 },
                 _ => unsupported(),
@@ -1312,14 +1422,21 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
             }
             let params = positional_types(f.required_positionals())
                 .iter()
-                .map(|t| resolve(env, t))
+                .map(|t| resolve(env, vars, t))
                 .collect::<Result<Vec<_>, _>>()?;
             // Not a type of its own: a `void` proc gives nil to its caller.
             let ret = match f.return_type() {
                 RbsNode::VoidType(_) => Ty::Nil,
-                r => resolve(env, &r)?,
+                r => resolve(env, vars, &r)?,
             };
             Ok(Ty::Proc(Arc::new(FnSig { params, ret })))
+        }
+        RbsNode::VariableType(v) => {
+            let name = v.name();
+            match vars.iter().find(|(n, _)| **n == *name.as_str()) {
+                Some(&(_, id)) => Ok(Ty::Var(id)),
+                None => unsupported(),
+            }
         }
         RbsNode::InterfaceType(t) if t.args().iter().next().is_none() => {
             let c = top_level(&t.name()).and_then(|name| env.class_named(&name));
@@ -1338,6 +1455,11 @@ fn union(
     members: impl IntoIterator<Item = Ty>,
 ) -> Result<Ty, (RBSLocationRange, String)> {
     let ty = Ty::union(members);
+    // Not a union with a type parameter: its layout would vary per instantiation.
+    if ty.has_var() {
+        let msg = format!("`{}` is not supported yet", env.ruby_name(&ty));
+        return Err((location(node), msg));
+    }
     // Not two arrays: a tagged value tells only that it holds some array, not
     // which element type.
     if let Ty::Union(m) = &ty {
@@ -1451,6 +1573,51 @@ impl Boxed {
 }
 
 impl Ty {
+    pub fn depth(&self) -> usize {
+        let deepest = |args: &[Ty]| args.iter().map(Ty::depth).max().unwrap_or(0);
+        match self {
+            Ty::Instance(_, args) | Ty::Interface(_, args) => 1 + deepest(args),
+            Ty::Union(members) => deepest(members),
+            Ty::Array(elem) => 1 + elem.depth(),
+            Ty::Hash(kv) => 1 + kv.0.depth().max(kv.1.depth()),
+            Ty::Proc(sig) => 1 + deepest(&sig.params).max(sig.ret.depth()),
+            _ => 0,
+        }
+    }
+
+    pub fn has_var(&self) -> bool {
+        match self {
+            Ty::Var(_) => true,
+            Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) => {
+                args.iter().any(Ty::has_var)
+            }
+            Ty::Array(elem) => elem.has_var(),
+            Ty::Hash(kv) => kv.0.has_var() || kv.1.has_var(),
+            Ty::Proc(sig) => sig.params.iter().any(Ty::has_var) || sig.ret.has_var(),
+            _ => false,
+        }
+    }
+
+    pub fn subst(&self, map: &[(TyVarId, Ty)]) -> Ty {
+        let each = |args: &[Ty]| args.iter().map(|t| t.subst(map)).collect();
+        match self {
+            Ty::Var(v) => match map.iter().find(|(k, _)| k == v) {
+                Some((_, t)) => t.clone(),
+                None => self.clone(),
+            },
+            Ty::Instance(c, args) => Ty::Instance(*c, each(args)),
+            Ty::Interface(i, args) => Ty::Interface(*i, each(args)),
+            Ty::Union(args) => Ty::union(args.iter().map(|t| t.subst(map))),
+            Ty::Array(elem) => Ty::Array(Box::new(elem.subst(map))),
+            Ty::Hash(kv) => Ty::Hash(Box::new((kv.0.subst(map), kv.1.subst(map)))),
+            Ty::Proc(sig) => Ty::Proc(Arc::new(FnSig {
+                params: sig.params.iter().map(|t| t.subst(map)).collect(),
+                ret: sig.ret.subst(map),
+            })),
+            _ => self.clone(),
+        }
+    }
+
     pub fn repr(&self) -> Repr {
         match self {
             Ty::Int => Repr::I64,
@@ -1483,6 +1650,8 @@ impl Ty {
             Ty::Array(_) => Some(ELEM_ARRAY),
             Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) | Ty::Proc(_) => Some(ELEM_OBJECT),
             Ty::Union(_) => Some(ELEM_TAGGED),
+            // Not a layout: only instances are lowered, with their own types.
+            Ty::Var(_) => Some(ELEM_OBJECT),
             _ => None,
         }
     }
@@ -1550,18 +1719,29 @@ impl Ty {
 
     // Not a tagged value: two arrays would be told apart only by element
     // type, and a Float has no boxed form yet.
+    // Not judged for a member with a type parameter: its layout is known only
+    // once the method is instantiated, and that pass checks the union again.
     pub fn untaggable(&self) -> bool {
         let Ty::Union(m) = self else {
             return false;
         };
-        let arrays = m.iter().filter(|t| matches!(t, Ty::Array(_)));
-        let hashes = m.iter().filter(|t| matches!(t, Ty::Hash(_)));
-        let procs = m.iter().filter(|t| matches!(t, Ty::Proc(_)));
-        arrays.count() > 1
-            || hashes.count() > 1
-            || procs.count() > 1
-            || m.iter()
-                .any(|t| t.value_repr().is_some_and(|r| Boxed::of(r).is_none()))
+        let (mut arrays, mut hashes, mut procs) = (0, 0, 0);
+        for t in m.iter().filter(|t| !t.has_var()) {
+            match t {
+                Ty::Array(_) => arrays += 1,
+                Ty::Hash(_) => hashes += 1,
+                Ty::Proc(_) => procs += 1,
+                _ => {}
+            }
+            if arrays > 1
+                || hashes > 1
+                || procs > 1
+                || t.value_repr().is_some_and(|r| Boxed::of(r).is_none())
+            {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn has_nil(&self) -> bool {
@@ -1591,6 +1771,32 @@ mod tests {
     fn load(src: &str) -> (Env, Vec<String>) {
         let (env, diags) = load_env(&[("s.rbs".into(), src.into())]);
         (env, diags.iter().map(|d| d.to_string()).collect())
+    }
+
+    fn decl(vars: &[u32], params: Vec<Ty>, ret: Ty) -> MethodDecl {
+        let n = params.len();
+        let mut d = MethodDecl::new(
+            FnSig { params, ret },
+            Params::positional(n),
+            false,
+            None,
+            false,
+            Rc::from(""),
+        );
+        d.type_params = vars.iter().map(|&v| TyVarId(v)).collect();
+        d
+    }
+
+    #[test]
+    fn same_sig_ignores_names_of_type_parameters() {
+        let a = decl(&[0], vec![Ty::Var(TyVarId(0))], Ty::Var(TyVarId(0)));
+        let b = decl(&[1], vec![Ty::Var(TyVarId(1))], Ty::Var(TyVarId(1)));
+        let c = decl(&[1], vec![Ty::Var(TyVarId(1))], Ty::Int);
+        let plain = decl(&[], vec![Ty::Int], Ty::Int);
+        assert!(a.same_sig(&b) && a.same_params(&b));
+        assert!(!a.same_sig(&c) && a.same_params(&c));
+        assert!(!a.same_sig(&plain) && !a.same_params(&plain));
+        assert!(plain.same_sig(&plain.clone()));
     }
 
     #[test]
@@ -1637,11 +1843,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            annotation(&env, "Array[Integer]"),
+            annotation(&env, &[], "Array[Integer]"),
             Ok(Ty::Array(Box::new(Ty::Int)))
         );
-        assert!(annotation(&env, "Array[").is_err());
-        assert!(annotation(&env, "untyped").is_err());
+        assert!(annotation(&env, &[], "Array[").is_err());
+        assert!(annotation(&env, &[], "untyped").is_err());
     }
 
     #[test]
@@ -1897,6 +2103,24 @@ end
         assert!(diags.is_empty(), "{diags:?}");
         let i = env.class_named("_I").unwrap();
         assert_eq!(env.class(i).implementers, [env.class_named("B").unwrap()]);
+    }
+
+    #[test]
+    fn loads_generic_methods() {
+        let (env, diags) = load(
+            "class Object\n  def id: [T] (T x) -> T\n  def wrap: [T] (Array[T] xs) -> Array[T]\n  def opt: [T] (T x) -> T?\n  def bound: [T < Integer] (T x) -> T\n  def blk: [T] (T x) { (T) -> void } -> T\nend\n",
+        );
+        assert_eq!(diags.len(), 3, "{diags:?}");
+        assert!(diags[0].contains("`T?` is not supported yet"), "{diags:?}");
+        assert!(diags[1].contains("bounds and defaults"), "{diags:?}");
+        assert!(diags[2].contains("take a block"), "{diags:?}");
+        let id = &env.object_methods["id"];
+        let t = Ty::Var(id.type_params[0]);
+        assert_eq!(id.sig.params, vec![t.clone()]);
+        assert_eq!(id.instantiate(&[Ty::Int]).sig.ret, Ty::Int);
+        let wrap = env.object_methods["wrap"].instantiate(&[Ty::String]);
+        assert_eq!(wrap.sig.ret, Ty::Array(Box::new(Ty::String)));
+        assert_eq!(env.ruby_name(&t), "T");
     }
 
     #[test]

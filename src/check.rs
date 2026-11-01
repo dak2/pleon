@@ -9,7 +9,7 @@ use smallvec::SmallVec;
 use crate::diag::Diagnostic;
 use crate::front::{self, SourceUnit};
 use crate::mir::RuntimeFn;
-use crate::types::{self, ClassId, Env, FnSig, MethodDecl, Ty};
+use crate::types::{self, ClassId, Env, FnSig, MethodDecl, Ty, TyVarId};
 
 // Not Prism's `node_id`: ruby-prism 2.1 does not expose it. Spans are unique
 // among the nodes M0 keys (literals and calls; parentheses are transparent).
@@ -535,6 +535,16 @@ pub struct LambdaInfo {
     // The cells it captures from enclosing scopes, in slot order.
     pub captures: Vec<Rc<[u8]>>,
     pub uses_self: bool,
+    pub owner: LambdaOwner,
+}
+
+// Not lowered when `Generic`: its types still name the method's type
+// parameters, and each instance checks the literal again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LambdaOwner {
+    Main,
+    Generic,
+    Instance(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -584,10 +594,20 @@ pub struct Interface {
     pub top: Box<[u32]>,
 }
 
+// Not in `TypeTable`: an instance's body is checked into a table of its own,
+// but functions are numbered by these lists, which every body shares.
 #[derive(Debug, Default)]
-pub struct TypeTable {
+pub struct UnitTable {
     pub defs: Vec<DefInfo>,
     pub externs: Vec<ExternInfo>,
+    // Lambda literals in source order; each lowers to a function of its own.
+    pub lambdas: Vec<LambdaInfo>,
+    // Generic methods' instantiations this unit calls or defines.
+    pub instances: Vec<Instance>,
+}
+
+#[derive(Debug, Default)]
+pub struct TypeTable {
     pub node_types: FxHashMap<NodeId, Ty>,
     pub calls: FxHashMap<NodeId, Resolution>,
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
@@ -597,8 +617,7 @@ pub struct TypeTable {
     pub breaks: FxHashMap<NodeId, bool>,
     // Range iterations whose value is used, so a literal range needs an object.
     pub kept_ranges: FxHashSet<NodeId>,
-    // Lambda literals in source order; each lowers to a function of its own.
-    pub lambdas: Vec<LambdaInfo>,
+    // Not unit-wide: an instance checks the same literals again, into its own index.
     pub lambda_index: FxHashMap<NodeId, usize>,
     // Locals a lambda shares with the scope that owns them, by that scope's
     // node: they live in cells, created where the scope starts.
@@ -620,6 +639,20 @@ pub struct TypeTable {
     pub virtuals: FxHashMap<NodeId, u32>,
     // Bare `super`s: each parameter passed on, as declared and as wanted.
     pub zsupers: FxHashMap<NodeId, Box<[Passed]>>,
+    // Calls to a generic method: the instance each reaches.
+    pub instance_calls: FxHashMap<NodeId, u32>,
+}
+
+#[derive(Debug)]
+pub struct Instance {
+    pub class: Option<(ClassId, Rc<str>)>,
+    pub method: Rc<str>,
+    // The method's name with its type arguments, as in `id[Integer]`.
+    pub name: String,
+    pub args: Box<[Ty]>,
+    pub decl: MethodDecl,
+    // Where this unit defines it: the def, and the table of its body.
+    pub body: Option<(usize, Box<TypeTable>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -655,7 +688,7 @@ pub enum Fill {
     Default,
 }
 
-impl TypeTable {
+impl UnitTable {
     pub fn decl_of(&self, method: MethodId) -> Option<&MethodDecl> {
         match (method.def_index(), method.extern_index()) {
             (Some(i), _) => Some(&self.defs[i].decl),
@@ -676,6 +709,7 @@ impl TypeTable {
 #[derive(Debug, Default)]
 pub struct Checked {
     pub table: TypeTable,
+    pub shared: UnitTable,
     pub referenced_decls: Vec<String>,
     pub interface: Interface,
 }
@@ -729,6 +763,8 @@ pub fn collect<'a, 'u>(
         captures: Captures::default(),
         inferring: false,
         block_param: None,
+        subst: None,
+        keyword_tys: FxHashMap::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -752,13 +788,27 @@ impl<'a, 'u> Collected<'a, 'u> {
         })
     }
 
-    // `constants` maps each name to the first unit that assigns it.
     pub fn check(
         self,
         program: &'a FxHashSet<Key>,
         constants: &'a FxHashMap<Rc<[u8]>, usize>,
         index: usize,
     ) -> Result<Checked, Vec<Diagnostic>> {
+        let mut checking = [self.check_top(program, constants, index)?];
+        instantiate(&mut checking)?;
+        let [checking] = checking;
+        checking.finish()
+    }
+
+    // `constants` maps each name to the first unit that assigns it.
+    // Not finished: other units' calls may still ask for instances of this
+    // unit's generic methods.
+    pub fn check_top(
+        self,
+        program: &'a FxHashSet<Key>,
+        constants: &'a FxHashMap<Rc<[u8]>, usize>,
+        index: usize,
+    ) -> Result<Checking<'a, 'u>, Vec<Diagnostic>> {
         let mut cx = self.0;
         cx.program = Some(program);
         cx.constants = Some(constants);
@@ -790,11 +840,104 @@ impl<'a, 'u> Collected<'a, 'u> {
         }
         cx.recursive_blocks();
         if cx.diagnostics.is_empty() {
-            cx.interface();
-            Ok(cx.checked)
+            Ok(Checking(cx))
         } else {
             Err(cx.diagnostics)
         }
+    }
+}
+
+pub struct Checking<'a, 'u>(Checker<'a, 'u>);
+
+// Not one pass: an instance's body may call other generic methods, in its
+// unit or another, with its own type arguments.
+pub fn instantiate(checking: &mut [Checking<'_, '_>]) -> Result<(), Vec<Diagnostic>> {
+    type Key = (Option<ClassId>, Rc<str>, Box<[Ty]>);
+    let mut done: FxHashSet<Key> = FxHashSet::default();
+    let mut seen = vec![0; checking.len()];
+    loop {
+        let mut todo: Vec<Key> = Vec::new();
+        for (c, seen) in checking.iter().zip(&mut seen) {
+            let instances = &c.0.checked.shared.instances;
+            for i in &instances[*seen..] {
+                let key = (
+                    i.class.as_ref().map(|c| c.0),
+                    Rc::clone(&i.method),
+                    i.args.clone(),
+                );
+                if !done.contains(&key) {
+                    done.insert(key.clone());
+                    todo.push(key);
+                }
+            }
+            *seen = instances.len();
+        }
+        if todo.is_empty() {
+            return Ok(());
+        }
+        for (class, method, args) in todo {
+            for c in checking.iter_mut() {
+                if c.instantiate(class, &method, &args)? {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Checking<'_, '_> {
+    // Not an error for a method another unit defines: false lets the caller try the next.
+    pub fn instantiate(
+        &mut self,
+        class: Option<ClassId>,
+        name: &str,
+        args: &[Ty],
+    ) -> Result<bool, Vec<Diagnostic>> {
+        let cx = &mut self.0;
+        let Some((index, _)) = cx.def_entry(class, name) else {
+            return Ok(false);
+        };
+        let i = match cx.find_instance(class, name, args) {
+            Some(i) => i,
+            None => {
+                let decl = cx.checked.shared.defs[index].decl.instantiate(args);
+                cx.instance(class, name, args.into(), &decl)
+            }
+        } as usize;
+        if cx.checked.shared.instances[i].body.is_some() {
+            return Ok(true);
+        }
+        let unit = cx.unit;
+        let target = cx.checked.shared.defs[index].node;
+        let mut found = None;
+        for stmt in unit.statements().iter() {
+            found = match front::Definition::of(&stmt) {
+                Some(d) => d.body().find(|n| NodeId::of(n) == target),
+                None => (NodeId::of(&stmt) == target).then_some(stmt),
+            };
+            if found.is_some() {
+                break;
+            }
+        }
+        let node = found.expect("a generic def's node");
+        let def = node.as_def_node().expect("a def");
+        let body = std::mem::take(&mut cx.checked.table);
+        cx.subst = Some((i as u32, args.into()));
+        cx.def(&node, &def, class);
+        cx.subst = None;
+        let body = std::mem::replace(&mut cx.checked.table, body);
+        cx.checked.shared.instances[i].body = Some((index, Box::new(body)));
+        if cx.diagnostics.is_empty() {
+            Ok(true)
+        } else {
+            Err(std::mem::take(&mut cx.diagnostics))
+        }
+    }
+
+    pub fn finish(self) -> Result<Checked, Vec<Diagnostic>> {
+        let mut cx = self.0;
+        cx.interface();
+        Ok(cx.checked)
     }
 }
 
@@ -868,7 +1011,12 @@ struct Checker<'a, 'u> {
     // Inside a lambda whose return type comes from its body.
     inferring: bool,
     // The current method's `&blk` parameter.
-    block_param: Option<&'u [u8]>,
+    block_param: Option<&'a [u8]>,
+    // The generic method instance being checked, and its type arguments.
+    subst: Option<(u32, Box<[Ty]>)>,
+    // Not checked twice: a keyword value checked to bind type parameters is
+    // reused when the arguments are matched with the parameters.
+    keyword_tys: FxHashMap<NodeId, Option<Ty>>,
 }
 
 // The `next`s and `break`s of the innermost loop or block, by offset.
@@ -1013,7 +1161,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.error::<()>(&stmt, msg);
             }
         }
-        let defs = self.checked.table.defs.len();
+        let defs = self.checked.shared.defs.len();
         for (k, &(c, start)) in self.class_items.iter().enumerate() {
             self.classes.insert(c, (defs + k, start));
         }
@@ -1021,7 +1169,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             .iter()
             .enumerate()
             .map(|(i, names)| {
-                let owner = self.checked.table.defs[i].class.as_ref().map(|c| c.0);
+                let owner = self.checked.shared.defs[i].class.as_ref().map(|c| c.0);
                 let mut ids = SmallVec::new();
                 for callee in names {
                     self.callee_items(owner, callee, &mut ids);
@@ -1035,7 +1183,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             let init = self.init_entry(c);
             edges.push(init.map(|(i, _)| i).into_iter().collect());
         }
-        let starts: Vec<u32> = (self.checked.table.defs.iter().map(|d| d.node.start))
+        let starts: Vec<u32> = (self.checked.shared.defs.iter().map(|d| d.node.start))
             .chain(self.class_items.iter().map(|&(_, s)| s))
             .collect();
         let mut seen = vec![false; starts.len()];
@@ -1173,12 +1321,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         kind: DefKind,
     ) {
         let id = NodeId::of(node);
-        let entry = (class, self.checked.table.defs.len(), id.start);
+        let entry = (class, self.checked.shared.defs.len(), id.start);
         self.defs
             .entry(name.as_str().into())
             .or_default()
             .push(entry);
-        self.checked.table.defs.push(DefInfo {
+        self.checked.shared.defs.push(DefInfo {
             name,
             class: class.map(|c| (c, Rc::clone(&self.env.class(c).name))),
             decl,
@@ -1280,7 +1428,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
-    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'u>, class: Option<ClassId>) {
+    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'a>, class: Option<ClassId>) {
         let name = String::from_utf8_lossy(def.name().as_slice());
         let Some((index, start)) = self.def_entry(class, &name) else {
             return;
@@ -1288,7 +1436,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         if start != NodeId::of(node).start {
             return;
         }
-        let decl = self.checked.table.defs[index].decl.clone();
+        let decl = match &self.subst {
+            Some((i, _)) => self.checked.shared.instances[*i as usize].decl.clone(),
+            None => self.checked.shared.defs[index].decl.clone(),
+        };
         self.current = Some(index);
         let outer = (std::mem::take(&mut self.locals), self.reachable);
         self.scopes.push(NodeId::of(node));
@@ -1444,7 +1595,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let env = self.env;
         let c = self.class.expect("validated `super` is in a class");
         let index = self.current.expect("validated `super` is in a method");
-        let name = self.checked.table.defs[index].name.clone();
+        let name = self.checked.shared.defs[index].name.clone();
         let label = || format!("{}#{name}", env.class(c).name);
         if env.class(c).module {
             return self.error(node, "`super` in a module method is not supported yet");
@@ -1500,6 +1651,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         match front::super_args(node) {
             Some(args) => {
                 let arg_tys = self.arg_types(&args);
+                self.not_generic(node, "super", decl)?;
                 if !self.user_args(node, "super", &args, arg_tys, decl) {
                     return None;
                 }
@@ -2162,7 +2314,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         match self.classes.get(&c) {
             Some(&(item, _)) => {
                 self.ordered(node, item)?;
-                let k = item - self.checked.table.defs.len();
+                let k = item - self.checked.shared.defs.len();
                 self.refs.push((self.current, Ref::Class(k)));
             }
             None => {
@@ -2180,6 +2332,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     Some((i, _)) => MethodId::def(i),
                     None => self.extern_method(node, Some(owner), "initialize", m)?,
                 };
+                self.not_generic(node, "initialize", m)?;
                 if !self.user_args(node, "new", args, arg_tys, m) {
                     return None;
                 }
@@ -2238,7 +2391,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             return Some(());
         }
         let late = self.latest[item];
-        let defs = self.checked.table.defs.len();
+        let defs = self.checked.shared.defs.len();
         if self.item_start(late) <= NodeId::of(node).start {
             return Some(());
         }
@@ -2260,14 +2413,14 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn item_start(&self, item: usize) -> u32 {
-        match self.checked.table.defs.get(item) {
+        match self.checked.shared.defs.get(item) {
             Some(d) => d.node.start,
-            None => self.class_items[item - self.checked.table.defs.len()].1,
+            None => self.class_items[item - self.checked.shared.defs.len()].1,
         }
     }
 
     fn item_label(&self, item: usize) -> String {
-        match self.checked.table.defs.get(item) {
+        match self.checked.shared.defs.get(item) {
             Some(DefInfo {
                 name,
                 class: Some((_, c)),
@@ -2275,7 +2428,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             }) => format!("{c}#{name}"),
             Some(d) => d.name.clone(),
             None => {
-                let (c, _) = self.class_items[item - self.checked.table.defs.len()];
+                let (c, _) = self.class_items[item - self.checked.shared.defs.len()];
                 self.env.class(c).name.to_string()
             }
         }
@@ -2301,6 +2454,111 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.ordered(node, index)?;
         self.refs.push((self.current, Ref::Def(index)));
         Some(MethodId::def(index))
+    }
+
+    // Not inferred from the return type or a block: only arguments bind
+    // type parameters, so a call's types never depend on where it is used.
+    fn generic_call(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        class: Option<ClassId>,
+        decl: &MethodDecl,
+        args: &[Node<'_>],
+        arg_tys: &[Option<Ty>],
+    ) -> Option<MethodDecl> {
+        let mut map: Vec<(TyVarId, Ty)> = Vec::new();
+        for (want, got) in decl.sig.params.iter().zip(arg_tys) {
+            if let Some(got) = got {
+                unify(want, got, &mut map);
+            }
+        }
+        let pairs = (front::split_args(args).1).map(|kw| front::keyword_args(&kw));
+        for (key, value) in pairs.unwrap_or_default() {
+            let Some(i) = decl.params.keyword(key) else {
+                continue;
+            };
+            let got = (self.arg_types(std::slice::from_ref(&value)).into_iter())
+                .next()
+                .flatten();
+            if let Some(got) = &got {
+                unify(&decl.sig.params[i], got, &mut map);
+            }
+            self.keyword_tys.insert(NodeId::of(&value), got);
+        }
+        let mut args = Vec::with_capacity(decl.type_params.len());
+        for &v in decl.type_params.iter() {
+            match map.iter().find(|(k, _)| *k == v) {
+                Some((_, t)) => args.push(t.clone()),
+                None => {
+                    let var = &self.env.ty_vars[v.0 as usize];
+                    let msg = format!("cannot infer `{var}` of `{name}` from its arguments");
+                    return self.error(node, msg);
+                }
+            }
+        }
+        // Not a count of instances: only type arguments that grow with each
+        // call make them unbounded, and a count is slow to reach.
+        const MAX_DEPTH: usize = 16;
+        if args.iter().any(|t| t.depth() > MAX_DEPTH) {
+            let msg = format!(
+                "the type arguments of `{name}` nest more than {MAX_DEPTH} deep; does its body call it with a larger type each time?"
+            );
+            return self.error(node, msg);
+        }
+        if let Some(i) = args.iter().position(|t| t == &Ty::Nil) {
+            let var = &self.env.ty_vars[decl.type_params[i].0 as usize];
+            return self.error(node, format!("`{var}` of `{name}` cannot be nil"));
+        }
+        let inst = decl.instantiate(&args);
+        if !args.iter().any(Ty::has_var) {
+            let i = self.instance(class, name, args.into(), &inst);
+            record(&mut self.checked.table.instance_calls, node, i);
+        }
+        Some(inst)
+    }
+
+    fn not_generic(&mut self, node: &Node<'_>, name: &str, decl: &MethodDecl) -> Option<()> {
+        if decl.type_params.is_empty() {
+            return Some(());
+        }
+        self.error(
+            node,
+            format!("this call to generic `{name}` is not supported yet"),
+        )
+    }
+
+    fn find_instance(&self, class: Option<ClassId>, method: &str, args: &[Ty]) -> Option<u32> {
+        let same = |i: &Instance| {
+            i.class.as_ref().map(|c| c.0) == class && *i.method == *method && *i.args == *args
+        };
+        let i = self.checked.shared.instances.iter().position(same)?;
+        Some(i as u32)
+    }
+
+    fn instance(
+        &mut self,
+        class: Option<ClassId>,
+        method: &str,
+        args: Box<[Ty]>,
+        decl: &MethodDecl,
+    ) -> u32 {
+        if let Some(i) = self.find_instance(class, method, &args) {
+            return i;
+        }
+        let env = self.env;
+        let instances = &mut self.checked.shared.instances;
+        let names: Vec<String> = args.iter().map(|t| env.ruby_name(t)).collect();
+        let name = format!("{method}[{}]", names.join(", "));
+        instances.push(Instance {
+            class: class.map(|c| (c, Rc::clone(&env.class(c).name))),
+            method: Rc::from(method),
+            name,
+            args,
+            decl: decl.clone(),
+            body: None,
+        });
+        instances.len() as u32 - 1
     }
 
     // Not the classes no unit defines: nothing can make one, so the vtable
@@ -2377,9 +2635,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 return self.error(node, msg);
             }
             if let Some((a, f)) = first
-                && (f.sig.params != decl.sig.params
-                    || f.params != decl.params
-                    || f.void != decl.void)
+                && (!f.same_params(decl) || f.params != decl.params || f.void != decl.void)
             {
                 let msg = format!(
                     "`{name}` must be declared alike in `{}` and `{}` to be called on {}",
@@ -2400,6 +2656,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             });
         }
         let (_, decl) = first.expect("a union has members");
+        self.not_generic(node, name, decl)?;
         if !self.user_args(node, name, site.args, arg_tys, decl) {
             return None;
         }
@@ -2469,13 +2726,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         if !interface {
             self.import(node, key.clone(), &decl.site);
         }
-        let index = self.checked.table.externs.len();
+        let index = self.checked.shared.externs.len();
         self.extern_methods
             .entry(class_id)
             .or_default()
             .insert(name_rc, index);
         self.extern_keys.push(key);
-        self.checked.table.externs.push(ExternInfo {
+        self.checked.shared.externs.push(ExternInfo {
             name: name.to_string(),
             class,
             decl: decl.clone(),
@@ -2484,7 +2741,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn define_keys(&self) -> Vec<Key> {
-        let defs = (self.checked.table.defs.iter()).map(|d| {
+        let defs = (self.checked.shared.defs.iter()).map(|d| {
             let class = d.class.as_ref().map(|c| Rc::clone(&c.1));
             Key::Method(class, Rc::from(d.name.as_str()))
         });
@@ -2515,8 +2772,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not the call graph `latest` holds: that one is built by name before
     // bodies are checked; this one is from resolved calls.
     fn interface(&mut self) {
-        let table = &self.checked.table;
-        let defs = table.defs.len();
+        let defs = self.checked.shared.defs.len();
         let nodes = defs + self.class_items.len() + 1;
         let top = nodes - 1;
         let mut edges: Vec<SmallVec<[Ref; 4]>> = vec![SmallVec::new(); nodes];
@@ -2562,8 +2818,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut interface = std::mem::take(&mut self.checked.interface);
         interface.reach = (0..top).map(&mut reach).collect();
         interface.top = reach(top);
-        let starts =
-            (table.defs.iter().map(|d| d.node.start)).chain(self.class_items.iter().map(|c| c.1));
+        let starts = (self.checked.shared.defs.iter().map(|d| d.node.start))
+            .chain(self.class_items.iter().map(|c| c.1));
         interface.defines = (self.define_keys.iter().cloned())
             .zip(starts)
             .map(|(key, start)| (key, self.unit.error_offset(start, String::new())))
@@ -2608,8 +2864,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             used,
         };
         let mut user = None;
+        let instance;
         let (method, overload, sig) = if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
+            let generic = !decl.type_params.is_empty();
+            let decl = if !generic {
+                decl
+            } else {
+                instance = self.generic_call(node, name, c, decl, args, &arg_tys)?;
+                &instance
+            };
             if c.is_some() {
                 let recv = match &site.receiver {
                     Some(Ty::Instance(r, _)) => *r,
@@ -2618,6 +2882,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                         .expect("an implicit call to a class's method is in it"),
                 };
                 self.virtual_call(node, recv, name)?;
+                if generic && self.checked.table.virtuals.contains_key(&NodeId::of(node)) {
+                    let msg =
+                        format!("`{name}` is generic and overridden, which is not supported yet");
+                    return self.error(node, msg);
+                }
             }
             user = Some(decl);
             (method, 0, Arc::clone(&decl.sig))
@@ -2806,7 +3075,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             );
         };
         if let Some(i) = method.def_index() {
-            if self.checked.table.defs[i].decl.block.is_some() {
+            if self.checked.shared.defs[i].decl.block.is_some() {
                 return self.error(node, format!("`{name}` needs a block"));
             }
         }
@@ -3124,7 +3393,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not inlined forever: a method that passes a block to itself, directly
     // or through others, would need the block as a run-time value.
     fn recursive_blocks(&mut self) {
-        let defs = self.checked.table.defs.len();
+        let defs = self.checked.shared.defs.len();
         let mut edges: Vec<SmallVec<[usize; 2]>> = vec![SmallVec::new(); defs];
         for &(from, to) in &self.block_calls {
             edges[from].push(to);
@@ -3134,7 +3403,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 "`{}` passes a block to itself; recursive methods with blocks are not supported yet",
                 self.item_label(root)
             );
-            let at = self.checked.table.defs[root].node.start;
+            let at = self.checked.shared.defs[root].node.start;
             self.diagnostics.push(self.unit.error_offset(at, msg));
         }
     }
@@ -3494,7 +3763,17 @@ impl<'a, 'u> Checker<'a, 'u> {
                 ret: if reached { ty } else { Ty::Nil },
             },
         };
-        let captured = self.captures.lambdas.remove(&id).unwrap_or_default();
+        let owner = match (&self.method, &self.subst) {
+            (Some(m), _) if !m.type_params.is_empty() => LambdaOwner::Generic,
+            (_, Some((i, _))) => LambdaOwner::Instance(*i),
+            _ => LambdaOwner::Main,
+        };
+        // Not taken: each instance of a generic method checks the literal again.
+        let captured = match owner {
+            LambdaOwner::Main => self.captures.lambdas.remove(&id),
+            _ => self.captures.lambdas.get(&id).cloned(),
+        }
+        .unwrap_or_default();
         for (name, owner) in &captured {
             let i = self.locals.index[name];
             let ty = self.locals.types[i]
@@ -3505,13 +3784,14 @@ impl<'a, 'u> Checker<'a, 'u> {
                 cells.push((Rc::clone(name), ty));
             }
         }
-        let table = &mut self.checked.table;
-        table.lambda_index.insert(id, table.lambdas.len());
-        table.lambdas.push(LambdaInfo {
+        let lambdas = &mut self.checked.shared.lambdas;
+        self.checked.table.lambda_index.insert(id, lambdas.len());
+        lambdas.push(LambdaInfo {
             node: id,
             sig: sig.clone(),
             captures: captured.into_iter().map(|(n, _)| n).collect(),
             uses_self,
+            owner,
         });
         Some(Ty::Proc(Arc::new(sig)))
     }
@@ -3615,7 +3895,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             if !counted {
                 continue;
             }
-            let got = self.arg_types(std::slice::from_ref(value));
+            let got = match self.keyword_tys.remove(&NodeId::of(value)) {
+                Some(got) => SmallVec::from_buf([got]),
+                None => self.arg_types(std::slice::from_ref(value)),
+            };
             let arg = std::slice::from_ref(value);
             ok &= self.arg_fit(name, arg, got, std::slice::from_ref(&params[i]));
         }
@@ -3803,9 +4086,30 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    fn annotation(&self, text: &str) -> Result<Ty, String> {
+        let Some(index) = self.current else {
+            return types::annotation(self.env, &[], text);
+        };
+        let params = &self.checked.shared.defs[index].decl.type_params;
+        let vars: Vec<_> = (params.iter())
+            .map(|&v| (Rc::clone(&self.env.ty_vars[v.0 as usize]), v))
+            .collect();
+        let ty = types::annotation(self.env, &vars, text)?;
+        Ok(match &self.subst {
+            Some((_, args)) => ty.subst(
+                &params
+                    .iter()
+                    .copied()
+                    .zip(args.iter().cloned())
+                    .collect::<Vec<_>>(),
+            ),
+            None => ty,
+        })
+    }
+
     fn local_write(&mut self, node: &Node<'_>, name: &[u8], value: Node<'_>) -> Option<Ty> {
         let annotated = match self.unit.annotation(node.location().end()) {
-            Some((text, at)) => match types::annotation(self.env, text) {
+            Some((text, at)) => match self.annotation(text) {
                 Ok(ty) => Some(ty),
                 Err(msg) => {
                     self.diagnostics.push(self.unit.error_offset(at, msg));
@@ -4369,6 +4673,30 @@ impl Probe {
             Probe::IsNot(t) => (m != t) == holds,
         };
         may.then(|| m.clone())
+    }
+}
+
+// Not an error on a conflict: the first binding stands, and the argument
+// that disagrees then fails to fit its parameter.
+fn unify(want: &Ty, got: &Ty, map: &mut Vec<(TyVarId, Ty)>) {
+    match (want, got) {
+        (Ty::Var(v), _) => {
+            if !map.iter().any(|(k, _)| k == v) {
+                map.push((*v, got.clone()));
+            }
+        }
+        (Ty::Array(w), Ty::Array(g)) => unify(w, g, map),
+        (Ty::Hash(w), Ty::Hash(g)) => {
+            unify(&w.0, &g.0, map);
+            unify(&w.1, &g.1, map);
+        }
+        (Ty::Proc(w), Ty::Proc(g)) if w.params.len() == g.params.len() => {
+            for (w, g) in w.params.iter().zip(&g.params) {
+                unify(w, g, map);
+            }
+            unify(&w.ret, &g.ret, map);
+        }
+        _ => {}
     }
 }
 

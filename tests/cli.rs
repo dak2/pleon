@@ -498,3 +498,32 @@ fn emit_llvm_ir_defines_vtables() {
     assert!(read(ll).contains("@_PLEONvt"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn same_unit_generic_instances_are_internal() {
+    let dir = std::env::temp_dir().join(format!("pleon-emit-gen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ll = dir.join("generics.ll");
+    let out = pleon()
+        .args([
+            "build",
+            "tests/programs/generics.rb",
+            "--emit",
+            "llvm-ir",
+            "-o",
+        ])
+        .arg(&ll)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ir = read(ll);
+    let instances: Vec<_> = ir
+        .lines()
+        .filter(|l| l.starts_with("define") && l.contains("$5b$"))
+        .collect();
+    assert!(!instances.is_empty());
+    for line in instances {
+        assert!(line.starts_with("define internal"), "{line}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

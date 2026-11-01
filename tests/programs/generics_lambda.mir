@@ -1,0 +1,104 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = call f8(v0)
+  call.runtime puts_i64(v1)
+  v2 = const "s"
+  v3 = call f9(v2)
+  call.runtime puts_str(v3)
+  v4 = const 2.5
+  v5 = const 4
+  v6 = call f10(v4, v5)
+  call.runtime puts_i64(v6)
+  ret
+}
+extern fn lam_wrap()
+extern fn lam_apply()
+extern fn _PLEONlambda0$main()
+extern fn _PLEONlambda1$main()
+fn _PLEONlambda2$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  ret v2
+}
+fn _PLEONlambda3$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  ret v2
+}
+fn _PLEONlambda4$main {
+b0(v0: Ptr, v2: I64):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = iadd.ovf v2, v3 else b1
+  ret v4
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn lam_wrap[Integer] {
+b0(v0: I64):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v0
+  v5 = const 32
+  v6 = const 7
+  v7 = const class [1]
+  v8 = call.runtime alloc(v5, v6, v7)
+  v9 = const f5
+  closure.set v8, 16, v9
+  closure.set v8, 24, v4
+  v10 = closure.get v8, 16
+  v11 = call.indirect v10(v8)
+  ret v11
+}
+fn lam_wrap[String] {
+b0(v0: Ptr):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v0
+  v5 = const 32
+  v6 = const 7
+  v7 = const class [1]
+  v8 = call.runtime alloc(v5, v6, v7)
+  v9 = const f6
+  closure.set v8, 16, v9
+  closure.set v8, 24, v4
+  v10 = closure.get v8, 16
+  v11 = call.indirect v10(v8)
+  ret v11
+}
+fn lam_apply[Float] {
+b0(v0: F64, v1: I64):
+  v2 = const 24
+  v3 = const 8
+  v4 = const class []
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v1
+  v6 = const 32
+  v7 = const 7
+  v8 = const class [1]
+  v9 = call.runtime alloc(v6, v7, v8)
+  v10 = const f7
+  closure.set v9, 16, v10
+  closure.set v9, 24, v5
+  v11 = const 1
+  v12 = const 6
+  v13 = call.runtime array_new(v11, v12)
+  array.init v13, 0, v0
+  v14 = array.len v13
+  v15 = const 1
+  v16 = closure.get v9, 16
+  v17 = call.indirect v16(v9, v15)
+  v18 = iadd.ovf v14, v17 else b1
+  ret v18
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}

@@ -1,0 +1,5 @@
+class Object
+  def nilable_pick: [T] (T x, bool c) -> T
+  def nilable_first: [T] (Array[T] items) -> bool
+  def nilable_hash: [T] (T x) -> bool
+end
