@@ -1,1 +1,1 @@
-tests/diagnostics/op_write.rb:2:1: error: unsupported method call `<<`
+tests/diagnostics/op_write.rb:2:1: error: unsupported method call `**`

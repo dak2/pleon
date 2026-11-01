@@ -28,7 +28,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::mir::{
-    self, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value, Vtable,
+    self, BitOp, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value, Vtable,
 };
 use crate::types::Repr;
 
@@ -1009,6 +1009,71 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .map_err(err)?
                     .into_int_value();
                 let v = bd.build_int_add(r, add, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IBit { dst, op, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let bd = self.b();
+                let v = match op {
+                    BitOp::And => bd.build_and(a, b, ""),
+                    BitOp::Or => bd.build_or(a, b, ""),
+                    BitOp::Xor => bd.build_xor(a, b, ""),
+                }
+                .map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IShift {
+                dst,
+                left,
+                a,
+                b,
+                on_ovf,
+            } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let bd = self.b();
+                let zero = i64t.const_zero();
+                let max = i64t.const_int(63, false);
+                let neg = bd.build_int_sub(zero, b, "").map_err(err)?;
+                let b_neg = bd
+                    .build_int_compare(IntPredicate::SLT, b, zero, "")
+                    .map_err(err)?;
+                // Not signed counts: -i64::MIN wraps to 2**63, which as
+                // unsigned is past the width like the shift it stands for.
+                let (up, down, use_up) = if *left {
+                    let pos = bd.build_not(b_neg, "").map_err(err)?;
+                    (b, neg, pos)
+                } else {
+                    (neg, b, b_neg)
+                };
+                let clamp = |n| -> Result<IntValue<'_>, String> {
+                    let past = bd
+                        .build_int_compare(IntPredicate::UGT, n, max, "")
+                        .map_err(err)?;
+                    let v = bd.build_select(past, max, n, "").map_err(err)?;
+                    Ok(v.into_int_value())
+                };
+                let up_n = clamp(up)?;
+                let shifted = bd.build_left_shift(a, up_n, "").map_err(err)?;
+                let back = bd.build_right_shift(shifted, up_n, true, "").map_err(err)?;
+                let lost = bd
+                    .build_int_compare(IntPredicate::NE, back, a, "")
+                    .map_err(err)?;
+                let wide = bd
+                    .build_int_compare(IntPredicate::UGT, up, max, "")
+                    .map_err(err)?;
+                let nonzero = bd
+                    .build_int_compare(IntPredicate::NE, a, zero, "")
+                    .map_err(err)?;
+                let wide_lost = bd.build_and(wide, nonzero, "").map_err(err)?;
+                let lost = bd.build_or(lost, wide_lost, "").map_err(err)?;
+                let of = bd.build_and(use_up, lost, "").map_err(err)?;
+                let down_n = clamp(down)?;
+                let right = bd.build_right_shift(a, down_n, true, "").map_err(err)?;
+                let v = bd
+                    .build_select(use_up, shifted, right, "")
+                    .map_err(err)?
+                    .into_int_value();
+                self.branch_on_overflow(of, *on_ovf)?;
                 self.set(*dst, v);
             }
             Inst::ICmp { dst, op, a, b } => {

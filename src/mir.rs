@@ -70,10 +70,11 @@ pub enum RuntimeFn {
     RangeSum,
     StepError,
     ArraySlot,
+    NegativeSize,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 44;
+    pub const COUNT: usize = 45;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -121,6 +122,7 @@ impl RuntimeFn {
             RuntimeFn::RangeSum => "pleon_rt_range_sum",
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
+            RuntimeFn::NegativeSize => "pleon_rt_negative_size",
         }
     }
 
@@ -130,6 +132,7 @@ impl RuntimeFn {
             | RuntimeFn::Shutdown
             | RuntimeFn::IntegerOverflow
             | RuntimeFn::ZeroDivision
+            | RuntimeFn::NegativeSize
             | RuntimeFn::MathDomain => &[],
             RuntimeFn::PutsF64 | RuntimeFn::FloatToS | RuntimeFn::FloatToI => &[Repr::F64],
             RuntimeFn::IntFloatCmp => &[Repr::I64, Repr::F64],
@@ -230,6 +233,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
+                | RuntimeFn::NegativeSize
         )
     }
 
@@ -251,6 +255,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::StepError
+                | RuntimeFn::NegativeSize
         )
     }
 
@@ -302,6 +307,23 @@ impl CmpOp {
             CmpOp::Gt => "ogt",
             CmpOp::Ge => "oge",
             CmpOp::Ult => "invalid",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitOp {
+    And,
+    Or,
+    Xor,
+}
+
+impl BitOp {
+    fn name(self) -> &'static str {
+        match self {
+            BitOp::And => "iand",
+            BitOp::Or => "ior",
+            BitOp::Xor => "ixor",
         }
     }
 }
@@ -452,6 +474,22 @@ pub enum Inst {
         dst: Value,
         a: Value,
         b: Value,
+    },
+    IBit {
+        dst: Value,
+        op: BitOp,
+        a: Value,
+        b: Value,
+    },
+    // Not LLVM's shifts: a negative count shifts the other way, a right
+    // shift past the width gives the sign, and a left one that loses bits
+    // overflows, like Ruby's `<<` and `>>` before a Bignum.
+    IShift {
+        dst: Value,
+        left: bool,
+        a: Value,
+        b: Value,
+        on_ovf: BlockId,
     },
     ICmp {
         dst: Value,
@@ -664,6 +702,8 @@ impl Inst {
             | Inst::IMulOvf { dst, .. }
             | Inst::IDivOvf { dst, .. }
             | Inst::IMod { dst, .. }
+            | Inst::IBit { dst, .. }
+            | Inst::IShift { dst, .. }
             | Inst::ICmp { dst, .. }
             | Inst::BNot { dst, .. }
             | Inst::HasBit { dst, .. }
@@ -756,6 +796,8 @@ impl Inst {
                 | Inst::IMulOvf { a, b, .. }
                 | Inst::IDivOvf { a, b, .. }
                 | Inst::IMod { a, b, .. }
+                | Inst::IBit { a, b, .. }
+                | Inst::IShift { a, b, .. }
                 | Inst::ICmp { a, b, .. }
                 | Inst::FBin { a, b, .. }
                 | Inst::FCmp { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
@@ -778,7 +820,8 @@ impl Inst {
             Inst::IAddOvf { on_ovf, .. }
             | Inst::ISubOvf { on_ovf, .. }
             | Inst::IMulOvf { on_ovf, .. }
-            | Inst::IDivOvf { on_ovf, .. } => Some(*on_ovf),
+            | Inst::IDivOvf { on_ovf, .. }
+            | Inst::IShift { on_ovf, .. } => Some(*on_ovf),
             _ => None,
         }
     }
@@ -1020,7 +1063,9 @@ impl Function {
             | Inst::ISubOvf { dst, a, b, .. }
             | Inst::IMulOvf { dst, a, b, .. }
             | Inst::IDivOvf { dst, a, b, .. }
-            | Inst::IMod { dst, a, b } => [dst, a, b]
+            | Inst::IMod { dst, a, b }
+            | Inst::IBit { dst, a, b, .. }
+            | Inst::IShift { dst, a, b, .. } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::I64)),
             // Not only integers: symbols compare by address.
@@ -1609,6 +1654,13 @@ impl fmt::Display for Inst {
                 write!(f, "idiv.floor.ovf {a}, {b} else {on_ovf}")
             }
             Inst::IMod { a, b, .. } => write!(f, "imod.floor {a}, {b}"),
+            Inst::IBit { op, a, b, .. } => write!(f, "{} {a}, {b}", op.name()),
+            Inst::IShift {
+                left, a, b, on_ovf, ..
+            } => {
+                let op = if *left { "ishl" } else { "ishr" };
+                write!(f, "{op}.ovf {a}, {b} else {on_ovf}")
+            }
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
             Inst::HasBit { mask, bit, .. } => write!(f, "hasbit {mask}, {bit}"),
@@ -2132,6 +2184,7 @@ struct Lower<'a, 'pr> {
     ovf: Option<BlockId>,
     zero_div: Option<BlockId>,
     math_domain: Option<BlockId>,
+    negative_size: Option<BlockId>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
@@ -2153,6 +2206,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             ovf: None,
             zero_div: None,
             math_domain: None,
+            negative_size: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
@@ -2475,6 +2529,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.ivar_set(node, v);
             return v;
         }
+        if let Some(w) = node.as_index_operator_write_node() {
+            return self.index_operator_write(node, &w);
+        }
         if let Some(w) = node.as_instance_variable_operator_write_node() {
             let recv = self.ivar_get(node).expect("checked Integer ivar");
             let arg = self.expr(&w.value()).expect("checked Integer operand");
@@ -2565,6 +2622,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let mut operands = Args::new();
         let id = NodeId::of(node);
+        if self.table.calls.get(&id).map(|r| r.method) == Some(MethodId::ARRAY_NEW) {
+            return self.array_new(node, &call);
+        }
         let receiver = call.receiver();
         let new = receiver
             .as_ref()
@@ -3494,7 +3554,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let Ty::Hash(kv) = self.ty(&call.receiver().expect("checked receiver")) else {
             unreachable!("checked Hash receiver")
         };
-        let (k, v) = (&kv.0, &kv.1);
+        let out = self.ty(node);
+        self.hash_op(&kv.0, &kv.1, out, method, overload, operands)
+    }
+
+    fn hash_op(
+        &mut self,
+        k: &Ty,
+        v: &Ty,
+        out: &Ty,
+        method: MethodId,
+        overload: u32,
+        operands: &[Value],
+    ) -> Option<Value> {
         let hash = operands[0];
         match method {
             MethodId::HASH_SIZE => {
@@ -3550,7 +3622,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if method == MethodId::HASH_KEY_P {
             return Some(found);
         }
-        let out = self.ty(node);
         let (t, e) = self.split(found);
         let before = self.vars.clone();
         self.cur = t;
@@ -3585,6 +3656,78 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let miss = self.arm(miss, Vec::new());
         self.join([hit, miss], out.value_repr())
+    }
+
+    fn array_new(&mut self, node: &Node<'pr>, call: &ruby_prism::CallNode<'pr>) -> Option<Value> {
+        let Ty::Array(elem) = self.ty(node) else {
+            unreachable!("checked `Array.new` builds an Array")
+        };
+        let kind = i64::from(elem.array_elem_kind().expect("checked storable element"));
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: kind });
+        let args: SmallVec<[Option<Value>; 2]> =
+            front::arg_values(call).map(|a| self.expr(&a)).collect();
+        let Some(&Some(n)) = args.first() else {
+            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::ArrayNew,
+                args: smallvec![zero, kind],
+            }));
+        };
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let negative = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Lt,
+            a: n,
+            b: zero,
+        });
+        let raise = self.raise_block(|cx| &mut cx.negative_size, RuntimeFn::NegativeSize);
+        self.branch_to(negative, raise);
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArrayWithCapacity,
+            args: smallvec![n, kind],
+        });
+        let block = self.block_of(call);
+        let sink = block.as_ref().map(|_| self.push_sink(node));
+        let assigned = match &block {
+            Some(b) => Assigned::of(b, self.blk()),
+            None => Assigned(FxHashSet::default(), false, None),
+        };
+        let fill = args.get(1).copied().flatten();
+        let elem_repr = elem.value_repr();
+        self.counted_loop(
+            &assigned,
+            zero,
+            None,
+            |cx, i| {
+                cx.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Lt,
+                    a: i,
+                    b: n,
+                })
+            },
+            |cx, i| {
+                let val = match (&block, sink) {
+                    (Some(b), Some(sink)) => cx.run_block(b, &[Some(i)], elem_repr, sink),
+                    _ => fill,
+                };
+                if cx.live {
+                    let val = val.expect("checked element with a value");
+                    cx.push(Inst::ArrayPush { arr, val });
+                }
+            },
+        );
+        match sink {
+            Some(_) => {
+                let repr = self.ty(node).value_repr();
+                let ret = &self.table.calls[&NodeId::of(node)].sig.ret;
+                let v = self.widen_ret(Some(arr), ret, node);
+                self.close_sink(v, repr)
+            }
+            None => Some(arr),
+        }
     }
 
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
@@ -3817,6 +3960,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let a = operands[0];
             return Some(self.node_value(node, |dst| Inst::BNot { dst, a }));
         }
+        if let Some(v) = self.integer(method, operands) {
+            return Some(v);
+        }
         if let Some(v) = self.numeric(method, overload, operands) {
             return Some(v);
         }
@@ -3979,6 +4125,73 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(v);
         }
         Some(self.float_to_int(v))
+    }
+
+    fn integer(&mut self, method: MethodId, ops: &[Value]) -> Option<Value> {
+        let a = ops[0];
+        let int = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+        let bit = |cx: &mut Self, op, a, b| cx.value(Repr::I64, |dst| Inst::IBit { dst, op, a, b });
+        let test = |cx: &mut Self, op, a, val| {
+            let b = int(cx, val);
+            cx.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b })
+        };
+        Some(match method {
+            MethodId::INTEGER_AND => bit(self, BitOp::And, a, ops[1]),
+            MethodId::INTEGER_OR => bit(self, BitOp::Or, a, ops[1]),
+            MethodId::INTEGER_XOR => bit(self, BitOp::Xor, a, ops[1]),
+            MethodId::INTEGER_INVERT => {
+                let ones = int(self, -1);
+                bit(self, BitOp::Xor, a, ones)
+            }
+            MethodId::INTEGER_SHL | MethodId::INTEGER_SHR => {
+                let (b, on_ovf) = (ops[1], self.ovf_block());
+                let left = method == MethodId::INTEGER_SHL;
+                self.value(Repr::I64, |dst| Inst::IShift {
+                    dst,
+                    left,
+                    a,
+                    b,
+                    on_ovf,
+                })
+            }
+            // Not a branch: `(a ^ sign) - sign` negates exactly the negative ones.
+            MethodId::INTEGER_ABS => {
+                let (shift, on_ovf) = (int(self, 63), self.ovf_block());
+                let sign = self.value(Repr::I64, |dst| Inst::IShift {
+                    dst,
+                    left: false,
+                    a,
+                    b: shift,
+                    on_ovf,
+                });
+                let flipped = bit(self, BitOp::Xor, a, sign);
+                self.value(Repr::I64, |dst| Inst::ISubOvf {
+                    dst,
+                    a: flipped,
+                    b: sign,
+                    on_ovf,
+                })
+            }
+            MethodId::INTEGER_EVEN | MethodId::INTEGER_ODD => {
+                let one = int(self, 1);
+                let low = bit(self, BitOp::And, a, one);
+                let op = if method == MethodId::INTEGER_EVEN {
+                    CmpOp::Eq
+                } else {
+                    CmpOp::Ne
+                };
+                test(self, op, low, 0)
+            }
+            MethodId::INTEGER_ZERO => test(self, CmpOp::Eq, a, 0),
+            MethodId::INTEGER_SUCC | MethodId::INTEGER_PRED => {
+                let (b, on_ovf) = (int(self, 1), self.ovf_block());
+                self.value(Repr::I64, |dst| match method {
+                    MethodId::INTEGER_SUCC => Inst::IAddOvf { dst, a, b, on_ovf },
+                    _ => Inst::ISubOvf { dst, a, b, on_ovf },
+                })
+            }
+            _ => return None,
+        })
     }
 
     // Not `fptosi` alone: out of range or NaN it is poison, and Ruby raises there.
@@ -4235,6 +4448,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let call = node.as_call_node().expect("`[]=` is a call");
         let recv = call.receiver().expect("checked receiver");
         let pad = matches!(self.ty(&recv), Ty::Array(e) if e.has_nil());
+        self.array_store(arr, index, val, pad);
+        val
+    }
+
+    fn array_store(&mut self, arr: Value, index: Value, val: Value, pad: bool) {
         let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -4314,7 +4532,52 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.join([push, wrapped, slow], None);
         let e = self.arm(None, Vec::new());
         self.join([t, e], None);
-        val
+    }
+
+    // Not re-reading after the right side: like Ruby, it is evaluated after
+    // the element is read, and the store finds the slot again.
+    fn index_operator_write(
+        &mut self,
+        node: &Node<'pr>,
+        w: &ruby_prism::IndexOperatorWriteNode<'pr>,
+    ) -> Option<Value> {
+        let recv_node = w.receiver().expect("checked receiver");
+        let index = (w.arguments().and_then(|a| a.arguments().first())).expect("checked index");
+        let recv = self.expr(&recv_node).expect("checked container");
+        let key = self.expr(&index).expect("checked index with a value");
+        let recv_ty = self.ty(&recv_node);
+        let res = self.resolved(node);
+        let op = (res.method, res.overload);
+        match recv_ty {
+            Ty::Array(elem) => {
+                let cur = self.value(elem.repr(), |dst| Inst::ArrayFetch {
+                    dst,
+                    arr: recv,
+                    index: key,
+                });
+                let rhs = self.expr(&w.value());
+                let operands: Args = std::iter::once(cur).chain(rhs).collect();
+                let v = self
+                    .call(node, op, &operands)
+                    .expect("checked element with a value");
+                self.array_store(recv, key, v, false);
+                Some(v)
+            }
+            Ty::Hash(kv) => {
+                let (k, v_ty) = (&kv.0, &kv.1);
+                let cur = self
+                    .hash_op(k, v_ty, v_ty, MethodId::HASH_FETCH, 0, &[recv, key])
+                    .expect("checked value with a value");
+                let rhs = self.expr(&w.value());
+                let operands: Args = std::iter::once(cur).chain(rhs).collect();
+                let v = self
+                    .call(node, op, &operands)
+                    .expect("checked value with a value");
+                self.hash_store(recv, k, key, v);
+                Some(v)
+            }
+            _ => unreachable!("checked Array or Hash receiver"),
+        }
     }
 
     // Not `ArrayFetch`: outside the array Ruby gives nil instead of raising.

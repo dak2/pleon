@@ -1,0 +1,32 @@
+fn main {
+b0:
+  v0 = const 2
+  v1 = const 3
+  v2 = isub.ovf v0, v1 else b1
+  v3 = const 0
+  v4 = const 0
+  v5 = const 0
+  v6 = icmp.slt v2, v5
+  br v6, b2, b3
+b1:
+  call.runtime integer_overflow()
+  unreachable
+b2:
+  call.runtime negative_size()
+  unreachable
+b3:
+  v7 = call.runtime array_with_capacity(v2, v3)
+  jump b4(v5)
+b4(v8: I64):
+  v9 = icmp.slt v8, v2
+  br v9, b5, b6
+b5:
+  array.push v7, v4
+  v10 = const 1
+  v11 = iadd.nsw v8, v10
+  jump b4(v11)
+b6:
+  v12 = array.len v7
+  call.runtime puts_i64(v12)
+  ret
+}

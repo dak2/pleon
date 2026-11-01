@@ -114,6 +114,19 @@ impl MethodId {
     pub const RANGE_STEP: MethodId = MethodId(78);
     pub const ARRAY_SET: MethodId = MethodId(79);
     pub const PROC_CALL: MethodId = MethodId(80);
+    pub const INTEGER_AND: MethodId = MethodId(81);
+    pub const INTEGER_OR: MethodId = MethodId(82);
+    pub const INTEGER_XOR: MethodId = MethodId(83);
+    pub const INTEGER_SHL: MethodId = MethodId(84);
+    pub const INTEGER_SHR: MethodId = MethodId(85);
+    pub const INTEGER_INVERT: MethodId = MethodId(86);
+    pub const INTEGER_ABS: MethodId = MethodId(87);
+    pub const INTEGER_EVEN: MethodId = MethodId(88);
+    pub const INTEGER_ODD: MethodId = MethodId(89);
+    pub const INTEGER_ZERO: MethodId = MethodId(90);
+    pub const INTEGER_SUCC: MethodId = MethodId(91);
+    pub const INTEGER_PRED: MethodId = MethodId(92);
+    pub const ARRAY_NEW: MethodId = MethodId(93);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -276,6 +289,19 @@ const BUILTINS: &[Builtin] = &[
     int_op("==", MethodId::INTEGER_EQ, Ty::Bool),
     int_op("!=", MethodId::INTEGER_NE, Ty::Bool),
     unary(Ty::Int, "-@", MethodId::INTEGER_NEG, Ty::Int, None),
+    int_op("&", MethodId::INTEGER_AND, Ty::Int),
+    int_op("|", MethodId::INTEGER_OR, Ty::Int),
+    int_op("^", MethodId::INTEGER_XOR, Ty::Int),
+    int_op("<<", MethodId::INTEGER_SHL, Ty::Int),
+    int_op(">>", MethodId::INTEGER_SHR, Ty::Int),
+    unary(Ty::Int, "~", MethodId::INTEGER_INVERT, Ty::Int, None),
+    unary(Ty::Int, "abs", MethodId::INTEGER_ABS, Ty::Int, None),
+    unary(Ty::Int, "even?", MethodId::INTEGER_EVEN, Ty::Bool, None),
+    unary(Ty::Int, "odd?", MethodId::INTEGER_ODD, Ty::Bool, None),
+    unary(Ty::Int, "zero?", MethodId::INTEGER_ZERO, Ty::Bool, None),
+    unary(Ty::Int, "succ", MethodId::INTEGER_SUCC, Ty::Int, None),
+    unary(Ty::Int, "next", MethodId::INTEGER_SUCC, Ty::Int, None),
+    unary(Ty::Int, "pred", MethodId::INTEGER_PRED, Ty::Int, None),
     unary(Ty::Bool, "!", MethodId::BOOL_NOT, Ty::Bool, None),
     unary(
         Ty::Int,
@@ -1683,6 +1709,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                     w.binary_operator().as_slice(),
                     w.value(),
                 )?
+            } else if let Some(w) = node.as_index_operator_write_node() {
+                self.index_operator_write(node, &w)?
             } else if let Some(r) = node.as_instance_variable_read_node() {
                 let name = r.name().as_slice();
                 self.ivar(node, name)?;
@@ -1780,6 +1808,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                         return self.error(node, "`Math.sqrt` does not take a block");
                     }
                     self.math_sqrt(node, &args)?
+                } else if receiver
+                    .as_ref()
+                    .and_then(|r| r.as_constant_read_node())
+                    .is_some_and(|c| c.name().as_slice() == b"Array")
+                {
+                    let block = front::block_pass(&call, self.block_param.as_deref());
+                    self.array_new(node, &name, &args, block.as_ref(), used, want)?
                 } else if let Some(class) =
                     receiver.as_ref().and_then(|r| r.as_constant_read_node())
                 {
@@ -1868,6 +1903,140 @@ impl<'a, 'u> Checker<'a, 'u> {
             let i = index.expect("an assigned local is indexed");
             self.narrow(i, Some(result.clone()));
             record(&mut self.checked.table.widened, node, held);
+        }
+        Some(result)
+    }
+
+    // Not `Array.new(n)` alone: it fills with nil, which few element types hold.
+    fn array_new(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        args: &[Node<'_>],
+        block: Option<&front::BlockPass<'_>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        if name != "new" {
+            return self.error(node, format!("undefined method `{name}` for Array"));
+        }
+        let elem_want = match want {
+            Some(Ty::Array(e)) => Some((**e).clone()),
+            _ => None,
+        };
+        let (overload, elem, breaks) = match (args, block) {
+            ([], None) => match &elem_want {
+                Some(e) => (0, e.clone(), Vec::new()),
+                None => {
+                    let msg = "cannot infer the element type of `Array.new`; annotate it, as in `a = Array.new #: Array[Integer]`";
+                    return self.error(node, msg);
+                }
+            },
+            ([n, v], None) => {
+                let n_ty = self.expr_want(n, &Ty::Int)?;
+                if n_ty != Ty::Int {
+                    let msg = format!(
+                        "`Array.new` takes an Integer size, got {}",
+                        self.env.ruby_name(&n_ty)
+                    );
+                    return self.error(n, msg);
+                }
+                let v_ty = match &elem_want {
+                    Some(e) => self.expr_want(v, e)?,
+                    None => self.expr(v, true)?,
+                };
+                (1, v_ty, Vec::new())
+            }
+            ([n], Some(block)) => {
+                let n_ty = self.expr_want(n, &Ty::Int)?;
+                if n_ty != Ty::Int {
+                    let msg = format!(
+                        "`Array.new` takes an Integer size, got {}",
+                        self.env.ruby_name(&n_ty)
+                    );
+                    return self.error(n, msg);
+                }
+                let (value, breaks) =
+                    self.pass_block(node, "new", block, &[Ty::Int], true, elem_want.as_ref())?;
+                let Some(value) = value else {
+                    return self.error(node, "the block of `Array.new` never gives a value");
+                };
+                (2, value, breaks)
+            }
+            ([_], None) => {
+                let msg = "`Array.new(n)` fills the array with nil; pass a value or a block, as in `Array.new(n, 0)`";
+                return self.error(node, msg);
+            }
+            _ => {
+                let msg = "`Array.new` takes a size and a value, or a size and a block";
+                return self.error(node, msg);
+            }
+        };
+        let ty = Ty::Array(Box::new(elem));
+        if ty_elem_unsupported(&ty) {
+            let msg = format!(
+                "`Array.new` would build {}, which is not supported",
+                self.env.ruby_name(&ty)
+            );
+            return self.error(node, msg);
+        }
+        let sig = self.sigs.get(None, &ty);
+        let resolution = Resolution {
+            method: MethodId::ARRAY_NEW,
+            overload,
+            sig,
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        self.breaks(node, "new", breaks, ty, used)
+    }
+
+    // Not `a[i] = a[i] + x` on `T?`: a missing element raises instead of
+    // giving nil, so the operator runs on the element type itself.
+    fn index_operator_write(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::IndexOperatorWriteNode<'_>,
+    ) -> Option<Ty> {
+        let recv = w.receiver().expect("validated receiver");
+        let index = (w.arguments().and_then(|a| a.arguments().first())).expect("validated index");
+        let recv_ty = self.expr(&recv, true)?;
+        let (index_ty, elem) = match &recv_ty {
+            Ty::Array(e) => (Ty::Int, (**e).clone()),
+            Ty::Hash(kv) => (kv.0.clone(), kv.1.clone()),
+            t => {
+                let msg = format!(
+                    "`[]` with an operator is not supported on {}",
+                    self.env.ruby_name(t)
+                );
+                return self.error(node, msg);
+            }
+        };
+        let got = self.expr_want(&index, &index_ty)?;
+        if got != index_ty {
+            let msg = format!(
+                "the index must be {}, got {}",
+                self.env.ruby_name(&index_ty),
+                self.env.ruby_name(&got)
+            );
+            return self.error(&index, msg);
+        }
+        if elem.has_nil() {
+            let msg = format!(
+                "`[]` with an operator needs elements that cannot be nil, got {}",
+                self.env.ruby_name(&elem)
+            );
+            return self.error(node, msg);
+        }
+        let op = String::from_utf8_lossy(w.binary_operator().as_slice()).into_owned();
+        let result = self.call(node, &op, Some(elem.clone()), false, &[w.value()], true)?;
+        if result != elem {
+            let msg = format!(
+                "`{op}` gives {}, which the elements of {} cannot hold",
+                self.env.ruby_name(&result),
+                self.env.ruby_name(&recv_ty)
+            );
+            return self.error(node, msg);
         }
         Some(result)
     }
@@ -4090,6 +4259,10 @@ fn innermost<'pr>(node: Node<'pr>) -> Node<'pr> {
         Some(inner) => innermost(inner),
         None => node,
     }
+}
+
+fn ty_elem_unsupported(ty: &Ty) -> bool {
+    matches!(ty, Ty::Array(e) if e.array_elem_kind().is_none())
 }
 
 // A local a lambda reaches, and the scope that owns it.
