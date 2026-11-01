@@ -278,7 +278,8 @@ The layout is nearly the same as CRuby's VALUE, so existing knowledge applies wh
 | --- | --- | --- |
 | No subclass of the receiver's class overrides the method | Direct call | In the closed world there is exactly one target |
 | Some subclass overrides it | vtable | The hierarchy is fixed from RBS |
-| Union, interface | Branch on class ID | Finite candidates. Above 4, a table indexed by class ID is used |
+| Union of classes | Branch on class ID | Finite candidates; members need not share a superclass, so their IDs are not one range |
+| Interface | Table indexed by class ID | Any class may implement it |
 
 Class IDs are assigned in preorder over the RBS class tree, so a class and its subclasses are one range of IDs: `is_a?` is a range check. Each overridden method gets one vtable, owned by the class that declares it first: an array of function pointers indexed by class ID minus that class's ID. The glue unit defines the tables; units refer to them by symbol, so changing a method body never recompiles another unit. A module's methods compile once and take any includer; a call on a module's self that an includer overrides goes through a table over every class ID, since includers are not one range.
 

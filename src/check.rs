@@ -364,6 +364,7 @@ pub struct Resolution {
     pub method: MethodId,
     pub overload: u32,
     pub sig: Rc<FnSig>,
+    pub arms: Option<Box<UnionArms>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -463,6 +464,19 @@ pub struct TypeTable {
     pub virtuals: FxHashMap<NodeId, u32>,
     // Bare `super`s: each parameter passed on, as declared and as wanted.
     pub zsupers: FxHashMap<NodeId, Box<[Passed]>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnionArms(pub Box<[UnionArm]>);
+
+// One member of a union receiver: its run-time IDs, what it runs, and the
+// type that gives back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnionArm {
+    pub class: (u32, u32),
+    pub method: MethodId,
+    pub slot: Option<u32>,
+    pub ret: Ty,
 }
 
 // A parameter a bare `super` passes on: its name, its type, and the type
@@ -1306,6 +1320,7 @@ impl<'a> Checker<'a, '_> {
             method,
             overload: 0,
             sig: Rc::clone(&decl.sig),
+            arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(if decl.void {
@@ -1729,6 +1744,7 @@ impl<'a> Checker<'a, '_> {
             method: MethodId::MATH_SQRT,
             overload,
             sig,
+            arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(Ty::Float)
@@ -1809,9 +1825,16 @@ impl<'a> Checker<'a, '_> {
     // Not the classes no unit defines: nothing can make one, so the vtable
     // leaves their entries empty.
     fn virtual_call(&mut self, node: &Node<'_>, recv: ClassId, name: &str) -> Option<()> {
+        if let Some(slot) = self.virtual_slot(node, recv, name)? {
+            record(&mut self.checked.table.virtuals, node, slot);
+        }
+        Some(())
+    }
+
+    fn virtual_slot(&mut self, node: &Node<'_>, recv: ClassId, name: &str) -> Option<Option<u32>> {
         let env = self.env;
         let Some(slot) = env.dispatch(recv, name) else {
-            return Some(());
+            return Some(None);
         };
         let mut owners: SmallVec<[ClassId; 4]> = SmallVec::new();
         for &d in env.family(recv) {
@@ -1836,8 +1859,94 @@ impl<'a> Checker<'a, '_> {
                 return self.error(node, msg);
             }
         }
-        record(&mut self.checked.table.virtuals, node, slot);
-        Some(())
+        Some(Some(slot))
+    }
+
+    // Not one vtable: members need not share a superclass, so their IDs are
+    // not one range, and each member gets a branch on its own.
+    fn union_call(
+        &mut self,
+        site: &CallSite<'_, '_>,
+        members: &[Ty],
+        arg_tys: SmallVec<[Option<Ty>; 1]>,
+    ) -> Option<Ty> {
+        let env = self.env;
+        let (node, name) = (site.node, site.name);
+        let recv = || env.ruby_name(&Ty::Union(members.into()));
+        let mut arms: Vec<UnionArm> = Vec::with_capacity(members.len());
+        let mut first: Option<(ClassId, &MethodDecl)> = None;
+        for m in members {
+            let Ty::Instance(c, _) = m else {
+                unreachable!("only unions of classes take calls");
+            };
+            let class = env.class(*c);
+            let Some((owner, decl)) = env.lookup(*c, name) else {
+                let msg = format!("undefined method `{name}` for {} in {}", class.name, recv());
+                return self.error(node, msg);
+            };
+            if decl.private && !site.explicit_self {
+                let msg = format!("private method `{name}` called for {}", class.name);
+                return self.error(node, msg);
+            }
+            if decl.block.is_some() {
+                let msg = format!(
+                    "`{name}` takes a block, which calls on {} cannot pass yet",
+                    recv()
+                );
+                return self.error(node, msg);
+            }
+            if let Some((a, f)) = first
+                && (f.sig.params != decl.sig.params
+                    || f.params != decl.params
+                    || f.void != decl.void)
+            {
+                let msg = format!(
+                    "`{name}` must be declared alike in `{}` and `{}` to be called on {}",
+                    env.class(a).name,
+                    class.name,
+                    recv()
+                );
+                return self.error(node, msg);
+            }
+            first.get_or_insert((owner, decl));
+            let method = self.user_method(node, Some(owner), name, decl, site.used)?;
+            let slot = self.virtual_slot(node, *c, name)?;
+            arms.push(UnionArm {
+                class: (class.runtime_id, class.subtree_end),
+                method,
+                slot,
+                ret: decl.sig.ret.clone(),
+            });
+        }
+        let (_, decl) = first.expect("a union has members");
+        if !self.user_args(node, name, site.args, arg_tys, decl) {
+            return None;
+        }
+        let ret = env.union(arms.iter().map(|a| a.ret.clone()));
+        if ret.untaggable() {
+            let i = (arms.iter().position(|a| a.ret != arms[0].ret)).expect("members differ");
+            let msg = format!(
+                "`{name}` returns {} in {} but {} in {}, so a call on {} has no one type",
+                env.ruby_name(&arms[0].ret),
+                env.ruby_name(&members[0]),
+                env.ruby_name(&arms[i].ret),
+                env.ruby_name(&members[i]),
+                recv(),
+            );
+            return self.error(node, msg);
+        }
+        let sig = Rc::new(FnSig {
+            params: decl.sig.params.clone(),
+            ret: ret.clone(),
+        });
+        let resolution = Resolution {
+            method: arms[0].method,
+            overload: 0,
+            sig,
+            arms: Some(Box::new(UnionArms(arms.into()))),
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ret)
     }
 
     // Not checked here: whether another unit defines it, and loads first,
@@ -2033,6 +2142,30 @@ impl<'a> Checker<'a, '_> {
             let overload = u32::from(name == "!=");
             let sig = self.sigs.get(Some(&Ty::Nil), &Ty::Bool);
             (MethodId::NIL_P, overload, sig)
+        } else if let Some(Ty::Union(m)) = &site.receiver
+            && (m.iter()).all(|t| matches!(t, Ty::Instance(c, _) if !env.class(*c).module))
+        {
+            return self.union_call(&site, m, arg_tys);
+        } else if let Some(r @ Ty::Union(m)) = &site.receiver
+            && let Some(module) = m.iter().find_map(|t| match t {
+                Ty::Instance(c, _) if env.class(*c).module => Some(&env.class(*c).name),
+                _ => None,
+            })
+        {
+            let msg = format!(
+                "a call on {} is not supported yet: {module} is a module",
+                env.ruby_name(r)
+            );
+            return self.error(node, msg);
+        } else if let Some(r @ Ty::Union(m)) = &site.receiver
+            && r.has_nil()
+            && m.iter().any(|t| matches!(t, Ty::Instance(..)))
+        {
+            let msg = format!(
+                "`{name}` called on {}, which may be nil; test with `nil?` or `is_a?` first",
+                env.ruby_name(r)
+            );
+            return self.error(node, msg);
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);
@@ -2121,6 +2254,7 @@ impl<'a> Checker<'a, '_> {
             method,
             overload,
             sig,
+            arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ret)
@@ -2183,6 +2317,7 @@ impl<'a> Checker<'a, '_> {
             method: MethodId::IS_A,
             overload: 0,
             sig: self.sigs.get(None, &Ty::Bool),
+            arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(Ty::Bool)
@@ -2211,6 +2346,10 @@ impl<'a> Checker<'a, '_> {
             Some((Some(m), r)) => (r, m),
             Some((None, r)) => {
                 let on = self.env.ruby_name(&r);
+                if matches!(r, Ty::Union(_)) {
+                    let msg = format!("a call on {on} cannot pass a block yet");
+                    return self.error(node, msg);
+                }
                 return self.error(node, format!("`{name}` for {on} does not take a block"));
             }
             None => return self.error(node, format!("`{name}` does not take a block")),
@@ -2257,6 +2396,7 @@ impl<'a> Checker<'a, '_> {
             method,
             overload: 0,
             sig,
+            arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ty)
@@ -2349,6 +2489,7 @@ impl<'a> Checker<'a, '_> {
             method,
             overload: 0,
             sig: Rc::clone(&decl.sig),
+            arms: None,
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ty)
