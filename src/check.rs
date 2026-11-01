@@ -610,8 +610,9 @@ impl<'a> Checker<'a, '_> {
             };
             let name = front::class_name(&class);
             let Some(c) = self.env.class_named(&name) else {
-                let msg =
-                    format!("`{name}` has no RBS declaration; declare `class {name}` under sig/");
+                let msg = format!(
+                    "`{name}` has no RBS declaration; declare `class {name}` in an RBS file"
+                );
                 self.error::<()>(&stmt, msg);
                 continue;
             };
@@ -736,7 +737,7 @@ impl<'a> Checker<'a, '_> {
         };
         let Some(decl) = methods.get(name) else {
             let msg = format!(
-                "`{name}` has no RBS declaration; declare it in `class {owner}` under sig/"
+                "`{name}` has no RBS declaration; declare it in `class {owner}` in an RBS file"
             );
             return self.error(node, msg);
         };
@@ -1220,7 +1221,8 @@ impl<'a> Checker<'a, '_> {
         let arg_tys = self.arg_types(args);
         let name = String::from_utf8_lossy(class);
         let Some(c) = self.env.class_named(&name) else {
-            let msg = format!("`{name}` has no RBS declaration; declare `class {name}` under sig/");
+            let msg =
+                format!("`{name}` has no RBS declaration; declare `class {name}` in an RBS file");
             return self.error(node, msg);
         };
         let env = self.env;

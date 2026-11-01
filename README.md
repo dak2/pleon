@@ -28,7 +28,7 @@ What exists today:
 
 | Area | State |
 | --- | --- |
-| CLI | `build FILE [-o OUT] [--release] [--emit mir\|llvm-ir]`, `run FILE [--release] [-- ARGS]`, `check FILE`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` is not read yet |
+| CLI | `build [FILE] [-o OUT] [--release] [--emit mir\|llvm-ir]`, `run [FILE] [--release] [-- ARGS]`, `check [FILE]`. Exit 1 on compile and usage errors (such as a missing file), 2 on internal errors; `run` passes through the program's status (128+N for signal N). `pleon.toml` `[package]` gives the default `entry`, the `sig` directory and the executable `name`; `[dependencies]` and unknown keys are errors |
 | Parsing | Prism parses each file; leading `require_relative "path"` lines form the require graph (missing files and cycles are errors), and files initialize in dependency order. Syntax errors are reported as `path:line:col` diagnostics. Columns count characters, and Prism warnings are not reported |
 | Type checking | Types the subset with built-in `Integer` arithmetic and comparisons, `Integer#to_s`, `String#+ == != length`, `bool`, `Array[T]` (literals, `fetch`, `<<`, `push`, `size`, `length`, `empty?`, and `[]`, `first`, `last`, `pop` giving `T?`), and `Kernel#puts`. `Array#[]=` waits for `Array[T?]`, since Ruby pads with nil. An empty `[]` takes its type from the parameter, instance variable, return type or local it is assigned to, or from an rbs-inline annotation such as `x = [] #: Array[Integer]`. Top-level `def`s are checked against `class Object` declarations in `sig/*.rbs`, and a class's `def`s against its `class` declaration (Integer, String, bool, nil, `Array[T]`, declared classes and void; required positional parameters only, plus a required block such as `{ (Integer) -> void }` that `yield` calls; each call inlines the method with its block, so recursion through blocks is an error); `untyped` is an error. Instance variables come from `@x: T` and `attr_*` declarations; `initialize` must assign each one on every path before using `self`, and `private`/`public` must match the RBS. Conditions must be `bool`. A local keeps one type, and reading one not assigned on every path is an error. Produces the type table and call resolutions |
 | Closed-world checks | Rejects anything outside the subset (Integer, String and interpolated String literals, `true`/`false`/`nil` literals, Array literals without splats, `+ - * / %`, comparisons, `! && \|\|`, locals, `if`/`unless`/`while`/`until`, top-level `def` and `return`, `puts`, top-level `class` without a superclass holding `def`, `attr_reader`/`attr_writer`/`attr_accessor`, `private` and `public`, instance variables, `self`, `Foo.new`, blocks on `times`/`upto`/`each`/`each_with_index`/`map`/`select` and on methods declared with one, `yield`, `next`, `break`) and name-based C2–C6 calls (`eval`, `define_method`, `load`, ...). C4 only rejects `send` without a Symbol literal. C2 matches names, so block-form `instance_eval` is rejected too |
@@ -115,7 +115,7 @@ Pleon compiles the `.rb` sources and takes type declarations only from `.rbs` fi
 | `pleon build ENTRY --emit mir\|llvm-ir [-o OUT] [--release]` | Write the unit's MIR (`.mir`) or LLVM IR (`.ll`, after `-O3` with `--release`) instead of an executable |
 | `pleon check ENTRY` | Type-check only |
 
-Later, `ENTRY` will default to `entry` in `pleon.toml`.
+Without `ENTRY`, commands use `entry` from the nearest `pleon.toml`, and `build` names the executable after `name`.
 
 ## How It Works
 
@@ -192,7 +192,7 @@ $ target/debug/pleon run --release examples/fizzbuzz/fizzbuzz.rb
 $ target/debug/pleon build --release examples/fizzbuzz/fizzbuzz.rb -o fizzbuzz && ./fizzbuzz
 ```
 
-Method types come from `sig/**/*.rbs` under the project root: the nearest directory with a `pleon.toml`, or the entry's directory if there is none. Objects go to `.pleon-cache/` there.
+Method types come from `sig/**/*.rbs` (or the `sig` directory set in `pleon.toml`) under the project root: the nearest directory with a `pleon.toml`, or the entry's directory if there is none. Objects go to `.pleon-cache/` there.
 
 [`examples/bench`](examples/bench) holds small benchmarks; `examples/bench/run.sh target/release/pleon` checks their output against `ruby` and prints wall times for pleon, ruby and ruby --yjit.
 

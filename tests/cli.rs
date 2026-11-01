@@ -274,6 +274,100 @@ fn require_outside_the_project_root_is_a_user_error() {
 }
 
 #[test]
+fn manifest_names_entry_sig_and_executable() {
+    let dir = std::env::temp_dir().join(format!("pleon-manifest-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::create_dir_all(dir.join("types")).unwrap();
+    std::fs::write(
+        dir.join("pleon.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nentry = \"bin/main.rb\"\nsig = \"types\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("types/app.rbs"),
+        "class Object\n  def seven: () -> Integer\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("bin/main.rb"),
+        "def seven\n  7\nend\n\nputs seven\n",
+    )
+    .unwrap();
+    for cwd in [dir.clone(), dir.join("bin")] {
+        let out = pleon().current_dir(&cwd).arg("run").output().unwrap();
+        assert_eq!(text(&out.stdout), "7\n", "{}", text(&out.stderr));
+    }
+    let out = pleon().current_dir(&dir).arg("build").output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let run = Command::new(dir.join("app")).output().unwrap();
+    assert_eq!(text(&run.stdout), "7\n");
+    std::fs::write(
+        dir.join("pleon.toml"),
+        "[package]\nentyr = \"bin/main.rb\"\n",
+    )
+    .unwrap();
+    let out = pleon().current_dir(&dir).arg("check").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text(&out.stderr).contains("pleon.toml"),
+        "{}",
+        text(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn diagnostics_from_a_subdirectory_name_files_relatively() {
+    let dir = std::env::temp_dir().join(format!("pleon-subdir-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(
+        dir.join("pleon.toml"),
+        "[package]\nentry = \"bin/main.rb\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("bin/main.rb"), "puts undeclared\n").unwrap();
+    let out = pleon()
+        .current_dir(dir.join("bin"))
+        .arg("check")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(stderr.starts_with("../bin/main.rb:1:"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn manifest_syntax_error_names_the_line() {
+    let dir = std::env::temp_dir().join(format!("pleon-bad-toml-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pleon.toml"), "[package]\nname = \n").unwrap();
+    let out = pleon().current_dir(&dir).arg("check").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text(&out.stderr).contains("pleon.toml:2:"),
+        "{}",
+        text(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn missing_entry_without_manifest_is_a_user_error() {
+    let dir = std::env::temp_dir().join(format!("pleon-no-manifest-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = pleon().current_dir(&dir).arg("check").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text(&out.stderr).contains("no ENTRY given"),
+        "{}",
+        text(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn missing_file_is_a_user_error() {
     let out = pleon().args(["check", "no/such/file.rb"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
@@ -367,4 +461,28 @@ fn bench_examples_check() {
         let out = pleon().arg("check").arg(&rb).output().unwrap();
         assert!(out.status.success(), "{}: {}", rel(&rb), text(&out.stderr));
     }
+}
+
+#[test]
+fn explicit_entry_ignores_manifest_name_and_run_caches_by_relative_path() {
+    let dir = std::env::temp_dir().join(format!("pleon-explicit-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("pleon.toml"), "[package]\nname = \"app\"\n").unwrap();
+    std::fs::write(dir.join("sub/x.rb"), "puts 3\n").unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "sub/x.rb"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(dir.join("x").is_file());
+    assert!(!dir.join("app").exists());
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["run", "sub/x.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(text(&out.stdout), "3\n", "{}", text(&out.stderr));
+    assert!(dir.join(".pleon-cache/debug/bin/sub/x").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

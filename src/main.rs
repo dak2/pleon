@@ -8,6 +8,7 @@ mod diag;
 mod expect;
 mod front;
 mod link;
+mod manifest;
 mod mir;
 mod types;
 
@@ -22,6 +23,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::codegen::{Artifact, Codegen, OptLevel};
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
+use crate::manifest::Manifest;
 
 #[derive(Parser)]
 #[command(
@@ -37,7 +39,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Build {
-        entry: PathBuf,
+        /// Defaults to `entry` in pleon.toml
+        entry: Option<PathBuf>,
         #[arg(short, long)]
         output: Option<PathBuf>,
         #[arg(long)]
@@ -47,14 +50,16 @@ enum Command {
         emit: Option<Emit>,
     },
     Run {
-        entry: PathBuf,
+        /// Defaults to `entry` in pleon.toml
+        entry: Option<PathBuf>,
         #[arg(long)]
         release: bool,
         #[arg(last = true)]
         args: Vec<String>,
     },
     Check {
-        entry: PathBuf,
+        /// Defaults to `entry` in pleon.toml
+        entry: Option<PathBuf>,
     },
 }
 
@@ -94,28 +99,33 @@ fn main() -> ExitCode {
             output,
             release,
             emit,
-        } => {
+        } => resolve(entry).and_then(|target| {
             let opt = opt_level(release);
+            let stem = target
+                .manifest
+                .name
+                .clone()
+                .unwrap_or_else(|| stem(&target.entry));
             match emit {
                 None => {
-                    let output = output.unwrap_or_else(|| PathBuf::from(stem(&entry)));
-                    build(&entry, &output, opt)
+                    let output = output.unwrap_or_else(|| PathBuf::from(&stem));
+                    build(target, &output, opt)
                 }
                 Some(kind) => {
-                    let output = output.unwrap_or_else(|| {
-                        PathBuf::from(format!("{}.{}", stem(&entry), kind.extension()))
-                    });
-                    emit_ir(&entry, &output, opt, kind)
+                    let output = output
+                        .unwrap_or_else(|| PathBuf::from(format!("{stem}.{}", kind.extension())));
+                    emit_ir(target, &output, opt, kind)
                 }
             }
             .map(|()| ExitCode::SUCCESS)
-        }
+        }),
         Command::Run {
             entry,
             release,
             args,
-        } => run(&entry, opt_level(release), &args),
-        Command::Check { entry } => load(&entry)
+        } => resolve(entry).and_then(|target| run(target, opt_level(release), &args)),
+        Command::Check { entry } => resolve(entry)
+            .and_then(load)
             .and_then(|program| check_program(&program))
             .and_then(|(units, _)| {
                 // Not left to codegen: `check` never reaches it.
@@ -134,6 +144,67 @@ fn main() -> ExitCode {
             eprintln!("pleon: {msg}");
             ExitCode::from(2)
         }
+    }
+}
+
+struct Target {
+    entry: PathBuf,
+    abs: PathBuf,
+    root: PathBuf,
+    rel: PathBuf,
+    manifest: Manifest,
+}
+
+// Not an error to omit ENTRY in a project: like `cargo run`, the manifest
+// names what to build, and the package name names the executable.
+fn resolve(entry: Option<PathBuf>) -> Result<Target, Failure> {
+    if let Some(entry) = entry {
+        let (abs, root, rel) = locate(&entry)?;
+        let mut manifest = manifest::read(&root).map_err(Failure::User)?;
+        // Not the manifest's name: an explicit ENTRY builds that file, not the package.
+        manifest.name = None;
+        return Ok(Target {
+            entry,
+            abs,
+            root,
+            rel,
+            manifest,
+        });
+    }
+    let cwd = std::env::current_dir().map_err(internal("current directory"))?;
+    let Some(root) = manifest::find_root(&cwd) else {
+        return Err(Failure::User(format!(
+            "no ENTRY given, and no {} in this directory or above",
+            manifest::FILE
+        )));
+    };
+    let mut manifest = manifest::read(&root).map_err(Failure::User)?;
+    let from_cwd = relative(&root, &cwd);
+    let Some(entry) = manifest.entry.take() else {
+        return Err(Failure::User(format!(
+            "no ENTRY given, and {} has no `entry`",
+            from_cwd.join(manifest::FILE).display()
+        )));
+    };
+    let entry = from_cwd.join(entry);
+    let (abs, root, rel) = locate(&entry)?;
+    Ok(Target {
+        entry,
+        abs,
+        root,
+        rel,
+        manifest,
+    })
+}
+
+// Not absolute: diagnostics name files as the user would type them.
+fn relative(path: &Path, cwd: &Path) -> PathBuf {
+    if let Ok(rest) = path.strip_prefix(cwd) {
+        return rest.to_path_buf();
+    }
+    match cwd.strip_prefix(path) {
+        Ok(down) => down.components().map(|_| "..").collect(),
+        Err(_) => path.to_path_buf(),
     }
 }
 
@@ -179,13 +250,19 @@ struct Source {
 // after the files it requires, so the glue calls them as listed.
 struct Program {
     root: PathBuf,
+    manifest: Manifest,
     units: Vec<Source>,
     unit_of: Vec<usize>,
 }
 
-fn load(entry: &Path) -> Result<Program, Failure> {
-    let (root, _) = locate(entry)?;
-    let abs = entry.canonicalize().map_err(user(entry.display()))?;
+fn load(target: Target) -> Result<Program, Failure> {
+    let Target {
+        entry,
+        abs,
+        root,
+        manifest,
+        ..
+    } = target;
     let mut loader = Loader {
         root,
         loading: FxHashMap::default(),
@@ -193,10 +270,11 @@ fn load(entry: &Path) -> Result<Program, Failure> {
         units: Vec::new(),
         diags: Vec::new(),
     };
-    loader.visit(abs, path_str(entry), None)?;
+    loader.visit(abs, path_str(&entry), None)?;
     report(&loader.diags)?;
     Ok(Program {
         root: loader.root,
+        manifest,
         units: loader.units,
         unit_of: loader.unit_of,
     })
@@ -292,12 +370,11 @@ fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-fn load_env(root: &Path) -> Result<types::Env, Failure> {
-    // Not the canonical path: diagnostics name files as the user would type them.
+fn load_env(program: &Program) -> Result<types::Env, Failure> {
     let cwd = std::env::current_dir().and_then(|d| d.canonicalize());
-    let sig = match cwd.as_deref().map(|cwd| root.strip_prefix(cwd)) {
-        Ok(Ok(rel)) => rel.join("sig"),
-        _ => root.join("sig"),
+    let sig = match cwd {
+        Ok(cwd) => relative(&program.root, &cwd).join(&program.manifest.sig),
+        Err(_) => program.root.join(&program.manifest.sig),
     };
     let (env, diags) = types::load_sig_dir(&sig).map_err(user(sig.display()))?;
     report(&diags)?;
@@ -311,7 +388,7 @@ fn method_symbol(class: Option<&str>, method: &str) -> String {
 fn check_program(
     program: &Program,
 ) -> Result<(Vec<Vec<mir::Function>>, FxHashSet<String>), Failure> {
-    let env = load_env(&program.root)?;
+    let env = load_env(program)?;
     let mut diags = Vec::new();
     let mut collected = Vec::with_capacity(program.units.len());
     for s in &program.units {
@@ -366,16 +443,12 @@ fn check_program(
 
 // Not the path as typed: the cache location and the unit symbol must not
 // depend on the cwd.
-fn locate(entry: &Path) -> Result<(PathBuf, PathBuf), Failure> {
+fn locate(entry: &Path) -> Result<(PathBuf, PathBuf, PathBuf), Failure> {
     let abs = entry.canonicalize().map_err(user(entry.display()))?;
     let dir = abs.parent().unwrap_or(Path::new("/"));
-    let root = dir
-        .ancestors()
-        .find(|d| d.join("pleon.toml").is_file())
-        .unwrap_or(dir)
-        .to_path_buf();
+    let root = manifest::find_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let rel = abs.strip_prefix(&root).unwrap_or(&abs).to_path_buf();
-    Ok((root, rel))
+    Ok((abs, root, rel))
 }
 
 fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
@@ -388,8 +461,8 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
 
 type Checked = (Program, Vec<Vec<mir::Function>>, FxHashSet<String>);
 
-fn check_entry(entry: &Path, output: &Path) -> Result<Checked, Failure> {
-    let program = load(entry)?;
+fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
+    let program = load(target)?;
     // Not a plain path comparison: `-o` may name a source through a symlink.
     let out = output.canonicalize().ok();
     if program.units.iter().any(|s| out.as_ref() == Some(&s.abs)) {
@@ -402,8 +475,8 @@ fn check_entry(entry: &Path, output: &Path) -> Result<Checked, Failure> {
     Ok((program, units, exported))
 }
 
-fn emit_ir(entry: &Path, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
-    let (_, units, exported) = check_entry(entry, output)?;
+fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
+    let (_, units, exported) = check_entry(target, output)?;
     match kind {
         Emit::Mir => {
             units.iter().try_for_each(|u| validate(u))?;
@@ -423,8 +496,8 @@ fn emit_ir(entry: &Path, output: &Path, opt: OptLevel, kind: Emit) -> Result<(),
     }
 }
 
-fn build(entry: &Path, output: &Path, opt: OptLevel) -> Result<(), Failure> {
-    let (program, units, exported) = check_entry(entry, output)?;
+fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
+    let (program, units, exported) = check_entry(target, output)?;
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
         .map(|s| obj_dir.join(format!("{}.o", s.rel.display())))
@@ -476,14 +549,13 @@ fn opt_level(release: bool) -> OptLevel {
     }
 }
 
-fn run(entry: &Path, opt: OptLevel, args: &[String]) -> Result<ExitCode, Failure> {
-    let (root, rel) = locate(entry)?;
-    let exe = cache_dir(&root, opt)
+fn run(target: Target, opt: OptLevel, args: &[String]) -> Result<ExitCode, Failure> {
+    let exe = cache_dir(&target.root, opt)
         .join("bin")
-        .join(rel.with_extension(""));
-    let dir = exe.parent().unwrap_or(&root);
+        .join(target.rel.with_extension(""));
+    let dir = exe.parent().unwrap_or(&target.root);
     std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
-    build(entry, &exe, opt)?;
+    build(target, &exe, opt)?;
     let status = std::process::Command::new(&exe)
         .args(args)
         .status()
