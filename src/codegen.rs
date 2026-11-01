@@ -32,6 +32,10 @@ use crate::mir::{
 };
 use crate::types::Repr;
 
+const INACCESSIBLE_MEM_SHIFT: u64 = 2;
+const MOD_REF: u64 = 0b11;
+const INACCESSIBLE_MEM_READWRITE: u64 = MOD_REF << INACCESSIBLE_MEM_SHIFT;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptLevel {
     Debug,
@@ -532,6 +536,15 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             self.add_attr(f, "noreturn");
             self.add_attr(f, "cold");
         }
+        if rf.inaccessible_only() {
+            self.add_attr(f, "nounwind");
+            let kind = Attribute::get_named_enum_kind_id("memory");
+            f.add_attribute(
+                AttributeLoc::Function,
+                self.ctx
+                    .create_enum_attribute(kind, INACCESSIBLE_MEM_READWRITE),
+            );
+        }
         self.runtime_fns[rf as usize] = Some(f);
         f
     }
@@ -901,6 +914,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::IAddNsw { dst, a, b } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let v = self.b().build_int_nsw_add(a, b, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::ISubWrap { dst, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let v = self.b().build_int_sub(a, b, "").map_err(err)?;
                 self.set(*dst, v);
             }
             Inst::IAddOvf { dst, a, b, on_ovf } => {

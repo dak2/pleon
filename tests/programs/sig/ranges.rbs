@@ -1,0 +1,12 @@
+class Span
+  @range: Range[Integer]
+
+  def initialize: (Range[Integer] range) -> void
+  def total: () -> Integer
+  def covers?: (Integer n) -> bool
+end
+
+class Object
+  def grade: (Integer score) -> String
+  def evens_upto: (Integer n) -> Array[Integer]
+end

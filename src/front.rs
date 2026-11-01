@@ -473,6 +473,14 @@ impl Validator<'_, '_> {
                 self.expr(&assoc.key());
                 self.expr(&assoc.value());
             }
+        } else if let Some(range) = node.as_range_node() {
+            match (range.left(), range.right()) {
+                (Some(l), Some(r)) => {
+                    self.expr(&l);
+                    self.expr(&r);
+                }
+                _ => self.error(node, "beginless and endless ranges are not supported yet"),
+            }
         } else if let Some(paren) = node.as_parentheses_node() {
             match inner(&paren) {
                 Some(inner) => self.expr(&inner),
