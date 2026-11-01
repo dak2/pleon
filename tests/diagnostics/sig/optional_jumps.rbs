@@ -1,0 +1,6 @@
+class Object
+  def visit: (Array[Integer] ys) { (Integer) -> Integer? } -> void
+  def bad: (Array[Integer] ys) -> void
+  def bare: (Array[Integer] ys) -> void
+  def valued: (Array[Integer] ys) -> void
+end

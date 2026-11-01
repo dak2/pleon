@@ -8,6 +8,6 @@ while i < 6
   break i
 end
 puts [1, 2].map { |x| next "a" if x == 1; x }
-puts 3.times { break "s" }
+y = [1].map { |v| break ["s"] if v > 0; v }
 [1].select { |x| next 1 }
 x = [1, 2].map { |v| break [0] }

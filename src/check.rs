@@ -64,6 +64,10 @@ impl MethodId {
     pub const ARRAY_SELECT: MethodId = MethodId(28);
     pub const NIL_P: MethodId = MethodId(29);
     pub const IS_A: MethodId = MethodId(30);
+    pub const ARRAY_AT: MethodId = MethodId(31);
+    pub const ARRAY_FIRST: MethodId = MethodId(32);
+    pub const ARRAY_LAST: MethodId = MethodId(33);
+    pub const ARRAY_POP: MethodId = MethodId(34);
 
     const FIRST_DEF: u32 = 1 << 16;
 
@@ -421,11 +425,17 @@ struct Checker<'a, 'u> {
 #[derive(Default)]
 struct Jumps {
     block: bool,
-    nexts: Vec<(u32, Ty)>,
-    breaks: Vec<(u32, Ty)>,
+    nexts: Vec<JumpOut>,
+    breaks: Vec<JumpOut>,
 }
 
-type BlockOutcome = (Option<Ty>, Vec<(u32, Ty)>);
+struct JumpOut {
+    at: u32,
+    ty: Ty,
+    value: Option<NodeId>,
+}
+
+type BlockOutcome = (Option<Ty>, Vec<JumpOut>);
 
 struct CallSite<'a, 'n> {
     node: &'a Node<'n>,
@@ -1067,7 +1077,11 @@ impl<'a> Checker<'a, '_> {
         if let Some(paren) = node.as_parentheses_node() {
             return self.coerce(&front::inner(&paren).expect("validated"), to);
         }
-        self.checked.table.coercions.insert(NodeId::of(node), to);
+        self.widen(NodeId::of(node), to);
+    }
+
+    fn widen(&mut self, id: NodeId, to: Ty) {
+        self.checked.table.coercions.insert(id, to);
     }
 
     fn operator_write(
@@ -1262,12 +1276,23 @@ impl<'a> Checker<'a, '_> {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);
         } else if let Some(Ty::Array(elem)) = &site.receiver {
+            let opt;
             let (method, param, ret) = match name {
                 "fetch" => (MethodId::ARRAY_FETCH, Some(&Ty::Int), &**elem),
-                // Not `T` like RBS core: Ruby gives nil outside the array, and
-                // `[]=` pads with nil, which only `T?` can hold.
-                "[]" | "[]=" => {
-                    let msg = format!("`Array#{name}` is not supported yet; use `fetch` and `<<`");
+                // Not `T` like RBS core: Ruby gives nil outside the array.
+                "[]" | "first" | "last" | "pop" => {
+                    opt = Ty::union([(**elem).clone(), Ty::Nil]);
+                    let method = match name {
+                        "[]" => MethodId::ARRAY_AT,
+                        "first" => MethodId::ARRAY_FIRST,
+                        "last" => MethodId::ARRAY_LAST,
+                        _ => MethodId::ARRAY_POP,
+                    };
+                    (method, (name == "[]").then_some(&Ty::Int), &opt)
+                }
+                // Not supported: it pads with nil, which only `Array[T?]` can hold.
+                "[]=" => {
+                    let msg = "`Array#[]=` is not supported yet; use `<<`";
                     return self.error(node, msg);
                 }
                 "<<" | "push" => (
@@ -1405,7 +1430,7 @@ impl<'a> Checker<'a, '_> {
             smallvec::smallvec![elem]
         };
         let wants_value = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT);
-        let (value, breaks) = self.block(node, name, block, &yielded, wants_value)?;
+        let (value, breaks) = self.block(node, name, block, &yielded, wants_value, None)?;
         let ret = match (method, value) {
             (MethodId::ARRAY_MAP, None) if used => {
                 return self.error(node, "the block of `map` never gives a value");
@@ -1427,14 +1452,15 @@ impl<'a> Checker<'a, '_> {
             }
             _ => recv,
         };
-        self.breaks(node, name, breaks, &ret, used)?;
+        let sig = self.sigs.get(param.as_ref(), &ret);
+        let ty = self.breaks(node, name, breaks, ret, used)?;
         let resolution = Resolution {
             method,
             overload: 0,
-            sig: self.sigs.get(param.as_ref(), &ret),
+            sig,
         };
         record(&mut self.checked.table.calls, node, resolution);
-        Some(ret)
+        Some(ty)
     }
 
     // Not a lookup by receiver type alone: inside a class, an implicit
@@ -1509,9 +1535,11 @@ impl<'a> Checker<'a, '_> {
         if !self.args(node, name, args, arg_tys, &decl.sig.params) {
             return None;
         }
-        let (value, breaks) = self.block(node, name, block, &yields.sig.params, !yields.void)?;
+        let want = (!yields.void).then_some(&yields.sig.ret);
+        let (value, breaks) =
+            self.block(node, name, block, &yields.sig.params, !yields.void, want)?;
         let value = value.unwrap_or(Ty::Nil);
-        if !yields.void && value != yields.sig.ret {
+        if !yields.void && !value.fits(&yields.sig.ret) {
             let msg = format!(
                 "the block of `{name}` must return {}, got {}",
                 self.env.ruby_name(&yields.sig.ret),
@@ -1519,7 +1547,7 @@ impl<'a> Checker<'a, '_> {
             );
             return self.error(node, msg);
         }
-        self.breaks(node, name, breaks, &decl.sig.ret, used)?;
+        let ty = self.breaks(node, name, breaks, decl.sig.ret.clone(), used)?;
         if let (Some(caller), Some(callee)) = (self.current, method.def_index()) {
             self.block_calls.push((caller, callee));
         }
@@ -1529,7 +1557,7 @@ impl<'a> Checker<'a, '_> {
             sig: Rc::clone(&decl.sig),
         };
         record(&mut self.checked.table.calls, node, resolution);
-        Some(decl.sig.ret.clone())
+        Some(ty)
     }
 
     fn yield_(
@@ -1593,6 +1621,7 @@ impl<'a> Checker<'a, '_> {
         block: &ruby_prism::BlockNode<'_>,
         yielded: &[Ty],
         used: bool,
+        want: Option<&Ty>,
     ) -> Option<BlockOutcome> {
         let params = front::block_params(block);
         if params.len() > yielded.len() {
@@ -1626,7 +1655,7 @@ impl<'a> Checker<'a, '_> {
             block: true,
             ..Jumps::default()
         });
-        let ty = self.statements(front::block_body(block), used, None);
+        let ty = self.statements(front::block_body(block), used, want);
         let jumps = self.jumps.pop().expect("pushed above");
         let reached = std::mem::replace(&mut self.reachable, reachable);
         self.restore(entry);
@@ -1634,7 +1663,20 @@ impl<'a> Checker<'a, '_> {
         self.locals.narrow = narrow;
         let ty = ty?;
         let mut value = reached.then_some(ty);
-        for (at, t) in jumps.nexts.iter().filter(|_| used) {
+        for JumpOut {
+            at,
+            ty: t,
+            value: v,
+        } in jumps.nexts.iter().filter(|_| used)
+        {
+            let shortcut = want.filter(|w| t.fits(w) && value.as_ref().is_none_or(|c| c.fits(w)));
+            if let Some(w) = shortcut {
+                if let Some(v) = v.filter(|_| t != w) {
+                    self.widen(v, w.clone());
+                }
+                value = Some(w.clone());
+                continue;
+            }
             match &value {
                 None => value = Some(t.clone()),
                 Some(v) if v == t => {}
@@ -1652,31 +1694,44 @@ impl<'a> Checker<'a, '_> {
         Some((value, jumps.breaks))
     }
 
-    // Not a union with the call's own value: `break` must give the same type
-    // wherever the call's value is used.
+    // Not an error on a `break` of another type: the call's value becomes
+    // a union, unless that would hold two Array types.
     fn breaks(
         &mut self,
         node: &Node<'_>,
         name: &str,
-        breaks: Vec<(u32, Ty)>,
-        ret: &Ty,
+        breaks: Vec<JumpOut>,
+        ret: Ty,
         used: bool,
-    ) -> Option<()> {
+    ) -> Option<Ty> {
         if breaks.is_empty() {
-            return Some(());
-        }
-        let mut ok = true;
-        for (at, ty) in breaks.iter().filter(|(_, t)| used && t != ret) {
-            let msg = format!(
-                "`break` gives {}, but `{name}` returns {}",
-                self.env.ruby_name(ty),
-                self.env.ruby_name(ret)
-            );
-            self.diagnostics.push(self.unit.error_offset(*at, msg));
-            ok = false;
+            return Some(ret);
         }
         record(&mut self.checked.table.breaks, node, used);
-        ok.then_some(())
+        if !used {
+            return Some(ret);
+        }
+        let joined = Ty::union(breaks.iter().map(|b| b.ty.clone()).chain([ret.clone()]));
+        if joined.holds_two_arrays() {
+            let arrays = breaks
+                .iter()
+                .filter(|b| matches!(b.ty, Ty::Array(_)) && b.ty != ret);
+            for JumpOut { at, ty, .. } in arrays {
+                let msg = format!(
+                    "`break` gives {}, but `{name}` returns {}",
+                    self.env.ruby_name(ty),
+                    self.env.ruby_name(&ret)
+                );
+                self.diagnostics.push(self.unit.error_offset(*at, msg));
+            }
+            return None;
+        }
+        for JumpOut { ty, value, .. } in &breaks {
+            if let Some(v) = value.filter(|_| ty != &joined) {
+                self.widen(v, joined.clone());
+            }
+        }
+        Some(joined)
     }
 
     fn jump(&mut self, node: &Node<'_>) -> Option<Ty> {
@@ -1687,12 +1742,12 @@ impl<'a> Checker<'a, '_> {
             .last()
             .expect("Prism rejects `next` and `break` outside loops and blocks")
             .block;
-        let ty = match front::jump_value(node) {
+        let (ty, value) = match front::jump_value(node) {
             Some(_) if !in_block => {
                 return self.error(node, format!("`{word}` in a loop takes no value"));
             }
-            Some(v) => self.expr(&v, true)?,
-            None => Ty::Nil,
+            Some(v) => (self.expr(&v, true)?, Some(NodeId::of(&innermost(v)))),
+            None => (Ty::Nil, None),
         };
         let at = node.location().start();
         let jumps = self.jumps.last_mut().expect("checked above");
@@ -1701,7 +1756,7 @@ impl<'a> Checker<'a, '_> {
         } else {
             &mut jumps.breaks
         };
-        list.push((at, ty));
+        list.push(JumpOut { at, ty, value });
         self.reachable = false;
         Some(Ty::Nil)
     }
@@ -2076,11 +2131,14 @@ impl<'a> Checker<'a, '_> {
         })
     }
 
-    // What a tested local holds on each side: `x`, `x.nil?`, `x == nil`,
-    // `x != nil` and `x.is_a?(C)`.
+    // What a tested local holds on each side: `x`, `x = v`, `x.nil?`,
+    // `x == nil`, `x != nil` and `x.is_a?(C)`.
     fn facts(&self, node: &Node<'_>) -> Split {
         let local = |n: &Node<'_>| {
-            let name = n.as_local_variable_read_node()?.name();
+            let name = match n.as_local_variable_write_node() {
+                Some(w) => w.name(),
+                None => n.as_local_variable_read_node()?.name(),
+            };
             let i = *self.locals.index.get(name.as_slice())?;
             let ty = held(&self.locals.narrow, i).or(self.locals.types[i].as_ref())?;
             Some((i, ty))
@@ -2184,11 +2242,7 @@ impl<'a> Checker<'a, '_> {
             Some(w) if t.fits(w) && e.fits(w) => w.clone(),
             _ => Ty::union([t.clone(), e.clone()]),
         };
-        let arrays = joined
-            .members()
-            .iter()
-            .filter(|m| matches!(m, Ty::Array(_)));
-        if arrays.count() > 1 {
+        if joined.holds_two_arrays() {
             let msg = format!(
                 "branches have different types: {} and {}",
                 self.env.ruby_name(t),

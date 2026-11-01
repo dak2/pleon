@@ -165,6 +165,7 @@ pub enum CmpOp {
     Le,
     Gt,
     Ge,
+    Ult,
 }
 
 impl CmpOp {
@@ -176,6 +177,7 @@ impl CmpOp {
             CmpOp::Le => "sle",
             CmpOp::Gt => "sgt",
             CmpOp::Ge => "sge",
+            CmpOp::Ult => "ult",
         }
     }
 }
@@ -320,6 +322,10 @@ pub enum Inst {
         dst: Value,
         arr: Value,
     },
+    ArraySetLen {
+        arr: Value,
+        len: Value,
+    },
     CallStatic {
         dst: Option<Value>,
         func: FuncId,
@@ -394,6 +400,7 @@ impl Inst {
             | Inst::CallRuntime { dst, .. } => *dst,
             Inst::IvarSet { .. }
             | Inst::ArrayPush { .. }
+            | Inst::ArraySetLen { .. }
             | Inst::ArrayInit { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -427,6 +434,7 @@ impl Inst {
                     arr: a, index: b, ..
                 }
                 | Inst::ArrayPush { arr: a, val: b }
+                | Inst::ArraySetLen { arr: a, len: b }
                 | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
 
                 Inst::IAddNsw { a, b, .. }
@@ -679,9 +687,9 @@ impl Function {
                 self.operand(*arr, Repr::Ptr)?;
                 self.element(*val)
             }
-            Inst::ArrayLen { dst, arr } => {
+            Inst::ArrayLen { dst: n, arr } | Inst::ArraySetLen { arr, len: n } => {
                 self.operand(*arr, Repr::Ptr)?;
-                self.operand(*dst, Repr::I64)
+                self.operand(*n, Repr::I64)
             }
             Inst::CallRuntime { dst, func, args } => {
                 if args.len() != func.params().len() {
@@ -1178,6 +1186,7 @@ impl fmt::Display for Inst {
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
+            Inst::ArraySetLen { arr, len } => write!(f, "array.setlen {arr}, {len}"),
             Inst::CallStatic { func, args, .. } => {
                 write!(f, "call f{}(", func.0)?;
                 list(f, args)?;
@@ -1904,9 +1913,27 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.index = frame.outer_index;
         self.self_val = frame.outer_self;
         let sink = self.sinks.pop().expect("pushed above");
-        let ret = frame.ret.filter(|_| sink.arms.is_empty() || sink.valued);
+        let table = self.table;
+        let (decl, ty) = (&table.defs[def].decl.sig.ret, self.ty(call));
+        let mut ret = frame.ret.filter(|_| sink.arms.is_empty() || sink.valued);
+        if sink.valued && decl != ty {
+            for arm in frame.arms.iter_mut().filter(|a| a.live) {
+                let cur = std::mem::replace(&mut self.cur, arm.block);
+                arm.value = self.coerce(arm.value, decl, ty);
+                self.cur = cur;
+            }
+            ret = ty.value_repr();
+        }
         let arms = frame.arms.into_iter().chain(sink.arms);
         self.join(arms, ret)
+    }
+
+    fn widen_ret(&mut self, v: Option<Value>, ret: &Ty, call: &Node<'pr>) -> Option<Value> {
+        let ty = self.ty(call);
+        if !self.live || ret == ty {
+            return v;
+        }
+        self.coerce(v, ret, ty)
     }
 
     // Not valued when the call's value is unused: then `break` may give any type.
@@ -2012,9 +2039,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         block: &BlockNode<'pr>,
     ) -> Option<Value> {
         let recv = operands[0];
-        let node_ty = self.ty(node);
-        let repr = node_ty.value_repr();
-        let out_elem = match node_ty {
+        let table = self.table;
+        let repr = self.ty(node).value_repr();
+        let ret = &table.calls[&NodeId::of(node)].sig.ret;
+        let out_elem = match ret {
             Ty::Array(e) => Some((e.repr(), e.array_elem_kind())),
             _ => None,
         };
@@ -2042,7 +2070,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     cx.block_body(block, &[Some(i)], None, sink);
                 },
             );
-            return self.close_sink(Some(recv), repr);
+            let v = self.widen_ret(Some(recv), ret, node);
+            return self.close_sink(v, repr);
         }
         let result = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT).then(|| {
             let (_, kind) = out_elem.expect("checked map or select returns an Array");
@@ -2117,8 +2146,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
             },
         );
-        let value = result.unwrap_or(recv);
-        self.close_sink(Some(value), repr)
+        let value = self.widen_ret(Some(result.unwrap_or(recv)), ret, node);
+        self.close_sink(value, repr)
     }
 
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
@@ -2231,6 +2260,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.push(Inst::ArrayPush { arr, val });
                 return Some(arr);
             }
+            MethodId::ARRAY_AT
+            | MethodId::ARRAY_FIRST
+            | MethodId::ARRAY_LAST
+            | MethodId::ARRAY_POP => return self.elem_or_nil(node, method, operands),
             MethodId::ARRAY_SIZE | MethodId::ARRAY_EMPTY => {
                 let arr = operands[0];
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
@@ -2466,6 +2499,72 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             last = self.expr(&stmt);
         }
         last
+    }
+
+    // Not `ArrayFetch`: outside the array Ruby gives nil instead of raising.
+    fn elem_or_nil(
+        &mut self,
+        node: &Node<'pr>,
+        method: MethodId,
+        operands: &[Value],
+    ) -> Option<Value> {
+        let call = node.as_call_node().expect("an Array method is a call");
+        let Ty::Array(elem) = self.ty(&call.receiver().expect("checked receiver")) else {
+            unreachable!("checked Array receiver")
+        };
+        let opt = self.ty(node);
+        let arr = operands[0];
+        let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let index = match method {
+            MethodId::ARRAY_AT => {
+                let i = operands[1];
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                let neg = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Lt,
+                    a: i,
+                    b: zero,
+                });
+                let (t, e) = self.split(neg);
+                let before = self.vars.clone();
+                self.cur = t;
+                let back = self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: len });
+                let from_end = self.arm(Some(back), before);
+                self.cur = e;
+                let from_start = self.arm(Some(i), Vec::new());
+                self.join([from_end, from_start], Some(Repr::I64))
+                    .expect("both arms are live")
+            }
+            MethodId::ARRAY_FIRST => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+            _ => {
+                let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: -1 });
+                self.value(Repr::I64, |dst| Inst::IAddNsw {
+                    dst,
+                    a: len,
+                    b: one,
+                })
+            }
+        };
+        // Not two signed checks: a negative index is a huge unsigned one.
+        let inside = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ult,
+            a: index,
+            b: len,
+        });
+        let (t, e) = self.split(inside);
+        let before = self.vars.clone();
+        self.cur = t;
+        let x = self.value(elem.repr(), |dst| Inst::ArrayGet { dst, arr, index });
+        if method == MethodId::ARRAY_POP {
+            self.push(Inst::ArraySetLen { arr, len: index });
+        }
+        let x = self.coerce(Some(x), elem, opt);
+        let hit = self.arm(x, before);
+        self.cur = e;
+        let nil = self.coerce(None, &Ty::Nil, opt);
+        let miss = self.arm(nil, Vec::new());
+        self.join([hit, miss], opt.value_repr())
     }
 
     fn split(&mut self, cond: Value) -> (BlockId, BlockId) {

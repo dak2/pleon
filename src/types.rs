@@ -821,6 +821,11 @@ impl Ty {
         }
     }
 
+    pub fn holds_two_arrays(&self) -> bool {
+        let arrays = self.members().iter().filter(|m| matches!(m, Ty::Array(_)));
+        arrays.count() > 1
+    }
+
     pub fn has_nil(&self) -> bool {
         self.members().contains(&Ty::Nil)
     }

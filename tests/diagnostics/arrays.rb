@@ -8,11 +8,11 @@ a = []
 b = [1, "x"]
 c = [nil]
 xs = [1, 2]
-puts xs[0]
+puts xs["0"]
 xs[0] = 3
 xs.fetch("0")
 xs << "s"
-xs.pop
+xs.shift
 d = [1] #: Array[String]
 e = [] #: Array[nil]
 f = [] #: Array[Shelf]
@@ -25,3 +25,6 @@ puts []
 def ret_void
   return []
 end
+xs[0, 1]
+xs.first(2)
+xs.pop(1)

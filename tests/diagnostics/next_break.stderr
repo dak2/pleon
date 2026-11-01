@@ -1,6 +1,6 @@
 tests/diagnostics/next_break.rb:4:3: error: `next` in a loop takes no value
 tests/diagnostics/next_break.rb:8:3: error: `break` in a loop takes no value
 tests/diagnostics/next_break.rb:10:23: error: `next` gives String, but the block gives Integer
-tests/diagnostics/next_break.rb:11:16: error: `break` gives String, but `times` returns Integer
+tests/diagnostics/next_break.rb:11:19: error: `break` gives Array[String], but `map` returns Array[Integer]
 tests/diagnostics/next_break.rb:12:1: error: the block of `select` must return bool, got Integer
 tests/diagnostics/next_break.rb:13:5: error: the block of `map` never gives a value
