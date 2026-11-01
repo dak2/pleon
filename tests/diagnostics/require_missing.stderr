@@ -1,0 +1,1 @@
+tests/diagnostics/require_missing.rb:1:1: error: cannot load `nope`: tests/diagnostics/nope.rb does not exist

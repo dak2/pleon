@@ -1,5 +1,5 @@
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use ruby_prism::{
     BlockNode, DefNode, InterpolatedStringNode, LocalVariableOperatorWriteNode,
@@ -211,7 +211,7 @@ pub enum Inst {
     },
     ConstClass {
         dst: Value,
-        pointers: Rc<[u32]>,
+        pointers: Arc<[u32]>,
     },
     // nil of a union: a null `Ptr` or a `Tagged` 0.
     ConstNil {
@@ -498,9 +498,25 @@ pub struct Function {
     pub blocks: Vec<Block>,
     pub value_reprs: Vec<Repr>,
     pub ret: Option<Repr>,
+    pub external: bool,
 }
 
 impl Function {
+    pub fn external(name: impl Into<String>, has_self: bool, sig: &crate::types::FnSig) -> Self {
+        let mut f = Function::new(name);
+        f.external = true;
+        f.ret = sig.ret.value_repr();
+        let reprs = has_self
+            .then_some(Repr::Ptr)
+            .into_iter()
+            .chain(sig.params.iter().filter_map(Ty::value_repr));
+        for r in reprs {
+            let v = f.new_value(r);
+            f.blocks[0].params.push(v);
+        }
+        f
+    }
+
     pub fn new(name: impl Into<String>) -> Self {
         Function {
             name: name.into(),
@@ -539,6 +555,12 @@ impl Function {
     fn validate_inner(&self) -> Result<(), String> {
         if self.blocks.is_empty() {
             return Err("no blocks".into());
+        }
+        if self.external {
+            return match &self.blocks[..] {
+                [entry] if entry.insts.is_empty() => Ok(()),
+                _ => Err("an external function has a body".into()),
+            };
         }
         self.validate_shape()?;
         self.validate_dominance()
@@ -1221,6 +1243,20 @@ impl fmt::Display for Inst {
 
 impl fmt::Display for Function {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.external {
+            write!(f, "extern fn {}(", self.name)?;
+            for (j, &p) in self.params().iter().enumerate() {
+                if j > 0 {
+                    f.write_str(", ")?;
+                }
+                write!(f, "{:?}", self.repr(p))?;
+            }
+            f.write_str(")")?;
+            if let Some(r) = self.ret {
+                write!(f, " -> {r:?}")?;
+            }
+            return writeln!(f);
+        }
         writeln!(f, "fn {} {{", self.name)?;
         for (i, block) in self.blocks.iter().enumerate() {
             write!(f, "{}", BlockId(i as u32))?;
@@ -1274,7 +1310,10 @@ pub fn lower_unit(
     debug_assert!(nodes.next().is_none());
     let mut cx = Lower::new(&checked.table, &defs, Function::new(name));
     for stmt in &unit.statements() {
-        if stmt.as_def_node().is_none() && stmt.as_class_node().is_none() {
+        if stmt.as_def_node().is_none()
+            && stmt.as_class_node().is_none()
+            && front::require_path(&stmt).is_none()
+        {
             cx.expr(&stmt);
         }
     }
@@ -1294,6 +1333,10 @@ pub fn lower_unit(
             (DefKind::Writer(offset), _) => accessor(info, &name, offset, true),
             (DefKind::Def, None) => unreachable!("a def has its node"),
         });
+    }
+    for e in &checked.table.externs {
+        let name = method_symbol(e.class.as_ref().map(|c| &*c.1), &e.name);
+        funcs.push(Function::external(name, e.class.is_some(), &e.decl.sig));
     }
     funcs
 }
@@ -1835,10 +1878,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.new_(new, operands));
         }
         let res = self.resolved(node);
-        let class_method = res
-            .0
-            .def_index()
-            .is_some_and(|i| self.table.defs[i].class.is_some());
+        let class_method = match (res.0.def_index(), res.0.extern_index()) {
+            (Some(i), _) => self.table.defs[i].class.is_some(),
+            (_, Some(i)) => self.table.externs[i].class.is_some(),
+            _ => false,
+        };
         let recv = match receiver {
             Some(r) => self.expr(&r),
             None if class_method => Some(self.self_val.expect("checked call inside a class")),
@@ -2200,13 +2244,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::Alloc,
             args: smallvec![size, class, class_desc],
         });
-        if let Some(i) = new.init {
+        if let Some(init) = new.init {
             let mut operands = Args::with_capacity(args.len() + 1);
             operands.push(obj);
             operands.extend(args);
             self.push(Inst::CallStatic {
                 dst: None,
-                func: FuncId(i as u32 + 1),
+                func: self.func_id(init),
                 args: operands,
             });
         }
@@ -2228,6 +2272,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.push(Inst::IvarSet { obj, offset, val });
     }
 
+    // Not by name: f0 is the unit's top level, then its defs, then the
+    // declarations of methods other units define.
+    fn func_id(&self, method: MethodId) -> FuncId {
+        let index = match (method.def_index(), method.extern_index()) {
+            (Some(i), _) => i,
+            (_, Some(i)) => self.table.defs.len() + i,
+            _ => unreachable!("only user methods are called by FuncId"),
+        };
+        FuncId(index as u32 + 1)
+    }
+
     fn resolved(&self, node: &Node<'pr>) -> (MethodId, u32) {
         let res = &self.table.calls[&NodeId::of(node)];
         (res.method, res.overload)
@@ -2239,13 +2294,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         (method, overload): (MethodId, u32),
         operands: &[Value],
     ) -> Option<Value> {
-        if let Some(i) = method.def_index() {
-            let decl = &self.table.defs[i].decl;
+        let decl = match (method.def_index(), method.extern_index()) {
+            (Some(i), _) => Some(&self.table.defs[i].decl),
+            (_, Some(i)) => Some(&self.table.externs[i].decl),
+            _ => None,
+        };
+        if let Some(decl) = decl {
             let ret = decl.sig.ret.value_repr();
             let dst = ret.map(|r| self.f.new_value(r));
             self.push(Inst::CallStatic {
                 dst,
-                func: FuncId(i as u32 + 1),
+                func: self.func_id(method),
                 args: operands.iter().copied().collect(),
             });
             return dst;
@@ -2984,6 +3043,11 @@ pub mod tests {
                 let src = std::fs::read(rb).unwrap();
                 let path = expect::rel(rb);
                 let unit = front::parse(&path, &src).unwrap();
+                // Not lowered here: following requires is the CLI's, and
+                // tests/cli.rs runs these through it.
+                if !front::requires(&unit).is_empty() {
+                    return None;
+                }
                 let checked =
                     check::check_unit(&unit, &env).unwrap_or_else(|d| panic!("{path}: {d:?}"));
                 let funcs = lower_unit(&unit, &checked, "main", |c, m| match c {

@@ -124,7 +124,12 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         in_def: false,
         in_class: false,
     };
+    let mut leading = true;
     for stmt in &unit.statements() {
+        leading = leading && require_path(&stmt).is_some();
+        if leading {
+            continue;
+        }
         if let Some(def) = stmt.as_def_node() {
             v.def(&stmt, &def);
         } else if let Some(class) = stmt.as_class_node() {
@@ -134,6 +139,30 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         }
     }
     v.diags
+}
+
+// Not anywhere in the file: requires run before the file's own code, so the
+// glue unit can initialize files in dependency order.
+pub fn require_path<'pr>(stmt: &Node<'pr>) -> Option<&'pr [u8]> {
+    let call = stmt.as_call_node()?;
+    if call.name().as_slice() != b"require_relative"
+        || call.receiver().is_some()
+        || call.block().is_some()
+    {
+        return None;
+    }
+    let args = call.arguments()?.arguments();
+    let s = args.first()?.as_string_node().filter(|_| args.len() == 1)?;
+    let raw = s.content_loc().as_slice();
+    // Not `unescaped`: it borrows the node, and escapes in a path are rare.
+    (raw == s.unescaped()).then_some(raw)
+}
+
+pub fn requires<'pr>(unit: &'pr SourceUnit<'_>) -> Vec<(&'pr [u8], u32)> {
+    unit.statements()
+        .iter()
+        .map_while(|s| require_path(&s).map(|p| (p, s.location().start())))
+        .collect()
 }
 
 // Not a ClassNode accessor: Prism gives the body as a generic node.
@@ -455,6 +484,17 @@ impl Validator<'_, '_> {
         if let Some(c) = forbidden_call(&name) {
             return self.error_at(&at, format!("{}: `{name}` is not allowed", c.code()));
         }
+        if receiver_less(call) && name == "require_relative" {
+            let msg =
+                "`require_relative` is only supported at the top of a file, with a string literal";
+            return self.error_at(&at, msg);
+        }
+        if receiver_less(call) && name == "require" {
+            return self.error_at(
+                &at,
+                "`require` is not supported yet; use `require_relative`",
+            );
+        }
         let arguments = call.arguments();
         let args = arguments.as_ref().map(|a| a.arguments());
         let receiver = call.receiver();
@@ -701,6 +741,10 @@ pub fn forbidden_call(name: &str) -> Option<Constraint> {
     }
 }
 
+fn receiver_less(call: &CallNode<'_>) -> bool {
+    call.receiver().is_none()
+}
+
 pub fn is_dynamic_dispatch(name: &str) -> bool {
     matches!(name, "send" | "public_send" | "__send__")
 }
@@ -748,6 +792,11 @@ mod tests {
             .iter()
             .filter_map(|rb| {
                 let src = std::fs::read_to_string(rb).unwrap();
+                // Not checked here: following requires is the CLI's, and
+                // tests/cli.rs runs these through it.
+                if parse("", src.as_bytes()).is_ok_and(|u| !requires(&u).is_empty()) {
+                    return None;
+                }
                 let actual = diagnose(&expect::rel(rb), &src);
                 expect::assert_expect(&rb.with_extension("stderr"), &actual).err()
             })

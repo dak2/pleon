@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use ruby_prism::{CallNode, Node, StatementsNode, Visit};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::diag::Diagnostic;
@@ -70,13 +70,25 @@ impl MethodId {
     pub const ARRAY_POP: MethodId = MethodId(34);
 
     const FIRST_DEF: u32 = 1 << 16;
+    const FIRST_EXTERN: u32 = 1 << 28;
 
     pub fn def(index: usize) -> Self {
         MethodId(Self::FIRST_DEF + index as u32)
     }
 
+    pub fn external(index: usize) -> Self {
+        MethodId(Self::FIRST_EXTERN + index as u32)
+    }
+
     pub fn def_index(self) -> Option<usize> {
-        self.0.checked_sub(Self::FIRST_DEF).map(|i| i as usize)
+        (self.0 < Self::FIRST_EXTERN)
+            .then(|| self.0.checked_sub(Self::FIRST_DEF))
+            .flatten()
+            .map(|i| i as usize)
+    }
+
+    pub fn extern_index(self) -> Option<usize> {
+        self.0.checked_sub(Self::FIRST_EXTERN).map(|i| i as usize)
     }
 }
 
@@ -293,13 +305,53 @@ pub struct DefInfo {
 pub struct NewInfo {
     pub class_id: u32,
     pub size: u32,
-    pub pointers: Rc<[u32]>,
-    pub init: Option<usize>,
+    pub pointers: std::sync::Arc<[u32]>,
+    pub init: Option<MethodId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternInfo {
+    pub name: String,
+    pub class: Option<(ClassId, Rc<str>)>,
+    pub decl: MethodDecl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Key {
+    Method(Option<Rc<str>>, Rc<str>),
+    Class(Rc<str>),
+}
+
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Key::Method(Some(c), m) => write!(f, "{c}#{m}"),
+            Key::Method(None, m) | Key::Class(m) => f.write_str(m),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Import {
+    pub key: Key,
+    pub at: Diagnostic,
+    pub declared: Rc<str>,
+}
+
+// Not the type table: linking needs only names, sites and what each
+// definition reaches outside its unit.
+#[derive(Debug, Default)]
+pub struct Interface {
+    pub defines: Vec<(Key, Diagnostic)>,
+    pub imports: Vec<Import>,
+    pub reach: Vec<Box<[u32]>>,
+    pub top: Box<[u32]>,
 }
 
 #[derive(Debug, Default)]
 pub struct TypeTable {
     pub defs: Vec<DefInfo>,
+    pub externs: Vec<ExternInfo>,
     pub node_types: FxHashMap<NodeId, Ty>,
     pub calls: FxHashMap<NodeId, Resolution>,
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
@@ -321,14 +373,29 @@ pub struct TypeTable {
 pub struct Checked {
     pub table: TypeTable,
     pub referenced_decls: Vec<String>,
+    pub interface: Interface,
 }
 
 // Not a result struct with diagnostics beside the table: a table from a unit
 // that failed to check is incomplete, and nothing should be able to lower it.
 pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
+    let collected = collect(unit, env)?;
+    let program = collected.defines().collect();
+    collected.check(&program)
+}
+
+pub struct Collected<'a, 'u>(Checker<'a, 'u>);
+
+// Not checked in one pass: whether a method declared in RBS is defined
+// depends on every unit's defs.
+pub fn collect<'a, 'u>(
+    unit: &'a SourceUnit<'u>,
+    env: &'a Env,
+) -> Result<Collected<'a, 'u>, Vec<Diagnostic>> {
     let mut cx = Checker {
         unit,
         env,
+        program: None,
         checked: Checked::default(),
         diagnostics: Vec::new(),
         locals: Locals::default(),
@@ -345,33 +412,56 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
         current: None,
         block_calls: Vec::new(),
         jumps: Vec::new(),
+        imports: FxHashMap::default(),
+        extern_methods: FxHashMap::default(),
+        extern_keys: Vec::new(),
+        define_keys: Vec::new(),
+        refs: Vec::new(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
         return Err(cx.diagnostics);
     }
     cx.collect_defs();
-    for stmt in &unit.statements() {
-        if let Some(def) = stmt.as_def_node() {
-            cx.def(&stmt, &def, None);
-        } else if let Some(class) = stmt.as_class_node() {
-            let Some(c) = cx.defined_class(&stmt, &class) else {
-                continue;
-            };
-            for d in front::class_body(&class) {
-                if let Some(def) = d.as_def_node() {
-                    cx.def(&d, &def, Some(c));
-                }
-            }
-        } else {
-            cx.expr(&stmt, false);
-        }
+    cx.define_keys = cx.define_keys();
+    Ok(Collected(cx))
+}
+
+impl<'a, 'u> Collected<'a, 'u> {
+    pub fn defines(&self) -> impl Iterator<Item = Key> + '_ {
+        self.0.define_keys.iter().cloned()
     }
-    cx.recursive_blocks();
-    if cx.diagnostics.is_empty() {
-        Ok(cx.checked)
-    } else {
-        Err(cx.diagnostics)
+
+    pub fn check(self, program: &'a FxHashSet<Key>) -> Result<Checked, Vec<Diagnostic>> {
+        let mut cx = self.0;
+        cx.program = Some(program);
+        let unit = cx.unit;
+        for stmt in &unit.statements() {
+            if front::require_path(&stmt).is_some() {
+                continue;
+            }
+            if let Some(def) = stmt.as_def_node() {
+                cx.def(&stmt, &def, None);
+            } else if let Some(class) = stmt.as_class_node() {
+                let Some(c) = cx.defined_class(&stmt, &class) else {
+                    continue;
+                };
+                for d in front::class_body(&class) {
+                    if let Some(def) = d.as_def_node() {
+                        cx.def(&d, &def, Some(c));
+                    }
+                }
+            } else {
+                cx.expr(&stmt, false);
+            }
+        }
+        cx.recursive_blocks();
+        if cx.diagnostics.is_empty() {
+            cx.interface();
+            Ok(cx.checked)
+        } else {
+            Err(cx.diagnostics)
+        }
     }
 }
 
@@ -399,9 +489,17 @@ type Split = (Facts, Facts);
 
 type DefEntry = (Option<ClassId>, usize, u32);
 
+#[derive(Debug, Clone, Copy)]
+enum Ref {
+    Def(usize),
+    Class(usize),
+    Import(u32),
+}
+
 struct Checker<'a, 'u> {
     unit: &'a SourceUnit<'u>,
     env: &'a Env,
+    program: Option<&'a FxHashSet<Key>>,
     checked: Checked,
     diagnostics: Vec<Diagnostic>,
     locals: Locals,
@@ -416,6 +514,11 @@ struct Checker<'a, 'u> {
     class_items: Vec<(ClassId, u32)>,
     latest: Vec<usize>,
     current: Option<usize>,
+    imports: FxHashMap<Key, u32>,
+    extern_methods: FxHashMap<Option<ClassId>, FxHashMap<Rc<str>, usize>>,
+    extern_keys: Vec<Key>,
+    define_keys: Vec<Key>,
+    refs: Vec<(Option<usize>, Ref)>,
     // (caller def, callee def) for each call that passes a block.
     block_calls: Vec<(usize, usize)>,
     jumps: Vec<Jumps>,
@@ -1120,22 +1223,30 @@ impl<'a> Checker<'a, '_> {
             let msg = format!("`{name}` has no RBS declaration; declare `class {name}` under sig/");
             return self.error(node, msg);
         };
-        let decl = self.env.class(c);
-        let Some(&(item, _)) = self.classes.get(&c) else {
-            let msg = format!("`{name}` is declared at {} but not defined", decl.site);
-            return self.error(node, msg);
-        };
-        self.ordered(node, item)?;
+        let env = self.env;
+        let decl = env.class(c);
+        match self.classes.get(&c) {
+            Some(&(item, _)) => {
+                self.ordered(node, item)?;
+                let k = item - self.checked.table.defs.len();
+                self.refs.push((self.current, Ref::Class(k)));
+            }
+            None => {
+                let key = Key::Class(Rc::clone(&decl.name));
+                if !self.defined(&key) {
+                    let msg = format!("`{name}` is declared at {} but not defined", decl.site);
+                    return self.error(node, msg);
+                }
+                self.import(node, key, &decl.site);
+            }
+        }
         let (init, params) = match decl.methods.get("initialize") {
             Some(m) => {
-                let Some((i, _)) = self.def_entry(Some(c), "initialize") else {
-                    let msg = format!(
-                        "`{name}#initialize` is declared at {} but not defined",
-                        m.site
-                    );
-                    return self.error(node, msg);
+                let init = match self.def_entry(Some(c), "initialize") {
+                    Some((i, _)) => MethodId::def(i),
+                    None => self.extern_method(node, Some(c), "initialize", m)?,
                 };
-                (Some(i), m.sig.params.as_slice())
+                (Some(init), m.sig.params.as_slice())
             }
             None => (None, &[][..]),
         };
@@ -1210,18 +1321,152 @@ impl<'a> Checker<'a, '_> {
         decl: &MethodDecl,
         used: bool,
     ) -> Option<MethodId> {
-        let Some((index, _)) = self.def_entry(class, name) else {
-            let msg = format!("`{name}` is declared at {} but not defined", decl.site);
-            return self.error(node, msg);
-        };
-        self.ordered(node, index)?;
         if decl.void && used {
             return self.error(
                 node,
                 format!("`{name}` returns void; its value cannot be used"),
             );
         }
+        let Some((index, _)) = self.def_entry(class, name) else {
+            return self.extern_method(node, class, name, decl);
+        };
+        self.ordered(node, index)?;
+        self.refs.push((self.current, Ref::Def(index)));
         Some(MethodId::def(index))
+    }
+
+    // Not checked here: whether another unit defines it, and loads first,
+    // is up to linking, which sees every unit's interface.
+    fn extern_method(
+        &mut self,
+        node: &Node<'_>,
+        class: Option<ClassId>,
+        name: &str,
+        decl: &MethodDecl,
+    ) -> Option<MethodId> {
+        if decl.block.is_some() {
+            let msg =
+                format!("`{name}` takes a block, so it must be defined in the file that calls it");
+            return self.error(node, msg);
+        }
+        if let Some(&index) = self.extern_methods.get(&class).and_then(|m| m.get(name)) {
+            let key = self.extern_keys[index].clone();
+            self.import(node, key, &decl.site);
+            return Some(MethodId::external(index));
+        }
+        let class_id = class;
+        let class = class.map(|c| (c, Rc::clone(&self.env.class(c).name)));
+        let name_rc: Rc<str> = Rc::from(name);
+        let key = Key::Method(class.as_ref().map(|c| Rc::clone(&c.1)), Rc::clone(&name_rc));
+        if !self.defined(&key) {
+            let label = match (&class, name) {
+                (Some((_, c)), "initialize") => format!("{c}#initialize"),
+                _ => name.to_string(),
+            };
+            let msg = format!("`{label}` is declared at {} but not defined", decl.site);
+            return self.error(node, msg);
+        }
+        self.import(node, key.clone(), &decl.site);
+        let index = self.checked.table.externs.len();
+        self.extern_methods
+            .entry(class_id)
+            .or_default()
+            .insert(name_rc, index);
+        self.extern_keys.push(key);
+        self.checked.table.externs.push(ExternInfo {
+            name: name.to_string(),
+            class,
+            decl: decl.clone(),
+        });
+        Some(MethodId::external(index))
+    }
+
+    fn define_keys(&self) -> Vec<Key> {
+        let defs = (self.checked.table.defs.iter()).map(|d| {
+            let class = d.class.as_ref().map(|c| Rc::clone(&c.1));
+            Key::Method(class, Rc::from(d.name.as_str()))
+        });
+        let classes =
+            (self.class_items.iter()).map(|&(c, _)| Key::Class(Rc::clone(&self.env.class(c).name)));
+        defs.chain(classes).collect()
+    }
+
+    fn defined(&self, key: &Key) -> bool {
+        self.program
+            .expect("bodies are checked with the program")
+            .contains(key)
+    }
+
+    fn import(&mut self, node: &Node<'_>, key: Key, declared: &Rc<str>) {
+        let next = self.checked.interface.imports.len() as u32;
+        let index = *self.imports.entry(key.clone()).or_insert(next);
+        if index == next {
+            self.checked.interface.imports.push(Import {
+                key,
+                at: self.unit.error(node, String::new()),
+                declared: Rc::clone(declared),
+            });
+        }
+        self.refs.push((self.current, Ref::Import(index)));
+    }
+
+    // Not the call graph `latest` holds: that one is built by name before
+    // bodies are checked; this one is from resolved calls.
+    fn interface(&mut self) {
+        let table = &self.checked.table;
+        let defs = table.defs.len();
+        let nodes = defs + self.class_items.len() + 1;
+        let top = nodes - 1;
+        let mut edges: Vec<SmallVec<[Ref; 4]>> = vec![SmallVec::new(); nodes];
+        for &(from, to) in &self.refs {
+            edges[from.unwrap_or(top)].push(to);
+        }
+        for (k, &(c, _)) in self.class_items.iter().enumerate() {
+            if let Some((i, _)) = self.def_entry(Some(c), "initialize") {
+                edges[defs + k].push(Ref::Def(i));
+            }
+        }
+        let mut seen = vec![false; nodes];
+        let mut touched = Vec::new();
+        let mut stack = Vec::new();
+        let mut reach = |root: usize| -> Box<[u32]> {
+            for n in touched.drain(..) {
+                seen[n] = false;
+            }
+            seen[root] = true;
+            touched.push(root);
+            stack.push(root);
+            let mut out = Vec::new();
+            while let Some(n) = stack.pop() {
+                for &r in &edges[n] {
+                    let next = match r {
+                        Ref::Def(i) => i,
+                        Ref::Class(k) => defs + k,
+                        Ref::Import(i) => {
+                            out.push(i);
+                            continue;
+                        }
+                    };
+                    if !std::mem::replace(&mut seen[next], true) {
+                        touched.push(next);
+                        stack.push(next);
+                    }
+                }
+            }
+            out.sort_unstable();
+            out.dedup();
+            out.into()
+        };
+        let mut interface = std::mem::take(&mut self.checked.interface);
+        interface.reach = (0..top).map(&mut reach).collect();
+        interface.top = reach(top);
+        let starts =
+            (table.defs.iter().map(|d| d.node.start)).chain(self.class_items.iter().map(|c| c.1));
+        interface.defines = (self.define_keys.iter().cloned())
+            .zip(starts)
+            .map(|(key, start)| (key, self.unit.error_offset(start, String::new())))
+            .collect();
+        self.checked.interface = interface;
     }
 
     fn call(

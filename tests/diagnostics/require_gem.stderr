@@ -1,0 +1,1 @@
+tests/diagnostics/require_gem.rb:1:1: error: `require` is not supported yet; use `require_relative`

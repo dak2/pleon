@@ -182,6 +182,98 @@ fn build_writes_executable() {
 }
 
 #[test]
+fn build_writes_one_object_per_file() {
+    let dir = std::env::temp_dir().join(format!("pleon-multi-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("pleon.toml"), "").unwrap();
+    std::fs::write(
+        dir.join("sig/lib.rbs"),
+        "class Object\n  def add: (Integer a, Integer b) -> Integer\nend\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("lib/add.rb"), "def add(a, b)\n  a + b\nend\n").unwrap();
+    std::fs::write(
+        dir.join("main.rb"),
+        "require_relative \"lib/add\"\nputs add(1, 2)\n",
+    )
+    .unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["run", "main.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(text(&out.stdout), "3\n", "{}", text(&out.stderr));
+    for obj in ["main.rb.o", "lib/add.rb.o", "main.rb.glue.o"] {
+        assert!(
+            dir.join(".pleon-cache/debug/obj").join(obj).is_file(),
+            "{obj}"
+        );
+    }
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "--emit", "mir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(read(dir.join("main.mir")).contains("extern fn"));
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "--emit", "llvm-ir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ir = read(dir.join("main.ll"));
+    assert!(ir.contains("define"), "{ir}");
+    assert!(!ir.contains("declare i64 @add"), "{ir}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn build_refuses_to_overwrite_a_required_source() {
+    let dir = std::env::temp_dir().join(format!("pleon-clobber-req-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.rb"), "puts 1\n").unwrap();
+    std::fs::write(dir.join("main.rb"), "require_relative \"lib\"\n").unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "-o", "lib.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("would overwrite the source"));
+    assert_eq!(read(dir.join("lib.rb")), "puts 1\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn require_outside_the_project_root_is_a_user_error() {
+    let dir = std::env::temp_dir().join(format!("pleon-outside-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("proj")).unwrap();
+    std::fs::create_dir_all(dir.join("shared")).unwrap();
+    std::fs::write(dir.join("proj/pleon.toml"), "").unwrap();
+    std::fs::write(dir.join("shared/util.rb"), "puts 1\n").unwrap();
+    std::fs::write(
+        dir.join("proj/a.rb"),
+        "require_relative \"../shared/util\"\n",
+    )
+    .unwrap();
+    let out = pleon()
+        .current_dir(dir.join("proj"))
+        .args(["run", "a.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(
+        stderr.contains("a.rb:1:1: error: ") && stderr.contains("is outside the project root"),
+        "{stderr}"
+    );
+    assert!(!dir.join("shared/util.rb.o").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn missing_file_is_a_user_error() {
     let out = pleon().args(["check", "no/such/file.rb"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));

@@ -1,0 +1,1 @@
+tests/diagnostics/require/early.rb:1:6: error: `late_value` is called before tests/diagnostics/require/late_lib.rb is loaded; require_relative it first
