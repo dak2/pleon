@@ -3341,13 +3341,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         if joined.untaggable() {
             let clashing: Vec<_> = breaks
                 .iter()
-                .filter(|b| {
-                    b.ty != ret
-                        && self
-                            .env
-                            .union([b.ty.clone(), ret.clone()])
-                            .untaggable()
-                })
+                .filter(|b| b.ty != ret && self.env.union([b.ty.clone(), ret.clone()]).untaggable())
                 .collect();
             for JumpOut { at, ty, .. } in clashing {
                 let msg = format!(
