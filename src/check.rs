@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -68,6 +67,26 @@ impl MethodId {
     pub const ARRAY_FIRST: MethodId = MethodId(32);
     pub const ARRAY_LAST: MethodId = MethodId(33);
     pub const ARRAY_POP: MethodId = MethodId(34);
+    pub const FLOAT_ADD: MethodId = MethodId(35);
+    pub const FLOAT_SUB: MethodId = MethodId(36);
+    pub const FLOAT_MUL: MethodId = MethodId(37);
+    pub const FLOAT_DIV: MethodId = MethodId(38);
+    pub const FLOAT_MOD: MethodId = MethodId(39);
+    pub const FLOAT_LT: MethodId = MethodId(40);
+    pub const FLOAT_LE: MethodId = MethodId(41);
+    pub const FLOAT_GT: MethodId = MethodId(42);
+    pub const FLOAT_GE: MethodId = MethodId(43);
+    pub const FLOAT_EQ: MethodId = MethodId(44);
+    pub const FLOAT_NE: MethodId = MethodId(45);
+    pub const FLOAT_NEG: MethodId = MethodId(46);
+    pub const FLOAT_TO_S: MethodId = MethodId(47);
+    pub const FLOAT_TO_I: MethodId = MethodId(48);
+    pub const FLOAT_FLOOR: MethodId = MethodId(49);
+    pub const FLOAT_CEIL: MethodId = MethodId(50);
+    pub const FLOAT_ROUND: MethodId = MethodId(51);
+    pub const FLOAT_ABS: MethodId = MethodId(52);
+    pub const INTEGER_TO_F: MethodId = MethodId(53);
+    pub const MATH_SQRT: MethodId = MethodId(54);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -97,6 +116,10 @@ pub const PUTS_BOOL: u32 = 1;
 pub const PUTS_STRING: u32 = 2;
 pub const PUTS_ARRAY: u32 = 3;
 pub const PUTS_UNION: u32 = 4;
+pub const PUTS_FLOAT: u32 = 5;
+
+pub const WITH_SAME: u32 = 0;
+pub const WITH_OTHER: u32 = 1;
 
 // Not looked up in RBS: loading lands in C2.
 // Not an `FnSig`: built-ins take at most one argument, and `Sigs` shares one
@@ -133,6 +156,51 @@ const fn builtin_row(
 const fn int_op(name: &'static str, method: MethodId, ret: Ty) -> Builtin {
     builtin_row(Some(Ty::Int), name, Some(Ty::Int), ret, method, None)
 }
+
+const fn numeric(
+    receiver: Ty,
+    name: &'static str,
+    param: Ty,
+    method: MethodId,
+    overload: u32,
+    ret: Ty,
+) -> Builtin {
+    Builtin {
+        receiver: Some(receiver),
+        name,
+        param: Some(param),
+        ret,
+        method,
+        overload,
+        runtime: None,
+    }
+}
+
+// Not one row per pair: each Float operator takes Float or Integer, and an
+// Integer operator taking a Float returns a Float, like Ruby's coercion.
+macro_rules! float_ops {
+    ($($name:literal => $int:ident, $float:ident, $ret:expr;)*) => {
+        [$(
+            numeric(Ty::Float, $name, Ty::Float, MethodId::$float, WITH_SAME, $ret),
+            numeric(Ty::Float, $name, Ty::Int, MethodId::$float, WITH_OTHER, $ret),
+            numeric(Ty::Int, $name, Ty::Float, MethodId::$int, WITH_OTHER, $ret),
+        )*]
+    };
+}
+
+static FLOAT_OPS: [Builtin; 33] = float_ops! {
+    "+" => INTEGER_ADD, FLOAT_ADD, Ty::Float;
+    "-" => INTEGER_SUB, FLOAT_SUB, Ty::Float;
+    "*" => INTEGER_MUL, FLOAT_MUL, Ty::Float;
+    "/" => INTEGER_DIV, FLOAT_DIV, Ty::Float;
+    "%" => INTEGER_MOD, FLOAT_MOD, Ty::Float;
+    "<" => INTEGER_LT, FLOAT_LT, Ty::Bool;
+    "<=" => INTEGER_LE, FLOAT_LE, Ty::Bool;
+    ">" => INTEGER_GT, FLOAT_GT, Ty::Bool;
+    ">=" => INTEGER_GE, FLOAT_GE, Ty::Bool;
+    "==" => INTEGER_EQ, FLOAT_EQ, Ty::Bool;
+    "!=" => INTEGER_NE, FLOAT_NE, Ty::Bool;
+};
 
 const fn unary(
     receiver: Ty,
@@ -213,37 +281,56 @@ const BUILTINS: &[Builtin] = &[
     puts(Ty::Int, PUTS_INT, RuntimeFn::PutsI64),
     puts(Ty::Bool, PUTS_BOOL, RuntimeFn::PutsBool),
     puts(Ty::String, PUTS_STRING, RuntimeFn::PutsStr),
+    puts(Ty::Float, PUTS_FLOAT, RuntimeFn::PutsF64),
+    unary(Ty::Float, "-@", MethodId::FLOAT_NEG, Ty::Float, None),
+    unary(
+        Ty::Float,
+        "to_s",
+        MethodId::FLOAT_TO_S,
+        Ty::String,
+        Some(RuntimeFn::FloatToS),
+    ),
+    unary(Ty::Float, "to_i", MethodId::FLOAT_TO_I, Ty::Int, None),
+    unary(Ty::Float, "floor", MethodId::FLOAT_FLOOR, Ty::Int, None),
+    unary(Ty::Float, "ceil", MethodId::FLOAT_CEIL, Ty::Int, None),
+    unary(Ty::Float, "round", MethodId::FLOAT_ROUND, Ty::Int, None),
+    unary(Ty::Float, "abs", MethodId::FLOAT_ABS, Ty::Float, None),
+    unary(Ty::Int, "to_f", MethodId::INTEGER_TO_F, Ty::Float, None),
 ];
 
+fn builtins() -> impl Iterator<Item = &'static Builtin> + Clone {
+    BUILTINS.iter().chain(&FLOAT_OPS)
+}
+
+type NamedRows = SmallVec<[&'static Builtin; 4]>;
+
+static BY_NAME: LazyLock<FxHashMap<&'static str, NamedRows>> = LazyLock::new(|| {
+    let mut m = FxHashMap::<&'static str, NamedRows>::default();
+    for b in builtins() {
+        m.entry(b.name).or_default().push(b);
+    }
+    m
+});
+
 pub fn arity(name: &str) -> Option<(bool, usize)> {
-    static ARITIES: LazyLock<HashMap<&'static str, (bool, usize)>> = LazyLock::new(|| {
-        let mut m = HashMap::new();
-        for b in BUILTINS {
-            m.entry(b.name)
-                .or_insert((b.receiver.is_some(), usize::from(b.param.is_some())));
-        }
-        m
-    });
-    ARITIES.get(name).copied()
+    let b = BY_NAME.get(name)?.first()?;
+    Some((b.receiver.is_some(), usize::from(b.param.is_some())))
 }
 
 pub fn builtin_for(method: MethodId, overload: u32) -> Option<&'static Builtin> {
-    BUILTINS
-        .iter()
-        .find(|b| b.method == method && b.overload == overload)
+    builtins().find(|b| b.method == method && b.overload == overload)
 }
 
 fn builtin(receiver: Option<&Ty>, name: &str, arg: Option<&Ty>) -> Option<&'static Builtin> {
-    let mut rows = BUILTINS
+    let mut rows = BY_NAME
+        .get(name)?
         .iter()
-        .filter(|b| b.name == name && b.receiver.as_ref() == receiver);
-    if receiver.is_none() && name == "puts" {
-        return rows
-            .clone()
-            .find(|b| b.param.as_ref() == arg)
-            .or_else(|| rows.next());
-    }
-    rows.next()
+        .copied()
+        .filter(|b| b.receiver.as_ref() == receiver);
+    // Not the first row alone: `puts` and numeric operators overload on the argument.
+    rows.clone()
+        .find(|b| b.param.as_ref() == arg)
+        .or_else(|| rows.next())
 }
 
 #[derive(Default)]
@@ -1013,6 +1100,8 @@ impl<'a> Checker<'a, '_> {
         let ty =
             if node.as_integer_node().is_some() {
                 Ty::Int
+            } else if node.as_float_node().is_some() {
+                Ty::Float
             } else if node.as_true_node().is_some() || node.as_false_node().is_some() {
                 Ty::Bool
             } else if node.as_nil_node().is_some() {
@@ -1028,7 +1117,7 @@ impl<'a> Checker<'a, '_> {
                         .and_then(|s| s.body().first());
                     match embedded.map(|e| (self.expr(&e, true), e)) {
                         None => {}
-                        Some((Some(Ty::Int | Ty::String), _)) => {}
+                        Some((Some(Ty::Int | Ty::Float | Ty::String), _)) => {}
                         Some((Some(ty), e)) => {
                             let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
                             ok = self.error::<()>(&e, msg).is_some();
@@ -1132,7 +1221,14 @@ impl<'a> Checker<'a, '_> {
                     .map(|a| a.arguments().iter().collect())
                     .unwrap_or_default();
                 let receiver = call.receiver();
-                if let Some(class) = receiver.as_ref().and_then(|r| r.as_constant_read_node()) {
+                if front::is_math_sqrt(&call) {
+                    if call.block().is_some() {
+                        return self.error(node, "`Math.sqrt` does not take a block");
+                    }
+                    self.math_sqrt(node, &args)?
+                } else if let Some(class) =
+                    receiver.as_ref().and_then(|r| r.as_constant_read_node())
+                {
                     if call.block().is_some() {
                         let on = String::from_utf8_lossy(class.name().as_slice());
                         return self
@@ -1263,6 +1359,31 @@ impl<'a> Checker<'a, '_> {
         };
         record(&mut self.checked.table.news, node, info);
         Some(Ty::Instance(c, Box::new([])))
+    }
+
+    fn math_sqrt(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
+        let [arg] = args else {
+            return self.error(node, "`Math.sqrt` takes exactly one argument");
+        };
+        let overload = match self.expr(arg, true)? {
+            Ty::Float => WITH_SAME,
+            Ty::Int => WITH_OTHER,
+            t => {
+                let msg = format!(
+                    "`Math.sqrt` expects Float or Integer, got {}",
+                    self.env.ruby_name(&t)
+                );
+                return self.error(arg, msg);
+            }
+        };
+        let sig = self.sigs.get(Some(&Ty::Float), &Ty::Float);
+        let resolution = Resolution {
+            method: MethodId::MATH_SQRT,
+            overload,
+            sig,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(Ty::Float)
     }
 
     // Not only the callee itself: Ruby raises when any method it reaches is
@@ -1581,6 +1702,8 @@ impl<'a> Checker<'a, '_> {
                 b.overload,
                 self.sigs.get(b.param.as_ref(), &b.ret),
             )
+        } else if site.receiver.is_none() && arity(name).is_some_and(|(needs, _)| needs) {
+            return self.error(node, format!("`{name}` needs a receiver"));
         } else {
             let on = site.receiver.map(|t| format!(" for {}", env.ruby_name(&t)));
             return self.error(
@@ -1959,7 +2082,7 @@ impl<'a> Checker<'a, '_> {
             return Some(ret);
         }
         let joined = Ty::union(breaks.iter().map(|b| b.ty.clone()).chain([ret.clone()]));
-        if joined.holds_two_arrays() {
+        if joined.untaggable() {
             let arrays = breaks
                 .iter()
                 .filter(|b| matches!(b.ty, Ty::Array(_)) && b.ty != ret);
@@ -2489,7 +2612,7 @@ impl<'a> Checker<'a, '_> {
             Some(w) if t.fits(w) && e.fits(w) => w.clone(),
             _ => Ty::union([t.clone(), e.clone()]),
         };
-        if joined.holds_two_arrays() {
+        if joined.untaggable() {
             let msg = format!(
                 "branches have different types: {} and {}",
                 self.env.ruby_name(t),

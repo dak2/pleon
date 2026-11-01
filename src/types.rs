@@ -595,7 +595,7 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
             RbsNode::AnyType(_) => "`untyped` is not allowed; write the type",
             RbsNode::VoidType(_) => "`void` is only allowed as a return type",
             _ => {
-                "unsupported type; only Integer, String, bool, nil, Array[T] and declared classes are supported yet"
+                "unsupported type; only Integer, Float, String, bool, nil, Array[T] and declared classes are supported yet"
             }
         };
         Err((location(node), msg.to_string()))
@@ -613,6 +613,7 @@ fn resolve(env: &Env, node: &RbsNode<'_>) -> Result<Ty, (RBSLocationRange, Strin
             let (first, second) = (args.next(), args.next());
             match (top_level(&t.name()).as_deref(), first, second) {
                 (Some("Integer"), None, _) => Ok(Ty::Int),
+                (Some("Float"), None, _) => Ok(Ty::Float),
                 (Some("String"), None, _) => Ok(Ty::String),
                 (Some("Array"), Some(elem), None) => {
                     let elem = resolve(env, &elem)?;
@@ -821,9 +822,16 @@ impl Ty {
         }
     }
 
-    pub fn holds_two_arrays(&self) -> bool {
-        let arrays = self.members().iter().filter(|m| matches!(m, Ty::Array(_)));
+    // Not a tagged value: two arrays would be told apart only by element
+    // type, and a Float has no boxed form yet.
+    pub fn untaggable(&self) -> bool {
+        let Ty::Union(m) = self else {
+            return false;
+        };
+        let arrays = m.iter().filter(|t| matches!(t, Ty::Array(_)));
         arrays.count() > 1
+            || m.iter()
+                .any(|t| t.value_repr().is_some_and(|r| Boxed::of(r).is_none()))
     }
 
     pub fn has_nil(&self) -> bool {
@@ -871,13 +879,13 @@ mod tests {
     #[test]
     fn rejects_untyped_and_unsupported_types() {
         let (env, diags) =
-            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> Float\nend\n");
+            load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> Symbol\nend\n");
         assert!(env.object_methods.is_empty());
         assert_eq!(
             diags,
             [
                 "s.rbs:2:11: error: `untyped` is not allowed; write the type",
-                "s.rbs:3:16: error: unsupported type; only Integer, String, bool, nil, Array[T] and declared classes are supported yet",
+                "s.rbs:3:16: error: unsupported type; only Integer, Float, String, bool, nil, Array[T] and declared classes are supported yet",
             ]
         );
     }
@@ -895,7 +903,7 @@ mod tests {
             diags,
             [
                 "s.rbs:3:16: error: `Array[nil]` is not supported",
-                "s.rbs:4:16: error: unsupported type; only Integer, String, bool, nil, Array[T] and declared classes are supported yet",
+                "s.rbs:4:16: error: unsupported type; only Integer, Float, String, bool, nil, Array[T] and declared classes are supported yet",
             ]
         );
         assert_eq!(

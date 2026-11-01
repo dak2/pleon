@@ -16,10 +16,10 @@ use inkwell::targets::{
 };
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
-    BasicMetadataValueEnum, BasicValueEnum, FunctionValue, GlobalValue, IntValue, PhiValue,
-    PointerValue,
+    BasicMetadataValueEnum, BasicValueEnum, FloatValue, FunctionValue, GlobalValue, IntValue,
+    PhiValue, PointerValue,
 };
-use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
+use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
     CLASS_INTEGER, CLASS_STRING, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray, RInteger,
     RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
@@ -27,7 +27,7 @@ use pleon_runtime::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use crate::mir::{self, BlockId, Boxed, CmpOp, Function, Inst, RuntimeFn, Test, Value};
+use crate::mir::{self, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value};
 use crate::types::Repr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,6 +245,7 @@ struct Unit<'ctx, 'm> {
     machine: &'m TargetMachine,
     runtime_fns: [Option<FunctionValue<'ctx>>; RuntimeFn::COUNT],
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
+    float_fns: [Option<FunctionValue<'ctx>>; FUn::COUNT],
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
@@ -279,6 +280,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             machine,
             runtime_fns: [None; RuntimeFn::COUNT],
             overflow_fns: [None; 3],
+            float_fns: [None; FUn::COUNT],
             strings: FxHashMap::default(),
             classes: FxHashMap::default(),
             gc_top: None,
@@ -304,6 +306,18 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             .and_then(|i| i.get_declaration(&self.module, &[i64t.into()]))
             .ok_or_else(|| format!("missing intrinsic {name}"))?;
         self.overflow_fns[op as usize] = Some(f);
+        Ok(f)
+    }
+
+    fn float_fn(&mut self, op: FUn, name: &str) -> Result<FunctionValue<'ctx>, String> {
+        if let Some(f) = self.float_fns[op as usize] {
+            return Ok(f);
+        }
+        let f64t = self.ctx.f64_type();
+        let f = Intrinsic::find(name)
+            .and_then(|i| i.get_declaration(&self.module, &[f64t.into()]))
+            .ok_or_else(|| format!("missing intrinsic {name}"))?;
+        self.float_fns[op as usize] = Some(f);
         Ok(f)
     }
 
@@ -865,12 +879,56 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.b().build_xor(a, one, "").map_err(err)?;
                 self.set(*dst, v);
             }
-            Inst::FAdd { dst, a, b } => {
-                let (a, b) = (
-                    self.get(*a)?.into_float_value(),
-                    self.get(*b)?.into_float_value(),
-                );
-                let v = self.b().build_float_add(a, b, "").map_err(err)?;
+            Inst::FBin { dst, op, a, b } => {
+                let (a, b) = (self.float(*a)?, self.float(*b)?);
+                let bd = self.b();
+                let v = match op {
+                    FOp::Add => bd.build_float_add(a, b, ""),
+                    FOp::Sub => bd.build_float_sub(a, b, ""),
+                    FOp::Mul => bd.build_float_mul(a, b, ""),
+                    FOp::Div => bd.build_float_div(a, b, ""),
+                    FOp::Mod => return self.float_mod(*dst, a, b),
+                }
+                .map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::FCmp { dst, op, a, b } => {
+                let (a, b) = (self.float(*a)?, self.float(*b)?);
+                // Not ordered for `!=`: NaN != NaN holds in Ruby.
+                let pred = match op {
+                    CmpOp::Eq => FloatPredicate::OEQ,
+                    CmpOp::Ne => FloatPredicate::UNE,
+                    CmpOp::Lt => FloatPredicate::OLT,
+                    CmpOp::Le => FloatPredicate::OLE,
+                    CmpOp::Gt => FloatPredicate::OGT,
+                    CmpOp::Ge => FloatPredicate::OGE,
+                    CmpOp::Ult => return Err("floats have no unsigned comparison".into()),
+                };
+                let bd = self.b();
+                let c = bd.build_float_compare(pred, a, b, "").map_err(err)?;
+                let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::FUnary { dst, op, a } => {
+                let a = self.float(*a)?;
+                let v = match op {
+                    FUn::Neg => self.b().build_float_neg(a, "").map_err(err)?,
+                    FUn::Abs => self.float_intrinsic(FUn::Abs, "llvm.fabs", a)?,
+                    FUn::Floor => self.float_intrinsic(FUn::Floor, "llvm.floor", a)?,
+                    FUn::Ceil => self.float_intrinsic(FUn::Ceil, "llvm.ceil", a)?,
+                    FUn::Round => self.float_intrinsic(FUn::Round, "llvm.round", a)?,
+                    FUn::Sqrt => self.float_intrinsic(FUn::Sqrt, "llvm.sqrt", a)?,
+                };
+                self.set(*dst, v);
+            }
+            Inst::IToF { dst, a } => {
+                let a = self.int(*a)?;
+                let v = (self.b().build_signed_int_to_float(a, ctx.f64_type(), "")).map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::FToI { dst, a } => {
+                let a = self.float(*a)?;
+                let v = (self.b().build_float_to_signed_int(a, ctx.i64_type(), "")).map_err(err)?;
                 self.set(*dst, v);
             }
             Inst::IvarGet { dst, obj, offset } => {
@@ -965,6 +1023,51 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.b().build_unreachable().map_err(err)?;
             }
         }
+        Ok(())
+    }
+
+    fn float(&self, v: Value) -> Result<FloatValue<'ctx>, String> {
+        Ok(self.get(v)?.into_float_value())
+    }
+
+    fn float_intrinsic(
+        &mut self,
+        op: FUn,
+        name: &str,
+        a: FloatValue<'ctx>,
+    ) -> Result<FloatValue<'ctx>, String> {
+        let decl = self.unit.float_fn(op, name)?;
+        let call = self.b().build_call(decl, &[a.into()], "").map_err(err)?;
+        call.try_as_basic_value()
+            .basic()
+            .map(|v| v.into_float_value())
+            .ok_or_else(|| format!("{name} returned nothing"))
+    }
+
+    // Not `frem` alone: Ruby's result takes the divisor's sign, like `IMod`.
+    fn float_mod(
+        &mut self,
+        dst: Value,
+        a: FloatValue<'ctx>,
+        b: FloatValue<'ctx>,
+    ) -> Result<(), String> {
+        let zero = self.unit.ctx.f64_type().const_zero();
+        let bd = self.b();
+        let r = bd.build_float_rem(a, b, "").map_err(err)?;
+        let r_neg = bd
+            .build_float_compare(FloatPredicate::OLT, r, zero, "")
+            .map_err(err)?;
+        let b_neg = bd
+            .build_float_compare(FloatPredicate::OLT, b, zero, "")
+            .map_err(err)?;
+        let nonzero = bd
+            .build_float_compare(FloatPredicate::ONE, r, zero, "")
+            .map_err(err)?;
+        let signs = bd.build_xor(r_neg, b_neg, "").map_err(err)?;
+        let adjust = bd.build_and(signs, nonzero, "").map_err(err)?;
+        let sum = bd.build_float_add(r, b, "").map_err(err)?;
+        let v = bd.build_select(adjust, sum, r, "").map_err(err)?;
+        self.set(dst, v);
         Ok(())
     }
 
@@ -1577,7 +1680,12 @@ mod tests {
         f.blocks[0].insts = vec![
             Inst::ConstFloat { dst: a, val: 1.5 },
             Inst::ConstFloat { dst: b, val: 2.0 },
-            Inst::FAdd { dst: sum, a, b },
+            Inst::FBin {
+                dst: sum,
+                op: mir::FOp::Add,
+                a,
+                b,
+            },
             Inst::Return { value: None },
         ];
         assert!(emit_unit(&[f], OptLevel::Release).is_ok());

@@ -1,0 +1,48 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = call f1(v0)
+  call.runtime puts_i64(v1)
+  v2 = const 4
+  v3 = call f2(v2)
+  call.runtime puts_i64(v3)
+  v4 = const 2.5
+  v5 = fround v4
+  v6 = const -9.223372036854776e18
+  v7 = const 9.223372036854776e18
+  v9 = fcmp.oge v5, v6
+  br v9, b2, b1
+b1:
+  v12 = call.runtime float_to_i(v5)
+  jump b4(v12)
+b2:
+  v10 = fcmp.olt v5, v7
+  br v10, b3, b1
+b3:
+  v11 = ftoi v5
+  jump b4(v11)
+b4(v8: I64):
+  call.runtime puts_i64(v8)
+  v13 = const -1.5
+  v14 = fabs v13
+  call.runtime puts_f64(v14)
+  ret
+}
+fn round {
+b0(v0: I64):
+  v1 = const 1
+  v2 = iadd.ovf v0, v1 else b1
+  ret v2
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
+fn abs {
+b0(v0: I64):
+  v1 = const 2
+  v2 = imul.ovf v0, v1 else b1
+  ret v2
+b1:
+  call.runtime integer_overflow()
+  unreachable
+}
