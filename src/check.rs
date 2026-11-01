@@ -1815,7 +1815,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .and_then(|r| r.as_constant_read_node())
                     .is_some_and(|c| c.name().as_slice() == b"Array")
                 {
-                    let block = front::block_pass(&call, self.block_param.as_deref());
+                    let block = front::block_pass(&call, self.block_param);
                     self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
                 } else if let Some(class) =
                     receiver.as_ref().and_then(|r| r.as_constant_read_node())
