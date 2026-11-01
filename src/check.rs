@@ -2659,9 +2659,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         } else if let Some(Ty::Hash(kv)) = &site.receiver {
             let (k, v) = (&kv.0, &kv.1);
-            let opt = || Ty::union([v.clone(), Ty::Nil]);
+            // Not `Float?`: no union holds a Float, so a missing key raises.
+            let opt = match v {
+                Ty::Float => Ty::Float,
+                _ => Ty::union([v.clone(), Ty::Nil]),
+            };
             let (method, overload, params, ret) = match (name, args.len()) {
-                ("[]", _) => (MethodId::HASH_AT, 0, vec![k.clone()], opt()),
+                ("[]", _) => (MethodId::HASH_AT, 0, vec![k.clone()], opt.clone()),
                 ("[]=", _) => (MethodId::HASH_SET, 0, vec![k.clone(), v.clone()], v.clone()),
                 ("fetch", 2) => (
                     MethodId::HASH_FETCH,
@@ -2675,7 +2679,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
                 ("size" | "length", _) => (MethodId::HASH_SIZE, 0, vec![], Ty::Int),
                 ("empty?", _) => (MethodId::HASH_EMPTY, 0, vec![], Ty::Bool),
-                ("delete", _) => (MethodId::HASH_DELETE, 0, vec![k.clone()], opt()),
+                ("delete", _) => (MethodId::HASH_DELETE, 0, vec![k.clone()], opt.clone()),
                 ("keys", _) => (
                     MethodId::HASH_KEYS,
                     0,
@@ -2729,8 +2733,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                     &**elem,
                 ),
                 // Not `T` like RBS core: Ruby gives nil outside the array.
+                // Not `Float?` for floats: no union holds a Float, so
+                // outside the array they raise IndexError instead.
                 "[]" | "first" | "last" | "pop" => {
-                    opt = Ty::union([(**elem).clone(), Ty::Nil]);
+                    opt = match **elem {
+                        Ty::Float => Ty::Float,
+                        _ => Ty::union([(**elem).clone(), Ty::Nil]),
+                    };
                     let method = match name {
                         "[]" => MethodId::ARRAY_AT,
                         "first" => MethodId::ARRAY_FIRST,
@@ -4625,7 +4634,7 @@ fn needs_want(node: &Node<'_>) -> bool {
 // Not objects: Ruby prints them through `to_s`, which user classes may override.
 fn printable(ty: &Ty) -> bool {
     match ty {
-        Ty::Int | Ty::Bool | Ty::String | Ty::Symbol => true,
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol => true,
         Ty::Array(elem) => printable(elem),
         Ty::Union(members) => members.iter().all(|m| m == &Ty::Nil || printable(m)),
         _ => false,

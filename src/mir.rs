@@ -1283,7 +1283,7 @@ impl Function {
 
     fn element(&self, v: Value) -> Result<(), String> {
         match self.known(v)? {
-            Repr::I64 | Repr::I8 | Repr::Ptr | Repr::Tagged => Ok(()),
+            Repr::I64 | Repr::F64 | Repr::I8 | Repr::Ptr | Repr::Tagged => Ok(()),
             r => Err(format!("{v} is {r:?}, which no array slot holds")),
         }
     }
@@ -3751,7 +3751,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.live = false;
                 None
             }
-            _ => self.coerce(None, &Ty::Nil, out),
+            _ if out.has_nil() => self.coerce(None, &Ty::Nil, out),
+            _ => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: error,
+                    args: smallvec![hash, key],
+                });
+                self.live = false;
+                None
+            }
         };
         let miss = self.arm(miss, Vec::new());
         self.join([hit, miss], out.value_repr())
@@ -4808,7 +4817,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let x = self.coerce(Some(x), elem, opt);
         let hit = self.arm(x, before);
         self.cur = e;
-        let nil = self.coerce(None, &Ty::Nil, opt);
+        let nil = match opt.has_nil() {
+            true => self.coerce(None, &Ty::Nil, opt),
+            false => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::IndexError,
+                    args: smallvec![index, len],
+                });
+                self.live = false;
+                None
+            }
+        };
         let miss = self.arm(nil, Vec::new());
         self.join([hit, miss], opt.value_repr())
     }

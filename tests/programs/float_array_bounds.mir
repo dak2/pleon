@@ -1,0 +1,51 @@
+fn main {
+b0:
+  v0 = const 1.5
+  v1 = const 1
+  v2 = const 6
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = const 0
+  v5 = array.len v3
+  v6 = const 0
+  v7 = icmp.slt v4, v6
+  br v7, b1, b2
+b1:
+  v8 = iadd.nsw v4, v5
+  jump b3(v8)
+b2:
+  jump b3(v4)
+b3(v9: I64):
+  v10 = icmp.ult v9, v5
+  br v10, b4, b5
+b4:
+  v11 = array.get v3, v9
+  jump b6(v11)
+b5:
+  call.runtime index_error(v9, v5)
+  unreachable
+b6(v12: F64):
+  call.runtime puts_f64(v12)
+  v13 = const 3
+  v14 = array.len v3
+  v15 = const 0
+  v16 = icmp.slt v13, v15
+  br v16, b7, b8
+b7:
+  v17 = iadd.nsw v13, v14
+  jump b9(v17)
+b8:
+  jump b9(v13)
+b9(v18: I64):
+  v19 = icmp.ult v18, v14
+  br v19, b10, b11
+b10:
+  v20 = array.get v3, v18
+  jump b12(v20)
+b11:
+  call.runtime index_error(v18, v14)
+  unreachable
+b12(v21: F64):
+  call.runtime puts_f64(v21)
+  ret
+}
