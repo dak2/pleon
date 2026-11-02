@@ -2,35 +2,77 @@ fn main {
 b0:
   v0 = const 3
   v1 = const 3
-  v2 = ishl.ovf v0, v1 else b1
-  call.runtime puts_i64(v2)
-  v3 = const 61
-  v4 = ishl.ovf v0, v3 else b1
-  call.runtime puts_i64(v4)
-  v5 = const 1
-  v6 = ishr.ovf v0, v5 else b1
+  v3 = ishl.ovf v0, v1 else b1
+  call.runtime puts_i64(v3)
+  v4 = const 61
+  v6 = ishl.ovf v0, v4 else b2
   call.runtime puts_i64(v6)
-  v7 = const 63
-  v8 = ishr.ovf v0, v7 else b1
-  call.runtime puts_i64(v8)
-  v9 = const -3
-  v10 = const 3
-  v11 = ishl.ovf v9, v10 else b1
-  call.runtime puts_i64(v11)
-  v12 = const 1
-  v13 = ishr.ovf v9, v12 else b1
-  call.runtime puts_i64(v13)
-  v14 = const 63
-  v15 = ishr.ovf v9, v14 else b1
-  call.runtime puts_i64(v15)
-  v16 = const 64
-  v17 = ishr.ovf v9, v16 else b1
-  call.runtime puts_i64(v17)
-  v18 = const 0
-  v19 = ishl.ovf v0, v18 else b1
+  v7 = const 1
+  v9 = ishr.ovf v0, v7 else b3
+  call.runtime puts_i64(v9)
+  v10 = const 63
+  v12 = ishr.ovf v0, v10 else b4
+  call.runtime puts_i64(v12)
+  v13 = const -3
+  v14 = const 3
+  v16 = ishl.ovf v13, v14 else b5
+  call.runtime puts_i64(v16)
+  v17 = const 1
+  v19 = ishr.ovf v13, v17 else b6
   call.runtime puts_i64(v19)
+  v20 = const 63
+  v22 = ishr.ovf v13, v20 else b7
+  call.runtime puts_i64(v22)
+  v23 = const 64
+  v25 = ishr.ovf v13, v23 else b8
+  call.runtime puts_i64(v25)
+  v26 = const 0
+  v28 = ishl.ovf v0, v26 else b9
+  call.runtime puts_i64(v28)
   ret
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+b2:
+  v5 = const s1
+  call.runtime integer_overflow(v5)
+  unreachable
+b3:
+  v8 = const s2
+  call.runtime integer_overflow(v8)
+  unreachable
+b4:
+  v11 = const s3
+  call.runtime integer_overflow(v11)
+  unreachable
+b5:
+  v15 = const s4
+  call.runtime integer_overflow(v15)
+  unreachable
+b6:
+  v18 = const s5
+  call.runtime integer_overflow(v18)
+  unreachable
+b7:
+  v21 = const s6
+  call.runtime integer_overflow(v21)
+  unreachable
+b8:
+  v24 = const s7
+  call.runtime integer_overflow(v24)
+  unreachable
+b9:
+  v27 = const s8
+  call.runtime integer_overflow(v27)
+  unreachable
+s0: tests/programs/shift_constant.rb:2 Integer#<< < tests/programs/shift_constant.rb:2 <main>
+s1: tests/programs/shift_constant.rb:3 Integer#<< < tests/programs/shift_constant.rb:3 <main>
+s2: tests/programs/shift_constant.rb:4 Integer#>> < tests/programs/shift_constant.rb:4 <main>
+s3: tests/programs/shift_constant.rb:5 Integer#>> < tests/programs/shift_constant.rb:5 <main>
+s4: tests/programs/shift_constant.rb:7 Integer#<< < tests/programs/shift_constant.rb:7 <main>
+s5: tests/programs/shift_constant.rb:8 Integer#>> < tests/programs/shift_constant.rb:8 <main>
+s6: tests/programs/shift_constant.rb:9 Integer#>> < tests/programs/shift_constant.rb:9 <main>
+s7: tests/programs/shift_constant.rb:10 Integer#>> < tests/programs/shift_constant.rb:10 <main>
+s8: tests/programs/shift_constant.rb:11 Integer#<< < tests/programs/shift_constant.rb:11 <main>
 }

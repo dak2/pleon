@@ -1,9 +1,11 @@
 fn main {
 b0:
   v0 = const 25
+  site.set s0
   v1 = call f1(v0)
   call.runtime puts_i64(v1)
   ret
+s0: tests/programs/fib.rb:6 <main>
 }
 fn fib {
 b0(v0: I64):
@@ -18,14 +20,23 @@ b3:
   unreachable
 b4:
   v3 = const 1
-  v4 = isub.ovf v0, v3 else b5
-  v5 = call f1(v4)
-  v6 = const 2
-  v7 = isub.ovf v0, v6 else b5
-  v8 = call f1(v7)
-  v9 = iadd.ovf v5, v8 else b5
-  ret v9
+  v5 = isub.ovf v0, v3 else b5
+  site.set s1
+  v6 = call f1(v5)
+  v7 = const 2
+  v8 = isub.ovf v0, v7 else b5
+  v9 = call f1(v8)
+  v11 = iadd.ovf v6, v9 else b6
+  ret v11
 b5:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+b6:
+  v10 = const s2
+  call.runtime integer_overflow(v10)
+  unreachable
+s0: tests/programs/fib.rb:3 Integer#- < tests/programs/fib.rb:3 Object#fib
+s1: tests/programs/fib.rb:3 Object#fib
+s2: tests/programs/fib.rb:3 Integer#+ < tests/programs/fib.rb:3 Object#fib
 }

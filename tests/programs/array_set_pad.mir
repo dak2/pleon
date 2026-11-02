@@ -31,8 +31,9 @@ b5:
   br v13, b7, b6
 b6:
   v14 = const 0
-  v15 = call.runtime array_slot(v4, v5, v14)
-  slot.set v15, v6
+  v15 = const s0
+  v16 = call.runtime array_slot(v4, v5, v14, v15)
+  slot.set v16, v6
   jump b8
 b7:
   array.set v4, v12, v6
@@ -40,54 +41,57 @@ b7:
 b8:
   jump b9
 b9:
-  v16 = array.len v4
-  v17 = const -1
-  v18 = iadd.nsw v16, v17
-  v19 = icmp.ult v18, v16
-  br v19, b10, b11
+  v17 = array.len v4
+  v18 = const -1
+  v19 = iadd.nsw v17, v18
+  v20 = icmp.ult v19, v17
+  br v20, b10, b11
 b10:
-  v20 = array.get v4, v18
-  v21 = box.int v20
-  jump b12(v21)
-b11:
-  v22 = const nil
+  v21 = array.get v4, v19
+  v22 = box.int v21
   jump b12(v22)
-b12(v23: Tagged):
-  call.runtime puts_tagged(v23)
-  v24 = const 4
-  v25 = const 9
-  v26 = array.len v4
-  v27 = icmp.ult v24, v26
-  br v27, b13, b14
+b11:
+  v23 = const nil
+  jump b12(v23)
+b12(v24: Tagged):
+  call.runtime puts_tagged(v24)
+  v25 = const 4
+  v26 = const 9
+  v27 = array.len v4
+  v28 = icmp.ult v25, v27
+  br v28, b13, b14
 b13:
-  array.set v4, v24, v25
+  array.set v4, v25, v26
   jump b21
 b14:
-  v28 = icmp.eq v24, v26
-  br v28, b15, b16
+  v29 = icmp.eq v25, v27
+  br v29, b15, b16
 b15:
-  array.push v4, v25
+  array.push v4, v26
   jump b20
 b16:
-  v29 = const 0
-  v30 = icmp.slt v24, v29
-  br v30, b17, b18
+  v30 = const 0
+  v31 = icmp.slt v25, v30
+  br v31, b17, b18
 b17:
-  v31 = iadd.nsw v24, v26
-  v32 = icmp.ult v31, v26
-  br v32, b19, b18
+  v32 = iadd.nsw v25, v27
+  v33 = icmp.ult v32, v27
+  br v33, b19, b18
 b18:
-  v33 = const 0
-  v34 = call.runtime array_slot(v4, v24, v33)
-  slot.set v34, v25
+  v34 = const 0
+  v35 = const s1
+  v36 = call.runtime array_slot(v4, v25, v34, v35)
+  slot.set v36, v26
   jump b20
 b19:
-  array.set v4, v31, v25
+  array.set v4, v32, v26
   jump b20
 b20:
   jump b21
 b21:
-  v35 = array.len v4
-  call.runtime puts_i64(v35)
+  v37 = array.len v4
+  call.runtime puts_i64(v37)
   ret
+s0: tests/programs/array_set_pad.rb:2 <main>
+s1: tests/programs/array_set_pad.rb:4 <main>
 }

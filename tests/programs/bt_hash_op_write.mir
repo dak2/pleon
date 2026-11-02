@@ -1,0 +1,33 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 0
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 1
+  v4 = const 2
+  v5 = call.runtime hash_insert(v2, v3)
+  v6 = hash.entry v2, v5
+  entry.setvalue v6, v4
+  v7 = const 3
+  v8 = call.runtime hash_find(v2, v7)
+  v9 = const 0
+  v10 = icmp.sge v8, v9
+  br v10, b1, b2
+b1:
+  v12 = hash.entry v2, v8
+  v13 = entry.value v12
+  v14 = const 1
+  v16 = iadd.ovf v13, v14 else b3
+  entry.setvalue v12, v16
+  ret
+b2:
+  v11 = const s0
+  call.runtime key_error(v2, v7, v11)
+  unreachable
+b3:
+  v15 = const s1
+  call.runtime integer_overflow(v15)
+  unreachable
+s0: tests/programs/bt_hash_op_write.rb:2 Hash#[] < tests/programs/bt_hash_op_write.rb:2 <main>
+s1: tests/programs/bt_hash_op_write.rb:2 Integer#+ < tests/programs/bt_hash_op_write.rb:2 <main>
+}

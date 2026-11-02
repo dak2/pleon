@@ -9,12 +9,15 @@ b0:
   v6 = const class []
   v7 = call.runtime alloc(v4, v5, v6)
   v8 = const 3
+  site.set s0
   v9 = call f4(v8)
   v10 = const 4
   v11 = closure.get v9, 16
+  site.set s1
   v12 = call.indirect v11(v9, v10)
   call.runtime puts_i64(v12)
   v13 = const 1
+  site.set s2
   v14 = call f5(v9, v13)
   call.runtime puts_i64(v14)
   v15 = const 24
@@ -25,10 +28,12 @@ b0:
   closure.set v18, 16, v19
   v20 = const 5
   v21 = closure.get v18, 16
+  site.set s3
   v22 = call.indirect v21(v18, v20)
   call.runtime puts_i64(v22)
   v23 = const 6
   v24 = closure.get v18, 16
+  site.set s4
   v25 = call.indirect v24(v18, v23)
   call.runtime puts_i64(v25)
   v26 = const 0
@@ -42,9 +47,11 @@ b0:
   closure.set v30, 24, v3
   v32 = const 5
   v33 = closure.get v30, 16
+  site.set s5
   v34 = call.indirect v33(v30, v32)
   v35 = const 7
   v36 = closure.get v30, 16
+  site.set s6
   v37 = call.indirect v36(v30, v35)
   v38 = ivar.get v3, 16
   call.runtime puts_i64(v38)
@@ -60,6 +67,7 @@ b0:
   v45 = const 20
   ivar.set v7, 16, v45
   v46 = closure.get v43, 16
+  site.set s7
   v47 = call.indirect v46(v43)
   call.runtime puts_i64(v47)
   v48 = const 0
@@ -108,6 +116,7 @@ b4(v74: I64):
 b5:
   v77 = array.get v50, v74
   v78 = closure.get v77, 16
+  site.set s8
   v79 = call.indirect v78(v77)
   call.runtime puts_i64(v79)
   v80 = const 1
@@ -115,15 +124,20 @@ b5:
   jump b4(v81)
 b6:
   v82 = const 24
-  v83 = const 42
+  v83 = const 48
   v84 = const class []
   v85 = call.runtime alloc(v82, v83, v84)
+  site.set s9
   call f1(v85)
+  site.set s10
   v86 = call f2(v85)
   v87 = closure.get v86, 16
+  site.set s11
   v88 = call.indirect v87(v86)
   v89 = closure.get v86, 16
+  site.set s12
   v90 = call.indirect v89(v86)
+  site.set s13
   v91 = call f3(v85)
   call.runtime puts_i64(v91)
   v92 = const 24
@@ -133,6 +147,7 @@ b6:
   v96 = const f12
   closure.set v95, 16, v96
   v97 = closure.get v95, 16
+  site.set s14
   call.indirect v97(v95)
   v98 = const 24
   v99 = const 7
@@ -142,6 +157,7 @@ b6:
   closure.set v101, 16, v102
   v103 = const 1
   v104 = closure.get v101, 16
+  site.set s15
   v105 = call.indirect v104(v101, v103)
   v106 = const 2
   v107 = closure.get v105, 16
@@ -155,10 +171,12 @@ b6:
   closure.set v112, 16, v113
   v114 = const -5
   v115 = closure.get v112, 16
+  site.set s16
   v116 = call.indirect v115(v112, v114)
   call.runtime puts_i64(v116)
   v117 = const 5
   v118 = closure.get v112, 16
+  site.set s17
   v119 = call.indirect v118(v112, v117)
   call.runtime puts_i64(v119)
   v120 = const 0
@@ -200,6 +218,7 @@ b10(v142: I64):
 b11:
   v145 = array.get v122, v142
   v146 = closure.get v145, 16
+  site.set s18
   v147 = call.indirect v146(v145)
   call.runtime puts_str(v147)
   v148 = const 1
@@ -207,6 +226,25 @@ b11:
   jump b10(v149)
 b12:
   ret
+s0: tests/programs/lambdas.rb:23 <main>
+s1: tests/programs/lambdas.rb:24 <main>
+s2: tests/programs/lambdas.rb:25 <main>
+s3: tests/programs/lambdas.rb:27 <main>
+s4: tests/programs/lambdas.rb:28 <main>
+s5: tests/programs/lambdas.rb:32 <main>
+s6: tests/programs/lambdas.rb:33 <main>
+s7: tests/programs/lambdas.rb:39 <main>
+s8: tests/programs/lambdas.rb:43 block in <main> < tests/programs/lambdas.rb:43 Array#each < tests/programs/lambdas.rb:43 <main>
+s9: tests/programs/lambdas.rb:45 <main>
+s10: tests/programs/lambdas.rb:46 <main>
+s11: tests/programs/lambdas.rb:47 <main>
+s12: tests/programs/lambdas.rb:48 <main>
+s13: tests/programs/lambdas.rb:49 <main>
+s14: tests/programs/lambdas.rb:52 <main>
+s15: tests/programs/lambdas.rb:55 <main>
+s16: tests/programs/lambdas.rb:58 <main>
+s17: tests/programs/lambdas.rb:59 <main>
+s18: tests/programs/lambdas.rb:66 block in <main> < tests/programs/lambdas.rb:66 Array#each < tests/programs/lambdas.rb:66 <main>
 }
 fn Tally#initialize {
 b0(v0: Ptr):
@@ -249,51 +287,61 @@ b0(v0: I64):
 fn apply_twice {
 b0(v0: Ptr, v1: I64):
   v2 = closure.get v0, 16
+  site.set s0
   v3 = call.indirect v2(v0, v1)
   v4 = closure.get v0, 16
   v5 = call.indirect v4(v0, v3)
   ret v5
+s0: tests/programs/lambdas.rb:20 Object#apply_twice
 }
 fn _PLEONlambda0$main {
 b0(v0: Ptr):
   v1 = closure.get v0, 24
   v2 = ivar.get v1, 16
   v3 = const 1
-  v4 = iadd.ovf v2, v3 else b1
-  ivar.set v1, 16, v4
-  ret v4
+  v5 = iadd.ovf v2, v3 else b1
+  ivar.set v1, 16, v5
+  ret v5
 b1:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/lambdas.rb:7 Integer#+ < tests/programs/lambdas.rb:7 block in Tally#incrementer
 }
 fn _PLEONlambda1$main {
 b0(v0: Ptr, v2: I64):
   v1 = closure.get v0, 24
   v3 = ivar.get v1, 16
-  v4 = iadd.ovf v2, v3 else b1
-  ret v4
+  v5 = iadd.ovf v2, v3 else b1
+  ret v5
 b1:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/lambdas.rb:16 Integer#+ < tests/programs/lambdas.rb:16 block in Object#make_adder
 }
 fn _PLEONlambda2$main {
 b0(v0: Ptr, v1: I64):
-  v2 = imul.ovf v1, v1 else b1
-  ret v2
+  v3 = imul.ovf v1, v1 else b1
+  ret v3
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+s0: tests/programs/lambdas.rb:26 Integer#* < tests/programs/lambdas.rb:26 block in <main>
 }
 fn _PLEONlambda3$main {
 b0(v0: Ptr, v2: I64):
   v1 = closure.get v0, 24
   v3 = ivar.get v1, 16
-  v4 = iadd.ovf v3, v2 else b1
-  ivar.set v1, 16, v4
-  ret v4
+  v5 = iadd.ovf v3, v2 else b1
+  ivar.set v1, 16, v5
+  ret v5
 b1:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/lambdas.rb:31 Integer#+ < tests/programs/lambdas.rb:31 block in <main>
 }
 fn _PLEONlambda4$main {
 b0(v0: Ptr):
@@ -306,11 +354,13 @@ b0(v0: Ptr):
   v1 = closure.get v0, 24
   v2 = ivar.get v1, 16
   v3 = const 10
-  v4 = imul.ovf v2, v3 else b1
-  ret v4
+  v5 = imul.ovf v2, v3 else b1
+  ret v5
 b1:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/lambdas.rb:42 Integer#* < tests/programs/lambdas.rb:42 block (2 levels) in <main>
 }
 fn _PLEONlambda6$main {
 b0(v0: Ptr):
@@ -322,11 +372,13 @@ fn _PLEONlambda7$main {
 b0(v0: Ptr, v2: I64):
   v1 = closure.get v0, 24
   v3 = ivar.get v1, 16
-  v4 = iadd.ovf v3, v2 else b1
-  ret v4
+  v5 = iadd.ovf v3, v2 else b1
+  ret v5
 b1:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/lambdas.rb:54 Integer#+ < tests/programs/lambdas.rb:54 block (2 levels) in <main>
 }
 fn _PLEONlambda8$main {
 b0(v0: Ptr, v5: I64):
@@ -358,11 +410,13 @@ b3:
   unreachable
 b4:
   v5 = const 2
-  v6 = imul.ovf v1, v5 else b5
-  ret v6
+  v7 = imul.ovf v1, v5 else b5
+  ret v7
 b5:
-  call.runtime integer_overflow()
+  v6 = const s0
+  call.runtime integer_overflow(v6)
   unreachable
+s0: tests/programs/lambdas.rb:57 Integer#* < tests/programs/lambdas.rb:57 block in <main>
 }
 fn _PLEONlambda10$main {
 b0(v0: Ptr):

@@ -1,16 +1,22 @@
 fn main {
 b0:
   v0 = const 3
+  site.set s0
   v1 = call f8(v0)
   call.runtime puts_i64(v1)
   v2 = const "s"
+  site.set s1
   v3 = call f9(v2)
   call.runtime puts_str(v3)
   v4 = const 2.5
   v5 = const 4
+  site.set s2
   v6 = call f10(v4, v5)
   call.runtime puts_i64(v6)
   ret
+s0: tests/programs/generics_lambda.rb:11 <main>
+s1: tests/programs/generics_lambda.rb:12 <main>
+s2: tests/programs/generics_lambda.rb:13 <main>
 }
 extern fn lam_wrap()
 extern fn lam_apply()
@@ -32,11 +38,13 @@ fn _PLEONlambda4$main {
 b0(v0: Ptr, v2: I64):
   v1 = closure.get v0, 24
   v3 = ivar.get v1, 16
-  v4 = iadd.ovf v2, v3 else b1
-  ret v4
+  v5 = iadd.ovf v2, v3 else b1
+  ret v5
 b1:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/generics_lambda.rb:7 Integer#+ < tests/programs/generics_lambda.rb:7 block in Object#lam_apply
 }
 fn lam_wrap[Integer] {
 b0(v0: I64):
@@ -53,8 +61,10 @@ b0(v0: I64):
   closure.set v8, 16, v9
   closure.set v8, 24, v4
   v10 = closure.get v8, 16
+  site.set s0
   v11 = call.indirect v10(v8)
   ret v11
+s0: tests/programs/generics_lambda.rb:3 Object#lam_wrap[Integer]
 }
 fn lam_wrap[String] {
 b0(v0: Ptr):
@@ -71,8 +81,10 @@ b0(v0: Ptr):
   closure.set v8, 16, v9
   closure.set v8, 24, v4
   v10 = closure.get v8, 16
+  site.set s0
   v11 = call.indirect v10(v8)
   ret v11
+s0: tests/programs/generics_lambda.rb:3 Object#lam_wrap[String]
 }
 fn lam_apply[Float] {
 b0(v0: F64, v1: I64):
@@ -95,10 +107,14 @@ b0(v0: F64, v1: I64):
   v14 = array.len v13
   v15 = const 1
   v16 = closure.get v9, 16
+  site.set s0
   v17 = call.indirect v16(v9, v15)
-  v18 = iadd.ovf v14, v17 else b1
-  ret v18
+  v19 = iadd.ovf v14, v17 else b1
+  ret v19
 b1:
-  call.runtime integer_overflow()
+  v18 = const s1
+  call.runtime integer_overflow(v18)
   unreachable
+s0: tests/programs/generics_lambda.rb:8 Object#lam_apply[Float]
+s1: tests/programs/generics_lambda.rb:8 Integer#+ < tests/programs/generics_lambda.rb:8 Object#lam_apply[Float]
 }

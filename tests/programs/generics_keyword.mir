@@ -3,24 +3,32 @@ b0:
   v0 = const 1
   v1 = const "x"
   v2 = const 1
+  site.set s0
   v3 = call f3(v1, v0, v2)
   call.runtime puts_str(v3)
   v4 = const 2.5
   v5 = const 0
   v6 = const 0
+  site.set s1
   v7 = call f4(v4, v5, v6)
   call.runtime puts_f64(v7)
   v8 = const "a"
   v9 = const "z"
   v10 = const 1
+  site.set s2
   v11 = call f5(v8, v9, v10)
   call.runtime puts_str(v11)
   v12 = const 1
   v13 = const 0
   v14 = const 0
+  site.set s3
   v15 = call f6(v12, v13, v14)
   call.runtime puts_i64(v15)
   ret
+s0: tests/programs/generics_keyword.rb:9 <main>
+s1: tests/programs/generics_keyword.rb:10 <main>
+s2: tests/programs/generics_keyword.rb:11 <main>
+s3: tests/programs/generics_keyword.rb:12 <main>
 }
 extern fn kw_pick()
 extern fn kw_opt()

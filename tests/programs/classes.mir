@@ -3,56 +3,78 @@ b0:
   v0 = const 3
   v1 = const "steps"
   v2 = const 40
-  v3 = const 20
+  v3 = const 26
   v4 = const class [1]
   v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
   call f1(v5, v0, v1)
   jump b1
 b1:
+  site.set s1
   v6 = call f4(v5)
   v7 = bnot v6
   br v7, b2, b3
 b2:
   v8 = const 4
+  site.set s2
   v9 = call f2(v5, v8)
   jump b1
 b3:
+  site.set s3
   v10 = call f3(v5)
   call.runtime puts_i64(v10)
+  site.set s4
   v11 = call f5(v5)
   call.runtime puts_str(v11)
+  site.set s5
   call f6(v5)
+  site.set s6
   v12 = call f3(v5)
   call.runtime puts_i64(v12)
   v13 = const 1
   v14 = const 2
   v15 = const 32
-  v16 = const 21
+  v16 = const 27
   v17 = const class []
   v18 = call.runtime alloc(v15, v16, v17)
+  site.set s7
   call f8(v18, v13, v14)
   v19 = const 3
   v20 = const 4
   v21 = const 32
-  v22 = const 21
+  v22 = const 27
   v23 = const class []
   v24 = call.runtime alloc(v21, v22, v23)
   call f8(v24, v19, v20)
   v25 = call f11(v18, v24)
+  site.set s8
   v26 = call f9(v25)
   call.runtime puts_i64(v26)
+  site.set s9
   v27 = call f10(v25)
   call.runtime puts_i64(v27)
   v28 = const 2
   v29 = const -1
   v30 = const 32
-  v31 = const 21
+  v31 = const 27
   v32 = const class []
   v33 = call.runtime alloc(v30, v31, v32)
+  site.set s10
   call f8(v33, v28, v29)
   v34 = call f12(v25, v33)
   call.runtime puts_i64(v34)
   ret
+s0: tests/programs/classes.rb:60 <main>
+s1: tests/programs/classes.rb:61 <main>
+s2: tests/programs/classes.rb:62 <main>
+s3: tests/programs/classes.rb:64 <main>
+s4: tests/programs/classes.rb:65 <main>
+s5: tests/programs/classes.rb:66 <main>
+s6: tests/programs/classes.rb:67 <main>
+s7: tests/programs/classes.rb:69 <main>
+s8: tests/programs/classes.rb:70 <main>
+s9: tests/programs/classes.rb:71 <main>
+s10: tests/programs/classes.rb:72 <main>
 }
 fn Counter#initialize {
 b0(v0: Ptr, v1: I64, v2: Ptr):
@@ -65,16 +87,18 @@ b0(v0: Ptr, v1: I64, v2: Ptr):
 fn Counter#step {
 b0(v0: Ptr, v1: I64):
   v2 = ivar.get v0, 16
-  v3 = iadd.ovf v2, v1 else b1
-  ivar.set v0, 16, v3
-  v4 = ivar.get v0, 16
-  v5 = const 10
-  v6 = icmp.sge v4, v5
-  ivar.set v0, 32, v6
+  v4 = iadd.ovf v2, v1 else b1
+  ivar.set v0, 16, v4
+  v5 = ivar.get v0, 16
+  v6 = const 10
+  v7 = icmp.sge v5, v6
+  ivar.set v0, 32, v7
   ret v0
 b1:
-  call.runtime integer_overflow()
+  v3 = const s0
+  call.runtime integer_overflow(v3)
   unreachable
+s0: tests/programs/classes.rb:9 Integer#+ < tests/programs/classes.rb:9 Counter#step
 }
 fn Counter#count {
 b0(v0: Ptr):
@@ -90,6 +114,7 @@ fn Counter#report {
 b0(v0: Ptr):
   v1 = ivar.get v0, 24
   v2 = const ": "
+  site.set s0
   v3 = call f3(v0)
   v4 = const 2
   v5 = call.runtime strbuf_new(v4)
@@ -98,12 +123,15 @@ b0(v0: Ptr):
   call.runtime strbuf_push_int(v5, v3)
   v6 = call.runtime strbuf_finish(v5)
   ret v6
+s0: tests/programs/classes.rb:23 Counter#report
 }
 fn Counter#reset {
 b0(v0: Ptr):
   v1 = const 0
+  site.set s0
   call f7(v0, v1)
   ret
+s0: tests/programs/classes.rb:27 Counter#reset
 }
 fn Counter#restart {
 b0(v0: Ptr, v1: I64):
@@ -129,32 +157,45 @@ b0(v0: Ptr):
 fn Vec2#add {
 b0(v0: Ptr, v1: Ptr):
   v2 = ivar.get v0, 16
+  site.set s0
   v3 = call f9(v1)
-  v4 = iadd.ovf v2, v3 else b1
-  v5 = ivar.get v0, 24
-  v6 = call f10(v1)
-  v7 = iadd.ovf v5, v6 else b1
-  v8 = const 32
-  v9 = const 21
-  v10 = const class []
-  v11 = call.runtime alloc(v8, v9, v10)
-  call f8(v11, v4, v7)
-  ret v11
+  v5 = iadd.ovf v2, v3 else b1
+  v6 = ivar.get v0, 24
+  v7 = call f10(v1)
+  v8 = iadd.ovf v6, v7 else b1
+  v9 = const 32
+  v10 = const 27
+  v11 = const class []
+  v12 = call.runtime alloc(v9, v10, v11)
+  call f8(v12, v5, v8)
+  ret v12
 b1:
-  call.runtime integer_overflow()
+  v4 = const s1
+  call.runtime integer_overflow(v4)
   unreachable
+s0: tests/programs/classes.rb:52 Vec2#add
+s1: tests/programs/classes.rb:52 Integer#+ < tests/programs/classes.rb:52 Vec2#add
 }
 fn Vec2#dot {
 b0(v0: Ptr, v1: Ptr):
+  site.set s0
   v2 = call f9(v0)
   v3 = call f9(v1)
-  v4 = imul.ovf v2, v3 else b1
-  v5 = call f10(v0)
-  v6 = call f10(v1)
-  v7 = imul.ovf v5, v6 else b1
-  v8 = iadd.ovf v4, v7 else b1
-  ret v8
+  v5 = imul.ovf v2, v3 else b1
+  v6 = call f10(v0)
+  v7 = call f10(v1)
+  v8 = imul.ovf v6, v7 else b1
+  v10 = iadd.ovf v5, v8 else b2
+  ret v10
 b1:
-  call.runtime integer_overflow()
+  v4 = const s1
+  call.runtime integer_overflow(v4)
   unreachable
+b2:
+  v9 = const s2
+  call.runtime integer_overflow(v9)
+  unreachable
+s0: tests/programs/classes.rb:56 Vec2#dot
+s1: tests/programs/classes.rb:56 Integer#* < tests/programs/classes.rb:56 Vec2#dot
+s2: tests/programs/classes.rb:56 Integer#+ < tests/programs/classes.rb:56 Vec2#dot
 }

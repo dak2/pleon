@@ -2,16 +2,23 @@ fn main {
 b0:
   v0 = const 1000
   v1 = const 1000
-  v2 = imul.ovf v0, v1 else b1
-  call.runtime puts_i64(v2)
-  v3 = const 16
-  v4 = const 3
-  v5 = iadd.ovf v3, v4 else b1
-  v6 = const 15
-  v7 = iadd.ovf v5, v6 else b1
-  call.runtime puts_i64(v7)
+  v3 = imul.ovf v0, v1 else b1
+  call.runtime puts_i64(v3)
+  v4 = const 16
+  v5 = const 3
+  v7 = iadd.ovf v4, v5 else b2
+  v8 = const 15
+  v9 = iadd.ovf v7, v8 else b2
+  call.runtime puts_i64(v9)
   ret
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+b2:
+  v6 = const s1
+  call.runtime integer_overflow(v6)
+  unreachable
+s0: tests/programs/literals.rb:1 Integer#* < tests/programs/literals.rb:1 <main>
+s1: tests/programs/literals.rb:2 Integer#+ < tests/programs/literals.rb:2 <main>
 }

@@ -1,0 +1,15 @@
+fn main {
+b0:
+  v0 = const -1.0
+  v1 = const 0.0
+  v2 = fcmp.olt v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const s0
+  call.runtime math_domain(v3)
+  unreachable
+b2:
+  v4 = fsqrt v0
+  ret
+s0: tests/programs/bt_sqrt.rb:1 Math.sqrt < tests/programs/bt_sqrt.rb:1 <main>
+}

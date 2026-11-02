@@ -1,17 +1,21 @@
 fn main {
 b0:
   v0 = const true
+  site.set s0
   v1 = call f1(v0)
   v2 = isnil v1
   call.runtime puts_bool(v2)
   v3 = const false
+  site.set s1
   v4 = call f1(v3)
   call.runtime puts_tagged(v4)
   v5 = const 3
+  site.set s2
   v6 = call f2(v5)
   v7 = isnil v6
   call.runtime puts_bool(v7)
   v8 = const 20
+  site.set s3
   v9 = call f2(v8)
   call.runtime puts_tagged(v9)
   v10 = const 4
@@ -24,25 +28,34 @@ b0:
   jump b1
 b1:
   v15 = const 48
-  v16 = const 66
+  v16 = const 72
   v17 = const class [0, 1, 2, 3]
   v18 = call.runtime alloc(v15, v16, v17)
+  site.set s4
   call f10(v18)
+  site.set s5
   v19 = call f11(v18)
   v20 = isnil v19
   call.runtime puts_bool(v20)
+  site.set s6
   v21 = call f14(v18)
   v22 = isnil v21
   call.runtime puts_bool(v22)
   v23 = const 5
+  site.set s7
   call f12(v18, v23)
   v24 = const false
+  site.set s8
   call f15(v18, v24)
+  site.set s9
   v25 = call f11(v18)
   call.runtime puts_tagged(v25)
+  site.set s10
   v26 = call f14(v18)
   call.runtime puts_tagged(v26)
+  site.set s11
   call f13(v18)
+  site.set s12
   v27 = call f11(v18)
   v28 = isnil v27
   call.runtime puts_bool(v28)
@@ -60,37 +73,68 @@ b1:
   v38 = call f8(v18)
   call.runtime puts_tagged(v38)
   v39 = const 0
+  site.set s13
   v40 = call f4(v39)
   v41 = isnil v40
   call.runtime puts_bool(v41)
   v42 = const 1
+  site.set s14
   v43 = call f4(v42)
   call.runtime puts_tagged(v43)
   v44 = const 9
+  site.set s15
   v45 = call f4(v44)
   call.runtime puts_tagged(v45)
   v46 = const 2
+  site.set s16
   v47 = call f4(v46)
   call.runtime puts_tagged(v47)
   v48 = const -1
+  site.set s17
   v49 = call f5(v48)
   call.runtime puts_tagged(v49)
   v50 = const 1
+  site.set s18
   v51 = call f5(v50)
   v52 = isnil v51
   call.runtime puts_bool(v52)
   v53 = const 0
+  site.set s19
   v54 = call f17(v53)
   v55 = isnil v54
   call.runtime puts_bool(v55)
   v56 = const 4
+  site.set s20
   v57 = call f17(v56)
   call.runtime puts_tagged(v57)
   v58 = const true
+  site.set s21
   v59 = call f16(v58)
   v60 = isnil v59
   call.runtime puts_bool(v60)
   ret
+s0: tests/programs/tagged.rb:80 <main>
+s1: tests/programs/tagged.rb:81 <main>
+s2: tests/programs/tagged.rb:82 <main>
+s3: tests/programs/tagged.rb:83 <main>
+s4: tests/programs/tagged.rb:87 <main>
+s5: tests/programs/tagged.rb:88 <main>
+s6: tests/programs/tagged.rb:89 <main>
+s7: tests/programs/tagged.rb:90 <main>
+s8: tests/programs/tagged.rb:91 <main>
+s9: tests/programs/tagged.rb:92 <main>
+s10: tests/programs/tagged.rb:93 <main>
+s11: tests/programs/tagged.rb:94 <main>
+s12: tests/programs/tagged.rb:95 <main>
+s13: tests/programs/tagged.rb:102 <main>
+s14: tests/programs/tagged.rb:103 <main>
+s15: tests/programs/tagged.rb:104 <main>
+s16: tests/programs/tagged.rb:105 <main>
+s17: tests/programs/tagged.rb:106 <main>
+s18: tests/programs/tagged.rb:107 <main>
+s19: tests/programs/tagged.rb:108 <main>
+s20: tests/programs/tagged.rb:109 <main>
+s21: tests/programs/tagged.rb:110 <main>
 }
 fn bare_return {
 b0(v0: I8):
@@ -119,8 +163,8 @@ b2:
   v5 = icmp.eq v2, v0
   br v5, b4, b5
 b3:
-  v9 = box.int v2
-  ret v9
+  v10 = box.int v2
+  ret v10
 b4:
   v6 = const nil
   ret v6
@@ -130,11 +174,13 @@ b6:
   unreachable
 b7:
   v7 = const 1
-  v8 = iadd.nsw v2, v7
-  jump b1(v8)
+  v9 = iadd.nsw v2, v7
+  jump b1(v9)
 b8:
-  call.runtime integer_overflow()
+  v8 = const s0
+  call.runtime integer_overflow(v8)
   unreachable
+s0: tests/programs/tagged.rb:10 Integer#+ < tests/programs/tagged.rb:10 Object#bare_in_loop
 }
 fn each_maybe {
 b0:
@@ -242,9 +288,10 @@ b0(v0: I8):
   br v0, b1, b2
 b1:
   v1 = const 48
-  v2 = const 66
+  v2 = const 72
   v3 = const class [0, 1, 2, 3]
   v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
   call f10(v4)
   v5 = box.ptr v4
   ret v5
@@ -256,6 +303,7 @@ b4:
   v6 = const 3
   v7 = box.int v6
   ret v7
+s0: tests/programs/tagged.rb:66 Object#pointer_union
 }
 fn walk {
 b0(v0: I64):
@@ -268,11 +316,13 @@ b1(v3: Tagged, v4: I64):
 b2:
   v6 = box.int v4
   v7 = const 1
-  v8 = iadd.nsw v4, v7
-  jump b1(v6, v8)
+  v9 = iadd.nsw v4, v7
+  jump b1(v6, v9)
 b3:
   ret v3
 b4:
-  call.runtime integer_overflow()
+  v8 = const s0
+  call.runtime integer_overflow(v8)
   unreachable
+s0: tests/programs/tagged.rb:75 Integer#+ < tests/programs/tagged.rb:75 Object#walk
 }

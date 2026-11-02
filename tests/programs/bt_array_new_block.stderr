@@ -1,0 +1,5 @@
+tests/programs/bt_array_new_block.rb:1:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_array_new_block.rb:1:in 'block in <main>'
+	from tests/programs/bt_array_new_block.rb:1:in 'Array#initialize'
+	from tests/programs/bt_array_new_block.rb:1:in 'Array.new'
+	from tests/programs/bt_array_new_block.rb:1:in '<main>'

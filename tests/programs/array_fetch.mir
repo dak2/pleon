@@ -10,12 +10,14 @@ b0:
   array.init v5, 1, v1
   array.init v5, 2, v2
   v6 = const -3
-  v7 = array.fetch v5, v6
+  v7 = array.fetch v5, v6 at s0
   call.runtime puts_i64(v7)
   v8 = const 3
-  v9 = array.fetch v5, v8
+  v9 = array.fetch v5, v8 at s1
   call.runtime puts_i64(v9)
   v10 = const 1
   call.runtime puts_i64(v10)
   ret
+s0: tests/programs/array_fetch.rb:2 Array#fetch < tests/programs/array_fetch.rb:2 <main>
+s1: tests/programs/array_fetch.rb:3 Array#fetch < tests/programs/array_fetch.rb:3 <main>
 }

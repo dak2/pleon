@@ -6,77 +6,157 @@ b0:
   v3 = icmp.eq v1, v2
   br v3, b1, b2
 b1:
-  call.runtime zero_division()
+  v4 = const s0
+  call.runtime zero_division(v4)
   unreachable
 b2:
-  v4 = idiv.floor.ovf v0, v1 else b3
-  call.runtime puts_i64(v4)
-  v5 = const 0
-  v6 = icmp.eq v1, v5
-  br v6, b1, b4
+  v6 = idiv.floor.ovf v0, v1 else b3
+  call.runtime puts_i64(v6)
+  v7 = const 0
+  v8 = icmp.eq v1, v7
+  br v8, b4, b5
 b3:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
 b4:
-  v7 = imod.floor v0, v1
-  call.runtime puts_i64(v7)
-  v8 = const -7
-  v9 = const 2
-  v10 = const 0
-  v11 = icmp.eq v9, v10
-  br v11, b1, b5
+  v9 = const s1
+  call.runtime zero_division(v9)
+  unreachable
 b5:
-  v12 = idiv.floor.ovf v8, v9 else b3
-  call.runtime puts_i64(v12)
-  v13 = const -7
-  v14 = const 2
-  v15 = const 0
-  v16 = icmp.eq v14, v15
-  br v16, b1, b6
+  v11 = imod.floor v0, v1
+  call.runtime puts_i64(v11)
+  v12 = const -7
+  v13 = const 2
+  v14 = const 0
+  v15 = icmp.eq v13, v14
+  br v15, b7, b8
 b6:
-  v17 = imod.floor v13, v14
-  call.runtime puts_i64(v17)
-  v18 = const -7
-  v19 = const -2
-  v20 = const 0
-  v21 = icmp.eq v19, v20
-  br v21, b1, b7
+  v10 = const s1
+  call.runtime integer_overflow(v10)
+  unreachable
 b7:
-  v22 = idiv.floor.ovf v18, v19 else b3
-  call.runtime puts_i64(v22)
-  v23 = const -7
-  v24 = const -2
-  v25 = const 0
-  v26 = icmp.eq v24, v25
-  br v26, b1, b8
+  v16 = const s2
+  call.runtime zero_division(v16)
+  unreachable
 b8:
-  v27 = imod.floor v23, v24
-  call.runtime puts_i64(v27)
-  v28 = const 6
-  v29 = const 3
-  v30 = const 0
-  v31 = icmp.eq v29, v30
-  br v31, b1, b9
+  v18 = idiv.floor.ovf v12, v13 else b9
+  call.runtime puts_i64(v18)
+  v19 = const -7
+  v20 = const 2
+  v21 = const 0
+  v22 = icmp.eq v20, v21
+  br v22, b10, b11
 b9:
-  v32 = idiv.floor.ovf v28, v29 else b3
+  v17 = const s2
+  call.runtime integer_overflow(v17)
+  unreachable
+b10:
+  v23 = const s3
+  call.runtime zero_division(v23)
+  unreachable
+b11:
+  v25 = imod.floor v19, v20
+  call.runtime puts_i64(v25)
+  v26 = const -7
+  v27 = const -2
+  v28 = const 0
+  v29 = icmp.eq v27, v28
+  br v29, b13, b14
+b12:
+  v24 = const s3
+  call.runtime integer_overflow(v24)
+  unreachable
+b13:
+  v30 = const s4
+  call.runtime zero_division(v30)
+  unreachable
+b14:
+  v32 = idiv.floor.ovf v26, v27 else b15
   call.runtime puts_i64(v32)
-  v33 = const 7
-  v34 = const -1
+  v33 = const -7
+  v34 = const -2
   v35 = const 0
   v36 = icmp.eq v34, v35
-  br v36, b1, b10
-b10:
-  v37 = imod.floor v33, v34
-  call.runtime puts_i64(v37)
-  v38 = const -9223372036854775807
-  v39 = const 1
-  v40 = isub.ovf v38, v39 else b3
-  v41 = const -1
+  br v36, b16, b17
+b15:
+  v31 = const s4
+  call.runtime integer_overflow(v31)
+  unreachable
+b16:
+  v37 = const s5
+  call.runtime zero_division(v37)
+  unreachable
+b17:
+  v39 = imod.floor v33, v34
+  call.runtime puts_i64(v39)
+  v40 = const 6
+  v41 = const 3
   v42 = const 0
   v43 = icmp.eq v41, v42
-  br v43, b1, b11
-b11:
-  v44 = imod.floor v40, v41
-  call.runtime puts_i64(v44)
+  br v43, b19, b20
+b18:
+  v38 = const s5
+  call.runtime integer_overflow(v38)
+  unreachable
+b19:
+  v44 = const s6
+  call.runtime zero_division(v44)
+  unreachable
+b20:
+  v46 = idiv.floor.ovf v40, v41 else b21
+  call.runtime puts_i64(v46)
+  v47 = const 7
+  v48 = const -1
+  v49 = const 0
+  v50 = icmp.eq v48, v49
+  br v50, b22, b23
+b21:
+  v45 = const s6
+  call.runtime integer_overflow(v45)
+  unreachable
+b22:
+  v51 = const s7
+  call.runtime zero_division(v51)
+  unreachable
+b23:
+  v53 = imod.floor v47, v48
+  call.runtime puts_i64(v53)
+  v54 = const -9223372036854775807
+  v55 = const 1
+  v57 = isub.ovf v54, v55 else b25
+  v58 = const -1
+  v59 = const 0
+  v60 = icmp.eq v58, v59
+  br v60, b26, b27
+b24:
+  v52 = const s7
+  call.runtime integer_overflow(v52)
+  unreachable
+b25:
+  v56 = const s8
+  call.runtime integer_overflow(v56)
+  unreachable
+b26:
+  v61 = const s9
+  call.runtime zero_division(v61)
+  unreachable
+b27:
+  v63 = imod.floor v57, v58
+  call.runtime puts_i64(v63)
   ret
+b28:
+  v62 = const s9
+  call.runtime integer_overflow(v62)
+  unreachable
+s0: tests/programs/divmod.rb:3 Integer#/ < tests/programs/divmod.rb:3 <main>
+s1: tests/programs/divmod.rb:4 Integer#% < tests/programs/divmod.rb:4 <main>
+s2: tests/programs/divmod.rb:5 Integer#/ < tests/programs/divmod.rb:5 <main>
+s3: tests/programs/divmod.rb:6 Integer#% < tests/programs/divmod.rb:6 <main>
+s4: tests/programs/divmod.rb:7 Integer#/ < tests/programs/divmod.rb:7 <main>
+s5: tests/programs/divmod.rb:8 Integer#% < tests/programs/divmod.rb:8 <main>
+s6: tests/programs/divmod.rb:9 Integer#/ < tests/programs/divmod.rb:9 <main>
+s7: tests/programs/divmod.rb:10 Integer#% < tests/programs/divmod.rb:10 <main>
+s8: tests/programs/divmod.rb:11 Integer#- < tests/programs/divmod.rb:11 <main>
+s9: tests/programs/divmod.rb:11 Integer#% < tests/programs/divmod.rb:11 <main>
 }

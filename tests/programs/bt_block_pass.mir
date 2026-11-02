@@ -1,0 +1,33 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 1
+  v2 = const 0
+  v3 = icmp.eq v0, v2
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime zero_division(v4)
+  unreachable
+b2:
+  v6 = idiv.floor.ovf v1, v0 else b3
+  call.runtime puts_i64(v6)
+  jump b4
+b3:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+b4:
+  jump b5
+b5:
+  ret
+s0: tests/programs/bt_block_pass.rb:9 Integer#/ < tests/programs/bt_block_pass.rb:9 block in <main> < tests/programs/bt_block_pass.rb:2 Object#bt_inner < tests/programs/bt_block_pass.rb:6 Object#bt_outer < tests/programs/bt_block_pass.rb:9 <main>
+}
+fn bt_inner {
+b0:
+  unreachable
+}
+fn bt_outer {
+b0:
+  unreachable
+}

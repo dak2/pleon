@@ -155,16 +155,133 @@ impl RString {
     }
 }
 
+/// One frame of a backtrace line: `file:line:in 'label'`, as C strings.
+#[repr(C)]
+pub struct SiteFrame {
+    pub file: *const u8,
+    pub label: *const u8,
+    pub line: u64,
+}
+
+/// Where a call or a raise is: its frames, innermost first, as inlining
+/// left them, and what error_highlight would append to the message.
+// Not a table index: a site is a read-only global of the unit that owns it,
+// so units need no shared numbering.
+#[repr(C)]
+pub struct Site {
+    pub len: u64,
+    pub note: *const u8,
+    pub frames: [SiteFrame; 0],
+}
+
+// SAFETY: `p` must be null or a NUL-terminated string that outlives the result.
+unsafe fn c_str<'a>(p: *const u8) -> &'a [u8] {
+    if p.is_null() {
+        return b"";
+    }
+    // SAFETY: the caller passes a NUL-terminated string.
+    unsafe { std::ffi::CStr::from_ptr(p.cast()).to_bytes() }
+}
+
+// SAFETY: `site` must be null or a site the compiler emitted.
+unsafe fn site_frames<'a>(site: *const Site) -> &'a [SiteFrame] {
+    if site.is_null() {
+        return &[];
+    }
+    // SAFETY: a site holds `len` frames after its header.
+    unsafe { std::slice::from_raw_parts((*site).frames.as_ptr(), (*site).len as usize) }
+}
+
+/// The backtrace of a raise at `site` in the function owning `frame`:
+/// the site's frames, then those of each call still on the shadow stack.
+// Not `frame`'s own site: it names the function's last call, not the raise.
+// SAFETY: `site` and `frame` must be null or what the raising function passed.
+unsafe fn backtrace<'a>(site: *const Site, frame: *const Frame) -> Vec<&'a SiteFrame> {
+    let mut out: Vec<&SiteFrame> = Vec::new();
+    // SAFETY: sites and the frames linked from `pleon_gc_top` are live.
+    unsafe {
+        out.extend(site_frames(site));
+        let mut f = pleon_gc_top.load(std::sync::atomic::Ordering::Relaxed);
+        if !frame.is_null() && std::ptr::eq(f, frame) {
+            f = (*f).prev;
+        }
+        while !f.is_null() {
+            out.extend(site_frames((*f).site));
+            f = (*f).prev;
+        }
+    }
+    out
+}
+
+/// Prints the error the way CRuby reports an uncaught exception, then exits.
+///
+/// # Safety
+/// `site` must be null or a compiler-emitted site, and `frame` null or the
+/// raising function's shadow-stack frame.
 #[cold]
 #[inline(never)]
-fn raise(msg: std::fmt::Arguments<'_>) -> ! {
+pub unsafe fn raise_at(
+    site: *const Site,
+    frame: *const Frame,
+    class: &str,
+    msg: std::fmt::Arguments<'_>,
+) -> ! {
     pleon_rt_shutdown();
-    eprintln!("{msg}");
+    let mut message = msg.to_string().into_bytes();
+    // SAFETY: the caller passes its own site and frame.
+    let frames = unsafe {
+        if !site.is_null() {
+            message.extend_from_slice(c_str((*site).note));
+        }
+        backtrace(site, frame)
+    };
+    let out = report(&frames, class, &message);
+    let _ = std::io::stderr().write_all(&out);
     std::process::exit(1);
 }
 
+// Not the class after the whole message: CRuby puts it after the first line.
+fn report(frames: &[&SiteFrame], class: &str, message: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(128);
+    let line = |out: &mut Vec<u8>, f: &SiteFrame| {
+        // SAFETY: compiler-emitted frames hold NUL-terminated strings.
+        let (file, label) = unsafe { (c_str(f.file), c_str(f.label)) };
+        out.extend_from_slice(file);
+        out.push(b':');
+        out.extend_from_slice(itoa::Buffer::new().format(f.line).as_bytes());
+        out.extend_from_slice(b":in '");
+        out.extend_from_slice(label);
+        out.push(b'\'');
+    };
+    if let Some(first) = frames.first() {
+        line(&mut out, first);
+        out.extend_from_slice(b": ");
+    }
+    let (head, tail) = match message.iter().position(|&b| b == b'\n') {
+        Some(at) => message.split_at(at),
+        None => (message, &[][..]),
+    };
+    out.extend_from_slice(head);
+    out.extend_from_slice(b" (");
+    out.extend_from_slice(class.as_bytes());
+    out.push(b')');
+    out.extend_from_slice(tail);
+    out.push(b'\n');
+    for f in frames.iter().skip(1) {
+        out.extend_from_slice(b"\tfrom ");
+        line(&mut out, f);
+        out.push(b'\n');
+    }
+    out
+}
+
+fn raise(class: &str, msg: std::fmt::Arguments<'_>) -> ! {
+    // SAFETY: a null site and frame stand for "wherever the stack says".
+    unsafe { raise_at(std::ptr::null(), std::ptr::null(), class, msg) }
+}
+
 fn capacity_overflow() -> ! {
-    raise(format_args!("NoMemoryError: failed to allocate memory"))
+    raise("NoMemoryError", format_args!("failed to allocate memory"))
 }
 
 #[unsafe(no_mangle)]
@@ -283,24 +400,39 @@ pub unsafe extern "C" fn pleon_rt_array_grow(arr: *mut RArray) -> *mut u64 {
 /// append, or a gap that `pad` (nonzero for a nilable element) fills with nil.
 ///
 /// # Safety
-/// `arr` must be a live array.
+/// `arr` must be a live array; `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_array_slot(arr: *mut RArray, index: i64, pad: i64) -> *mut u64 {
-    // SAFETY: generated code passes a live array; reserving keeps its address.
+pub unsafe extern "C" fn pleon_rt_array_slot(
+    arr: *mut RArray,
+    index: i64,
+    pad: i64,
+    site: *const Site,
+    frame: *const Frame,
+) -> *mut u64 {
+    // SAFETY: generated code passes a live array, its site and frame;
+    // reserving keeps the array's address.
     unsafe {
         let len = (*arr).len;
         let at = if index < 0 { index + len } else { index };
         if at < 0 {
-            raise(format_args!(
-                "IndexError: index {index} too small for array; minimum: -{len}"
-            ));
+            raise_at(
+                site,
+                frame,
+                "IndexError",
+                format_args!("index {index} too small for array; minimum: -{len}"),
+            );
         }
         if at >= len {
             // Not Ruby's padding: nil does not fit the element type.
             if at > len && pad == 0 {
-                raise(format_args!(
-                    "IndexError: index {index} would pad the array with nil, which it cannot hold"
-                ));
+                raise_at(
+                    site,
+                    frame,
+                    "IndexError",
+                    format_args!(
+                        "index {index} would pad the array with nil, which it cannot hold"
+                    ),
+                );
             }
             let need = (at.checked_add(1).and_then(|n| usize::try_from(n).ok()))
                 .unwrap_or_else(|| capacity_overflow());
@@ -313,16 +445,18 @@ pub unsafe extern "C" fn pleon_rt_array_slot(arr: *mut RArray, index: i64, pad: 
     }
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_index_error(index: i64, len: i64) -> ! {
-    index_error(index, len)
-}
-
-fn index_error(index: i64, len: i64) -> ! {
-    raise(format_args!(
-        "IndexError: index {index} outside of array bounds: {}...{len}",
-        -len
-    ))
+pub unsafe extern "C" fn pleon_rt_index_error(
+    index: i64,
+    len: i64,
+    site: *const Site,
+    frame: *const Frame,
+) -> ! {
+    let bounds = format_args!("index {index} outside of array bounds: {}...{len}", -len);
+    // SAFETY: the caller passes its site and frame.
+    unsafe { raise_at(site, frame, "IndexError", bounds) }
 }
 
 /// # Safety
@@ -586,11 +720,19 @@ pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RStrin
     RString::new(&[&buf.0], &[])
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_zero_division() -> ! {
-    pleon_rt_shutdown();
-    eprintln!("ZeroDivisionError: divided by 0");
-    std::process::exit(1);
+pub unsafe extern "C" fn pleon_rt_zero_division(site: *const Site, frame: *const Frame) -> ! {
+    // SAFETY: the caller passes its site and frame.
+    unsafe {
+        raise_at(
+            site,
+            frame,
+            "ZeroDivisionError",
+            format_args!("divided by 0"),
+        )
+    }
 }
 
 // Not a Vec: the longest output ("-1.2345678901234567e+308") is 24 bytes, so a heap buffer is waste.
@@ -721,23 +863,26 @@ pub unsafe extern "C" fn pleon_rt_strbuf_push_float(buf: *mut StrBuf, value: f64
 
 const I64_END: f64 = 9_223_372_036_854_775_808.0;
 
+/// The error of a Float outside i64 turned into an Integer.
+///
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 // Not Bignum outside i64: like Integer arithmetic, it raises instead (S5).
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_float_to_i(value: f64) -> i64 {
-    if value.is_nan() || value.is_infinite() {
-        let msg = format_float(value);
-        pleon_rt_shutdown();
-        eprintln!(
-            "FloatDomainError: {}",
-            String::from_utf8_lossy(msg.as_bytes())
-        );
-        std::process::exit(1);
-    }
-    // Not `as` alone: it saturates, and Ruby would give a Bignum.
-    if !(-I64_END..I64_END).contains(&value) {
-        pleon_rt_integer_overflow();
-    }
-    value as i64
+pub unsafe extern "C" fn pleon_rt_float_to_i_error(
+    value: f64,
+    site: *const Site,
+    frame: *const Frame,
+) -> ! {
+    let (class, msg) = if value.is_nan() || value.is_infinite() {
+        let shown = format_float(value);
+        let shown = String::from_utf8_lossy(shown.as_bytes()).into_owned();
+        ("FloatDomainError", shown)
+    } else {
+        ("RangeError", "integer overflow".to_string())
+    };
+    // SAFETY: the caller passes its site and frame.
+    unsafe { raise_at(site, frame, class, format_args!("{msg}")) }
 }
 
 // Not `i as f64`: Integers above 2**53 would round to equal a nearby Float.
@@ -763,22 +908,36 @@ pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
     }
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_math_domain() -> ! {
-    pleon_rt_shutdown();
-    eprintln!("Math::DomainError: Numerical argument is out of domain - sqrt");
-    std::process::exit(1);
+pub unsafe extern "C" fn pleon_rt_math_domain(site: *const Site, frame: *const Frame) -> ! {
+    let msg = format_args!("Numerical argument is out of domain - sqrt");
+    // SAFETY: the caller passes its site and frame.
+    unsafe { raise_at(site, frame, "Math::DomainError", msg) }
+}
+
+fn overflow(site: *const Site, frame: *const Frame) -> ! {
+    // SAFETY: callers pass the site and frame generated code gave them.
+    unsafe { pleon_rt_integer_overflow(site, frame) }
 }
 
 // Not a Ruby error: Pleon integers are 64-bit, and a larger count would not fit.
-fn range_len(first: i64, max: i64) -> i64 {
+fn range_len(first: i64, max: i64, site: *const Site, frame: *const Frame) -> i64 {
     let len = (i128::from(max) - i128::from(first) + 1).max(0);
-    i64::try_from(len).unwrap_or_else(|_| pleon_rt_integer_overflow())
+    i64::try_from(len).unwrap_or_else(|_| overflow(site, frame))
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_range_to_a(first: i64, max: i64) -> *mut RArray {
-    let len = range_len(first, max);
+pub unsafe extern "C" fn pleon_rt_range_to_a(
+    first: i64,
+    max: i64,
+    site: *const Site,
+    frame: *const Frame,
+) -> *mut RArray {
+    let len = range_len(first, max, site, frame);
     let arr = array_with_capacity(len, i64::from(ELEM_INT));
     // SAFETY: `arr` is a fresh array with room for `len` slots.
     unsafe {
@@ -791,33 +950,62 @@ pub extern "C" fn pleon_rt_range_to_a(first: i64, max: i64) -> *mut RArray {
     arr
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_range_sum(first: i64, max: i64) -> i64 {
-    let len = i128::from(range_len(first, max));
+pub unsafe extern "C" fn pleon_rt_range_sum(
+    first: i64,
+    max: i64,
+    site: *const Site,
+    frame: *const Frame,
+) -> i64 {
+    let len = i128::from(range_len(first, max, site, frame));
     let sum = (i128::from(first) + i128::from(max)) * len / 2;
-    i64::try_from(sum).unwrap_or_else(|_| pleon_rt_integer_overflow())
+    i64::try_from(sum).unwrap_or_else(|_| overflow(site, frame))
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_step_error(step: i64) -> ! {
-    pleon_rt_shutdown();
+pub unsafe extern "C" fn pleon_rt_step_error(
+    step: i64,
+    site: *const Site,
+    frame: *const Frame,
+) -> ! {
     let why = if step == 0 { "0" } else { "negative" };
-    eprintln!("ArgumentError: step can't be {why}");
-    std::process::exit(1);
+    // SAFETY: the caller passes its site and frame.
+    unsafe {
+        raise_at(
+            site,
+            frame,
+            "ArgumentError",
+            format_args!("step can't be {why}"),
+        )
+    }
 }
 
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_negative_size() -> ! {
-    pleon_rt_shutdown();
-    eprintln!("ArgumentError: negative array size");
-    std::process::exit(1);
+pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const Frame) -> ! {
+    // SAFETY: the caller passes its site and frame.
+    unsafe {
+        raise_at(
+            site,
+            frame,
+            "ArgumentError",
+            format_args!("negative array size"),
+        )
+    }
 }
 
+/// # Safety
+/// `site` must be null or the raise's compiler-emitted site, and `frame`
+/// null or the raising function's shadow-stack frame.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_integer_overflow() -> ! {
-    pleon_rt_shutdown();
-    eprintln!("RangeError: integer overflow");
-    std::process::exit(1);
+pub unsafe extern "C" fn pleon_rt_integer_overflow(site: *const Site, frame: *const Frame) -> ! {
+    // SAFETY: the caller passes its site and frame.
+    unsafe { raise_at(site, frame, "RangeError", format_args!("integer overflow")) }
 }
 
 #[cfg(test)]
@@ -829,28 +1017,36 @@ mod tests {
         let arr = pleon_rt_array_new(2, i64::from(ELEM_TAGGED));
         // SAFETY: `arr` is a live array of two slots.
         unsafe {
-            *pleon_rt_array_slot(arr, -1, 1) = 7;
-            *pleon_rt_array_slot(arr, 2, 0) = 9;
-            *pleon_rt_array_slot(arr, 5, 1) = 11;
+            *pleon_rt_array_slot(arr, -1, 1, NO_SITE, NO_FRAME) = 7;
+            *pleon_rt_array_slot(arr, 2, 0, NO_SITE, NO_FRAME) = 9;
+            *pleon_rt_array_slot(arr, 5, 1, NO_SITE, NO_FRAME) = 11;
             let a = &*arr;
             let slots = std::slice::from_raw_parts(a.ptr, a.len as usize);
             assert_eq!(slots[1..], [7, 9, TAG_NIL, TAG_NIL, 11]);
         }
     }
 
+    const NO_SITE: *const Site = std::ptr::null();
+    const NO_FRAME: *const Frame = std::ptr::null();
+
+    fn range_sum(first: i64, max: i64) -> i64 {
+        // SAFETY: no site and no frame are allowed.
+        unsafe { pleon_rt_range_sum(first, max, NO_SITE, NO_FRAME) }
+    }
+
     #[test]
     fn ranges_sum_and_count_without_overflowing_on_the_way() {
-        assert_eq!(pleon_rt_range_sum(1, 100), 5050);
-        assert_eq!(pleon_rt_range_sum(5, 4), 0);
-        assert_eq!(pleon_rt_range_sum(-3, 3), 0);
-        assert_eq!(pleon_rt_range_sum(i64::MAX - 1, i64::MAX - 1), i64::MAX - 1);
-        assert_eq!(range_len(i64::MIN, i64::MIN + 2), 3);
-        assert_eq!(range_len(3, 1), 0);
+        assert_eq!(range_sum(1, 100), 5050);
+        assert_eq!(range_sum(5, 4), 0);
+        assert_eq!(range_sum(-3, 3), 0);
+        assert_eq!(range_sum(i64::MAX - 1, i64::MAX - 1), i64::MAX - 1);
+        assert_eq!(range_len(i64::MIN, i64::MIN + 2, NO_SITE, NO_FRAME), 3);
+        assert_eq!(range_len(3, 1, NO_SITE, NO_FRAME), 0);
     }
 
     #[test]
     fn range_to_a_stops_at_the_i64_bound() {
-        let arr = pleon_rt_range_to_a(i64::MAX - 1, i64::MAX);
+        let arr = unsafe { pleon_rt_range_to_a(i64::MAX - 1, i64::MAX, NO_SITE, NO_FRAME) };
         // SAFETY: `arr` is a live array returned above.
         let (len, slots) = unsafe { ((*arr).len, std::slice::from_raw_parts((*arr).ptr, 2)) };
         assert_eq!(len, 2);

@@ -9,50 +9,82 @@ b1(v2: I64, v3: I64):
   br v5, b2, b3
 b2:
   call.runtime puts_i64(v2)
-  v9 = const 0
-  v10 = const 0
-  jump b5(v9, v10)
+  v11 = const 0
+  v12 = const 0
+  jump b6(v11, v12)
 b3:
-  v6 = iadd.ovf v2, v3 else b4
-  v7 = const 1
-  v8 = isub.ovf v3, v7 else b4
-  jump b1(v6, v8)
+  v7 = iadd.ovf v2, v3 else b4
+  v8 = const 1
+  v10 = isub.ovf v3, v8 else b5
+  jump b1(v7, v10)
 b4:
-  call.runtime integer_overflow()
+  v6 = const s0
+  call.runtime integer_overflow(v6)
   unreachable
-b5(v11: I64, v12: I64):
-  v13 = const 4
-  v14 = icmp.slt v11, v13
-  br v14, b6, b7
-b6:
-  v15 = const 0
-  jump b8(v12, v15)
+b5:
+  v9 = const s1
+  call.runtime integer_overflow(v9)
+  unreachable
+b6(v13: I64, v14: I64):
+  v15 = const 4
+  v16 = icmp.slt v13, v15
+  br v16, b7, b8
 b7:
-  call.runtime puts_i64(v12)
-  v25 = const 1
-  jump b11(v25)
-b8(v16: I64, v17: I64):
-  v18 = icmp.slt v17, v11
-  br v18, b9, b10
-b9:
-  v19 = imul.ovf v11, v17 else b4
-  v20 = iadd.ovf v16, v19 else b4
-  v21 = const 1
-  v22 = iadd.nsw v17, v21
-  jump b8(v20, v22)
+  v17 = const 0
+  jump b9(v14, v17)
+b8:
+  call.runtime puts_i64(v14)
+  v31 = const 1
+  jump b16(v31)
+b9(v18: I64, v19: I64):
+  v20 = icmp.slt v19, v13
+  br v20, b10, b11
 b10:
-  v23 = const 1
-  v24 = iadd.nsw v11, v23
-  jump b5(v24, v16)
-b11(v26: I64):
-  v27 = const 1000
-  v28 = icmp.slt v26, v27
-  br v28, b12, b13
+  v22 = imul.ovf v13, v19 else b12
+  v24 = iadd.ovf v18, v22 else b13
+  v25 = const 1
+  v27 = iadd.nsw v19, v25
+  jump b9(v24, v27)
+b11:
+  v28 = const 1
+  v30 = iadd.nsw v13, v28
+  jump b6(v30, v18)
 b12:
-  v29 = const 2
-  v30 = imul.ovf v26, v29 else b4
-  jump b11(v30)
+  v21 = const s2
+  call.runtime integer_overflow(v21)
+  unreachable
 b13:
-  call.runtime puts_i64(v26)
+  v23 = const s3
+  call.runtime integer_overflow(v23)
+  unreachable
+b14:
+  v26 = const s4
+  call.runtime integer_overflow(v26)
+  unreachable
+b15:
+  v29 = const s5
+  call.runtime integer_overflow(v29)
+  unreachable
+b16(v32: I64):
+  v33 = const 1000
+  v34 = icmp.slt v32, v33
+  br v34, b17, b18
+b17:
+  v35 = const 2
+  v37 = imul.ovf v32, v35 else b19
+  jump b16(v37)
+b18:
+  call.runtime puts_i64(v32)
   ret
+b19:
+  v36 = const s6
+  call.runtime integer_overflow(v36)
+  unreachable
+s0: tests/programs/loops.rb:4 Integer#+ < tests/programs/loops.rb:4 <main>
+s1: tests/programs/loops.rb:5 Integer#- < tests/programs/loops.rb:5 <main>
+s2: tests/programs/loops.rb:13 Integer#* < tests/programs/loops.rb:13 <main>
+s3: tests/programs/loops.rb:13 Integer#+ < tests/programs/loops.rb:13 <main>
+s4: tests/programs/loops.rb:14 Integer#+ < tests/programs/loops.rb:14 <main>
+s5: tests/programs/loops.rb:16 Integer#+ < tests/programs/loops.rb:16 <main>
+s6: tests/programs/loops.rb:20 Integer#* < tests/programs/loops.rb:20 <main>
 }

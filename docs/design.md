@@ -301,6 +301,7 @@ Code generation translates each unit's MIR functions into an LLVM module and emi
 - **Stack maps:** Safepoints (where GC may run) are limited to runtime allocation functions and calls to functions that may allocate. GC roots use a shadow stack: MIR liveness picks the pointers live across a safepoint, and codegen gives each function one frame with a slot per such pointer, pushed at entry and popped at return. Not LLVM statepoints: they are experimental and constrain optimization.
 - **Symbols:** Ruby methods get a symbol name that uniquely encodes `Class#name`. Instances of generic methods include their type arguments in the name, as in `first_or[Integer]`. The whole program is checked together, so every instance is known before code generation and each is emitted once, in the unit that defines the method. Not `linkonce_odr` copies in each caller: a caller's unit does not have the method's body.
 - **Debug info:** Each MIR instruction carries its position in the original `.rb`, written as DWARF through `DIBuilder`.
+- **Backtraces:** Not DWARF: the report must match CRuby's labels (`block (2 levels) in Object#f`, `Array#each`, `<top (required)>`), which inlining erases. Each function keeps its latest call site in its shadow-stack frame, and a site is a static table of the frames CRuby would print there, innermost first, including inlined methods and blocks. A raising runtime function takes its site and the raising function's frame, so the walk over the shadow stack skips that frame's stale site. A function links its frame on the first edge into code that can call, collect or raise, so a base case that returns early pushes none.
 - **Cross-unit optimization:** Release builds inline small methods across units from cached MIR. No LLVM LTO; it would make every release link a whole-program step and break the per-unit cache.
 
 ## Runtime
@@ -318,7 +319,7 @@ The runtime is a Rust `staticlib`, prebuilt per target and shipped with the comp
 - **Closures:** A lambda compiles to a function that takes its closure first. The closure is an object holding that function's address, `self` when the lambda is in a class's method, and one cell per captured local. A cell is a one-slot object created where the local's scope starts (a method, block body or lambda), so every iteration of a block gets its own, and the scope reads and writes the local through it.
 - **Passed blocks:** A method with `&blk` is inlined like one that yields, and `blk.call` is a `yield`. `&blk` or `&` passes the block on, so the inner method's `yield` runs it in the outer caller's scope; `&f` yields to the lambda through its function pointer, and `&:name` calls `name` on the yielded value.
 - **Bignum:** Linked only with `--int-overflow=promote`. Uses a pure-Rust bignum crate, no C library dependency.
-- **Exceptions:** Manages exception objects, the pending exception slot and backtraces (reconstructed from DWARF line info).
+- **Exceptions:** Manages exception objects, the pending exception slot and backtraces (from the sites above).
 - **I/O:** `puts`, `print`, `gets`, `File`, `ARGV` and `ENV` through libc.
 
 ## Package management

@@ -7,31 +7,39 @@ b0:
   v4 = icmp.slt v1, v3
   br v4, b1, b2
 b1:
-  call.runtime negative_size()
+  v5 = const s0
+  call.runtime negative_size(v5)
   unreachable
 b2:
-  v5 = call.runtime array_new(v1, v0)
-  v6 = array.data v5
+  v6 = call.runtime array_new(v1, v0)
+  v7 = array.data v6
   jump b3(v3)
-b3(v7: I64):
-  v8 = icmp.slt v7, v1
-  br v8, b4, b5
+b3(v8: I64):
+  v9 = icmp.slt v8, v1
+  br v9, b4, b5
 b4:
-  data.set v6, v7, v2
-  v9 = const 1
-  v10 = iadd.nsw v7, v9
-  jump b3(v10)
+  data.set v7, v8, v2
+  v10 = const 1
+  v11 = iadd.nsw v8, v10
+  jump b3(v11)
 b5:
-  v11 = const 2.0
-  v12 = call f1(v5, v11)
-  call.runtime puts_array(v12)
-  v13 = const 2.0
-  v14 = call f2(v5, v13)
-  call.runtime puts_array(v14)
-  v15 = const 3
-  v16 = call f3(v15)
-  call.runtime puts_i64(v16)
+  v12 = const 2.0
+  site.set s1
+  v13 = call f1(v6, v12)
+  call.runtime puts_array(v13)
+  v14 = const 2.0
+  site.set s2
+  v15 = call f2(v6, v14)
+  call.runtime puts_array(v15)
+  v16 = const 3
+  site.set s3
+  v17 = call f3(v16)
+  call.runtime puts_i64(v17)
   ret
+s0: tests/programs/float_scale_loop.rb:29 Array#initialize < tests/programs/float_scale_loop.rb:29 Array.new < tests/programs/float_scale_loop.rb:29 <main> (highlighted)
+s1: tests/programs/float_scale_loop.rb:30 <main>
+s2: tests/programs/float_scale_loop.rb:31 <main>
+s3: tests/programs/float_scale_loop.rb:32 <main>
 }
 fn scale_floats {
 b0(v0: Ptr, v1: F64):
@@ -42,18 +50,21 @@ b1(v4: I64):
   v5 = icmp.slt v4, v3
   br v5, b2, b3
 b2:
-  v6 = array.index v0, v4
+  v6 = array.index v0, v4 at s0
   v7 = array.get v0, v6
   v8 = fmul v7, v1
   array.set v0, v6, v8
   v9 = const 1
-  v10 = iadd.nsw v4, v9
-  jump b1(v10)
+  v11 = iadd.nsw v4, v9
+  jump b1(v11)
 b3:
   ret v0
 b4:
-  call.runtime integer_overflow()
+  v10 = const s1
+  call.runtime integer_overflow(v10)
   unreachable
+s0: tests/programs/float_scale_loop.rb:5 Array#[] < tests/programs/float_scale_loop.rb:5 Object#scale_floats
+s1: tests/programs/float_scale_loop.rb:6 Integer#+ < tests/programs/float_scale_loop.rb:6 Object#scale_floats
 }
 fn skip_floats {
 b0(v0: Ptr, v1: F64):
@@ -64,18 +75,21 @@ b1(v4: I64):
   v5 = icmp.slt v4, v3
   br v5, b2, b3
 b2:
-  v6 = array.index v0, v4
+  v6 = array.index v0, v4 at s0
   v7 = array.get v0, v6
   v8 = fmul v7, v1
   array.set v0, v6, v8
   v9 = const 2
-  v10 = iadd.ovf v4, v9 else b4
-  jump b1(v10)
+  v11 = iadd.ovf v4, v9 else b4
+  jump b1(v11)
 b3:
   ret v0
 b4:
-  call.runtime integer_overflow()
+  v10 = const s1
+  call.runtime integer_overflow(v10)
   unreachable
+s0: tests/programs/float_scale_loop.rb:15 Array#[] < tests/programs/float_scale_loop.rb:15 Object#skip_floats
+s1: tests/programs/float_scale_loop.rb:16 Integer#+ < tests/programs/float_scale_loop.rb:16 Object#skip_floats
 }
 fn count_upto {
 b0(v0: I64):
@@ -86,11 +100,13 @@ b1(v2: I64):
   br v3, b2, b3
 b2:
   v4 = const 1
-  v5 = iadd.ovf v2, v4 else b4
-  jump b1(v5)
+  v6 = iadd.ovf v2, v4 else b4
+  jump b1(v6)
 b3:
   ret v2
 b4:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
+s0: tests/programs/float_scale_loop.rb:24 Integer#+ < tests/programs/float_scale_loop.rb:24 Object#count_upto
 }

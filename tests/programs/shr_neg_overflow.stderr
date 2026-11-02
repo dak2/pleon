@@ -1,1 +1,2 @@
-RangeError: integer overflow
+tests/programs/shr_neg_overflow.rb:1:in 'Integer#>>': integer overflow (RangeError)
+	from tests/programs/shr_neg_overflow.rb:1:in '<main>'

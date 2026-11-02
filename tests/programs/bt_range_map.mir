@@ -1,0 +1,65 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 2
+  v2 = icmp.slt v1, v0
+  br v2, b1, b2
+b1:
+  v3 = const 0
+  jump b4(v3)
+b2:
+  v5 = isub.ovf v1, v0 else b3
+  v6 = const 1
+  v7 = iadd.ovf v5, v6 else b3
+  jump b4(v7)
+b3:
+  v4 = const s0
+  call.runtime integer_overflow(v4)
+  unreachable
+b4(v8: I64):
+  v9 = const 0
+  v10 = call.runtime array_with_capacity(v8, v9)
+  jump b5(v0)
+b5(v11: I64):
+  v12 = icmp.sle v11, v1
+  br v12, b6, b7
+b6:
+  v13 = const 6
+  v14 = const 2
+  v16 = isub.ovf v14, v11 else b8
+  v17 = const 0
+  v18 = icmp.eq v16, v17
+  br v18, b9, b10
+b7:
+  jump b14
+b8:
+  v15 = const s1
+  call.runtime integer_overflow(v15)
+  unreachable
+b9:
+  v19 = const s2
+  call.runtime zero_division(v19)
+  unreachable
+b10:
+  v21 = idiv.floor.ovf v13, v16 else b11
+  array.push v10, v21
+  v22 = icmp.eq v11, v1
+  v23 = const 1
+  v24 = iadd.nsw v11, v23
+  br v22, b12, b13
+b11:
+  v20 = const s2
+  call.runtime integer_overflow(v20)
+  unreachable
+b12:
+  jump b14
+b13:
+  jump b5(v24)
+b14:
+  v25 = array.len v10
+  call.runtime puts_i64(v25)
+  ret
+s0: tests/programs/bt_range_map.rb:1 Range#map < tests/programs/bt_range_map.rb:1 <main>
+s1: tests/programs/bt_range_map.rb:1 Integer#- < tests/programs/bt_range_map.rb:1 block in <main> < tests/programs/bt_range_map.rb:1 Range#each < tests/programs/bt_range_map.rb:1 Enumerable#map < tests/programs/bt_range_map.rb:1 <main>
+s2: tests/programs/bt_range_map.rb:1 Integer#/ < tests/programs/bt_range_map.rb:1 block in <main> < tests/programs/bt_range_map.rb:1 Range#each < tests/programs/bt_range_map.rb:1 Enumerable#map < tests/programs/bt_range_map.rb:1 <main>
+}

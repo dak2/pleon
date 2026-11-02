@@ -1,0 +1,2 @@
+tests/programs/bt_float_nan.rb:2:in 'Float#to_i': NaN (FloatDomainError)
+	from tests/programs/bt_float_nan.rb:2:in '<main>'

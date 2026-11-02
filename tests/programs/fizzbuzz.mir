@@ -14,57 +14,83 @@ b2:
 b3:
   ret
 b4:
-  call.runtime zero_division()
+  v7 = const s0
+  call.runtime zero_division(v7)
   unreachable
 b5:
-  v7 = imod.floor v1, v4
-  v8 = const 0
-  v9 = icmp.eq v7, v8
-  br v9, b7, b8
+  v9 = imod.floor v1, v4
+  v10 = const 0
+  v11 = icmp.eq v9, v10
+  br v11, b7, b8
 b6:
-  call.runtime integer_overflow()
+  v8 = const s0
+  call.runtime integer_overflow(v8)
   unreachable
 b7:
-  v10 = const -15
-  call.runtime puts_i64(v10)
-  jump b17
+  v12 = const -15
+  call.runtime puts_i64(v12)
+  jump b21
 b8:
-  v11 = const 3
-  v12 = const 0
-  v13 = icmp.eq v11, v12
-  br v13, b4, b9
+  v13 = const 3
+  v14 = const 0
+  v15 = icmp.eq v13, v14
+  br v15, b9, b10
 b9:
-  v14 = imod.floor v1, v11
-  v15 = const 0
-  v16 = icmp.eq v14, v15
-  br v16, b10, b11
+  v16 = const s1
+  call.runtime zero_division(v16)
+  unreachable
 b10:
-  v17 = const -3
-  call.runtime puts_i64(v17)
-  jump b16
-b11:
-  v18 = const 5
+  v18 = imod.floor v1, v13
   v19 = const 0
   v20 = icmp.eq v18, v19
-  br v20, b4, b12
+  br v20, b12, b13
+b11:
+  v17 = const s1
+  call.runtime integer_overflow(v17)
+  unreachable
 b12:
-  v21 = imod.floor v1, v18
-  v22 = const 0
-  v23 = icmp.eq v21, v22
-  br v23, b13, b14
+  v21 = const -3
+  call.runtime puts_i64(v21)
+  jump b20
 b13:
-  v24 = const -5
-  call.runtime puts_i64(v24)
-  jump b15
+  v22 = const 5
+  v23 = const 0
+  v24 = icmp.eq v22, v23
+  br v24, b14, b15
 b14:
-  call.runtime puts_i64(v1)
-  jump b15
+  v25 = const s2
+  call.runtime zero_division(v25)
+  unreachable
 b15:
-  jump b16
+  v27 = imod.floor v1, v22
+  v28 = const 0
+  v29 = icmp.eq v27, v28
+  br v29, b17, b18
 b16:
-  jump b17
+  v26 = const s2
+  call.runtime integer_overflow(v26)
+  unreachable
 b17:
-  v25 = const 1
-  v26 = iadd.ovf v1, v25 else b6
-  jump b1(v26)
+  v30 = const -5
+  call.runtime puts_i64(v30)
+  jump b19
+b18:
+  call.runtime puts_i64(v1)
+  jump b19
+b19:
+  jump b20
+b20:
+  jump b21
+b21:
+  v31 = const 1
+  v33 = iadd.ovf v1, v31 else b22
+  jump b1(v33)
+b22:
+  v32 = const s3
+  call.runtime integer_overflow(v32)
+  unreachable
+s0: tests/programs/fizzbuzz.rb:4 Integer#% < tests/programs/fizzbuzz.rb:4 <main>
+s1: tests/programs/fizzbuzz.rb:6 Integer#% < tests/programs/fizzbuzz.rb:6 <main>
+s2: tests/programs/fizzbuzz.rb:8 Integer#% < tests/programs/fizzbuzz.rb:8 <main>
+s3: tests/programs/fizzbuzz.rb:13 Integer#+ < tests/programs/fizzbuzz.rb:13 <main>
 }

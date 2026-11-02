@@ -1,0 +1,43 @@
+fn main {
+b0:
+  v0 = const 1
+  call.runtime puts_i64(v0)
+  v1 = const 1
+  site.set s0
+  v2 = call f2(v1)
+  ret
+s0: tests/programs/bt_method_chain.rb:10 <main>
+}
+fn bt_quotient {
+b0(v0: I64):
+  v1 = const 0
+  v2 = const 0
+  v3 = icmp.eq v1, v2
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime zero_division(v4)
+  unreachable
+b2:
+  v6 = idiv.floor.ovf v0, v1 else b3
+  ret v6
+b3:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+s0: tests/programs/bt_method_chain.rb:2 Integer#/ < tests/programs/bt_method_chain.rb:2 Object#bt_quotient
+}
+fn bt_caller {
+b0(v0: I64):
+  site.set s0
+  v1 = call f1(v0)
+  v2 = const 1
+  v4 = iadd.ovf v1, v2 else b1
+  ret v4
+b1:
+  v3 = const s1
+  call.runtime integer_overflow(v3)
+  unreachable
+s0: tests/programs/bt_method_chain.rb:6 Object#bt_caller
+s1: tests/programs/bt_method_chain.rb:6 Integer#+ < tests/programs/bt_method_chain.rb:6 Object#bt_caller
+}

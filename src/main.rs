@@ -243,6 +243,7 @@ struct Source {
     abs: PathBuf,
     rel: PathBuf,
     parent: Option<usize>,
+    origin: mir::Origin,
     unit: front::SourceUnit<'static>,
 }
 
@@ -270,7 +271,9 @@ fn load(target: Target) -> Result<Program, Failure> {
         units: Vec::new(),
         diags: Vec::new(),
     };
-    loader.visit(abs, path_str(&entry), None)?;
+    let entry = path_str(&entry);
+    let origin = mir::Origin::main(&entry);
+    loader.visit(abs, entry, None, origin)?;
     report(&loader.diags)?;
     Ok(Program {
         root: loader.root,
@@ -289,7 +292,13 @@ struct Loader {
 }
 
 impl Loader {
-    fn visit(&mut self, abs: PathBuf, path: String, parent: Option<usize>) -> Result<(), Failure> {
+    fn visit(
+        &mut self,
+        abs: PathBuf,
+        path: String,
+        parent: Option<usize>,
+        origin: mir::Origin,
+    ) -> Result<(), Failure> {
         self.loading.insert(abs.clone(), true);
         let id = self.unit_of.len();
         self.unit_of.push(usize::MAX);
@@ -335,7 +344,10 @@ impl Loader {
                     self.diags.push(unit.error_offset(at, msg));
                 }
                 Some(false) => {}
-                None => self.visit(target, shown, Some(id))?,
+                None => {
+                    let origin = required(&origin, unit.line_of(at), &target);
+                    self.visit(target, shown, Some(id), origin)?;
+                }
             }
         }
         self.loading.insert(abs.clone(), false);
@@ -346,9 +358,29 @@ impl Loader {
             abs,
             rel,
             parent,
+            origin,
             unit,
         });
         Ok(())
+    }
+}
+
+// Not the path as typed: CRuby reports a required file by its absolute path,
+// below the `require_relative` that first loaded it.
+fn required(parent: &mir::Origin, line: u32, abs: &Path) -> mir::Origin {
+    let frame = |label: &str| mir::SiteFrame {
+        file: std::sync::Arc::clone(&parent.file),
+        line,
+        label: label.into(),
+    };
+    let outer = [frame("Kernel#require_relative"), frame(&parent.top)];
+    mir::Origin {
+        file: path_str(abs).into(),
+        top: "<top (required)>".into(),
+        outer: outer
+            .into_iter()
+            .chain(parent.outer.iter().cloned())
+            .collect(),
     }
 }
 
@@ -462,7 +494,7 @@ fn check_program(
     let units = (program.units.iter().zip(&checked))
         .map(|(s, c)| {
             let name = codegen::unit_symbol(&path_str(&s.rel));
-            mir::lower_unit(&s.unit, c, &name, method_symbol)
+            mir::lower_unit(&s.unit, c, &name, &s.origin, method_symbol)
         })
         .collect();
     Ok((units, codegen::Program { exported, vtables }))

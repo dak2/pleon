@@ -1,0 +1,2 @@
+tests/programs/bt_hash_op_write.rb:2:in 'Hash#[]': key not found: 3 (KeyError)
+	from tests/programs/bt_hash_op_write.rb:2:in '<main>'

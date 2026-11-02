@@ -1,0 +1,54 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = const 0
+  jump b1(v4)
+b1(v5: I64):
+  v6 = array.len v3
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v3, v5
+  v9 = const 0
+  v10 = const 1
+  v11 = const 0
+  v12 = call.runtime array_new(v10, v11)
+  array.init v12, 0, v9
+  v13 = const 0
+  jump b4(v13)
+b3:
+  ret
+b4(v14: I64):
+  v15 = array.len v12
+  v16 = icmp.slt v14, v15
+  br v16, b5, b6
+b5:
+  v17 = array.get v12, v14
+  v18 = const 1
+  v19 = const 0
+  v20 = icmp.eq v17, v19
+  br v20, b7, b8
+b6:
+  v26 = const 1
+  v27 = iadd.nsw v5, v26
+  jump b1(v27)
+b7:
+  v21 = const s0
+  call.runtime zero_division(v21)
+  unreachable
+b8:
+  v23 = idiv.floor.ovf v18, v17 else b9
+  call.runtime puts_i64(v23)
+  v24 = const 1
+  v25 = iadd.nsw v14, v24
+  jump b4(v25)
+b9:
+  v22 = const s0
+  call.runtime integer_overflow(v22)
+  unreachable
+s0: tests/programs/bt_nested_blocks.rb:3 Integer#/ < tests/programs/bt_nested_blocks.rb:3 block (2 levels) in <main> < tests/programs/bt_nested_blocks.rb:2 Array#each < tests/programs/bt_nested_blocks.rb:2 block in <main> < tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>
+}

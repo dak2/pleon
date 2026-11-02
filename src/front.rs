@@ -57,6 +57,21 @@ impl SourceUnit<'_> {
         Some((text.trim(), start))
     }
 
+    pub fn source(&self) -> &[u8] {
+        self.source
+    }
+
+    pub fn line_of(&self, at: u32) -> u32 {
+        self.line_starts().partition_point(|&s| s <= at) as u32
+    }
+
+    pub fn line_starts(&self) -> &[u32] {
+        &self
+            .lines
+            .get_or_init(|| LineIndex::new(self.source))
+            .starts
+    }
+
     pub fn statements(&self) -> NodeList<'_> {
         let program = self.ast.node();
         let program = program

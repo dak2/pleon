@@ -1,1 +1,2 @@
-KeyError: key not found: :zz
+tests/programs/hash_fetch_symbol.rb:3:in 'Hash#fetch': key not found: :zz (KeyError)
+	from tests/programs/hash_fetch_symbol.rb:3:in '<main>'

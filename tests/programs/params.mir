@@ -4,80 +4,94 @@ b0:
   v1 = const nil
   v2 = const nil
   v3 = const 0
+  site.set s0
   v4 = call f1(v0, v1, v2, v3)
   call.runtime puts_str(v4)
   v5 = const "Ruby"
   v6 = const "Hi"
   v7 = const nil
   v8 = const 1
+  site.set s1
   v9 = call f1(v5, v6, v7, v8)
   call.runtime puts_str(v9)
   v10 = const "Ruby"
   v11 = const "?"
   v12 = const nil
   v13 = const 2
+  site.set s2
   v14 = call f1(v10, v12, v11, v13)
   call.runtime puts_str(v14)
   v15 = const "Ruby"
   v16 = const "Hey"
   v17 = const "."
   v18 = const 3
+  site.set s3
   v19 = call f1(v15, v16, v17, v18)
   call.runtime puts_str(v19)
   v20 = const 3
   v21 = const 0
   v22 = const 0
+  site.set s4
   v23 = call f2(v20, v21, v22)
   call.runtime puts_i64(v23)
   v24 = const 2
   v25 = const 5
   v26 = const 1
+  site.set s5
   v27 = call f2(v25, v24, v26)
   call.runtime puts_i64(v27)
   v28 = const 1.5
   v29 = const 0.0
   v30 = const 0
+  site.set s6
   v31 = call f3(v28, v29, v30)
   call.runtime puts_f64(v31)
   v32 = const 1.5
   v33 = const 4.0
   v34 = const 1
+  site.set s7
   v35 = call f3(v32, v33, v34)
   call.runtime puts_f64(v35)
   v36 = const 10
   v37 = const 0
   v38 = const 0
   v39 = const 0
+  site.set s8
   v40 = call f4(v37, v36, v38, v39)
   call.runtime puts_i64(v40)
   v41 = const 5
   v42 = const 10
   v43 = const 2
   v44 = const 3
+  site.set s9
   v45 = call f4(v41, v42, v43, v44)
   call.runtime puts_i64(v45)
   v46 = const 10
   v47 = const 20
   v48 = const 3
+  site.set s10
   v49 = call f6(v46, v47, v48)
   call.runtime puts_i64(v49)
   v50 = const 5
   v51 = const 0
   v52 = const 2
+  site.set s11
   v53 = call f6(v51, v50, v52)
   call.runtime puts_i64(v53)
   v54 = const 0
   v55 = const 0
   v56 = const 0
+  site.set s12
   v57 = call f6(v54, v55, v56)
   call.runtime puts_i64(v57)
   v58 = const 0
   v59 = const 0
   v60 = const 0
   v61 = const 32
-  v62 = const 56
+  v62 = const 62
   v63 = const class []
   v64 = call.runtime alloc(v61, v62, v63)
+  site.set s13
   call f8(v64, v58, v59, v60)
   v65 = call f9(v64)
   call.runtime puts_str(v65)
@@ -85,9 +99,10 @@ b0:
   v67 = const 0
   v68 = const 2
   v69 = const 32
-  v70 = const 56
+  v70 = const 62
   v71 = const class []
   v72 = call.runtime alloc(v69, v70, v71)
+  site.set s14
   call f8(v72, v67, v66, v68)
   v73 = call f9(v72)
   call.runtime puts_str(v73)
@@ -95,9 +110,10 @@ b0:
   v75 = const 2
   v76 = const 3
   v77 = const 32
-  v78 = const 56
+  v78 = const 62
   v79 = const class []
   v80 = call.runtime alloc(v77, v78, v79)
+  site.set s15
   call f8(v80, v74, v75, v76)
   v81 = const 0
   v82 = const 0
@@ -109,9 +125,10 @@ b0:
   v87 = const 0
   v88 = const 0
   v89 = const 32
-  v90 = const 56
+  v90 = const 62
   v91 = const class []
   v92 = call.runtime alloc(v89, v90, v91)
+  site.set s16
   call f8(v92, v86, v87, v88)
   v93 = const 3
   v94 = const 0
@@ -123,9 +140,10 @@ b0:
   v99 = const 0
   v100 = const 0
   v101 = const 32
-  v102 = const 56
+  v102 = const 62
   v103 = const class []
   v104 = call.runtime alloc(v101, v102, v103)
+  site.set s17
   call f8(v104, v98, v99, v100)
   v105 = const 5
   v106 = const 0
@@ -142,29 +160,54 @@ b1(v113: I64, v114: I64, v115: I64):
   br v116, b2, b3
 b2:
   call.runtime puts_i64(v115)
-  v117 = iadd.ovf v115, v114 else b4
-  jump b1(v113, v114, v117)
+  v118 = iadd.ovf v115, v114 else b4
+  jump b1(v113, v114, v118)
 b3:
   jump b5
 b4:
-  call.runtime integer_overflow()
+  v117 = const s18
+  call.runtime integer_overflow(v117)
   unreachable
 b5:
-  v118 = const 6
-  v119 = const 3
-  v120 = const 0
-  jump b6(v118, v119, v120)
-b6(v121: I64, v122: I64, v123: I64):
-  v124 = icmp.slt v123, v121
-  br v124, b7, b8
+  v119 = const 6
+  v120 = const 3
+  v121 = const 0
+  jump b6(v119, v120, v121)
+b6(v122: I64, v123: I64, v124: I64):
+  v125 = icmp.slt v124, v122
+  br v125, b7, b8
 b7:
-  call.runtime puts_i64(v123)
-  v125 = iadd.ovf v123, v122 else b4
-  jump b6(v121, v122, v125)
+  call.runtime puts_i64(v124)
+  v127 = iadd.ovf v124, v123 else b9
+  jump b6(v122, v123, v127)
 b8:
-  jump b9
+  jump b10
 b9:
+  v126 = const s19
+  call.runtime integer_overflow(v126)
+  unreachable
+b10:
   ret
+s0: tests/programs/params.rb:55 <main>
+s1: tests/programs/params.rb:56 <main>
+s2: tests/programs/params.rb:57 <main>
+s3: tests/programs/params.rb:58 <main>
+s4: tests/programs/params.rb:59 <main>
+s5: tests/programs/params.rb:60 <main>
+s6: tests/programs/params.rb:61 <main>
+s7: tests/programs/params.rb:62 <main>
+s8: tests/programs/params.rb:63 <main>
+s9: tests/programs/params.rb:64 <main>
+s10: tests/programs/params.rb:65 <main>
+s11: tests/programs/params.rb:66 <main>
+s12: tests/programs/params.rb:67 <main>
+s13: tests/programs/params.rb:68 <main>
+s14: tests/programs/params.rb:69 <main>
+s15: tests/programs/params.rb:70 <main>
+s16: tests/programs/params.rb:71 <main>
+s17: tests/programs/params.rb:72 <main>
+s18: tests/programs/params.rb:36 Integer#+ < tests/programs/params.rb:36 Object#each_step < tests/programs/params.rb:73 <main>
+s19: tests/programs/params.rb:36 Integer#+ < tests/programs/params.rb:36 Object#each_step < tests/programs/params.rb:74 <main>
 }
 fn salute {
 b0(v0: Ptr, v1: Ptr, v2: Ptr, v3: I64):
@@ -203,11 +246,13 @@ b1:
 b2:
   jump b3(v0)
 b3(v4: I64):
-  v5 = imul.ovf v0, v4 else b4
-  ret v5
+  v6 = imul.ovf v0, v4 else b4
+  ret v6
 b4:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
+s0: tests/programs/params.rb:6 Integer#* < tests/programs/params.rb:6 Object#area
 }
 fn scale {
 b0(v0: F64, v1: F64, v2: I64):
@@ -247,14 +292,21 @@ b7(v11: I64, v12: I64):
   br v13, b8, b9
 b8:
   v14 = const 1
-  v15 = iadd.ovf v11, v14 else b10
-  v16 = iadd.ovf v12, v9 else b10
-  jump b7(v15, v16)
+  v16 = iadd.ovf v11, v14 else b10
+  v18 = iadd.ovf v12, v9 else b11
+  jump b7(v16, v18)
 b9:
   ret v11
 b10:
-  call.runtime integer_overflow()
+  v15 = const s0
+  call.runtime integer_overflow(v15)
   unreachable
+b11:
+  v17 = const s1
+  call.runtime integer_overflow(v17)
+  unreachable
+s0: tests/programs/params.rb:17 Integer#+ < tests/programs/params.rb:17 Object#count
+s1: tests/programs/params.rb:18 Integer#+ < tests/programs/params.rb:18 Object#count
 }
 fn noisy {
 b0(v0: I64):
@@ -275,6 +327,7 @@ b1:
   jump b3(v0)
 b2:
   v4 = const 1
+  site.set s0
   v5 = call f5(v4)
   jump b3(v5)
 b3(v6: I64):
@@ -284,14 +337,18 @@ b4:
   jump b6(v1)
 b5:
   v8 = const 2
+  site.set s0
   v9 = call f5(v8)
   jump b6(v9)
 b6(v10: I64):
-  v11 = iadd.ovf v6, v10 else b7
-  ret v11
+  v12 = iadd.ovf v6, v10 else b7
+  ret v12
 b7:
-  call.runtime integer_overflow()
+  v11 = const s1
+  call.runtime integer_overflow(v11)
   unreachable
+s0: tests/programs/params.rb:28 Object#choose
+s1: tests/programs/params.rb:29 Integer#+ < tests/programs/params.rb:29 Object#choose
 }
 fn each_step {
 b0:
@@ -354,17 +411,21 @@ b5:
   jump b6(v6)
 b6(v8: I64):
   v9 = ivar.get v0, 16
-  v10 = iadd.ovf v9, v6 else b7
-  v11 = ivar.get v0, 24
-  v12 = iadd.ovf v11, v8 else b7
-  v13 = const 3
-  v14 = const 32
-  v15 = const 56
-  v16 = const class []
-  v17 = call.runtime alloc(v14, v15, v16)
-  call f8(v17, v10, v12, v13)
-  ret v17
+  v11 = iadd.ovf v9, v6 else b7
+  v12 = ivar.get v0, 24
+  v13 = iadd.ovf v12, v8 else b7
+  v14 = const 3
+  v15 = const 32
+  v16 = const 62
+  v17 = const class []
+  v18 = call.runtime alloc(v15, v16, v17)
+  site.set s1
+  call f8(v18, v11, v13, v14)
+  ret v18
 b7:
-  call.runtime integer_overflow()
+  v10 = const s0
+  call.runtime integer_overflow(v10)
   unreachable
+s0: tests/programs/params.rb:51 Integer#+ < tests/programs/params.rb:51 Spot#shift
+s1: tests/programs/params.rb:51 Spot#shift
 }

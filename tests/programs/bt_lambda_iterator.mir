@@ -1,0 +1,50 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 7
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const f1
+  closure.set v3, 16, v4
+  v5 = const 0
+  v6 = const 1
+  v7 = const 0
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v5
+  v9 = const 0
+  jump b1(v9)
+b1(v10: I64):
+  v11 = array.len v8
+  v12 = icmp.slt v10, v11
+  br v12, b2, b3
+b2:
+  v13 = array.get v8, v10
+  v14 = closure.get v3, 16
+  site.set s0
+  v15 = call.indirect v14(v3, v13)
+  v16 = const 1
+  v17 = iadd.nsw v10, v16
+  jump b1(v17)
+b3:
+  ret
+s0: tests/programs/bt_lambda_iterator.rb:2 Array#each < tests/programs/bt_lambda_iterator.rb:2 <main>
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  v3 = const 0
+  v4 = icmp.eq v1, v3
+  br v4, b1, b2
+b1:
+  v5 = const s0
+  call.runtime zero_division(v5)
+  unreachable
+b2:
+  v7 = idiv.floor.ovf v2, v1 else b3
+  ret v7
+b3:
+  v6 = const s0
+  call.runtime integer_overflow(v6)
+  unreachable
+s0: tests/programs/bt_lambda_iterator.rb:1 Integer#/ < tests/programs/bt_lambda_iterator.rb:1 block in <main>
+}

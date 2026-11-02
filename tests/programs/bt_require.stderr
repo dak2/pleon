@@ -1,0 +1,3 @@
+tests/programs/require/raising.rb:2:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/require/raising.rb:2:in 'Object#bt_lib_ratio'
+	from tests/programs/bt_require.rb:4:in '<main>'

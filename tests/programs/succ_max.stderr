@@ -1,1 +1,2 @@
-RangeError: integer overflow
+tests/programs/succ_max.rb:1:in 'Integer#succ': integer overflow (RangeError)
+	from tests/programs/succ_max.rb:1:in '<main>'

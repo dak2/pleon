@@ -1,0 +1,40 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 10
+  v2 = const 0
+  v3 = const 0
+  v4 = icmp.sle v2, v3
+  br v4, b1, b2
+b1:
+  v5 = const s0
+  call.runtime step_error(v2, v5)
+  unreachable
+b2:
+  v6 = icmp.sle v0, v1
+  br v6, b3, b4
+b3:
+  jump b5(v0)
+b4:
+  jump b11
+b5(v7: I64):
+  v8 = const true
+  br v8, b6, b7
+b6:
+  call.runtime puts_i64(v7)
+  v9 = isub.wrap v1, v7
+  v10 = icmp.ult v9, v2
+  v11 = iadd.nsw v7, v2
+  br v10, b8, b9
+b7:
+  jump b10
+b8:
+  jump b10
+b9:
+  jump b5(v11)
+b10:
+  jump b11
+b11:
+  ret
+s0: tests/programs/bt_range_step.rb:1 Range#step < tests/programs/bt_range_step.rb:1 <main> (highlighted)
+}

@@ -1,0 +1,63 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 3
+  v2 = const 0
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  jump b1(v0)
+b1(v5: I64):
+  v6 = icmp.sle v5, v1
+  br v6, b2, b3
+b2:
+  v7 = const 2
+  v9 = isub.ovf v5, v7 else b4
+  site.set s1
+  v10 = call f1(v9)
+  v11 = const 0
+  v12 = icmp.sgt v10, v11
+  br v12, b5, b6
+b3:
+  jump b9
+b4:
+  v8 = const s0
+  call.runtime integer_overflow(v8)
+  unreachable
+b5:
+  array.push v4, v5
+  jump b6
+b6:
+  v13 = icmp.eq v5, v1
+  v14 = const 1
+  v15 = iadd.nsw v5, v14
+  br v13, b7, b8
+b7:
+  jump b9
+b8:
+  jump b1(v15)
+b9:
+  v16 = array.len v4
+  call.runtime puts_i64(v16)
+  ret
+s0: tests/programs/bt_range_select.rb:5 Integer#- < tests/programs/bt_range_select.rb:5 block in <main> < tests/programs/bt_range_select.rb:5 Range#each < tests/programs/bt_range_select.rb:5 Enumerable#select < tests/programs/bt_range_select.rb:5 <main>
+s1: tests/programs/bt_range_select.rb:5 block in <main> < tests/programs/bt_range_select.rb:5 Range#each < tests/programs/bt_range_select.rb:5 Enumerable#select < tests/programs/bt_range_select.rb:5 <main>
+}
+fn bt_inverse {
+b0(v0: I64):
+  v1 = const 1
+  v2 = const 0
+  v3 = icmp.eq v0, v2
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime zero_division(v4)
+  unreachable
+b2:
+  v6 = idiv.floor.ovf v1, v0 else b3
+  ret v6
+b3:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+s0: tests/programs/bt_range_select.rb:2 Integer#/ < tests/programs/bt_range_select.rb:2 Object#bt_inverse
+}

@@ -1,6 +1,7 @@
 fn main {
 b0:
   v0 = const 3000
+  site.set s0
   v1 = call f1(v0)
   v2 = hash.len v1
   call.runtime puts_i64(v2)
@@ -14,115 +15,137 @@ b1:
   v8 = entry.value v7
   jump b3(v8)
 b2:
-  call.runtime key_error_obj(v1, v3)
+  v9 = const s1
+  call.runtime key_error_obj(v1, v3, v9)
   unreachable
-b3(v9: Ptr):
-  v10 = array.len v9
-  call.runtime puts_i64(v10)
-  v11 = const "k0"
-  v12 = call.runtime hash_find_obj(v1, v11)
-  v13 = const 0
-  v14 = icmp.sge v12, v13
-  br v14, b4, b5
+b3(v10: Ptr):
+  v11 = array.len v10
+  call.runtime puts_i64(v11)
+  v12 = const "k0"
+  v13 = call.runtime hash_find_obj(v1, v12)
+  v14 = const 0
+  v15 = icmp.sge v13, v14
+  br v15, b4, b5
 b4:
-  v15 = hash.entry v1, v12
-  v16 = entry.value v15
-  jump b6(v16)
+  v16 = hash.entry v1, v13
+  v17 = entry.value v16
+  jump b6(v17)
 b5:
-  call.runtime key_error_obj(v1, v11)
+  v18 = const s2
+  call.runtime key_error_obj(v1, v12, v18)
   unreachable
-b6(v17: Ptr):
-  v18 = const 0
-  v19 = array.fetch v17, v18
-  v20 = call.runtime str_length(v19)
-  v21 = const 1
-  v22 = icmp.sgt v20, v21
-  call.runtime puts_bool(v22)
-  v23 = const 3000
-  v24 = call f2(v23)
-  v25 = const :"a"
-  v26 = call.runtime hash_find_obj(v24, v25)
-  v27 = const 0
-  v28 = icmp.sge v26, v27
-  br v28, b7, b8
+b6(v19: Ptr):
+  v20 = const 0
+  v21 = array.fetch v19, v20 at s3
+  v22 = call.runtime str_length(v21)
+  v23 = const 1
+  v24 = icmp.sgt v22, v23
+  call.runtime puts_bool(v24)
+  v25 = const 3000
+  site.set s4
+  v26 = call f2(v25)
+  v27 = const :"a"
+  v28 = call.runtime hash_find_obj(v26, v27)
+  v29 = const 0
+  v30 = icmp.sge v28, v29
+  br v30, b7, b8
 b7:
-  v29 = hash.entry v24, v26
-  v30 = entry.value v29
-  jump b9(v30)
+  v31 = hash.entry v26, v28
+  v32 = entry.value v31
+  jump b9(v32)
 b8:
-  call.runtime key_error_obj(v24, v25)
+  v33 = const s5
+  call.runtime key_error_obj(v26, v27, v33)
   unreachable
-b9(v31: Ptr):
-  v32 = const :"x"
-  v33 = call.runtime hash_find_obj(v31, v32)
-  v34 = const 0
-  v35 = icmp.sge v33, v34
-  br v35, b10, b11
+b9(v34: Ptr):
+  v35 = const :"x"
+  v36 = call.runtime hash_find_obj(v34, v35)
+  v37 = const 0
+  v38 = icmp.sge v36, v37
+  br v38, b10, b11
 b10:
-  v36 = hash.entry v31, v33
-  v37 = entry.value v36
-  jump b12(v37)
+  v39 = hash.entry v34, v36
+  v40 = entry.value v39
+  jump b12(v40)
 b11:
-  call.runtime key_error_obj(v31, v32)
+  v41 = const s5
+  call.runtime key_error_obj(v34, v35, v41)
   unreachable
-b12(v38: Ptr):
-  v39 = const 1
-  v40 = array.fetch v38, v39
-  call.runtime puts_i64(v40)
-  v41 = const :"b"
-  v42 = call.runtime hash_find_obj(v24, v41)
-  v43 = const 0
-  v44 = icmp.sge v42, v43
-  br v44, b13, b14
+b12(v42: Ptr):
+  v43 = const 1
+  v44 = array.fetch v42, v43 at s6
+  call.runtime puts_i64(v44)
+  v45 = const :"b"
+  v46 = call.runtime hash_find_obj(v26, v45)
+  v47 = const 0
+  v48 = icmp.sge v46, v47
+  br v48, b13, b14
 b13:
-  v45 = hash.entry v24, v42
-  v46 = entry.value v45
-  jump b15(v46)
+  v49 = hash.entry v26, v46
+  v50 = entry.value v49
+  jump b15(v50)
 b14:
-  call.runtime key_error_obj(v24, v41)
+  v51 = const s7
+  call.runtime key_error_obj(v26, v45, v51)
   unreachable
-b15(v47: Ptr):
-  v48 = const :"z"
-  v49 = call.runtime hash_find_obj(v47, v48)
-  v50 = const 0
-  v51 = icmp.sge v49, v50
-  br v51, b16, b17
-b16:
-  v52 = hash.entry v47, v49
-  v53 = entry.value v52
-  jump b18(v53)
-b17:
-  call.runtime key_error_obj(v47, v48)
-  unreachable
-b18(v54: Ptr):
+b15(v52: Ptr):
+  v53 = const :"z"
+  v54 = call.runtime hash_find_obj(v52, v53)
   v55 = const 0
-  v56 = array.fetch v54, v55
-  call.runtime puts_i64(v56)
-  v57 = const 3000
-  v58 = call f3(v57)
-  v59 = array.len v58
-  call.runtime puts_i64(v59)
-  v60 = const 59
-  v61 = array.fetch v58, v60
-  v62 = const 2950
-  v63 = call.runtime hash_find(v61, v62)
-  v64 = const 0
-  v65 = icmp.sge v63, v64
-  br v65, b19, b20
-b19:
-  v66 = hash.entry v61, v63
-  v67 = entry.value v66
-  jump b21(v67)
-b20:
-  call.runtime key_error(v61, v62)
+  v56 = icmp.sge v54, v55
+  br v56, b16, b17
+b16:
+  v57 = hash.entry v52, v54
+  v58 = entry.value v57
+  jump b18(v58)
+b17:
+  v59 = const s7
+  call.runtime key_error_obj(v52, v53, v59)
   unreachable
-b21(v68: Ptr):
-  call.runtime puts_str(v68)
-  v69 = const 0
-  v70 = array.fetch v58, v69
-  v71 = hash.len v70
-  call.runtime puts_i64(v71)
+b18(v60: Ptr):
+  v61 = const 0
+  v62 = array.fetch v60, v61 at s8
+  call.runtime puts_i64(v62)
+  v63 = const 3000
+  site.set s9
+  v64 = call f3(v63)
+  v65 = array.len v64
+  call.runtime puts_i64(v65)
+  v66 = const 59
+  v67 = array.fetch v64, v66 at s10
+  v68 = const 2950
+  v69 = call.runtime hash_find(v67, v68)
+  v70 = const 0
+  v71 = icmp.sge v69, v70
+  br v71, b19, b20
+b19:
+  v72 = hash.entry v67, v69
+  v73 = entry.value v72
+  jump b21(v73)
+b20:
+  v74 = const s11
+  call.runtime key_error(v67, v68, v74)
+  unreachable
+b21(v75: Ptr):
+  call.runtime puts_str(v75)
+  v76 = const 0
+  v77 = array.fetch v64, v76 at s12
+  v78 = hash.len v77
+  call.runtime puts_i64(v78)
   ret
+s0: tests/programs/hash_gc.rb:32 <main>
+s1: tests/programs/hash_gc.rb:34 Hash#fetch < tests/programs/hash_gc.rb:34 <main>
+s2: tests/programs/hash_gc.rb:35 Hash#fetch < tests/programs/hash_gc.rb:35 <main>
+s3: tests/programs/hash_gc.rb:35 Array#fetch < tests/programs/hash_gc.rb:35 <main>
+s4: tests/programs/hash_gc.rb:37 <main>
+s5: tests/programs/hash_gc.rb:38 Hash#fetch < tests/programs/hash_gc.rb:38 <main>
+s6: tests/programs/hash_gc.rb:38 Array#fetch < tests/programs/hash_gc.rb:38 <main>
+s7: tests/programs/hash_gc.rb:39 Hash#fetch < tests/programs/hash_gc.rb:39 <main>
+s8: tests/programs/hash_gc.rb:39 Array#fetch < tests/programs/hash_gc.rb:39 <main>
+s9: tests/programs/hash_gc.rb:41 <main>
+s10: tests/programs/hash_gc.rb:43 Array#fetch < tests/programs/hash_gc.rb:43 <main>
+s11: tests/programs/hash_gc.rb:43 Hash#fetch < tests/programs/hash_gc.rb:43 <main>
+s12: tests/programs/hash_gc.rb:44 Array#fetch < tests/programs/hash_gc.rb:44 <main>
 }
 fn gc_words {
 b0(v0: I64):
@@ -143,41 +166,49 @@ b2:
 b3:
   ret v3
 b4:
-  call.runtime zero_division()
+  v11 = const s0
+  call.runtime zero_division(v11)
   unreachable
 b5:
-  v11 = imod.floor v5, v8
-  v12 = const 1
-  v13 = call.runtime strbuf_new(v12)
-  call.runtime strbuf_push_str(v13, v7)
-  call.runtime strbuf_push_int(v13, v11)
-  v14 = call.runtime strbuf_finish(v13)
-  v15 = const "a"
-  v16 = const 1
-  v17 = call.runtime strbuf_new(v16)
-  call.runtime strbuf_push_str(v17, v15)
-  call.runtime strbuf_push_int(v17, v5)
-  v18 = call.runtime strbuf_finish(v17)
-  v19 = const "b"
-  v20 = const 1
-  v21 = call.runtime strbuf_new(v20)
-  call.runtime strbuf_push_str(v21, v19)
-  call.runtime strbuf_push_int(v21, v5)
-  v22 = call.runtime strbuf_finish(v21)
-  v23 = const 2
-  v24 = const 2
-  v25 = call.runtime array_new(v23, v24)
-  array.init v25, 0, v18
-  array.init v25, 1, v22
-  v26 = call.runtime hash_insert_obj(v3, v14)
-  v27 = hash.entry v3, v26
-  entry.setvalue v27, v25
-  v28 = const 1
-  v29 = iadd.nsw v5, v28
-  jump b1(v29)
+  v13 = imod.floor v5, v8
+  v14 = const 1
+  v15 = call.runtime strbuf_new(v14)
+  call.runtime strbuf_push_str(v15, v7)
+  call.runtime strbuf_push_int(v15, v13)
+  v16 = call.runtime strbuf_finish(v15)
+  v17 = const "a"
+  v18 = const 1
+  v19 = call.runtime strbuf_new(v18)
+  call.runtime strbuf_push_str(v19, v17)
+  call.runtime strbuf_push_int(v19, v5)
+  v20 = call.runtime strbuf_finish(v19)
+  v21 = const "b"
+  v22 = const 1
+  v23 = call.runtime strbuf_new(v22)
+  call.runtime strbuf_push_str(v23, v21)
+  call.runtime strbuf_push_int(v23, v5)
+  v24 = call.runtime strbuf_finish(v23)
+  v25 = const 2
+  v26 = const 2
+  v27 = call.runtime array_new(v25, v26)
+  array.init v27, 0, v20
+  array.init v27, 1, v24
+  v28 = call.runtime hash_insert_obj(v3, v16)
+  v29 = hash.entry v3, v28
+  entry.setvalue v29, v27
+  v30 = const 1
+  v32 = iadd.nsw v5, v30
+  jump b1(v32)
 b6:
-  call.runtime integer_overflow()
+  v12 = const s0
+  call.runtime integer_overflow(v12)
   unreachable
+b7:
+  v31 = const s1
+  call.runtime integer_overflow(v31)
+  unreachable
+s0: tests/programs/hash_gc.rb:5 Integer#% < tests/programs/hash_gc.rb:5 Object#gc_words
+s1: tests/programs/hash_gc.rb:6 Integer#+ < tests/programs/hash_gc.rb:6 Object#gc_words
 }
 fn gc_nested {
 b0(v0: I64):
@@ -196,51 +227,63 @@ b2:
   v10 = call.runtime hash_new(v8, v9)
   v11 = const :"x"
   v12 = const 1
-  v13 = iadd.nsw v5, v12
-  v14 = const 2
-  v15 = const 0
-  v16 = call.runtime array_new(v14, v15)
-  array.init v16, 0, v5
-  array.init v16, 1, v13
-  v17 = call.runtime hash_insert_obj(v10, v11)
-  v18 = hash.entry v10, v17
-  entry.setvalue v18, v16
-  v19 = const :"y"
-  v20 = const 2
-  v21 = imul.ovf v5, v20 else b4
-  v22 = const 1
-  v23 = const 0
-  v24 = call.runtime array_new(v22, v23)
-  array.init v24, 0, v21
-  v25 = call.runtime hash_insert_obj(v10, v19)
-  v26 = hash.entry v10, v25
-  entry.setvalue v26, v24
-  v27 = call.runtime hash_insert_obj(v3, v7)
-  v28 = hash.entry v3, v27
-  entry.setvalue v28, v10
-  v29 = const :"b"
-  v30 = const 1
-  v31 = const 66304
-  v32 = call.runtime hash_new(v30, v31)
-  v33 = const :"z"
-  v34 = const 1
-  v35 = const 0
-  v36 = call.runtime array_new(v34, v35)
-  array.init v36, 0, v5
-  v37 = call.runtime hash_insert_obj(v32, v33)
-  v38 = hash.entry v32, v37
-  entry.setvalue v38, v36
-  v39 = call.runtime hash_insert_obj(v3, v29)
-  v40 = hash.entry v3, v39
-  entry.setvalue v40, v32
-  v41 = const 1
-  v42 = iadd.nsw v5, v41
-  jump b1(v42)
+  v14 = iadd.nsw v5, v12
+  v15 = const 2
+  v16 = const 0
+  v17 = call.runtime array_new(v15, v16)
+  array.init v17, 0, v5
+  array.init v17, 1, v14
+  v18 = call.runtime hash_insert_obj(v10, v11)
+  v19 = hash.entry v10, v18
+  entry.setvalue v19, v17
+  v20 = const :"y"
+  v21 = const 2
+  v23 = imul.ovf v5, v21 else b5
+  v24 = const 1
+  v25 = const 0
+  v26 = call.runtime array_new(v24, v25)
+  array.init v26, 0, v23
+  v27 = call.runtime hash_insert_obj(v10, v20)
+  v28 = hash.entry v10, v27
+  entry.setvalue v28, v26
+  v29 = call.runtime hash_insert_obj(v3, v7)
+  v30 = hash.entry v3, v29
+  entry.setvalue v30, v10
+  v31 = const :"b"
+  v32 = const 1
+  v33 = const 66304
+  v34 = call.runtime hash_new(v32, v33)
+  v35 = const :"z"
+  v36 = const 1
+  v37 = const 0
+  v38 = call.runtime array_new(v36, v37)
+  array.init v38, 0, v5
+  v39 = call.runtime hash_insert_obj(v34, v35)
+  v40 = hash.entry v34, v39
+  entry.setvalue v40, v38
+  v41 = call.runtime hash_insert_obj(v3, v31)
+  v42 = hash.entry v3, v41
+  entry.setvalue v42, v34
+  v43 = const 1
+  v45 = iadd.nsw v5, v43
+  jump b1(v45)
 b3:
   ret v3
 b4:
-  call.runtime integer_overflow()
+  v13 = const s0
+  call.runtime integer_overflow(v13)
   unreachable
+b5:
+  v22 = const s1
+  call.runtime integer_overflow(v22)
+  unreachable
+b6:
+  v44 = const s2
+  call.runtime integer_overflow(v44)
+  unreachable
+s0: tests/programs/hash_gc.rb:15 Integer#+ < tests/programs/hash_gc.rb:15 Object#gc_nested
+s1: tests/programs/hash_gc.rb:15 Integer#* < tests/programs/hash_gc.rb:15 Object#gc_nested
+s2: tests/programs/hash_gc.rb:17 Integer#+ < tests/programs/hash_gc.rb:17 Object#gc_nested
 }
 fn gc_boxed {
 b0(v0: I64):
@@ -260,35 +303,43 @@ b2:
 b3:
   ret v3
 b4:
-  call.runtime zero_division()
+  v10 = const s0
+  call.runtime zero_division(v10)
   unreachable
 b5:
-  v10 = imod.floor v5, v7
-  v11 = const 0
-  v12 = icmp.eq v10, v11
-  br v12, b7, b8
+  v12 = imod.floor v5, v7
+  v13 = const 0
+  v14 = icmp.eq v12, v13
+  br v14, b7, b8
 b6:
-  call.runtime integer_overflow()
+  v11 = const s0
+  call.runtime integer_overflow(v11)
   unreachable
 b7:
-  v13 = const 1
-  v14 = const 512
-  v15 = call.runtime hash_new(v13, v14)
-  v16 = const "v"
-  v17 = const 1
-  v18 = call.runtime strbuf_new(v17)
-  call.runtime strbuf_push_str(v18, v16)
-  call.runtime strbuf_push_int(v18, v5)
-  v19 = call.runtime strbuf_finish(v18)
-  v20 = call.runtime hash_insert(v15, v5)
-  v21 = hash.entry v15, v20
-  entry.setvalue v21, v19
-  array.push v3, v15
+  v15 = const 1
+  v16 = const 512
+  v17 = call.runtime hash_new(v15, v16)
+  v18 = const "v"
+  v19 = const 1
+  v20 = call.runtime strbuf_new(v19)
+  call.runtime strbuf_push_str(v20, v18)
+  call.runtime strbuf_push_int(v20, v5)
+  v21 = call.runtime strbuf_finish(v20)
+  v22 = call.runtime hash_insert(v17, v5)
+  v23 = hash.entry v17, v22
+  entry.setvalue v23, v21
+  array.push v3, v17
   jump b9
 b8:
   jump b9
 b9:
-  v22 = const 1
-  v23 = iadd.nsw v5, v22
-  jump b1(v23)
+  v24 = const 1
+  v26 = iadd.nsw v5, v24
+  jump b1(v26)
+b10:
+  v25 = const s1
+  call.runtime integer_overflow(v25)
+  unreachable
+s0: tests/programs/hash_gc.rb:26 Integer#% < tests/programs/hash_gc.rb:26 Object#gc_boxed
+s1: tests/programs/hash_gc.rb:27 Integer#+ < tests/programs/hash_gc.rb:27 Object#gc_boxed
 }

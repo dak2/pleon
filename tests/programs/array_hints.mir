@@ -1,6 +1,7 @@
 fn main {
 b0:
   v0 = const false
+  site.set s0
   v1 = call f1(v0)
   v2 = array.len v1
   v3 = const 0
@@ -20,6 +21,7 @@ b2:
   jump b3(v11)
 b3(v12: Ptr):
   v13 = const true
+  site.set s1
   v14 = call f1(v13)
   v15 = array.len v14
   v16 = const 0
@@ -49,29 +51,43 @@ b8(v29: Ptr):
   jump b9(v29)
 b9(v30: Ptr):
   v31 = const true
+  site.set s2
   v32 = call f1(v31)
   call.runtime puts_array(v32)
   v33 = const false
+  site.set s3
   v34 = call f1(v33)
   v35 = array.len v34
   call.runtime puts_i64(v35)
   v36 = const true
+  site.set s4
   v37 = call f2(v36)
   call.runtime puts_array(v37)
   v38 = const false
+  site.set s5
   v39 = call f2(v38)
   call.runtime puts_array(v39)
   v40 = array.len v12
   call.runtime puts_i64(v40)
   call.runtime puts_array(v30)
   v41 = const true
+  site.set s6
   v42 = call f3(v41)
   v43 = array.len v42
   call.runtime puts_i64(v43)
   v44 = const false
+  site.set s7
   v45 = call f3(v44)
   call.runtime puts_array(v45)
   ret
+s0: tests/programs/array_hints.rb:22 <main>
+s1: tests/programs/array_hints.rb:23 <main>
+s2: tests/programs/array_hints.rb:24 <main>
+s3: tests/programs/array_hints.rb:25 <main>
+s4: tests/programs/array_hints.rb:26 <main>
+s5: tests/programs/array_hints.rb:27 <main>
+s6: tests/programs/array_hints.rb:30 <main>
+s7: tests/programs/array_hints.rb:31 <main>
 }
 fn pick {
 b0(v0: I8):

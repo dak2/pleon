@@ -19,6 +19,8 @@ pub const FLAG_MARK: u32 = 4;
 pub struct Frame {
     pub prev: *mut Frame,
     pub len: usize,
+    // The call this frame's function is in, for backtraces; null before its first.
+    pub site: *const crate::Site,
     pub slots: [*mut Header; 0],
 }
 
@@ -284,11 +286,13 @@ mod tests {
         struct OneSlot {
             prev: *mut Frame,
             len: usize,
+            site: *const crate::Site,
             slot: *mut Header,
         }
         let mut frame = OneSlot {
             prev: pleon_gc_top.load(Ordering::Relaxed),
             len: 1,
+            site: std::ptr::null(),
             slot: s,
         };
         pleon_gc_top.store((&raw mut frame).cast(), Ordering::Relaxed);
@@ -310,11 +314,13 @@ mod tests {
         struct Slots {
             prev: *mut Frame,
             len: usize,
+            site: *const crate::Site,
             slots: [usize; 5],
         }
         let mut frame = Slots {
             prev: pleon_gc_top.load(Ordering::Relaxed),
             len: 5,
+            site: std::ptr::null(),
             slots: [
                 crate::TAG_NIL as usize,
                 crate::TAG_FALSE as usize,

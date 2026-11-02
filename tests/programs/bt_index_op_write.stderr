@@ -1,0 +1,2 @@
+tests/programs/bt_index_op_write.rb:2:in 'Array#[]': index 5 outside of array bounds: -1...1 (IndexError)
+	from tests/programs/bt_index_op_write.rb:2:in '<main>'

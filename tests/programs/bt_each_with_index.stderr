@@ -1,0 +1,5 @@
+tests/programs/bt_each_with_index.rb:1:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_each_with_index.rb:1:in 'block in <main>'
+	from tests/programs/bt_each_with_index.rb:1:in 'Array#each'
+	from tests/programs/bt_each_with_index.rb:1:in 'Enumerable#each_with_index'
+	from tests/programs/bt_each_with_index.rb:1:in '<main>'

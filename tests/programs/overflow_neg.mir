@@ -2,12 +2,19 @@ fn main {
 b0:
   v0 = const -9223372036854775807
   v1 = const 1
-  v2 = isub.ovf v0, v1 else b1
-  v3 = const 0
-  v4 = isub.ovf v3, v2 else b1
-  call.runtime puts_i64(v4)
+  v3 = isub.ovf v0, v1 else b1
+  v4 = const 0
+  v6 = isub.ovf v4, v3 else b2
+  call.runtime puts_i64(v6)
   ret
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+b2:
+  v5 = const s1
+  call.runtime integer_overflow(v5)
+  unreachable
+s0: tests/programs/overflow_neg.rb:1 Integer#- < tests/programs/overflow_neg.rb:1 <main>
+s1: tests/programs/overflow_neg.rb:2 Integer#-@ < tests/programs/overflow_neg.rb:2 <main>
 }
