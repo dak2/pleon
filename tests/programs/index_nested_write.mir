@@ -20,7 +20,7 @@ b0:
   v12 = const 0
   v13 = array.fetch v11, v12 at s0
   v14 = const 1
-  v15 = array.index v13, v14 at s1
+  v15 = array.index v13, v14 at s0
   v16 = array.get v13, v15
   v17 = const 10
   v19 = iadd.ovf v16, v17 else b1
@@ -28,7 +28,7 @@ b0:
   v20 = const 1
   v21 = array.fetch v11, v20 at s2
   v22 = const 0
-  v23 = array.index v21, v22 at s3
+  v23 = array.index v21, v22 at s2
   v24 = array.get v21, v23
   v25 = const 4
   v27 = imul.ovf v24, v25 else b2
@@ -91,7 +91,7 @@ b5(v54: Ptr):
   v64 = icmp.sge v62, v63
   br v64, b7, b8
 b6:
-  v59 = const s7
+  v59 = const s8
   call.runtime integer_overflow(v59)
   unreachable
 b7:
@@ -99,15 +99,15 @@ b7:
   v66 = entry.value v65
   jump b9(v66)
 b8:
-  v67 = const s8
+  v67 = const s9
   call.runtime key_error_obj(v38, v61, v67)
   unreachable
 b9(v68: Ptr):
   v69 = const 1
-  v70 = array.fetch v68, v69 at s9
+  v70 = array.fetch v68, v69 at s10
   call.runtime puts_i64(v70)
   v71 = const 2
-  v72 = array.fetch v11, v71 at s10
+  v72 = array.fetch v11, v71 at s11
   v73 = const 0
   v74 = array.index v72, v73 at s11
   v75 = array.get v72, v74
@@ -116,7 +116,7 @@ b9(v68: Ptr):
   array.set v72, v74, v78
   ret
 b10:
-  v77 = const s11
+  v77 = const s12
   call.runtime integer_overflow(v77)
   unreachable
 s0: tests/programs/index_nested_write.rb:2 Array#[] < tests/programs/index_nested_write.rb:2 <main>
@@ -126,9 +126,10 @@ s3: tests/programs/index_nested_write.rb:3 Integer#* < tests/programs/index_nest
 s4: tests/programs/index_nested_write.rb:4 Array#fetch < tests/programs/index_nested_write.rb:4 <main>
 s5: tests/programs/index_nested_write.rb:5 Array#fetch < tests/programs/index_nested_write.rb:5 <main>
 s6: tests/programs/index_nested_write.rb:7 Hash#[] < tests/programs/index_nested_write.rb:7 <main>
-s7: tests/programs/index_nested_write.rb:7 Integer#+ < tests/programs/index_nested_write.rb:7 <main>
-s8: tests/programs/index_nested_write.rb:8 Hash#fetch < tests/programs/index_nested_write.rb:8 <main>
-s9: tests/programs/index_nested_write.rb:8 Array#fetch < tests/programs/index_nested_write.rb:8 <main>
-s10: tests/programs/index_nested_write.rb:9 Array#[] < tests/programs/index_nested_write.rb:9 <main>
-s11: tests/programs/index_nested_write.rb:9 Integer#+ < tests/programs/index_nested_write.rb:9 <main>
+s7: tests/programs/index_nested_write.rb:7 Array#[] < tests/programs/index_nested_write.rb:7 <main>
+s8: tests/programs/index_nested_write.rb:7 Integer#+ < tests/programs/index_nested_write.rb:7 <main>
+s9: tests/programs/index_nested_write.rb:8 Hash#fetch < tests/programs/index_nested_write.rb:8 <main>
+s10: tests/programs/index_nested_write.rb:8 Array#fetch < tests/programs/index_nested_write.rb:8 <main>
+s11: tests/programs/index_nested_write.rb:9 Array#[] < tests/programs/index_nested_write.rb:9 <main>
+s12: tests/programs/index_nested_write.rb:9 Integer#+ < tests/programs/index_nested_write.rb:9 <main>
 }

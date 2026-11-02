@@ -54,5 +54,5 @@ b0(v0: Ptr):
   site.set s0
   call f2(v0)
   ret
-s0: tests/programs/module_super.rb:1 Booted#initialize
+s0: tests/programs/module_super.rb:32 Booted#initialize
 }

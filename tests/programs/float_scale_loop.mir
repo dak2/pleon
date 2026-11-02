@@ -63,7 +63,7 @@ b4:
   v10 = const s1
   call.runtime integer_overflow(v10)
   unreachable
-s0: tests/programs/float_scale_loop.rb:5 Float#* < tests/programs/float_scale_loop.rb:5 Object#scale_floats
+s0: tests/programs/float_scale_loop.rb:5 Array#[] < tests/programs/float_scale_loop.rb:5 Object#scale_floats
 s1: tests/programs/float_scale_loop.rb:6 Integer#+ < tests/programs/float_scale_loop.rb:6 Object#scale_floats
 }
 fn skip_floats {
@@ -88,7 +88,7 @@ b4:
   v10 = const s1
   call.runtime integer_overflow(v10)
   unreachable
-s0: tests/programs/float_scale_loop.rb:15 Float#* < tests/programs/float_scale_loop.rb:15 Object#skip_floats
+s0: tests/programs/float_scale_loop.rb:15 Array#[] < tests/programs/float_scale_loop.rb:15 Object#skip_floats
 s1: tests/programs/float_scale_loop.rb:16 Integer#+ < tests/programs/float_scale_loop.rb:16 Object#skip_floats
 }
 fn count_upto {

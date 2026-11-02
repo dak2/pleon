@@ -16,7 +16,7 @@ b0:
   v10 = const 1
   v11 = const 0
   v12 = const 0
-  site.set s1
+  site.set s2
   v13 = call f2(v9, v10, v11, v12)
   v14 = array.len v6
   v15 = icmp.ult v7, v14
@@ -40,7 +40,7 @@ b5:
   br v20, b7, b6
 b6:
   v21 = const 0
-  v22 = const s1
+  v22 = const s2
   v23 = call.runtime array_slot(v6, v7, v21, v22)
   slot.set v23, v13
   jump b8
@@ -51,8 +51,8 @@ b8:
   jump b9
 b9:
   v24 = const 0
-  v25 = array.fetch v6, v24 at s2
-  site.set s3
+  v25 = array.fetch v6, v24 at s3
+  site.set s4
   v26 = call f3(v25)
   call.runtime puts_i64(v26)
   v27 = const 16
@@ -71,18 +71,18 @@ b9:
   array.init v39, 0, v31
   array.init v39, 1, v36
   v40 = const 0
-  v41 = array.index v39, v40 at s4
+  v41 = array.index v39, v40 at s5
   v42 = array.get v39, v41
   v43 = const 1
   v44 = unbox.ptr v42
   v45 = is.class v42, 58
   br v45, b10, b11
 b10:
-  site.set s4
+  site.set s6
   v46 = call f4(v44, v43)
   jump b12(v46)
 b11:
-  site.set s4
+  site.set s6
   v47 = call f6(v44, v43)
   jump b12(v47)
 b12(v48: Tagged):
@@ -108,7 +108,7 @@ b17:
   br v55, b19, b18
 b18:
   v56 = const 0
-  v57 = const s4
+  v57 = const s6
   v58 = call.runtime array_slot(v39, v40, v56, v57)
   slot.set v58, v48
   jump b20
@@ -119,18 +119,18 @@ b20:
   jump b21
 b21:
   v59 = const 1
-  v60 = array.index v39, v59 at s5
+  v60 = array.index v39, v59 at s7
   v61 = array.get v39, v60
   v62 = const 1
   v63 = unbox.ptr v61
   v64 = is.class v61, 58
   br v64, b22, b23
 b22:
-  site.set s5
+  site.set s8
   v65 = call f4(v63, v62)
   jump b24(v65)
 b23:
-  site.set s5
+  site.set s8
   v66 = call f6(v63, v62)
   jump b24(v66)
 b24(v67: Tagged):
@@ -156,7 +156,7 @@ b29:
   br v74, b31, b30
 b30:
   v75 = const 0
-  v76 = const s5
+  v76 = const s8
   v77 = call.runtime array_slot(v39, v59, v75, v76)
   slot.set v77, v67
   jump b32
@@ -167,48 +167,48 @@ b32:
   jump b33
 b33:
   v78 = const 0
-  v79 = array.fetch v39, v78 at s6
+  v79 = array.fetch v39, v78 at s9
   v80 = unbox.ptr v79
   v81 = is.class v79, 58
   br v81, b34, b35
 b34:
-  site.set s7
+  site.set s10
   v82 = call f5(v80)
   jump b36(v82)
 b35:
-  site.set s7
+  site.set s10
   v83 = call f7(v80)
   jump b36(v83)
 b36(v84: Ptr):
   call.runtime puts_str(v84)
   v85 = const 1
-  v86 = array.fetch v39, v85 at s8
+  v86 = array.fetch v39, v85 at s11
   v87 = unbox.ptr v86
   v88 = is.class v86, 58
   br v88, b37, b38
 b37:
-  site.set s9
+  site.set s12
   v89 = call f5(v87)
   jump b39(v89)
 b38:
-  site.set s9
+  site.set s12
   v90 = call f7(v87)
   jump b39(v90)
 b39(v91: Ptr):
   call.runtime puts_str(v91)
   v92 = const 1
-  v93 = array.index v39, v92 at s10
+  v93 = array.index v39, v92 at s13
   v94 = array.get v39, v93
   v95 = const 1
   v96 = unbox.ptr v94
   v97 = is.class v94, 58
   br v97, b40, b41
 b40:
-  site.set s10
+  site.set s14
   v98 = call f4(v96, v95)
   jump b42(v98)
 b41:
-  site.set s10
+  site.set s14
   v99 = call f6(v96, v95)
   jump b42(v99)
 b42(v100: Tagged):
@@ -234,7 +234,7 @@ b47:
   br v107, b49, b48
 b48:
   v108 = const 0
-  v109 = const s10
+  v109 = const s14
   v110 = call.runtime array_slot(v39, v92, v108, v109)
   slot.set v110, v100
   jump b50
@@ -248,11 +248,11 @@ b51:
   v112 = is.class v100, 58
   br v112, b52, b53
 b52:
-  site.set s10
+  site.set s14
   v113 = call f5(v111)
   jump b54(v113)
 b53:
-  site.set s10
+  site.set s14
   v114 = call f7(v111)
   jump b54(v114)
 b54(v115: Ptr):
@@ -282,15 +282,15 @@ b55:
   v136 = is.class v133, 58
   br v136, b57, b58
 b56:
-  v131 = const s11
+  v131 = const s15
   call.runtime key_error_obj(v118, v127, v131)
   unreachable
 b57:
-  site.set s11
+  site.set s16
   v137 = call f4(v135, v134)
   jump b59(v137)
 b58:
-  site.set s11
+  site.set s16
   v138 = call f6(v135, v134)
   jump b59(v138)
 b59(v139: Tagged):
@@ -307,7 +307,7 @@ b60:
   v147 = entry.value v146
   jump b62(v147)
 b61:
-  v148 = const s12
+  v148 = const s17
   call.runtime key_error_obj(v118, v142, v148)
   unreachable
 b62(v149: Tagged):
@@ -315,11 +315,11 @@ b62(v149: Tagged):
   v151 = is.class v149, 58
   br v151, b63, b64
 b63:
-  site.set s13
+  site.set s18
   v152 = call f5(v150)
   jump b65(v152)
 b64:
-  site.set s13
+  site.set s18
   v153 = call f7(v150)
   jump b65(v153)
 b65(v154: Ptr):
@@ -328,32 +328,37 @@ b65(v154: Ptr):
   v156 = const 60
   v157 = const class [0, 1]
   v158 = call.runtime alloc(v155, v156, v157)
-  site.set s14
+  site.set s19
   call f8(v158)
-  site.set s15
+  site.set s20
   v159 = call f9(v158)
   call.runtime puts_str(v159)
-  site.set s16
+  site.set s21
   v160 = call f10(v158)
   call.runtime puts_str(v160)
   ret
 s0: tests/programs/op_write_calls.rb:57 <main>
-s1: tests/programs/op_write_calls.rb:58 <main>
-s2: tests/programs/op_write_calls.rb:59 Array#fetch < tests/programs/op_write_calls.rb:59 <main>
-s3: tests/programs/op_write_calls.rb:59 <main>
-s4: tests/programs/op_write_calls.rb:61 <main>
-s5: tests/programs/op_write_calls.rb:62 <main>
-s6: tests/programs/op_write_calls.rb:63 Array#fetch < tests/programs/op_write_calls.rb:63 <main>
-s7: tests/programs/op_write_calls.rb:63 <main>
-s8: tests/programs/op_write_calls.rb:64 Array#fetch < tests/programs/op_write_calls.rb:64 <main>
-s9: tests/programs/op_write_calls.rb:64 <main>
-s10: tests/programs/op_write_calls.rb:65 <main>
-s11: tests/programs/op_write_calls.rb:67 <main>
-s12: tests/programs/op_write_calls.rb:68 Hash#fetch < tests/programs/op_write_calls.rb:68 <main>
-s13: tests/programs/op_write_calls.rb:68 <main>
-s14: tests/programs/op_write_calls.rb:69 <main>
-s15: tests/programs/op_write_calls.rb:70 <main>
-s16: tests/programs/op_write_calls.rb:71 <main>
+s1: tests/programs/op_write_calls.rb:58 Array#[] < tests/programs/op_write_calls.rb:58 <main>
+s2: tests/programs/op_write_calls.rb:58 <main>
+s3: tests/programs/op_write_calls.rb:59 Array#fetch < tests/programs/op_write_calls.rb:59 <main>
+s4: tests/programs/op_write_calls.rb:59 <main>
+s5: tests/programs/op_write_calls.rb:61 Array#[] < tests/programs/op_write_calls.rb:61 <main>
+s6: tests/programs/op_write_calls.rb:61 <main>
+s7: tests/programs/op_write_calls.rb:62 Array#[] < tests/programs/op_write_calls.rb:62 <main>
+s8: tests/programs/op_write_calls.rb:62 <main>
+s9: tests/programs/op_write_calls.rb:63 Array#fetch < tests/programs/op_write_calls.rb:63 <main>
+s10: tests/programs/op_write_calls.rb:63 <main>
+s11: tests/programs/op_write_calls.rb:64 Array#fetch < tests/programs/op_write_calls.rb:64 <main>
+s12: tests/programs/op_write_calls.rb:64 <main>
+s13: tests/programs/op_write_calls.rb:65 Array#[] < tests/programs/op_write_calls.rb:65 <main>
+s14: tests/programs/op_write_calls.rb:65 <main>
+s15: tests/programs/op_write_calls.rb:67 Hash#[] < tests/programs/op_write_calls.rb:67 <main>
+s16: tests/programs/op_write_calls.rb:67 <main>
+s17: tests/programs/op_write_calls.rb:68 Hash#fetch < tests/programs/op_write_calls.rb:68 <main>
+s18: tests/programs/op_write_calls.rb:68 <main>
+s19: tests/programs/op_write_calls.rb:69 <main>
+s20: tests/programs/op_write_calls.rb:70 <main>
+s21: tests/programs/op_write_calls.rb:71 <main>
 }
 fn Gauge#initialize {
 b0(v0: Ptr):
@@ -454,7 +459,7 @@ b0(v0: Ptr):
   v5 = const 5
   v6 = const 0
   v7 = const 0
-  site.set s0
+  site.set s1
   v8 = call f2(v4, v5, v6, v7)
   v9 = array.len v1
   v10 = icmp.ult v2, v9
@@ -478,7 +483,7 @@ b5:
   br v15, b7, b6
 b6:
   v16 = const 0
-  v17 = const s0
+  v17 = const s1
   v18 = call.runtime array_slot(v1, v2, v16, v17)
   slot.set v18, v8
   jump b8
@@ -490,18 +495,18 @@ b8:
 b9:
   v19 = ivar.get v0, 24
   v20 = const 0
-  v21 = array.index v19, v20 at s1
+  v21 = array.index v19, v20 at s2
   v22 = array.get v19, v21
   v23 = const 1
   v24 = unbox.ptr v22
   v25 = is.class v22, 58
   br v25, b10, b11
 b10:
-  site.set s1
+  site.set s3
   v26 = call f4(v24, v23)
   jump b12(v26)
 b11:
-  site.set s1
+  site.set s3
   v27 = call f6(v24, v23)
   jump b12(v27)
 b12(v28: Tagged):
@@ -527,7 +532,7 @@ b17:
   br v35, b19, b18
 b18:
   v36 = const 0
-  v37 = const s1
+  v37 = const s3
   v38 = call.runtime array_slot(v19, v20, v36, v37)
   slot.set v38, v28
   jump b20
@@ -539,31 +544,33 @@ b20:
 b21:
   v39 = ivar.get v0, 16
   v40 = const 0
-  v41 = array.fetch v39, v40 at s2
-  site.set s3
+  v41 = array.fetch v39, v40 at s4
+  site.set s5
   v42 = call f3(v41)
   v43 = call.runtime int_to_s(v42)
   v44 = ivar.get v0, 24
   v45 = const 0
-  v46 = array.fetch v44, v45 at s2
+  v46 = array.fetch v44, v45 at s4
   v47 = unbox.ptr v46
   v48 = is.class v46, 58
   br v48, b22, b23
 b22:
-  site.set s3
+  site.set s5
   v49 = call f5(v47)
   jump b24(v49)
 b23:
-  site.set s3
+  site.set s5
   v50 = call f7(v47)
   jump b24(v50)
 b24(v51: Ptr):
   v52 = call.runtime str_concat(v43, v51)
   ret v52
-s0: tests/programs/op_write_calls.rb:43 Dial#read
-s1: tests/programs/op_write_calls.rb:44 Dial#read
-s2: tests/programs/op_write_calls.rb:45 Array#fetch < tests/programs/op_write_calls.rb:45 Dial#read
-s3: tests/programs/op_write_calls.rb:45 Dial#read
+s0: tests/programs/op_write_calls.rb:43 Array#[] < tests/programs/op_write_calls.rb:43 Dial#read
+s1: tests/programs/op_write_calls.rb:43 Dial#read
+s2: tests/programs/op_write_calls.rb:44 Array#[] < tests/programs/op_write_calls.rb:44 Dial#read
+s3: tests/programs/op_write_calls.rb:44 Dial#read
+s4: tests/programs/op_write_calls.rb:45 Array#fetch < tests/programs/op_write_calls.rb:45 Dial#read
+s5: tests/programs/op_write_calls.rb:45 Dial#read
 }
 fn Dial#turn {
 b0(v0: Ptr):

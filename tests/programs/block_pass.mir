@@ -495,10 +495,10 @@ s4: tests/programs/block_pass.rb:60 Integer#* < tests/programs/block_pass.rb:60 
 s5: tests/programs/block_pass.rb:63 <main>
 s6: tests/programs/block_pass.rb:63 Integer#+ < tests/programs/block_pass.rb:63 block in <main> < tests/programs/block_pass.rb:52 Basket#each < tests/programs/block_pass.rb:63 <main>
 s7: tests/programs/block_pass.rb:65 <main>
-s8: tests/programs/block_pass.rb:71 <main>
+s8: tests/programs/block_pass.rb:71 Array#map < tests/programs/block_pass.rb:71 <main>
 s9: tests/programs/block_pass.rb:8 Object#map_all < tests/programs/block_pass.rb:72 <main>
-s10: tests/programs/block_pass.rb:74 <main>
-s11: tests/programs/block_pass.rb:78 <main>
+s10: tests/programs/block_pass.rb:74 Range#each < tests/programs/block_pass.rb:74 Enumerable#select < tests/programs/block_pass.rb:74 <main>
+s11: tests/programs/block_pass.rb:78 Array#each < tests/programs/block_pass.rb:78 <main>
 s12: tests/programs/block_pass.rb:79 <main>
 s13: tests/programs/block_pass.rb:52 Basket#each < tests/programs/block_pass.rb:79 <main>
 s14: tests/programs/block_pass.rb:84 <main>

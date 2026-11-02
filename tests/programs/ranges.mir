@@ -643,7 +643,7 @@ b12(v19: Ptr):
   jump b13(v19)
 b13(v20: Ptr):
   ret v20
-s0: tests/programs/ranges.rb:1 Object#grade
+s0: tests/programs/ranges.rb:18 Object#grade
 }
 fn evens_upto {
 b0(v0: I64):

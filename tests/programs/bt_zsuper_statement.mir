@@ -1,0 +1,40 @@
+fn main {
+b0:
+  v0 = const 16
+  v1 = const 20
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 0
+  site.set s0
+  v5 = call f2(v3, v4)
+  ret
+s0: tests/programs/bt_zsuper_statement.rb:14 <main>
+}
+fn BtBase#f {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  v3 = const 0
+  v4 = icmp.eq v1, v3
+  br v4, b1, b2
+b1:
+  v5 = const s0
+  call.runtime zero_division(v5)
+  unreachable
+b2:
+  v7 = idiv.floor.ovf v2, v1 else b3
+  ret v7
+b3:
+  v6 = const s0
+  call.runtime integer_overflow(v6)
+  unreachable
+s0: tests/programs/bt_zsuper_statement.rb:3 Integer#/ < tests/programs/bt_zsuper_statement.rb:3 BtBase#f
+}
+fn BtChild#f {
+b0(v0: Ptr, v1: I64):
+  v2 = const "child"
+  call.runtime puts_str(v2)
+  site.set s0
+  v3 = call f1(v0, v1)
+  ret v3
+s0: tests/programs/bt_zsuper_statement.rb:10 BtChild#f
+}

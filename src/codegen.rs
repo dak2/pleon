@@ -617,10 +617,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if let Some(f) = self.runtime_fns[rf as usize] {
             return f;
         }
-        // Not in the MIR signature: codegen passes the raising function's frame.
         let mut params: SmallVec<[Repr; 6]> = rf.params().iter().copied().collect();
         if rf.takes_site() {
-            params.push(Repr::Raw);
+            params.extend([Repr::Raw, Repr::Raw]);
         }
         let f = (self.module).add_function(rf.symbol(), self.fn_type(&params, rf.ret()), None);
         for (i, _) in rf
@@ -774,6 +773,9 @@ struct FnCx<'u, 'ctx, 'm> {
     values: Vec<Option<BasicValueEnum<'ctx>>>,
     slots: Vec<Option<u32>>,
     frame: Option<(PointerValue<'ctx>, StructType<'ctx>)>,
+    prev_top: Option<PointerValue<'ctx>>,
+    unlinked: Vec<bool>,
+    at: usize,
     sites: Vec<Option<GlobalValue<'ctx>>>,
 }
 
@@ -793,6 +795,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             values: vec![None; f.value_reprs.len()],
             slots: Vec::new(),
             frame: None,
+            prev_top: None,
+            unlinked: vec![false; f.blocks.len()],
+            at: 0,
             sites: vec![None; f.sites.len()],
         }
     }
@@ -846,7 +851,16 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     fn edge(&mut self, id: BlockId, args: &[Value]) -> Result<BasicBlock<'ctx>, String> {
         let bb = self.block(id)?;
-        let from = self.b().get_insert_block().ok_or("no insert block")?;
+        let mut from = self.b().get_insert_block().ok_or("no insert block")?;
+        let mut target = bb;
+        if self.unlinked[self.at] && !self.unlinked[id.0 as usize] {
+            let link = self.unit.ctx.append_basic_block(self.func, "link");
+            self.b().position_at_end(link);
+            self.link_frame()?;
+            self.b().build_unconditional_branch(bb).map_err(err)?;
+            self.b().position_at_end(from);
+            (from, target) = (link, link);
+        }
         let vals = self.values_of(args)?;
         let phis = &self.blocks[id.0 as usize]
             .as_ref()
@@ -855,7 +869,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         for (phi, v) in phis.iter().zip(&vals) {
             phi.add_incoming(&[(v, from)]);
         }
-        Ok(bb)
+        Ok(target)
     }
 
     fn values_of(&self, args: &[Value]) -> Result<SmallVec<[BasicValueEnum<'ctx>; 4]>, String> {
@@ -887,8 +901,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         for &i in &order {
             let bb = self.block(BlockId(i))?;
             self.b().position_at_end(bb);
+            self.at = i as usize;
             if i == 0 {
-                self.push_frame()?;
+                self.push_frame(&order)?;
             }
             for &p in &self.f.blocks[i as usize].params {
                 self.root(p)?;
@@ -905,7 +920,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     // Not a frame per call site: one per function, zeroed at entry, links
     // every root slot into the collector's chain until the function returns.
-    fn push_frame(&mut self) -> Result<(), String> {
+    fn push_frame(&mut self, order: &[u32]) -> Result<(), String> {
         let roots = self.f.gc_roots();
         let mut n = 0;
         self.slots = roots
@@ -924,12 +939,32 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         }
         let ctx = self.unit.ctx;
         let ptr = self.unit.ptr();
-        let i64t = ctx.i64_type();
-        let ty = ctx.struct_type(&[ptr, i64t.into(), ptr, ptr.array_type(n).into()], false);
+        let ty = ctx.struct_type(
+            &[ptr, ctx.i64_type().into(), ptr, ptr.array_type(n).into()],
+            false,
+        );
         let top = self.unit.gc_top().as_pointer_value();
         let bd = self.b();
         let frame = bd.build_alloca(ty, "gc_frame").map_err(err)?;
         let prev = bd.build_load(ptr, top, "").map_err(err)?;
+        self.frame = Some((frame, ty));
+        self.prev_top = Some(prev.into_pointer_value());
+        self.unlinked = self.frameless_prefix(order);
+        if !self.unlinked[0] {
+            self.link_frame()?;
+        }
+        Ok(())
+    }
+
+    fn link_frame(&mut self) -> Result<(), String> {
+        let (frame, ty) = self.frame.ok_or("linking a missing frame")?;
+        let prev = self.prev_top.ok_or("linking without the previous top")?;
+        let ctx = self.unit.ctx;
+        let ptr = self.unit.ptr();
+        let i64t = ctx.i64_type();
+        let n = self.slots.iter().flatten().count() as u32;
+        let top = self.unit.gc_top().as_pointer_value();
+        let bd = self.b();
         let field = |i| bd.build_struct_gep(ty, frame, i, "").map_err(err);
         bd.build_store(field(0)?, prev).map_err(err)?;
         bd.build_store(field(1)?, i64t.const_int(u64::from(n), false))
@@ -943,19 +978,49 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 .map_err(err)?;
         }
         bd.build_store(top, frame).map_err(err)?;
-        self.frame = Some((frame, ty));
         Ok(())
     }
 
+    // Not the entry alone: a base case that returns before its first call or
+    // raise then pays for no frame. Only blocks that nothing outside the
+    // prefix enters qualify, so each edge out of it links the frame.
+    fn frameless_prefix(&self, order: &[u32]) -> Vec<bool> {
+        let blocks = &self.f.blocks;
+        let mut prefix = vec![false; blocks.len()];
+        for &i in order {
+            let b = &blocks[i as usize];
+            let roots = |v: &Value| matches!(self.slots.get(v.0 as usize), Some(Some(_)));
+            prefix[i as usize] = b.insts.iter().all(Inst::frame_free)
+                && !b.params.iter().any(roots)
+                && !b.insts.iter().filter_map(Inst::dst).any(|d| roots(&d));
+        }
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &i in order {
+                for (t, _) in blocks[i as usize].insts.iter().flat_map(Inst::successors) {
+                    let t = t.0 as usize;
+                    if prefix[t] && !prefix[i as usize] {
+                        prefix[t] = false;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        prefix
+    }
+
     fn pop_frame(&self) -> Result<(), String> {
-        let Some((frame, ty)) = self.frame else {
+        let (Some(_), Some(prev)) = (self.frame, self.prev_top) else {
             return Ok(());
         };
-        let bd = self.b();
-        let prev_at = bd.build_struct_gep(ty, frame, 0, "").map_err(err)?;
-        let prev = bd.build_load(self.unit.ptr(), prev_at, "").map_err(err)?;
+        if self.unlinked[self.at] {
+            return Ok(());
+        }
         let top = self.unit.gc_top.ok_or("frame without its global")?;
-        bd.build_store(top.as_pointer_value(), prev).map_err(err)?;
+        self.b()
+            .build_store(top.as_pointer_value(), prev)
+            .map_err(err)?;
         Ok(())
     }
 
@@ -2323,16 +2388,25 @@ mod tests {
             args: args.iter().copied().collect(),
         };
         f.blocks[0].params = smallvec::smallvec![i, x, s, raw];
+        f.sites.push(crate::mir::Site {
+            frames: Box::new([]),
+            note: None,
+        });
+        let site = f.new_value(Repr::Raw);
         let insts = vec![
+            Inst::ConstSite {
+                dst: site,
+                site: crate::mir::SiteId(0),
+            },
             call(&mut f, RuntimeFn::IntFloatCmp, &[i, x]),
             call(&mut f, RuntimeFn::StrEq, &[s, s]),
             call(&mut f, RuntimeFn::Alloc, &[i, i, raw]),
             call(&mut f, RuntimeFn::PutsI64, &[i]),
-            call(&mut f, RuntimeFn::RangeSum, &[i, i, raw]),
+            call(&mut f, RuntimeFn::RangeSum, &[i, i, site]),
             call(&mut f, RuntimeFn::HashFind, &[s, i]),
-            call(&mut f, RuntimeFn::ArraySlot, &[s, i, i, raw]),
+            call(&mut f, RuntimeFn::ArraySlot, &[s, i, i, site]),
             call(&mut f, RuntimeFn::StrConcat, &[s, s]),
-            call(&mut f, RuntimeFn::StepError, &[i, raw]),
+            call(&mut f, RuntimeFn::StepError, &[i, site]),
             Inst::Unreachable,
         ];
         f.blocks[0].insts = insts;

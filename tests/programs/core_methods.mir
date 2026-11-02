@@ -355,7 +355,7 @@ b51:
 b52:
   call.runtime puts_array(v169)
   v195 = const -1
-  v196 = array.index v169, v195 at s23
+  v196 = array.index v169, v195 at s24
   v197 = array.get v169, v196
   v198 = const 10
   v200 = imul.ovf v197, v198 else b54
@@ -366,11 +366,11 @@ b52:
   v204 = icmp.slt v201, v203
   br v204, b55, b56
 b53:
-  v191 = const s22
+  v191 = const s23
   call.runtime integer_overflow(v191)
   unreachable
 b54:
-  v199 = const s23
+  v199 = const s25
   call.runtime integer_overflow(v199)
   unreachable
 b55:
@@ -420,11 +420,11 @@ b61:
   v236 = icmp.sge v234, v235
   br v236, b64, b65
 b62:
-  v227 = const s24
+  v227 = const s26
   call.runtime key_error_obj(v214, v223, v227)
   unreachable
 b63:
-  v231 = const s24
+  v231 = const s27
   call.runtime integer_overflow(v231)
   unreachable
 b64:
@@ -439,11 +439,11 @@ b64:
   v246 = icmp.sge v244, v245
   br v246, b67, b68
 b65:
-  v237 = const s25
+  v237 = const s28
   call.runtime key_error_obj(v214, v233, v237)
   unreachable
 b66:
-  v241 = const s25
+  v241 = const s29
   call.runtime integer_overflow(v241)
   unreachable
 b67:
@@ -479,7 +479,7 @@ b72(v260: Tagged):
   array.init v265, 0, v261
   array.init v265, 1, v262
   v266 = const 1
-  v267 = array.index v265, v266 at s26
+  v267 = array.index v265, v266 at s30
   v268 = array.get v265, v267
   v269 = const "z"
   v270 = call.runtime str_concat(v268, v269)
@@ -505,7 +505,7 @@ b77:
   br v277, b79, b78
 b78:
   v278 = const 0
-  v279 = const s26
+  v279 = const s31
   v280 = call.runtime array_slot(v265, v266, v278, v279)
   slot.set v280, v270
   jump b80
@@ -560,9 +560,14 @@ s18: tests/programs/core_methods.rb:27 Integer#* < tests/programs/core_methods.r
 s19: tests/programs/core_methods.rb:29 Array#initialize < tests/programs/core_methods.rb:29 Array.new < tests/programs/core_methods.rb:29 <main> (highlighted)
 s20: tests/programs/core_methods.rb:33 Array#initialize < tests/programs/core_methods.rb:33 Array.new < tests/programs/core_methods.rb:33 <main> (highlighted)
 s21: tests/programs/core_methods.rb:39 Array#initialize < tests/programs/core_methods.rb:39 Array.new < tests/programs/core_methods.rb:39 <main> (highlighted)
-s22: tests/programs/core_methods.rb:40 Integer#+ < tests/programs/core_methods.rb:40 block in <main> < tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
-s23: tests/programs/core_methods.rb:42 Integer#* < tests/programs/core_methods.rb:42 <main>
-s24: tests/programs/core_methods.rb:46 Integer#+ < tests/programs/core_methods.rb:46 <main>
-s25: tests/programs/core_methods.rb:47 Integer#- < tests/programs/core_methods.rb:47 <main>
-s26: tests/programs/core_methods.rb:51 String#+ < tests/programs/core_methods.rb:51 <main>
+s22: tests/programs/core_methods.rb:40 Array#[] < tests/programs/core_methods.rb:40 block in <main> < tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
+s23: tests/programs/core_methods.rb:40 Integer#+ < tests/programs/core_methods.rb:40 block in <main> < tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
+s24: tests/programs/core_methods.rb:42 Array#[] < tests/programs/core_methods.rb:42 <main>
+s25: tests/programs/core_methods.rb:42 Integer#* < tests/programs/core_methods.rb:42 <main>
+s26: tests/programs/core_methods.rb:46 Hash#[] < tests/programs/core_methods.rb:46 <main>
+s27: tests/programs/core_methods.rb:46 Integer#+ < tests/programs/core_methods.rb:46 <main>
+s28: tests/programs/core_methods.rb:47 Hash#[] < tests/programs/core_methods.rb:47 <main>
+s29: tests/programs/core_methods.rb:47 Integer#- < tests/programs/core_methods.rb:47 <main>
+s30: tests/programs/core_methods.rb:51 Array#[] < tests/programs/core_methods.rb:51 <main>
+s31: tests/programs/core_methods.rb:51 String#+ < tests/programs/core_methods.rb:51 <main>
 }

@@ -262,12 +262,12 @@ s0: tests/programs/float_arrays.rb:3 Array#[] < tests/programs/float_arrays.rb:3
 s1: tests/programs/float_arrays.rb:4 Array#first < tests/programs/float_arrays.rb:4 <main>
 s2: tests/programs/float_arrays.rb:4 Array#last < tests/programs/float_arrays.rb:4 <main>
 s3: tests/programs/float_arrays.rb:6 <main>
-s4: tests/programs/float_arrays.rb:7 Float#+ < tests/programs/float_arrays.rb:7 <main>
+s4: tests/programs/float_arrays.rb:7 Array#[] < tests/programs/float_arrays.rb:7 <main>
 s5: tests/programs/float_arrays.rb:9 Array#initialize < tests/programs/float_arrays.rb:9 Array.new < tests/programs/float_arrays.rb:9 <main> (highlighted)
 s6: tests/programs/float_arrays.rb:9 Array#initialize < tests/programs/float_arrays.rb:9 Array.new < tests/programs/float_arrays.rb:9 block in <main> < tests/programs/float_arrays.rb:9 Array#initialize < tests/programs/float_arrays.rb:9 Array.new < tests/programs/float_arrays.rb:9 <main> (highlighted)
 s7: tests/programs/float_arrays.rb:10 Array#fetch < tests/programs/float_arrays.rb:10 <main>
-s8: tests/programs/float_arrays.rb:10 Float#* < tests/programs/float_arrays.rb:10 <main>
-s9: tests/programs/float_arrays.rb:18 Float#+ < tests/programs/float_arrays.rb:18 <main>
+s8: tests/programs/float_arrays.rb:10 Array#[] < tests/programs/float_arrays.rb:10 <main>
+s9: tests/programs/float_arrays.rb:18 Hash#[] < tests/programs/float_arrays.rb:18 <main>
 s10: tests/programs/float_arrays.rb:19 Hash#[] < tests/programs/float_arrays.rb:19 <main>
 s11: tests/programs/float_arrays.rb:21 Hash#delete < tests/programs/float_arrays.rb:21 <main>
 }

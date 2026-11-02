@@ -1,0 +1,21 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = const 5
+  v5 = array.index v3, v4 at s0
+  v6 = array.get v3, v5
+  v7 = const 1
+  v9 = iadd.ovf v6, v7 else b1
+  array.set v3, v5, v9
+  ret
+b1:
+  v8 = const s1
+  call.runtime integer_overflow(v8)
+  unreachable
+s0: tests/programs/bt_index_op_write.rb:2 Array#[] < tests/programs/bt_index_op_write.rb:2 <main>
+s1: tests/programs/bt_index_op_write.rb:2 Integer#+ < tests/programs/bt_index_op_write.rb:2 <main>
+}

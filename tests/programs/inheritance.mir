@@ -186,7 +186,7 @@ b0(v0: Ptr, v1: I64, v2: I64):
   site.set s0
   call f2(v0, v3)
   ret
-s0: tests/programs/inheritance.rb:1 Rect#initialize
+s0: tests/programs/inheritance.rb:27 Rect#initialize
 }
 fn Rect#area {
 b0(v0: Ptr):
@@ -210,7 +210,7 @@ b0(v0: Ptr, v1: I64):
   site.set s0
   call f8(v0, v1, v1)
   ret
-s0: tests/programs/inheritance.rb:1 Square#initialize
+s0: tests/programs/inheritance.rb:41 Square#initialize
 }
 fn Square#describe {
 b0(v0: Ptr):
@@ -229,7 +229,7 @@ b0(v0: Ptr, v1: I64, v2: I64):
   site.set s0
   call f2(v0, v3)
   ret
-s0: tests/programs/inheritance.rb:1 Tri#initialize
+s0: tests/programs/inheritance.rb:53 Tri#initialize
 }
 fn Tri#area {
 b0(v0: Ptr):

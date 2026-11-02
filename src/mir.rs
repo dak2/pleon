@@ -147,74 +147,52 @@ impl RuntimeFn {
         }
     }
 
-    pub fn params(self) -> &'static [Repr] {
+    pub fn signature(self) -> Sig {
+        use Repr::{F64, I8, I64, Ptr, Raw, Tagged};
+        let sig = Sig::new;
         match self {
-            RuntimeFn::Init | RuntimeFn::Shutdown => &[],
+            RuntimeFn::Init | RuntimeFn::Shutdown => sig(&[], None),
             RuntimeFn::IntegerOverflow
             | RuntimeFn::ZeroDivision
             | RuntimeFn::NegativeSize
-            | RuntimeFn::MathDomain => &[Repr::Raw],
-            RuntimeFn::PutsF64 | RuntimeFn::FloatToS => &[Repr::F64],
-            RuntimeFn::FloatToIError => &[Repr::F64, Repr::Raw],
-            RuntimeFn::IntFloatCmp => &[Repr::I64, Repr::F64],
-            RuntimeFn::StrBufPushFloat => &[Repr::Raw, Repr::F64],
-            RuntimeFn::PutsI64 | RuntimeFn::BoxInt => &[Repr::I64],
-            RuntimeFn::StepError => &[Repr::I64, Repr::Raw],
-            RuntimeFn::PutsTagged => &[Repr::Tagged],
-            RuntimeFn::PutsBool => &[Repr::I8],
-            RuntimeFn::PutsStr
-            | RuntimeFn::SymToS
-            | RuntimeFn::StrLength
-            | RuntimeFn::PutsArray
-            | RuntimeFn::ArrayGrow => &[Repr::Ptr],
-            RuntimeFn::StrBufFinish => &[Repr::Raw],
-            RuntimeFn::StrBufPushStr => &[Repr::Raw, Repr::Ptr],
-            RuntimeFn::StrBufPushInt => &[Repr::Raw, Repr::I64],
-            RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
-            RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
+            | RuntimeFn::MathDomain => sig(&[], None).raises(),
+            RuntimeFn::PutsF64 => sig(&[F64], None),
+            RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
+            RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
+            RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
+            RuntimeFn::StrBufPushFloat => sig(&[Raw, F64], None),
+            RuntimeFn::PutsI64 => sig(&[I64], None),
+            RuntimeFn::BoxInt => sig(&[I64], Some(Ptr)),
+            RuntimeFn::StepError => sig(&[I64], None).raises(),
+            RuntimeFn::PutsTagged => sig(&[Tagged], None),
+            RuntimeFn::PutsBool => sig(&[I8], None),
+            RuntimeFn::PutsStr | RuntimeFn::PutsArray => sig(&[Ptr], None),
+            RuntimeFn::SymToS => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::StrLength => sig(&[Ptr], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::ArrayGrow => sig(&[Ptr], Some(Raw)),
+            RuntimeFn::StrBufFinish => sig(&[Raw], Some(Ptr)),
+            RuntimeFn::StrBufPushStr => sig(&[Raw, Ptr], None),
+            RuntimeFn::StrBufPushInt => sig(&[Raw, I64], None),
+            RuntimeFn::StrConcat => sig(&[Ptr, Ptr], Some(Ptr)),
+            RuntimeFn::StrEq => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
+            RuntimeFn::IntToS => sig(&[I64], Some(Ptr)),
+            RuntimeFn::StrBufNew => sig(&[I64], Some(Raw)),
             RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity | RuntimeFn::HashNew => {
-                &[Repr::I64, Repr::I64]
+                sig(&[I64, I64], Some(Ptr))
             }
-            RuntimeFn::IndexError | RuntimeFn::RangeToA | RuntimeFn::RangeSum => {
-                &[Repr::I64, Repr::I64, Repr::Raw]
-            }
-            RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
-            RuntimeFn::ArraySlot => &[Repr::Ptr, Repr::I64, Repr::I64, Repr::Raw],
-            RuntimeFn::HashFind
-            | RuntimeFn::HashInsert
-            | RuntimeFn::HashRemoveAt
-            | RuntimeFn::HashKeys
-            | RuntimeFn::HashValues => &[Repr::Ptr, Repr::I64],
-            RuntimeFn::KeyError => &[Repr::Ptr, Repr::I64, Repr::Raw],
-            RuntimeFn::HashFindObj | RuntimeFn::HashInsertObj => &[Repr::Ptr, Repr::Ptr],
-            RuntimeFn::KeyErrorObj => &[Repr::Ptr, Repr::Ptr, Repr::Raw],
-        }
-    }
-
-    pub fn ret(self) -> Option<Repr> {
-        match self {
-            RuntimeFn::StrConcat
-            | RuntimeFn::IntToS
-            | RuntimeFn::StrBufFinish
-            | RuntimeFn::Alloc
-            | RuntimeFn::ArrayNew
-            | RuntimeFn::ArrayWithCapacity
-            | RuntimeFn::BoxInt
-            | RuntimeFn::SymToS
-            | RuntimeFn::HashNew
-            | RuntimeFn::HashKeys
-            | RuntimeFn::HashValues
-            | RuntimeFn::RangeToA
-            | RuntimeFn::FloatToS => Some(Repr::Ptr),
-            RuntimeFn::HashFind
-            | RuntimeFn::HashFindObj
-            | RuntimeFn::HashInsert
-            | RuntimeFn::HashInsertObj => Some(Repr::I64),
-            RuntimeFn::IntFloatCmp | RuntimeFn::RangeSum => Some(Repr::I64),
-            RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow | RuntimeFn::ArraySlot => Some(Repr::Raw),
-            RuntimeFn::StrEq => Some(Repr::I8),
-            RuntimeFn::StrLength => Some(Repr::I64),
-            _ => None,
+            RuntimeFn::IndexError => sig(&[I64, I64], None).raises(),
+            RuntimeFn::RangeToA => sig(&[I64, I64], Some(Ptr)).site(),
+            RuntimeFn::RangeSum => sig(&[I64, I64], Some(I64)).site(),
+            RuntimeFn::Alloc => sig(&[I64, I64, Raw], Some(Ptr)),
+            RuntimeFn::ArraySlot => sig(&[Ptr, I64, I64], Some(Raw)).site(),
+            RuntimeFn::HashFind => sig(&[Ptr, I64], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::HashFindObj => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::HashInsert => sig(&[Ptr, I64], Some(I64)),
+            RuntimeFn::HashInsertObj => sig(&[Ptr, Ptr], Some(I64)),
+            RuntimeFn::HashRemoveAt => sig(&[Ptr, I64], None),
+            RuntimeFn::HashKeys | RuntimeFn::HashValues => sig(&[Ptr, I64], Some(Ptr)),
+            RuntimeFn::KeyError => sig(&[Ptr, I64], None).raises(),
+            RuntimeFn::KeyErrorObj => sig(&[Ptr, Ptr], None).raises(),
         }
     }
 
@@ -258,39 +236,6 @@ impl RuntimeFn {
         )
     }
 
-    // Not for one that can raise or collect: LLVM would drop, merge or move
-    // calls past stores that a collection or a backtrace can observe.
-    pub fn effects(self) -> Effects {
-        match self {
-            RuntimeFn::IntFloatCmp => Effects::Pure,
-            RuntimeFn::StrEq
-            | RuntimeFn::StrLength
-            | RuntimeFn::HashFind
-            | RuntimeFn::HashFindObj => Effects::ReadOnly,
-            _ => Effects::Any,
-        }
-    }
-
-    // Takes its site last, and codegen passes the raising function's frame
-    // after it, so a backtrace skips that frame's stale call site.
-    pub fn takes_site(self) -> bool {
-        matches!(
-            self,
-            RuntimeFn::IntegerOverflow
-                | RuntimeFn::ZeroDivision
-                | RuntimeFn::IndexError
-                | RuntimeFn::MathDomain
-                | RuntimeFn::KeyError
-                | RuntimeFn::KeyErrorObj
-                | RuntimeFn::StepError
-                | RuntimeFn::NegativeSize
-                | RuntimeFn::FloatToIError
-                | RuntimeFn::RangeSum
-                | RuntimeFn::RangeToA
-                | RuntimeFn::ArraySlot
-        )
-    }
-
     pub fn fresh(self) -> bool {
         matches!(
             self,
@@ -325,23 +270,73 @@ impl RuntimeFn {
         matches!(self, RuntimeFn::ArraySlot)
     }
 
+    pub fn params(self) -> &'static [Repr] {
+        self.signature().params
+    }
+
+    pub fn ret(self) -> Option<Repr> {
+        self.signature().ret
+    }
+
+    pub fn effects(self) -> Effects {
+        self.signature().effects
+    }
+
     pub fn noreturn(self) -> bool {
-        matches!(
-            self,
-            RuntimeFn::IntegerOverflow
-                | RuntimeFn::ZeroDivision
-                | RuntimeFn::IndexError
-                | RuntimeFn::MathDomain
-                | RuntimeFn::KeyError
-                | RuntimeFn::KeyErrorObj
-                | RuntimeFn::StepError
-                | RuntimeFn::NegativeSize
-                | RuntimeFn::FloatToIError
-        )
+        self.signature().noreturn
+    }
+
+    pub fn takes_site(self) -> bool {
+        self.signature().site
     }
 
     fn name(self) -> &'static str {
         self.symbol().trim_start_matches("pleon_rt_")
+    }
+}
+
+// Not the site in `params`: every function that raises ends its arguments
+// with a `ConstSite` value, and codegen adds the raising function's frame
+// after it, so a backtrace skips that frame's stale call site.
+#[derive(Debug, Clone, Copy)]
+pub struct Sig {
+    pub params: &'static [Repr],
+    pub ret: Option<Repr>,
+    pub site: bool,
+    pub noreturn: bool,
+    pub effects: Effects,
+}
+
+impl Sig {
+    const fn new(params: &'static [Repr], ret: Option<Repr>) -> Sig {
+        Sig {
+            params,
+            ret,
+            site: false,
+            noreturn: false,
+            effects: Effects::Any,
+        }
+    }
+
+    const fn site(mut self) -> Sig {
+        self.site = true;
+        self
+    }
+
+    const fn raises(mut self) -> Sig {
+        self.noreturn = true;
+        self.site()
+    }
+
+    // Not for one that can raise or collect: LLVM would drop, merge or move
+    // calls past stores that a collection or a backtrace can observe.
+    const fn effects(mut self, effects: Effects) -> Sig {
+        self.effects = effects;
+        self
+    }
+
+    pub fn arity(&self) -> usize {
+        self.params.len() + usize::from(self.site)
     }
 }
 
@@ -800,6 +795,65 @@ const I64_END: f64 = 9_223_372_036_854_775_808.0;
 const EXACT_INT_END: i64 = 1 << 53;
 
 impl Inst {
+    // Not a denylist: a new instruction takes a frame until someone shows it
+    // cannot collect, call or raise.
+    pub fn frame_free(&self) -> bool {
+        matches!(
+            self,
+            Inst::ConstInt { .. }
+                | Inst::ConstBool { .. }
+                | Inst::ConstStr { .. }
+                | Inst::ConstSym { .. }
+                | Inst::ConstFloat { .. }
+                | Inst::ConstClass { .. }
+                | Inst::ConstNil { .. }
+                | Inst::ConstFn { .. }
+                | Inst::ConstSite { .. }
+                | Inst::IsNil { .. }
+                | Inst::Unbox { .. }
+                | Inst::Test { .. }
+                | Inst::IAddNsw { .. }
+                | Inst::ISubNsw { .. }
+                | Inst::ISubWrap { .. }
+                | Inst::Select { .. }
+                | Inst::IAddOvf { .. }
+                | Inst::ISubOvf { .. }
+                | Inst::IMulOvf { .. }
+                | Inst::IDivOvf { .. }
+                | Inst::IMod { .. }
+                | Inst::IBit { .. }
+                | Inst::IShift { .. }
+                | Inst::ICmp { .. }
+                | Inst::BNot { .. }
+                | Inst::HasBit { .. }
+                | Inst::FBin { .. }
+                | Inst::FCmp { .. }
+                | Inst::FUnary { .. }
+                | Inst::IToF { .. }
+                | Inst::FToI { .. }
+                | Inst::IvarGet { .. }
+                | Inst::IvarSet { .. }
+                | Inst::ClosureGet { .. }
+                | Inst::ClosureSet { .. }
+                | Inst::ArrayLen { .. }
+                | Inst::ArrayGet { .. }
+                | Inst::ArraySet { .. }
+                | Inst::ArrayData { .. }
+                | Inst::DataSet { .. }
+                | Inst::SlotSet { .. }
+                | Inst::ArraySetLen { .. }
+                | Inst::HashLen { .. }
+                | Inst::HashEntry { .. }
+                | Inst::EntryGet { .. }
+                | Inst::EntrySet { .. }
+                | Inst::ArrayInit { .. }
+                | Inst::Jump { .. }
+                | Inst::Branch { .. }
+                | Inst::Return { .. }
+                | Inst::Unreachable
+        )
+    }
+
     pub fn is_terminator(&self) -> bool {
         matches!(
             self,
@@ -1133,6 +1187,14 @@ impl Function {
         for p in self.blocks.iter().flat_map(|b| &b.params) {
             define(&mut defined, *p)?;
         }
+        let mut sites = vec![false; self.value_reprs.len()];
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::ConstSite { dst, .. } = inst {
+                if let Some(slot) = sites.get_mut(dst.0 as usize) {
+                    *slot = true;
+                }
+            }
+        }
         for (i, block) in self.blocks.iter().enumerate() {
             let b = BlockId(i as u32);
             match block.insts.last() {
@@ -1180,7 +1242,10 @@ impl Function {
                         return Err(format!("{b} names missing s{}", site.0));
                     }
                 }
-                if let Inst::CallRuntime { func, .. } = inst {
+                if let Inst::CallRuntime { func, args, .. } = inst {
+                    if func.takes_site() && !args.last().is_some_and(|a| sites[a.0 as usize]) {
+                        return Err(format!("{b}: {} has no site", func.name()));
+                    }
                     if func.noreturn() && !matches!(block.insts.get(j + 1), Some(Inst::Unreachable))
                     {
                         return Err(format!(
@@ -1367,14 +1432,12 @@ impl Function {
                 self.element(*v)
             }
             Inst::CallRuntime { dst, func, args } => {
-                if args.len() != func.params().len() {
-                    return Err(format!(
-                        "{} takes {} args",
-                        func.name(),
-                        func.params().len()
-                    ));
+                let sig = func.signature();
+                if args.len() != sig.arity() {
+                    return Err(format!("{} takes {} args", func.name(), sig.arity()));
                 }
-                for (&a, &r) in args.iter().zip(func.params()) {
+                let site = sig.site.then_some(Repr::Raw);
+                for (&a, r) in args.iter().zip(sig.params.iter().copied().chain(site)) {
                     self.operand(a, r)?;
                 }
                 match (dst, func.ret()) {
@@ -2744,6 +2807,7 @@ struct Lower<'a, 'pr> {
     site_ids: FxHashMap<Site, SiteId>,
     raises: FxHashMap<(RuntimeFn, SiteId), BlockId>,
     last_site: Option<(BlockId, SiteId)>,
+    called_from: Option<Arc<[SiteFrame]>>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
@@ -2770,6 +2834,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             site_ids: FxHashMap::default(),
             raises: FxHashMap::default(),
             last_site: None,
+            called_from: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
@@ -2920,7 +2985,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn call_site(&mut self) -> SiteId {
-        let frames = self.frames(self.src.line(self.at.offset)).into();
+        let frames = match &self.called_from {
+            Some(frames) => Box::from(&frames[..]),
+            None => self.frames(self.src.line(self.at.offset)).into(),
+        };
         self.intern(Site { frames, note: None })
     }
 
@@ -2993,7 +3061,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Where a raise or call under `node` reports itself, for the nodes that
     // can raise or call; the rest keep the site of the node around them.
     fn at_of(&self, node: &Node<'pr>) -> Option<At<'a, 'pr>> {
-        if node.as_yield_node().is_some() {
+        if node.as_yield_node().is_some()
+            || node.as_super_node().is_some()
+            || node.as_forwarding_super_node().is_some()
+        {
             return Some(At {
                 offset: node.location().start(),
                 labels: Labels::None,
@@ -5256,7 +5327,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             if !self.live {
                 break;
             }
+            let outer = self.at;
+            self.at = At {
+                offset: stmt.location().start(),
+                labels: Labels::None,
+            };
             last = self.expr(&stmt);
+            self.at = outer;
         }
         last
     }
@@ -5368,6 +5445,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let recv = self.expr(&recv_node).expect("checked container");
         let key = self.expr(&index).expect("checked index with a value");
         let recv_ty = self.ty(&recv_node);
+        let operator = self.at.labels;
+        // Not the operator's label: the read raises before the operator runs.
+        self.at.labels = Labels::Op(recv_ty, b"[]");
+        let v = self.index_operator_write_inner(node, w, recv_ty, recv, key, operator);
+        self.at.labels = operator;
+        v
+    }
+
+    fn index_operator_write_inner(
+        &mut self,
+        node: &Node<'pr>,
+        w: &ruby_prism::IndexOperatorWriteNode<'pr>,
+        recv_ty: &Ty,
+        recv: Value,
+        key: Value,
+        operator: Labels<'a, 'pr>,
+    ) -> Option<Value> {
         match recv_ty {
             Ty::Array(elem) => {
                 let site = self.raise_site(None);
@@ -5383,6 +5477,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     index: at,
                 });
                 let before = self.clobbers;
+                self.at.labels = operator;
                 let rhs = self.expr(&w.value());
                 let v = self
                     .call_resolved(node, smallvec![cur], &[rhs])
@@ -5437,6 +5532,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     word: 1,
                 });
                 let before = self.clobbers;
+                self.at.labels = operator;
                 let rhs = self.expr(&w.value());
                 let v = self
                     .call_resolved(node, smallvec![cur], &[rhs])
@@ -5921,9 +6017,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 v
             }
             Blk::Outer => self.yield_(yielded, value),
+            // Not the current scope's frames: the lambda is called by the
+            // iterator, whose frames sit in `scope.outer`.
             Blk::Proc(obj, arity, ret) => {
                 let args = std::iter::once(obj).chain(yielded[..arity].iter().flatten().copied());
-                self.call_closure(obj, args, ret)
+                let outer = self.called_from.replace(Arc::clone(&scope.outer));
+                let v = self.call_closure(obj, args, ret);
+                self.called_from = outer;
+                v
             }
             Blk::Symbol(ref sym) => {
                 let res = self.resolved(sym);
@@ -6205,6 +6306,17 @@ pub mod tests {
         let mut f = puts_sum("main", 1, 2);
         f.blocks[1].insts[2] = Inst::Return { value: None };
         assert!(f.validate().unwrap_err().contains("unreachable"));
+    }
+
+    #[test]
+    fn rejects_raising_call_whose_site_is_not_a_const_site() {
+        let mut f = puts_sum("main", 1, 2);
+        f.blocks[1].insts[0] = Inst::CallRuntime {
+            dst: Some(Value(3)),
+            func: RuntimeFn::StrBufNew,
+            args: smallvec![Value(0)],
+        };
+        assert!(f.validate().unwrap_err().contains("has no site"));
     }
 
     #[test]

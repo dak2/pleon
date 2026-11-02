@@ -29,7 +29,7 @@ b2:
   call.runtime key_error_obj(v2, v7, v11)
   unreachable
 b3:
-  v15 = const s0
+  v15 = const s1
   call.runtime integer_overflow(v15)
   unreachable
 b4:
@@ -55,13 +55,15 @@ b7:
   entry.setvalue v31, v35
   ret
 b8:
-  v30 = const s1
+  v30 = const s2
   call.runtime key_error_obj(v2, v26, v30)
   unreachable
 b9:
-  v34 = const s1
+  v34 = const s3
   call.runtime integer_overflow(v34)
   unreachable
-s0: tests/programs/index_write_missing.rb:2 Integer#+ < tests/programs/index_write_missing.rb:2 <main>
-s1: tests/programs/index_write_missing.rb:4 Integer#+ < tests/programs/index_write_missing.rb:4 <main>
+s0: tests/programs/index_write_missing.rb:2 Hash#[] < tests/programs/index_write_missing.rb:2 <main>
+s1: tests/programs/index_write_missing.rb:2 Integer#+ < tests/programs/index_write_missing.rb:2 <main>
+s2: tests/programs/index_write_missing.rb:4 Hash#[] < tests/programs/index_write_missing.rb:4 <main>
+s3: tests/programs/index_write_missing.rb:4 Integer#+ < tests/programs/index_write_missing.rb:4 <main>
 }
