@@ -226,8 +226,21 @@ pub unsafe fn raise_at(
     class: &str,
     msg: std::fmt::Arguments<'_>,
 ) -> ! {
+    // SAFETY: the caller passes its own site and frame.
+    unsafe { raise_with(site, frame, class, msg.to_string().into_bytes(), false) }
+}
+
+// SAFETY: `site` and `frame` as for `raise_at`.
+#[cold]
+#[inline(never)]
+unsafe fn raise_with(
+    site: *const Site,
+    frame: *const Frame,
+    class: &str,
+    mut message: Vec<u8>,
+    blank: bool,
+) -> ! {
     pleon_rt_shutdown();
-    let mut message = msg.to_string().into_bytes();
     // SAFETY: the caller passes its own site and frame.
     let frames = unsafe {
         if !site.is_null() {
@@ -235,13 +248,66 @@ pub unsafe fn raise_at(
         }
         backtrace(site, frame)
     };
-    let out = report(&frames, class, &message);
+    let out = report(&frames, class, &message, blank);
     let _ = std::io::stderr().write_all(&out);
     std::process::exit(1);
 }
 
+// Not in a table the runtime owns: classes are the program's, so the glue
+// object lists their names by class ID.
+#[cfg(not(test))]
+unsafe extern "C" {
+    static pleon_class_names: [usize; 0];
+    static pleon_class_count: u64;
+}
+
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_class_names: [usize; 0] = [];
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_class_count: u64 = 0;
+
+// SAFETY: `class_id` must be that of a live object.
+unsafe fn class_name<'a>(class_id: u32) -> &'a str {
+    let at = u64::from(class_id.wrapping_sub(FIRST_USER_CLASS));
+    // SAFETY: the glue emits `pleon_class_count` names.
+    let name = unsafe {
+        if at < pleon_class_count {
+            c_str(*pleon_class_names.as_ptr().add(at as usize) as *const u8)
+        } else {
+            b""
+        }
+    };
+    std::str::from_utf8(name).unwrap_or("Object")
+}
+
+/// # Safety
+/// `exception` must be an instance of a class below `Exception` whose first
+/// instance variable is its message, and `site` and `frame` as for
+/// `pleon_rt_integer_overflow`.
+// Not the class name for an empty message: only a missing one defaults to it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_raise_object(
+    exception: *const Header,
+    site: *const Site,
+    frame: *const Frame,
+) -> ! {
+    // SAFETY: the caller passes an exception whose message is nil or a String.
+    unsafe {
+        let class = class_name((*exception).class_id);
+        let slot = exception.cast::<u8>().add(size_of::<Header>());
+        let message = *slot.cast::<*const RString>();
+        if message.is_null() {
+            raise_at(site, frame, class, format_args!("{class}"))
+        }
+        let bytes = std::slice::from_raw_parts((*message).ptr, (*message).len);
+        raise_with(site, frame, class, bytes.to_vec(), bytes.is_empty())
+    }
+}
+
 // Not the class after the whole message: CRuby puts it after the first line.
-fn report(frames: &[&SiteFrame], class: &str, message: &[u8]) -> Vec<u8> {
+fn report(frames: &[&SiteFrame], class: &str, message: &[u8], blank: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(128);
     let line = |out: &mut Vec<u8>, f: &SiteFrame| {
         // SAFETY: compiler-emitted frames hold NUL-terminated strings.
@@ -257,15 +323,26 @@ fn report(frames: &[&SiteFrame], class: &str, message: &[u8]) -> Vec<u8> {
         line(&mut out, first);
         out.extend_from_slice(b": ");
     }
-    let (head, tail) = match message.iter().position(|&b| b == b'\n') {
-        Some(at) => message.split_at(at),
-        None => (message, &[][..]),
-    };
-    out.extend_from_slice(head);
-    out.extend_from_slice(b" (");
-    out.extend_from_slice(class.as_bytes());
-    out.push(b')');
-    out.extend_from_slice(tail);
+    if blank {
+        // Not the class for every blank message: only RuntimeError's is generic.
+        let head = if class == "RuntimeError" {
+            "unhandled exception"
+        } else {
+            class
+        };
+        out.extend_from_slice(head.as_bytes());
+        out.extend_from_slice(message);
+    } else {
+        let (head, tail) = match message.iter().position(|&b| b == b'\n') {
+            Some(at) => message.split_at(at),
+            None => (message, &[][..]),
+        };
+        out.extend_from_slice(head);
+        out.extend_from_slice(b" (");
+        out.extend_from_slice(class.as_bytes());
+        out.push(b')');
+        out.extend_from_slice(tail);
+    }
     out.push(b'\n');
     for f in frames.iter().skip(1) {
         out.extend_from_slice(b"\tfrom ");

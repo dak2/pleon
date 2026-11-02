@@ -1,0 +1,27 @@
+class Object
+  def bt_check: (Integer x) -> Integer
+  def raise_connect: (Integer retries) -> Integer
+  def positive: (Integer x) -> Integer
+end
+
+class AppError < StandardError
+  def initialize: (?String msg) -> void
+end
+
+class LayerError < StandardError
+end
+
+class DbError < LayerError
+end
+
+class CodeError < StandardError
+  @code: Integer
+
+  def initialize: (Integer code) -> void
+end
+
+class Vault
+  @balance: Integer
+
+  def initialize: (Integer balance) -> void
+end

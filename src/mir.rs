@@ -92,10 +92,11 @@ pub enum RuntimeFn {
     StepError,
     ArraySlot,
     NegativeSize,
+    RaiseObject,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 45;
+    pub const COUNT: usize = 46;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -144,6 +145,7 @@ impl RuntimeFn {
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
             RuntimeFn::NegativeSize => "pleon_rt_negative_size",
+            RuntimeFn::RaiseObject => "pleon_rt_raise_object",
         }
     }
 
@@ -193,6 +195,7 @@ impl RuntimeFn {
             RuntimeFn::HashKeys | RuntimeFn::HashValues => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::KeyError => sig(&[Ptr, I64], None).raises(),
             RuntimeFn::KeyErrorObj => sig(&[Ptr, Ptr], None).raises(),
+            RuntimeFn::RaiseObject => sig(&[Ptr], None).raises(),
         }
     }
 
@@ -230,6 +233,7 @@ impl RuntimeFn {
                 | RuntimeFn::HashRemoveAt
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
+                | RuntimeFn::RaiseObject
                 | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
                 | RuntimeFn::NegativeSize
@@ -1517,6 +1521,10 @@ impl Function {
     /// collect, so the function must keep it in a GC root slot.
     // Not every pointer: one dead by the next collecting call needs no
     // root, and each root is a store that LLVM cannot remove.
+    pub fn only_returns(&self) -> bool {
+        matches!(self.blocks[0].insts[..], [Inst::Return { value: None }])
+    }
+
     pub fn gc_roots(&self) -> Vec<bool> {
         let n = self.value_reprs.len();
         let mut live_in = vec![ValueSet::new(n); self.blocks.len()];
@@ -1532,6 +1540,14 @@ impl Function {
                 }
             }
         }
+        let mut statics = ValueSet::new(n);
+        for block in &self.blocks {
+            for inst in &block.insts {
+                if let Inst::ConstStr { dst, .. } | Inst::ConstSym { dst, .. } = inst {
+                    statics.insert(dst.0);
+                }
+            }
+        }
         let mut roots = vec![false; n];
         for &b in &order {
             self.live_through(b, &live_in, |inst, live| {
@@ -1539,6 +1555,10 @@ impl Function {
                     return;
                 }
                 for v in live.iter() {
+                    // Not rooted: static objects never move or die, as the GC is non-moving.
+                    if statics.contains(v) {
+                        continue;
+                    }
                     if matches!(self.value_reprs[v as usize], Repr::Ptr | Repr::Tagged) {
                         roots[v as usize] = true;
                     }
@@ -2467,6 +2487,10 @@ impl ValueSet {
 
     fn insert(&mut self, v: u32) {
         self.0[v as usize / 64] |= 1 << (v % 64);
+    }
+
+    fn contains(&self, v: u32) -> bool {
+        self.0[v as usize / 64] >> (v % 64) & 1 == 1
     }
 
     fn remove(&mut self, v: u32) {
@@ -3423,6 +3447,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let mut operands = Args::new();
         let id = NodeId::of(node);
+        let raise = front::is_raise(&call)
+            .then(|| self.table.raises.get(&id))
+            .flatten();
+        if let Some(raise) = raise {
+            return self.raise_(node, &call, raise);
+        }
         let res = self.table.calls.get(&id);
         if res.map(|r| r.method) == Some(MethodId::ARRAY_NEW) {
             return self.array_new(node, &call);
@@ -4628,7 +4658,69 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         arr
     }
 
+    // Not a return: the exception ends the program until `rescue` lands.
+    fn raise_(
+        &mut self,
+        node: &Node<'pr>,
+        call: &ruby_prism::CallNode<'pr>,
+        raise: &check::RaiseInfo,
+    ) -> Option<Value> {
+        let obj = match raise.source {
+            check::RaiseSource::Object => {
+                let arg = front::arg_values(call).next().expect("checked argument");
+                self.expr(&arg).expect("an object has a value")
+            }
+            check::RaiseSource::Built { skip, message } => {
+                let new = self.table.news[&NodeId::of(node)].clone();
+                let vals: SmallVec<[Option<Value>; 2]> = front::arg_values(call)
+                    .skip(skip)
+                    .map(|n| self.expr(&n))
+                    .collect();
+                // Not before the arguments: a call in one may raise first.
+                let mut operands = Args::new();
+                self.pass(node, new.init, &vals, &mut operands);
+                match message {
+                    // Not a call: nothing may collect between the allocation and the raise.
+                    Some(offset) => {
+                        let obj = self.alloc(&new);
+                        let val = operands[0];
+                        self.push(Inst::IvarSet { obj, offset, val });
+                        obj
+                    }
+                    None => self.new_(new, operands),
+                }
+            }
+        };
+        let note = self.args_note(node).filter(|_| raise.highlight);
+        let site = self.raise_site(note);
+        let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::RaiseObject,
+            args: smallvec![obj, site],
+        });
+        self.push(Inst::Unreachable);
+        self.cur = self.f.new_block();
+        self.live = false;
+        None
+    }
+
     fn new_(&mut self, new: check::NewInfo, args: Args) -> Value {
+        let obj = self.alloc(&new);
+        if let Some(init) = new.init {
+            let mut operands = Args::with_capacity(args.len() + 1);
+            operands.push(obj);
+            operands.extend(args);
+            self.push(Inst::CallStatic {
+                dst: None,
+                func: self.func_id(init),
+                args: operands,
+            });
+        }
+        obj
+    }
+
+    fn alloc(&mut self, new: &check::NewInfo) -> Value {
         let size = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
             val: i64::from(new.size),
@@ -4641,22 +4733,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             dst,
             pointers: new.pointers.clone(),
         });
-        let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
             dst: Some(dst),
             func: RuntimeFn::Alloc,
             args: smallvec![size, class, class_desc],
-        });
-        if let Some(init) = new.init {
-            let mut operands = Args::with_capacity(args.len() + 1);
-            operands.push(obj);
-            operands.extend(args);
-            self.push(Inst::CallStatic {
-                dst: None,
-                func: self.func_id(init),
-                args: operands,
-            });
-        }
-        obj
+        })
     }
 
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
@@ -6172,6 +6253,7 @@ pub mod tests {
         RuntimeFn::StepError,
         RuntimeFn::ArraySlot,
         RuntimeFn::NegativeSize,
+        RuntimeFn::RaiseObject,
     ];
 
     #[test]
@@ -6255,8 +6337,8 @@ pub mod tests {
                 if !front::requires(&unit).is_empty() {
                     return None;
                 }
-                let checked =
-                    check::check_unit(&unit, &env).unwrap_or_else(|d| panic!("{path}: {d:?}"));
+                let checked = check::check_unit_with_core(&unit, &env)
+                    .unwrap_or_else(|d| panic!("{path}: {d:?}"));
                 let origin = Origin::main(&path);
                 let funcs = lower_unit(&unit, &checked, "main", &origin, |c, m| match c {
                     Some(c) => format!("{c}#{m}"),
@@ -6268,6 +6350,38 @@ pub mod tests {
             })
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_raise_with_a_message_needs_no_gc_root_and_no_call() {
+        use crate::{check, types};
+        let (env, diags) = types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        assert!(diags.is_empty(), "{diags:?}");
+        let src = b"n = 1\nraise ArgumentError, \"bad\" if n > 2\nputs n\n";
+        let unit = front::parse("g.rb", src).unwrap();
+        let checked = check::check_unit_with_core(&unit, &env).unwrap();
+        let origin = Origin::main("g.rb");
+        let funcs = lower_unit(&unit, &checked, "main", &origin, |c, m| match c {
+            Some(c) => format!("{c}#{m}"),
+            None => m.to_string(),
+        });
+        let guard = &funcs[0];
+        let calls = guard
+            .blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter(|i| matches!(i, Inst::CallStatic { .. }))
+            .count();
+        assert_eq!(calls, 0);
+        assert!(guard.gc_roots().iter().all(|&r| !r));
+    }
+
+    #[test]
+    fn only_returns_is_true_for_an_empty_body() {
+        let mut f = Function::new("f");
+        f.blocks[0].insts = vec![Inst::Return { value: None }];
+        assert!(f.only_returns());
+        assert!(!puts_sum("main", 1, 2).only_returns());
     }
 
     #[test]
@@ -6607,7 +6721,7 @@ pub mod tests {
         let roots = f.gc_roots();
         assert_eq!(
             [kept, dropped, n, fresh, carried].map(|v| roots[v.0 as usize]),
-            [true, false, false, false, true]
+            [false, false, false, false, true]
         );
     }
 

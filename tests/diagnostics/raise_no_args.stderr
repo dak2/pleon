@@ -1,0 +1,1 @@
+tests/diagnostics/raise_no_args.rb:1:1: error: `raise` without arguments is only supported in `rescue` (not yet)

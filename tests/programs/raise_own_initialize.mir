@@ -1,0 +1,21 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = const 32
+  v2 = const 97
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
+  call f1(v4, v0)
+  v5 = const s0
+  call.runtime raise_object(v4, v5)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/raise_own_initialize.rb:7 <main>
+}
+fn CodeError#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 24, v1
+  ret
+}

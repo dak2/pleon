@@ -1,0 +1,17 @@
+fn main {
+b0:
+  v0 = const nil
+  v1 = const 0
+  v2 = const 24
+  v3 = const 98
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/raise_default_message.rb:1 <main> (highlighted)
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

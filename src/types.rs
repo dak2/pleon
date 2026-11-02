@@ -424,7 +424,7 @@ impl Env {
 
 // Not only the types `SigLoader::ty` resolves: user classes must not shadow core
 // names that `Env::ruby_name` prints or that later milestones will type.
-const BUILTIN_CLASSES: &[&str] = &[
+pub const BUILTIN_CLASSES: &[&str] = &[
     "Integer",
     "String",
     "Float",
@@ -446,6 +446,11 @@ const BUILTIN_CLASSES: &[&str] = &[
 // Not packed by size: one 8-byte slot per ivar keeps every offset aligned.
 const IVAR_SLOT: u32 = 8;
 
+const CORE_RBS: (&str, &str) = (
+    ".pleon-core/exception.rbs",
+    include_str!("../core/exception.rbs"),
+);
+
 pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
     let mut files = Vec::new();
     collect_rbs(dir, &mut files)?;
@@ -455,6 +460,8 @@ pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
         let src = std::fs::read_to_string(&f)?;
         sources.push((f.display().to_string(), src));
     }
+    // Not found in `dir`: every program has these classes.
+    sources.push((CORE_RBS.0.into(), CORE_RBS.1.into()));
     Ok(load_env(&sources))
 }
 

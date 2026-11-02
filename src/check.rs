@@ -555,6 +555,20 @@ pub struct NewInfo {
     pub init: Option<MethodId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RaiseSource {
+    // `message` is the offset of the core `Exception#initialize`'s only
+    // ivar when `new` would run exactly that, so lowering can store to it.
+    Built { skip: usize, message: Option<u32> },
+    Object,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaiseInfo {
+    pub source: RaiseSource,
+    pub highlight: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct ExternInfo {
     pub name: String,
@@ -613,6 +627,7 @@ pub struct TypeTable {
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
     pub ivars: FxHashMap<NodeId, u32>,
     pub news: FxHashMap<NodeId, NewInfo>,
+    pub raises: FxHashMap<NodeId, RaiseInfo>,
     // Calls whose block has a `break`: whether its value is the call's.
     pub breaks: FxHashMap<NodeId, bool>,
     // Range iterations whose value is used, so a literal range needs an object.
@@ -720,6 +735,16 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
     let collected = collect(unit, env)?;
     let program = collected.defines().collect();
     collected.check(&program, &FxHashMap::default(), 0)
+}
+
+// Not `check_unit`: `raise` names classes the core library defines.
+#[cfg(test)]
+pub fn check_unit_with_core(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
+    let core = front::parse(crate::CORE_PATH, crate::CORE_SOURCE.as_bytes()).unwrap();
+    let mut program: FxHashSet<_> = collect(&core, env)?.defines().collect();
+    let collected = collect(unit, env)?;
+    program.extend(collected.defines());
+    collected.check(&program, &FxHashMap::default(), 1)
 }
 
 pub struct Collected<'a, 'u>(Checker<'a, 'u>);
@@ -1785,6 +1810,118 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(Ty::Nil)
     }
 
+    fn raise_(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
+        let class = (args.first())
+            .and_then(|n| n.as_constant_read_node())
+            .map(|c| c.name())
+            .filter(|name| !self.locals.index.contains_key(name.as_slice()));
+        let (c, source) = match args {
+            [] => {
+                let msg = "`raise` without arguments is only supported in `rescue` (not yet)";
+                return self.error(node, msg);
+            }
+            [_, rest @ ..] if class.is_some() && rest.len() <= 1 => {
+                let name = class.as_ref().expect("matched");
+                (
+                    self.exception_class(node, name.as_slice(), rest)?,
+                    RaiseSource::Built {
+                        skip: 1,
+                        message: None,
+                    },
+                )
+            }
+            [first] => match self.arg_types(args).into_iter().next().flatten()? {
+                Ty::String => {
+                    let tys = SmallVec::from_iter([Some(Ty::String)]);
+                    let Ty::Instance(c, _) = self.new_typed(node, b"RuntimeError", args, tys)?
+                    else {
+                        unreachable!("`new` gives an instance")
+                    };
+                    (
+                        c,
+                        RaiseSource::Built {
+                            skip: 0,
+                            message: None,
+                        },
+                    )
+                }
+                Ty::Instance(c, _) if self.is_exception(c) => (c, RaiseSource::Object),
+                ty => {
+                    let msg = format!(
+                        "`raise` takes an exception class, an exception object or a String, got {}",
+                        self.env.ruby_name(&ty)
+                    );
+                    return self.error(first, msg);
+                }
+            },
+            [_, _] => {
+                let msg = "`raise` takes no message with an exception object yet";
+                return self.error(node, msg);
+            }
+            _ => {
+                let msg = "`raise` takes an exception class and a message, or a message";
+                return self.error(node, msg);
+            }
+        };
+        let env = self.env;
+        let source = match source {
+            RaiseSource::Built { skip, .. } => RaiseSource::Built {
+                skip,
+                message: self.core_message_slot(node, c),
+            },
+            object => object,
+        };
+        let highlight = ["ArgumentError", "TypeError"]
+            .iter()
+            .filter_map(|n| env.class_named(n))
+            .any(|base| env.is_subclass(c, base));
+        record(
+            &mut self.checked.table.raises,
+            node,
+            RaiseInfo { source, highlight },
+        );
+        self.reachable = false;
+        Some(Ty::Nil)
+    }
+
+    // Not for an `initialize` a program defines: only the core one is known to
+    // do nothing but store the message.
+    fn core_message_slot(&self, node: &Node<'_>, c: ClassId) -> Option<u32> {
+        let exception = self.env.class_named("Exception")?;
+        let (owner, decl) = self.env.lookup(c, "initialize")?;
+        let init = self.checked.table.news.get(&NodeId::of(node))?.init?;
+        let core = owner == exception && decl.site.starts_with(".pleon-core/");
+        if !core || init.extern_index().is_none() {
+            return None;
+        }
+        self.env.class(exception).ivar(b"@message")?.offset
+    }
+
+    fn is_exception(&self, c: ClassId) -> bool {
+        let exception = (self.env.class_named("Exception")).expect("the core library declares it");
+        self.env.is_subclass(c, exception)
+    }
+
+    fn exception_class(
+        &mut self,
+        node: &Node<'_>,
+        name: &[u8],
+        args: &[Node<'_>],
+    ) -> Option<ClassId> {
+        let text = String::from_utf8_lossy(name);
+        let other = match self.env.class_named(&text) {
+            Some(c) => !self.is_exception(c),
+            None => types::BUILTIN_CLASSES.contains(&&*text) || text == "Object",
+        };
+        if other {
+            return self.error(node, format!("`{text}` is not an exception class"));
+        }
+        let Ty::Instance(c, _) = self.new_(node, name, args)? else {
+            unreachable!("`new` gives an instance")
+        };
+        Some(c)
+    }
+
     fn ivar(&mut self, node: &Node<'_>, name: &[u8]) -> Option<()> {
         let c = self.class.expect("validated ivar is in a class");
         let class = self.env.class(c);
@@ -2020,6 +2157,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                         return self.error(node, "`Math.sqrt` does not take a block");
                     }
                     self.math_sqrt(node, &args)?
+                } else if front::is_raise(&call) {
+                    self.raise_(node, &args)?
                 } else if front::class_call(&call)
                     && receiver
                         .as_ref()
@@ -2300,6 +2439,16 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn new_(&mut self, node: &Node<'_>, class: &[u8], args: &[Node<'_>]) -> Option<Ty> {
         let arg_tys = self.arg_types(args);
+        self.new_typed(node, class, args, arg_tys)
+    }
+
+    fn new_typed(
+        &mut self,
+        node: &Node<'_>,
+        class: &[u8],
+        args: &[Node<'_>],
+        arg_tys: SmallVec<[Option<Ty>; 1]>,
+    ) -> Option<Ty> {
         let name = String::from_utf8_lossy(class);
         let Some(c) = self.env.class_named(&name) else {
             let msg =

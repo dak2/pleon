@@ -1,0 +1,4 @@
+tests/programs/raise_object_new.rb:1:in '<main>': bad input (ArgumentError)
+
+raise ArgumentError.new("bad input")
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

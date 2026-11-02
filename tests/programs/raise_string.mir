@@ -1,0 +1,19 @@
+fn main {
+b0:
+  v0 = const 1
+  call.runtime puts_i64(v0)
+  v1 = const "boom"
+  v2 = const 1
+  v3 = const 24
+  v4 = const 114
+  v5 = const class [0]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v1
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/raise_string.rb:2 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

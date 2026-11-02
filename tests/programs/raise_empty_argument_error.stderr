@@ -1,0 +1,4 @@
+tests/programs/raise_empty_argument_error.rb:1:in '<main>': ArgumentError
+
+raise ArgumentError, ""
+      ^^^^^^^^^^^^^^^^^

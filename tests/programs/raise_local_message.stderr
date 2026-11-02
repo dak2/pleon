@@ -1,0 +1,1 @@
+tests/programs/raise_local_message.rb:2:in '<main>': boom (RuntimeError)

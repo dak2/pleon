@@ -28,7 +28,7 @@ b0:
   jump b1
 b1:
   v15 = const 48
-  v16 = const 72
+  v16 = const 73
   v17 = const class [0, 1, 2, 3]
   v18 = call.runtime alloc(v15, v16, v17)
   site.set s4
@@ -288,7 +288,7 @@ b0(v0: I8):
   br v0, b1, b2
 b1:
   v1 = const 48
-  v2 = const 72
+  v2 = const 73
   v3 = const class [0, 1, 2, 3]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0

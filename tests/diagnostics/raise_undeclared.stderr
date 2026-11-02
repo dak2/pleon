@@ -1,0 +1,2 @@
+tests/diagnostics/raise_undeclared.rb:1:1: error: `Nowhere` has no RBS declaration; declare `class Nowhere` in an RBS file
+tests/diagnostics/raise_undeclared.rb:2:1: error: `GhostError` is declared at tests/diagnostics/sig/classes.rbs:69:1 but not defined
