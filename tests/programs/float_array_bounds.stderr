@@ -1,1 +1,2 @@
-IndexError: index 3 outside of array bounds: -1...1
+tests/programs/float_array_bounds.rb:3:in 'Array#[]': index 3 outside of array bounds: -1...1 (IndexError)
+	from tests/programs/float_array_bounds.rb:3:in '<main>'

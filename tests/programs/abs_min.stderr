@@ -1,1 +1,2 @@
-RangeError: integer overflow
+tests/programs/abs_min.rb:1:in 'Integer#abs': integer overflow (RangeError)
+	from tests/programs/abs_min.rb:1:in '<main>'

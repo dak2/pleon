@@ -1,0 +1,4 @@
+tests/programs/bt_method_chain.rb:2:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_method_chain.rb:2:in 'Object#bt_quotient'
+	from tests/programs/bt_method_chain.rb:6:in 'Object#bt_caller'
+	from tests/programs/bt_method_chain.rb:10:in '<main>'

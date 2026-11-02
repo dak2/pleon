@@ -6,13 +6,16 @@ b0:
   v3 = icmp.eq v1, v2
   br v3, b1, b2
 b1:
-  call.runtime zero_division()
+  v4 = const s0
+  call.runtime zero_division(v4)
   unreachable
 b2:
-  v4 = imod.floor v0, v1
-  call.runtime puts_i64(v4)
+  v6 = imod.floor v0, v1
+  call.runtime puts_i64(v6)
   ret
 b3:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
+s0: tests/programs/zero_modulo.rb:1 Integer#% < tests/programs/zero_modulo.rb:1 <main>
 }

@@ -1,0 +1,62 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 8
+  v2 = const class [0]
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 24
+  v5 = const 7
+  v6 = const class []
+  v7 = call.runtime alloc(v4, v5, v6)
+  v8 = const f1
+  closure.set v7, 16, v8
+  ivar.set v3, 16, v7
+  v9 = const 32
+  v10 = const 7
+  v11 = const class [1]
+  v12 = call.runtime alloc(v9, v10, v11)
+  v13 = const f2
+  closure.set v12, 16, v13
+  closure.set v12, 24, v3
+  v14 = const 1
+  v15 = closure.get v12, 16
+  site.set s0
+  v16 = call.indirect v15(v12, v14)
+  call.runtime puts_i64(v16)
+  v17 = const 0
+  v18 = closure.get v12, 16
+  site.set s1
+  v19 = call.indirect v18(v12, v17)
+  ret
+s0: tests/programs/bt_lambda.rb:3 <main>
+s1: tests/programs/bt_lambda.rb:4 <main>
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr, v1: I64):
+  v2 = const 1
+  v3 = const 0
+  v4 = icmp.eq v1, v3
+  br v4, b1, b2
+b1:
+  v5 = const s0
+  call.runtime zero_division(v5)
+  unreachable
+b2:
+  v7 = idiv.floor.ovf v2, v1 else b3
+  ret v7
+b3:
+  v6 = const s0
+  call.runtime integer_overflow(v6)
+  unreachable
+s0: tests/programs/bt_lambda.rb:1 Integer#/ < tests/programs/bt_lambda.rb:1 block in <main>
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v2: I64):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = closure.get v3, 16
+  site.set s0
+  v5 = call.indirect v4(v3, v2)
+  ret v5
+s0: tests/programs/bt_lambda.rb:2 block in <main>
+}

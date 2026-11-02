@@ -1,1 +1,2 @@
-ZeroDivisionError: divided by 0
+tests/programs/zero_modulo.rb:1:in 'Integer#%': divided by 0 (ZeroDivisionError)
+	from tests/programs/zero_modulo.rb:1:in '<main>'

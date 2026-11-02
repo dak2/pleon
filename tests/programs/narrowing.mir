@@ -1,47 +1,58 @@
 fn main {
 b0:
   v0 = const 3
+  site.set s0
   v1 = call f1(v0)
   v2 = call f2(v1)
   call.runtime puts_i64(v2)
   v3 = const -1
+  site.set s1
   v4 = call f1(v3)
   v5 = call f2(v4)
   call.runtime puts_i64(v5)
   v6 = const 41
   v7 = box.int v6
+  site.set s2
   v8 = call f3(v7)
   call.runtime puts_str(v8)
   v9 = const "x"
   v10 = box.ptr v9
+  site.set s3
   v11 = call f3(v10)
   call.runtime puts_str(v11)
   v12 = const nil
+  site.set s4
   v13 = call f3(v12)
   call.runtime puts_str(v13)
   v14 = const 4611686018427387904
   v15 = box.int v14
+  site.set s5
   v16 = call f3(v15)
   call.runtime puts_str(v16)
   v17 = const "abc"
+  site.set s6
   v18 = call f4(v17)
   call.runtime puts_i64(v18)
   v19 = const nil
+  site.set s7
   v20 = call f4(v19)
   call.runtime puts_i64(v20)
   v21 = const 1
   v22 = box.int v21
   v23 = const 2
   v24 = box.int v23
+  site.set s8
   v25 = call f5(v22, v24)
   call.runtime puts_i64(v25)
   v26 = const nil
   v27 = const 2
   v28 = box.int v27
+  site.set s9
   v29 = call f5(v26, v28)
   call.runtime puts_i64(v29)
   v30 = const nil
   v31 = const nil
+  site.set s10
   v32 = call f5(v30, v31)
   call.runtime puts_i64(v32)
   v33 = const "a"
@@ -53,6 +64,7 @@ b0:
   array.init v38, 0, v33
   array.init v38, 1, v34
   array.init v38, 2, v35
+  site.set s11
   v39 = call f6(v38)
   v40 = box.ptr v39
   call.runtime puts_tagged(v40)
@@ -61,20 +73,23 @@ b0:
   v43 = const 2
   v44 = call.runtime array_new(v42, v43)
   array.init v44, 0, v41
+  site.set s12
   v45 = call f6(v44)
   v46 = isnil v45
   call.runtime puts_bool(v46)
   v47 = const 1
   v48 = const 32
-  v49 = const 50
+  v49 = const 56
   v50 = const class [0]
   v51 = call.runtime alloc(v48, v49, v50)
+  site.set s13
   call f10(v51, v47)
   v52 = const 2
   v53 = const 32
-  v54 = const 50
+  v54 = const 56
   v55 = const class [0]
   v56 = call.runtime alloc(v53, v54, v55)
+  site.set s14
   call f10(v56, v52)
   v57 = call f8(v51, v56)
   v58 = call f7(v51)
@@ -85,16 +100,19 @@ b1:
 b2:
   v60 = const 3
   v61 = const 32
-  v62 = const 50
+  v62 = const 56
   v63 = const class [0]
   v64 = call.runtime alloc(v61, v62, v63)
+  site.set s15
   call f10(v64, v60)
   v65 = call f8(v58, v64)
   jump b3
 b3:
+  site.set s16
   v66 = call f11(v51)
   call.runtime puts_i64(v66)
   v67 = const 5
+  site.set s17
   v68 = call f1(v67)
   v69 = isnil v68
   br v69, b4, b5
@@ -103,119 +121,167 @@ b4:
 b5:
   v70 = unbox.int v68
   v71 = const 1
-  v72 = iadd.ovf v70, v71 else b6
-  call.runtime puts_i64(v72)
+  v73 = iadd.ovf v70, v71 else b6
+  call.runtime puts_i64(v73)
   jump b7
 b6:
-  call.runtime integer_overflow()
+  v72 = const s18
+  call.runtime integer_overflow(v72)
   unreachable
 b7:
-  v73 = isnil v68
-  v74 = bnot v73
-  call.runtime puts_bool(v74)
-  v75 = isnil v68
+  v74 = isnil v68
+  v75 = bnot v74
   call.runtime puts_bool(v75)
-  v76 = const 0
-  v77 = call f1(v76)
-  v78 = isnil v77
-  br v78, b8, b9
+  v76 = isnil v68
+  call.runtime puts_bool(v76)
+  v77 = const 0
+  site.set s19
+  v78 = call f1(v77)
+  v79 = isnil v78
+  br v79, b8, b9
 b8:
-  v79 = const "none"
-  jump b10(v79)
-b9:
-  v80 = const "some"
+  v80 = const "none"
   jump b10(v80)
-b10(v81: Ptr):
-  call.runtime puts_str(v81)
-  v82 = const 5
-  v83 = box.int v82
-  v84 = unbox.int v83
-  v85 = const 1
-  v86 = iadd.ovf v84, v85 else b6
-  call.runtime puts_i64(v86)
-  v87 = const nil
-  v88 = isnil v87
-  call.runtime puts_bool(v88)
-  v89 = const 2
-  v90 = call f1(v89)
-  v91 = isnil v90
-  v92 = bnot v91
-  br v92, b11, b12
+b9:
+  v81 = const "some"
+  jump b10(v81)
+b10(v82: Ptr):
+  call.runtime puts_str(v82)
+  v83 = const 5
+  v84 = box.int v83
+  v85 = unbox.int v84
+  v86 = const 1
+  v88 = iadd.ovf v85, v86 else b11
+  call.runtime puts_i64(v88)
+  v89 = const nil
+  v90 = isnil v89
+  call.runtime puts_bool(v90)
+  v91 = const 2
+  site.set s21
+  v92 = call f1(v91)
+  v93 = isnil v92
+  v94 = bnot v93
+  br v94, b12, b13
 b11:
-  v93 = unbox.int v90
-  v94 = const 10
-  v95 = icmp.sgt v93, v94
-  jump b13(v95)
+  v87 = const s20
+  call.runtime integer_overflow(v87)
+  unreachable
 b12:
-  jump b13(v92)
-b13(v96: I8):
-  br v96, b14, b15
-b14:
-  v97 = unbox.int v90
-  call.runtime puts_i64(v97)
-  jump b16
+  v95 = unbox.int v92
+  v96 = const 10
+  v97 = icmp.sgt v95, v96
+  jump b14(v97)
+b13:
+  jump b14(v94)
+b14(v98: I8):
+  br v98, b15, b16
 b15:
-  jump b16
+  v99 = unbox.int v92
+  call.runtime puts_i64(v99)
+  jump b17
 b16:
-  v98 = const nil
-  v99 = truthy v90
-  br v99, b17, b18
+  jump b17
 b17:
-  v100 = const false
-  v101 = box.bool v100
-  jump b19(v101)
+  v100 = const nil
+  v101 = truthy v92
+  br v101, b18, b19
 b18:
-  jump b19(v98)
-b19(v102: Tagged):
-  v103 = truthy v102
-  br v103, b20, b21
-b20:
-  v104 = const "set"
-  call.runtime puts_str(v104)
-  jump b22
+  v102 = const false
+  v103 = box.bool v102
+  jump b20(v103)
+b19:
+  jump b20(v100)
+b20(v104: Tagged):
+  v105 = truthy v104
+  br v105, b21, b22
 b21:
-  v105 = isnil v102
-  call.runtime puts_bool(v105)
-  jump b22
+  v106 = const "set"
+  call.runtime puts_str(v106)
+  jump b23
 b22:
-  v106 = const 1
-  v107 = call f1(v106)
-  v108 = isnil v107
-  br v108, b23, b24
+  v107 = isnil v104
+  call.runtime puts_bool(v107)
+  jump b23
 b23:
-  call.runtime puts_tagged(v107)
-  jump b25
+  v108 = const 1
+  site.set s22
+  v109 = call f1(v108)
+  v110 = isnil v109
+  br v110, b24, b25
 b24:
-  jump b25
-b25:
-  v109 = const nil
   call.runtime puts_tagged(v109)
-  v110 = const 5
-  v111 = box.int v110
-  v112 = unbox.int v111
-  v113 = const 1
-  v114 = iadd.ovf v112, v113 else b6
-  v115 = box.int v114
-  v116 = unbox.int v115
-  v117 = const 1
-  v118 = iadd.ovf v116, v117 else b6
-  call.runtime puts_i64(v118)
-  v119 = const 3
-  v120 = call f1(v119)
-  jump b26(v120)
-b26(v121: Tagged):
-  v122 = isnil v121
-  br v122, b27, b28
+  jump b26
+b25:
+  jump b26
+b26:
+  v111 = const nil
+  call.runtime puts_tagged(v111)
+  v112 = const 5
+  v113 = box.int v112
+  v114 = unbox.int v113
+  v115 = const 1
+  v117 = iadd.ovf v114, v115 else b27
+  v118 = box.int v117
+  v119 = unbox.int v118
+  v120 = const 1
+  v122 = iadd.ovf v119, v120 else b28
+  call.runtime puts_i64(v122)
+  v123 = const 3
+  site.set s25
+  v124 = call f1(v123)
+  jump b29(v124)
 b27:
-  v123 = const 1
-  v124 = box.int v123
-  jump b26(v124)
+  v116 = const s23
+  call.runtime integer_overflow(v116)
+  unreachable
 b28:
-  v125 = unbox.int v121
-  v126 = const 1
-  v127 = iadd.ovf v125, v126 else b6
-  call.runtime puts_i64(v127)
+  v121 = const s24
+  call.runtime integer_overflow(v121)
+  unreachable
+b29(v125: Tagged):
+  v126 = isnil v125
+  br v126, b30, b31
+b30:
+  v127 = const 1
+  v128 = box.int v127
+  jump b29(v128)
+b31:
+  v129 = unbox.int v125
+  v130 = const 1
+  v132 = iadd.ovf v129, v130 else b32
+  call.runtime puts_i64(v132)
   ret
+b32:
+  v131 = const s26
+  call.runtime integer_overflow(v131)
+  unreachable
+s0: tests/programs/narrowing.rb:62 <main>
+s1: tests/programs/narrowing.rb:63 <main>
+s2: tests/programs/narrowing.rb:64 <main>
+s3: tests/programs/narrowing.rb:65 <main>
+s4: tests/programs/narrowing.rb:66 <main>
+s5: tests/programs/narrowing.rb:67 <main>
+s6: tests/programs/narrowing.rb:68 <main>
+s7: tests/programs/narrowing.rb:69 <main>
+s8: tests/programs/narrowing.rb:70 <main>
+s9: tests/programs/narrowing.rb:71 <main>
+s10: tests/programs/narrowing.rb:72 <main>
+s11: tests/programs/narrowing.rb:73 <main>
+s12: tests/programs/narrowing.rb:74 <main>
+s13: tests/programs/narrowing.rb:75 <main>
+s14: tests/programs/narrowing.rb:76 <main>
+s15: tests/programs/narrowing.rb:78 <main>
+s16: tests/programs/narrowing.rb:79 <main>
+s17: tests/programs/narrowing.rb:80 <main>
+s18: tests/programs/narrowing.rb:82 Integer#+ < tests/programs/narrowing.rb:82 <main>
+s19: tests/programs/narrowing.rb:86 <main>
+s20: tests/programs/narrowing.rb:89 Integer#+ < tests/programs/narrowing.rb:89 <main>
+s21: tests/programs/narrowing.rb:92 <main>
+s22: tests/programs/narrowing.rb:103 <main>
+s23: tests/programs/narrowing.rb:110 Integer#+ < tests/programs/narrowing.rb:110 <main>
+s24: tests/programs/narrowing.rb:111 Integer#+ < tests/programs/narrowing.rb:111 <main>
+s25: tests/programs/narrowing.rb:112 <main>
+s26: tests/programs/narrowing.rb:116 Integer#+ < tests/programs/narrowing.rb:116 <main>
 }
 fn lookup {
 b0(v0: I64):
@@ -224,17 +290,19 @@ b0(v0: I64):
   br v2, b1, b2
 b1:
   v3 = const 10
-  v4 = imul.ovf v0, v3 else b3
-  v5 = box.int v4
-  jump b4(v5)
+  v5 = imul.ovf v0, v3 else b3
+  v6 = box.int v5
+  jump b4(v6)
 b2:
-  v7 = const nil
-  jump b4(v7)
+  v8 = const nil
+  jump b4(v8)
 b3:
-  call.runtime integer_overflow()
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   unreachable
-b4(v6: Tagged):
-  ret v6
+b4(v7: Tagged):
+  ret v7
+s0: tests/programs/narrowing.rb:2 Integer#* < tests/programs/narrowing.rb:2 Object#lookup
 }
 fn halve {
 b0(v0: Tagged):
@@ -254,14 +322,17 @@ b4:
   v6 = icmp.eq v4, v5
   br v6, b5, b6
 b5:
-  call.runtime zero_division()
+  v7 = const s0
+  call.runtime zero_division(v7)
   unreachable
 b6:
-  v7 = idiv.floor.ovf v3, v4 else b7
-  ret v7
+  v9 = idiv.floor.ovf v3, v4 else b7
+  ret v9
 b7:
-  call.runtime integer_overflow()
+  v8 = const s0
+  call.runtime integer_overflow(v8)
   unreachable
+s0: tests/programs/narrowing.rb:7 Integer#/ < tests/programs/narrowing.rb:7 Object#halve
 }
 fn show_value {
 b0(v0: Tagged):
@@ -271,36 +342,38 @@ b1:
   v2 = const "int "
   v3 = unbox.int v0
   v4 = const 1
-  v5 = iadd.ovf v3, v4 else b3
-  v6 = const 4
-  v7 = call.runtime strbuf_new(v6)
-  call.runtime strbuf_push_str(v7, v2)
-  call.runtime strbuf_push_int(v7, v5)
-  v8 = call.runtime strbuf_finish(v7)
-  jump b7(v8)
+  v6 = iadd.ovf v3, v4 else b3
+  v7 = const 4
+  v8 = call.runtime strbuf_new(v7)
+  call.runtime strbuf_push_str(v8, v2)
+  call.runtime strbuf_push_int(v8, v6)
+  v9 = call.runtime strbuf_finish(v8)
+  jump b7(v9)
 b2:
-  v9 = unbox.ptr v0
-  v10 = truthy v9
-  br v10, b4, b5
+  v10 = unbox.ptr v0
+  v11 = truthy v10
+  br v11, b4, b5
 b3:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
 b4:
-  v11 = const "str "
-  v12 = unbox.ptr v0
-  v13 = const 4
-  v14 = call.runtime strbuf_new(v13)
-  call.runtime strbuf_push_str(v14, v11)
-  call.runtime strbuf_push_str(v14, v12)
-  v15 = call.runtime strbuf_finish(v14)
-  jump b6(v15)
-b5:
-  v16 = const "nil"
+  v12 = const "str "
+  v13 = unbox.ptr v0
+  v14 = const 4
+  v15 = call.runtime strbuf_new(v14)
+  call.runtime strbuf_push_str(v15, v12)
+  call.runtime strbuf_push_str(v15, v13)
+  v16 = call.runtime strbuf_finish(v15)
   jump b6(v16)
-b6(v17: Ptr):
-  jump b7(v17)
-b7(v18: Ptr):
-  ret v18
+b5:
+  v17 = const "nil"
+  jump b6(v17)
+b6(v18: Ptr):
+  jump b7(v18)
+b7(v19: Ptr):
+  ret v19
+s0: tests/programs/narrowing.rb:12 Integer#+ < tests/programs/narrowing.rb:12 Object#show_value
 }
 fn length_of {
 b0(v0: Ptr):
@@ -329,31 +402,33 @@ b3(v4: I8):
 b4:
   v5 = unbox.int v0
   v6 = unbox.int v1
-  v7 = iadd.ovf v5, v6 else b6
-  jump b13(v7)
+  v8 = iadd.ovf v5, v6 else b6
+  jump b13(v8)
 b5:
-  v8 = truthy v0
-  br v8, b7, b8
+  v9 = truthy v0
+  br v9, b7, b8
 b6:
-  call.runtime integer_overflow()
+  v7 = const s0
+  call.runtime integer_overflow(v7)
   unreachable
 b7:
-  jump b9(v8)
-b8:
-  v9 = truthy v1
   jump b9(v9)
-b9(v10: I8):
-  br v10, b10, b11
+b8:
+  v10 = truthy v1
+  jump b9(v10)
+b9(v11: I8):
+  br v11, b10, b11
 b10:
-  v11 = const 1
-  jump b12(v11)
-b11:
-  v12 = const 0
+  v12 = const 1
   jump b12(v12)
-b12(v13: I64):
-  jump b13(v13)
-b13(v14: I64):
-  ret v14
+b11:
+  v13 = const 0
+  jump b12(v13)
+b12(v14: I64):
+  jump b13(v14)
+b13(v15: I64):
+  ret v15
+s0: tests/programs/narrowing.rb:26 Integer#+ < tests/programs/narrowing.rb:26 Object#count_set
 }
 fn first_long {
 b0(v0: Ptr):
@@ -420,12 +495,14 @@ b1(v3: I64, v4: Ptr):
   br v5, b2, b3
 b2:
   v6 = call f9(v4)
-  v7 = iadd.ovf v3, v6 else b4
-  v8 = call f7(v4)
-  jump b1(v7, v8)
+  v8 = iadd.ovf v3, v6 else b4
+  v9 = call f7(v4)
+  jump b1(v8, v9)
 b3:
   ret v3
 b4:
-  call.runtime integer_overflow()
+  v7 = const s0
+  call.runtime integer_overflow(v7)
   unreachable
+s0: tests/programs/narrowing.rb:55 Integer#+ < tests/programs/narrowing.rb:55 Box#total
 }

@@ -26,6 +26,26 @@ pub struct BlockId(pub u32);
 pub struct FuncId(pub u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SiteId(pub u32);
+
+// One `file:line:in 'label'` of a backtrace.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SiteFrame {
+    pub file: Arc<str>,
+    pub line: u32,
+    pub label: Arc<str>,
+}
+
+// Not one frame per site: inlined methods and blocks keep the frames CRuby
+// would show for them, innermost first.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Site {
+    pub frames: Box<[SiteFrame]>,
+    // What error_highlight appends to the message of an ArgumentError here.
+    pub note: Option<Box<str>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuntimeFn {
     Init,
     Shutdown,
@@ -52,7 +72,7 @@ pub enum RuntimeFn {
     PutsTagged,
     PutsF64,
     FloatToS,
-    FloatToI,
+    FloatToIError,
     IntFloatCmp,
     StrBufPushFloat,
     MathDomain,
@@ -104,7 +124,7 @@ impl RuntimeFn {
             RuntimeFn::PutsTagged => "pleon_rt_puts_tagged",
             RuntimeFn::PutsF64 => "pleon_rt_puts_f64",
             RuntimeFn::FloatToS => "pleon_rt_float_to_s",
-            RuntimeFn::FloatToI => "pleon_rt_float_to_i",
+            RuntimeFn::FloatToIError => "pleon_rt_float_to_i_error",
             RuntimeFn::IntFloatCmp => "pleon_rt_int_float_cmp",
             RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
             RuntimeFn::MathDomain => "pleon_rt_math_domain",
@@ -129,16 +149,17 @@ impl RuntimeFn {
 
     pub fn params(self) -> &'static [Repr] {
         match self {
-            RuntimeFn::Init
-            | RuntimeFn::Shutdown
-            | RuntimeFn::IntegerOverflow
+            RuntimeFn::Init | RuntimeFn::Shutdown => &[],
+            RuntimeFn::IntegerOverflow
             | RuntimeFn::ZeroDivision
             | RuntimeFn::NegativeSize
-            | RuntimeFn::MathDomain => &[],
-            RuntimeFn::PutsF64 | RuntimeFn::FloatToS | RuntimeFn::FloatToI => &[Repr::F64],
+            | RuntimeFn::MathDomain => &[Repr::Raw],
+            RuntimeFn::PutsF64 | RuntimeFn::FloatToS => &[Repr::F64],
+            RuntimeFn::FloatToIError => &[Repr::F64, Repr::Raw],
             RuntimeFn::IntFloatCmp => &[Repr::I64, Repr::F64],
             RuntimeFn::StrBufPushFloat => &[Repr::Raw, Repr::F64],
-            RuntimeFn::PutsI64 | RuntimeFn::BoxInt | RuntimeFn::StepError => &[Repr::I64],
+            RuntimeFn::PutsI64 | RuntimeFn::BoxInt => &[Repr::I64],
+            RuntimeFn::StepError => &[Repr::I64, Repr::Raw],
             RuntimeFn::PutsTagged => &[Repr::Tagged],
             RuntimeFn::PutsBool => &[Repr::I8],
             RuntimeFn::PutsStr
@@ -151,23 +172,22 @@ impl RuntimeFn {
             RuntimeFn::StrBufPushInt => &[Repr::Raw, Repr::I64],
             RuntimeFn::StrConcat | RuntimeFn::StrEq => &[Repr::Ptr, Repr::Ptr],
             RuntimeFn::IntToS | RuntimeFn::StrBufNew => &[Repr::I64],
-            RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity | RuntimeFn::IndexError => {
+            RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity | RuntimeFn::HashNew => {
                 &[Repr::I64, Repr::I64]
+            }
+            RuntimeFn::IndexError | RuntimeFn::RangeToA | RuntimeFn::RangeSum => {
+                &[Repr::I64, Repr::I64, Repr::Raw]
             }
             RuntimeFn::Alloc => &[Repr::I64, Repr::I64, Repr::Raw],
-            RuntimeFn::ArraySlot => &[Repr::Ptr, Repr::I64, Repr::I64],
-            RuntimeFn::HashNew | RuntimeFn::RangeToA | RuntimeFn::RangeSum => {
-                &[Repr::I64, Repr::I64]
-            }
+            RuntimeFn::ArraySlot => &[Repr::Ptr, Repr::I64, Repr::I64, Repr::Raw],
             RuntimeFn::HashFind
             | RuntimeFn::HashInsert
             | RuntimeFn::HashRemoveAt
             | RuntimeFn::HashKeys
-            | RuntimeFn::HashValues
-            | RuntimeFn::KeyError => &[Repr::Ptr, Repr::I64],
-            RuntimeFn::HashFindObj | RuntimeFn::HashInsertObj | RuntimeFn::KeyErrorObj => {
-                &[Repr::Ptr, Repr::Ptr]
-            }
+            | RuntimeFn::HashValues => &[Repr::Ptr, Repr::I64],
+            RuntimeFn::KeyError => &[Repr::Ptr, Repr::I64, Repr::Raw],
+            RuntimeFn::HashFindObj | RuntimeFn::HashInsertObj => &[Repr::Ptr, Repr::Ptr],
+            RuntimeFn::KeyErrorObj => &[Repr::Ptr, Repr::Ptr, Repr::Raw],
         }
     }
 
@@ -190,7 +210,7 @@ impl RuntimeFn {
             | RuntimeFn::HashFindObj
             | RuntimeFn::HashInsert
             | RuntimeFn::HashInsertObj => Some(Repr::I64),
-            RuntimeFn::FloatToI | RuntimeFn::IntFloatCmp | RuntimeFn::RangeSum => Some(Repr::I64),
+            RuntimeFn::IntFloatCmp | RuntimeFn::RangeSum => Some(Repr::I64),
             RuntimeFn::StrBufNew | RuntimeFn::ArrayGrow | RuntimeFn::ArraySlot => Some(Repr::Raw),
             RuntimeFn::StrEq => Some(Repr::I8),
             RuntimeFn::StrLength => Some(Repr::I64),
@@ -221,7 +241,7 @@ impl RuntimeFn {
                 | RuntimeFn::ZeroDivision
                 | RuntimeFn::IndexError
                 | RuntimeFn::PutsF64
-                | RuntimeFn::FloatToI
+                | RuntimeFn::FloatToIError
                 | RuntimeFn::IntFloatCmp
                 | RuntimeFn::StrBufPushFloat
                 | RuntimeFn::MathDomain
@@ -238,8 +258,8 @@ impl RuntimeFn {
         )
     }
 
-    // Not for one that can exit or collect: LLVM would drop, merge or move
-    // calls past stores that a collection or an exit can observe.
+    // Not for one that can raise or collect: LLVM would drop, merge or move
+    // calls past stores that a collection or a backtrace can observe.
     pub fn effects(self) -> Effects {
         match self {
             RuntimeFn::IntFloatCmp => Effects::Pure,
@@ -247,9 +267,28 @@ impl RuntimeFn {
             | RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj => Effects::ReadOnly,
-            RuntimeFn::RangeSum | RuntimeFn::FloatToI => Effects::Inaccessible,
             _ => Effects::Any,
         }
+    }
+
+    // Takes its site last, and codegen passes the raising function's frame
+    // after it, so a backtrace skips that frame's stale call site.
+    pub fn takes_site(self) -> bool {
+        matches!(
+            self,
+            RuntimeFn::IntegerOverflow
+                | RuntimeFn::ZeroDivision
+                | RuntimeFn::IndexError
+                | RuntimeFn::MathDomain
+                | RuntimeFn::KeyError
+                | RuntimeFn::KeyErrorObj
+                | RuntimeFn::StepError
+                | RuntimeFn::NegativeSize
+                | RuntimeFn::FloatToIError
+                | RuntimeFn::RangeSum
+                | RuntimeFn::RangeToA
+                | RuntimeFn::ArraySlot
+        )
     }
 
     pub fn fresh(self) -> bool {
@@ -297,6 +336,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::StepError
                 | RuntimeFn::NegativeSize
+                | RuntimeFn::FloatToIError
         )
     }
 
@@ -309,7 +349,6 @@ impl RuntimeFn {
 pub enum Effects {
     Pure,
     ReadOnly,
-    Inaccessible,
     Any,
 }
 
@@ -617,6 +656,7 @@ pub enum Inst {
         dst: Value,
         arr: Value,
         index: Value,
+        site: SiteId,
     },
     // Not `ArrayFetch`: the index is already known to be inside the array.
     ArrayGet {
@@ -629,6 +669,7 @@ pub enum Inst {
         dst: Value,
         arr: Value,
         index: Value,
+        site: SiteId,
     },
     ArrayPush {
         arr: Value,
@@ -716,6 +757,15 @@ pub enum Inst {
         func: RuntimeFn,
         args: Args,
     },
+    // Not stored per raise: a raise passes its site, and the frame keeps
+    // only the call the function is in, for the raises below it.
+    SetSite {
+        site: SiteId,
+    },
+    ConstSite {
+        dst: Value,
+        site: SiteId,
+    },
     Jump {
         target: BlockId,
         args: Args,
@@ -766,6 +816,7 @@ impl Inst {
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
             | Inst::ConstFn { dst, .. }
+            | Inst::ConstSite { dst, .. }
             | Inst::ConstNil { dst }
             | Inst::Box { dst, .. }
             | Inst::IsNil { dst, .. }
@@ -813,6 +864,7 @@ impl Inst {
             | Inst::ArraySetLen { .. }
             | Inst::EntrySet { .. }
             | Inst::ArrayInit { .. }
+            | Inst::SetSite { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Return { .. }
@@ -842,6 +894,8 @@ impl Inst {
                 | Inst::ConstClass { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstNil { .. }
+                | Inst::ConstSite { .. }
+                | Inst::SetSite { .. }
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::CallIndirect { callee, args, .. } => (Some(*callee), None, args, &[]),
                 Inst::BNot { a, .. }
@@ -918,6 +972,16 @@ impl Inst {
             .chain(tail.iter().copied())
     }
 
+    pub fn site(&self) -> Option<SiteId> {
+        match self {
+            Inst::SetSite { site }
+            | Inst::ConstSite { site, .. }
+            | Inst::ArrayFetch { site, .. }
+            | Inst::ArrayIndex { site, .. } => Some(*site),
+            _ => None,
+        }
+    }
+
     fn overflow_target(&self) -> Option<BlockId> {
         match self {
             Inst::IAddOvf { on_ovf, .. }
@@ -960,6 +1024,7 @@ pub struct Function {
     pub ret: Option<Repr>,
     pub external: bool,
     pub closure_bytes: Option<u32>,
+    pub sites: Vec<Site>,
 }
 
 impl Function {
@@ -1110,6 +1175,11 @@ impl Function {
                     }
                 }
                 self.validate_types(inst)?;
+                if let Some(site) = inst.site() {
+                    if site.0 as usize >= self.sites.len() {
+                        return Err(format!("{b} names missing s{}", site.0));
+                    }
+                }
                 if let Inst::CallRuntime { func, .. } = inst {
                     if func.noreturn() && !matches!(block.insts.get(j + 1), Some(Inst::Unreachable))
                     {
@@ -1135,9 +1205,9 @@ impl Function {
                 self.operand(*dst, Repr::Ptr)
             }
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
-            Inst::ConstClass { dst, .. } | Inst::ConstFn { dst, .. } => {
-                self.operand(*dst, Repr::Raw)
-            }
+            Inst::ConstClass { dst, .. }
+            | Inst::ConstFn { dst, .. }
+            | Inst::ConstSite { dst, .. } => self.operand(*dst, Repr::Raw),
             Inst::CallIndirect { callee, args, .. } => {
                 self.operand(*callee, Repr::Raw)?;
                 match args.first() {
@@ -1224,12 +1294,17 @@ impl Function {
             | Inst::IvarSet { obj, .. }
             | Inst::ClosureGet { obj, .. }
             | Inst::ClosureSet { obj, .. } => self.operand(*obj, Repr::Ptr),
-            Inst::ArrayFetch { dst, arr, index } | Inst::ArrayGet { dst, arr, index } => {
+            Inst::ArrayFetch {
+                dst, arr, index, ..
+            }
+            | Inst::ArrayGet { dst, arr, index } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*dst)
             }
-            Inst::ArrayIndex { dst, arr, index } => {
+            Inst::ArrayIndex {
+                dst, arr, index, ..
+            } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*index, Repr::I64)?;
                 self.operand(*dst, Repr::I64)
@@ -1325,6 +1400,7 @@ impl Function {
             }
             Inst::CallStatic { .. }
             | Inst::CallVtable { .. }
+            | Inst::SetSite { .. }
             | Inst::Jump { .. }
             | Inst::Unreachable => Ok(()),
         }
@@ -1877,9 +1953,13 @@ impl fmt::Display for Inst {
             Inst::ClosureSet { obj, offset, val } => {
                 write!(f, "closure.set {obj}, {offset}, {val}")
             }
-            Inst::ArrayFetch { arr, index, .. } => write!(f, "array.fetch {arr}, {index}"),
+            Inst::ArrayFetch {
+                arr, index, site, ..
+            } => write!(f, "array.fetch {arr}, {index} at s{}", site.0),
             Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
-            Inst::ArrayIndex { arr, index, .. } => write!(f, "array.index {arr}, {index}"),
+            Inst::ArrayIndex {
+                arr, index, site, ..
+            } => write!(f, "array.index {arr}, {index} at s{}", site.0),
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
             Inst::ArraySet { arr, index, val } => write!(f, "array.set {arr}, {index}, {val}"),
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
@@ -1923,6 +2003,8 @@ impl fmt::Display for Inst {
                 write!(f, ", ")?;
                 target(f, else_.0, &else_.1)
             }
+            Inst::SetSite { site } => write!(f, "site.set s{}", site.0),
+            Inst::ConstSite { site, .. } => write!(f, "const s{}", site.0),
             Inst::Return { value: Some(v) } => write!(f, "ret {v}"),
             Inst::Return { value: None } => write!(f, "ret"),
             Inst::Unreachable => write!(f, "unreachable"),
@@ -1964,6 +2046,17 @@ impl fmt::Display for Function {
                 writeln!(f, "  {inst}")?;
             }
         }
+        for (i, site) in self.sites.iter().enumerate() {
+            write!(f, "s{i}:")?;
+            for (j, fr) in site.frames.iter().enumerate() {
+                let sep = if j == 0 { " " } else { " < " };
+                write!(f, "{sep}{}:{} {}", fr.file, fr.line, fr.label)?;
+            }
+            if site.note.is_some() {
+                f.write_str(" (highlighted)")?;
+            }
+            writeln!(f)?;
+        }
         writeln!(f, "}}")
     }
 }
@@ -1976,9 +2069,20 @@ pub fn lower_unit(
     unit: &SourceUnit<'_>,
     checked: &Checked,
     name: &str,
+    origin: &Origin,
     method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
     let shared = &checked.shared;
+    let src = Src {
+        file: Arc::clone(&origin.file),
+        source: unit.source(),
+        starts: unit.line_starts(),
+    };
+    let top = Scope {
+        method: Arc::clone(&origin.top),
+        depth: 0,
+        outer: Arc::clone(&origin.outer),
+    };
     let mut nodes = Vec::new();
     for stmt in &unit.statements() {
         if let Some(def) = stmt.as_def_node() {
@@ -1998,7 +2102,13 @@ pub fn lower_unit(
         })
         .collect();
     debug_assert!(nodes.next().is_none());
-    let mut cx = Lower::new(&checked.table, &checked.shared, &defs, Function::new(name));
+    let unit_cx = UnitCx {
+        shared,
+        defs: &defs,
+        src: &src,
+    };
+    let main = Function::new(name);
+    let mut cx = Lower::new(&checked.table, &unit_cx, top.clone(), main);
     cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
         if stmt.as_def_node().is_none()
@@ -2024,8 +2134,8 @@ pub fn lower_unit(
             }
             (DefKind::Def, Some(def)) => lower_def(
                 &checked.table,
-                &checked.shared,
-                &defs,
+                &unit_cx,
+                method_label(info.class.as_ref().map(|c| &*c.1), &info.name),
                 info.class.is_some(),
                 &info.decl,
                 def,
@@ -2043,21 +2153,25 @@ pub fn lower_unit(
             false => Function::placeholder(name),
         });
     }
-    let mut lambdas = LambdaNodes::default();
+    let mut lambdas = LambdaNodes {
+        nodes: FxHashMap::default(),
+        classes: Vec::new(),
+        scope: top.clone(),
+    };
     if !checked.shared.lambdas.is_empty() {
         lambdas.visit(&unit.ast.node());
     }
     for (i, info) in checked.shared.lambdas.iter().enumerate() {
-        let lambda = lambdas.0[&info.node]
-            .as_lambda_node()
-            .expect("a lambda node");
+        let (node, scope) = &lambdas.nodes[&info.node];
+        let lambda = node.as_lambda_node().expect("a lambda node");
         let name = format!("_PLEONlambda{i}${name}");
+        let scope = scope.clone();
         funcs.push(match info.owner {
             LambdaOwner::Generic => Function::placeholder(name),
-            LambdaOwner::Main => lower_lambda(&checked.table, shared, &defs, info, &lambda, name),
+            LambdaOwner::Main => lower_lambda(&checked.table, &unit_cx, scope, info, &lambda, name),
             LambdaOwner::Instance(k) => {
                 let (_, table) = shared.instances[k as usize].body.as_ref().expect("a body");
-                lower_lambda(table, shared, &defs, info, &lambda, name)
+                lower_lambda(table, &unit_cx, scope, info, &lambda, name)
             }
         });
     }
@@ -2068,8 +2182,8 @@ pub fn lower_unit(
                 let def = defs[*index].as_ref().expect("a generic method is a def");
                 lower_def(
                     table,
-                    shared,
-                    &defs,
+                    &unit_cx,
+                    method_label(inst.class.as_ref().map(|c| &*c.1), &inst.name),
                     inst.class.is_some(),
                     &inst.decl,
                     def,
@@ -2083,29 +2197,89 @@ pub fn lower_unit(
     funcs
 }
 
-#[derive(Default)]
-struct LambdaNodes<'pr>(FxHashMap<NodeId, Node<'pr>>);
+// Each lambda's node and the scope it is written in; labels are textual,
+// so a lambda's frame names the method and blocks around it.
+struct LambdaNodes<'pr> {
+    nodes: FxHashMap<NodeId, (Node<'pr>, Scope)>,
+    classes: Vec<String>,
+    scope: Scope,
+}
+
+impl<'pr> LambdaNodes<'pr> {
+    fn nested(&mut self, scope: Scope, visit: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        visit(self);
+        self.scope = outer;
+    }
+}
 
 impl<'pr> Visit<'pr> for LambdaNodes<'pr> {
     fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
-        self.0.insert(NodeId::of(&node.as_node()), node.as_node());
-        ruby_prism::visit_lambda_node(self, node);
+        let scope = self.scope.block(Arc::from([]));
+        (self.nodes).insert(NodeId::of(&node.as_node()), (node.as_node(), scope.clone()));
+        self.nested(scope, |v| ruby_prism::visit_lambda_node(v, node));
     }
+
+    fn visit_block_node(&mut self, node: &BlockNode<'pr>) {
+        let scope = self.scope.block(Arc::from([]));
+        self.nested(scope, |v| ruby_prism::visit_block_node(v, node));
+    }
+
+    fn visit_class_node(&mut self, node: &ruby_prism::ClassNode<'pr>) {
+        let name = node.constant_path().location().as_slice();
+        self.classes
+            .push(String::from_utf8_lossy(name).into_owned());
+        ruby_prism::visit_class_node(self, node);
+        self.classes.pop();
+    }
+
+    fn visit_module_node(&mut self, node: &ruby_prism::ModuleNode<'pr>) {
+        let name = node.constant_path().location().as_slice();
+        self.classes
+            .push(String::from_utf8_lossy(name).into_owned());
+        ruby_prism::visit_module_node(self, node);
+        self.classes.pop();
+    }
+
+    fn visit_def_node(&mut self, node: &DefNode<'pr>) {
+        let class = match self.classes.is_empty() {
+            true => "Object".to_owned(),
+            false => self.classes.join("::"),
+        };
+        let name = String::from_utf8_lossy(node.name().as_slice());
+        let scope = Scope {
+            method: format!("{class}#{name}").into(),
+            depth: 0,
+            outer: Arc::from([]),
+        };
+        self.nested(scope, |v| ruby_prism::visit_def_node(v, node));
+    }
+}
+
+fn method_label(class: Option<&str>, name: &str) -> Arc<str> {
+    format!("{}#{name}", class.unwrap_or("Object")).into()
 }
 
 // Not a body with the caller's locals: a lambda may run after its scope
 // ends, so it reaches them through the cells its closure holds.
+// What every function of a unit lowers against.
+struct UnitCx<'a, 'pr> {
+    shared: &'a UnitTable,
+    defs: &'a [Option<DefNode<'pr>>],
+    src: &'a Src<'a>,
+}
+
 fn lower_lambda<'pr>(
     table: &TypeTable,
-    shared: &UnitTable,
-    defs: &[Option<DefNode<'pr>>],
+    unit: &UnitCx<'_, 'pr>,
+    scope: Scope,
     info: &check::LambdaInfo,
     lambda: &ruby_prism::LambdaNode<'pr>,
     name: String,
 ) -> Function {
     let mut f = Function::new(name);
     f.ret = info.sig.ret.value_repr();
-    let mut cx = Lower::new(table, shared, defs, f);
+    let mut cx = Lower::new(table, unit, scope, f);
     let obj = cx.f.param(Repr::Ptr);
     let slots = u32::from(info.uses_self) + info.captures.len() as u32;
     cx.f.closure_bytes = Some(CLOSURE_SLOTS + 8 * slots);
@@ -2166,8 +2340,8 @@ fn accessor(info: &DefInfo, name: &str, offset: Option<u32>, writer: bool) -> Fu
 
 fn lower_def<'pr>(
     table: &TypeTable,
-    shared: &UnitTable,
-    defs: &[Option<DefNode<'pr>>],
+    unit: &UnitCx<'_, 'pr>,
+    label: Arc<str>,
     has_class: bool,
     decl: &MethodDecl,
     def: &DefNode<'pr>,
@@ -2176,7 +2350,12 @@ fn lower_def<'pr>(
     let mut f = Function::new(name);
     let sig = &decl.sig;
     f.ret = sig.ret.value_repr();
-    let mut cx = Lower::new(table, shared, defs, f);
+    let scope = Scope {
+        method: label,
+        depth: 0,
+        outer: Arc::from([]),
+    };
+    let mut cx = Lower::new(table, unit, scope, f);
     if has_class {
         let v = cx.f.new_value(Repr::Ptr);
         cx.f.blocks[0].params.push(v);
@@ -2390,6 +2569,7 @@ struct Frame<'pr> {
     outer_ctx: Option<usize>,
     outer_index: FxHashMap<Box<[u8]>, usize>,
     outer_self: Option<Value>,
+    outer_scope: Scope,
     base: usize,
     ret: Option<Repr>,
     sink: usize,
@@ -2418,6 +2598,135 @@ struct Arm {
     live: bool,
 }
 
+// Where a unit's code reports itself: the path CRuby would print, the
+// label of its top level, and the frames that loaded it.
+#[derive(Debug, Clone)]
+pub struct Origin {
+    pub file: Arc<str>,
+    pub top: Arc<str>,
+    pub outer: Arc<[SiteFrame]>,
+}
+
+impl Origin {
+    pub fn main(file: &str) -> Self {
+        Origin {
+            file: file.into(),
+            top: "<main>".into(),
+            outer: Arc::from([]),
+        }
+    }
+}
+
+struct Src<'s> {
+    file: Arc<str>,
+    source: &'s [u8],
+    starts: &'s [u32],
+}
+
+impl Src<'_> {
+    fn line(&self, at: u32) -> u32 {
+        self.starts.partition_point(|&s| s <= at) as u32
+    }
+
+    fn highlight(&self, start: u32, end: u32) -> Option<Box<str>> {
+        let line = self.line(start);
+        if self.line(end.saturating_sub(1).max(start)) != line {
+            return None;
+        }
+        let from = self.starts[line as usize - 1] as usize;
+        let to = (self.source[from..].iter().position(|&b| b == b'\n'))
+            .map_or(self.source.len(), |n| from + n);
+        let text = std::str::from_utf8(&self.source[from..to]).ok()?;
+        let width = |a: usize, b: usize| text.get(a - from..b - from).map(|t| t.chars().count());
+        let pad = width(from, start as usize)?;
+        let len = width(start as usize, end as usize)?.max(1);
+        Some(format!("\n\n{text}\n{}{}", " ".repeat(pad), "^".repeat(len)).into())
+    }
+}
+
+// The frame code is lowered in: a method or top level, `depth` blocks
+// inside it, under the frames that run it.
+#[derive(Clone)]
+struct Scope {
+    method: Arc<str>,
+    depth: u32,
+    outer: Arc<[SiteFrame]>,
+}
+
+impl Scope {
+    fn label(&self) -> Arc<str> {
+        match self.depth {
+            0 => Arc::clone(&self.method),
+            1 => format!("block in {}", self.method).into(),
+            n => format!("block ({n} levels) in {}", self.method).into(),
+        }
+    }
+
+    fn block(&self, outer: Arc<[SiteFrame]>) -> Scope {
+        Scope {
+            method: Arc::clone(&self.method),
+            depth: self.depth + 1,
+            outer,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+enum Labels<'a, 'pr> {
+    #[default]
+    None,
+    // A core method on the receiver's class.
+    Op(&'a Ty, &'pr [u8]),
+    Fixed(&'static [&'static str]),
+}
+
+impl Labels<'_, '_> {
+    fn names(self) -> SmallVec<[Arc<str>; 2]> {
+        match self {
+            Labels::None => SmallVec::new(),
+            Labels::Fixed(names) => names.iter().map(|&n| n.into()).collect(),
+            Labels::Op(recv, name) => {
+                let name = String::from_utf8_lossy(name);
+                let class = match (recv, &*name) {
+                    (Ty::Int | Ty::Float, "step") => "Numeric",
+                    (Ty::Range(_), "sum") => "Enumerable",
+                    _ => match core_class(recv) {
+                        Some(c) => c,
+                        None => return SmallVec::new(),
+                    },
+                };
+                smallvec![format!("{class}#{name}").into()]
+            }
+        }
+    }
+}
+
+fn core_class(ty: &Ty) -> Option<&'static str> {
+    Some(match ty {
+        Ty::Int => "Integer",
+        Ty::Float => "Float",
+        Ty::String => "String",
+        Ty::Symbol => "Symbol",
+        Ty::Array(_) => "Array",
+        Ty::Hash(_) => "Hash",
+        Ty::Range(_) => "Range",
+        _ => return None,
+    })
+}
+
+// Not the node's start for a call: CRuby reports the line of its message,
+// which differs in a chain split across lines.
+fn message_start(node: &Node<'_>) -> u32 {
+    (node.as_call_node().and_then(|c| c.message_loc()))
+        .map_or_else(|| node.location().start(), |l| l.start())
+}
+
+#[derive(Clone, Copy, Default)]
+struct At<'a, 'pr> {
+    offset: u32,
+    labels: Labels<'a, 'pr>,
+}
+
 struct Lower<'a, 'pr> {
     table: &'a TypeTable,
     shared: &'a UnitTable,
@@ -2428,11 +2737,13 @@ struct Lower<'a, 'pr> {
     sinks: Vec<Sink>,
     f: Function,
     cur: BlockId,
-    ovf: Option<BlockId>,
-    zero_div: Option<BlockId>,
     clobbers: u32,
-    math_domain: Option<BlockId>,
-    negative_size: Option<BlockId>,
+    src: &'a Src<'a>,
+    scope: Scope,
+    at: At<'a, 'pr>,
+    site_ids: FxHashMap<Site, SiteId>,
+    raises: FxHashMap<(RuntimeFn, SiteId), BlockId>,
+    last_site: Option<(BlockId, SiteId)>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
@@ -2441,27 +2752,24 @@ struct Lower<'a, 'pr> {
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
-    fn new(
-        table: &'a TypeTable,
-        shared: &'a UnitTable,
-        defs: &'a [Option<DefNode<'pr>>],
-        f: Function,
-    ) -> Self {
+    fn new(table: &'a TypeTable, unit: &UnitCx<'a, 'pr>, scope: Scope, f: Function) -> Self {
         Lower {
             table,
-            shared,
-            defs,
+            shared: unit.shared,
+            defs: unit.defs,
             frames: Vec::new(),
             ctx: None,
             jumps: Vec::new(),
             sinks: Vec::new(),
             f,
             cur: BlockId(0),
-            ovf: None,
-            zero_div: None,
             clobbers: 0,
-            math_domain: None,
-            negative_size: None,
+            src: unit.src,
+            scope,
+            at: At::default(),
+            site_ids: FxHashMap::default(),
+            raises: FxHashMap::default(),
+            last_site: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
@@ -2511,6 +2819,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn push(&mut self, inst: Inst) {
+        let ruby_call = match &inst {
+            Inst::CallStatic { func, .. } => !self.is_accessor(*func),
+            Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
+            _ => false,
+        };
+        if ruby_call {
+            self.set_site();
+        }
         self.clobbers += inst.may_resize() as u32;
         let cur = self.cur;
         self.f.block_mut(cur).insts.push(inst);
@@ -2541,33 +2857,181 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         dst
     }
 
-    fn raise_block(
-        &mut self,
-        slot: fn(&mut Self) -> &mut Option<BlockId>,
-        func: RuntimeFn,
-    ) -> BlockId {
-        if let Some(b) = *slot(self) {
+    // Not one block per function: each raise names its own site.
+    fn raise_block(&mut self, func: RuntimeFn, note: Option<Box<str>>) -> BlockId {
+        let site = self.raise_site(note);
+        if let Some(&b) = self.raises.get(&(func, site)) {
             return b;
         }
         let b = self.f.new_block();
+        let v = self.f.new_value(Repr::Raw);
         self.f.block_mut(b).insts = vec![
+            Inst::ConstSite { dst: v, site },
             Inst::CallRuntime {
                 dst: None,
                 func,
-                args: smallvec![],
+                args: smallvec![v],
             },
             Inst::Unreachable,
         ];
-        *slot(self) = Some(b);
+        self.raises.insert((func, site), b);
         b
     }
 
     fn ovf_block(&mut self) -> BlockId {
-        self.raise_block(|cx| &mut cx.ovf, RuntimeFn::IntegerOverflow)
+        self.raise_block(RuntimeFn::IntegerOverflow, None)
     }
 
     fn zero_div_block(&mut self) -> BlockId {
-        self.raise_block(|cx| &mut cx.zero_div, RuntimeFn::ZeroDivision)
+        self.raise_block(RuntimeFn::ZeroDivision, None)
+    }
+
+    // The arguments of a runtime call that may raise, then its site.
+    fn sited(&mut self, mut args: Args) -> Args {
+        let site = self.raise_site(None);
+        args.push(self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site }));
+        args
+    }
+
+    fn intern(&mut self, site: Site) -> SiteId {
+        if let Some(&id) = self.site_ids.get(&site) {
+            return id;
+        }
+        let id = SiteId(self.f.sites.len() as u32);
+        self.site_ids.insert(site.clone(), id);
+        self.f.sites.push(site);
+        id
+    }
+
+    fn line_of(&self, node: &Node<'pr>) -> u32 {
+        self.src.line(message_start(node))
+    }
+
+    fn frames(&self, line: u32) -> Vec<SiteFrame> {
+        let scope = &self.scope;
+        let mut v = Vec::with_capacity(scope.outer.len() + 1);
+        v.push(SiteFrame {
+            file: Arc::clone(&self.src.file),
+            line,
+            label: scope.label(),
+        });
+        v.extend(scope.outer.iter().cloned());
+        v
+    }
+
+    fn call_site(&mut self) -> SiteId {
+        let frames = self.frames(self.src.line(self.at.offset)).into();
+        self.intern(Site { frames, note: None })
+    }
+
+    // Not only the scope's frames: a raise inside a core method shows that
+    // method's frames too, at the same line.
+    fn raise_site(&mut self, note: Option<Box<str>>) -> SiteId {
+        let line = self.src.line(self.at.offset);
+        let mut frames: Vec<SiteFrame> = (self.at.labels.names().into_iter())
+            .map(|label| SiteFrame {
+                file: Arc::clone(&self.src.file),
+                line,
+                label,
+            })
+            .collect();
+        frames.extend(self.frames(line));
+        self.intern(Site {
+            frames: frames.into(),
+            note,
+        })
+    }
+
+    // Not repeated within a block: the frame keeps the site until the next call.
+    fn set_site(&mut self) {
+        let site = self.call_site();
+        if self.last_site == Some((self.cur, site)) {
+            return;
+        }
+        self.last_site = Some((self.cur, site));
+        self.push(Inst::SetSite { site });
+    }
+
+    // The frames between a block and the scope it is written in, when a core
+    // iterator at `call` runs it.
+    fn iterator_outer(&self, call: &Node<'pr>, labels: &[&str]) -> Arc<[SiteFrame]> {
+        let line = self.line_of(call);
+        let mut frames: Vec<SiteFrame> = (labels.iter())
+            .map(|&label| SiteFrame {
+                file: Arc::clone(&self.src.file),
+                line,
+                label: label.into(),
+            })
+            .collect();
+        frames.extend(self.frames(line));
+        frames.into()
+    }
+
+    // The scope of a block a core iterator at `call` runs, under the frames
+    // CRuby shows for that iterator.
+    fn block_scope(&self, call: &Node<'pr>, method: MethodId, range: bool) -> Scope {
+        let labels: &[&str] = match (method, range) {
+            (MethodId::INTEGER_TIMES, _) => &["Integer#times"],
+            (MethodId::INTEGER_UPTO, _) => &["Integer#upto"],
+            (MethodId::ARRAY_EACH, _) => &["Array#each"],
+            (MethodId::ARRAY_EACH_WITH_INDEX, _) => &["Array#each", "Enumerable#each_with_index"],
+            (MethodId::ARRAY_MAP, false) => &["Array#map"],
+            (MethodId::ARRAY_SELECT, false) => &["Array#select"],
+            (MethodId::ARRAY_MAP, true) => &["Range#each", "Enumerable#map"],
+            (MethodId::ARRAY_SELECT, true) => &["Range#each", "Enumerable#select"],
+            (MethodId::HASH_EACH, _) => &["Hash#each"],
+            (MethodId::HASH_EACH_KEY, _) => &["Hash#each_key"],
+            (MethodId::HASH_EACH_VALUE, _) => &["Hash#each_value"],
+            (MethodId::RANGE_EACH, _) => &["Range#each"],
+            (MethodId::RANGE_STEP, _) => &["Range#step"],
+            (MethodId::ARRAY_NEW, _) => &["Array#initialize", "Array.new"],
+            _ => &[],
+        };
+        self.scope.block(self.iterator_outer(call, labels))
+    }
+
+    // Where a raise or call under `node` reports itself, for the nodes that
+    // can raise or call; the rest keep the site of the node around them.
+    fn at_of(&self, node: &Node<'pr>) -> Option<At<'a, 'pr>> {
+        if node.as_yield_node().is_some() {
+            return Some(At {
+                offset: node.location().start(),
+                labels: Labels::None,
+            });
+        }
+        let op = |w: &'pr [u8]| Labels::Op(self.ty(node), w);
+        let labels = if let Some(w) = node.as_local_variable_operator_write_node() {
+            op(w.binary_operator().as_slice())
+        } else if let Some(w) = node.as_instance_variable_operator_write_node() {
+            op(w.binary_operator().as_slice())
+        } else if let Some(w) = node.as_index_operator_write_node() {
+            op(w.binary_operator().as_slice())
+        } else {
+            let call = node.as_call_node()?;
+            match self.table.calls.get(&NodeId::of(node)).map(|r| r.method) {
+                Some(MethodId::ARRAY_NEW) => Labels::Fixed(&["Array#initialize", "Array.new"]),
+                Some(MethodId::MATH_SQRT) => Labels::Fixed(&["Math.sqrt"]),
+                Some(MethodId::ARRAY_SET) | None => Labels::None,
+                Some(m) if self.shared.decl_of(m).is_some() => Labels::None,
+                Some(_) => match call.receiver() {
+                    Some(r) => Labels::Op(self.ty(&r), call.name().as_slice()),
+                    None => Labels::None,
+                },
+            }
+        };
+        Some(At {
+            offset: message_start(node),
+            labels,
+        })
+    }
+
+    // What error_highlight shows under an ArgumentError: the call's
+    // arguments, when they sit on one line.
+    fn args_note(&self, node: &Node<'pr>) -> Option<Box<str>> {
+        let args = node.as_call_node()?.arguments()?.arguments();
+        let (first, last) = (args.iter().next()?, args.iter().last()?);
+        let (start, end) = (first.location().start(), last.location().end());
+        self.src.highlight(start, end)
     }
 
     fn node_value(&mut self, node: &Node<'pr>, inst: impl FnOnce(Value) -> Inst) -> Value {
@@ -2648,7 +3112,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn expr(&mut self, node: &Node<'pr>) -> Option<Value> {
+        let outer = self.at;
+        if let Some(at) = self.at_of(node) {
+            self.at = at;
+        }
         let v = self.expr_inner(node);
+        self.at = outer;
         let table = self.table;
         match table.coercions.get(&NodeId::of(node)) {
             Some(to) => self.coerce(v, self.ty(node), to),
@@ -3115,12 +3584,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let info = &self.shared.defs[def];
         let callee_self = if info.class.is_some() { recv } else { None };
         let sink = self.push_sink(call);
+        let callee_scope = Scope {
+            method: method_label(info.class.as_ref().map(|c| &*c.1), &info.name),
+            depth: 0,
+            outer: self.frames(self.line_of(call)).into(),
+        };
+        let outer_scope = std::mem::replace(&mut self.scope, callee_scope);
         let frame = Frame {
             block: Some(block),
             blk: front::block_param(node),
             outer_ctx: self.ctx,
             outer_index: std::mem::take(&mut self.index),
             outer_self: std::mem::replace(&mut self.self_val, callee_self),
+            outer_scope,
             base: self.vars.len(),
             ret: info.decl.sig.ret.value_repr(),
             sink,
@@ -3151,6 +3627,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         self.index = frame.outer_index;
         self.self_val = frame.outer_self;
+        self.scope = frame.outer_scope;
         let sink = self.sinks.pop().expect("pushed above");
         let (decl, ty) = (&self.shared.defs[def].decl.sig.ret, self.ty(call));
         let mut ret = frame.ret.filter(|_| sink.arms.is_empty() || sink.valued);
@@ -3269,12 +3746,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .expect("a frame's block is out only while it runs");
         let outer_ctx = frame.outer_ctx;
         let sink = frame.sink;
+        let base = frame.outer_scope.clone();
         let outer_index = std::mem::take(&mut frame.outer_index);
         let outer_self = frame.outer_self;
         let callee_index = std::mem::replace(&mut self.index, outer_index);
         let callee_self = std::mem::replace(&mut self.self_val, outer_self);
         self.ctx = outer_ctx;
-        let v = self.run_block(&block, args, value, sink);
+        let scope = base.block(self.frames(self.src.line(self.at.offset)).into());
+        let v = self.run_block(&block, args, value, sink, &scope);
         let frame = &mut self.frames[i];
         frame.block = Some(block);
         frame.outer_index = std::mem::replace(&mut self.index, callee_index);
@@ -3301,6 +3780,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => None,
         };
         let sink = self.push_sink(node);
+        let scope = self.block_scope(node, method, false);
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
             let (start, end, op, last) = if method == MethodId::INTEGER_TIMES {
                 let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
@@ -3321,7 +3801,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     })
                 },
                 |cx, i| {
-                    cx.run_block(block, &[Some(i)], None, sink);
+                    cx.run_block(block, &[Some(i)], None, sink, &scope);
                 },
             );
             let v = self.widen_ret(Some(recv), ret, node);
@@ -3363,7 +3843,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         MethodId::HASH_EACH_KEY => smallvec![Some(word(cx, 0, key_repr))],
                         _ => smallvec![Some(word(cx, 1, value_repr))],
                     };
-                    cx.run_block(block, &yielded, None, sink);
+                    cx.run_block(block, &yielded, None, sink, &scope);
                 },
             );
             let v = self.widen_ret(Some(recv), ret, node);
@@ -3419,7 +3899,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     MethodId::ARRAY_SELECT => Some(Repr::I8),
                     _ => None,
                 };
-                let v = cx.run_block(block, &[Some(x), Some(i)], value, sink);
+                let v = cx.run_block(block, &[Some(x), Some(i)], value, sink, &scope);
                 if !cx.live {
                     return;
                 }
@@ -3618,16 +4098,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 a: parts.last,
                 b: parts.max,
             }),
-            MethodId::RANGE_TO_A => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
-                dst: Some(dst),
-                func: RuntimeFn::RangeToA,
-                args: ends,
-            }),
-            MethodId::RANGE_SUM => self.value(Repr::I64, |dst| Inst::CallRuntime {
-                dst: Some(dst),
-                func: RuntimeFn::RangeSum,
-                args: ends,
-            }),
+            MethodId::RANGE_TO_A => {
+                let args = self.sited(ends);
+                self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::RangeToA,
+                    args,
+                })
+            }
+            MethodId::RANGE_SUM => {
+                let args = self.sited(ends);
+                self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::RangeSum,
+                    args,
+                })
+            }
             _ => unreachable!("checked Range method {method:?}"),
         }
     }
@@ -3644,6 +4130,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let repr = self.ty(node).value_repr();
         let ret = &table.calls[&NodeId::of(node)].sig.ret;
         let sink = self.push_sink(node);
+        let scope = self.block_scope(node, method, true);
         let result = match (method, ret) {
             (MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT, Ty::Array(e)) => {
                 let kind = i64::from(e.array_elem_kind().expect("checked storable element"));
@@ -3682,10 +4169,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
             let (t, e) = self.split(bad);
             self.cur = t;
+            let note = self.args_note(node);
+            let site = self.raise_site(note);
+            let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
             self.push(Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::StepError,
-                args: smallvec![step],
+                args: smallvec![step, site],
             });
             self.push(Inst::Unreachable);
             self.cur = e;
@@ -3702,7 +4192,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 },
                 |cx, i| {
                     let i = i.expect("counted");
-                    cx.run_block(block, &[Some(i)], None, sink);
+                    cx.run_block(block, &[Some(i)], None, sink, &scope);
                     if !cx.live {
                         return (None, None);
                     }
@@ -3736,7 +4226,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         MethodId::ARRAY_SELECT => Some(Repr::I8),
                         _ => None,
                     };
-                    let v = cx.run_block(block, &[Some(i)], value, sink);
+                    let v = cx.run_block(block, &[Some(i)], value, sink, &scope);
                     if !cx.live {
                         return;
                     }
@@ -3915,20 +4405,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let miss = match (method, overload) {
             (MethodId::HASH_FETCH, 1) => Some(operands[2]),
             (MethodId::HASH_FETCH, _) => {
+                let args = self.sited(smallvec![hash, key]);
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: error,
-                    args: smallvec![hash, key],
+                    args,
                 });
                 self.live = false;
                 None
             }
             _ if out.has_nil() => self.coerce(None, &Ty::Nil, out),
             _ => {
+                let args = self.sited(smallvec![hash, key]);
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: error,
-                    args: smallvec![hash, key],
+                    args,
                 });
                 self.live = false;
                 None
@@ -3961,7 +4453,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             a: n,
             b: zero,
         });
-        let raise = self.raise_block(|cx| &mut cx.negative_size, RuntimeFn::NegativeSize);
+        let note = self.args_note(node);
+        let raise = self.raise_block(RuntimeFn::NegativeSize, note);
         self.branch_to(negative, raise);
         let block = self.block_of(call);
         // Not `ArrayNew` for a block: the length must stay below what is stored,
@@ -3977,6 +4470,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             args: smallvec![n, kind],
         });
         let sink = block.as_ref().map(|_| self.push_sink(node));
+        let scope = self.block_scope(node, MethodId::ARRAY_NEW, false);
         let assigned = match &block {
             Some(b) => Assigned::of(b, self.blk()),
             None => Assigned(FxHashSet::default(), false, None),
@@ -4000,7 +4494,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             },
             |cx, i| match (&block, sink, data) {
                 (Some(b), Some(sink), _) => {
-                    let val = cx.run_block(b, &[Some(i)], elem_repr, sink);
+                    let val = cx.run_block(b, &[Some(i)], elem_repr, sink, &scope);
                     if cx.live {
                         let val = val.expect("checked element with a value");
                         cx.push(Inst::ArraySet { arr, index: i, val });
@@ -4109,6 +4603,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.push(Inst::IvarSet { obj, offset, val });
     }
 
+    // Not given a site: an accessor neither calls nor raises.
+    fn is_accessor(&self, func: FuncId) -> bool {
+        let i = func.0 as usize;
+        (1..=self.shared.defs.len()).contains(&i) && self.shared.defs[i - 1].kind != DefKind::Def
+    }
+
     // Not by name: f0 is the unit's top level, then its defs, then the
     // declarations of methods other units define.
     fn func_id(&self, method: MethodId) -> FuncId {
@@ -4178,7 +4678,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         match method {
             MethodId::ARRAY_FETCH => {
                 let (arr, index) = (operands[0], operands[1]);
-                return Some(self.node_value(node, |dst| Inst::ArrayFetch { dst, arr, index }));
+                let site = self.raise_site(None);
+                return Some(self.node_value(node, |dst| Inst::ArrayFetch {
+                    dst,
+                    arr,
+                    index,
+                    site,
+                }));
             }
             MethodId::ARRAY_PUSH => {
                 let (arr, val) = (operands[0], operands[1]);
@@ -4553,15 +5059,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             args: smallvec![exact],
         });
         self.cur = slow;
-        let raised = self.value(Repr::I64, |dst| Inst::CallRuntime {
-            dst: Some(dst),
-            func: RuntimeFn::FloatToI,
-            args: smallvec![v],
+        let args = self.sited(smallvec![v]);
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::FloatToIError,
+            args,
         });
-        self.push(Inst::Jump {
-            target: join,
-            args: smallvec![raised],
-        });
+        self.push(Inst::Unreachable);
         self.cur = join;
         result
     }
@@ -4643,7 +5147,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             a,
             b: zero,
         });
-        let raise = self.raise_block(|cx| &mut cx.math_domain, RuntimeFn::MathDomain);
+        let raise = self.raise_block(RuntimeFn::MathDomain, None);
         self.branch_to(negative, raise);
         self.value(Repr::F64, |dst| Inst::FUnary {
             dst,
@@ -4839,10 +5343,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             dst,
             val: i64::from(pad),
         });
+        let args = self.sited(smallvec![arr, index, pad]);
         let slot = self.value(Repr::Raw, |dst| Inst::CallRuntime {
             dst: Some(dst),
             func: RuntimeFn::ArraySlot,
-            args: smallvec![arr, index, pad],
+            args,
         });
         self.push(Inst::SlotSet { slot, val });
         let slow = self.arm(None, Vec::new());
@@ -4865,10 +5370,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let recv_ty = self.ty(&recv_node);
         match recv_ty {
             Ty::Array(elem) => {
+                let site = self.raise_site(None);
                 let at = self.value(Repr::I64, |dst| Inst::ArrayIndex {
                     dst,
                     arr: recv,
                     index: key,
+                    site,
                 });
                 let cur = self.value(elem.repr(), |dst| Inst::ArrayGet {
                     dst,
@@ -4911,10 +5418,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 let (hit, miss) = self.split(found);
                 self.cur = miss;
+                let args = self.sited(smallvec![recv, key]);
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: error,
-                    args: smallvec![recv, key],
+                    args,
                 });
                 self.push(Inst::Unreachable);
                 self.cur = hit;
@@ -5014,10 +5522,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let nil = match opt.has_nil() {
             true => self.coerce(None, &Ty::Nil, opt),
             false => {
+                let args = self.sited(smallvec![reported.unwrap_or(index), len]);
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: RuntimeFn::IndexError,
-                    args: smallvec![reported.unwrap_or(index), len],
+                    args,
                 });
                 self.live = false;
                 None
@@ -5402,9 +5911,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         yielded: &[Option<Value>],
         value: Option<Repr>,
         sink: usize,
+        scope: &Scope,
     ) -> Option<Value> {
         match *block {
-            Blk::Node(ref b) => self.block_body(b, yielded, value, sink),
+            Blk::Node(ref b) => {
+                let outer = std::mem::replace(&mut self.scope, scope.clone());
+                let v = self.block_body(b, yielded, value, sink);
+                self.scope = outer;
+                v
+            }
             Blk::Outer => self.yield_(yielded, value),
             Blk::Proc(obj, arity, ret) => {
                 let args = std::iter::once(obj).chain(yielded[..arity].iter().flatten().copied());
@@ -5536,7 +6051,7 @@ pub mod tests {
         RuntimeFn::PutsTagged,
         RuntimeFn::PutsF64,
         RuntimeFn::FloatToS,
-        RuntimeFn::FloatToI,
+        RuntimeFn::FloatToIError,
         RuntimeFn::IntFloatCmp,
         RuntimeFn::StrBufPushFloat,
         RuntimeFn::MathDomain,
@@ -5602,11 +6117,20 @@ pub mod tests {
             },
             Inst::Return { value: None },
         ];
+        f.sites.push(Site {
+            frames: Box::new([]),
+            note: None,
+        });
+        let site = f.new_value(Repr::Raw);
         f.block_mut(ovf).insts = vec![
+            Inst::ConstSite {
+                dst: site,
+                site: SiteId(0),
+            },
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::IntegerOverflow,
-                args: smallvec![],
+                args: smallvec![site],
             },
             Inst::Unreachable,
         ];
@@ -5632,7 +6156,8 @@ pub mod tests {
                 }
                 let checked =
                     check::check_unit(&unit, &env).unwrap_or_else(|d| panic!("{path}: {d:?}"));
-                let funcs = lower_unit(&unit, &checked, "main", |c, m| match c {
+                let origin = Origin::main(&path);
+                let funcs = lower_unit(&unit, &checked, "main", &origin, |c, m| match c {
                     Some(c) => format!("{c}#{m}"),
                     None => m.to_string(),
                 });
@@ -5652,7 +6177,7 @@ pub mod tests {
             "fn main {\n\
              b0:\n  v0 = const 1\n  v1 = const 2\n  v2 = iadd.ovf v0, v1 else b1\n  \
              call.runtime puts_i64(v2)\n  ret\n\
-             b1:\n  call.runtime integer_overflow()\n  unreachable\n}\n"
+             b1:\n  v3 = const s0\n  call.runtime integer_overflow(v3)\n  unreachable\ns0:\n}\n"
         );
     }
 
@@ -5678,7 +6203,7 @@ pub mod tests {
     #[test]
     fn rejects_noreturn_call_without_unreachable() {
         let mut f = puts_sum("main", 1, 2);
-        f.blocks[1].insts[1] = Inst::Return { value: None };
+        f.blocks[1].insts[2] = Inst::Return { value: None };
         assert!(f.validate().unwrap_err().contains("unreachable"));
     }
 

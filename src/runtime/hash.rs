@@ -5,8 +5,8 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, reall
 use std::hash::Hasher;
 
 use crate::{
-    CLASS_HASH, ELEM_SHIFT, Header, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, RArray, RString,
-    capacity_overflow, gc, pleon_rt_shutdown,
+    CLASS_HASH, ELEM_SHIFT, Frame, Header, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, RArray, RString,
+    Site, capacity_overflow, gc, raise_at,
 };
 
 #[repr(C)]
@@ -353,10 +353,15 @@ pub unsafe extern "C" fn pleon_rt_hash_values(h: *const RHash, elem: i64) -> *mu
 }
 
 /// # Safety
-/// `h` must be a live hash and `key` one of its kind.
+/// `h` must be a live hash and `key` one of its kind; `site` and `frame`
+/// as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_key_error(h: *const RHash, key: u64) -> ! {
-    pleon_rt_shutdown();
+pub unsafe extern "C" fn pleon_rt_key_error(
+    h: *const RHash,
+    key: u64,
+    site: *const Site,
+    frame: *const Frame,
+) -> ! {
     // SAFETY: the caller passes a live hash and a key of its kind.
     let shown = unsafe {
         match (*h).key_kind() {
@@ -371,15 +376,27 @@ pub unsafe extern "C" fn pleon_rt_key_error(h: *const RHash, key: u64) -> ! {
             _ => (key as i64).to_string(),
         }
     };
-    eprintln!("KeyError: key not found: {shown}");
-    std::process::exit(1);
+    // SAFETY: the caller passes its site and frame.
+    unsafe {
+        raise_at(
+            site,
+            frame,
+            "KeyError",
+            format_args!("key not found: {shown}"),
+        )
+    }
 }
 
 /// # Safety
 /// As `pleon_rt_key_error`, with an object key.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_key_error_obj(h: *const RHash, key: *const Header) -> ! {
-    unsafe { pleon_rt_key_error(h, key as usize as u64) }
+pub unsafe extern "C" fn pleon_rt_key_error_obj(
+    h: *const RHash,
+    key: *const Header,
+    site: *const Site,
+    frame: *const Frame,
+) -> ! {
+    unsafe { pleon_rt_key_error(h, key as usize as u64, site, frame) }
 }
 
 #[cfg(test)]

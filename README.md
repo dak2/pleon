@@ -21,7 +21,8 @@ $ pleon run sum.rb
 3
 $ echo 'puts 9223372036854775807 + 1' > overflow.rb
 $ pleon run overflow.rb
-RangeError: integer overflow
+overflow.rb:1:in 'Integer#+': integer overflow (RangeError)
+	from overflow.rb:1:in '<main>'
 ```
 
 What exists today:
@@ -36,8 +37,8 @@ What exists today:
 | MIR | Lowered from the AST and type table, with a text printer and a validator. A call goes through a vtable only when some subclass of the receiver's class overrides the method; otherwise it is direct. No optimization passes |
 | Code generation | MIR → LLVM (`-O0`, or `-O3` with `--release`) → one object file per `.rb`, plus the glue object whose `main` initializes files in require order and which holds the vtables (one per overridden method, indexed by class ID). Files call each other's methods through their RBS declarations; a method or class used while loading must come from a file loaded earlier. Tested on hand-built MIR and on lowered `tests/programs`, compared with their expected output |
 | Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested the same way as code generation |
-| Runtime | Object header, growable `Array` (one 8-byte slot per element) and immutable UTF-8 `String` (literals are static read-only objects). Objects, arrays and strings are reclaimed by a precise, non-moving mark-sweep GC: each generated function keeps the pointers that live across a call that may collect in one shadow-stack frame, and runtime functions pin what they still read. `PLEON_GC_STRESS=1` collects on every allocation. C-ABI functions for startup, shutdown (flushes buffered stdout), `puts`, String operations, and raising on overflow, division by zero and `fetch` outside the array |
-| Tests | `tests/programs` snapshots checked against `ruby` (except deliberate divergences such as overflow and error messages) and run through `pleon run` in debug, `--release`, and `--release` under `PLEON_GC_STRESS=1`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
+| Runtime | Object header, growable `Array` (one 8-byte slot per element) and immutable UTF-8 `String` (literals are static read-only objects). Objects, arrays and strings are reclaimed by a precise, non-moving mark-sweep GC: each generated function keeps the pointers that live across a call that may collect in one shadow-stack frame, and runtime functions pin what they still read. `PLEON_GC_STRESS=1` collects on every allocation. C-ABI functions for startup, shutdown (flushes buffered stdout), `puts`, String operations, and raising on overflow, division by zero and `fetch` outside the array. An uncaught error prints CRuby's report to stderr and exits 1: `file:line:in 'Class#method': message (Class)` and the `from` lines of every call still running, with CRuby's labels for blocks, core iterators and required files. Each generated function records its current call site in its shadow-stack frame, and each raise names a static site table |
+| Tests | `tests/programs` snapshots checked against CRuby 4.0 for stdout, stderr and exit status (except deliberate divergences such as overflow, where only stdout up to the raise must agree) and run through `pleon run` in debug, `--release`, and `--release` under `PLEON_GC_STRESS=1`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
 | Incremental builds, packages | Not started |
 
 Dependencies are `clap`, `inkwell` (LLVM), `ruby-prism` and `ruby-rbs`.

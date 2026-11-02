@@ -1,1 +1,1 @@
-IndexError: index -3 too small for array; minimum: -2
+tests/programs/array_set_negative.rb:2:in '<main>': index -3 too small for array; minimum: -2 (IndexError)

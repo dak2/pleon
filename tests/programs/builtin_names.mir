@@ -1,9 +1,11 @@
 fn main {
 b0:
   v0 = const 1
+  site.set s0
   v1 = call f1(v0)
   call.runtime puts_i64(v1)
   v2 = const 4
+  site.set s1
   v3 = call f2(v2)
   call.runtime puts_i64(v3)
   v4 = const 2.5
@@ -13,8 +15,9 @@ b0:
   v9 = fcmp.oge v5, v6
   br v9, b2, b1
 b1:
-  v12 = call.runtime float_to_i(v5)
-  jump b4(v12)
+  v12 = const s2
+  call.runtime float_to_i_error(v5, v12)
+  unreachable
 b2:
   v10 = fcmp.olt v5, v7
   br v10, b3, b1
@@ -27,22 +30,29 @@ b4(v8: I64):
   v14 = fabs v13
   call.runtime puts_f64(v14)
   ret
+s0: tests/programs/builtin_names.rb:9 <main>
+s1: tests/programs/builtin_names.rb:10 <main>
+s2: tests/programs/builtin_names.rb:11 Float#round < tests/programs/builtin_names.rb:11 <main>
 }
 fn round {
 b0(v0: I64):
   v1 = const 1
-  v2 = iadd.ovf v0, v1 else b1
-  ret v2
+  v3 = iadd.ovf v0, v1 else b1
+  ret v3
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+s0: tests/programs/builtin_names.rb:2 Integer#+ < tests/programs/builtin_names.rb:2 Object#round
 }
 fn abs {
 b0(v0: I64):
   v1 = const 2
-  v2 = imul.ovf v0, v1 else b1
-  ret v2
+  v3 = imul.ovf v0, v1 else b1
+  ret v3
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+s0: tests/programs/builtin_names.rb:6 Integer#* < tests/programs/builtin_names.rb:6 Object#abs
 }

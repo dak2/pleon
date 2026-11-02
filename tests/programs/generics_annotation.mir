@@ -1,15 +1,20 @@
 fn main {
 b0:
   v0 = const 1
+  site.set s0
   v1 = call f2(v0)
   v2 = array.len v1
   call.runtime puts_i64(v2)
   v3 = const "a"
+  site.set s1
   v4 = call f3(v3)
   v5 = const 0
-  v6 = array.fetch v4, v5
+  v6 = array.fetch v4, v5 at s2
   call.runtime puts_str(v6)
   ret
+s0: tests/programs/generics_annotation.rb:7 <main>
+s1: tests/programs/generics_annotation.rb:8 <main>
+s2: tests/programs/generics_annotation.rb:8 Array#fetch < tests/programs/generics_annotation.rb:8 <main>
 }
 extern fn ann_collect()
 fn ann_collect[Integer] {

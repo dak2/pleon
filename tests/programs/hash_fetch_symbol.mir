@@ -18,25 +18,29 @@ b1:
   v12 = entry.value v11
   jump b3(v12)
 b2:
-  call.runtime key_error_obj(v2, v7)
+  v13 = const s0
+  call.runtime key_error_obj(v2, v7, v13)
   unreachable
-b3(v13: I64):
-  call.runtime puts_i64(v13)
-  v14 = const :"zz"
-  v15 = call.runtime hash_find_obj(v2, v14)
-  v16 = const 0
-  v17 = icmp.sge v15, v16
-  br v17, b4, b5
+b3(v14: I64):
+  call.runtime puts_i64(v14)
+  v15 = const :"zz"
+  v16 = call.runtime hash_find_obj(v2, v15)
+  v17 = const 0
+  v18 = icmp.sge v16, v17
+  br v18, b4, b5
 b4:
-  v18 = hash.entry v2, v15
-  v19 = entry.value v18
-  jump b6(v19)
+  v19 = hash.entry v2, v16
+  v20 = entry.value v19
+  jump b6(v20)
 b5:
-  call.runtime key_error_obj(v2, v14)
+  v21 = const s1
+  call.runtime key_error_obj(v2, v15, v21)
   unreachable
-b6(v20: I64):
-  call.runtime puts_i64(v20)
-  v21 = const 1
-  call.runtime puts_i64(v21)
+b6(v22: I64):
+  call.runtime puts_i64(v22)
+  v23 = const 1
+  call.runtime puts_i64(v23)
   ret
+s0: tests/programs/hash_fetch_symbol.rb:2 Hash#fetch < tests/programs/hash_fetch_symbol.rb:2 <main>
+s1: tests/programs/hash_fetch_symbol.rb:3 Hash#fetch < tests/programs/hash_fetch_symbol.rb:3 <main>
 }

@@ -9,45 +9,52 @@ b1(v4: I64, v3: I64):
   br v5, b2, b3
 b2:
   v6 = const 1
-  v7 = iadd.ovf v3, v6 else b4
+  v8 = iadd.ovf v3, v6 else b4
   call.runtime puts_i64(v4)
-  v8 = icmp.eq v4, v2
-  v9 = const 1
-  v10 = iadd.nsw v4, v9
-  br v8, b5, b6
+  v9 = icmp.eq v4, v2
+  v10 = const 1
+  v11 = iadd.nsw v4, v10
+  br v9, b5, b6
 b3:
   jump b7(v3)
 b4:
-  call.runtime integer_overflow()
+  v7 = const s0
+  call.runtime integer_overflow(v7)
   unreachable
 b5:
-  jump b7(v7)
+  jump b7(v8)
 b6:
-  jump b1(v10, v7)
-b7(v11: I64):
-  call.runtime puts_i64(v11)
-  v12 = const 5
-  v13 = const 4
-  jump b8(v12, v11)
-b8(v15: I64, v14: I64):
-  v16 = icmp.sle v15, v13
-  br v16, b9, b10
+  jump b1(v11, v8)
+b7(v12: I64):
+  call.runtime puts_i64(v12)
+  v13 = const 5
+  v14 = const 4
+  jump b8(v13, v12)
+b8(v16: I64, v15: I64):
+  v17 = icmp.sle v16, v14
+  br v17, b9, b10
 b9:
-  v17 = const 100
-  v18 = iadd.ovf v14, v17 else b4
-  v19 = icmp.eq v15, v13
-  v20 = const 1
-  v21 = iadd.nsw v15, v20
-  br v19, b11, b12
+  v18 = const 100
+  v20 = iadd.ovf v15, v18 else b11
+  v21 = icmp.eq v16, v14
+  v22 = const 1
+  v23 = iadd.nsw v16, v22
+  br v21, b12, b13
 b10:
-  jump b13(v14)
+  jump b14(v15)
 b11:
-  jump b13(v18)
+  v19 = const s1
+  call.runtime integer_overflow(v19)
+  unreachable
 b12:
-  jump b8(v21, v18)
-b13(v22: I64):
-  call.runtime puts_i64(v22)
-  v23 = const "done"
-  call.runtime puts_str(v23)
+  jump b14(v20)
+b13:
+  jump b8(v23, v20)
+b14(v24: I64):
+  call.runtime puts_i64(v24)
+  v25 = const "done"
+  call.runtime puts_str(v25)
   ret
+s0: tests/programs/upto_max.rb:3 Integer#+ < tests/programs/upto_max.rb:3 block in <main> < tests/programs/upto_max.rb:2 Integer#upto < tests/programs/upto_max.rb:2 <main>
+s1: tests/programs/upto_max.rb:7 Integer#+ < tests/programs/upto_max.rb:7 block in <main> < tests/programs/upto_max.rb:7 Integer#upto < tests/programs/upto_max.rb:7 <main>
 }

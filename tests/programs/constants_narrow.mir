@@ -24,86 +24,100 @@ b3(v10: Tagged):
   v15 = icmp.slt v12, v14
   br v15, b4, b5
 b4:
-  call.runtime negative_size()
+  v16 = const s0
+  call.runtime negative_size(v16)
   unreachable
 b5:
-  v16 = call.runtime array_new(v12, v11)
-  v17 = array.data v16
+  v17 = call.runtime array_new(v12, v11)
+  v18 = array.data v17
   jump b6(v14)
-b6(v18: I64):
-  v19 = icmp.slt v18, v12
-  br v19, b7, b8
+b6(v19: I64):
+  v20 = icmp.slt v19, v12
+  br v20, b7, b8
 b7:
-  data.set v17, v18, v13
-  v20 = const 1
-  v21 = iadd.nsw v18, v20
-  jump b6(v21)
+  data.set v18, v19, v13
+  v21 = const 1
+  v22 = iadd.nsw v19, v21
+  jump b6(v22)
 b8:
-  v22 = array.len v16
-  v23 = const 0
-  v24 = icmp.ult v23, v22
-  br v24, b9, b10
+  v23 = array.len v17
+  v24 = const 0
+  v25 = icmp.ult v24, v23
+  br v25, b9, b10
 b9:
-  v25 = array.get v16, v23
-  v26 = box.int v25
-  jump b11(v26)
-b10:
-  v27 = const nil
+  v26 = array.get v17, v24
+  v27 = box.int v26
   jump b11(v27)
-b11(v28: Tagged):
-  v29 = truthy v10
-  br v29, b12, b13
+b10:
+  v28 = const nil
+  jump b11(v28)
+b11(v29: Tagged):
+  v30 = truthy v10
+  br v30, b12, b13
 b12:
-  v30 = unbox.int v10
-  v31 = const 1
-  v32 = iadd.ovf v30, v31 else b14
-  call.runtime puts_i64(v32)
+  v31 = unbox.int v10
+  v32 = const 1
+  v34 = iadd.ovf v31, v32 else b14
+  call.runtime puts_i64(v34)
   jump b15
 b13:
   jump b15
 b14:
-  call.runtime integer_overflow()
+  v33 = const s1
+  call.runtime integer_overflow(v33)
   unreachable
 b15:
-  v33 = isnil v28
-  br v33, b16, b17
+  v35 = isnil v29
+  br v35, b16, b17
 b16:
-  jump b18
+  jump b19
 b17:
-  v34 = unbox.int v28
-  v35 = const 1
-  v36 = iadd.ovf v34, v35 else b14
-  call.runtime puts_i64(v36)
-  jump b18
+  v36 = unbox.int v29
+  v37 = const 1
+  v39 = iadd.ovf v36, v37 else b18
+  call.runtime puts_i64(v39)
+  jump b19
 b18:
-  v37 = isnil v28
-  br v37, b19, b20
+  v38 = const s2
+  call.runtime integer_overflow(v38)
+  unreachable
 b19:
-  v38 = const "none"
-  call.runtime puts_str(v38)
-  jump b21
+  v40 = isnil v29
+  br v40, b20, b21
 b20:
-  jump b21
+  v41 = const "none"
+  call.runtime puts_str(v41)
+  jump b22
 b21:
-  v39 = truthy v10
-  br v39, b22, b23
+  jump b22
 b22:
-  v40 = unbox.int v10
-  v41 = const 0
-  v42 = icmp.sgt v40, v41
-  jump b24(v42)
+  v42 = truthy v10
+  br v42, b23, b24
 b23:
-  jump b24(v39)
-b24(v43: I8):
-  br v43, b25, b26
-b25:
-  v44 = unbox.int v10
-  v45 = const 10
-  v46 = imul.ovf v44, v45 else b14
-  call.runtime puts_i64(v46)
-  jump b27
+  v43 = unbox.int v10
+  v44 = const 0
+  v45 = icmp.sgt v43, v44
+  jump b25(v45)
+b24:
+  jump b25(v42)
+b25(v46: I8):
+  br v46, b26, b27
 b26:
-  jump b27
+  v47 = unbox.int v10
+  v48 = const 10
+  v50 = imul.ovf v47, v48 else b28
+  call.runtime puts_i64(v50)
+  jump b29
 b27:
+  jump b29
+b28:
+  v49 = const s3
+  call.runtime integer_overflow(v49)
+  unreachable
+b29:
   ret
+s0: tests/programs/constants_narrow.rb:2 Array#initialize < tests/programs/constants_narrow.rb:2 Array.new < tests/programs/constants_narrow.rb:2 <main> (highlighted)
+s1: tests/programs/constants_narrow.rb:4 Integer#+ < tests/programs/constants_narrow.rb:4 <main>
+s2: tests/programs/constants_narrow.rb:7 Integer#+ < tests/programs/constants_narrow.rb:7 <main>
+s3: tests/programs/constants_narrow.rb:11 Integer#* < tests/programs/constants_narrow.rb:11 <main>
 }

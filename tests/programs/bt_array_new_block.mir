@@ -1,0 +1,44 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 2
+  v2 = const 0
+  v3 = icmp.slt v1, v2
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime negative_size(v4)
+  unreachable
+b2:
+  v5 = call.runtime array_with_capacity(v1, v0)
+  jump b3(v2)
+b3(v6: I64):
+  v7 = icmp.slt v6, v1
+  br v7, b4, b5
+b4:
+  v8 = const 1
+  v9 = const 0
+  v10 = icmp.eq v6, v9
+  br v10, b6, b7
+b5:
+  ret
+b6:
+  v11 = const s1
+  call.runtime zero_division(v11)
+  unreachable
+b7:
+  v13 = idiv.floor.ovf v8, v6 else b8
+  array.set v5, v6, v13
+  v14 = const 1
+  v15 = iadd.nsw v6, v14
+  array.setlen v5, v15
+  v16 = const 1
+  v17 = iadd.nsw v6, v16
+  jump b3(v17)
+b8:
+  v12 = const s1
+  call.runtime integer_overflow(v12)
+  unreachable
+s0: tests/programs/bt_array_new_block.rb:1 Array#initialize < tests/programs/bt_array_new_block.rb:1 Array.new < tests/programs/bt_array_new_block.rb:1 <main> (highlighted)
+s1: tests/programs/bt_array_new_block.rb:1 Integer#/ < tests/programs/bt_array_new_block.rb:1 block in <main> < tests/programs/bt_array_new_block.rb:1 Array#initialize < tests/programs/bt_array_new_block.rb:1 Array.new < tests/programs/bt_array_new_block.rb:1 <main>
+}

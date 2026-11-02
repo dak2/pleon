@@ -31,8 +31,9 @@ b5:
   br v13, b7, b6
 b6:
   v14 = const 0
-  v15 = call.runtime array_slot(v4, v5, v14)
-  slot.set v15, v6
+  v15 = const s0
+  v16 = call.runtime array_slot(v4, v5, v14, v15)
+  slot.set v16, v6
   jump b8
 b7:
   array.set v4, v12, v6
@@ -41,4 +42,5 @@ b8:
   jump b9
 b9:
   ret
+s0: tests/programs/array_set_negative.rb:2 <main>
 }

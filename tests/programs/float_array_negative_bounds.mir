@@ -24,9 +24,11 @@ b4:
   v12 = array.get v4, v10
   jump b6(v12)
 b5:
-  call.runtime index_error(v5, v6)
+  v13 = const s0
+  call.runtime index_error(v5, v6, v13)
   unreachable
-b6(v13: F64):
-  call.runtime puts_f64(v13)
+b6(v14: F64):
+  call.runtime puts_f64(v14)
   ret
+s0: tests/programs/float_array_negative_bounds.rb:2 Array#[] < tests/programs/float_array_negative_bounds.rb:2 <main>
 }

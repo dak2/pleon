@@ -2,19 +2,26 @@ fn main {
 b0:
   v0 = const 1
   v1 = const 3
-  v2 = ishl.ovf v0, v1 else b1
-  v3 = const 4
-  v4 = ior v2, v3
-  call.runtime puts_i64(v4)
-  v5 = const 1
-  v6 = ishr.ovf v4, v5 else b1
-  v7 = const 5
-  v8 = iand v6, v7
-  v9 = const 7
-  v10 = ixor v8, v9
-  call.runtime puts_i64(v10)
+  v3 = ishl.ovf v0, v1 else b1
+  v4 = const 4
+  v5 = ior v3, v4
+  call.runtime puts_i64(v5)
+  v6 = const 1
+  v8 = ishr.ovf v5, v6 else b2
+  v9 = const 5
+  v10 = iand v8, v9
+  v11 = const 7
+  v12 = ixor v10, v11
+  call.runtime puts_i64(v12)
   ret
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+b2:
+  v7 = const s1
+  call.runtime integer_overflow(v7)
+  unreachable
+s0: tests/programs/bit_assign.rb:2 Integer#<< < tests/programs/bit_assign.rb:2 <main>
+s1: tests/programs/bit_assign.rb:5 Integer#>> < tests/programs/bit_assign.rb:5 <main>
 }

@@ -1,0 +1,5 @@
+tests/programs/bt_block_pass.rb:9:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_block_pass.rb:9:in 'block in <main>'
+	from tests/programs/bt_block_pass.rb:2:in 'Object#bt_inner'
+	from tests/programs/bt_block_pass.rb:6:in 'Object#bt_outer'
+	from tests/programs/bt_block_pass.rb:9:in '<main>'

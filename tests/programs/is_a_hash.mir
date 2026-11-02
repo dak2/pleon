@@ -1,12 +1,16 @@
 fn main {
 b0:
   v0 = const true
+  site.set s0
   v1 = call f1(v0)
   call.runtime puts_i64(v1)
   v2 = const false
+  site.set s1
   v3 = call f1(v2)
   call.runtime puts_i64(v3)
   ret
+s0: tests/programs/is_a_hash.rb:10 <main>
+s1: tests/programs/is_a_hash.rb:11 <main>
 }
 fn hash_or_array {
 b0(v0: I8):
@@ -41,23 +45,27 @@ b4:
   v20 = icmp.sge v18, v19
   br v20, b6, b7
 b5:
-  v26 = unbox.ptr v14
-  v27 = array.len v26
-  jump b10(v27)
+  v28 = unbox.ptr v14
+  v29 = array.len v28
+  jump b10(v29)
 b6:
   v21 = hash.entry v16, v18
   v22 = entry.value v21
   jump b8(v22)
 b7:
-  call.runtime key_error_obj(v16, v17)
+  v23 = const s0
+  call.runtime key_error_obj(v16, v17, v23)
   unreachable
-b8(v23: I64):
-  v24 = const 10
-  v25 = iadd.ovf v23, v24 else b9
-  jump b10(v25)
+b8(v24: I64):
+  v25 = const 10
+  v27 = iadd.ovf v24, v25 else b9
+  jump b10(v27)
 b9:
-  call.runtime integer_overflow()
+  v26 = const s1
+  call.runtime integer_overflow(v26)
   unreachable
-b10(v28: I64):
-  ret v28
+b10(v30: I64):
+  ret v30
+s0: tests/programs/is_a_hash.rb:4 Hash#fetch < tests/programs/is_a_hash.rb:4 Object#hash_or_array
+s1: tests/programs/is_a_hash.rb:4 Integer#+ < tests/programs/is_a_hash.rb:4 Object#hash_or_array
 }

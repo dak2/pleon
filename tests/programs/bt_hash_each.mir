@@ -1,0 +1,47 @@
+fn main {
+b0:
+  v0 = const 2
+  v1 = const 65536
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const :"a"
+  v4 = const 1
+  v5 = call.runtime hash_insert_obj(v2, v3)
+  v6 = hash.entry v2, v5
+  entry.setvalue v6, v4
+  v7 = const :"b"
+  v8 = const 0
+  v9 = call.runtime hash_insert_obj(v2, v7)
+  v10 = hash.entry v2, v9
+  entry.setvalue v10, v8
+  v11 = const 0
+  jump b1(v11)
+b1(v12: I64):
+  v13 = hash.len v2
+  v14 = icmp.slt v12, v13
+  br v14, b2, b3
+b2:
+  v15 = hash.entry v2, v12
+  v16 = entry.key v15
+  v17 = entry.value v15
+  v18 = const 1
+  v19 = const 0
+  v20 = icmp.eq v17, v19
+  br v20, b4, b5
+b3:
+  ret
+b4:
+  v21 = const s0
+  call.runtime zero_division(v21)
+  unreachable
+b5:
+  v23 = idiv.floor.ovf v18, v17 else b6
+  call.runtime puts_i64(v23)
+  v24 = const 1
+  v25 = iadd.nsw v12, v24
+  jump b1(v25)
+b6:
+  v22 = const s0
+  call.runtime integer_overflow(v22)
+  unreachable
+s0: tests/programs/bt_hash_each.rb:1 Integer#/ < tests/programs/bt_hash_each.rb:1 block in <main> < tests/programs/bt_hash_each.rb:1 Hash#each < tests/programs/bt_hash_each.rb:1 <main>
+}

@@ -98,39 +98,82 @@ fn every_expected_file_has_a_source() {
     assert_no_orphans("tests/diagnostics", "stderr");
 }
 
-// Not equality when a .stderr exists: overflow raises here but promotes to
-// Bignum there (S5), and Ruby words its errors differently, so only the output
-// before the raise must agree.
+// Not compared past stdout: these raise where Ruby goes on, since Integer
+// overflows instead of promoting to Bignum (S5) and an index out of bounds
+// raises instead of giving or padding with nil.
+const DIVERGES: [&str; 16] = [
+    "abs_min",
+    "array_set_pad",
+    "float_array_bounds",
+    "float_array_negative_bounds",
+    "index_nested_write",
+    "index_write_missing",
+    "overflow",
+    "overflow_div",
+    "overflow_mul",
+    "overflow_neg",
+    "overflow_shift",
+    "overflow_statement",
+    "overflow_sub",
+    "shl_overflow_bit",
+    "shr_neg_overflow",
+    "succ_max",
+];
+
+const RUBY: &str = "ruby 4.0";
+
+// Not every Ruby: backtrace labels and error messages follow the version.
 #[test]
 fn snapshots_match_ruby() {
-    let ruby = Command::new("ruby").arg("--version").output();
-    if ruby.is_err() {
-        assert!(std::env::var_os("CI").is_none(), "ruby is required in CI");
-        eprintln!("skipping: ruby not found");
+    let version = Command::new("ruby").arg("--version").output();
+    let matches = version.is_ok_and(|v| text(&v.stdout).starts_with(RUBY));
+    if !matches {
+        assert!(std::env::var_os("CI").is_none(), "{RUBY} is required in CI");
+        eprintln!("skipping: {RUBY} not found");
         return;
     }
+    let root_prefix = format!("{}/", root().display());
+    let mut failures = Vec::new();
     for rb in files("tests/programs", "rb") {
-        let out = Command::new("ruby").arg(&rb).output().unwrap();
+        let out = Command::new("ruby")
+            .current_dir(root())
+            .arg(rel(&rb))
+            .output()
+            .unwrap();
         let ruby_stdout = text(&out.stdout);
-        let snapshot = read(rb.with_extension("stdout"));
-        if rb.with_extension("stderr").is_file() {
-            assert!(ruby_stdout.starts_with(&snapshot), "{}", rel(&rb));
+        let stdout = read(rb.with_extension("stdout"));
+        let stderr = std::fs::read_to_string(rb.with_extension("stderr")).unwrap_or_default();
+        let name = rb.file_stem().unwrap().to_str().unwrap();
+        let ok = if DIVERGES.contains(&name) {
+            ruby_stdout.starts_with(&stdout)
         } else {
-            assert!(out.status.success(), "{}", rel(&rb));
-            assert_eq!(ruby_stdout, snapshot, "{}", rel(&rb));
+            let ruby_stderr = text(&out.stderr).replace(&root_prefix, "");
+            let code = Some(i32::from(!stderr.is_empty()));
+            (out.status.code(), &ruby_stdout, &ruby_stderr) == (code, &stdout, &stderr)
+        };
+        if !ok {
+            failures.push(format!(
+                "{}:\n{}{}",
+                rel(&rb),
+                ruby_stdout,
+                text(&out.stderr)
+            ));
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
 fn run_prints_what_snapshots_say() {
+    let root_prefix = format!("{}/", root().display());
     for rb in files("tests/programs", "rb") {
         let stdout = read(rb.with_extension("stdout"));
         let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
         for mode in MODES {
             let out = pleon_run(&rb, mode);
+            let err = text(&out.stderr).replace(&root_prefix, "");
             assert_eq!(
-                (text(&out.stdout), text(&out.stderr), out.status.code()),
+                (text(&out.stdout), err, out.status.code()),
                 (
                     stdout.clone(),
                     stderr.clone().unwrap_or_default(),

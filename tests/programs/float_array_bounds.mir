@@ -22,30 +22,34 @@ b4:
   v11 = array.get v3, v9
   jump b6(v11)
 b5:
-  call.runtime index_error(v4, v5)
+  v12 = const s0
+  call.runtime index_error(v4, v5, v12)
   unreachable
-b6(v12: F64):
-  call.runtime puts_f64(v12)
-  v13 = const 3
-  v14 = array.len v3
-  v15 = const 0
-  v16 = icmp.slt v13, v15
-  br v16, b7, b8
+b6(v13: F64):
+  call.runtime puts_f64(v13)
+  v14 = const 3
+  v15 = array.len v3
+  v16 = const 0
+  v17 = icmp.slt v14, v16
+  br v17, b7, b8
 b7:
-  v17 = iadd.nsw v13, v14
-  jump b9(v17)
+  v18 = iadd.nsw v14, v15
+  jump b9(v18)
 b8:
-  jump b9(v13)
-b9(v18: I64):
-  v19 = icmp.ult v18, v14
-  br v19, b10, b11
+  jump b9(v14)
+b9(v19: I64):
+  v20 = icmp.ult v19, v15
+  br v20, b10, b11
 b10:
-  v20 = array.get v3, v18
-  jump b12(v20)
+  v21 = array.get v3, v19
+  jump b12(v21)
 b11:
-  call.runtime index_error(v13, v14)
+  v22 = const s1
+  call.runtime index_error(v14, v15, v22)
   unreachable
-b12(v21: F64):
-  call.runtime puts_f64(v21)
+b12(v23: F64):
+  call.runtime puts_f64(v23)
   ret
+s0: tests/programs/float_array_bounds.rb:2 Array#[] < tests/programs/float_array_bounds.rb:2 <main>
+s1: tests/programs/float_array_bounds.rb:3 Array#[] < tests/programs/float_array_bounds.rb:3 <main>
 }

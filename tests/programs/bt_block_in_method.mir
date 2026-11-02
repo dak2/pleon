@@ -1,0 +1,43 @@
+fn main {
+b0:
+  site.set s0
+  call f1()
+  ret
+s0: tests/programs/bt_block_in_method.rb:5 <main>
+}
+fn bt_each_ratio {
+b0:
+  v0 = const 0
+  v1 = const 1
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = const 0
+  jump b1(v4)
+b1(v5: I64):
+  v6 = array.len v3
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v3, v5
+  v9 = const 1
+  v10 = const 0
+  v11 = icmp.eq v8, v10
+  br v11, b4, b5
+b3:
+  ret
+b4:
+  v12 = const s0
+  call.runtime zero_division(v12)
+  unreachable
+b5:
+  v14 = idiv.floor.ovf v9, v8 else b6
+  v15 = const 1
+  v16 = iadd.nsw v5, v15
+  jump b1(v16)
+b6:
+  v13 = const s0
+  call.runtime integer_overflow(v13)
+  unreachable
+s0: tests/programs/bt_block_in_method.rb:2 Integer#/ < tests/programs/bt_block_in_method.rb:2 block in Object#bt_each_ratio < tests/programs/bt_block_in_method.rb:2 Array#each < tests/programs/bt_block_in_method.rb:2 Object#bt_each_ratio
+}

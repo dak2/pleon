@@ -1,0 +1,5 @@
+tests/programs/bt_range_step.rb:1:in 'Range#step': step can't be 0 (ArgumentError)
+
+(1..10).step(0) { |i| puts i }
+             ^
+	from tests/programs/bt_range_step.rb:1:in '<main>'

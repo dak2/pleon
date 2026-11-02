@@ -1,0 +1,4 @@
+tests/programs/bt_super.rb:3:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_super.rb:3:in 'BtBase#f'
+	from tests/programs/bt_super.rb:9:in 'BtChild#f'
+	from tests/programs/bt_super.rb:13:in '<main>'

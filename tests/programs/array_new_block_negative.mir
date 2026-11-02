@@ -2,33 +2,37 @@ fn main {
 b0:
   v0 = const 2
   v1 = const 3
-  v2 = isub.ovf v0, v1 else b1
-  v3 = const 0
+  v3 = isub.ovf v0, v1 else b1
   v4 = const 0
-  v5 = icmp.slt v2, v4
-  br v5, b2, b3
+  v5 = const 0
+  v6 = icmp.slt v3, v5
+  br v6, b2, b3
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
 b2:
-  call.runtime negative_size()
+  v7 = const s1
+  call.runtime negative_size(v7)
   unreachable
 b3:
-  v6 = call.runtime array_with_capacity(v2, v3)
-  jump b4(v4)
-b4(v7: I64):
-  v8 = icmp.slt v7, v2
-  br v8, b5, b6
+  v8 = call.runtime array_with_capacity(v3, v4)
+  jump b4(v5)
+b4(v9: I64):
+  v10 = icmp.slt v9, v3
+  br v10, b5, b6
 b5:
-  array.set v6, v7, v7
-  v9 = const 1
-  v10 = iadd.nsw v7, v9
-  array.setlen v6, v10
+  array.set v8, v9, v9
   v11 = const 1
-  v12 = iadd.nsw v7, v11
-  jump b4(v12)
-b6:
+  v12 = iadd.nsw v9, v11
+  array.setlen v8, v12
   v13 = const 1
-  call.runtime puts_i64(v13)
+  v14 = iadd.nsw v9, v13
+  jump b4(v14)
+b6:
+  v15 = const 1
+  call.runtime puts_i64(v15)
   ret
+s0: tests/programs/array_new_block_negative.rb:1 Integer#- < tests/programs/array_new_block_negative.rb:1 <main>
+s1: tests/programs/array_new_block_negative.rb:2 Array#initialize < tests/programs/array_new_block_negative.rb:2 Array.new < tests/programs/array_new_block_negative.rb:2 <main> (highlighted)
 }

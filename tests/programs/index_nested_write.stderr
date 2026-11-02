@@ -1,1 +1,2 @@
-IndexError: index 2 outside of array bounds: -2...2
+tests/programs/index_nested_write.rb:9:in 'Array#[]': index 2 outside of array bounds: -2...2 (IndexError)
+	from tests/programs/index_nested_write.rb:9:in '<main>'

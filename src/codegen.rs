@@ -28,8 +28,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::mir::{
-    self, BitOp, BlockId, Boxed, CmpOp, Effects, FOp, FUn, Function, Inst, RuntimeFn, Test, Value,
-    Vtable,
+    self, BitOp, BlockId, Boxed, CmpOp, Effects, FOp, FUn, Function, Inst, RuntimeFn, Site, SiteId,
+    Test, Value, Vtable,
 };
 use crate::types::Repr;
 
@@ -275,6 +275,7 @@ struct Unit<'ctx, 'm> {
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
     float_fns: [Option<FunctionValue<'ctx>>; FUn::COUNT],
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
+    c_strings: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
     symbols: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
@@ -363,6 +364,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             overflow_fns: [None; 3],
             float_fns: [None; FUn::COUNT],
             strings: FxHashMap::default(),
+            c_strings: FxHashMap::default(),
             symbols: FxHashMap::default(),
             classes: FxHashMap::default(),
             gc_top: None,
@@ -541,6 +543,51 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
+    fn c_string(&mut self, s: &std::sync::Arc<str>) -> PointerValue<'ctx> {
+        if let Some(g) = self.c_strings.get(s) {
+            return g.as_pointer_value();
+        }
+        let init = self.ctx.const_string(s.as_bytes(), true);
+        let g = self.module.add_global(init.get_type(), None, "");
+        g.set_initializer(&init);
+        self.read_only(g, 1);
+        self.c_strings.insert(std::sync::Arc::clone(s), g);
+        g.as_pointer_value()
+    }
+
+    // Laid out as the runtime's `Site`: length, note, then the frames.
+    fn site(&mut self, site: &Site) -> GlobalValue<'ctx> {
+        let ptr = self.ptr().into_pointer_type();
+        let i64t = self.ctx.i64_type();
+        let frame_ty = self
+            .ctx
+            .struct_type(&[ptr.into(), ptr.into(), i64t.into()], false);
+        let frames: Vec<_> = (site.frames.iter())
+            .map(|f| {
+                let fields: [BasicValueEnum; 3] = [
+                    self.c_string(&f.file).into(),
+                    self.c_string(&f.label).into(),
+                    i64t.const_int(u64::from(f.line), false).into(),
+                ];
+                frame_ty.const_named_struct(&fields)
+            })
+            .collect();
+        let note = match &site.note {
+            Some(n) => self.c_string(&std::sync::Arc::from(&**n)),
+            None => ptr.const_null(),
+        };
+        let fields: [BasicValueEnum; 3] = [
+            i64t.const_int(frames.len() as u64, false).into(),
+            note.into(),
+            frame_ty.const_array(&frames).into(),
+        ];
+        let init = self.ctx.const_struct(&fields, false);
+        let g = self.module.add_global(init.get_type(), None, "");
+        g.set_initializer(&init);
+        self.read_only(g, align_of::<u64>() as u32);
+        g
+    }
+
     // Not one per class: classes with the same pointer slots share a descriptor.
     fn class(&mut self, pointers: &std::sync::Arc<[u32]>) -> GlobalValue<'ctx> {
         if let Some(&g) = self.classes.get(pointers) {
@@ -570,9 +617,12 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if let Some(f) = self.runtime_fns[rf as usize] {
             return f;
         }
-        let f = self
-            .module
-            .add_function(rf.symbol(), self.fn_type(rf.params(), rf.ret()), None);
+        // Not in the MIR signature: codegen passes the raising function's frame.
+        let mut params: SmallVec<[Repr; 6]> = rf.params().iter().copied().collect();
+        if rf.takes_site() {
+            params.push(Repr::Raw);
+        }
+        let f = (self.module).add_function(rf.symbol(), self.fn_type(&params, rf.ret()), None);
         for (i, _) in rf
             .params()
             .iter()
@@ -592,7 +642,6 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let (memory, returns, speculatable) = match rf.effects() {
             Effects::Pure => (Some(MEMORY_NONE), true, true),
             Effects::ReadOnly => (Some(MEMORY_READ), true, false),
-            Effects::Inaccessible => (Some(INACCESSIBLE_MEM_READWRITE), false, false),
             Effects::Any => (None, false, false),
         };
         if let Some(memory) = memory {
@@ -725,6 +774,7 @@ struct FnCx<'u, 'ctx, 'm> {
     values: Vec<Option<BasicValueEnum<'ctx>>>,
     slots: Vec<Option<u32>>,
     frame: Option<(PointerValue<'ctx>, StructType<'ctx>)>,
+    sites: Vec<Option<GlobalValue<'ctx>>>,
 }
 
 impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
@@ -743,6 +793,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             values: vec![None; f.value_reprs.len()],
             slots: Vec::new(),
             frame: None,
+            sites: vec![None; f.sites.len()],
         }
     }
 
@@ -866,13 +917,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 })
             })
             .collect();
-        if n == 0 {
+        let calls = (self.f.blocks.iter())
+            .any(|b| b.insts.iter().any(|i| matches!(i, Inst::SetSite { .. })));
+        if n == 0 && !calls {
             return Ok(());
         }
         let ctx = self.unit.ctx;
         let ptr = self.unit.ptr();
         let i64t = ctx.i64_type();
-        let ty = ctx.struct_type(&[ptr, i64t.into(), ptr.array_type(n).into()], false);
+        let ty = ctx.struct_type(&[ptr, i64t.into(), ptr, ptr.array_type(n).into()], false);
         let top = self.unit.gc_top().as_pointer_value();
         let bd = self.b();
         let frame = bd.build_alloca(ty, "gc_frame").map_err(err)?;
@@ -881,10 +934,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         bd.build_store(field(0)?, prev).map_err(err)?;
         bd.build_store(field(1)?, i64t.const_int(u64::from(n), false))
             .map_err(err)?;
-        let bytes = i64t.const_int(u64::from(n) * size_of::<usize>() as u64, false);
-        let zero = ctx.i8_type().const_zero();
-        bd.build_memset(field(2)?, align_of::<usize>() as u32, zero, bytes)
-            .map_err(err)?;
+        let null = ptr.into_pointer_type().const_null();
+        bd.build_store(field(2)?, null).map_err(err)?;
+        if n > 0 {
+            let bytes = i64t.const_int(u64::from(n) * size_of::<usize>() as u64, false);
+            let zero = ctx.i8_type().const_zero();
+            bd.build_memset(field(3)?, align_of::<usize>() as u32, zero, bytes)
+                .map_err(err)?;
+        }
         bd.build_store(top, frame).map_err(err)?;
         self.frame = Some((frame, ty));
         Ok(())
@@ -902,6 +959,25 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(())
     }
 
+    fn site(&mut self, site: SiteId) -> Result<PointerValue<'ctx>, String> {
+        let i = site.0 as usize;
+        if let Some(g) = self.sites[i] {
+            return Ok(g.as_pointer_value());
+        }
+        let g = self.unit.site(&self.f.sites[i]);
+        self.sites[i] = Some(g);
+        Ok(g.as_pointer_value())
+    }
+
+    // What a raising runtime call passes after its site: null when the
+    // function has no frame, so the backtrace keeps the caller's.
+    fn frame_ptr(&self) -> PointerValue<'ctx> {
+        match self.frame {
+            Some((frame, _)) => frame,
+            None => self.unit.ptr().into_pointer_type().const_null(),
+        }
+    }
+
     fn root(&self, v: Value) -> Result<(), String> {
         let (Some((frame, ty)), Some(&Some(slot))) = (self.frame, self.slots.get(v.0 as usize))
         else {
@@ -910,7 +986,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let i32t = self.unit.ctx.i32_type();
         let at = [
             i32t.const_zero(),
-            i32t.const_int(2, false),
+            i32t.const_int(3, false),
             i32t.const_int(u64::from(slot), false),
         ];
         // SAFETY: the slot index is below the frame's slot count.
@@ -1315,18 +1391,28 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let store = self.b().build_store(at, v).map_err(err)?;
                 self.tag(Some(store), self.unit.tbaa.len)?;
             }
-            Inst::ArrayFetch { dst, arr, index } => {
+            Inst::ArrayFetch {
+                dst,
+                arr,
+                index,
+                site,
+            } => {
                 let ty = self
                     .unit
                     .ty(self.f.repr(*dst))
                     .ok_or("element without a value")?;
-                let slot = self.element_slot(*arr, *index)?;
+                let slot = self.element_slot(*arr, *index, *site)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag_slot(v.as_instruction_value())?;
                 self.set(*dst, v);
             }
-            Inst::ArrayIndex { dst, arr, index } => {
-                let at = self.element_index(*arr, *index)?;
+            Inst::ArrayIndex {
+                dst,
+                arr,
+                index,
+                site,
+            } => {
+                let at = self.element_index(*arr, *index, *site)?;
                 self.set(*dst, at);
             }
             Inst::ArrayGet { dst, arr, index } => {
@@ -1425,7 +1511,28 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::CallVtable { dst, slot, args } => self.call_vtable(*dst, *slot, args)?,
             Inst::CallRuntime { dst, func, args } => {
                 let f = self.unit.runtime(*func);
-                self.call(f, *dst, args)?;
+                match func.takes_site() {
+                    true => {
+                        let mut vals = self.args(args)?;
+                        vals.push(self.frame_ptr().into());
+                        let call = self.b().build_call(f, &vals, "").map_err(err)?;
+                        if let Some(d) = dst {
+                            let v = call.try_as_basic_value().basic();
+                            self.set(*d, v.ok_or("void raising call")?);
+                        }
+                    }
+                    false => self.call(f, *dst, args)?,
+                }
+            }
+            Inst::SetSite { site } => {
+                let (frame, ty) = self.frame.ok_or("a site without a frame")?;
+                let p = self.site(*site)?;
+                let at = self.b().build_struct_gep(ty, frame, 2, "").map_err(err)?;
+                self.b().build_store(at, p).map_err(err)?;
+            }
+            Inst::ConstSite { dst, site } => {
+                let p = self.site(*site)?;
+                self.set(*dst, p);
             }
             Inst::Jump { target, args } => {
                 let t = self.edge(*target, args)?;
@@ -1607,12 +1714,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     // Not a runtime call per `fetch`: an index inside the array is two
     // compares and a load; only a miss leaves the inline path, to raise.
-    fn element_slot(&mut self, arr: Value, index: Value) -> Result<PointerValue<'ctx>, String> {
-        let at = self.element_index(arr, index)?;
+    fn element_slot(
+        &mut self,
+        arr: Value,
+        index: Value,
+        site: SiteId,
+    ) -> Result<PointerValue<'ctx>, String> {
+        let at = self.element_index(arr, index, site)?;
         self.slot_at(arr, at)
     }
 
-    fn element_index(&mut self, arr: Value, index: Value) -> Result<IntValue<'ctx>, String> {
+    fn element_index(
+        &mut self,
+        arr: Value,
+        index: Value,
+        site: SiteId,
+    ) -> Result<IntValue<'ctx>, String> {
         let len = self.array_field(arr, offset_of!(RArray, len))?;
         let index_v = self.int(index)?;
         let entry = self.b().get_insert_block().ok_or("no insert block")?;
@@ -1639,9 +1756,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         bd.position_at_end(outside);
         let raise = self.unit.runtime(RuntimeFn::IndexError);
+        let site = self.site(site)?;
+        let frame = self.frame_ptr();
         let bd = self.b();
-        bd.build_call(raise, &[index_v.into(), len.into()], "")
-            .map_err(err)?;
+        let args = [index_v.into(), len.into(), site.into(), frame.into()];
+        bd.build_call(raise, &args, "").map_err(err)?;
         bd.build_unreachable().map_err(err)?;
         bd.position_at_end(hit);
         let at = bd.build_phi(ctx.i64_type(), "").map_err(err)?;
@@ -2209,12 +2328,11 @@ mod tests {
             call(&mut f, RuntimeFn::StrEq, &[s, s]),
             call(&mut f, RuntimeFn::Alloc, &[i, i, raw]),
             call(&mut f, RuntimeFn::PutsI64, &[i]),
-            call(&mut f, RuntimeFn::RangeSum, &[i, i]),
+            call(&mut f, RuntimeFn::RangeSum, &[i, i, raw]),
             call(&mut f, RuntimeFn::HashFind, &[s, i]),
-            call(&mut f, RuntimeFn::ArraySlot, &[s, i, i]),
-            call(&mut f, RuntimeFn::FloatToI, &[x]),
+            call(&mut f, RuntimeFn::ArraySlot, &[s, i, i, raw]),
             call(&mut f, RuntimeFn::StrConcat, &[s, s]),
-            call(&mut f, RuntimeFn::StepError, &[i]),
+            call(&mut f, RuntimeFn::StepError, &[i, raw]),
             Inst::Unreachable,
         ];
         f.blocks[0].insts = insts;
@@ -2272,7 +2390,7 @@ mod tests {
         );
         let (_, sum) = attrs("@pleon_rt_range_sum");
         assert!(
-            sum.contains("memory(inaccessiblemem: readwrite)") && !sum.contains("willreturn"),
+            !sum.contains("memory(") && !sum.contains("willreturn"),
             "{sum}"
         );
         let (slot, _) = attrs("@pleon_rt_array_slot");
@@ -2288,11 +2406,6 @@ mod tests {
         assert!(
             find.contains("memory(read") && !find.contains("write") && find.contains("willreturn"),
             "{find}"
-        );
-        let (_, to_i) = attrs("@pleon_rt_float_to_i");
-        assert!(
-            to_i.contains("memory(inaccessiblemem: readwrite)") && !to_i.contains("willreturn"),
-            "{to_i}"
         );
         let (_, step) = attrs("@pleon_rt_step_error");
         assert!(

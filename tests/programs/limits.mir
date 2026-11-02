@@ -4,14 +4,21 @@ b0:
   call.runtime puts_i64(v0)
   v1 = const -9223372036854775807
   v2 = const 1
-  v3 = isub.ovf v1, v2 else b1
-  call.runtime puts_i64(v3)
-  v4 = const 4611686018427387904
-  v5 = const -2
-  v6 = imul.ovf v4, v5 else b1
-  call.runtime puts_i64(v6)
+  v4 = isub.ovf v1, v2 else b1
+  call.runtime puts_i64(v4)
+  v5 = const 4611686018427387904
+  v6 = const -2
+  v8 = imul.ovf v5, v6 else b2
+  call.runtime puts_i64(v8)
   ret
 b1:
-  call.runtime integer_overflow()
+  v3 = const s0
+  call.runtime integer_overflow(v3)
   unreachable
+b2:
+  v7 = const s1
+  call.runtime integer_overflow(v7)
+  unreachable
+s0: tests/programs/limits.rb:2 Integer#- < tests/programs/limits.rb:2 <main>
+s1: tests/programs/limits.rb:3 Integer#* < tests/programs/limits.rb:3 <main>
 }

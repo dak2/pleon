@@ -1,0 +1,4 @@
+tests/programs/require/raising_top.rb:2:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/require/raising_top.rb:2:in '<top (required)>'
+	from tests/programs/bt_require_top.rb:1:in 'Kernel#require_relative'
+	from tests/programs/bt_require_top.rb:1:in '<main>'

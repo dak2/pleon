@@ -1,1 +1,2 @@
-IndexError: index 3 outside of array bounds: -3...3
+tests/programs/array_fetch.rb:3:in 'Array#fetch': index 3 outside of array bounds: -3...3 (IndexError)
+	from tests/programs/array_fetch.rb:3:in '<main>'

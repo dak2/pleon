@@ -1,0 +1,24 @@
+fn main {
+b0:
+  v0 = const 1.0
+  v1 = const 0.0
+  v2 = fdiv v0, v1
+  v3 = ffloor v2
+  v4 = const -9.223372036854776e18
+  v5 = const 9.223372036854776e18
+  v7 = fcmp.oge v3, v4
+  br v7, b2, b1
+b1:
+  v10 = const s0
+  call.runtime float_to_i_error(v3, v10)
+  unreachable
+b2:
+  v8 = fcmp.olt v3, v5
+  br v8, b3, b1
+b3:
+  v9 = ftoi v3
+  jump b4(v9)
+b4(v6: I64):
+  ret
+s0: tests/programs/bt_float_floor.rb:2 Float#floor < tests/programs/bt_float_floor.rb:2 <main>
+}

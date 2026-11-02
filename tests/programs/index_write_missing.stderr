@@ -1,1 +1,2 @@
-KeyError: key not found: :b
+tests/programs/index_write_missing.rb:4:in 'Integer#+': key not found: :b (KeyError)
+	from tests/programs/index_write_missing.rb:4:in '<main>'

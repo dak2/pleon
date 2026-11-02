@@ -1,0 +1,6 @@
+tests/programs/bt_range_select.rb:2:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_range_select.rb:2:in 'Object#bt_inverse'
+	from tests/programs/bt_range_select.rb:5:in 'block in <main>'
+	from tests/programs/bt_range_select.rb:5:in 'Range#each'
+	from tests/programs/bt_range_select.rb:5:in 'Enumerable#select'
+	from tests/programs/bt_range_select.rb:5:in '<main>'

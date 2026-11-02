@@ -1,1 +1,6 @@
-ArgumentError: negative array size
+tests/programs/array_new_negative.rb:2:in 'Array#initialize': negative array size (ArgumentError)
+
+puts Array.new(n, 0).size
+               ^^^^
+	from tests/programs/array_new_negative.rb:2:in 'Array.new'
+	from tests/programs/array_new_negative.rb:2:in '<main>'

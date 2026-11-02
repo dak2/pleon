@@ -1,0 +1,38 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = const 0
+  jump b1(v1)
+b1(v2: I64):
+  v3 = icmp.slt v2, v0
+  br v3, b2, b3
+b2:
+  v4 = const 2
+  v5 = const 1
+  v7 = isub.ovf v5, v2 else b4
+  v8 = const 0
+  v9 = icmp.eq v7, v8
+  br v9, b5, b6
+b3:
+  ret
+b4:
+  v6 = const s0
+  call.runtime integer_overflow(v6)
+  unreachable
+b5:
+  v10 = const s1
+  call.runtime zero_division(v10)
+  unreachable
+b6:
+  v12 = idiv.floor.ovf v4, v7 else b7
+  call.runtime puts_i64(v12)
+  v13 = const 1
+  v14 = iadd.nsw v2, v13
+  jump b1(v14)
+b7:
+  v11 = const s1
+  call.runtime integer_overflow(v11)
+  unreachable
+s0: tests/programs/bt_times.rb:1 Integer#- < tests/programs/bt_times.rb:1 block in <main> < tests/programs/bt_times.rb:1 Integer#times < tests/programs/bt_times.rb:1 <main>
+s1: tests/programs/bt_times.rb:1 Integer#/ < tests/programs/bt_times.rb:1 block in <main> < tests/programs/bt_times.rb:1 Integer#times < tests/programs/bt_times.rb:1 <main>
+}

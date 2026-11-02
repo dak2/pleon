@@ -2,13 +2,15 @@ fn main {
 b0:
   v0 = const 3
   v1 = const 24
-  v2 = const 27
+  v2 = const 33
   v3 = const class []
   v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
   call f2(v4, v0)
   v5 = call f3(v4)
   call.runtime puts_str(v5)
   ret
+s0: tests/programs/super_initialize.rb:18 <main>
 }
 fn Greeter#hi {
 b0(v0: Ptr):
@@ -22,6 +24,7 @@ b0(v0: Ptr, v1: I64):
 }
 fn Counted#show {
 b0(v0: Ptr):
+  site.set s0
   v1 = call f1(v0)
   v2 = const " "
   v3 = ivar.get v0, 16
@@ -32,4 +35,5 @@ b0(v0: Ptr):
   call.runtime strbuf_push_int(v5, v3)
   v6 = call.runtime strbuf_finish(v5)
   ret v6
+s0: tests/programs/super_initialize.rb:14 Counted#show
 }

@@ -1,23 +1,31 @@
 fn main {
 b0:
   v0 = const 12
+  site.set s0
   v1 = call f1(v0)
   v2 = const 7
   v3 = call f2(v2)
   call f4(v1, v3)
   v4 = const 27
+  site.set s1
   v5 = call f3(v4)
   call.runtime puts_i64(v5)
+  site.set s2
   call f5()
   ret
+s0: tests/programs/methods.rb:26 <main>
+s1: tests/programs/methods.rb:27 <main>
+s2: tests/programs/methods.rb:28 <main>
 }
 fn square {
 b0(v0: I64):
-  v1 = imul.ovf v0, v0 else b1
-  ret v1
+  v2 = imul.ovf v0, v0 else b1
+  ret v2
 b1:
-  call.runtime integer_overflow()
+  v1 = const s0
+  call.runtime integer_overflow(v1)
   unreachable
+s0: tests/programs/methods.rb:2 Integer#* < tests/programs/methods.rb:2 Object#square
 }
 fn even {
 b0(v0: I64):
@@ -26,16 +34,19 @@ b0(v0: I64):
   v3 = icmp.eq v1, v2
   br v3, b1, b2
 b1:
-  call.runtime zero_division()
+  v4 = const s0
+  call.runtime zero_division(v4)
   unreachable
 b2:
-  v4 = imod.floor v0, v1
-  v5 = const 0
-  v6 = icmp.eq v4, v5
-  ret v6
+  v6 = imod.floor v0, v1
+  v7 = const 0
+  v8 = icmp.eq v6, v7
+  ret v8
 b3:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
+s0: tests/programs/methods.rb:6 Integer#% < tests/programs/methods.rb:6 Object#even
 }
 fn collatz_steps {
 b0(v0: I64):
@@ -46,6 +57,7 @@ b1(v2: I64, v3: I64):
   v5 = icmp.ne v2, v4
   br v5, b2, b3
 b2:
+  site.set s0
   v6 = call f2(v2)
   br v6, b4, b5
 b3:
@@ -56,24 +68,43 @@ b4:
   v9 = icmp.eq v7, v8
   br v9, b6, b7
 b5:
-  v11 = const 3
-  v12 = imul.ovf v11, v2 else b8
-  v13 = const 1
-  v14 = iadd.ovf v12, v13 else b8
-  jump b9(v14)
+  v13 = const 3
+  v15 = imul.ovf v13, v2 else b9
+  v16 = const 1
+  v18 = iadd.ovf v15, v16 else b10
+  jump b11(v18)
 b6:
-  call.runtime zero_division()
+  v10 = const s1
+  call.runtime zero_division(v10)
   unreachable
 b7:
-  v10 = idiv.floor.ovf v2, v7 else b8
-  jump b9(v10)
+  v12 = idiv.floor.ovf v2, v7 else b8
+  jump b11(v12)
 b8:
-  call.runtime integer_overflow()
+  v11 = const s1
+  call.runtime integer_overflow(v11)
   unreachable
-b9(v15: I64):
-  v16 = const 1
-  v17 = iadd.ovf v3, v16 else b8
-  jump b1(v15, v17)
+b9:
+  v14 = const s2
+  call.runtime integer_overflow(v14)
+  unreachable
+b10:
+  v17 = const s3
+  call.runtime integer_overflow(v17)
+  unreachable
+b11(v19: I64):
+  v20 = const 1
+  v22 = iadd.ovf v3, v20 else b12
+  jump b1(v19, v22)
+b12:
+  v21 = const s4
+  call.runtime integer_overflow(v21)
+  unreachable
+s0: tests/programs/methods.rb:12 Object#collatz_steps
+s1: tests/programs/methods.rb:12 Integer#/ < tests/programs/methods.rb:12 Object#collatz_steps
+s2: tests/programs/methods.rb:12 Integer#* < tests/programs/methods.rb:12 Object#collatz_steps
+s3: tests/programs/methods.rb:12 Integer#+ < tests/programs/methods.rb:12 Object#collatz_steps
+s4: tests/programs/methods.rb:13 Integer#+ < tests/programs/methods.rb:13 Object#collatz_steps
 }
 fn show {
 b0(v0: I64, v1: I8):

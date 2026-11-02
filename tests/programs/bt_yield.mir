@@ -1,0 +1,44 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = const 0
+  v3 = icmp.eq v0, v2
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime zero_division(v4)
+  unreachable
+b2:
+  v6 = idiv.floor.ovf v1, v0 else b3
+  call.runtime puts_i64(v6)
+  v7 = const 0
+  v8 = const 1
+  v9 = const 0
+  v10 = icmp.eq v7, v9
+  br v10, b4, b5
+b3:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+b4:
+  v11 = const s1
+  call.runtime zero_division(v11)
+  unreachable
+b5:
+  v13 = idiv.floor.ovf v8, v7 else b6
+  call.runtime puts_i64(v13)
+  jump b7
+b6:
+  v12 = const s1
+  call.runtime integer_overflow(v12)
+  unreachable
+b7:
+  ret
+s0: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:2 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
+s1: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:3 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
+}
+fn bt_twice {
+b0:
+  unreachable
+}

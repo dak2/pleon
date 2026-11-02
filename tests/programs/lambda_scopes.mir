@@ -10,16 +10,19 @@ b0:
   v7 = call.runtime alloc(v4, v5, v6)
   v8 = const f6
   closure.set v7, 16, v8
+  site.set s0
   v9 = call f3(v7)
   call.runtime puts_i64(v9)
   v10 = const 24
-  v11 = const 41
+  v11 = const 47
   v12 = const class [0]
   v13 = call.runtime alloc(v10, v11, v12)
+  site.set s1
   call f1(v13)
   v14 = const 2
   v15 = call f2(v13, v14)
   call.runtime puts_i64(v15)
+  site.set s2
   call f4()
   v16 = const 0
   ivar.set v3, 16, v16
@@ -31,10 +34,15 @@ b0:
   closure.set v20, 16, v21
   closure.set v20, 24, v3
   v22 = closure.get v20, 16
+  site.set s3
   v23 = call.indirect v22(v20)
   v24 = ivar.get v3, 16
   call.runtime puts_i64(v24)
   ret
+s0: tests/programs/lambda_scopes.rb:21 <main>
+s1: tests/programs/lambda_scopes.rb:22 <main>
+s2: tests/programs/lambda_scopes.rb:23 <main>
+s3: tests/programs/lambda_scopes.rb:26 <main>
 }
 fn FnHolder#initialize {
 b0(v0: Ptr):
@@ -51,15 +59,19 @@ fn FnHolder#run_fn {
 b0(v0: Ptr, v1: I64):
   v2 = ivar.get v0, 16
   v3 = closure.get v2, 16
+  site.set s0
   v4 = call.indirect v3(v2, v1)
   ret v4
+s0: tests/programs/lambda_scopes.rb:7 FnHolder#run_fn
 }
 fn apply_one {
 b0(v0: Ptr):
   v1 = const 1
   v2 = closure.get v0, 16
+  site.set s0
   v3 = call.indirect v2(v0, v1)
   ret v3
+s0: tests/programs/lambda_scopes.rb:12 Object#apply_one
 }
 fn narrow_after_write {
 b0:
@@ -68,30 +80,36 @@ b0:
   v2 = box.int v1
   v3 = unbox.int v2
   v4 = const 1
-  v5 = iadd.ovf v3, v4 else b1
-  call.runtime puts_i64(v5)
+  v6 = iadd.ovf v3, v4 else b1
+  call.runtime puts_i64(v6)
   ret
 b1:
-  call.runtime integer_overflow()
+  v5 = const s0
+  call.runtime integer_overflow(v5)
   unreachable
+s0: tests/programs/lambda_scopes.rb:18 Integer#+ < tests/programs/lambda_scopes.rb:18 Object#narrow_after_write
 }
 fn _PLEONlambda0$main {
 b0(v0: Ptr, v1: I64):
   v2 = const 1
-  v3 = iadd.ovf v1, v2 else b1
-  ret v3
+  v4 = iadd.ovf v1, v2 else b1
+  ret v4
 b1:
-  call.runtime integer_overflow()
+  v3 = const s0
+  call.runtime integer_overflow(v3)
   unreachable
+s0: tests/programs/lambda_scopes.rb:3 Integer#+ < tests/programs/lambda_scopes.rb:3 block in FnHolder#initialize
 }
 fn _PLEONlambda1$main {
 b0(v0: Ptr, v1: I64):
   v2 = const 1
-  v3 = iadd.ovf v1, v2 else b1
-  ret v3
+  v4 = iadd.ovf v1, v2 else b1
+  ret v4
 b1:
-  call.runtime integer_overflow()
+  v3 = const s0
+  call.runtime integer_overflow(v3)
   unreachable
+s0: tests/programs/lambda_scopes.rb:21 Integer#+ < tests/programs/lambda_scopes.rb:21 block in <main>
 }
 fn _PLEONlambda2$main {
 b0(v0: Ptr):

@@ -10,61 +10,85 @@ b0:
   array.init v6, 0, v2
   array.init v6, 1, v3
   v7 = const 2
-  v8 = imul.ovf v0, v7 else b1
-  call.runtime puts_i64(v8)
+  v9 = imul.ovf v0, v7 else b1
+  call.runtime puts_i64(v9)
   call.runtime puts_str(v1)
-  v9 = const 0
   v10 = const 0
-  v11 = icmp.slt v0, v10
-  br v11, b2, b3
+  v11 = const 0
+  v12 = icmp.slt v0, v11
+  br v12, b2, b3
 b1:
-  call.runtime integer_overflow()
+  v8 = const s0
+  call.runtime integer_overflow(v8)
   unreachable
 b2:
-  call.runtime negative_size()
+  v13 = const s1
+  call.runtime negative_size(v13)
   unreachable
 b3:
-  v12 = call.runtime array_with_capacity(v0, v9)
-  jump b4(v10)
-b4(v13: I64):
-  v14 = icmp.slt v13, v0
-  br v14, b5, b6
+  v14 = call.runtime array_with_capacity(v0, v10)
+  jump b4(v11)
+b4(v15: I64):
+  v16 = icmp.slt v15, v0
+  br v16, b5, b6
 b5:
-  v15 = iadd.ovf v13, v0 else b1
-  array.set v12, v13, v15
-  v16 = const 1
-  v17 = iadd.nsw v13, v16
-  array.setlen v12, v17
-  v18 = const 1
-  v19 = iadd.nsw v13, v18
-  jump b4(v19)
+  v18 = iadd.ovf v15, v0 else b7
+  array.set v14, v15, v18
+  v19 = const 1
+  v20 = iadd.nsw v15, v19
+  array.setlen v14, v20
+  v21 = const 1
+  v22 = iadd.nsw v15, v21
+  jump b4(v22)
 b6:
-  call.runtime puts_array(v12)
-  v20 = const 0
-  jump b7(v20)
-b7(v21: I64):
-  v22 = icmp.slt v21, v0
-  br v22, b8, b9
-b8:
-  v23 = array.len v6
-  v24 = iadd.ovf v23, v21 else b1
-  call.runtime puts_i64(v24)
-  v25 = const 1
-  v26 = iadd.nsw v21, v25
-  jump b7(v26)
+  call.runtime puts_array(v14)
+  v23 = const 0
+  jump b8(v23)
+b7:
+  v17 = const s2
+  call.runtime integer_overflow(v17)
+  unreachable
+b8(v24: I64):
+  v25 = icmp.slt v24, v0
+  br v25, b9, b10
 b9:
-  v27 = const 0
-  v28 = const 0
-  jump b10(v27, v28)
-b10(v29: I64, v30: I64):
-  v31 = icmp.slt v30, v0
-  br v31, b11, b12
+  v26 = array.len v6
+  v28 = iadd.ovf v26, v24 else b11
+  call.runtime puts_i64(v28)
+  v29 = const 1
+  v30 = iadd.nsw v24, v29
+  jump b8(v30)
+b10:
+  v31 = const 0
+  v32 = const 0
+  jump b12(v31, v32)
 b11:
-  v32 = iadd.ovf v29, v0 else b1
-  v33 = const 1
-  v34 = iadd.nsw v30, v33
-  jump b10(v32, v34)
-b12:
-  call.runtime puts_i64(v29)
+  v27 = const s3
+  call.runtime integer_overflow(v27)
+  unreachable
+b12(v33: I64, v34: I64):
+  v35 = icmp.slt v34, v0
+  br v35, b13, b14
+b13:
+  v37 = iadd.ovf v33, v0 else b15
+  v38 = const 1
+  v40 = iadd.nsw v34, v38
+  jump b12(v37, v40)
+b14:
+  call.runtime puts_i64(v33)
   ret
+b15:
+  v36 = const s4
+  call.runtime integer_overflow(v36)
+  unreachable
+b16:
+  v39 = const s5
+  call.runtime integer_overflow(v39)
+  unreachable
+s0: tests/programs/constants.rb:5 Integer#* < tests/programs/constants.rb:5 <main>
+s1: tests/programs/constants.rb:7 Array#initialize < tests/programs/constants.rb:7 Array.new < tests/programs/constants.rb:7 <main> (highlighted)
+s2: tests/programs/constants.rb:7 Integer#+ < tests/programs/constants.rb:7 block in <main> < tests/programs/constants.rb:7 Array#initialize < tests/programs/constants.rb:7 Array.new < tests/programs/constants.rb:7 <main>
+s3: tests/programs/constants.rb:9 Integer#+ < tests/programs/constants.rb:9 block in <main> < tests/programs/constants.rb:9 Integer#times < tests/programs/constants.rb:9 <main>
+s4: tests/programs/constants.rb:13 Integer#+ < tests/programs/constants.rb:13 <main>
+s5: tests/programs/constants.rb:14 Integer#+ < tests/programs/constants.rb:14 <main>
 }

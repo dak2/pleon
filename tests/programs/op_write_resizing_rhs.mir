@@ -14,104 +14,129 @@ b0:
   v10 = icmp.sge v8, v9
   br v10, b1, b2
 b1:
-  v11 = hash.entry v2, v8
-  v12 = entry.value v11
-  v13 = call f1(v2)
-  v14 = iadd.ovf v12, v13 else b3
-  v15 = call.runtime hash_insert(v2, v7)
-  v16 = hash.entry v2, v15
-  entry.setvalue v16, v14
-  v17 = const 1
-  v18 = call.runtime hash_find(v2, v17)
-  v19 = const 0
-  v20 = icmp.sge v18, v19
-  br v20, b4, b5
+  v12 = hash.entry v2, v8
+  v13 = entry.value v12
+  site.set s1
+  v14 = call f1(v2)
+  v16 = iadd.ovf v13, v14 else b3
+  v17 = call.runtime hash_insert(v2, v7)
+  v18 = hash.entry v2, v17
+  entry.setvalue v18, v16
+  v19 = const 1
+  v20 = call.runtime hash_find(v2, v19)
+  v21 = const 0
+  v22 = icmp.sge v20, v21
+  br v22, b4, b5
 b2:
-  call.runtime key_error(v2, v7)
+  v11 = const s0
+  call.runtime key_error(v2, v7, v11)
   unreachable
 b3:
-  call.runtime integer_overflow()
+  v15 = const s0
+  call.runtime integer_overflow(v15)
   unreachable
 b4:
-  v21 = hash.entry v2, v18
-  v22 = entry.value v21
-  jump b6(v22)
+  v23 = hash.entry v2, v20
+  v24 = entry.value v23
+  jump b6(v24)
 b5:
-  call.runtime key_error(v2, v17)
+  v25 = const s2
+  call.runtime key_error(v2, v19, v25)
   unreachable
-b6(v23: I64):
-  call.runtime puts_i64(v23)
-  v24 = hash.len v2
-  call.runtime puts_i64(v24)
-  v25 = const 1
-  v26 = const 2
-  v27 = const 3
-  v28 = const 3
-  v29 = const 0
-  v30 = call.runtime array_new(v28, v29)
-  array.init v30, 0, v25
-  array.init v30, 1, v26
-  array.init v30, 2, v27
-  v31 = const 2
-  v32 = array.index v30, v31
-  v33 = array.get v30, v32
-  v34 = call f2(v30)
-  v35 = iadd.ovf v33, v34 else b3
-  v36 = array.len v30
-  v37 = icmp.ult v31, v36
-  br v37, b7, b8
+b6(v26: I64):
+  call.runtime puts_i64(v26)
+  v27 = hash.len v2
+  call.runtime puts_i64(v27)
+  v28 = const 1
+  v29 = const 2
+  v30 = const 3
+  v31 = const 3
+  v32 = const 0
+  v33 = call.runtime array_new(v31, v32)
+  array.init v33, 0, v28
+  array.init v33, 1, v29
+  array.init v33, 2, v30
+  v34 = const 2
+  v35 = array.index v33, v34 at s3
+  v36 = array.get v33, v35
+  site.set s4
+  v37 = call f2(v33)
+  v39 = iadd.ovf v36, v37 else b7
+  v40 = array.len v33
+  v41 = icmp.ult v34, v40
+  br v41, b8, b9
 b7:
-  array.set v30, v31, v35
-  jump b15
+  v38 = const s3
+  call.runtime integer_overflow(v38)
+  unreachable
 b8:
-  v38 = icmp.eq v31, v36
-  br v38, b9, b10
+  array.set v33, v34, v39
+  jump b16
 b9:
-  array.push v30, v35
-  jump b14
+  v42 = icmp.eq v34, v40
+  br v42, b10, b11
 b10:
-  v39 = const 0
-  v40 = icmp.slt v31, v39
-  br v40, b11, b12
+  array.push v33, v39
+  jump b15
 b11:
-  v41 = iadd.nsw v31, v36
-  v42 = icmp.ult v41, v36
-  br v42, b13, b12
-b12:
   v43 = const 0
-  v44 = call.runtime array_slot(v30, v31, v43)
-  slot.set v44, v35
-  jump b14
+  v44 = icmp.slt v34, v43
+  br v44, b12, b13
+b12:
+  v45 = iadd.nsw v34, v40
+  v46 = icmp.ult v45, v40
+  br v46, b14, b13
 b13:
-  array.set v30, v41, v35
-  jump b14
+  v47 = const 0
+  v48 = const s3
+  v49 = call.runtime array_slot(v33, v34, v47, v48)
+  slot.set v49, v39
+  jump b15
 b14:
+  array.set v33, v45, v39
   jump b15
 b15:
-  call.runtime puts_array(v30)
-  v45 = const 1
-  v46 = const 2
-  v47 = const 3
-  v48 = const 3
-  v49 = const 0
-  v50 = call.runtime array_new(v48, v49)
-  array.init v50, 0, v45
-  array.init v50, 1, v46
-  array.init v50, 2, v47
-  v51 = const -1
-  v52 = array.index v50, v51
-  v53 = array.get v50, v52
-  v54 = const 10
-  v55 = iadd.ovf v53, v54 else b3
-  array.set v50, v52, v55
-  v56 = const 0
-  v57 = array.index v50, v56
-  v58 = array.get v50, v57
-  v59 = const 1
-  v60 = iadd.ovf v58, v59 else b3
-  array.set v50, v57, v60
-  call.runtime puts_array(v50)
+  jump b16
+b16:
+  call.runtime puts_array(v33)
+  v50 = const 1
+  v51 = const 2
+  v52 = const 3
+  v53 = const 3
+  v54 = const 0
+  v55 = call.runtime array_new(v53, v54)
+  array.init v55, 0, v50
+  array.init v55, 1, v51
+  array.init v55, 2, v52
+  v56 = const -1
+  v57 = array.index v55, v56 at s5
+  v58 = array.get v55, v57
+  v59 = const 10
+  v61 = iadd.ovf v58, v59 else b17
+  array.set v55, v57, v61
+  v62 = const 0
+  v63 = array.index v55, v62 at s6
+  v64 = array.get v55, v63
+  v65 = const 1
+  v67 = iadd.ovf v64, v65 else b18
+  array.set v55, v63, v67
+  call.runtime puts_array(v55)
   ret
+b17:
+  v60 = const s5
+  call.runtime integer_overflow(v60)
+  unreachable
+b18:
+  v66 = const s6
+  call.runtime integer_overflow(v66)
+  unreachable
+s0: tests/programs/op_write_resizing_rhs.rb:16 Integer#+ < tests/programs/op_write_resizing_rhs.rb:16 <main>
+s1: tests/programs/op_write_resizing_rhs.rb:16 <main>
+s2: tests/programs/op_write_resizing_rhs.rb:17 Hash#fetch < tests/programs/op_write_resizing_rhs.rb:17 <main>
+s3: tests/programs/op_write_resizing_rhs.rb:21 Integer#+ < tests/programs/op_write_resizing_rhs.rb:21 <main>
+s4: tests/programs/op_write_resizing_rhs.rb:21 <main>
+s5: tests/programs/op_write_resizing_rhs.rb:24 Integer#+ < tests/programs/op_write_resizing_rhs.rb:24 <main>
+s6: tests/programs/op_write_resizing_rhs.rb:25 Integer#+ < tests/programs/op_write_resizing_rhs.rb:25 <main>
 }
 fn grow {
 b0(v0: Ptr):
@@ -126,14 +151,16 @@ b2:
   v6 = hash.entry v0, v5
   entry.setvalue v6, v2
   v7 = const 1
-  v8 = iadd.nsw v2, v7
-  jump b1(v8)
+  v9 = iadd.nsw v2, v7
+  jump b1(v9)
 b3:
-  v9 = const 1
-  ret v9
+  v10 = const 1
+  ret v10
 b4:
-  call.runtime integer_overflow()
+  v8 = const s0
+  call.runtime integer_overflow(v8)
   unreachable
+s0: tests/programs/op_write_resizing_rhs.rb:5 Integer#+ < tests/programs/op_write_resizing_rhs.rb:5 Object#grow
 }
 fn shrink {
 b0(v0: Ptr):

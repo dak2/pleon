@@ -1,0 +1,52 @@
+fn main {
+b0:
+  v0 = const 4
+  v1 = const 24
+  v2 = const 18
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
+  call f1(v4, v0)
+  v5 = const 0
+  v6 = call f3(v4, v5)
+  ret
+s0: tests/programs/bt_instance.rb:15 <main>
+}
+fn BtCell#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 16, v1
+  ret
+}
+fn BtCell#ratio {
+b0(v0: Ptr, v1: I64):
+  v2 = ivar.get v0, 16
+  v3 = const 0
+  v4 = icmp.eq v1, v3
+  br v4, b1, b2
+b1:
+  v5 = const s0
+  call.runtime zero_division(v5)
+  unreachable
+b2:
+  v7 = idiv.floor.ovf v2, v1 else b3
+  ret v7
+b3:
+  v6 = const s0
+  call.runtime integer_overflow(v6)
+  unreachable
+s0: tests/programs/bt_instance.rb:7 Integer#/ < tests/programs/bt_instance.rb:7 BtCell#ratio
+}
+fn BtCell#twice {
+b0(v0: Ptr, v1: I64):
+  site.set s0
+  v2 = call f2(v0, v1)
+  v3 = const 2
+  v5 = imul.ovf v2, v3 else b1
+  ret v5
+b1:
+  v4 = const s1
+  call.runtime integer_overflow(v4)
+  unreachable
+s0: tests/programs/bt_instance.rb:11 BtCell#twice
+s1: tests/programs/bt_instance.rb:11 Integer#* < tests/programs/bt_instance.rb:11 BtCell#twice
+}

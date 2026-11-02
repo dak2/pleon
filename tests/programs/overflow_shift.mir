@@ -2,14 +2,21 @@ fn main {
 b0:
   v0 = const 1
   v1 = const 62
-  v2 = ishl.ovf v0, v1 else b1
-  call.runtime puts_i64(v2)
-  v3 = const 3
-  v4 = const 62
-  v5 = ishl.ovf v3, v4 else b1
-  call.runtime puts_i64(v5)
+  v3 = ishl.ovf v0, v1 else b1
+  call.runtime puts_i64(v3)
+  v4 = const 3
+  v5 = const 62
+  v7 = ishl.ovf v4, v5 else b2
+  call.runtime puts_i64(v7)
   ret
 b1:
-  call.runtime integer_overflow()
+  v2 = const s0
+  call.runtime integer_overflow(v2)
   unreachable
+b2:
+  v6 = const s1
+  call.runtime integer_overflow(v6)
+  unreachable
+s0: tests/programs/overflow_shift.rb:1 Integer#<< < tests/programs/overflow_shift.rb:1 <main>
+s1: tests/programs/overflow_shift.rb:2 Integer#<< < tests/programs/overflow_shift.rb:2 <main>
 }

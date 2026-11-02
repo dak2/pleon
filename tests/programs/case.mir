@@ -21,6 +21,7 @@ b1(v9: I64):
   br v11, b2, b3
 b2:
   v12 = array.get v7, v9
+  site.set s0
   v13 = call f1(v12)
   call.runtime puts_str(v13)
   v14 = const 1
@@ -28,21 +29,27 @@ b2:
   jump b1(v15)
 b3:
   v16 = const -5
+  site.set s1
   v17 = call f2(v16)
   call.runtime puts_i64(v17)
   v18 = const 0
+  site.set s2
   v19 = call f2(v18)
   call.runtime puts_i64(v19)
   v20 = const 7
+  site.set s3
   v21 = call f2(v20)
   call.runtime puts_i64(v21)
   v22 = const "blue"
+  site.set s4
   v23 = call f3(v22)
   call.runtime puts_tagged(v23)
   v24 = const "red"
+  site.set s5
   v25 = call f3(v24)
   call.runtime puts_tagged(v25)
   v26 = const "pink"
+  site.set s6
   v27 = call f3(v26)
   v28 = isnil v27
   call.runtime puts_bool(v28)
@@ -101,6 +108,7 @@ b16:
 b17:
   v54 = const 3
   v55 = const 1
+  site.set s7
   v56 = call f4(v55)
   v57 = icmp.eq v54, v56
   br v57, b18, b19
@@ -108,6 +116,7 @@ b18:
   jump b24
 b19:
   v58 = const 3
+  site.set s7
   v59 = call f4(v58)
   v60 = icmp.eq v54, v59
   br v60, b20, b21
@@ -115,6 +124,7 @@ b20:
   jump b24
 b21:
   v61 = const 5
+  site.set s7
   v62 = call f4(v61)
   v63 = icmp.eq v54, v62
   br v63, b22, b23
@@ -214,20 +224,25 @@ b47:
 b48:
   v103 = const 1
   v104 = const 1
+  site.set s8
   v105 = call f5(v103, v104)
   call.runtime puts_str(v105)
   v106 = const 1
   v107 = const 2
+  site.set s9
   v108 = call f5(v106, v107)
   call.runtime puts_str(v108)
   v109 = const 2
   v110 = const 1
+  site.set s10
   v111 = call f5(v109, v110)
   call.runtime puts_str(v111)
   v112 = const 1
+  site.set s11
   v113 = call f6(v112)
   call.runtime puts_str(v113)
   v114 = const 2
+  site.set s12
   v115 = call f6(v114)
   call.runtime puts_str(v115)
   v116 = const 0
@@ -238,26 +253,41 @@ b49(v117: I64):
   br v119, b50, b51
 b50:
   v120 = const 1
-  v121 = iadd.nsw v117, v120
-  v122 = const 3
-  v123 = icmp.eq v121, v122
-  br v123, b53, b54
+  v122 = iadd.nsw v117, v120
+  v123 = const 3
+  v124 = icmp.eq v122, v123
+  br v124, b53, b54
 b51:
   jump b57(v117)
 b52:
-  call.runtime integer_overflow()
+  v121 = const s13
+  call.runtime integer_overflow(v121)
   unreachable
 b53:
-  jump b57(v121)
+  jump b57(v122)
 b54:
   jump b56
 b55:
   unreachable
 b56:
-  jump b49(v121)
-b57(v124: I64):
-  call.runtime puts_i64(v124)
+  jump b49(v122)
+b57(v125: I64):
+  call.runtime puts_i64(v125)
   ret
+s0: tests/programs/case.rb:34 block in <main> < tests/programs/case.rb:34 Array#each < tests/programs/case.rb:34 <main>
+s1: tests/programs/case.rb:35 <main>
+s2: tests/programs/case.rb:36 <main>
+s3: tests/programs/case.rb:37 <main>
+s4: tests/programs/case.rb:38 <main>
+s5: tests/programs/case.rb:39 <main>
+s6: tests/programs/case.rb:40 <main>
+s7: tests/programs/case.rb:46 <main>
+s8: tests/programs/case.rb:76 <main>
+s9: tests/programs/case.rb:77 <main>
+s10: tests/programs/case.rb:78 <main>
+s11: tests/programs/case.rb:86 <main>
+s12: tests/programs/case.rb:87 <main>
+s13: tests/programs/case.rb:91 Integer#+ < tests/programs/case.rb:91 <main>
 }
 fn bucket {
 b0(v0: I64):

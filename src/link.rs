@@ -227,7 +227,7 @@ mod tests {
     use super::*;
     use crate::codegen::{self, OptLevel};
     use crate::mir::tests::puts_sum;
-    use crate::mir::{BlockId, Function, Inst, RuntimeFn, Value};
+    use crate::mir::{BlockId, Function, Inst, RuntimeFn, Site, SiteId, Value};
     use crate::types::Repr;
     use smallvec::smallvec;
 
@@ -455,11 +455,20 @@ mod tests {
             },
             Inst::Return { value: None },
         ];
+        f.sites.push(Site {
+            frames: Box::new([]),
+            note: None,
+        });
+        let site = f.new_value(Repr::Raw);
         f.block_mut(ovf).insts = vec![
+            Inst::ConstSite {
+                dst: site,
+                site: SiteId(0),
+            },
             Inst::CallRuntime {
                 dst: None,
                 func: RuntimeFn::IntegerOverflow,
-                args: smallvec![],
+                args: smallvec![site],
             },
             Inst::Unreachable,
         ];
@@ -483,7 +492,7 @@ mod tests {
             assert_eq!(out.stdout, b"", "{opt:?}");
             assert_eq!(
                 String::from_utf8_lossy(&out.stderr),
-                "RangeError: integer overflow\n",
+                "integer overflow (RangeError)\n",
                 "{opt:?}"
             );
         }
