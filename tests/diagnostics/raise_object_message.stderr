@@ -1,0 +1,1 @@
+tests/diagnostics/raise_object_message.rb:2:1: error: `raise` takes no message with an exception object yet

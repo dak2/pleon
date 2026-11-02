@@ -74,6 +74,7 @@ fn escape(s: &str) -> String {
 pub struct Program {
     pub exported: FxHashSet<String>,
     pub vtables: Vec<Vtable>,
+    pub class_names: Vec<std::sync::Arc<str>>,
 }
 
 pub fn vtable_symbol(class: &str, method: &str) -> String {
@@ -152,11 +153,13 @@ impl Codegen {
         &self,
         unit_inits: &[String],
         vtables: &[Vtable],
+        class_names: &[std::sync::Arc<str>],
         out: &Path,
     ) -> Result<(), String> {
         let ctx = Context::create();
         let mut unit = Unit::new(&ctx, "glue", &self.machine, &[]);
         unit.define_vtables(vtables);
+        unit.define_class_names(class_names);
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -586,6 +589,21 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_initializer(&init);
         self.read_only(g, align_of::<u64>() as u32);
         g
+    }
+
+    fn define_class_names(&mut self, names: &[std::sync::Arc<str>]) {
+        let ptr = self.ptr().into_pointer_type();
+        let strings: Vec<_> = names.iter().map(|n| self.c_string(n)).collect();
+        let init = ptr.const_array(&strings);
+        let table = self
+            .module
+            .add_global(init.get_type(), None, "pleon_class_names");
+        table.set_initializer(&init);
+        table.set_constant(true);
+        let i64t = self.ctx.i64_type();
+        let count = self.module.add_global(i64t, None, "pleon_class_count");
+        count.set_initializer(&i64t.const_int(names.len() as u64, false));
+        count.set_constant(true);
     }
 
     // Not one per class: classes with the same pointer slots share a descriptor.
@@ -2193,7 +2211,7 @@ mod tests {
     }
 
     fn emit_glue(inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {
-        emit_bytes(opt, |c, out| c.emit_glue(inits, &[], out))
+        emit_bytes(opt, |c, out| c.emit_glue(inits, &[], &[], out))
     }
 
     #[test]
@@ -2413,6 +2431,7 @@ mod tests {
         let program = Program {
             exported: FxHashSet::default(),
             vtables: Vec::new(),
+            class_names: Vec::new(),
         };
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
             c.emit_unit(&[f], &program, Artifact::Ir, out)
@@ -2518,6 +2537,7 @@ mod tests {
         let program = Program {
             exported: FxHashSet::from_iter([funcs[0].name.clone()]),
             vtables: Vec::new(),
+            class_names: Vec::new(),
         };
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
             c.emit_unit(&funcs, &program, Artifact::Object, out)

@@ -1,0 +1,4 @@
+tests/programs/raise_subclass.rb:8:in 'Object#raise_connect': no route after 3 (DbError)
+	from tests/programs/raise_subclass.rb:12:in 'block in <main>'
+	from tests/programs/raise_subclass.rb:12:in 'Array#each'
+	from tests/programs/raise_subclass.rb:12:in '<main>'

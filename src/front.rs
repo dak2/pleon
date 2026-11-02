@@ -860,8 +860,13 @@ impl<'u> Validator<'_, 'u> {
         }
         // Not an expression: the class of `is_a?` is a name, not a value.
         let class_arg = is_a_class(call).is_some();
-        for a in arg_values(call).filter(|_| !class_arg) {
-            self.expr(&a);
+        // Not an expression either: `raise Klass` names the class to build.
+        let raised = is_raise(call);
+        for (i, a) in arg_values(call).enumerate() {
+            let named = raised && i == 0 && a.as_constant_read_node().is_some();
+            if !class_arg && !named {
+                self.expr(&a);
+            }
         }
         let Some(block) = call.block() else {
             return;
@@ -1107,6 +1112,10 @@ pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
 }
 
 // Not every constant receiver: other calls on one call its value.
+pub fn is_raise(call: &CallNode<'_>) -> bool {
+    call.name().as_slice() == b"raise" && call.receiver().is_none() && call.block().is_none()
+}
+
 pub fn class_call(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"new"
         && call
@@ -1365,7 +1374,7 @@ mod tests {
                 let sig = std::path::Path::new("tests/diagnostics/sig");
                 let (env, diags) = crate::types::load_sig_dir(sig).unwrap();
                 assert!(diags.is_empty(), "{diags:?}");
-                crate::check::check_unit(&unit, &env)
+                crate::check::check_unit_with_core(&unit, &env)
                     .err()
                     .unwrap_or_default()
             }

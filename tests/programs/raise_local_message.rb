@@ -1,0 +1,2 @@
+message = "boom"
+raise message

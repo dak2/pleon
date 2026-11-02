@@ -1,0 +1,40 @@
+fn main {
+b0:
+  v0 = const 1
+  site.set s0
+  v1 = call f1(v0)
+  call.runtime puts_i64(v1)
+  v2 = const 0
+  site.set s1
+  v3 = call f1(v2)
+  ret
+s0: tests/programs/raise_last_expression.rb:6 <main>
+s1: tests/programs/raise_last_expression.rb:7 <main>
+}
+fn positive {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.sgt v0, v1
+  br v2, b1, b2
+b1:
+  ret v0
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v3 = const "not positive"
+  v4 = const 1
+  v5 = const 24
+  v6 = const 98
+  v7 = const class [0]
+  v8 = call.runtime alloc(v5, v6, v7)
+  ivar.set v8, 16, v3
+  v9 = const s0
+  call.runtime raise_object(v8, v9)
+  unreachable
+b5:
+  unreachable
+s0: tests/programs/raise_last_expression.rb:3 Object#positive (highlighted)
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

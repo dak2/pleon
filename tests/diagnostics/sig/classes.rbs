@@ -65,3 +65,6 @@ end
 class Stranger
   def helper: () -> Integer
 end
+
+class GhostError < StandardError
+end

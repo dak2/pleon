@@ -1,0 +1,19 @@
+fn main {
+b0:
+  v0 = const "bad input"
+  v1 = const 1
+  v2 = const 24
+  v3 = const 98
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f1(v5, v0, v1)
+  v6 = const s1
+  call.runtime raise_object(v5, v6)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/raise_object_new.rb:1 <main>
+s1: tests/programs/raise_object_new.rb:1 <main> (highlighted)
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

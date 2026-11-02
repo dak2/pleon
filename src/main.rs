@@ -271,6 +271,7 @@ fn load(target: Target) -> Result<Program, Failure> {
         units: Vec::new(),
         diags: Vec::new(),
     };
+    loader.prelude()?;
     let entry = path_str(&entry);
     let origin = mir::Origin::main(&entry);
     loader.visit(abs, entry, None, origin)?;
@@ -291,7 +292,31 @@ struct Loader {
     diags: Vec<Diagnostic>,
 }
 
+// Not read from `core/` at run time: the compiler ships alone.
+const CORE_PATH: &str = ".pleon-core/exception.rb";
+const CORE_SOURCE: &str = include_str!("../core/exception.rb");
+
 impl Loader {
+    // The classes every program has, as a unit that loads before the rest.
+    fn prelude(&mut self) -> Result<(), Failure> {
+        let unit = front::parse(CORE_PATH, CORE_SOURCE.as_bytes())
+            .map_err(|d| Failure::Internal(format!("core library: {d:?}")))?;
+        self.unit_of.push(self.units.len());
+        self.units.push(Source {
+            path: CORE_PATH.into(),
+            abs: CORE_PATH.into(),
+            rel: CORE_PATH.into(),
+            parent: None,
+            origin: mir::Origin {
+                file: "<internal:core>".into(),
+                top: "<top (required)>".into(),
+                outer: std::sync::Arc::from([]),
+            },
+            unit,
+        });
+        Ok(())
+    }
+
     fn visit(
         &mut self,
         abs: PathBuf,
@@ -497,7 +522,24 @@ fn check_program(
             mir::lower_unit(&s.unit, c, &name, &s.origin, method_symbol)
         })
         .collect();
-    Ok((units, codegen::Program { exported, vtables }))
+    let class_names = class_names(&env);
+    Ok((
+        units,
+        codegen::Program {
+            exported,
+            vtables,
+            class_names,
+        },
+    ))
+}
+
+fn class_names(env: &types::Env) -> Vec<std::sync::Arc<str>> {
+    let mut names = vec![std::sync::Arc::<str>::from(""); env.preorder.len()];
+    for class in env.classes.iter().filter(|c| !c.module) {
+        let at = class.runtime_id - pleon_runtime::FIRST_USER_CLASS;
+        names[at as usize] = std::sync::Arc::from(&*class.name);
+    }
+    names
 }
 
 // Not only the entries calls may reach: a class no unit defines has none,
@@ -619,8 +661,12 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     let entry_rel = &program.units.last().expect("the entry is loaded").rel;
     // Not one glue.o per cache: concurrent builds of different entries would share it.
     let glue = obj_dir.join(format!("{}.glue.o", entry_rel.display()));
-    let inits: Vec<String> = units.iter().map(|u| u[0].name.clone()).collect();
-    cg.emit_glue(&inits, &shared.vtables, &glue)
+    // Not called: an init with nothing in it only costs a call at start-up.
+    let inits: Vec<String> = (units.iter())
+        .filter(|u| !u[0].only_returns())
+        .map(|u| u[0].name.clone())
+        .collect();
+    cg.emit_glue(&inits, &shared.vtables, &shared.class_names, &glue)
         .map_err(internal(glue.display()))?;
     objects.push(glue);
     SystemCcLinker

@@ -1,0 +1,2 @@
+tests/programs/raise_multiline.rb:1:in '<main>': line one (RuntimeError)
+line two

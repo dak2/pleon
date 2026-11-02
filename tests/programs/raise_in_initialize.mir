@@ -1,0 +1,48 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 24
+  v2 = const 63
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
+  call f1(v4, v0)
+  v5 = const "opened"
+  call.runtime puts_str(v5)
+  v6 = const -1
+  v7 = const 24
+  v8 = const 63
+  v9 = const class []
+  v10 = call.runtime alloc(v7, v8, v9)
+  site.set s1
+  call f1(v10, v6)
+  ret
+s0: tests/programs/raise_in_initialize.rb:8 <main>
+s1: tests/programs/raise_in_initialize.rb:10 <main>
+}
+fn Vault#initialize {
+b0(v0: Ptr, v1: I64):
+  v2 = const 0
+  v3 = icmp.slt v1, v2
+  br v3, b1, b2
+b1:
+  v4 = const "negative balance"
+  v5 = const 1
+  v6 = const 24
+  v7 = const 98
+  v8 = const class [0]
+  v9 = call.runtime alloc(v6, v7, v8)
+  ivar.set v9, 16, v4
+  v10 = const s0
+  call.runtime raise_object(v9, v10)
+  unreachable
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  ivar.set v0, 16, v1
+  ret
+s0: tests/programs/raise_in_initialize.rb:3 Vault#initialize (highlighted)
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

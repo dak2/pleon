@@ -372,7 +372,7 @@ mod tests {
             .emit_unit(&[f], &Default::default(), codegen::Artifact::Object, &unit)
             .unwrap();
         let glue = glue_object(&dir);
-        backend.emit_glue(&[init], &[], &glue).unwrap();
+        backend.emit_glue(&[init], &[], &[], &glue).unwrap();
         let job = LinkJob {
             objects: vec![unit, glue],
             runtime: test_runtime(),
