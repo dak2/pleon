@@ -28,13 +28,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::mir::{
-    self, BitOp, BlockId, Boxed, CmpOp, FOp, FUn, Function, Inst, RuntimeFn, Test, Value, Vtable,
+    self, BitOp, BlockId, Boxed, CmpOp, Effects, FOp, FUn, Function, Inst, RuntimeFn, Test, Value,
+    Vtable,
 };
 use crate::types::Repr;
-
-const INACCESSIBLE_MEM_SHIFT: u64 = 2;
-const MOD_REF: u64 = 0b11;
-const INACCESSIBLE_MEM_READWRITE: u64 = MOD_REF << INACCESSIBLE_MEM_SHIFT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptLevel {
@@ -48,6 +45,12 @@ pub fn method_symbol(class: &str, method: &str, singleton: bool) -> String {
 }
 
 const UNIT_PREFIX: &str = "_PLEONunit$";
+
+const MEMORY_NONE: u64 = 0;
+const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
+const INACCESSIBLE_MEM_SHIFT: u64 = 2;
+const MOD_REF: u64 = 0b11;
+const INACCESSIBLE_MEM_READWRITE: u64 = MOD_REF << INACCESSIBLE_MEM_SHIFT;
 
 pub fn unit_symbol(path: &str) -> String {
     format!("{UNIT_PREFIX}{}", escape(path))
@@ -578,29 +581,50 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         {
             self.add_zeroext(f, i as u32);
         }
+        // Not unwinding: raising exits the process, and a Rust panic aborts at
+        // the `extern "C"` boundary.
+        self.add_attr(f, "nounwind");
         if rf.noreturn() {
             self.add_attr(f, "noreturn");
             self.add_attr(f, "cold");
         }
-        if rf.inaccessible_only() {
-            self.add_attr(f, "nounwind");
+        // Not `willreturn` for inaccessible memory: the overflow exit lives there.
+        let (memory, returns, speculatable) = match rf.effects() {
+            Effects::Pure => (Some(MEMORY_NONE), true, true),
+            Effects::ReadOnly => (Some(MEMORY_READ), true, false),
+            Effects::Inaccessible => (Some(INACCESSIBLE_MEM_READWRITE), false, false),
+            Effects::Any => (None, false, false),
+        };
+        if let Some(memory) = memory {
             let kind = Attribute::get_named_enum_kind_id("memory");
             f.add_attribute(
                 AttributeLoc::Function,
-                self.ctx
-                    .create_enum_attribute(kind, INACCESSIBLE_MEM_READWRITE),
+                self.ctx.create_enum_attribute(kind, memory),
             );
         }
-        if rf.returns_slot() {
-            self.add_attr(f, "nounwind");
+        if returns {
+            self.add_attr(f, "willreturn");
+        }
+        if speculatable {
+            self.add_attr(f, "speculatable");
+        }
+        if rf.ret().is_some() {
             self.add_value_attr(f, AttributeLoc::Return, "noundef", 0);
+        }
+        for &i in rf.nonnull_params() {
+            self.add_value_attr(f, AttributeLoc::Param(i), "noundef", 0);
+            self.add_value_attr(f, AttributeLoc::Param(i), "nonnull", 0);
+        }
+        if rf.returns_slot() {
             self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
             self.add_value_attr(f, AttributeLoc::Return, "align", 8);
             self.add_value_attr(f, AttributeLoc::Return, "dereferenceable", 8);
-            self.add_value_attr(f, AttributeLoc::Param(0), "noundef", 0);
-            self.add_value_attr(f, AttributeLoc::Param(0), "nonnull", 0);
             self.add_value_attr(f, AttributeLoc::Param(1), "noundef", 0);
             self.add_value_attr(f, AttributeLoc::Param(2), "noundef", 0);
+        }
+        if rf.fresh() {
+            self.add_value_attr(f, AttributeLoc::Return, "noalias", 0);
+            self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
         }
         self.runtime_fns[rf as usize] = Some(f);
         f
@@ -2163,6 +2187,120 @@ mod tests {
             .collect();
         assert_eq!(global.len(), 1, "{global:?}");
         assert!(global[0].ends_with(&init), "{global:?}");
+    }
+
+    #[test]
+    fn runtime_declarations_tell_llvm_what_they_touch() {
+        let mut f = Function::new(method_symbol("Object", "attrs", false));
+        let (i, x, s) = (
+            f.new_value(Repr::I64),
+            f.new_value(Repr::F64),
+            f.new_value(Repr::Ptr),
+        );
+        let raw = f.new_value(Repr::Raw);
+        let call = |f: &mut Function, func: RuntimeFn, args: &[Value]| Inst::CallRuntime {
+            dst: func.ret().map(|r| f.new_value(r)),
+            func,
+            args: args.iter().copied().collect(),
+        };
+        f.blocks[0].params = smallvec::smallvec![i, x, s, raw];
+        let insts = vec![
+            call(&mut f, RuntimeFn::IntFloatCmp, &[i, x]),
+            call(&mut f, RuntimeFn::StrEq, &[s, s]),
+            call(&mut f, RuntimeFn::Alloc, &[i, i, raw]),
+            call(&mut f, RuntimeFn::PutsI64, &[i]),
+            call(&mut f, RuntimeFn::RangeSum, &[i, i]),
+            call(&mut f, RuntimeFn::HashFind, &[s, i]),
+            call(&mut f, RuntimeFn::ArraySlot, &[s, i, i]),
+            call(&mut f, RuntimeFn::FloatToI, &[x]),
+            call(&mut f, RuntimeFn::StrConcat, &[s, s]),
+            call(&mut f, RuntimeFn::StepError, &[i]),
+            Inst::Unreachable,
+        ];
+        f.blocks[0].insts = insts;
+        let program = Program {
+            exported: FxHashSet::default(),
+            vtables: Vec::new(),
+        };
+        let bytes = emit_bytes(OptLevel::Debug, |c, out| {
+            c.emit_unit(&[f], &program, Artifact::Ir, out)
+        })
+        .unwrap();
+        let ir = String::from_utf8(bytes).unwrap();
+        let attrs = |name: &str| {
+            let decl = ir
+                .lines()
+                .find(|l| l.starts_with("declare") && l.contains(name))
+                .unwrap();
+            let group = decl.rsplit('#').next().unwrap();
+            let line = ir
+                .lines()
+                .find(|l| l.starts_with(&format!("attributes #{group} ")))
+                .unwrap();
+            (decl.to_string(), line.to_string())
+        };
+        let (_, cmp) = attrs("@pleon_rt_int_float_cmp");
+        assert!(
+            cmp.contains("memory(none)")
+                && cmp.contains("willreturn")
+                && cmp.contains("speculatable"),
+            "{cmp}"
+        );
+        let (eq_decl, eq) = attrs("@pleon_rt_str_eq");
+        assert!(
+            eq.contains("memory(read)")
+                && !eq.contains("target_mem")
+                && eq.contains("nounwind")
+                && !eq.contains("speculatable"),
+            "{eq}"
+        );
+        assert!(
+            eq_decl
+                .contains("noundef i8 @pleon_rt_str_eq(ptr noundef nonnull, ptr noundef nonnull)"),
+            "{eq_decl}"
+        );
+        let (alloc, alloc_attrs) = attrs("@pleon_rt_alloc");
+        assert!(
+            alloc.contains("noalias noundef nonnull ptr @pleon_rt_alloc"),
+            "{alloc}"
+        );
+        assert!(!alloc_attrs.contains("memory("), "{alloc_attrs}");
+        let (_, puts) = attrs("@pleon_rt_puts_i64");
+        assert!(
+            puts.contains("nounwind") && !puts.contains("willreturn"),
+            "{puts}"
+        );
+        let (_, sum) = attrs("@pleon_rt_range_sum");
+        assert!(
+            sum.contains("memory(inaccessiblemem: readwrite)") && !sum.contains("willreturn"),
+            "{sum}"
+        );
+        let (slot, _) = attrs("@pleon_rt_array_slot");
+        assert!(
+            slot.contains("noundef nonnull align 8 dereferenceable(8) ptr @pleon_rt_array_slot"),
+            "{slot}"
+        );
+        let (find_decl, find) = attrs("@pleon_rt_hash_find");
+        assert!(
+            find_decl.contains("noundef i64 @pleon_rt_hash_find"),
+            "{find_decl}"
+        );
+        assert!(
+            find.contains("memory(read") && !find.contains("write") && find.contains("willreturn"),
+            "{find}"
+        );
+        let (_, to_i) = attrs("@pleon_rt_float_to_i");
+        assert!(
+            to_i.contains("memory(inaccessiblemem: readwrite)") && !to_i.contains("willreturn"),
+            "{to_i}"
+        );
+        let (_, step) = attrs("@pleon_rt_step_error");
+        assert!(
+            step.contains("noreturn") && step.contains("cold") && step.contains("nounwind"),
+            "{step}"
+        );
+        let (concat, _) = attrs("@pleon_rt_str_concat");
+        assert!(!concat.contains("noalias"), "{concat}");
     }
 
     #[test]

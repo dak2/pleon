@@ -238,8 +238,48 @@ impl RuntimeFn {
         )
     }
 
-    pub fn inaccessible_only(self) -> bool {
-        matches!(self, RuntimeFn::RangeSum)
+    // Not for one that can exit or collect: LLVM would drop, merge or move
+    // calls past stores that a collection or an exit can observe.
+    pub fn effects(self) -> Effects {
+        match self {
+            RuntimeFn::IntFloatCmp => Effects::Pure,
+            RuntimeFn::StrEq
+            | RuntimeFn::StrLength
+            | RuntimeFn::HashFind
+            | RuntimeFn::HashFindObj => Effects::ReadOnly,
+            RuntimeFn::RangeSum | RuntimeFn::FloatToI => Effects::Inaccessible,
+            _ => Effects::Any,
+        }
+    }
+
+    pub fn fresh(self) -> bool {
+        matches!(
+            self,
+            RuntimeFn::IntToS
+                | RuntimeFn::StrBufNew
+                | RuntimeFn::StrBufFinish
+                | RuntimeFn::Alloc
+                | RuntimeFn::ArrayNew
+                | RuntimeFn::ArrayWithCapacity
+                | RuntimeFn::BoxInt
+                | RuntimeFn::FloatToS
+                | RuntimeFn::SymToS
+                | RuntimeFn::HashNew
+                | RuntimeFn::HashKeys
+                | RuntimeFn::HashValues
+                | RuntimeFn::RangeToA
+        )
+    }
+
+    pub fn nonnull_params(self) -> &'static [u32] {
+        match self {
+            RuntimeFn::StrEq => &[0, 1],
+            RuntimeFn::StrLength
+            | RuntimeFn::HashFind
+            | RuntimeFn::HashFindObj
+            | RuntimeFn::ArraySlot => &[0],
+            _ => &[],
+        }
     }
 
     pub fn returns_slot(self) -> bool {
@@ -263,6 +303,14 @@ impl RuntimeFn {
     fn name(self) -> &'static str {
         self.symbol().trim_start_matches("pleon_rt_")
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effects {
+    Pure,
+    ReadOnly,
+    Inaccessible,
+    Any,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5461,6 +5509,74 @@ pub mod tests {
     use std::path::Path;
 
     use super::*;
+
+    const ALL_RUNTIME_FNS: [RuntimeFn; RuntimeFn::COUNT] = [
+        RuntimeFn::Init,
+        RuntimeFn::Shutdown,
+        RuntimeFn::PutsI64,
+        RuntimeFn::PutsBool,
+        RuntimeFn::PutsStr,
+        RuntimeFn::StrConcat,
+        RuntimeFn::StrEq,
+        RuntimeFn::StrLength,
+        RuntimeFn::IntToS,
+        RuntimeFn::StrBufNew,
+        RuntimeFn::StrBufPushStr,
+        RuntimeFn::StrBufPushInt,
+        RuntimeFn::StrBufFinish,
+        RuntimeFn::IntegerOverflow,
+        RuntimeFn::ZeroDivision,
+        RuntimeFn::Alloc,
+        RuntimeFn::ArrayNew,
+        RuntimeFn::ArrayWithCapacity,
+        RuntimeFn::ArrayGrow,
+        RuntimeFn::IndexError,
+        RuntimeFn::PutsArray,
+        RuntimeFn::BoxInt,
+        RuntimeFn::PutsTagged,
+        RuntimeFn::PutsF64,
+        RuntimeFn::FloatToS,
+        RuntimeFn::FloatToI,
+        RuntimeFn::IntFloatCmp,
+        RuntimeFn::StrBufPushFloat,
+        RuntimeFn::MathDomain,
+        RuntimeFn::SymToS,
+        RuntimeFn::HashNew,
+        RuntimeFn::HashFind,
+        RuntimeFn::HashFindObj,
+        RuntimeFn::HashInsert,
+        RuntimeFn::HashInsertObj,
+        RuntimeFn::HashRemoveAt,
+        RuntimeFn::HashKeys,
+        RuntimeFn::HashValues,
+        RuntimeFn::KeyError,
+        RuntimeFn::KeyErrorObj,
+        RuntimeFn::RangeToA,
+        RuntimeFn::RangeSum,
+        RuntimeFn::StepError,
+        RuntimeFn::ArraySlot,
+        RuntimeFn::NegativeSize,
+    ];
+
+    #[test]
+    fn runtime_fn_attributes_never_contradict_each_other() {
+        for func in ALL_RUNTIME_FNS {
+            if func.effects() != Effects::Any {
+                assert!(!func.may_collect(), "{func:?} collects");
+                assert!(!func.noreturn(), "{func:?} does not return");
+            }
+            if func.fresh() {
+                assert!(
+                    matches!(func.ret(), Some(Repr::Ptr | Repr::Raw)),
+                    "{func:?} is fresh without a pointer result"
+                );
+            }
+            if func.noreturn() {
+                assert_eq!(func.effects(), Effects::Any, "{func:?}");
+                assert!(func.ret().is_none(), "{func:?} returns a value");
+            }
+        }
+    }
 
     pub fn puts_sum(name: &str, a: i64, b: i64) -> Function {
         let mut f = Function::new(name);
