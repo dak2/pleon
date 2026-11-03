@@ -1,0 +1,58 @@
+fn main {
+b0:
+  v0 = const "bye"
+  v1 = const s0
+  call.runtime abort(v0, v1)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v2 = exc.class
+  v3 = const 91
+  v4 = const 1
+  v5 = isub.wrap v2, v3
+  v6 = icmp.ult v5, v4
+  br v6, b4, b5
+b4:
+  v7 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v8 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v7)
+  site.set s1
+  v9 = call f1(v7)
+  v10 = exc.pending
+  br v10, b8, b9
+b8:
+  jump b10
+b9:
+  call.runtime puts_i64(v9)
+  v11 = call.runtime exc_message(v7)
+  call.runtime puts_str(v11)
+  call.runtime errinfo_set(v8)
+  jump b11
+b10:
+  call.runtime errinfo_set(v8)
+  jump b6
+b11:
+  v12 = const "out"
+  call.runtime puts_str(v12)
+  v13 = const "really"
+  v14 = const s2
+  call.runtime abort(v13, v14)
+  jump b6
+b12:
+  unreachable
+b13:
+  unreachable
+s0: tests/programs/abort_message.rb:2 <main>
+s1: tests/programs/abort_message.rb:4 <main>
+s2: tests/programs/abort_message.rb:8 <main>
+}
+extern fn SystemExit#status(Ptr) -> I64

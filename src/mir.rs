@@ -101,10 +101,13 @@ pub enum RuntimeFn {
     Reraise,
     ClassName,
     PutsClass,
+    Exit,
+    Abort,
+    ExitNow,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 54;
+    pub const COUNT: usize = 57;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -162,6 +165,9 @@ impl RuntimeFn {
             RuntimeFn::Reraise => "pleon_rt_reraise",
             RuntimeFn::ClassName => "pleon_rt_class_name",
             RuntimeFn::PutsClass => "pleon_rt_puts_class",
+            RuntimeFn::Exit => "pleon_rt_exit",
+            RuntimeFn::Abort => "pleon_rt_abort",
+            RuntimeFn::ExitNow => "pleon_rt_exit_now",
         }
     }
 
@@ -220,6 +226,9 @@ impl RuntimeFn {
             RuntimeFn::Reraise => sig(&[], None).raises(),
             RuntimeFn::ClassName => sig(&[I64], Some(Ptr)),
             RuntimeFn::PutsClass => sig(&[I64], None),
+            RuntimeFn::Exit => sig(&[I64], None).raises(),
+            RuntimeFn::Abort => sig(&[Ptr], None).raises(),
+            RuntimeFn::ExitNow => sig(&[I64], None).exits(),
         }
     }
 
@@ -318,6 +327,10 @@ impl RuntimeFn {
         self.signature().noreturn
     }
 
+    pub fn exits(self) -> bool {
+        self.signature().exits
+    }
+
     pub fn takes_site(self) -> bool {
         self.signature().site
     }
@@ -336,6 +349,7 @@ impl RuntimeFn {
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
             RuntimeFn::StepError | RuntimeFn::NegativeSize => KIND_ARGUMENT,
             RuntimeFn::MathDomain => KIND_MATH_DOMAIN,
+            RuntimeFn::Exit | RuntimeFn::Abort => KIND_SYSTEM_EXIT,
             _ => return None,
         })
     }
@@ -355,6 +369,7 @@ pub struct Sig {
     pub ret: Option<Repr>,
     pub site: bool,
     pub noreturn: bool,
+    pub exits: bool,
     pub effects: Effects,
 }
 
@@ -365,6 +380,7 @@ impl Sig {
             ret,
             site: false,
             noreturn: false,
+            exits: false,
             effects: Effects::Any,
         }
     }
@@ -377,6 +393,12 @@ impl Sig {
     const fn raises(mut self) -> Sig {
         self.noreturn = true;
         self.site()
+    }
+
+    // Not `raises`: nothing may catch it, so no handler looks for it.
+    const fn exits(mut self) -> Sig {
+        self.exits = true;
+        self
     }
 
     // Not for one that can raise or collect: LLVM would drop, merge or move
@@ -2704,6 +2726,13 @@ const CELL_SLOT: u32 = 16;
 // exception a clause handles.
 const CURRENT_EXCEPTION: &[u8] = b"$!";
 
+fn exit_fn(exit: front::Exit) -> RuntimeFn {
+    match exit {
+        front::Exit::Now => RuntimeFn::ExitNow,
+        _ => RuntimeFn::Exit,
+    }
+}
+
 // Whether code run while an exception is handled may observe `$!`: it reads
 // it, raises (the new exception's cause), or calls what might do either.
 fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
@@ -4273,6 +4302,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(raise) = raise {
             return self.raise_(node, &call, raise);
         }
+        if let Some(exit) = front::exit_call(&call) {
+            return self.exit_(&call, exit);
+        }
         let res = self.table.calls.get(&id);
         if res.map(|r| r.method) == Some(MethodId::ARRAY_NEW) {
             return self.array_new(node, &call);
@@ -5581,6 +5613,50 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::ClassName,
             args: smallvec![id],
         })
+    }
+
+    fn exit_(&mut self, call: &ruby_prism::CallNode<'pr>, exit: front::Exit) -> Option<Value> {
+        let arg = front::arg_values(call).next();
+        let arg = arg.map(|a| (self.expr(&a), self.ty(&a)));
+        let (func, val) = match (exit, arg) {
+            (front::Exit::Abort, a) => {
+                let msg = a.and_then(|(v, _)| v);
+                let msg =
+                    msg.unwrap_or_else(|| self.value(Repr::Ptr, |dst| Inst::ConstNil { dst }));
+                (RuntimeFn::Abort, msg)
+            }
+            (_, Some((Some(v), Ty::Bool))) => {
+                let ok = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                let failed = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+                let status = self.value(Repr::I64, |dst| Inst::Select {
+                    dst,
+                    cond: v,
+                    a: ok,
+                    b: failed,
+                });
+                (exit_fn(exit), status)
+            }
+            (_, Some((Some(v), _))) => (exit_fn(exit), v),
+            (_, _) => {
+                let val = i64::from(exit == front::Exit::Now);
+                let status = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+                (exit_fn(exit), status)
+            }
+        };
+        let mut args: Args = smallvec![val];
+        if func.takes_site() {
+            let site = self.raise_site(None);
+            args.push(self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site }));
+        }
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func,
+            args,
+        });
+        self.push(Inst::Unreachable);
+        self.cur = self.f.new_block();
+        self.live = false;
+        None
     }
 
     fn current_exception(&self) -> Value {
@@ -7266,6 +7342,9 @@ pub mod tests {
         RuntimeFn::Reraise,
         RuntimeFn::ClassName,
         RuntimeFn::PutsClass,
+        RuntimeFn::Exit,
+        RuntimeFn::Abort,
+        RuntimeFn::ExitNow,
     ];
 
     #[test]

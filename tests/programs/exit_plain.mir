@@ -1,0 +1,12 @@
+fn main {
+b0:
+  v0 = const "done"
+  call.runtime puts_str(v0)
+  v1 = const 5
+  v2 = const s0
+  call.runtime exit(v1, v2)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/exit_plain.rb:2 <main>
+}

@@ -750,6 +750,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             }
             self.add_attr(f, "cold");
         }
+        if rf.exits() {
+            self.add_attr(f, "noreturn");
+            self.add_attr(f, "cold");
+        }
         // Not `willreturn` for inaccessible memory: the overflow exit lives there.
         let (memory, returns, speculatable) = match rf.effects() {
             Effects::Pure => (Some(MEMORY_NONE), true, true),

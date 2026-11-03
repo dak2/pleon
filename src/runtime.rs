@@ -313,6 +313,10 @@ pub unsafe extern "C" fn pleon_rt_raise_object(
         if exc::rescuing() {
             return exc::raise_object(exception, site, frame);
         }
+        if let Some(status) = exc::exit_status(exception) {
+            pleon_rt_shutdown();
+            std::process::exit(status as i32);
+        }
         let class = class_name((*exception).class_id);
         let slot = exception.cast::<u8>().add(size_of::<Header>());
         let message = *slot.cast::<*const RString>();

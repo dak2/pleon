@@ -370,6 +370,7 @@ dependencies = [
  "clap",
  "inkwell",
  "itoa",
+ "libc",
  "mimalloc",
  "object",
  "ruby-prism",

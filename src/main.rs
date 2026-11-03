@@ -539,15 +539,31 @@ fn check_program(
 
 // What the runtime needs to build each error it raises itself.
 fn exc_kinds(env: &types::Env) -> Result<Vec<codegen::ExcKind>, Failure> {
-    use pleon_runtime::exc::{BACKTRACE_OFFSET, MESSAGE_OFFSET};
+    use pleon_runtime::exc::{BACKTRACE_OFFSET, CAUSE_OFFSET, MESSAGE_OFFSET, STATUS_OFFSET};
     let exception = env
         .class_named("Exception")
         .expect("the core library declares it");
     let e = env.class(exception);
     let at = |name: &[u8]| e.ivar(name).and_then(|i| i.offset);
-    if at(b"@message") != Some(MESSAGE_OFFSET) || at(b"@__backtrace") != Some(BACKTRACE_OFFSET) {
+    if at(b"@message") != Some(MESSAGE_OFFSET)
+        || at(b"@__backtrace") != Some(BACKTRACE_OFFSET)
+        || at(b"@__cause") != Some(CAUSE_OFFSET)
+    {
         return Err(Failure::Internal(
             "core library: Exception's layout moved".into(),
+        ));
+    }
+    let system_exit = env
+        .class_named("SystemExit")
+        .expect("the core library declares it");
+    if env
+        .class(system_exit)
+        .ivar(b"@status")
+        .and_then(|i| i.offset)
+        != Some(STATUS_OFFSET)
+    {
+        return Err(Failure::Internal(
+            "core library: SystemExit's layout moved".into(),
         ));
     }
     Ok((pleon_runtime::EXC_KINDS.iter())

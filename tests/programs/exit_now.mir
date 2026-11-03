@@ -1,0 +1,12 @@
+fn main {
+b0:
+  v0 = const "a"
+  call.runtime puts_str(v0)
+  v1 = const 4
+  call.runtime exit_now(v1)
+  unreachable
+b1:
+  unreachable
+b2:
+  unreachable
+}

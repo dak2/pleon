@@ -2033,6 +2033,35 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(Ty::Nil)
     }
 
+    fn exit_(&mut self, node: &Node<'_>, exit: front::Exit, args: &[Node<'_>]) -> Option<Ty> {
+        let name = match exit {
+            front::Exit::Raise => "exit",
+            front::Exit::Now => "exit!",
+            front::Exit::Abort => "abort",
+        };
+        let ty = match args {
+            [] => None,
+            [a] => Some((self.expr(a, true)?, a)),
+            _ => return self.error(node, format!("`{name}` takes at most one argument")),
+        };
+        match (exit, ty) {
+            (_, None)
+            | (front::Exit::Raise | front::Exit::Now, Some((Ty::Int | Ty::Bool, _)))
+            | (front::Exit::Abort, Some((Ty::String, _))) => {}
+            (_, Some((ty, a))) => {
+                let want = if exit == front::Exit::Abort {
+                    "a String"
+                } else {
+                    "an Integer or a bool"
+                };
+                let msg = format!("`{name}` takes {want}, got {}", self.env.ruby_name(&ty));
+                return self.error(a, msg);
+            }
+        }
+        self.reachable = false;
+        Some(Ty::Nil)
+    }
+
     // Not for an `initialize` a program defines: only the core one is known to
     // do nothing but store the message.
     fn core_message_slot(&self, node: &Node<'_>, c: ClassId) -> Option<u32> {
@@ -2353,6 +2382,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                     self.math_sqrt(node, &args)?
                 } else if front::is_raise(&call) {
                     self.raise_(node, &args)?
+                } else if let Some(exit) = front::exit_call(&call) {
+                    self.exit_(node, exit, &args)?
                 } else if front::class_call(&call)
                     && receiver
                         .as_ref()

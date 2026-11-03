@@ -17,7 +17,7 @@ use crate::{
 
 // The errors the runtime raises itself, by kind: the glue lists each one's
 // class, which the program numbers.
-pub const EXC_KINDS: [&str; 8] = [
+pub const EXC_KINDS: [&str; 9] = [
     "RangeError",
     "ZeroDivisionError",
     "IndexError",
@@ -26,6 +26,7 @@ pub const EXC_KINDS: [&str; 8] = [
     "FloatDomainError",
     "Math::DomainError",
     "RuntimeError",
+    "SystemExit",
 ];
 pub const KIND_RANGE: usize = 0;
 pub const KIND_ZERO_DIVISION: usize = 1;
@@ -35,11 +36,14 @@ pub const KIND_ARGUMENT: usize = 4;
 pub const KIND_FLOAT_DOMAIN: usize = 5;
 pub const KIND_MATH_DOMAIN: usize = 6;
 pub const KIND_RUNTIME: usize = 7;
+pub const KIND_SYSTEM_EXIT: usize = 8;
 
 // Byte offsets of `Exception`'s `@message`, `@__backtrace` and `@__cause`.
 pub const MESSAGE_OFFSET: u32 = 16;
 pub const BACKTRACE_OFFSET: u32 = 24;
 pub const CAUSE_OFFSET: u32 = 32;
+// `SystemExit`'s `@status`, its first ivar after `Exception`'s.
+pub const STATUS_OFFSET: u32 = 40;
 
 /// What the runtime needs to build an exception of one kind.
 #[repr(C)]
@@ -87,6 +91,8 @@ struct Pending {
     // For a runtime error without its object yet.
     cause: *mut Header,
     kind: usize,
+    // The exit status, when `kind` is `KIND_SYSTEM_EXIT`.
+    status: i64,
     message: String,
     note: *const u8,
     frames: Vec<*const SiteFrame>,
@@ -102,6 +108,7 @@ static PENDING: Global = Global(UnsafeCell::new(Pending {
     errinfo: std::ptr::null_mut(),
     cause: std::ptr::null_mut(),
     kind: 0,
+    status: 0,
     message: String::new(),
     note: std::ptr::null(),
     frames: Vec::new(),
@@ -277,6 +284,9 @@ unsafe fn materialize() -> *mut Header {
             (*p).message = message;
             *slot(obj, MESSAGE_OFFSET) = msg.cast();
             *slot(obj, CAUSE_OFFSET) = std::mem::replace(&mut (*p).cause, std::ptr::null_mut());
+            if (*p).kind == KIND_SYSTEM_EXIT {
+                *obj.cast::<u8>().add(STATUS_OFFSET as usize).cast::<i64>() = (*p).status;
+            }
         }
         let obj = (*p).obj;
         if (*slot(obj, BACKTRACE_OFFSET)).is_null() {
@@ -329,6 +339,88 @@ pub unsafe extern "C" fn pleon_rt_exc_restore(obj: *mut Header) {
     }
 }
 
+/// The status an uncaught exception ends the process with, if it is a
+/// `SystemExit`, which exits without a report.
+///
+/// # Safety
+/// `obj` must be a live exception.
+// Not its subclasses: a program would have to declare them, and none does yet.
+pub unsafe fn exit_status(obj: *mut Header) -> Option<i64> {
+    let id = kind_class(KIND_SYSTEM_EXIT);
+    // SAFETY: the caller passes a live exception; a SystemExit has `@status`.
+    unsafe {
+        (!obj.is_null() && id != 0 && (*obj).class_id == id)
+            .then(|| *obj.cast::<u8>().add(STATUS_OFFSET as usize).cast::<i64>())
+    }
+}
+
+fn exit_now(status: i64) -> ! {
+    crate::pleon_rt_shutdown();
+    std::process::exit(status as i32)
+}
+
+/// `exit(status)`: raises SystemExit so `ensure` runs and `rescue
+/// SystemExit` may catch it.
+///
+/// # Safety
+/// `site` and `frame` as for `crate::raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_exit(status: i64, site: *const Site, frame: *const Frame) {
+    if !rescuing() || kind_class(KIND_SYSTEM_EXIT) == 0 {
+        exit_now(status);
+    }
+    // SAFETY: single-threaded; the caller passes its site and frame.
+    unsafe {
+        (*pending()).status = status;
+        raise_kind(site, frame, KIND_SYSTEM_EXIT, format_args!("exit"));
+    }
+}
+
+/// `abort(msg)`: prints `msg`, then exits with status 1 the way `exit` does.
+///
+/// # Safety
+/// `msg` must be null or a String, and `site` and `frame` as for `crate::raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_abort(
+    msg: *const RString,
+    site: *const Site,
+    frame: *const Frame,
+) {
+    let text: std::borrow::Cow<'_, str> = if msg.is_null() {
+        // SAFETY: `$!` is null or a live exception.
+        let errinfo = unsafe { (*pending()).errinfo };
+        if !errinfo.is_null() {
+            let mut out = Vec::new();
+            // SAFETY: `errinfo` is a live exception.
+            unsafe { report_cause(errinfo, &mut out) };
+            let _ = std::io::stderr().write_all(&out);
+        }
+        "exit".into()
+    } else {
+        // SAFETY: the caller passes a String.
+        let bytes = unsafe { RString::bytes(msg) };
+        let mut err = std::io::stderr().lock();
+        let _ = err.write_all(bytes);
+        let _ = err.write_all(b"\n");
+        String::from_utf8_lossy(bytes)
+    };
+    if !rescuing() || kind_class(KIND_SYSTEM_EXIT) == 0 {
+        exit_now(1);
+    }
+    // SAFETY: single-threaded; the caller passes its site and frame.
+    unsafe {
+        (*pending()).status = 1;
+        raise_kind(site, frame, KIND_SYSTEM_EXIT, format_args!("{text}"));
+    }
+}
+
+/// `exit!(status)`: no `ensure`, no flush.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_exit_now(status: i64) -> ! {
+    // SAFETY: ends the process.
+    unsafe { libc::_exit(status as i32) }
+}
+
 /// Bare `raise`: `$!` again, or a RuntimeError when nothing is handled.
 ///
 /// # Safety
@@ -369,6 +461,13 @@ pub unsafe extern "C" fn pleon_rt_exc_message(obj: *mut Header) -> *mut RString 
 pub extern "C" fn pleon_rt_uncaught() -> ! {
     // SAFETY: single-threaded, and reporting never collects.
     let p = unsafe { &*pending() };
+    if p.obj.is_null() && p.kind == KIND_SYSTEM_EXIT {
+        exit_now(p.status);
+    }
+    // SAFETY: the pending object is null or a live exception.
+    if let Some(status) = unsafe { exit_status(p.obj) } {
+        exit_now(status);
+    }
     let (class, mut message, blank) = if p.obj.is_null() {
         (
             EXC_KINDS[p.kind],

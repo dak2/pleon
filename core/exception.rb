@@ -29,6 +29,18 @@ class Interrupt < SignalException
 end
 
 class SystemExit < Exception
+  def initialize(message = "exit")
+    @status = 0
+    super(message)
+  end
+
+  def status
+    @status
+  end
+
+  def success?
+    @status == 0
+  end
 end
 
 class SystemStackError < Exception
