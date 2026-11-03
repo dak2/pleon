@@ -1,0 +1,17 @@
+RsError
+RsDbError
+RsDbError < RsError
+true
+false
+true
+RsError
+RsError
+RsDbError: child
+true
+IndexError
+RsDbError
+true
+RsDbError
+RsDbError
+RsDbError
+RxFirst

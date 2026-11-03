@@ -129,6 +129,9 @@ impl MethodId {
     pub const ARRAY_NEW: MethodId = MethodId(93);
     pub const EXCEPTION_MESSAGE: MethodId = MethodId(94);
     pub const EXCEPTION_CAUSE: MethodId = MethodId(95);
+    pub const OBJECT_CLASS: MethodId = MethodId(96);
+    pub const CLASS_NAME: MethodId = MethodId(97);
+    pub const CLASS_EQ: MethodId = MethodId(98);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -248,6 +251,7 @@ pub const PUTS_ARRAY: u32 = 3;
 pub const PUTS_UNION: u32 = 4;
 pub const PUTS_FLOAT: u32 = 5;
 pub const PUTS_SYMBOL: u32 = 6;
+pub const PUTS_CLASS: u32 = 7;
 
 pub const WITH_SAME: u32 = 0;
 pub const WITH_OTHER: u32 = 1;
@@ -770,6 +774,8 @@ pub struct TypeTable {
     pub zsupers: FxHashMap<NodeId, Box<[Passed]>>,
     // Calls to a generic method: the instance each reaches.
     pub instance_calls: FxHashMap<NodeId, u32>,
+    // Class names read as values: each class's run-time ID.
+    pub class_values: FxHashMap<NodeId, (u32, Rc<str>)>,
 }
 
 #[derive(Debug)]
@@ -2047,6 +2053,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    fn class_value(&self, name: &[u8]) -> Option<ClassId> {
+        if self.locals.index.contains_key(name) {
+            return None;
+        }
+        let c = self.env.class_named(&String::from_utf8_lossy(name))?;
+        (!self.env.class(c).module).then_some(c)
+    }
+
     fn exception(&self) -> ClassId {
         (self.env.class_named("Exception")).expect("the core library declares it")
     }
@@ -2130,7 +2144,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                         .and_then(|s| s.body().first());
                     match embedded.map(|e| (self.expr(&e, true), e)) {
                         None => {}
-                        Some((Some(Ty::Int | Ty::Float | Ty::String | Ty::Symbol), _)) => {}
+                        Some((
+                            Some(Ty::Int | Ty::Float | Ty::String | Ty::Symbol | Ty::Class(_)),
+                            _,
+                        )) => {}
                         Some((Some(ty), e)) => {
                             let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
                             ok = self.error::<()>(&e, msg).is_some();
@@ -2184,13 +2201,20 @@ impl<'a, 'u> Checker<'a, 'u> {
                     return self.error(node, msg);
                 }
                 self.local_write(node, name, w.value())?
+            } else if let Some(c) =
+                (node.as_constant_read_node()).and_then(|r| self.class_value(r.name().as_slice()))
+            {
+                let class = self.env.class(c);
+                let value = (class.runtime_id, Rc::clone(&class.name));
+                record(&mut self.checked.table.class_values, node, value);
+                Ty::Class(c)
             } else if let Some(r) = node.as_constant_read_node() {
                 let name = r.name().as_slice();
                 if !self.locals.index.contains_key(name) {
                     let name = String::from_utf8_lossy(name);
                     let msg = match self.env.class_named(&name) {
                         Some(_) => {
-                            format!("`{name}` is a class; only `{name}.new` is supported on it yet")
+                            format!("`{name}` is a module; only calls on it are supported yet")
                         }
                         None if &*name == "Array" => {
                             "only `Array.new` is supported on `Array` yet".to_string()
@@ -3211,6 +3235,27 @@ impl<'a, 'u> Checker<'a, 'u> {
             (method, 0, Arc::clone(&decl.sig))
         } else if let (Some(_), "nil?", []) = (&site.receiver, name, args) {
             (MethodId::NIL_P, 0, self.sigs.get(None, &Ty::Bool))
+        } else if let (Some(r), "class", []) = (&site.receiver, name, args)
+            && let Some(c) = env.common_class(r)
+        {
+            (
+                MethodId::OBJECT_CLASS,
+                0,
+                self.sigs.get(None, &Ty::Class(c)),
+            )
+        } else if let (Some(Ty::Class(_)), "name" | "to_s" | "inspect", []) =
+            (&site.receiver, name, args)
+        {
+            (MethodId::CLASS_NAME, 0, self.sigs.get(None, &Ty::String))
+        } else if let (Some(Ty::Class(_)), "==" | "!=", Some(arg @ Ty::Class(_))) =
+            (&site.receiver, name, &first)
+        {
+            let overload = u32::from(name == "!=");
+            (
+                MethodId::CLASS_EQ,
+                overload,
+                self.sigs.get(Some(arg), &Ty::Bool),
+            )
         } else if let (Some(r), "==" | "!=", [a]) = (&site.receiver, name, args)
             && a.as_nil_node().is_some()
             && r.has_nil()
@@ -3371,6 +3416,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                 0,
                 set_sig.unwrap_or_else(|| self.sigs.get_all(params, ret)),
             )
+        } else if let Some(class @ Ty::Class(_)) = first
+            .as_ref()
+            .filter(|_| site.receiver.is_none() && name == "puts")
+        {
+            let sig = self.sigs.get(Some(class), &Ty::Nil);
+            (MethodId::KERNEL_PUTS, PUTS_CLASS, sig)
         } else if let Some(array @ Ty::Array(_)) = first
             .as_ref()
             .filter(|_| site.receiver.is_none() && name == "puts")

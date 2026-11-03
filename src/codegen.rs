@@ -1279,6 +1279,20 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::ClassOf { dst, obj } => {
+                let p = self.get(*obj)?.into_pointer_value();
+                let at = self.field_ptr(p, offset_of!(Header, class_id))?;
+                let bd = self.b();
+                let id = bd.build_load(ctx.i32_type(), at, "").map_err(err)?;
+                if let Some(load) = id.as_instruction_value() {
+                    let kind = ctx.get_kind_id("invariant.load");
+                    (load.set_metadata(ctx.metadata_node(&[]), kind)).map_err(err)?;
+                }
+                let v = bd
+                    .build_int_z_extend(id.into_int_value(), i64t, "")
+                    .map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::IAddNsw { dst, a, b } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let v = self.b().build_int_nsw_add(a, b, "").map_err(err)?;
