@@ -1,0 +1,343 @@
+fn main {
+b0:
+  v0 = const 42
+  call.runtime puts_i64(v0)
+  v1 = const -7
+  call.runtime puts_i64(v1)
+  v2 = const 1.5
+  v3 = call.runtime float_to_s(v2)
+  call.runtime puts_str(v3)
+  v4 = const 1e20
+  v5 = call.runtime float_to_s(v4)
+  call.runtime puts_str(v5)
+  v6 = const true
+  br v6, b1, b2
+b1:
+  v7 = const "true"
+  jump b3(v7)
+b2:
+  v8 = const "false"
+  jump b3(v8)
+b3(v9: Ptr):
+  call.runtime puts_str(v9)
+  v10 = const false
+  br v10, b4, b5
+b4:
+  v11 = const "true"
+  jump b6(v11)
+b5:
+  v12 = const "false"
+  jump b6(v12)
+b6(v13: Ptr):
+  call.runtime puts_str(v13)
+  v14 = const "nil"
+  call.runtime puts_str(v14)
+  v15 = const "tab\there \"quoted\" \\ "
+  v16 = const 1
+  v17 = const 20
+  v18 = call.runtime strbuf_new(v17)
+  call.runtime strbuf_push_str(v18, v15)
+  call.runtime strbuf_push_int(v18, v16)
+  v19 = call.runtime strbuf_finish(v18)
+  v20 = call.runtime inspect_obj(v19)
+  call.runtime puts_str(v20)
+  v21 = const "\u{1b}[0m\u{1}"
+  v22 = call.runtime inspect_obj(v21)
+  call.runtime puts_str(v22)
+  v23 = const "#{x}"
+  v24 = const " #$ #@ #"
+  v25 = const 8
+  v26 = call.runtime strbuf_new(v25)
+  call.runtime strbuf_push_str(v26, v23)
+  call.runtime strbuf_push_str(v26, v24)
+  v27 = call.runtime strbuf_finish(v26)
+  v28 = call.runtime inspect_obj(v27)
+  call.runtime puts_str(v28)
+  v29 = const :"sym"
+  v30 = call.runtime inspect_obj(v29)
+  call.runtime puts_str(v30)
+  v31 = const :"two words"
+  v32 = call.runtime inspect_obj(v31)
+  call.runtime puts_str(v32)
+  v33 = const :"empty?"
+  v34 = call.runtime inspect_obj(v33)
+  call.runtime puts_str(v34)
+  v35 = const :"+"
+  v36 = call.runtime inspect_obj(v35)
+  call.runtime puts_str(v36)
+  v37 = const 1
+  v38 = const 2
+  v39 = const 3
+  v40 = const 3
+  v41 = const 0
+  v42 = call.runtime array_new(v40, v41)
+  array.init v42, 0, v37
+  array.init v42, 1, v38
+  array.init v42, 2, v39
+  v43 = call.runtime inspect_obj(v42)
+  call.runtime puts_str(v43)
+  v44 = const "a"
+  v45 = const "b"
+  v46 = const 2
+  v47 = const 2
+  v48 = call.runtime array_new(v46, v47)
+  array.init v48, 0, v44
+  array.init v48, 1, v45
+  v49 = call.runtime inspect_obj(v48)
+  call.runtime puts_str(v49)
+  v50 = const :"x"
+  v51 = const :"y"
+  v52 = const 2
+  v53 = const 2
+  v54 = call.runtime array_new(v52, v53)
+  array.init v54, 0, v50
+  array.init v54, 1, v51
+  v55 = call.runtime inspect_obj(v54)
+  call.runtime puts_str(v55)
+  v56 = const 1.5
+  v57 = const 2.0
+  v58 = const 2
+  v59 = const 6
+  v60 = call.runtime array_new(v58, v59)
+  array.init v60, 0, v56
+  array.init v60, 1, v57
+  v61 = call.runtime inspect_obj(v60)
+  call.runtime puts_str(v61)
+  v62 = const true
+  v63 = const false
+  v64 = const 2
+  v65 = const 1
+  v66 = call.runtime array_new(v64, v65)
+  array.init v66, 0, v62
+  array.init v66, 1, v63
+  v67 = call.runtime inspect_obj(v66)
+  call.runtime puts_str(v67)
+  v68 = const 1
+  v69 = const 1
+  v70 = const 0
+  v71 = call.runtime array_new(v69, v70)
+  array.init v71, 0, v68
+  v72 = const 2
+  v73 = const 3
+  v74 = const 2
+  v75 = const 0
+  v76 = call.runtime array_new(v74, v75)
+  array.init v76, 0, v72
+  array.init v76, 1, v73
+  v77 = const 2
+  v78 = const 3
+  v79 = call.runtime array_new(v77, v78)
+  array.init v79, 0, v71
+  array.init v79, 1, v76
+  v80 = call.runtime inspect_obj(v79)
+  call.runtime puts_str(v80)
+  v81 = const 0
+  v82 = const 0
+  v83 = call.runtime array_new(v81, v82)
+  v84 = call.runtime inspect_obj(v83)
+  call.runtime puts_str(v84)
+  v85 = const 2
+  v86 = const 65536
+  v87 = call.runtime hash_new(v85, v86)
+  v88 = const :"a"
+  v89 = const 1
+  v90 = call.runtime hash_insert_obj(v87, v88)
+  v91 = hash.entry v87, v90
+  entry.setvalue v91, v89
+  v92 = const :"b"
+  v93 = const 2
+  v94 = call.runtime hash_insert_obj(v87, v92)
+  v95 = hash.entry v87, v94
+  entry.setvalue v95, v93
+  v96 = call.runtime inspect_obj(v87)
+  call.runtime puts_str(v96)
+  v97 = const 1
+  v98 = const 131072
+  v99 = call.runtime hash_new(v97, v98)
+  v100 = const "b"
+  v101 = const 2
+  v102 = call.runtime hash_insert_obj(v99, v100)
+  v103 = hash.entry v99, v102
+  entry.setvalue v103, v101
+  v104 = call.runtime inspect_obj(v99)
+  call.runtime puts_str(v104)
+  v105 = const 1
+  v106 = const 512
+  v107 = call.runtime hash_new(v105, v106)
+  v108 = const 1
+  v109 = const "one"
+  v110 = call.runtime hash_insert(v107, v108)
+  v111 = hash.entry v107, v110
+  entry.setvalue v111, v109
+  v112 = call.runtime inspect_obj(v107)
+  call.runtime puts_str(v112)
+  v113 = const 2
+  v114 = const 65536
+  v115 = call.runtime hash_new(v113, v114)
+  v116 = const :"x y"
+  v117 = const 1
+  v118 = call.runtime hash_insert_obj(v115, v116)
+  v119 = hash.entry v115, v118
+  entry.setvalue v119, v117
+  v120 = const :"ok?"
+  v121 = const 2
+  v122 = call.runtime hash_insert_obj(v115, v120)
+  v123 = hash.entry v115, v122
+  entry.setvalue v123, v121
+  v124 = call.runtime inspect_obj(v115)
+  call.runtime puts_str(v124)
+  v125 = const 1
+  v126 = const 3
+  v127 = const 40
+  v128 = const 6
+  v129 = const class []
+  v130 = call.runtime alloc(v127, v128, v129)
+  ivar.set v130, 16, v125
+  ivar.set v130, 24, v126
+  ivar.set v130, 32, v126
+  v131 = call.runtime inspect_obj(v130)
+  call.runtime puts_str(v131)
+  v132 = const 1
+  v133 = const 3
+  v134 = const 1
+  v136 = isub.ovf v133, v134 else b7
+  v137 = const 40
+  v138 = const 6
+  v139 = const class []
+  v140 = call.runtime alloc(v137, v138, v139)
+  ivar.set v140, 16, v132
+  ivar.set v140, 24, v133
+  ivar.set v140, 32, v136
+  v141 = call.runtime inspect_obj(v140)
+  call.runtime puts_str(v141)
+  v142 = const 250
+  v143 = const 24
+  v144 = const 43
+  v145 = const class []
+  v146 = call.runtime alloc(v143, v144, v145)
+  site.set s1
+  call f1(v146, v142)
+  v147 = call f2(v146)
+  call.runtime puts_str(v147)
+  v148 = const 5
+  call.runtime puts_i64(v148)
+  v149 = const 1
+  v151 = iadd.ovf v148, v149 else b8
+  call.runtime puts_i64(v151)
+  v152 = const 7
+  v153 = call.runtime int_to_s(v152)
+  call.runtime puts_str(v153)
+  v154 = const "q"
+  v155 = call.runtime inspect_obj(v154)
+  call.runtime puts_str(v155)
+  v156 = const 1
+  v157 = const 1
+  v158 = const 0
+  v159 = call.runtime array_new(v157, v158)
+  array.init v159, 0, v156
+  v160 = array.len v159
+  v161 = const 0
+  v162 = icmp.ult v161, v160
+  br v162, b9, b10
+b7:
+  v135 = const s0
+  call.runtime integer_overflow(v135)
+  unreachable
+b8:
+  v150 = const s2
+  call.runtime integer_overflow(v150)
+  unreachable
+b9:
+  v163 = array.get v159, v161
+  v164 = box.int v163
+  jump b11(v164)
+b10:
+  v165 = const nil
+  jump b11(v165)
+b11(v166: Tagged):
+  v167 = call.runtime inspect_tagged(v166)
+  call.runtime puts_str(v167)
+  v168 = const 1
+  v169 = const 1
+  v170 = const 0
+  v171 = call.runtime array_new(v169, v170)
+  array.init v171, 0, v168
+  v172 = const 1
+  v173 = array.len v171
+  v174 = const 0
+  v175 = icmp.slt v172, v174
+  br v175, b12, b13
+b12:
+  v176 = iadd.nsw v172, v173
+  jump b14(v176)
+b13:
+  jump b14(v172)
+b14(v177: I64):
+  v178 = icmp.ult v177, v173
+  br v178, b15, b16
+b15:
+  v179 = array.get v171, v177
+  v180 = box.int v179
+  jump b17(v180)
+b16:
+  v181 = const nil
+  jump b17(v181)
+b17(v182: Tagged):
+  v183 = call.runtime inspect_tagged(v182)
+  call.runtime puts_str(v183)
+  v184 = const 0
+  v185 = array.len v171
+  v186 = const 0
+  v187 = icmp.slt v184, v186
+  br v187, b18, b19
+b18:
+  v188 = iadd.nsw v184, v185
+  jump b20(v188)
+b19:
+  jump b20(v184)
+b20(v189: I64):
+  v190 = icmp.ult v189, v185
+  br v190, b21, b22
+b21:
+  v191 = array.get v171, v189
+  v192 = box.int v191
+  jump b23(v192)
+b22:
+  v193 = const nil
+  jump b23(v193)
+b23(v194: Tagged):
+  v195 = call.runtime inspect_tagged(v194)
+  call.runtime puts_str(v195)
+  v196 = const 3
+  v197 = const 24
+  v198 = const 43
+  v199 = const class []
+  v200 = call.runtime alloc(v197, v198, v199)
+  site.set s3
+  call f1(v200, v196)
+  v201 = call f2(v200)
+  call.runtime puts_str(v201)
+  ret
+s0: tests/programs/inspect.rb:37 <main>
+s1: tests/programs/inspect.rb:38 <main>
+s2: tests/programs/inspect.rb:40 Integer#+ < tests/programs/inspect.rb:40 <main>
+s3: tests/programs/inspect.rb:48 <main>
+}
+fn Money#initialize {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Money#inspect {
+b0(v0: Ptr):
+  v1 = const "#<Money "
+  v2 = ivar.get v0, 16
+  v3 = const ">"
+  v4 = const 9
+  v5 = call.runtime strbuf_new(v4)
+  call.runtime strbuf_push_str(v5, v1)
+  call.runtime strbuf_push_int(v5, v2)
+  call.runtime strbuf_push_str(v5, v3)
+  v6 = call.runtime strbuf_finish(v5)
+  ret v6
+}

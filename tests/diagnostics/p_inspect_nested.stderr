@@ -1,0 +1,1 @@
+tests/diagnostics/p_inspect_nested.rb:11:3: error: `p` of Array[Money] is not supported yet

@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const "a"
   v1 = const 48
-  v2 = const 100
+  v2 = const 101
   v3 = const class [0, 1, 2, 3]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -21,7 +21,7 @@ b4:
   unreachable
 b5:
   v7 = exc.class
-  v8 = const 98
+  v8 = const 99
   v9 = const 38
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9
@@ -78,7 +78,7 @@ b17:
   v26 = const "ignored"
   v27 = const 1
   v28 = const 40
-  v29 = const 101
+  v29 = const 102
   v30 = const class [0, 1, 2]
   v31 = call.runtime alloc(v28, v29, v30)
   ivar.set v31, 16, v26
@@ -91,7 +91,7 @@ b19:
   unreachable
 b20:
   v33 = exc.class
-  v34 = const 98
+  v34 = const 99
   v35 = const 38
   v36 = isub.wrap v33, v34
   v37 = icmp.ult v36, v35
@@ -121,7 +121,7 @@ b27:
   v42 = const "plain"
   v43 = const 1
   v44 = const 40
-  v45 = const 129
+  v45 = const 130
   v46 = const class [0, 1, 2]
   v47 = call.runtime alloc(v44, v45, v46)
   site.set s6
@@ -144,7 +144,7 @@ b29:
   v55 = const nil
   v56 = const 0
   v57 = const 40
-  v58 = const 98
+  v58 = const 99
   v59 = const class [0, 1, 2]
   v60 = call.runtime alloc(v57, v58, v59)
   site.set s7
@@ -165,7 +165,7 @@ b33:
   v64 = const "first"
   v65 = const 1
   v66 = const 40
-  v67 = const 112
+  v67 = const 113
   v68 = const class [0, 1, 2]
   v69 = call.runtime alloc(v66, v67, v68)
   ivar.set v69, 16, v64
@@ -178,7 +178,7 @@ b35:
   unreachable
 b36:
   v71 = exc.class
-  v72 = const 98
+  v72 = const 99
   v73 = const 38
   v74 = isub.wrap v71, v72
   v75 = icmp.ult v74, v73
@@ -202,7 +202,7 @@ b41:
   unreachable
 b42:
   v81 = exc.class
-  v82 = const 98
+  v82 = const 99
   v83 = const 38
   v84 = isub.wrap v81, v82
   v85 = icmp.ult v84, v83
@@ -255,7 +255,7 @@ b55:
   jump b66(v47)
 b56:
   v95 = exc.class
-  v96 = const 98
+  v96 = const 99
   v97 = const 38
   v98 = isub.wrap v95, v96
   v99 = icmp.ult v98, v97
@@ -295,7 +295,7 @@ b65:
 b66(v109: Ptr):
   v110 = const "z"
   v111 = const 48
-  v112 = const 100
+  v112 = const 101
   v113 = const class [0, 1, 2, 3]
   v114 = call.runtime alloc(v111, v112, v113)
   site.set s14
@@ -366,7 +366,7 @@ b0:
   v0 = const "deep"
   v1 = const 1
   v2 = const 40
-  v3 = const 129
+  v3 = const 130
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0

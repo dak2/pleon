@@ -320,7 +320,7 @@ b61:
   ivar.set v168, 24, v164
   ivar.set v168, 32, v164
   v169 = const 24
-  v170 = const 69
+  v170 = const 70
   v171 = const class [0]
   v172 = call.runtime alloc(v169, v170, v171)
   site.set s14
@@ -344,7 +344,7 @@ b61:
   ivar.set v184, 24, v177
   ivar.set v184, 32, v180
   v185 = const 24
-  v186 = const 69
+  v186 = const 70
   v187 = const class [0]
   v188 = call.runtime alloc(v185, v186, v187)
   site.set s17
