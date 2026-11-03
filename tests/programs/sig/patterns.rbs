@@ -1,0 +1,21 @@
+class PatShape
+  def area: () -> Integer
+end
+
+class PatSquare < PatShape
+  @side: Integer
+  def initialize: (Integer side) -> void
+  def area: () -> Integer
+end
+
+class PatCircle < PatShape
+  @r: Integer
+  def initialize: (Integer r) -> void
+  def area: () -> Integer
+end
+
+class Object
+  def pat_describe: (Integer | String | nil x) -> String
+  def pat_point: (Integer n) -> [Integer, Integer]
+  def pat_kind: (PatShape s) -> String
+end

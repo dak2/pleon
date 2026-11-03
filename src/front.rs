@@ -502,6 +502,71 @@ impl<'u> Validator<'_, 'u> {
         }
     }
 
+    // Not every pattern yet: no find pattern, `Const(...)` or `**rest`.
+    fn pattern(&mut self, node: &Node<'_>) {
+        if node.as_local_variable_target_node().is_some() || node.as_constant_read_node().is_some()
+        {
+        } else if let Some(n) = node.as_capture_pattern_node() {
+            self.pattern(&n.value());
+        } else if let Some(n) = node.as_alternation_pattern_node() {
+            self.pattern(&n.left());
+            self.pattern(&n.right());
+        } else if let Some(n) = node.as_pinned_variable_node() {
+            self.expr(&n.variable());
+        } else if let Some(n) = node.as_pinned_expression_node() {
+            self.expr(&n.expression());
+        } else if let Some(n) = node.as_array_pattern_node() {
+            if let Some(c) = n.constant() {
+                return self.error(&c, "`Const[...]` patterns are not supported yet");
+            }
+            for p in n.requireds().iter().chain(n.posts().iter()) {
+                self.pattern(&p);
+            }
+            match n.rest() {
+                Some(r) if r.as_splat_node().is_some() => {}
+                Some(r) => self.error(
+                    &r,
+                    "a trailing comma in an array pattern is not supported yet",
+                ),
+                None => {}
+            }
+        } else if let Some(n) = node.as_hash_pattern_node() {
+            if let Some(c) = n.constant() {
+                return self.error(&c, "`Const(...)` patterns are not supported yet");
+            }
+            for e in &n.elements() {
+                let Some(assoc) = e.as_assoc_node() else {
+                    return self.error(&e, "this hash pattern is not supported yet");
+                };
+                if assoc.key().as_symbol_node().is_none() {
+                    return self.error(&assoc.key(), "hash pattern keys must be symbols");
+                }
+                if assoc.value().as_implicit_node().is_none() {
+                    self.pattern(&assoc.value());
+                }
+            }
+            match n.rest() {
+                Some(r) if r.as_no_keywords_parameter_node().is_some() => {}
+                Some(r) => self.error(&r, "`**rest` in a hash pattern is not supported yet"),
+                None => {}
+            }
+        } else if node.as_find_pattern_node().is_some() {
+            self.error(node, "find patterns are not supported yet")
+        } else if node.as_integer_node().is_some()
+            || node.as_float_node().is_some()
+            || node.as_string_node().is_some()
+            || node.as_symbol_node().is_some()
+            || node.as_nil_node().is_some()
+            || node.as_true_node().is_some()
+            || node.as_false_node().is_some()
+            || node.as_range_node().is_some()
+        {
+            self.expr(node);
+        } else {
+            self.error(node, "this pattern is not supported yet")
+        }
+    }
+
     fn expr(&mut self, node: &Node<'_>) {
         if let Some(int) = node.as_integer_node() {
             if integer_value(&int).is_none() {
@@ -648,6 +713,26 @@ impl<'u> Validator<'_, 'u> {
                 self.statements(w.statements());
             }
             self.statements(n.else_clause().and_then(|e| e.statements()));
+        } else if let Some(n) = node.as_case_match_node() {
+            if let Some(p) = n.predicate() {
+                self.expr(&p);
+            }
+            for arm in &n.conditions() {
+                let arm = arm.as_in_node().expect("a `case` holds `in`s");
+                let (pattern, guard) = guarded(arm.pattern());
+                self.pattern(&pattern);
+                if let Some((g, _)) = guard {
+                    self.expr(&g);
+                }
+                self.statements(arm.statements());
+            }
+            self.statements(n.else_clause().and_then(|e| e.statements()));
+        } else if let Some(n) = node.as_match_required_node() {
+            self.expr(&n.value());
+            self.pattern(&n.pattern());
+        } else if let Some(n) = node.as_match_predicate_node() {
+            self.expr(&n.value());
+            self.pattern(&n.pattern());
         } else if let Some(n) = node.as_unless_node() {
             self.expr(&n.predicate());
             self.statements(n.statements());
@@ -1184,6 +1269,20 @@ pub fn keyword_args<'pr>(kw: &KeywordHashNode<'pr>) -> SmallVec<[(&'pr [u8], Nod
         .iter()
         .map(|e| keyword_arg(&e).expect("validated keyword"));
     pairs.collect()
+}
+
+pub fn guarded<'pr>(node: Node<'pr>) -> (Node<'pr>, Option<(Node<'pr>, bool)>) {
+    let inner = |s: Option<StatementsNode<'pr>>| -> Node<'pr> {
+        s.and_then(|s| s.body().iter().next())
+            .expect("a guarded pattern")
+    };
+    if let Some(n) = node.as_if_node() {
+        return (inner(n.statements()), Some((n.predicate(), false)));
+    }
+    if let Some(n) = node.as_unless_node() {
+        return (inner(n.statements()), Some((n.predicate(), true)));
+    }
+    (node, None)
 }
 
 // The values a call passes, in the order they run: positionals, then keywords.

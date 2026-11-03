@@ -3,7 +3,7 @@ b0:
   v0 = const "inner"
   v1 = const 1
   v2 = const 40
-  v3 = const 113
+  v3 = const 116
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -16,7 +16,7 @@ b2:
   unreachable
 b3:
   v7 = exc.class
-  v8 = const 113
+  v8 = const 116
   v9 = const 2
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9
@@ -45,7 +45,7 @@ b10:
   unreachable
 b11:
   v16 = exc.class
-  v17 = const 99
+  v17 = const 102
   v18 = const 38
   v19 = isub.wrap v16, v17
   v20 = icmp.ult v19, v18
@@ -62,7 +62,7 @@ b15:
   call.runtime errinfo_set(v21)
   v23 = const "outer "
   site.set s2
-  v24 = call.vtable [10](v21)
+  v24 = call.vtable [11](v21)
   v25 = exc.pending
   br v25, b16, b17
 b16:
@@ -83,7 +83,7 @@ b19:
   v29 = const "current"
   v30 = const 1
   v31 = const 40
-  v32 = const 130
+  v32 = const 133
   v33 = const class [0, 1, 2]
   v34 = call.runtime alloc(v31, v32, v33)
   ivar.set v34, 16, v29
@@ -96,7 +96,7 @@ b21:
   unreachable
 b22:
   v36 = exc.class
-  v37 = const 99
+  v37 = const 102
   v38 = const 38
   v39 = isub.wrap v36, v37
   v40 = icmp.ult v39, v38
@@ -111,7 +111,7 @@ b25:
   call.runtime errinfo_set(v41)
   v43 = call.runtime errinfo_get()
   site.set s4
-  v44 = call.vtable [10](v43)
+  v44 = call.vtable [11](v43)
   v45 = exc.pending
   br v45, b26, b27
 b26:
@@ -146,7 +146,7 @@ b34:
   unreachable
 b35:
   v53 = exc.class
-  v54 = const 134
+  v54 = const 137
   v55 = const 1
   v56 = isub.wrap v53, v54
   v57 = icmp.ult v56, v55
@@ -173,7 +173,7 @@ b42:
   jump b50(v21)
 b43:
   v61 = exc.class
-  v62 = const 134
+  v62 = const 137
   v63 = const 1
   v64 = isub.wrap v61, v62
   v65 = icmp.ult v64, v63
@@ -188,7 +188,7 @@ b46:
   call.runtime errinfo_set(v66)
   v68 = const "kept "
   site.set s7
-  v69 = call.vtable [10](v66)
+  v69 = call.vtable [11](v66)
   v70 = exc.pending
   br v70, b47, b48
 b47:
@@ -209,7 +209,7 @@ b50(v74: Ptr):
   v75 = const "outer one"
   v76 = const 1
   v77 = const 40
-  v78 = const 130
+  v78 = const 133
   v79 = const class [0, 1, 2]
   v80 = call.runtime alloc(v77, v78, v79)
   ivar.set v80, 16, v75
@@ -222,7 +222,7 @@ b52:
   unreachable
 b53:
   v82 = exc.class
-  v83 = const 99
+  v83 = const 102
   v84 = const 38
   v85 = isub.wrap v82, v83
   v86 = icmp.ult v85, v84
@@ -238,7 +238,7 @@ b56:
   v89 = const "inner one"
   v90 = const 1
   v91 = const 40
-  v92 = const 130
+  v92 = const 133
   v93 = const class [0, 1, 2]
   v94 = call.runtime alloc(v91, v92, v93)
   ivar.set v94, 16, v89
@@ -251,7 +251,7 @@ b58:
   unreachable
 b59:
   v96 = exc.class
-  v97 = const 99
+  v97 = const 102
   v98 = const 38
   v99 = isub.wrap v96, v97
   v100 = icmp.ult v99, v98
@@ -266,7 +266,7 @@ b62:
   call.runtime errinfo_set(v101)
   v103 = call.runtime errinfo_get()
   site.set s10
-  v104 = call.vtable [10](v103)
+  v104 = call.vtable [11](v103)
   v105 = exc.pending
   br v105, b63, b64
 b63:
@@ -281,7 +281,7 @@ b65:
 b66:
   v106 = call.runtime errinfo_get()
   site.set s11
-  v107 = call.vtable [10](v106)
+  v107 = call.vtable [11](v106)
   v108 = exc.pending
   br v108, b67, b68
 b67:
@@ -297,7 +297,7 @@ b70:
   v110 = const "with ensure"
   v111 = const 1
   v112 = const 40
-  v113 = const 130
+  v113 = const 133
   v114 = const class [0, 1, 2]
   v115 = call.runtime alloc(v112, v113, v114)
   ivar.set v115, 16, v110
@@ -310,7 +310,7 @@ b72:
   unreachable
 b73:
   v117 = exc.class
-  v118 = const 99
+  v118 = const 102
   v119 = const 38
   v120 = isub.wrap v117, v118
   v121 = icmp.ult v120, v119
@@ -341,7 +341,7 @@ b81:
   jump b82
 b82:
   v128 = exc.class
-  v129 = const 99
+  v129 = const 102
   v130 = const 38
   v131 = isub.wrap v128, v129
   v132 = icmp.ult v131, v130
@@ -355,7 +355,7 @@ b85:
   v134 = call.runtime errinfo_get()
   call.runtime errinfo_set(v133)
   site.set s14
-  v135 = call.vtable [10](v133)
+  v135 = call.vtable [11](v133)
   v136 = exc.pending
   br v136, b86, b87
 b86:
@@ -379,7 +379,7 @@ b91:
   jump b99(v133)
 b92:
   v139 = exc.class
-  v140 = const 99
+  v140 = const 102
   v141 = const 38
   v142 = isub.wrap v139, v140
   v143 = icmp.ult v142, v141
@@ -394,7 +394,7 @@ b95:
   call.runtime errinfo_set(v144)
   v146 = const "caller "
   site.set s16
-  v147 = call.vtable [10](v144)
+  v147 = call.vtable [11](v144)
   v148 = exc.pending
   br v148, b96, b97
 b96:
@@ -457,7 +457,7 @@ b6:
   unreachable
 b7:
   v7 = exc.class
-  v8 = const 134
+  v8 = const 137
   v9 = const 1
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9

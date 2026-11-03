@@ -1,0 +1,7 @@
+class Object
+  def pat_try_pair: () -> void
+  def pat_try_key: () -> void
+  def pat_try_case: () -> void
+  def pat_try_arms: () -> void
+  def pat_try_rest: () -> void
+end
