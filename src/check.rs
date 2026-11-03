@@ -794,6 +794,37 @@ pub struct TypeTable {
     pub instance_calls: FxHashMap<NodeId, u32>,
     // Class names read as values: each class's run-time ID.
     pub class_values: FxHashMap<NodeId, (u32, Rc<str>)>,
+    pub pats: FxHashMap<NodeId, (Pat, Ty)>,
+    pub pat_binds: FxHashMap<NodeId, Ty>,
+    pub detailed: FxHashSet<NodeId>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Pat {
+    Any,
+    Class(IsA),
+    Value {
+        class: Option<IsA>,
+        member: Ty,
+        eq: (MethodId, u32),
+    },
+    Alt,
+    Capture,
+    Array {
+        class: Option<IsA>,
+        member: Ty,
+        min: u32,
+        rest: bool,
+    },
+    Tuple {
+        class: Option<IsA>,
+        member: Ty,
+    },
+    Hash {
+        class: Option<IsA>,
+        member: Ty,
+        exact: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -833,6 +864,18 @@ pub struct IsA {
     // For a class: its run-time IDs, and whether every member the receiver
     // may hold that passes is a subclass of it, so non-nil means it passes.
     pub class: Option<(u32, u32, bool)>,
+}
+
+#[derive(Debug, Default)]
+struct Cover {
+    matched: SmallVec<[Ty; 4]>,
+    full: SmallVec<[Ty; 4]>,
+}
+
+fn is_underscore(target: &Node<'_>) -> bool {
+    target
+        .as_local_variable_target_node()
+        .is_some_and(|t| t.name().as_slice() == b"_")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2432,6 +2475,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                     }
                 });
                 ty.filter(|_| ok)?
+            } else if let Some(n) = node.as_case_match_node() {
+                self.case_in(node, &n, used, want)?
+            } else if let Some(n) = node.as_match_required_node() {
+                self.match_one(node, &n.value(), &n.pattern(), true)?
+            } else if let Some(n) = node.as_match_predicate_node() {
+                self.match_one(node, &n.value(), &n.pattern(), false)?
             } else if let Some(n) = node.as_case_node() {
                 let subject = match n.predicate() {
                     Some(p) => {
@@ -3919,7 +3968,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                         | ("String", Ty::String)
                         | ("Symbol", Ty::Symbol)
                         | ("NilClass", Ty::Nil)
-                        | ("Array", Ty::Array(_))
+                        | ("Array", Ty::Array(_) | Ty::Tuple(_))
                         | ("Hash", Ty::Hash(_))
                 )
             };
@@ -5718,10 +5767,23 @@ impl<'a, 'u> Checker<'a, 'u> {
         then_: Option<StatementsNode<'pr>>,
         else_: impl FnOnce(&mut Self) -> Option<Ty>,
     ) -> Option<Ty> {
+        let then_ = |cx: &mut Self| cx.statements(then_, used, want);
+        self.branches_by(node, used, want, ((if_true, if_false), lasts), then_, else_)
+    }
+
+    fn branches_by(
+        &mut self,
+        node: &Node<'_>,
+        used: bool,
+        want: Option<&Ty>,
+        ((if_true, if_false), lasts): (Split, [Option<Node<'_>>; 2]),
+        then_: impl FnOnce(&mut Self) -> Option<Ty>,
+        else_: impl FnOnce(&mut Self) -> Option<Ty>,
+    ) -> Option<Ty> {
         let (before, reachable) = (self.snapshot(), self.reachable);
         let narrow = self.locals.narrow.clone();
         self.apply(&if_true);
-        let t = self.statements(then_, used, want);
+        let t = then_(self);
         let after_then = std::mem::replace(&mut self.locals.defined, before);
         let then_reached = std::mem::replace(&mut self.reachable, reachable);
         let then_narrow = std::mem::replace(&mut self.locals.narrow, narrow);
@@ -5885,6 +5947,478 @@ impl<'a, 'u> Checker<'a, 'u> {
             facts = Some((then_, else_));
         }
         ok.then(|| facts.unwrap_or_default())
+    }
+
+    fn case_in(
+        &mut self,
+        node: &Node<'_>,
+        n: &ruby_prism::CaseMatchNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let p = n.predicate().expect("`case/in` has a subject");
+        let ty = self.expr(&p, true)?;
+        let local = (p.as_local_variable_read_node())
+            .and_then(|r| self.locals.index.get(r.name().as_slice()).copied());
+        let subject = Subject {
+            left: ty.members().iter().cloned().collect(),
+            ty,
+            local,
+        };
+        let arms: SmallVec<[ruby_prism::InNode<'_>; 4]> = (n.conditions().iter())
+            .map(|w| w.as_in_node().expect("validated `in`"))
+            .collect();
+        let else_ = n.else_clause();
+        if arms.len() == 1 && else_.is_none() {
+            self.checked.table.detailed.insert(NodeId::of(node));
+        }
+        self.in_arms(node, subject, &arms, else_.as_ref(), used, want)
+    }
+
+    fn in_arms<'pr>(
+        &mut self,
+        level: &Node<'_>,
+        mut subject: Subject,
+        arms: &[ruby_prism::InNode<'pr>],
+        else_: Option<&ruby_prism::ElseNode<'pr>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let Some((arm, rest)) = arms.split_first() else {
+            return match else_ {
+                Some(e) => self.statements(e.statements(), used, want),
+                None => {
+                    self.reachable = false;
+                    Some(Ty::Nil)
+                }
+            };
+        };
+        let (pattern, guard) = front::guarded(arm.pattern());
+        let mut binds = Vec::new();
+        let cover = self.pat(&pattern, &subject.ty, &subject.left, &mut binds);
+        let ok = cover.is_some();
+        let cover = cover.unwrap_or_default();
+        let facts: Split = match subject.local {
+            Some(i)
+                if !cover.matched.is_empty()
+                    && cover.matched.len() < subject.ty.members().len() =>
+            {
+                let then_ = smallvec::smallvec![(i, self.env.union(cover.matched.iter().cloned()))];
+                (then_, Facts::new())
+            }
+            _ => Split::default(),
+        };
+        if guard.is_none() {
+            subject.left.retain(|m| !cover.full.contains(m));
+        }
+        let covered = subject.left.is_empty();
+        let next = rest.first().map(|n| n.as_node());
+        let lasts = [
+            last(arm.statements()),
+            match rest.first() {
+                Some(n) => Some(n.as_node()),
+                None => else_.and_then(|e| last(e.statements())),
+            },
+        ];
+        let stmts = arm.statements();
+        let then_ = |cx: &mut Self| {
+            // Not checked when the pattern failed: its variables would cascade.
+            if !ok {
+                return None;
+            }
+            cx.bind_pattern(&binds)?;
+            if let Some((g, unless)) = &guard {
+                let (t, e) = cx.condition(g, false)?;
+                cx.apply(if *unless { &e } else { &t });
+            }
+            cx.statements(stmts, used, want)
+        };
+        let ty = self.branches_by(level, used, want, (facts, lasts), then_, |cx| {
+            if covered {
+                cx.reachable = false;
+                return Some(Ty::Nil);
+            }
+            let Some(next) = &next else {
+                return cx.in_arms(level, subject, &[], else_, used, want);
+            };
+            let ty = cx.in_arms(next, subject, rest, else_, used, want)?;
+            record(&mut cx.checked.table.node_types, next, ty.clone());
+            Some(ty)
+        });
+        ty.filter(|_| ok)
+    }
+
+    fn match_one(
+        &mut self,
+        node: &Node<'_>,
+        value: &Node<'_>,
+        pattern: &Node<'_>,
+        required: bool,
+    ) -> Option<Ty> {
+        let ty = self.expr(value, true)?;
+        let left: SmallVec<[Ty; 4]> = ty.members().iter().cloned().collect();
+        let mut binds = Vec::new();
+        self.pat(pattern, &ty, &left, &mut binds)?;
+        if !required {
+            let saved = self.snapshot();
+            self.bind_pattern(&binds)?;
+            self.restore(saved);
+            return Some(Ty::Bool);
+        }
+        self.checked.table.detailed.insert(NodeId::of(node));
+        self.bind_pattern(&binds)?;
+        Some(Ty::Nil)
+    }
+
+    fn bind_pattern(&mut self, binds: &[(Node<'_>, Ty)]) -> Option<()> {
+        let mut ok = true;
+        for (target, ty) in binds {
+            let name = target
+                .as_local_variable_target_node()
+                .expect("a pattern variable")
+                .name();
+            ok &= self
+                .local_target(target, name.as_slice(), ty.clone())
+                .is_some();
+        }
+        ok.then_some(())
+    }
+
+    fn pat<'pr>(
+        &mut self,
+        pat: &Node<'pr>,
+        ty: &Ty,
+        left: &[Ty],
+        binds: &mut Vec<(Node<'pr>, Ty)>,
+    ) -> Option<Cover> {
+        let all = || Cover {
+            matched: left.iter().cloned().collect(),
+            full: left.iter().cloned().collect(),
+        };
+        let (test, cover) = if let Some(t) = pat.as_local_variable_target_node() {
+            let bound = self.env.union(left.iter().cloned());
+            if !is_underscore(pat) {
+                record(&mut self.checked.table.pat_binds, pat, bound.clone());
+                binds.push((t.as_node(), bound));
+            }
+            (Pat::Any, all())
+        } else if let Some(c) = pat.as_capture_pattern_node() {
+            let cover = self.pat(&c.value(), ty, left, binds)?;
+            let target = c.target();
+            let bound = self.env.union(cover.matched.iter().cloned());
+            record(
+                &mut self.checked.table.pat_binds,
+                &target.as_node(),
+                bound.clone(),
+            );
+            binds.push((target.as_node(), bound));
+            (Pat::Capture, cover)
+        } else if let Some(a) = pat.as_alternation_pattern_node() {
+            let before = binds.len();
+            let l = self.pat(&a.left(), ty, left, binds);
+            let r = self.pat(&a.right(), ty, left, binds);
+            let named = |(n, _): &(Node<'pr>, Ty)| {
+                n.as_local_variable_target_node()
+                    .is_some_and(|t| !t.name().as_slice().starts_with(b"_"))
+            };
+            if binds[before..].iter().any(named) {
+                return self.error(pat, "variables in an alternative pattern are not allowed");
+            }
+            let (mut l, r) = (l?, r?);
+            for m in r.matched {
+                if !l.matched.contains(&m) {
+                    l.matched.push(m);
+                }
+            }
+            for m in r.full {
+                if !l.full.contains(&m) {
+                    l.full.push(m);
+                }
+            }
+            (Pat::Alt, l)
+        } else if let Some(a) = pat.as_array_pattern_node() {
+            self.array_pat(pat, &a, ty, left, binds)?
+        } else if let Some(h) = pat.as_hash_pattern_node() {
+            self.hash_pat(pat, &h, ty, left, binds)?
+        } else if let Some(class) = self.class_cond(pat) {
+            let union = self.env.union(left.iter().cloned());
+            let test = match self.class_test(&union, &class) {
+                Ok(t) => t,
+                Err(_) => {
+                    return self.error(
+                        pat,
+                        format!("`in {class}` on a module is not supported yet"),
+                    );
+                }
+            };
+            let Some(test) = test else {
+                let shown = if pat.as_nil_node().is_some() {
+                    "nil"
+                } else {
+                    &class
+                };
+                let msg = format!("`{shown}` never matches {}", self.env.ruby_name(&union));
+                return self.error(pat, msg);
+            };
+            let probe = Probe::Is(test.ty.clone());
+            let mut cover = Cover::default();
+            for m in left {
+                if let Some(n) = probe.narrowed(self.env, m, true) {
+                    if probe.narrowed(self.env, m, false).is_none() {
+                        cover.full.push(m.clone());
+                    }
+                    cover.matched.push(n);
+                }
+            }
+            let test = IsA {
+                always: test.always || cover.full.len() == left.len(),
+                ..test
+            };
+            let test = if test.always {
+                Pat::Any
+            } else {
+                Pat::Class(test)
+            };
+            (test, cover)
+        } else {
+            self.value_pat(pat, ty, left)?
+        };
+        record(&mut self.checked.table.pats, pat, (test, ty.clone()));
+        Some(cover)
+    }
+
+    fn member_test(
+        &mut self,
+        pat: &Node<'_>,
+        ty: &Ty,
+        left: &[Ty],
+        what: &str,
+        fits: fn(&Ty) -> bool,
+    ) -> Option<(Option<IsA>, Ty)> {
+        let found: SmallVec<[&Ty; 2]> = left.iter().filter(|m| fits(m)).collect();
+        match found[..] {
+            [m] if m == ty => Some((None, m.clone())),
+            [m] => {
+                let always = left.len() == 1;
+                let test = IsA {
+                    ty: m.clone(),
+                    always,
+                    class: None,
+                };
+                Some(((!always).then_some(test), m.clone()))
+            }
+            [] => {
+                let msg = format!("{what} pattern never matches {}", self.env.ruby_name(ty));
+                self.error(pat, msg)
+            }
+            _ => {
+                let msg = format!(
+                    "{what} pattern on {} is not supported yet",
+                    self.env.ruby_name(ty)
+                );
+                self.error(pat, msg)
+            }
+        }
+    }
+
+    fn array_pat<'pr>(
+        &mut self,
+        pat: &Node<'pr>,
+        a: &ruby_prism::ArrayPatternNode<'pr>,
+        ty: &Ty,
+        left: &[Ty],
+        binds: &mut Vec<(Node<'pr>, Ty)>,
+    ) -> Option<(Pat, Cover)> {
+        let (class, member) = self.member_test(pat, ty, left, "an array", |m| {
+            matches!(m, Ty::Array(_) | Ty::Tuple(_))
+        })?;
+        let pre: SmallVec<[Node<'pr>; 4]> = a.requireds().iter().collect();
+        let post: SmallVec<[Node<'pr>; 2]> = a.posts().iter().collect();
+        let rest = a.rest().and_then(|r| r.as_splat_node());
+        let fixed = pre.len() + post.len();
+        let mut full = class.is_none() || left.len() == 1;
+        let test = match &member {
+            Ty::Tuple(ts) => {
+                let n = ts.len();
+                if fixed > n || (rest.is_none() && fixed != n) {
+                    let msg = format!(
+                        "this pattern never matches {}: it takes {fixed}{} values",
+                        self.env.ruby_name(&member),
+                        if rest.is_some() { " or more" } else { "" }
+                    );
+                    return self.error(pat, msg);
+                }
+                let slots = (0..pre.len()).chain(n - post.len()..n);
+                for (p, i) in pre.iter().chain(&post).zip(slots) {
+                    let t = &ts[i];
+                    let c = self.pat(p, t, t.members(), binds)?;
+                    full &= c.full.len() == t.members().len();
+                }
+                if let Some(t) = rest
+                    .as_ref()
+                    .and_then(|r| r.expression())
+                    .filter(|t| !is_underscore(t))
+                {
+                    let slice = Ty::Tuple(ts[pre.len()..n - post.len()].into());
+                    record(&mut self.checked.table.pat_binds, &t, slice.clone());
+                    binds.push((t, slice));
+                }
+                Pat::Tuple {
+                    class: class.clone(),
+                    member: member.clone(),
+                }
+            }
+            Ty::Array(elem) => {
+                for p in pre.iter().chain(&post) {
+                    self.pat(p, elem, elem.members(), binds)?;
+                }
+                if let Some(t) = rest
+                    .as_ref()
+                    .and_then(|r| r.expression())
+                    .filter(|t| !is_underscore(t))
+                {
+                    record(&mut self.checked.table.pat_binds, &t, member.clone());
+                    binds.push((t, member.clone()));
+                }
+                full = false;
+                Pat::Array {
+                    class: class.clone(),
+                    member: member.clone(),
+                    min: fixed as u32,
+                    rest: rest.is_some(),
+                }
+            }
+            _ => unreachable!("an array member"),
+        };
+        let cover = Cover {
+            matched: smallvec::smallvec![member.clone()],
+            full: if full {
+                smallvec::smallvec![member]
+            } else {
+                SmallVec::new()
+            },
+        };
+        Some((test, cover))
+    }
+
+    fn hash_pat<'pr>(
+        &mut self,
+        pat: &Node<'pr>,
+        h: &ruby_prism::HashPatternNode<'pr>,
+        ty: &Ty,
+        left: &[Ty],
+        binds: &mut Vec<(Node<'pr>, Ty)>,
+    ) -> Option<(Pat, Cover)> {
+        let (class, member) =
+            self.member_test(pat, ty, left, "a hash", |m| matches!(m, Ty::Hash(_)))?;
+        let Ty::Hash(kv) = &member else {
+            unreachable!("a hash member")
+        };
+        let (k, v) = &**kv;
+        if k != &Ty::Symbol {
+            let msg = format!(
+                "a hash pattern needs Symbol keys, got {}",
+                self.env.ruby_name(&member)
+            );
+            return self.error(pat, msg);
+        }
+        let elements = h.elements();
+        for e in &elements {
+            let assoc = e.as_assoc_node().expect("validated");
+            let value = assoc.value();
+            match value.as_implicit_node() {
+                Some(imp) => {
+                    let target = imp.value();
+                    if !is_underscore(&target) {
+                        record(&mut self.checked.table.pat_binds, &target, v.clone());
+                        binds.push((target, v.clone()));
+                    }
+                }
+                None => {
+                    self.pat(&value, v, v.members(), binds)?;
+                }
+            }
+        }
+        let exact = h.rest().is_some() || (elements.is_empty() && h.opening_loc().is_some());
+        let test = Pat::Hash {
+            class,
+            member: member.clone(),
+            exact,
+        };
+        let full = elements.is_empty() && !exact;
+        let cover = Cover {
+            matched: smallvec::smallvec![member.clone()],
+            full: if full && left.len() == 1 {
+                smallvec::smallvec![member]
+            } else {
+                SmallVec::new()
+            },
+        };
+        Some((test, cover))
+    }
+
+    fn value_pat(&mut self, pat: &Node<'_>, ty: &Ty, left: &[Ty]) -> Option<(Pat, Cover)> {
+        let pinned = match pat.as_pinned_variable_node() {
+            Some(p) => Some(p.variable()),
+            None => pat.as_pinned_expression_node().map(|p| p.expression()),
+        };
+        let vty = self.expr(pinned.as_ref().unwrap_or(pat), true)?;
+        let (member, eq) = match &vty {
+            Ty::Nil => {
+                return self.class_pat_nil(pat, ty, left);
+            }
+            Ty::Range(e) if **e == Ty::Int => (Ty::Int, (MethodId::RANGE_INCLUDE, 0)),
+            Ty::Bool => (Ty::Bool, (MethodId::BOOL_NOT, 0)),
+            t => {
+                let eq = builtin(Some(t), "==", Some(t)).filter(|b| b.param.as_ref() == Some(t));
+                match eq {
+                    Some(b) => (t.clone(), (b.method, b.overload)),
+                    None => {
+                        let msg = format!(
+                            "a pattern cannot compare with {} yet",
+                            self.env.ruby_name(t)
+                        );
+                        return self.error(pat, msg);
+                    }
+                }
+            }
+        };
+        if !left.contains(&member) {
+            let msg = format!(
+                "this pattern never matches {}",
+                self.env.ruby_name(&self.env.union(left.iter().cloned()))
+            );
+            return self.error(pat, msg);
+        }
+        let class = (left.len() > 1 || ty != &member).then(|| IsA {
+            ty: member.clone(),
+            always: left.len() == 1,
+            class: None,
+        });
+        let class = class.filter(|c| !c.always);
+        let cover = Cover {
+            matched: smallvec::smallvec![member.clone()],
+            full: SmallVec::new(),
+        };
+        Some((Pat::Value { class, member, eq }, cover))
+    }
+
+    fn class_pat_nil(&mut self, pat: &Node<'_>, ty: &Ty, left: &[Ty]) -> Option<(Pat, Cover)> {
+        if !left.contains(&Ty::Nil) {
+            let msg = format!("`nil` never matches {}", self.env.ruby_name(ty));
+            return self.error(pat, msg);
+        }
+        let always = left.len() == 1;
+        let test = IsA {
+            ty: Ty::Nil,
+            always,
+            class: None,
+        };
+        let cover = Cover {
+            matched: smallvec::smallvec![Ty::Nil],
+            full: smallvec::smallvec![Ty::Nil],
+        };
+        Some((if always { Pat::Any } else { Pat::Class(test) }, cover))
     }
 
     // Not `==` for `nil`: `nil === x` is `x.nil?`, which narrows like `NilClass`.

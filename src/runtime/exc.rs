@@ -19,7 +19,7 @@ use crate::{
 
 // The errors the runtime raises itself, by kind: the glue lists each one's
 // class, which the program numbers.
-pub const EXC_KINDS: [&str; 9] = [
+pub const EXC_KINDS: [&str; 11] = [
     "RangeError",
     "ZeroDivisionError",
     "IndexError",
@@ -29,6 +29,8 @@ pub const EXC_KINDS: [&str; 9] = [
     "Math::DomainError",
     "RuntimeError",
     "SystemExit",
+    "NoMatchingPatternError",
+    "NoMatchingPatternKeyError",
 ];
 pub const KIND_RANGE: usize = 0;
 pub const KIND_ZERO_DIVISION: usize = 1;
@@ -39,6 +41,8 @@ pub const KIND_FLOAT_DOMAIN: usize = 5;
 pub const KIND_MATH_DOMAIN: usize = 6;
 pub const KIND_RUNTIME: usize = 7;
 pub const KIND_SYSTEM_EXIT: usize = 8;
+pub const KIND_NO_MATCH: usize = 9;
+pub const KIND_NO_MATCH_KEY: usize = 10;
 
 // Byte offsets of `Exception`'s `@message`, `@__backtrace` and `@__cause`.
 pub const MESSAGE_OFFSET: u32 = 16;
@@ -264,6 +268,35 @@ pub unsafe fn raise_kind(
         capture(site, frame);
     }
     pleon_rt_exc_class.store(class_id, Ordering::Relaxed);
+}
+
+/// # Safety
+/// `subject` must be a live string and `reason` null or one; `site` and
+/// `frame` as for `crate::raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_no_match(
+    subject: *const crate::RString,
+    reason: *const crate::RString,
+    key: i64,
+    site: *const Site,
+    frame: *const Frame,
+) {
+    let kind = if key != 0 {
+        KIND_NO_MATCH_KEY
+    } else {
+        KIND_NO_MATCH
+    };
+    // SAFETY: the caller passes live strings and its site and frame.
+    unsafe {
+        let subject = String::from_utf8_lossy(crate::RString::bytes(subject));
+        match reason.is_null() {
+            true => raise_kind(site, frame, kind, format_args!("{subject}")),
+            false => {
+                let reason = String::from_utf8_lossy(crate::RString::bytes(reason));
+                raise_kind(site, frame, kind, format_args!("{subject}: {reason}"))
+            }
+        }
+    }
 }
 
 // SAFETY: `obj` must be a live exception.

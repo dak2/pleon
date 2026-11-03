@@ -111,10 +111,12 @@ pub enum RuntimeFn {
     ArraySlice,
     InspectObj,
     InspectTagged,
+    NoMatch,
+    InspectRest,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 63;
+    pub const COUNT: usize = 65;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -181,6 +183,8 @@ impl RuntimeFn {
             RuntimeFn::ArraySlice => "pleon_rt_array_slice",
             RuntimeFn::InspectObj => "pleon_rt_inspect_obj",
             RuntimeFn::InspectTagged => "pleon_rt_inspect_tagged",
+            RuntimeFn::NoMatch => "pleon_rt_no_match",
+            RuntimeFn::InspectRest => "pleon_rt_inspect_rest",
         }
     }
 
@@ -248,6 +252,8 @@ impl RuntimeFn {
             RuntimeFn::ArraySlice => sig(&[Ptr, I64, I64, I64], Some(Ptr)),
             RuntimeFn::InspectObj => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::InspectTagged => sig(&[Tagged], Some(Ptr)),
+            RuntimeFn::NoMatch => sig(&[Ptr, Ptr, I64], None).raises(),
+            RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
         }
     }
 
@@ -285,6 +291,7 @@ impl RuntimeFn {
                 | RuntimeFn::HashRemoveAt
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
+                | RuntimeFn::NoMatch
                 | RuntimeFn::RaiseObject
                 | RuntimeFn::ExcRestore
                 | RuntimeFn::ErrinfoGet
@@ -316,6 +323,7 @@ impl RuntimeFn {
                 | RuntimeFn::ArraySlice
                 | RuntimeFn::InspectObj
                 | RuntimeFn::InspectTagged
+                | RuntimeFn::InspectRest
         )
     }
 
@@ -328,6 +336,8 @@ impl RuntimeFn {
             | RuntimeFn::ArraySlot
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage => &[0],
+            RuntimeFn::InspectRest => &[0, 1],
+            RuntimeFn::NoMatch => &[0],
             _ => &[],
         }
     }
@@ -3985,6 +3995,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if node.as_yield_node().is_some()
             || node.as_super_node().is_some()
             || node.as_forwarding_super_node().is_some()
+            || node.as_case_match_node().is_some()
+            || node.as_match_required_node().is_some()
         {
             return Some(At {
                 offset: node.location().start(),
@@ -4306,6 +4318,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 },
                 None => None,
             });
+        }
+        if let Some(n) = node.as_case_match_node() {
+            return self.case_in(node, &n);
+        }
+        if let Some(n) = node.as_match_required_node() {
+            return self.match_one(&n.value(), &n.pattern(), true);
+        }
+        if let Some(n) = node.as_match_predicate_node() {
+            return self.match_one(&n.value(), &n.pattern(), false);
         }
         if let Some(n) = node.as_case_node() {
             let subject = n.predicate().map(|p| (self.expr(&p), self.ty(&p)));
@@ -6442,6 +6463,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (Ty::Hash(_), _) => {
                 Test::Class(pleon_runtime::CLASS_HASH, pleon_runtime::CLASS_HASH + 1)
             }
+            (Ty::Tuple(_), _) => {
+                Test::Class(pleon_runtime::CLASS_TUPLE, pleon_runtime::CLASS_TUPLE + 1)
+            }
             (t, _) => unreachable!("no test for {t:?}"),
         };
         self.value(Repr::I8, |dst| Inst::Test { dst, val, test })
@@ -7593,6 +7617,642 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.join([then_arm, else_arm], repr)
     }
 
+    fn case_in(&mut self, node: &Node<'pr>, n: &ruby_prism::CaseMatchNode<'pr>) -> Option<Value> {
+        let p = n.predicate().expect("`case/in` has a subject");
+        let subject = (self.expr(&p), self.ty(&p));
+        let arms: SmallVec<[ruby_prism::InNode<'pr>; 4]> = (n.conditions().iter())
+            .map(|w| w.as_in_node().expect("validated `in`"))
+            .collect();
+        let detailed = self.table.detailed.contains(&NodeId::of(node));
+        self.in_arms(node, subject, &arms, n.else_clause().as_ref(), detailed)
+    }
+
+    // Not a bool per pattern: each failed test jumps to the next `in`, or,
+    // with one pattern and no `else`, raises naming what failed, as CRuby does.
+    fn in_arms(
+        &mut self,
+        level: &Node<'pr>,
+        subject: (Option<Value>, &'a Ty),
+        arms: &[ruby_prism::InNode<'pr>],
+        else_: Option<&ElseNode<'pr>>,
+        detailed: bool,
+    ) -> Option<Value> {
+        let Some((arm, rest)) = arms.split_first() else {
+            return match else_ {
+                Some(e) => self.statements(e.statements()),
+                None => {
+                    self.no_match(subject, None, false);
+                    self.cur = self.f.new_block();
+                    self.live = false;
+                    None
+                }
+            };
+        };
+        let (pattern, guard) = front::guarded(arm.pattern());
+        let mut fails = match detailed {
+            true => Fails::Raise(subject),
+            false => Fails::Next(SmallVec::new()),
+        };
+        self.pat_test(&pattern, subject.0, &mut fails);
+        self.pat_bind(&pattern, subject.0);
+        if let Some((g, unless)) = guard {
+            let c = self.cond(&g);
+            let c = match unless {
+                true => self.value(Repr::I8, |dst| Inst::BNot { dst, a: c }),
+                false => c,
+            };
+            self.fail_unless(c, &mut fails, |cx| {
+                (cx.const_str(b"guard clause does not return true"), false)
+            });
+        }
+        let repr = self.ty(level).value_repr();
+        let v = self.statements(arm.statements());
+        let then_arm = self.arm(v, Vec::new());
+        let edges = match fails {
+            Fails::Next(edges) if !edges.is_empty() => edges,
+            _ => return self.join([then_arm], repr),
+        };
+        self.join(edges, None);
+        let v = match rest.first().map(|n| n.as_node()) {
+            None => self.in_arms(level, subject, &[], else_, false),
+            Some(next) => {
+                let v = self.in_arms(&next, subject, rest, else_, false);
+                let table = self.table;
+                match table.coercions.get(&NodeId::of(&next)) {
+                    Some(to) if self.live => self.coerce(v, self.ty(&next), to),
+                    _ => v,
+                }
+            }
+        };
+        let else_arm = self.arm(v, Vec::new());
+        self.join([then_arm, else_arm], repr)
+    }
+
+    fn match_one(
+        &mut self,
+        value: &Node<'pr>,
+        pattern: &Node<'pr>,
+        required: bool,
+    ) -> Option<Value> {
+        let subject = (self.expr(value), self.ty(value));
+        if required {
+            self.pat_test(pattern, subject.0, &mut Fails::Raise(subject));
+            self.pat_bind(pattern, subject.0);
+            return None;
+        }
+        let mut fails = Fails::Next(SmallVec::new());
+        self.pat_test(pattern, subject.0, &mut fails);
+        self.pat_bind(pattern, subject.0);
+        let yes = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+        let yes = self.arm(Some(yes), Vec::new());
+        let edges = match fails {
+            Fails::Next(edges) if !edges.is_empty() => edges,
+            _ => return self.join([yes], Some(Repr::I8)),
+        };
+        self.join(edges, None);
+        let no = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false });
+        let no = self.arm(Some(no), Vec::new());
+        self.join([yes, no], Some(Repr::I8))
+    }
+
+    fn const_str(&mut self, text: &[u8]) -> Value {
+        let val: Box<[u8]> = text.into();
+        self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val })
+    }
+
+    fn concat(&mut self, parts: &[Value]) -> Value {
+        let mut acc = parts[0];
+        for &b in &parts[1..] {
+            acc = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrConcat,
+                args: smallvec![acc, b],
+            });
+        }
+        acc
+    }
+
+    // Not a value: it raises `NoMatchingPattern(Key)Error` on `subject`.
+    fn no_match(&mut self, subject: (Option<Value>, &'a Ty), reason: Option<Value>, key: bool) {
+        let shown = self.inspect(subject.0, subject.1);
+        let reason = reason.unwrap_or_else(|| self.value(Repr::Ptr, |dst| Inst::ConstNil { dst }));
+        let key = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(key),
+        });
+        let args = self.sited(smallvec![shown, reason, key]);
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::NoMatch,
+            args,
+        });
+        self.push(Inst::Unreachable);
+    }
+
+    fn fail_unless(
+        &mut self,
+        c: Value,
+        fails: &mut Fails<'a>,
+        reason: impl FnOnce(&mut Self) -> (Value, bool),
+    ) {
+        let (ok, bad) = self.split(c);
+        self.cur = bad;
+        match fails {
+            Fails::Next(edges) => edges.push(Arm {
+                block: bad,
+                vars: self.vars.clone(),
+                value: None,
+                live: true,
+            }),
+            Fails::Raise(subject) => {
+                let subject = *subject;
+                let (r, key) = reason(self);
+                self.no_match(subject, Some(r), key);
+            }
+        }
+        self.cur = ok;
+    }
+
+    fn pat_info(&self, pat: &Node<'pr>) -> &'a (check::Pat, Ty) {
+        let table = self.table;
+        &table.pats[&NodeId::of(pat)]
+    }
+
+    fn does_not_return_true(&mut self, pattern: Value, v: Option<Value>, ty: &Ty) -> Value {
+        let shown = self.inspect(v, ty);
+        let eq = self.const_str(b" === ");
+        let tail = self.const_str(b" does not return true");
+        self.concat(&[pattern, eq, shown, tail])
+    }
+
+    fn source(&mut self, node: &Node<'pr>) -> Value {
+        self.const_str(node.location().as_slice())
+    }
+
+    fn pat_member(
+        &mut self,
+        v: Option<Value>,
+        ty: &'a Ty,
+        class: &Option<check::IsA>,
+        member: &Ty,
+        fails: &mut Fails<'a>,
+        reason: impl FnOnce(&mut Self) -> (Value, bool),
+    ) -> Option<Value> {
+        if let Some(test) = class {
+            let c = self.type_test(ty, v, test);
+            self.fail_unless(c, fails, reason);
+        }
+        self.unbox(v, ty, member)
+    }
+
+    fn pat_test(&mut self, pat: &Node<'pr>, v: Option<Value>, fails: &mut Fails<'a>) {
+        let (test, ty) = self.pat_info(pat);
+        match test {
+            check::Pat::Any => {}
+            check::Pat::Capture => {
+                let c = pat.as_capture_pattern_node().expect("a capture");
+                self.pat_test(&c.value(), v, fails);
+            }
+            check::Pat::Alt => {
+                let a = pat.as_alternation_pattern_node().expect("an alternative");
+                let mut left = Fails::Next(SmallVec::new());
+                self.pat_test(&a.left(), v, &mut left);
+                let Fails::Next(edges) = left else {
+                    unreachable!("built above")
+                };
+                if edges.is_empty() {
+                    return;
+                }
+                let matched = self.arm(None, Vec::new());
+                self.join(edges, None);
+                self.pat_test(&a.right(), v, fails);
+                let also = self.arm(None, Vec::new());
+                self.join([matched, also], None);
+            }
+            check::Pat::Class(isa) => {
+                let c = self.type_test(ty, v, isa);
+                self.fail_unless(c, fails, |cx| {
+                    let name = cx.source(pat);
+                    (cx.does_not_return_true(name, v, ty), false)
+                });
+            }
+            check::Pat::Value { class, member, eq } => {
+                let shown = |cx: &mut Self, v, ty| {
+                    let name = cx.source(pat);
+                    (cx.does_not_return_true(name, v, ty), false)
+                };
+                let x = self.pat_member(v, ty, class, member, fails, |cx| shown(cx, v, ty));
+                let (c, compared) = self.value_test(pat, x, member, *eq);
+                self.fail_unless(c, fails, |cx| match compared {
+                    Some(b) => {
+                        let name = cx.inspect(Some(b), member);
+                        (cx.does_not_return_true(name, x, member), false)
+                    }
+                    None => shown(cx, x, member),
+                });
+            }
+            check::Pat::Array {
+                class,
+                member,
+                min,
+                rest,
+            } => {
+                let deconstruct = |cx: &mut Self| {
+                    let shown = cx.inspect(v, ty);
+                    let tail = cx.const_str(b" does not respond to #deconstruct");
+                    (cx.concat(&[shown, tail]), false)
+                };
+                let arr = self.pat_member(v, ty, class, member, fails, deconstruct);
+                let arr = arr.expect("an Array has a value");
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+                let want = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: i64::from(*min),
+                });
+                let op = if *rest { CmpOp::Ge } else { CmpOp::Eq };
+                let c = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op,
+                    a: len,
+                    b: want,
+                });
+                self.fail_unless(c, fails, |cx| {
+                    let shown = cx.inspect(Some(arr), member);
+                    let given = cx.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                        dst: Some(dst),
+                        func: RuntimeFn::IntToS,
+                        args: smallvec![len],
+                    });
+                    let mid = cx.const_str(b" length mismatch (given ");
+                    let plus = if *rest { "+" } else { "" };
+                    let mut digits = itoa::Buffer::new();
+                    let mut text: SmallVec<[u8; 32]> = SmallVec::new();
+                    text.extend_from_slice(b", expected ");
+                    text.extend_from_slice(digits.format(*min).as_bytes());
+                    text.extend_from_slice(plus.as_bytes());
+                    text.push(b')');
+                    let tail = cx.const_str(&text);
+                    (cx.concat(&[shown, mid, given, tail]), false)
+                });
+                let Ty::Array(elem) = member else {
+                    unreachable!("an Array member")
+                };
+                for (p, x) in self.array_parts(pat, arr, len, elem) {
+                    self.pat_test(&p, x, fails);
+                }
+            }
+            check::Pat::Tuple { class, member } => {
+                let deconstruct = |cx: &mut Self| {
+                    let shown = cx.inspect(v, ty);
+                    let tail = cx.const_str(b" does not respond to #deconstruct");
+                    (cx.concat(&[shown, tail]), false)
+                };
+                let t = self.pat_member(v, ty, class, member, fails, deconstruct);
+                let t = t.expect("a tuple has a value");
+                for (p, x) in self.tuple_pat_parts(pat, t, member) {
+                    self.pat_test(&p, x, fails);
+                }
+            }
+            check::Pat::Hash {
+                class,
+                member,
+                exact,
+            } => {
+                let deconstruct = |cx: &mut Self| {
+                    let shown = cx.inspect(v, ty);
+                    let tail = cx.const_str(b" does not respond to #deconstruct_keys");
+                    (cx.concat(&[shown, tail]), false)
+                };
+                let h = self.pat_member(v, ty, class, member, fails, deconstruct);
+                let h = h.expect("a Hash has a value");
+                let Ty::Hash(kv) = member else {
+                    unreachable!("a Hash member")
+                };
+                let h_pat = pat.as_hash_pattern_node().expect("a hash pattern");
+                let mut keys: SmallVec<[Value; 4]> = SmallVec::new();
+                for e in &h_pat.elements() {
+                    let assoc = e.as_assoc_node().expect("validated");
+                    let name: Box<[u8]> = assoc
+                        .key()
+                        .as_symbol_node()
+                        .expect("validated")
+                        .unescaped()
+                        .into();
+                    let key = self.value(Repr::Ptr, |dst| Inst::ConstSym { dst, name });
+                    keys.push(key);
+                    let index = self.hash_index(h, key);
+                    let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                    let found = self.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Ge,
+                        a: index,
+                        b: zero,
+                    });
+                    self.fail_unless(found, fails, |cx| {
+                        let shown = cx.inspect(Some(key), &Ty::Symbol);
+                        let head = cx.const_str(b"key not found: ");
+                        (cx.concat(&[head, shown]), true)
+                    });
+                    let value = assoc.value();
+                    if value.as_implicit_node().is_none() {
+                        let x = self.hash_value(h, index, &kv.1);
+                        self.pat_test(&value, x, fails);
+                    }
+                }
+                if *exact {
+                    let len = self.value(Repr::I64, |dst| Inst::HashLen { dst, hash: h });
+                    let n = self.value(Repr::I64, |dst| Inst::ConstInt {
+                        dst,
+                        val: keys.len() as i64,
+                    });
+                    let c = self.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Eq,
+                        a: len,
+                        b: n,
+                    });
+                    self.fail_unless(c, fails, |cx| {
+                        let tail = cx.const_str(b" is not empty");
+                        if keys.is_empty() && h_pat.rest().is_none() {
+                            let shown = cx.inspect(Some(h), member);
+                            return (cx.concat(&[shown, tail]), false);
+                        }
+                        let kind = cx.value(Repr::I64, |dst| Inst::ConstInt {
+                            dst,
+                            val: i64::from(pleon_runtime::ELEM_STRING),
+                        });
+                        let n = cx.value(Repr::I64, |dst| Inst::ConstInt {
+                            dst,
+                            val: keys.len() as i64,
+                        });
+                        let arr = cx.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                            dst: Some(dst),
+                            func: RuntimeFn::ArrayNew,
+                            args: smallvec![n, kind],
+                        });
+                        for (index, &val) in keys.iter().enumerate() {
+                            let index = index as u32;
+                            cx.push(Inst::ArrayInit { arr, index, val });
+                        }
+                        let rest = cx.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                            dst: Some(dst),
+                            func: RuntimeFn::InspectRest,
+                            args: smallvec![h, arr],
+                        });
+                        let head = cx.const_str(b"rest of ");
+                        (cx.concat(&[head, rest, tail]), false)
+                    });
+                }
+            }
+        }
+    }
+
+    // Not shared with the test: the values it loaded live in blocks that
+    // do not dominate the arm, so binding loads them again.
+    fn pat_bind(&mut self, pat: &Node<'pr>, v: Option<Value>) {
+        let (test, ty) = self.pat_info(pat);
+        let table = self.table;
+        let bind = |cx: &mut Self, target: &Node<'pr>, v: Option<Value>, ty: &Ty| {
+            if let Some(bound) = table.pat_binds.get(&NodeId::of(target)) {
+                let x = cx.unbox(v, ty, bound);
+                cx.bind(
+                    target,
+                    Rhs::Val(x, Cow::Borrowed(bound)),
+                    &Places::default(),
+                );
+            }
+        };
+        match test {
+            check::Pat::Any => {
+                if pat.as_local_variable_target_node().is_some() {
+                    bind(self, pat, v, ty);
+                }
+            }
+            check::Pat::Capture => {
+                let c = pat.as_capture_pattern_node().expect("a capture");
+                self.pat_bind(&c.value(), v);
+                bind(self, &c.target().as_node(), v, ty);
+            }
+            check::Pat::Alt | check::Pat::Class(_) | check::Pat::Value { .. } => {}
+            check::Pat::Array { member, .. } => {
+                let arr = self.unbox(v, ty, member).expect("an Array has a value");
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+                let Ty::Array(elem) = member else {
+                    unreachable!("an Array member")
+                };
+                for (p, x) in self.array_parts(pat, arr, len, elem) {
+                    self.pat_bind(&p, x);
+                }
+                let a = pat.as_array_pattern_node().expect("an array pattern");
+                let target = a
+                    .rest()
+                    .and_then(|r| r.as_splat_node())
+                    .and_then(|r| r.expression());
+                if let Some(t) = target.filter(|t| table.pat_binds.contains_key(&NodeId::of(t))) {
+                    let (pre, post) = (a.requireds().len() as i64, a.posts().len() as i64);
+                    let start = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: pre });
+                    let fixed = self.value(Repr::I64, |dst| Inst::ConstInt {
+                        dst,
+                        val: pre + post,
+                    });
+                    let k = self.value(Repr::I64, |dst| Inst::ISubNsw {
+                        dst,
+                        a: len,
+                        b: fixed,
+                    });
+                    let kind = elem.array_elem_kind().expect("checked storable");
+                    let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                        dst,
+                        val: i64::from(kind),
+                    });
+                    let slice = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                        dst: Some(dst),
+                        func: RuntimeFn::ArraySlice,
+                        args: smallvec![arr, start, k, kind],
+                    });
+                    bind(self, &t, Some(slice), member);
+                }
+            }
+            check::Pat::Tuple { member, .. } => {
+                let t = self.unbox(v, ty, member).expect("a tuple has a value");
+                for (p, x) in self.tuple_pat_parts(pat, t, member) {
+                    self.pat_bind(&p, x);
+                }
+                let a = pat.as_array_pattern_node().expect("an array pattern");
+                let target = a
+                    .rest()
+                    .and_then(|r| r.as_splat_node())
+                    .and_then(|r| r.expression());
+                if let Some(target) = target {
+                    if let Some(slice @ Ty::Tuple(_)) = table.pat_binds.get(&NodeId::of(&target)) {
+                        let Ty::Tuple(ts) = member else {
+                            unreachable!("a tuple member")
+                        };
+                        let pre = a.requireds().len();
+                        let parts = self.tuple_parts(t, ts);
+                        let vals: SmallVec<[Value; 4]> = parts[pre..pre + slice_len(slice)]
+                            .iter()
+                            .map(|v| v.expect("checked storable"))
+                            .collect();
+                        let x = self.tuple_new(slice, &vals);
+                        bind(self, &target, Some(x), slice);
+                    }
+                }
+            }
+            check::Pat::Hash { member, .. } => {
+                let h = self.unbox(v, ty, member).expect("a Hash has a value");
+                let Ty::Hash(kv) = member else {
+                    unreachable!("a Hash member")
+                };
+                let h_pat = pat.as_hash_pattern_node().expect("a hash pattern");
+                for e in &h_pat.elements() {
+                    let assoc = e.as_assoc_node().expect("validated");
+                    let name: Box<[u8]> = assoc
+                        .key()
+                        .as_symbol_node()
+                        .expect("validated")
+                        .unescaped()
+                        .into();
+                    let key = self.value(Repr::Ptr, |dst| Inst::ConstSym { dst, name });
+                    let index = self.hash_index(h, key);
+                    let x = self.hash_value(h, index, &kv.1);
+                    let value = assoc.value();
+                    match value.as_implicit_node() {
+                        Some(imp) => bind(self, &imp.value(), x, &kv.1),
+                        None => self.pat_bind(&value, x),
+                    }
+                }
+            }
+        }
+    }
+
+    fn array_parts(
+        &mut self,
+        pat: &Node<'pr>,
+        arr: Value,
+        len: Value,
+        elem: &Ty,
+    ) -> SmallVec<[(Node<'pr>, Option<Value>); 4]> {
+        let a = pat.as_array_pattern_node().expect("an array pattern");
+        let post = a.posts().len() as i64;
+        let mut out = SmallVec::new();
+        for (i, p) in a.requireds().iter().enumerate() {
+            let index = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: i as i64 });
+            out.push((p, self.array_get(arr, index, elem)));
+        }
+        for (j, p) in a.posts().iter().enumerate() {
+            let back = self.value(Repr::I64, |dst| Inst::ConstInt {
+                dst,
+                val: post - j as i64,
+            });
+            let index = self.value(Repr::I64, |dst| Inst::ISubNsw {
+                dst,
+                a: len,
+                b: back,
+            });
+            out.push((p, self.array_get(arr, index, elem)));
+        }
+        out
+    }
+
+    fn array_get(&mut self, arr: Value, index: Value, elem: &Ty) -> Option<Value> {
+        let repr = elem.value_repr()?;
+        Some(self.value(repr, |dst| Inst::ArrayGet { dst, arr, index }))
+    }
+
+    fn tuple_pat_parts(
+        &mut self,
+        pat: &Node<'pr>,
+        t: Value,
+        member: &Ty,
+    ) -> SmallVec<[(Node<'pr>, Option<Value>); 4]> {
+        let Ty::Tuple(ts) = member else {
+            unreachable!("a tuple member")
+        };
+        let a = pat.as_array_pattern_node().expect("an array pattern");
+        let n = ts.len();
+        let post = a.posts().len();
+        let slots = (0..a.requireds().len()).chain(n - post..n);
+        let nodes = a.requireds().iter().chain(a.posts().iter());
+        nodes
+            .zip(slots)
+            .map(|(p, i)| {
+                let x = self.tuple_get(t, i, &ts[i]);
+                (p, x)
+            })
+            .collect()
+    }
+
+    fn hash_index(&mut self, hash: Value, key: Value) -> Value {
+        self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::HashFindObj,
+            args: smallvec![hash, key],
+        })
+    }
+
+    fn hash_value(&mut self, hash: Value, index: Value, v: &Ty) -> Option<Value> {
+        let repr = v.value_repr()?;
+        let entry = self.value(Repr::Raw, |dst| Inst::HashEntry { dst, hash, index });
+        Some(self.value(repr, |dst| Inst::EntryGet {
+            dst,
+            entry,
+            word: 1,
+        }))
+    }
+
+    fn value_test(
+        &mut self,
+        pat: &Node<'pr>,
+        x: Option<Value>,
+        member: &Ty,
+        eq: (MethodId, u32),
+    ) -> (Value, Option<Value>) {
+        let a = x.expect("a compared value has a run-time value");
+        if member == &Ty::Bool && pat.as_true_node().is_some() {
+            return (a, None);
+        }
+        if member == &Ty::Bool && pat.as_false_node().is_some() {
+            return (self.value(Repr::I8, |dst| Inst::BNot { dst, a }), None);
+        }
+        let pinned = match pat.as_pinned_variable_node() {
+            Some(p) => Some(p.variable()),
+            None => pat.as_pinned_expression_node().map(|p| p.expression()),
+        };
+        let cond = pinned.as_ref().unwrap_or(pat);
+        if eq.0 == MethodId::RANGE_INCLUDE {
+            let parts = self.range_parts(cond);
+            return (self.range_include(parts, a), None);
+        }
+        let b = self.expr(cond).expect("checked pattern value has a value");
+        if member == &Ty::Bool {
+            let (t, e) = self.split(a);
+            let (before, live) = (self.vars.clone(), self.live);
+            self.cur = t;
+            let same = self.arm(Some(b), before);
+            self.cur = e;
+            self.live = live;
+            let not_b = self.value(Repr::I8, |dst| Inst::BNot { dst, a: b });
+            let flipped = self.arm(Some(not_b), Vec::new());
+            let eq = self
+                .join([same, flipped], Some(Repr::I8))
+                .expect("bool has a run-time value");
+            return (eq, Some(b));
+        }
+        if matches!(
+            eq,
+            (MethodId::INTEGER_EQ, check::WITH_SAME) | (MethodId::SYMBOL_EQ, _)
+        ) {
+            let op = CmpOp::Eq;
+            return (
+                self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }),
+                Some(b),
+            );
+        }
+        let c = self.call(cond, eq, &[a, b]).expect("`==` gives a bool");
+        (c, Some(b))
+    }
+
     // Not a test on what is left once `covers`: the classes so far covered the rest.
     fn when_test(
         &mut self,
@@ -7998,6 +8658,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
 type Slot = (Box<[u8]>, usize);
 
+enum Fails<'a> {
+    Next(SmallVec<[Arm; 4]>),
+    Raise((Option<Value>, &'a Ty)),
+}
+
+fn slice_len(ty: &Ty) -> usize {
+    match ty {
+        Ty::Tuple(ts) => ts.len(),
+        _ => unreachable!("a tuple slice"),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
     BlockInlining,
@@ -8079,6 +8751,8 @@ pub mod tests {
         RuntimeFn::ArraySlice,
         RuntimeFn::InspectObj,
         RuntimeFn::InspectTagged,
+        RuntimeFn::NoMatch,
+        RuntimeFn::InspectRest,
     ];
 
     #[test]

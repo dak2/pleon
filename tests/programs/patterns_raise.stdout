@@ -1,0 +1,14 @@
+[1, "x"]: Integer === "x" does not return true
+{a: 1}: key not found: :b
+[1, 2]: [1, 2] length mismatch (given 2, expected 1)
+5
+{a: 1, b: 2}: rest of {b: 2} is not empty
+{a: 1}: rest of {a: 1} is not empty
+5: 3 === 5 does not return true
+5: 16 === 5 does not return true
+5: 1000 === 5 does not return true
+"b": "a" === "b" does not return true
+2.5: 1000.0 === 2.5 does not return true
+"q": "3" === "q" does not return true
+false: true === false does not return true
+1

@@ -122,19 +122,38 @@ unsafe fn array(out: &mut Vec<u8>, arr: *const RArray) {
     }
 }
 
+/// # Safety
+/// `h` must be a live hash with symbol keys and `keys` a live Array.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_inspect_rest(
+    h: *const RHash,
+    keys: *const RArray,
+) -> *mut RString {
+    let mut out = Vec::new();
+    // SAFETY: the caller passes a live array of symbols.
+    unsafe {
+        let skip = std::slice::from_raw_parts((*keys).ptr.cast::<u64>(), (*keys).len as usize);
+        hash_without(&mut out, h, skip);
+    }
+    RString::new(&[&out], &[])
+}
+
 // SAFETY: `h` must be a live hash.
 unsafe fn hash(out: &mut Vec<u8>, h: *const RHash) {
+    // SAFETY: as the caller's.
+    unsafe { hash_without(out, h, &[]) }
+}
+
+// SAFETY: `h` must be a live hash.
+unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
     // SAFETY: the caller passes a live hash, whose entries cover `len` pairs.
     unsafe {
         let flags = (*h).header.flags;
         let (key, elem) = ((flags >> KEY_SHIFT) & 0xff, (flags >> ELEM_SHIFT) & 0xff);
         let entries = std::slice::from_raw_parts((*h).entries, 2 * (*h).len as usize);
-        if entries.is_empty() {
-            out.extend_from_slice(b"{}");
-            return;
-        }
         out.push(b'{');
-        for (i, pair) in entries.chunks_exact(2).enumerate() {
+        let pairs = entries.chunks_exact(2).filter(|p| !skip.contains(&p[0]));
+        for (i, pair) in pairs.enumerate() {
             if i > 0 {
                 out.extend_from_slice(b", ");
             }
