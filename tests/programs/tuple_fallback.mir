@@ -1,0 +1,176 @@
+fn main {
+b0:
+  site.set s0
+  v0 = call f1()
+  call.runtime puts_i64(v0)
+  v1 = const 1
+  v2 = box.int v1
+  v3 = const "x"
+  v4 = box.ptr v3
+  v5 = const :"y"
+  v6 = box.ptr v5
+  v7 = const 3
+  v8 = const 5
+  v9 = call.runtime array_new(v7, v8)
+  array.init v9, 0, v2
+  array.init v9, 1, v4
+  array.init v9, 2, v6
+  v10 = const 0
+  jump b1(v10)
+b1(v11: I64):
+  v12 = array.len v9
+  v13 = icmp.slt v11, v12
+  br v13, b2, b3
+b2:
+  v14 = array.get v9, v11
+  call.runtime puts_tagged(v14)
+  v15 = const 1
+  v16 = iadd.nsw v11, v15
+  jump b1(v16)
+b3:
+  v17 = const 2
+  v18 = array.len v9
+  v19 = const 0
+  v20 = icmp.slt v17, v19
+  br v20, b4, b5
+b4:
+  v21 = iadd.nsw v17, v18
+  jump b6(v21)
+b5:
+  jump b6(v17)
+b6(v22: I64):
+  v23 = icmp.ult v22, v18
+  br v23, b7, b8
+b7:
+  v24 = array.get v9, v22
+  jump b9(v24)
+b8:
+  v25 = const nil
+  jump b9(v25)
+b9(v26: Tagged):
+  call.runtime puts_tagged(v26)
+  v27 = const 0
+  v28 = const "z"
+  v29 = box.ptr v28
+  v30 = array.len v9
+  v31 = icmp.ult v27, v30
+  br v31, b10, b11
+b10:
+  array.set v9, v27, v29
+  jump b18
+b11:
+  v32 = icmp.eq v27, v30
+  br v32, b12, b13
+b12:
+  array.push v9, v29
+  jump b17
+b13:
+  v33 = const 0
+  v34 = icmp.slt v27, v33
+  br v34, b14, b15
+b14:
+  v35 = iadd.nsw v27, v30
+  v36 = icmp.ult v35, v30
+  br v36, b16, b15
+b15:
+  v37 = const 0
+  v38 = const s1
+  v39 = call.runtime array_slot(v9, v27, v37, v38)
+  slot.set v39, v29
+  jump b17
+b16:
+  array.set v9, v35, v29
+  jump b17
+b17:
+  jump b18
+b18:
+  v40 = const 0
+  v41 = array.len v9
+  v42 = const 0
+  v43 = icmp.slt v40, v42
+  br v43, b19, b20
+b19:
+  v44 = iadd.nsw v40, v41
+  jump b21(v44)
+b20:
+  jump b21(v40)
+b21(v45: I64):
+  v46 = icmp.ult v45, v41
+  br v46, b22, b23
+b22:
+  v47 = array.get v9, v45
+  jump b24(v47)
+b23:
+  v48 = const nil
+  jump b24(v48)
+b24(v49: Tagged):
+  call.runtime puts_tagged(v49)
+  v50 = const "a"
+  v51 = const nil
+  v52 = const "c"
+  v53 = const 3
+  v54 = const 5
+  v55 = call.runtime array_new(v53, v54)
+  array.init v55, 0, v50
+  array.init v55, 1, v51
+  array.init v55, 2, v52
+  v56 = array.len v55
+  call.runtime puts_i64(v56)
+  v57 = const 1
+  v58 = array.len v55
+  v59 = const 0
+  v60 = icmp.slt v57, v59
+  br v60, b25, b26
+b25:
+  v61 = iadd.nsw v57, v58
+  jump b27(v61)
+b26:
+  jump b27(v57)
+b27(v62: I64):
+  v63 = icmp.ult v62, v58
+  br v63, b28, b29
+b28:
+  v64 = array.get v55, v62
+  jump b30(v64)
+b29:
+  v65 = const nil
+  jump b30(v65)
+b30(v66: Ptr):
+  v67 = isnil v66
+  call.runtime puts_bool(v67)
+  v68 = const 1
+  v69 = const "one"
+  v70 = const 32
+  v71 = const 9
+  v72 = const shape [0, 2]
+  v73 = call.runtime alloc(v70, v71, v72)
+  ivar.set v73, 16, v68
+  ivar.set v73, 24, v69
+  v74 = ivar.get v73, 16
+  v75 = ivar.get v73, 24
+  call.runtime puts_i64(v74)
+  call.runtime puts_str(v75)
+  ret
+s0: tests/programs/tuple_fallback.rb:8 <main>
+s1: tests/programs/tuple_fallback.rb:14 <main>
+}
+fn fallback_grow {
+b0:
+  v0 = const 1
+  v1 = box.int v0
+  v2 = const "a"
+  v3 = box.ptr v2
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 2
+  v8 = box.int v7
+  array.push v6, v8
+  v9 = const "b"
+  v10 = box.ptr v9
+  array.push v6, v10
+  v11 = array.len v6
+  ret v11
+}

@@ -933,6 +933,9 @@ pub fn collect<'a, 'u>(
         subst: None,
         keyword_tys: FxHashMap::default(),
         preset: FxHashMap::default(),
+        inferred: Vec::new(),
+        forced: FxHashSet::default(),
+        requests: FxHashSet::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1007,6 +1010,14 @@ impl<'a, 'u> Collected<'a, 'u> {
             }
         }
         cx.recursive_blocks();
+        // Not a rollback of one method: checking the unit again with those
+        // literals as Arrays is simpler, and happens once per such literal.
+        if !cx.requests.is_empty() {
+            let mut again = collect(cx.unit, cx.env)?.0;
+            again.forced = std::mem::take(&mut cx.forced);
+            again.forced.extend(cx.requests.drain());
+            return Collected(again).check_top(program, constants, index);
+        }
         if cx.diagnostics.is_empty() {
             Ok(Checking(cx))
         } else {
@@ -1192,6 +1203,12 @@ struct Checker<'a, 'u> {
     // Not a node of its own: a multiple assignment target passes the value it
     // got to `[]=` or a writer as if it were the argument.
     preset: FxHashMap<NodeId, Ty>,
+    // Mixed literals typed as tuples, with the method checking them.
+    inferred: Vec<(NodeId, Option<usize>, Ty)>,
+    // Mixed literals to type as Arrays: their tuple reached an Array-only use.
+    forced: FxHashSet<NodeId>,
+    // Literals newly found to need that, for the next check of the unit.
+    requests: FxHashSet<NodeId>,
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -2555,6 +2572,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.coerce(node, w.clone());
                 Some(w.clone())
             }
+            Some(w) if w.members().iter().any(|m| matches!(m, Ty::Array(_))) => {
+                self.used_as_array(&ty);
+                Some(ty)
+            }
             _ => Some(ty),
         }
     }
@@ -2955,10 +2976,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .as_integer_node()
                     .and_then(|i| front::integer_value(&i))
                 else {
+                    self.used_as_array(&tuple);
                     return self.error(index, "a tuple index must be an Integer literal");
                 };
                 let at = if i < 0 { i + n } else { i };
                 if !(0..n).contains(&at) {
+                    self.used_as_array(&tuple);
                     let msg = format!(
                         "index {i} is out of range for {}",
                         self.env.ruby_name(&tuple)
@@ -3014,8 +3037,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             ("inspect" | "to_s", []) => (MethodId::INSPECT, 0, Ty::String),
             _ => {
+                self.used_as_array(&tuple);
                 let msg = format!(
-                    "undefined method `{name}` for {}; to use it as an Array, annotate it, as in `x = [1, \"a\"] #: Array[Integer | String]`",
+                    "undefined method `{name}` for {}",
                     self.env.ruby_name(&tuple)
                 );
                 return self.error(node, msg);
@@ -4722,6 +4746,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Some(got) if &got == want => {}
                 Some(got) if self.env.fits(&got, want) => self.coerce(arg, want.clone()),
                 Some(got) => {
+                    if matches!(want, Ty::Array(_)) {
+                        self.used_as_array(&got);
+                    }
                     let msg = format!(
                         "type mismatch: `{name}` expects {}, got {}",
                         self.env.ruby_name(want),
@@ -4748,6 +4775,19 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
             })
             .collect()
+    }
+
+    // Not an error yet: the unit is checked again with this method's
+    // literals of that tuple type as Arrays, as CRuby makes them.
+    fn used_as_array(&mut self, ty: &Ty) {
+        if !matches!(ty, Ty::Tuple(_)) {
+            return;
+        }
+        for (id, method, t) in &self.inferred {
+            if t == ty && *method == self.current && !self.forced.contains(id) {
+                self.requests.insert(*id);
+            }
+        }
     }
 
     // Not checked again for any argument: only a literal of literals, whose
@@ -4874,8 +4914,27 @@ impl<'a, 'u> Checker<'a, 'u> {
         if let Some(i) = tys.iter().position(|t| Some(t) != first.as_ref()) {
             // Not an error without an expected Array: values of several types
             // side by side are a tuple (decided Nov 3).
+            // Not a tuple when it cannot hold the values but an Array can (`["a", nil]`).
             if want_elem.is_none() {
-                return self.tuple_ty(node, tys.into_iter().collect());
+                let id = NodeId::of(node);
+                let elem = self.env.union(tys.iter().cloned());
+                let array = elem.array_elem_kind().is_some() && !elem.untaggable();
+                let tuple = tys
+                    .iter()
+                    .all(|t| t.array_elem_kind().is_some() && !t.untaggable());
+                if !self.forced.contains(&id) && (tuple || !array) {
+                    let ty = self.tuple_ty(node, tys.into_iter().collect())?;
+                    self.inferred.push((id, self.current, ty.clone()));
+                    return Some(ty);
+                }
+                if array {
+                    for (e, t) in elements.iter().zip(&tys) {
+                        if t != &elem {
+                            self.coerce(e, elem.clone());
+                        }
+                    }
+                    return Some(Ty::Array(Box::new(elem)));
+                }
             }
             let msg = format!(
                 "array elements must share one type: {} and {}",

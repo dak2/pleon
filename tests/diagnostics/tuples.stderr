@@ -1,6 +1,6 @@
-tests/diagnostics/tuples.rb:2:8: error: index 2 is out of range for [Integer, String]
-tests/diagnostics/tuples.rb:4:8: error: a tuple index must be an Integer literal
-tests/diagnostics/tuples.rb:5:1: error: undefined method `<<` for [Integer, String]; to use it as an Array, annotate it, as in `x = [1, "a"] #: Array[Integer | String]`
-tests/diagnostics/tuples.rb:6:6: error: `==` compares [Integer, String] only with the same shape, got Array[Integer]
-tests/diagnostics/tuples.rb:8:6: error: `==` compares [Integer, String] only with the same shape, got [Float, Symbol]
-tests/diagnostics/tuples.rb:10:5: error: branches have different types: [Integer, String] and [Float, Symbol]
+tests/diagnostics/tuples.rb:10:8: error: index 2 is out of range for [Integer, String]
+tests/diagnostics/tuples.rb:12:8: error: a tuple index must be an Integer literal
+tests/diagnostics/tuples.rb:13:1: error: undefined method `<<` for [Integer, String]
+tests/diagnostics/tuples.rb:14:6: error: `==` compares [Integer, String] only with the same shape, got Array[Integer]
+tests/diagnostics/tuples.rb:15:6: error: `==` compares [Integer, String] only with the same shape, got [Float, Symbol]
+tests/diagnostics/tuples.rb:17:5: error: branches have different types: [Integer, String] and [Float, Symbol]
