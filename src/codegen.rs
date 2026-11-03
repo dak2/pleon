@@ -68,16 +68,20 @@ fn escape(s: &str) -> String {
     out
 }
 
-// What every unit of a program shares: the symbols other units or the glue
-// reach, and the vtables.
+#[derive(Debug, Default)]
+pub struct Shared {
+    pub rescue: bool,
+    pub vtables: Vec<Vtable>,
+}
+
+// Not all read by units: the glue alone reads the class names and error
+// kinds, so a unit's object stays valid when only those change.
 #[derive(Debug, Default)]
 pub struct Program {
+    pub shared: Shared,
     pub exported: FxHashSet<String>,
-    pub vtables: Vec<Vtable>,
     pub class_names: Vec<std::sync::Arc<str>>,
     pub class_sizes: Vec<u32>,
-    // Whether raises return to look for a `rescue`, rather than exit.
-    pub rescue: bool,
     pub report_message: Option<String>,
     pub exc_kinds: Vec<ExcKind>,
 }
@@ -115,12 +119,13 @@ impl Codegen {
     pub fn emit_unit(
         &self,
         funcs: &[Function],
-        program: &Program,
+        shared: &Shared,
+        exported: &FxHashSet<String>,
         kind: Artifact,
         out: &Path,
     ) -> Result<(), String> {
         let ctx = Context::create();
-        let unit = self.build_unit(&ctx, funcs, program)?;
+        let unit = self.build_unit(&ctx, funcs, shared, exported)?;
         unit.finish(self.opt == OptLevel::Release, kind, out)
     }
 
@@ -135,12 +140,12 @@ impl Codegen {
         let ctx = Context::create();
         let mut built = units
             .iter()
-            .map(|funcs| self.build_unit(&ctx, funcs, program));
+            .map(|funcs| self.build_unit(&ctx, funcs, &program.shared, &program.exported));
         let mut first = built.next().ok_or("no units")??;
         for unit in built {
             first.module.link_in_module(unit?.module).map_err(err)?;
         }
-        first.define_vtables(&program.vtables);
+        first.define_vtables(&program.shared.vtables);
         first.finish(self.opt == OptLevel::Release, Artifact::Ir, out)
     }
 
@@ -148,14 +153,15 @@ impl Codegen {
         &'ctx self,
         ctx: &'ctx Context,
         funcs: &[Function],
-        program: &'ctx Program,
+        shared: &'ctx Shared,
+        exported: &FxHashSet<String>,
     ) -> Result<Unit<'ctx, 'ctx>, String> {
         mir::validate_unit(funcs)?;
-        let mut unit = Unit::new(ctx, "unit", &self.machine, &program.vtables);
-        unit.rescue = program.rescue;
+        let mut unit = Unit::new(ctx, "unit", &self.machine, &shared.vtables);
+        unit.rescue = shared.rescue;
         let fns = funcs
             .iter()
-            .map(|f| unit.declare(f, &program.exported))
+            .map(|f| unit.declare(f, exported))
             .collect::<Result<Vec<_>, _>>()?;
         for (f, &func) in funcs.iter().zip(&fns).filter(|(f, _)| !f.external) {
             FnCx::new(&mut unit, f, func, &fns).translate()?;
@@ -171,7 +177,7 @@ impl Codegen {
     ) -> Result<(), String> {
         let ctx = Context::create();
         let mut unit = Unit::new(&ctx, "glue", &self.machine, &[]);
-        unit.define_vtables(&program.vtables);
+        unit.define_vtables(&program.shared.vtables);
         unit.define_class_names(&program.class_names, &program.class_sizes);
         unit.define_exc_kinds(program);
         unit.define_report_message(program.report_message.as_deref());
@@ -192,7 +198,7 @@ impl Codegen {
             callees.push(unit.module.add_function(name, void_ty, None));
         }
         callees.push(unit.runtime(RuntimeFn::Shutdown));
-        let uncaught = program.rescue.then(|| {
+        let uncaught = program.shared.rescue.then(|| {
             let f = unit.module.add_function("pleon_rt_uncaught", void_ty, None);
             unit.add_attr(f, "noreturn");
             f
@@ -333,6 +339,8 @@ struct Unit<'ctx, 'm> {
     vtables: &'m [Vtable],
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
     tbaa: Tbaa<'ctx>,
+    nounwind: Attribute,
+    invariant_load: (u32, MetadataValue<'ctx>),
 }
 
 #[derive(Clone, Copy)]
@@ -424,6 +432,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             vtables,
             vtable_globals: FxHashMap::default(),
             tbaa: Tbaa::new(ctx),
+            nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
+            invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
         }
     }
 
@@ -438,7 +448,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let ty = self.ptr().array_type(vt.entries.len() as u32);
         let g = match self.module.get_global(&vt.symbol) {
             Some(g) => g,
-            None => self.module.add_global(ty, None, &vt.symbol),
+            None => {
+                let g = self.module.add_global(ty, None, &vt.symbol);
+                g.set_constant(true);
+                g
+            }
         };
         self.vtable_globals.insert(slot, g);
         Ok((g, vt.base))
@@ -498,7 +512,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
     fn define_exc_kinds(&mut self, program: &Program) {
         let i8t = self.ctx.i8_type();
         let flag = self.module.add_global(i8t, None, "pleon_rescue");
-        flag.set_initializer(&i8t.const_int(u64::from(program.rescue), false));
+        flag.set_initializer(&i8t.const_int(u64::from(program.shared.rescue), false));
         flag.set_constant(true);
         let i64t = self.ctx.i64_type();
         let ptr = self.ptr();
@@ -853,7 +867,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if is_reserved(&f.name) || self.module.get_function(&f.name).is_some() {
             return Err(format!("symbol {} is reserved or declared twice", f.name));
         }
-        let params: Vec<Repr> = f.params().iter().map(|&p| f.repr(p)).collect();
+        let params: SmallVec<[Repr; 4]> = f.params().iter().map(|&p| f.repr(p)).collect();
         // Not checked in emit_glue: it only sees the symbol, and calls it as `fn()`.
         if f.name.starts_with(UNIT_PREFIX)
             && (params.iter().any(|&r| r != Repr::None) || f.ret.is_some_and(|r| r != Repr::None))
@@ -866,6 +880,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let func = self
             .module
             .add_function(&f.name, self.fn_type(&params, f.ret), None);
+        // Not inferable for a callee in another unit.
+        func.add_attribute(AttributeLoc::Function, self.nounwind);
         if f.external {
             return Ok(func);
         }
@@ -1315,15 +1331,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ClassOf { dst, obj } => {
                 let p = self.get(*obj)?.into_pointer_value();
                 let at = self.field_ptr(p, offset_of!(Header, class_id))?;
-                let bd = self.b();
-                let id = bd.build_load(ctx.i32_type(), at, "").map_err(err)?;
-                if let Some(load) = id.as_instruction_value() {
-                    let kind = ctx.get_kind_id("invariant.load");
-                    (load.set_metadata(ctx.metadata_node(&[]), kind)).map_err(err)?;
-                }
-                let v = bd
-                    .build_int_z_extend(id.into_int_value(), i64t, "")
-                    .map_err(err)?;
+                let id = self.load_class_id(at)?;
+                let v = self.b().build_int_z_extend(id, i64t, "").map_err(err)?;
                 self.set(*dst, v);
             }
             Inst::IAddNsw { dst, a, b } => {
@@ -2061,7 +2070,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         self.b().position_at_end(room);
         let fast = self.slot_at(arr, len)?;
         let one = self.unit.ctx.i64_type().const_int(1, false);
-        let next = self.b().build_int_add(len, one, "").map_err(err)?;
+        let next = self.b().build_int_nsw_add(len, one, "").map_err(err)?;
         let arr_p = self.get(arr)?.into_pointer_value();
         let len_at = self.field_ptr(arr_p, offset_of!(RArray, len))?;
         let store = self.b().build_store(len_at, next).map_err(err)?;
@@ -2188,8 +2197,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .build_int_to_ptr(v, self.unit.ptr().into_pointer_type(), "")
             .map_err(err)?;
         let at = self.field_ptr(p, offset_of!(Header, class_id))?;
+        let id = self.load_class_id(at)?;
         let bd = self.b();
-        let id = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
         let same = if hi == lo + 1 {
             bd.build_int_compare(
                 IntPredicate::EQ,
@@ -2263,12 +2272,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn call_vtable(&mut self, dst: Option<Value>, slot: u32, args: &[Value]) -> Result<(), String> {
         let (table, base) = self.unit.vtable(slot)?;
         let ctx = self.unit.ctx;
-        let (i64t, i32t) = (ctx.i64_type(), ctx.i32_type());
+        let i64t = ctx.i64_type();
         let obj = self.get(*args.first().ok_or("a vtable call without self")?)?;
         let at = self.field_ptr(obj.into_pointer_value(), offset_of!(Header, class_id))?;
         let ptr = self.unit.ptr();
+        let id = self.load_class_id(at)?;
         let bd = self.b();
-        let id = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
         let id = bd.build_int_z_extend(id, i64t, "").map_err(err)?;
         let index = bd
             .build_int_sub(id, i64t.const_int(u64::from(base), false), "")
@@ -2282,6 +2291,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?
             .into_pointer_value();
         self.call_ptr(dst, callee, args)
+    }
+
+    fn load_class_id(&self, at: PointerValue<'ctx>) -> Result<IntValue<'ctx>, String> {
+        let ctx = self.unit.ctx;
+        let id = self.b().build_load(ctx.i32_type(), at, "").map_err(err)?;
+        let load = id.as_instruction_value().ok_or("class id is not a load")?;
+        let (kind, empty) = self.unit.invariant_load;
+        load.set_metadata(empty, kind).map_err(err)?;
+        Ok(id.into_int_value())
     }
 
     fn call_ptr(
@@ -2298,6 +2316,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .b()
             .build_indirect_call(fn_ty, callee, &vals, "")
             .map_err(err)?;
+        call.add_attribute(AttributeLoc::Function, self.unit.nounwind);
         if let Some(d) = dst {
             let v = call
                 .try_as_basic_value()
@@ -2398,7 +2417,13 @@ mod tests {
 
     fn emit_unit(funcs: &[Function], opt: OptLevel) -> Result<Vec<u8>, String> {
         emit_bytes(opt, |c, out| {
-            c.emit_unit(funcs, &Program::default(), Artifact::Object, out)
+            c.emit_unit(
+                funcs,
+                &Shared::default(),
+                &FxHashSet::default(),
+                Artifact::Object,
+                out,
+            )
         })
     }
 
@@ -2621,17 +2646,14 @@ mod tests {
             Inst::Unreachable,
         ];
         f.blocks[0].insts = insts;
-        let program = Program {
-            rescue: false,
-            report_message: None,
-            exc_kinds: Vec::new(),
-            exported: FxHashSet::default(),
-            vtables: Vec::new(),
-            class_names: Vec::new(),
-            class_sizes: Vec::new(),
-        };
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
-            c.emit_unit(&[f], &program, Artifact::Ir, out)
+            c.emit_unit(
+                &[f],
+                &Shared::default(),
+                &FxHashSet::default(),
+                Artifact::Ir,
+                out,
+            )
         })
         .unwrap();
         let ir = String::from_utf8(bytes).unwrap();
@@ -2736,17 +2758,9 @@ mod tests {
             "s.rbs:1:1".into(),
         );
         let funcs = [caller, Function::external(&callee, false, &decl)];
-        let program = Program {
-            rescue: false,
-            report_message: None,
-            exc_kinds: Vec::new(),
-            exported: FxHashSet::from_iter([funcs[0].name.clone()]),
-            vtables: Vec::new(),
-            class_names: Vec::new(),
-            class_sizes: Vec::new(),
-        };
+        let exported = FxHashSet::from_iter([funcs[0].name.clone()]);
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
-            c.emit_unit(&funcs, &program, Artifact::Object, out)
+            c.emit_unit(&funcs, &Shared::default(), &exported, Artifact::Object, out)
         })
         .unwrap();
         let file = object::File::parse(&*bytes).unwrap();

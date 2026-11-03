@@ -327,6 +327,16 @@ fn build_writes_one_object_per_file() {
             "{obj}"
         );
     }
+    let symbol = |obj: &str| {
+        use object::{Object, ObjectSymbol};
+        let bytes = std::fs::read(dir.join(".pleon-cache/debug/obj").join(obj)).unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        file.symbols()
+            .find(|s| s.name().is_ok_and(|n| n.ends_with("I.add")))
+            .map(|s| (s.is_global(), s.is_undefined()))
+    };
+    assert_eq!(symbol("lib/add.rb.o"), Some((true, false)));
+    assert_eq!(symbol("main.rb.o"), Some((true, true)));
     let out = pleon()
         .current_dir(&dir)
         .args(["build", "main.rb", "--emit", "mir"])

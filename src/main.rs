@@ -127,10 +127,12 @@ fn main() -> ExitCode {
         } => resolve(entry).and_then(|target| run(target, opt_level(release), &args)),
         Command::Check { entry } => resolve(entry)
             .and_then(|t| timing::stage("load", || load(t)))
-            .and_then(|program| check_program(&program))
-            .and_then(|(units, _)| {
+            .and_then(|program| {
+                let analysis = check_program(&program)?;
                 // Not left to codegen: `check` never reaches it.
-                units.iter().try_for_each(|u| validate(u))?;
+                lower_all(&program, &analysis)
+                    .iter()
+                    .try_for_each(|u| validate(u))?;
                 Ok(ExitCode::SUCCESS)
             }),
     };
@@ -443,9 +445,14 @@ fn method_symbol(class: Option<&str>, method: &str) -> String {
     codegen::method_symbol(class.unwrap_or("Object"), method, false)
 }
 
-fn check_program(
-    program: &Program,
-) -> Result<(Vec<Vec<mir::Function>>, codegen::Program), Failure> {
+// Not lowered here: a unit's code depends only on its own `Checked` and the
+// whole-program facts in `program`, so a build can skip unchanged units.
+struct Analysis {
+    checked: Vec<check::Checked>,
+    program: codegen::Program,
+}
+
+fn check_program(program: &Program) -> Result<Analysis, Failure> {
     let env = timing::stage("env", || load_env(program))?;
     let mut diags = Vec::new();
     let collected = timing::stage("collect", || {
@@ -533,29 +540,50 @@ fn check_program(
         overrides_message(&env).then(|| method_symbol(Some("Exception"), "__pleon_report_message"));
     exported.extend(report_message.clone());
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
-    let units = timing::stage("lower", || {
-        (program.units.iter().zip(&checked))
-            .map(|(s, c)| {
-                let name = codegen::unit_symbol(&path_str(&s.rel));
-                mir::lower_unit(&s.unit, c, &name, &s.origin, rescue, method_symbol)
-            })
-            .collect()
-    });
     let class_names = class_names(&env);
     let class_sizes = class_sizes(&env);
     let exc_kinds = exc_kinds(&env)?;
-    Ok((
-        units,
-        codegen::Program {
+    Ok(Analysis {
+        checked,
+        program: codegen::Program {
+            shared: codegen::Shared { rescue, vtables },
             exported,
-            vtables,
             class_names,
             class_sizes,
-            rescue,
             report_message,
             exc_kinds,
         },
-    ))
+    })
+}
+
+fn lower(source: &Source, checked: &check::Checked, rescue: bool) -> Vec<mir::Function> {
+    let name = codegen::unit_symbol(&path_str(&source.rel));
+    mir::lower_unit(
+        &source.unit,
+        checked,
+        &name,
+        &source.origin,
+        rescue,
+        method_symbol,
+    )
+}
+
+fn lower_all(program: &Program, analysis: &Analysis) -> Vec<Vec<mir::Function>> {
+    let rescue = analysis.program.shared.rescue;
+    timing::stage("lower", || {
+        (program.units.iter().zip(&analysis.checked))
+            .map(|(s, c)| lower(s, c, rescue))
+            .collect()
+    })
+}
+
+// Not the whole exported set: a unit's object then changes only when one of
+// its own symbols starts or stops being reached from elsewhere.
+fn unit_exports(funcs: &[mir::Function], exported: &FxHashSet<String>) -> FxHashSet<String> {
+    (funcs.iter())
+        .filter(|f| !f.external && exported.contains(&f.name))
+        .map(|f| f.name.clone())
+        .collect()
 }
 
 // What the runtime needs to build each error it raises itself.
@@ -682,9 +710,7 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
     root.join(".pleon-cache").join(profile)
 }
 
-type Checked = (Program, Vec<Vec<mir::Function>>, codegen::Program);
-
-fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
+fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Failure> {
     let program = timing::stage("load", || load(target))?;
     // Not a plain path comparison: `-o` may name a source through a symlink.
     let out = output.canonicalize().ok();
@@ -694,12 +720,13 @@ fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
             output.display()
         )));
     }
-    let (units, shared) = check_program(&program)?;
-    Ok((program, units, shared))
+    let analysis = check_program(&program)?;
+    Ok((program, analysis))
 }
 
 fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
-    let (_, units, shared) = check_entry(target, output)?;
+    let (program, analysis) = check_entry(target, output)?;
+    let units = lower_all(&program, &analysis);
     match kind {
         Emit::Mir => {
             units.iter().try_for_each(|u| validate(u))?;
@@ -714,7 +741,7 @@ fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(
         }
         Emit::LlvmIr => Codegen::new(opt)
             .map_err(internal("LLVM"))?
-            .emit_program_ir(&units, &shared, output)
+            .emit_program_ir(&units, &analysis.program, output)
             .map_err(internal(output.display())),
     }
 }
@@ -724,7 +751,9 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
 }
 
 fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
-    let (program, units, shared) = check_entry(target, output)?;
+    let (program, analysis) = check_entry(target, output)?;
+    let units = lower_all(&program, &analysis);
+    let shared = &analysis.program.shared;
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
         .map(|s| obj_dir.join(format!("{}.o", s.rel.display())))
@@ -735,15 +764,16 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
         std::thread::scope(|scope| {
             let handles: Vec<_> = (units.iter().zip(&objects))
                 .map(|(funcs, obj)| {
-                    let shared = &shared;
                     let obj_dir = &obj_dir;
+                    let program = &analysis.program;
                     scope.spawn(move || {
                         timing::timed(|| -> Result<(), Failure> {
                             let dir = obj.parent().unwrap_or(obj_dir);
                             std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
+                            let exported = unit_exports(funcs, &program.exported);
                             Codegen::new(opt)
                                 .map_err(internal("LLVM"))?
-                                .emit_unit(funcs, shared, Artifact::Object, obj)
+                                .emit_unit(funcs, shared, &exported, Artifact::Object, obj)
                                 .map_err(internal(obj.display()))
                         })
                     })
@@ -774,7 +804,7 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
     timing::stage("glue", || {
         Codegen::new(opt)
             .map_err(internal("LLVM"))?
-            .emit_glue(&inits, &shared, &glue)
+            .emit_glue(&inits, &analysis.program, &glue)
             .map_err(internal(glue.display()))
     })?;
     objects.push(glue);

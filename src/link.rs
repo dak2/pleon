@@ -369,7 +369,13 @@ mod tests {
         let unit = dir.join("spike.o");
         let backend = codegen::Codegen::new(opt).unwrap();
         backend
-            .emit_unit(&[f], &Default::default(), codegen::Artifact::Object, &unit)
+            .emit_unit(
+                &[f],
+                &Default::default(),
+                &Default::default(),
+                codegen::Artifact::Object,
+                &unit,
+            )
             .unwrap();
         let glue = glue_object(&dir);
         backend
