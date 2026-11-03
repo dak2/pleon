@@ -1,1 +1,1 @@
-tests/diagnostics/p_inspect.rb:1:1: error: `p` with several values is not supported yet
+tests/diagnostics/p_inspect.rb:1:1: error: `[nil, Integer]` is not supported

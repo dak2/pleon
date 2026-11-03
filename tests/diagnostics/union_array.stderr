@@ -1,3 +1,3 @@
-tests/diagnostics/union_array.rb:1:12: error: array elements must share one type: String and nil
+tests/diagnostics/union_array.rb:1:6: error: `[String, nil]` is not supported
 tests/diagnostics/union_array.rb:3:9: error: type mismatch: `[]=` expects Integer, got String
 tests/diagnostics/union_array.rb:4:4: error: type mismatch: `[]=` expects Integer, got String

@@ -2,9 +2,9 @@ use std::io::Write;
 
 use crate::{
     CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE, CLASS_STRING, CLASS_SYMBOL,
-    ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED,
-    Header, KEY_INT, KEY_SHIFT, RArray, RHash, RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL,
-    TAG_TRUE, format_float,
+    CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING,
+    ELEM_TAGGED, Header, KEY_INT, KEY_SHIFT, KEY_TUPLE, RArray, RHash, RInteger, RString,
+    TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE, format_float,
 };
 
 const INITIAL_CAPACITY: usize = 64;
@@ -59,7 +59,7 @@ unsafe fn tagged(out: &mut Vec<u8>, value: u64) {
 }
 
 // SAFETY: `obj` must be null or a live object.
-unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
+pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
     if obj.is_null() {
         out.extend_from_slice(b"nil");
         return;
@@ -82,6 +82,18 @@ unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
                 out.extend_from_slice(buf.format(first).as_bytes());
                 out.extend_from_slice(if held == last { b".." } else { b"..." });
                 out.extend_from_slice(buf.format(last).as_bytes());
+            }
+            CLASS_TUPLE => {
+                let kinds = crate::hash::tuple_kinds(obj);
+                let slots = obj.add(1).cast::<u64>();
+                out.push(b'[');
+                for (i, &kind) in kinds.iter().enumerate() {
+                    if i > 0 {
+                        out.extend_from_slice(b", ");
+                    }
+                    word(out, *slots.add(i), kind);
+                }
+                out.push(b']');
             }
             CLASS_PROC => {
                 let _ = write!(out, "#<Proc:0x{:016x} (lambda)>", obj as usize);
@@ -130,6 +142,10 @@ unsafe fn hash(out: &mut Vec<u8>, h: *const RHash) {
             match key {
                 KEY_INT => {
                     word(out, pair[0], ELEM_INT);
+                    out.extend_from_slice(b" => ");
+                }
+                KEY_TUPLE => {
+                    object(out, k.cast());
                     out.extend_from_slice(b" => ");
                 }
                 _ if (*k).header.class_id == CLASS_SYMBOL => {

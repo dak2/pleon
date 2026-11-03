@@ -76,6 +76,9 @@ pub const RANGE_SIZE: u32 = 40;
 // object of one slot that holds a local the closure shares with its scope.
 pub const CLASS_PROC: u32 = 7;
 pub const CLASS_CELL: u32 = 8;
+// Not an Array: one word per element after the header, and the class
+// descriptor lists, after the pointer slots, each element's kind.
+pub const CLASS_TUPLE: u32 = 9;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -104,6 +107,7 @@ pub const KEY_SHIFT: u32 = 16;
 pub const KEY_INT: u32 = 0;
 pub const KEY_SYMBOL: u32 = 1;
 pub const KEY_STRING: u32 = 2;
+pub const KEY_TUPLE: u32 = 3;
 
 // Not packed by element size: one 8-byte slot per element keeps the layout
 // independent of the element type, and each slot holds its value at its start.

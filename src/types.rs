@@ -43,6 +43,8 @@ pub enum Ty {
     Hash(Box<(Ty, Ty)>),
     // Both ends are the element type; only Integer is supported.
     Range(Box<Ty>),
+    // Not an Array: immutable and without identity, so copies are unobservable.
+    Tuple(Box<[Ty]>),
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
     Proc(Arc<FnSig>),
@@ -448,6 +450,10 @@ impl Env {
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
             Ty::Hash(kv) => format!("Hash[{}, {}]", self.ruby_name(&kv.0), self.ruby_name(&kv.1)),
             Ty::Range(elem) => format!("Range[{}]", self.ruby_name(elem)),
+            Ty::Tuple(elems) => {
+                let names: Vec<_> = elems.iter().map(|t| self.ruby_name(t)).collect();
+                format!("[{}]", names.join(", "))
+            }
             Ty::Proc(sig) => {
                 let params: Vec<_> = sig.params.iter().map(|p| self.ruby_name(p)).collect();
                 format!("^({}) -> {}", params.join(", "), self.ruby_name(&sig.ret))
@@ -1410,6 +1416,26 @@ fn resolve(
             let members = u.types().iter().map(|t| resolve(env, vars, &t));
             union(env, node, members.collect::<Result<Vec<_>, _>>()?)
         }
+        RbsNode::TupleType(t) => {
+            let elems = (t.types().iter())
+                .map(|e| resolve(env, vars, &e))
+                .collect::<Result<Box<[_]>, _>>()?;
+            let ty = Ty::Tuple(elems);
+            let Ty::Tuple(elems) = &ty else {
+                unreachable!()
+            };
+            // Not an empty tuple or a slot without a layout: each element
+            // lives in one word, as in an Array.
+            if elems.is_empty()
+                || elems
+                    .iter()
+                    .any(|e| e.array_elem_kind().is_none() || e.untaggable())
+            {
+                let msg = format!("`{}` is not supported", env.ruby_name(&ty));
+                return Err((location(node), msg));
+            }
+            Ok(ty)
+        }
         RbsNode::ClassInstanceType(t) => {
             let mut args = t.args().iter();
             let (first, second) = (args.next(), args.next());
@@ -1640,7 +1666,7 @@ impl Ty {
     pub fn depth(&self) -> usize {
         let deepest = |args: &[Ty]| args.iter().map(Ty::depth).max().unwrap_or(0);
         match self {
-            Ty::Instance(_, args) | Ty::Interface(_, args) => 1 + deepest(args),
+            Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Tuple(args) => 1 + deepest(args),
             Ty::Union(members) => deepest(members),
             Ty::Array(elem) => 1 + elem.depth(),
             Ty::Hash(kv) => 1 + kv.0.depth().max(kv.1.depth()),
@@ -1652,7 +1678,7 @@ impl Ty {
     pub fn has_var(&self) -> bool {
         match self {
             Ty::Var(_) => true,
-            Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) => {
+            Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) | Ty::Tuple(args) => {
                 args.iter().any(Ty::has_var)
             }
             Ty::Array(elem) => elem.has_var(),
@@ -1672,6 +1698,7 @@ impl Ty {
             Ty::Instance(c, args) => Ty::Instance(*c, each(args)),
             Ty::Interface(i, args) => Ty::Interface(*i, each(args)),
             Ty::Union(args) => Ty::union(args.iter().map(|t| t.subst(map))),
+            Ty::Tuple(elems) => Ty::Tuple(each(elems)),
             Ty::Array(elem) => Ty::Array(Box::new(elem.subst(map))),
             Ty::Hash(kv) => Ty::Hash(Box::new((kv.0.subst(map), kv.1.subst(map)))),
             Ty::Proc(sig) => Ty::Proc(Arc::new(FnSig {
@@ -1694,6 +1721,7 @@ impl Ty {
             | Ty::Array(_)
             | Ty::Hash(_)
             | Ty::Range(_)
+            | Ty::Tuple(_)
             | Ty::Proc(_) => Repr::Ptr,
             Ty::Union(members) if is_nilable_object(members) => Repr::Ptr,
             Ty::Union(_) | Ty::Interface(..) | Ty::Untyped => Repr::Tagged,
@@ -1712,7 +1740,9 @@ impl Ty {
             // Not an element kind of its own: a symbol is a static string.
             Ty::String | Ty::Symbol => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
-            Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) | Ty::Proc(_) => Some(ELEM_OBJECT),
+            Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) | Ty::Proc(_) | Ty::Tuple(_) => {
+                Some(ELEM_OBJECT)
+            }
             Ty::Union(_) => Some(ELEM_TAGGED),
             // Not a layout: only instances are lowered, with their own types.
             Ty::Var(_) => Some(ELEM_OBJECT),
@@ -1722,16 +1752,28 @@ impl Ty {
 
     // Not any key: only these have a hash and equality the runtime knows.
     pub fn hash(key: Ty, value: Ty) -> Result<Ty, Ty> {
-        let ok =
-            matches!(key, Ty::Int | Ty::Symbol | Ty::String) && value.array_elem_kind().is_some();
+        let ok = key.hashable() && value.array_elem_kind().is_some();
         let ty = Ty::Hash(Box::new((key, value)));
         if ok { Ok(ty) } else { Err(ty) }
+    }
+
+    // Not a Float in a tuple key: `eql?` on floats is not bitwise.
+    pub fn hashable(&self) -> bool {
+        match self {
+            Ty::Int | Ty::Symbol | Ty::String => true,
+            Ty::Tuple(elems) => elems.iter().all(|e| {
+                matches!(e, Ty::Int | Ty::Symbol | Ty::String | Ty::Bool)
+                    || matches!(e, Ty::Tuple(_)) && e.hashable()
+            }),
+            _ => false,
+        }
     }
 
     pub fn key_kind(&self) -> u32 {
         match self {
             Ty::Symbol => pleon_runtime::KEY_SYMBOL,
             Ty::String => pleon_runtime::KEY_STRING,
+            Ty::Tuple(_) => pleon_runtime::KEY_TUPLE,
             _ => pleon_runtime::KEY_INT,
         }
     }
@@ -1768,6 +1810,7 @@ impl Ty {
             Ty::Array(_) => (5, 0),
             Ty::Hash(_) => (5, 1),
             Ty::Range(_) => (5, 2),
+            Ty::Tuple(_) => (5, 3),
             Ty::Instance(c, _) => (6, c.0),
             Ty::Class(c) => (7, c.0),
             Ty::Nil => (u8::MAX, 0),
@@ -1792,18 +1835,20 @@ impl Ty {
         let Ty::Union(m) = self else {
             return false;
         };
-        let (mut arrays, mut hashes, mut procs) = (0, 0, 0);
+        let (mut arrays, mut hashes, mut procs, mut tuples) = (0, 0, 0, 0);
         for t in m.iter().filter(|t| !t.has_var()) {
             match t {
                 Ty::Array(_) => arrays += 1,
                 Ty::Hash(_) => hashes += 1,
                 Ty::Proc(_) => procs += 1,
+                Ty::Tuple(_) => tuples += 1,
                 _ => {}
             }
             if arrays > 1
                 || hashes > 1
                 || matches!(t, Ty::Class(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || procs > 1
+                || tuples > 1
                 || t.value_repr().is_some_and(|r| Boxed::of(r).is_none())
             {
                 return true;

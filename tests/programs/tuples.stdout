@@ -1,0 +1,56 @@
+1
+9
+zero
+0
+many
+5
+5
+many
+5
+2
+2
+3
+2
+-4
+1
+[-4, -1]
+one
+[1, "one"]
+[1, "one"]
+[1, "one"]
+[1, "a", :b, 2.5, true]
+[[1, "x"], [2, "y"]]
+true
+false
+true
+true
+false
+true
+2
+[1, "one"]
+1
+"two"
+two
+1=a
+2=b
+3=c
+8
+start
+east
+true
+2
+{[0, 0] => "start", [1, 2] => "east"}
+2
+true
+10
+true
+5
+[3, "v3"]
+1
+a
+2
+b
+3.5
+true
+4
+5

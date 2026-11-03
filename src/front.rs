@@ -481,6 +481,17 @@ impl<'u> Validator<'_, 'u> {
         match (args.next(), args.next()) {
             (None, _) => {}
             (Some(arg), None) if arg.as_splat_node().is_none() => self.expr(&arg),
+            // Not for `next` or `break` yet: only a method returns several values.
+            (Some(first), Some(second)) if word == "return" => {
+                for arg in [first, second].into_iter().chain(args) {
+                    match arg.as_splat_node() {
+                        Some(_) => {
+                            return self.error(&arg, "a splat in `return` is not supported yet");
+                        }
+                        None => self.expr(&arg),
+                    }
+                }
+            }
             _ => self.error(node, format!("`{word}` takes at most one value")),
         }
     }
