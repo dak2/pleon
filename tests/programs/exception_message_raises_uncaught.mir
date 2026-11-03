@@ -1,0 +1,33 @@
+fn main {
+b0:
+  v0 = const nil
+  v1 = const 0
+  v2 = const 40
+  v3 = const 97
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/exception_message_raises_uncaught.rb:6 <main>
+}
+fn EmBad#message {
+b0(v0: Ptr):
+  v1 = const "oops"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 124
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v1
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/exception_message_raises_uncaught.rb:3 EmBad#message
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

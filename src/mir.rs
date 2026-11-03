@@ -104,10 +104,13 @@ pub enum RuntimeFn {
     Exit,
     Abort,
     ExitNow,
+    ExcFullMessage,
+    ExcBacktrace,
+    ExcWithMessage,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 57;
+    pub const COUNT: usize = 60;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -168,6 +171,9 @@ impl RuntimeFn {
             RuntimeFn::Exit => "pleon_rt_exit",
             RuntimeFn::Abort => "pleon_rt_abort",
             RuntimeFn::ExitNow => "pleon_rt_exit_now",
+            RuntimeFn::ExcFullMessage => "pleon_rt_exc_full_message",
+            RuntimeFn::ExcBacktrace => "pleon_rt_exc_backtrace",
+            RuntimeFn::ExcWithMessage => "pleon_rt_exc_with_message",
         }
     }
 
@@ -229,6 +235,9 @@ impl RuntimeFn {
             RuntimeFn::Exit => sig(&[I64], None).raises(),
             RuntimeFn::Abort => sig(&[Ptr], None).raises(),
             RuntimeFn::ExitNow => sig(&[I64], None).exits(),
+            RuntimeFn::ExcFullMessage => sig(&[Ptr, I64], Some(Ptr)).site(),
+            RuntimeFn::ExcBacktrace => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::ExcWithMessage => sig(&[Ptr, Ptr], Some(Ptr)),
         }
     }
 
@@ -293,16 +302,19 @@ impl RuntimeFn {
                 | RuntimeFn::HashValues
                 | RuntimeFn::RangeToA
                 | RuntimeFn::ClassName
+                | RuntimeFn::ExcWithMessage
         )
     }
 
     pub fn nonnull_params(self) -> &'static [u32] {
         match self {
-            RuntimeFn::StrEq => &[0, 1],
+            RuntimeFn::StrEq | RuntimeFn::ExcWithMessage => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
-            | RuntimeFn::ArraySlot => &[0],
+            | RuntimeFn::ArraySlot
+            | RuntimeFn::ExcBacktrace
+            | RuntimeFn::ExcFullMessage => &[0],
             _ => &[],
         }
     }
@@ -4309,6 +4321,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if res.map(|r| r.method) == Some(MethodId::ARRAY_NEW) {
             return self.array_new(node, &call);
         }
+        if res.map(|r| r.method) == Some(MethodId::EXCEPTION_FULL_MESSAGE) {
+            return Some(self.full_message(&call));
+        }
         let receiver = call.receiver();
         let new = receiver
             .as_ref()
@@ -5554,6 +5569,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let arg = front::arg_values(call).next().expect("checked argument");
                 self.expr(&arg).expect("an object has a value")
             }
+            check::RaiseSource::Copy => {
+                let mut vals = front::arg_values(call).map(|a| self.expr(&a));
+                let obj = vals.next().flatten().expect("an object has a value");
+                let msg = vals.next().flatten().expect("a String has a value");
+                self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ExcWithMessage,
+                    args: smallvec![obj, msg],
+                })
+            }
             check::RaiseSource::Built { skip, message } => {
                 let new = self.table.news[&NodeId::of(node)].clone();
                 let vals: SmallVec<[Option<Value>; 2]> = front::arg_values(call)
@@ -5612,6 +5637,34 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             dst: Some(dst),
             func: RuntimeFn::ClassName,
             args: smallvec![id],
+        })
+    }
+
+    // Not a keyword parameter: `highlight:` defaults to whether stderr is a
+    // terminal, which only the runtime knows, so -1 asks it.
+    fn full_message(&mut self, call: &ruby_prism::CallNode<'pr>) -> Value {
+        let recv = call.receiver().expect("a call on an exception");
+        let obj = self.expr(&recv).expect("an exception has a value");
+        let arg = front::arg_values(call).next();
+        let highlight = match arg.as_ref().and_then(front::highlight_arg) {
+            Some(v) => {
+                let cond = self.expr(&v).expect("a bool has a value");
+                let on = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+                let off = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                self.value(Repr::I64, |dst| Inst::Select {
+                    dst,
+                    cond,
+                    a: on,
+                    b: off,
+                })
+            }
+            None => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: -1 }),
+        };
+        let args = self.sited(smallvec![obj, highlight]);
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ExcFullMessage,
+            args,
         })
     }
 
@@ -5845,6 +5898,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![arg],
                 });
                 return None;
+            }
+            MethodId::EXCEPTION_BACKTRACE => {
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ExcBacktrace,
+                    args: smallvec![operands[0]],
+                }));
             }
             MethodId::EXCEPTION_CAUSE => {
                 let (obj, offset) = (operands[0], pleon_runtime::exc::CAUSE_OFFSET);
@@ -7345,6 +7405,9 @@ pub mod tests {
         RuntimeFn::Exit,
         RuntimeFn::Abort,
         RuntimeFn::ExitNow,
+        RuntimeFn::ExcFullMessage,
+        RuntimeFn::ExcBacktrace,
+        RuntimeFn::ExcWithMessage,
     ];
 
     #[test]

@@ -40,7 +40,7 @@ b9:
   jump b14
 b10:
   v12 = exc.class
-  v13 = const 102
+  v13 = const 107
   v14 = const 2
   v15 = isub.wrap v12, v13
   v16 = icmp.ult v15, v14
@@ -58,7 +58,7 @@ b14:
   jump b19
 b15:
   v18 = exc.class
-  v19 = const 99
+  v19 = const 104
   v20 = const 1
   v21 = isub.wrap v18, v19
   v22 = icmp.ult v21, v20
@@ -90,7 +90,7 @@ b21:
   jump b29
 b22:
   v32 = exc.class
-  v33 = const 98
+  v33 = const 103
   v34 = const 2
   v35 = isub.wrap v32, v33
   v36 = icmp.ult v35, v34
@@ -116,11 +116,11 @@ b28:
   call.runtime errinfo_set(v38)
   jump b30
 b29:
-  jump b34
+  jump b37
 b30:
   v41 = exc.class
   v42 = const 93
-  v43 = const 33
+  v43 = const 38
   v44 = isub.wrap v41, v42
   v45 = icmp.ult v44, v43
   br v45, b31, b32
@@ -130,53 +130,65 @@ b31:
 b32:
   jump b3
 b33:
-  v47 = const "again "
-  v48 = call.runtime exc_message(v46)
-  v49 = const 6
-  v50 = call.runtime strbuf_new(v49)
-  call.runtime strbuf_push_str(v50, v47)
-  call.runtime strbuf_push_str(v50, v48)
-  v51 = call.runtime strbuf_finish(v50)
-  call.runtime puts_str(v51)
-  jump b34
-b34:
-  v52 = const "made"
-  v53 = const 1
-  v54 = const 40
-  v55 = const 98
-  v56 = const class [0, 1, 2]
-  v57 = call.runtime alloc(v54, v55, v56)
+  v47 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v46)
+  v48 = const "again "
   site.set s6
-  call f3(v57, v52, v53)
-  v58 = exc.pending
-  br v58, b35, b36
+  v49 = call.vtable [9](v46)
+  v50 = exc.pending
+  br v50, b34, b35
+b34:
+  jump b36
 b35:
-  jump b3
+  v51 = const 6
+  v52 = call.runtime strbuf_new(v51)
+  call.runtime strbuf_push_str(v52, v48)
+  call.runtime strbuf_push_str(v52, v49)
+  v53 = call.runtime strbuf_finish(v52)
+  call.runtime puts_str(v53)
+  call.runtime errinfo_set(v47)
+  jump b37
 b36:
-  v59 = const s7
-  call.runtime raise_object(v57, v59)
-  jump b39
-b37:
-  unreachable
-b38:
-  unreachable
-b39:
-  v60 = exc.class
-  v61 = const 98
-  v62 = const 2
-  v63 = isub.wrap v60, v61
-  v64 = icmp.ult v63, v62
-  br v64, b40, b41
-b40:
-  v65 = call.runtime exc_take()
-  jump b42
-b41:
+  call.runtime errinfo_set(v47)
   jump b3
+b37:
+  v54 = const "made"
+  v55 = const 1
+  v56 = const 40
+  v57 = const 103
+  v58 = const class [0, 1, 2]
+  v59 = call.runtime alloc(v56, v57, v58)
+  site.set s7
+  call f3(v59, v54, v55)
+  v60 = exc.pending
+  br v60, b38, b39
+b38:
+  jump b3
+b39:
+  v61 = const s8
+  call.runtime raise_object(v59, v61)
+  jump b42
+b40:
+  unreachable
+b41:
+  unreachable
 b42:
-  v66 = call.runtime exc_message(v65)
-  call.runtime puts_str(v66)
-  jump b43
+  v62 = exc.class
+  v63 = const 103
+  v64 = const 2
+  v65 = isub.wrap v62, v63
+  v66 = icmp.ult v65, v64
+  br v66, b43, b44
 b43:
+  v67 = call.runtime exc_take()
+  jump b45
+b44:
+  jump b3
+b45:
+  v68 = call.runtime exc_message(v67)
+  call.runtime puts_str(v68)
+  jump b46
+b46:
   ret
 s0: tests/programs/rescue_classes.rb:25 <main>
 s1: tests/programs/rescue_classes.rb:26 <main>
@@ -184,8 +196,9 @@ s2: tests/programs/rescue_classes.rb:27 <main>
 s3: tests/programs/rescue_classes.rb:31 <main>
 s4: tests/programs/rescue_classes.rb:41 <main>
 s5: tests/programs/rescue_classes.rb:44 <main>
-s6: tests/programs/rescue_classes.rb:50 <main>
-s7: tests/programs/rescue_classes.rb:52 <main>
+s6: tests/programs/rescue_classes.rb:47 <main>
+s7: tests/programs/rescue_classes.rb:50 <main>
+s8: tests/programs/rescue_classes.rb:52 <main>
 }
 fn rs_connect {
 b0(v0: I64):
@@ -201,7 +214,7 @@ b1:
   v6 = call.runtime strbuf_finish(v5)
   v7 = const 1
   v8 = const 40
-  v9 = const 99
+  v9 = const 104
   v10 = const class [0, 1, 2]
   v11 = call.runtime alloc(v8, v9, v10)
   ivar.set v11, 16, v6
@@ -225,7 +238,7 @@ b7:
   v16 = const "too small"
   v17 = const 1
   v18 = const 40
-  v19 = const 102
+  v19 = const 107
   v20 = const class [0, 1, 2]
   v21 = call.runtime alloc(v18, v19, v20)
   ivar.set v21, 16, v16
@@ -255,7 +268,7 @@ b2:
   jump b10(v1)
 b3:
   v3 = exc.class
-  v4 = const 98
+  v4 = const 103
   v5 = const 2
   v6 = isub.wrap v3, v4
   v7 = icmp.ult v6, v5
@@ -264,7 +277,7 @@ b4:
   v8 = call.runtime exc_take()
   jump b8
 b5:
-  v9 = const 102
+  v9 = const 107
   v10 = const 2
   v11 = isub.wrap v3, v9
   v12 = icmp.ult v11, v10
@@ -314,3 +327,4 @@ b12:
 s0: tests/programs/rescue_classes.rb:14 Object#rs_try
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

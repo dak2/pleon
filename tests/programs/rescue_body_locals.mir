@@ -77,7 +77,7 @@ b3:
   v9 = const "stop"
   v10 = const 1
   v11 = const 40
-  v12 = const 119
+  v12 = const 124
   v13 = const class [0, 1, 2]
   v14 = call.runtime alloc(v11, v12, v13)
   ivar.set v14, 16, v9
@@ -95,7 +95,7 @@ b7:
   v17 = const 1
   v19 = iadd.ovf v16, v17 else b8
   v20 = box.int v19
-  jump b14(v6, v20)
+  jump b17(v6, v20)
 b8:
   v18 = const s2
   call.runtime integer_overflow(v18)
@@ -105,7 +105,7 @@ b9:
 b10(v21: Tagged):
   v22 = exc.class
   v23 = const 93
-  v24 = const 33
+  v24 = const 38
   v25 = isub.wrap v22, v23
   v26 = icmp.ult v25, v24
   br v26, b11, b12
@@ -113,30 +113,44 @@ b11:
   v27 = call.runtime exc_take()
   jump b13
 b12:
-  jump b15
+  jump b18
 b13:
-  v28 = call.runtime exc_message(v27)
-  call.runtime puts_str(v28)
-  v29 = isnil v21
-  call.runtime puts_bool(v29)
-  v30 = isnil v2
-  call.runtime puts_bool(v30)
+  v28 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v27)
+  site.set s3
+  v29 = call.vtable [9](v27)
+  v30 = exc.pending
+  br v30, b14, b15
+b14:
+  jump b16
+b15:
+  call.runtime puts_str(v29)
+  v31 = isnil v21
+  call.runtime puts_bool(v31)
+  v32 = isnil v2
+  call.runtime puts_bool(v32)
   call.runtime puts_tagged(v2)
   call.runtime puts_tagged(v21)
-  jump b14(v21, v2)
-b14(v31: Tagged, v32: Tagged):
-  v33 = isnil v32
-  call.runtime puts_bool(v33)
-  ret v0
-b15:
-  v36 = isnil v2
-  call.runtime puts_bool(v36)
-  jump b16
+  call.runtime errinfo_set(v28)
+  jump b17(v21, v2)
 b16:
-  v37 = const 0
-  ret v37
+  call.runtime errinfo_set(v28)
+  jump b18
+b17(v33: Tagged, v34: Tagged):
+  v35 = isnil v34
+  call.runtime puts_bool(v35)
+  ret v0
+b18:
+  v38 = isnil v2
+  call.runtime puts_bool(v38)
+  jump b19
+b19:
+  v39 = const 0
+  ret v39
 s0: tests/programs/rescue_body_locals.rb:10 Integer#* < tests/programs/rescue_body_locals.rb:10 Object#rx_partial
 s1: tests/programs/rescue_body_locals.rb:11 Object#rx_partial
 s2: tests/programs/rescue_body_locals.rb:12 Integer#+ < tests/programs/rescue_body_locals.rb:12 Object#rx_partial
+s3: tests/programs/rescue_body_locals.rb:14 Object#rx_partial
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

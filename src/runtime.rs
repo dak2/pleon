@@ -193,7 +193,7 @@ unsafe fn c_str<'a>(p: *const u8) -> &'a [u8] {
 }
 
 // SAFETY: `site` must be null or a site the compiler emitted.
-unsafe fn site_frames<'a>(site: *const Site) -> &'a [SiteFrame] {
+pub(crate) unsafe fn site_frames<'a>(site: *const Site) -> &'a [SiteFrame] {
     if site.is_null() {
         return &[];
     }
@@ -253,6 +253,7 @@ unsafe fn raise_with(
     mut message: Vec<u8>,
     blank: bool,
 ) -> ! {
+    exc::fail_report();
     pleon_rt_shutdown();
     // SAFETY: the caller passes its own site and frame.
     let frames = unsafe {
@@ -274,6 +275,7 @@ unsafe fn raise_with(
 unsafe extern "C" {
     static pleon_class_names: [usize; 0];
     static pleon_class_count: u64;
+    static pleon_class_sizes: [u32; 0];
 }
 
 #[cfg(test)]
@@ -282,6 +284,9 @@ static pleon_class_names: [usize; 0] = [];
 #[cfg(test)]
 #[unsafe(no_mangle)]
 static pleon_class_count: u64 = 0;
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_class_sizes: [u32; 0] = [];
 
 // SAFETY: `class_id` must be that of a live object.
 unsafe fn class_name<'a>(class_id: u32) -> &'a str {
@@ -295,6 +300,13 @@ unsafe fn class_name<'a>(class_id: u32) -> &'a str {
         }
     };
     std::str::from_utf8(name).unwrap_or("Object")
+}
+
+// SAFETY: `class_id` must be that of a live user-class object.
+pub(crate) unsafe fn class_size(class_id: u32) -> usize {
+    let at = class_id.wrapping_sub(FIRST_USER_CLASS) as usize;
+    // SAFETY: the glue emits `pleon_class_count` sizes.
+    unsafe { *pleon_class_sizes.as_ptr().add(at) as usize }
 }
 
 /// # Safety
@@ -313,36 +325,46 @@ pub unsafe extern "C" fn pleon_rt_raise_object(
         if exc::rescuing() {
             return exc::raise_object(exception, site, frame);
         }
-        if let Some(status) = exc::exit_status(exception) {
-            pleon_rt_shutdown();
-            std::process::exit(status as i32);
-        }
-        let class = class_name((*exception).class_id);
-        let slot = exception.cast::<u8>().add(size_of::<Header>());
-        let message = *slot.cast::<*const RString>();
-        if message.is_null() {
-            raise_at(site, frame, class, format_args!("{class}"))
-        }
-        let bytes = std::slice::from_raw_parts((*message).ptr, (*message).len);
-        raise_with(site, frame, class, bytes.to_vec(), bytes.is_empty())
+        exc::fail_report();
+        exc::raise_object(exception, site, frame);
+        exc::pleon_rt_uncaught()
     }
 }
 
 // Not the class after the whole message: CRuby puts it after the first line.
 fn report(frames: &[&SiteFrame], class: &str, message: &[u8], blank: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(128);
-    let line = |out: &mut Vec<u8>, f: &SiteFrame| {
-        // SAFETY: compiler-emitted frames hold NUL-terminated strings.
-        let (file, label) = unsafe { (c_str(f.file), c_str(f.label)) };
-        out.extend_from_slice(file);
-        out.push(b':');
-        out.extend_from_slice(itoa::Buffer::new().format(f.line).as_bytes());
-        out.extend_from_slice(b":in '");
-        out.extend_from_slice(label);
-        out.push(b'\'');
+    report_into(&mut out, frames, class, message, blank, false);
+    out
+}
+
+fn frame_line(out: &mut Vec<u8>, f: &SiteFrame) {
+    // SAFETY: compiler-emitted frames hold NUL-terminated strings.
+    let (file, label) = unsafe { (c_str(f.file), c_str(f.label)) };
+    out.extend_from_slice(file);
+    out.push(b':');
+    out.extend_from_slice(itoa::Buffer::new().format(f.line).as_bytes());
+    out.extend_from_slice(b":in '");
+    out.extend_from_slice(label);
+    out.push(b'\'');
+}
+
+// Not CRuby's own escapes for every shape: the multi-line tail is bold as a whole.
+fn report_into(
+    out: &mut Vec<u8>,
+    frames: &[&SiteFrame],
+    class: &str,
+    message: &[u8],
+    blank: bool,
+    highlight: bool,
+) {
+    let (bold, under, reset): (&[u8], &[u8], &[u8]) = if highlight {
+        (b"\x1b[1m", b"\x1b[1;4m", b"\x1b[m")
+    } else {
+        (b"", b"", b"")
     };
     if let Some(first) = frames.first() {
-        line(&mut out, first);
+        frame_line(out, first);
         out.extend_from_slice(b": ");
     }
     if blank {
@@ -352,26 +374,36 @@ fn report(frames: &[&SiteFrame], class: &str, message: &[u8], blank: bool) -> Ve
         } else {
             class
         };
+        out.extend_from_slice(under);
         out.extend_from_slice(head.as_bytes());
+        out.extend_from_slice(reset);
         out.extend_from_slice(message);
     } else {
         let (head, tail) = match message.iter().position(|&b| b == b'\n') {
             Some(at) => message.split_at(at),
             None => (message, &[][..]),
         };
+        out.extend_from_slice(bold);
         out.extend_from_slice(head);
         out.extend_from_slice(b" (");
+        out.extend_from_slice(under);
         out.extend_from_slice(class.as_bytes());
+        out.extend_from_slice(reset);
+        out.extend_from_slice(bold);
         out.push(b')');
-        out.extend_from_slice(tail);
+        out.extend_from_slice(reset);
+        if !tail.is_empty() {
+            out.extend_from_slice(bold);
+            out.extend_from_slice(tail);
+            out.extend_from_slice(reset);
+        }
     }
     out.push(b'\n');
     for f in frames.iter().skip(1) {
         out.extend_from_slice(b"\tfrom ");
-        line(&mut out, f);
+        frame_line(out, f);
         out.push(b'\n');
     }
-    out
 }
 
 fn raise(class: &str, msg: std::fmt::Arguments<'_>) -> ! {

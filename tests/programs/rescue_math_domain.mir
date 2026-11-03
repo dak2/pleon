@@ -16,7 +16,7 @@ b3:
   jump b9
 b4:
   v5 = exc.class
-  v6 = const 104
+  v6 = const 109
   v7 = const 1
   v8 = isub.wrap v5, v6
   v9 = icmp.ult v8, v7
@@ -52,11 +52,11 @@ b11:
   unreachable
 b12:
   v21 = fsqrt v17
-  jump b17
+  jump b20
 b13:
   v22 = exc.class
   v23 = const 93
-  v24 = const 33
+  v24 = const 38
   v25 = isub.wrap v22, v23
   v26 = icmp.ult v25, v24
   br v26, b14, b15
@@ -66,45 +66,58 @@ b14:
 b15:
   jump b7
 b16:
-  v28 = call.runtime exc_message(v27)
-  call.runtime puts_str(v28)
-  jump b17
-b17:
-  v29 = const 9.0
+  v28 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v27)
   site.set s2
-  v30 = call f1(v29)
+  v29 = call.vtable [9](v27)
+  v30 = exc.pending
+  br v30, b17, b18
+b17:
   jump b19
 b18:
-  jump b7
+  call.runtime puts_str(v29)
+  call.runtime errinfo_set(v28)
+  jump b20
 b19:
-  call.runtime puts_f64(v30)
-  v32 = const -9.0
-  site.set s3
-  v33 = call f1(v32)
-  jump b21
+  call.runtime errinfo_set(v28)
+  jump b7
 b20:
-  jump b7
+  v31 = const 9.0
+  site.set s3
+  v32 = call f1(v31)
+  jump b22
 b21:
-  call.runtime puts_f64(v33)
-  v35 = const -1.0
-  v36 = const 0.0
-  v37 = fcmp.olt v35, v36
-  br v37, b22, b24
-b22:
-  v38 = const s4
-  call.runtime math_domain(v38)
   jump b7
+b22:
+  call.runtime puts_f64(v32)
+  v34 = const -9.0
+  site.set s4
+  v35 = call f1(v34)
+  jump b24
 b23:
-  unreachable
+  jump b7
 b24:
-  v39 = fsqrt v35
-  call.runtime puts_f64(v39)
+  call.runtime puts_f64(v35)
+  v37 = const -1.0
+  v38 = const 0.0
+  v39 = fcmp.olt v37, v38
+  br v39, b25, b27
+b25:
+  v40 = const s5
+  call.runtime math_domain(v40)
+  jump b7
+b26:
+  unreachable
+b27:
+  v41 = fsqrt v37
+  call.runtime puts_f64(v41)
   ret
 s0: tests/programs/rescue_math_domain.rb:2 Math.sqrt < tests/programs/rescue_math_domain.rb:2 <main>
 s1: tests/programs/rescue_math_domain.rb:8 Math.sqrt < tests/programs/rescue_math_domain.rb:8 <main>
-s2: tests/programs/rescue_math_domain.rb:19 <main>
-s3: tests/programs/rescue_math_domain.rb:20 <main>
-s4: tests/programs/rescue_math_domain.rb:21 Math.sqrt < tests/programs/rescue_math_domain.rb:21 <main>
+s2: tests/programs/rescue_math_domain.rb:10 <main>
+s3: tests/programs/rescue_math_domain.rb:19 <main>
+s4: tests/programs/rescue_math_domain.rb:20 <main>
+s5: tests/programs/rescue_math_domain.rb:21 Math.sqrt < tests/programs/rescue_math_domain.rb:21 <main>
 }
 fn rx_root {
 b0(v0: F64):
@@ -126,3 +139,4 @@ b5(v6: F64):
   ret v6
 s0: tests/programs/rescue_math_domain.rb:14 Math.sqrt < tests/programs/rescue_math_domain.rb:14 Object#rx_root
 }
+extern fn Exception#message(Ptr) -> Ptr

@@ -68,14 +68,14 @@ b14:
   jump b15
 b15:
   call.runtime puts_i64(v8)
-  jump b22
+  jump b25
 b16:
   call.runtime puts_i64(v8)
   jump b17
 b17:
   v16 = exc.class
   v17 = const 93
-  v18 = const 33
+  v18 = const 38
   v19 = isub.wrap v16, v17
   v20 = icmp.ult v19, v18
   br v20, b18, b19
@@ -88,14 +88,28 @@ b20:
   v22 = const 0
   ret v22
 b21:
-  v23 = call.runtime exc_message(v21)
-  call.runtime puts_str(v23)
-  jump b22
+  v23 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v21)
+  site.set s2
+  v24 = call.vtable [9](v21)
+  v25 = exc.pending
+  br v25, b22, b23
 b22:
-  jump b23
+  jump b24
 b23:
-  v24 = const 0
-  ret v24
+  call.runtime puts_str(v24)
+  call.runtime errinfo_set(v23)
+  jump b25
+b24:
+  call.runtime errinfo_set(v23)
+  jump b20
+b25:
+  jump b26
+b26:
+  v26 = const 0
+  ret v26
 s0: tests/programs/block_ensure_return.rb:10 Integer#* < tests/programs/block_ensure_return.rb:10 block in Object#ret_find < tests/programs/block_ensure_return.rb:2 Object#guarded < tests/programs/block_ensure_return.rb:9 Object#ret_find
 s1: tests/programs/block_ensure_return.rb:10 Integer#* < tests/programs/block_ensure_return.rb:10 block in Object#ret_find < tests/programs/block_ensure_return.rb:3 Object#guarded < tests/programs/block_ensure_return.rb:9 Object#ret_find
+s2: tests/programs/block_ensure_return.rb:5 Object#guarded < tests/programs/block_ensure_return.rb:9 Object#ret_find
 }
+extern fn Exception#message(Ptr) -> Ptr

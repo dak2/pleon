@@ -75,8 +75,10 @@ pub struct Program {
     pub exported: FxHashSet<String>,
     pub vtables: Vec<Vtable>,
     pub class_names: Vec<std::sync::Arc<str>>,
+    pub class_sizes: Vec<u32>,
     // Whether raises return to look for a `rescue`, rather than exit.
     pub rescue: bool,
+    pub report_message: Option<String>,
     pub exc_kinds: Vec<ExcKind>,
 }
 
@@ -170,8 +172,9 @@ impl Codegen {
         let ctx = Context::create();
         let mut unit = Unit::new(&ctx, "glue", &self.machine, &[]);
         unit.define_vtables(&program.vtables);
-        unit.define_class_names(&program.class_names);
+        unit.define_class_names(&program.class_names, &program.class_sizes);
         unit.define_exc_kinds(program);
+        unit.define_report_message(program.report_message.as_deref());
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -477,6 +480,21 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
+    fn define_report_message(&mut self, symbol: Option<&str>) {
+        let ptr = self.ptr().into_pointer_type();
+        let init = match symbol {
+            Some(name) => {
+                let ty = ptr.fn_type(&[ptr.into()], false);
+                let f = self.module.add_function(name, ty, Some(Linkage::External));
+                f.as_global_value().as_pointer_value()
+            }
+            None => ptr.const_null(),
+        };
+        let g = self.module.add_global(ptr, None, "pleon_report_message");
+        g.set_initializer(&init);
+        g.set_constant(true);
+    }
+
     fn define_exc_kinds(&mut self, program: &Program) {
         let i8t = self.ctx.i8_type();
         let flag = self.module.add_global(i8t, None, "pleon_rescue");
@@ -683,7 +701,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
-    fn define_class_names(&mut self, names: &[std::sync::Arc<str>]) {
+    fn define_class_names(&mut self, names: &[std::sync::Arc<str>], sizes: &[u32]) {
         let ptr = self.ptr().into_pointer_type();
         let strings: Vec<_> = names.iter().map(|n| self.c_string(n)).collect();
         let init = ptr.const_array(&strings);
@@ -696,6 +714,17 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let count = self.module.add_global(i64t, None, "pleon_class_count");
         count.set_initializer(&i64t.const_int(names.len() as u64, false));
         count.set_constant(true);
+        let i32t = self.ctx.i32_type();
+        let sizes: Vec<_> = sizes
+            .iter()
+            .map(|&n| i32t.const_int(u64::from(n), false))
+            .collect();
+        let init = i32t.const_array(&sizes);
+        let table = self
+            .module
+            .add_global(init.get_type(), None, "pleon_class_sizes");
+        table.set_initializer(&init);
+        table.set_constant(true);
     }
 
     // Not one per class: classes with the same pointer slots share a descriptor.
@@ -2594,10 +2623,12 @@ mod tests {
         f.blocks[0].insts = insts;
         let program = Program {
             rescue: false,
+            report_message: None,
             exc_kinds: Vec::new(),
             exported: FxHashSet::default(),
             vtables: Vec::new(),
             class_names: Vec::new(),
+            class_sizes: Vec::new(),
         };
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
             c.emit_unit(&[f], &program, Artifact::Ir, out)
@@ -2707,10 +2738,12 @@ mod tests {
         let funcs = [caller, Function::external(&callee, false, &decl)];
         let program = Program {
             rescue: false,
+            report_message: None,
             exc_kinds: Vec::new(),
             exported: FxHashSet::from_iter([funcs[0].name.clone()]),
             vtables: Vec::new(),
             class_names: Vec::new(),
+            class_sizes: Vec::new(),
         };
         let bytes = emit_bytes(OptLevel::Debug, |c, out| {
             c.emit_unit(&funcs, &program, Artifact::Object, out)

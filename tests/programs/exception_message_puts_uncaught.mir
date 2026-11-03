@@ -1,0 +1,24 @@
+fn main {
+b0:
+  v0 = const nil
+  v1 = const 0
+  v2 = const 40
+  v3 = const 94
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/exception_message_puts_uncaught.rb:7 <main>
+}
+fn EmLoud#message {
+b0(v0: Ptr):
+  v1 = const "building message"
+  call.runtime puts_str(v1)
+  v2 = const "loud"
+  ret v2
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

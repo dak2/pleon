@@ -1,2 +1,2 @@
 error = ArgumentError.new("bad")
-raise error, "worse"
+raise error, 1

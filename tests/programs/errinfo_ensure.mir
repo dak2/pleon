@@ -10,7 +10,7 @@ b2:
   jump b8
 b3:
   v1 = exc.class
-  v2 = const 109
+  v2 = const 114
   v3 = const 4
   v4 = isub.wrap v1, v2
   v5 = icmp.ult v4, v3
@@ -35,7 +35,8 @@ b7:
 b8:
   site.set s1
   call f2()
-  jump b10
+  v12 = exc.pending
+  br v12, b9, b10
 b9:
   jump b6
 b10:
@@ -45,7 +46,8 @@ b10:
 b11:
   site.set s2
   call f2()
-  jump b13
+  v14 = exc.pending
+  br v14, b12, b13
 b12:
   jump b6
 b13:
@@ -59,7 +61,7 @@ b0:
   v0 = const "boom"
   v1 = const 1
   v2 = const 40
-  v3 = const 109
+  v3 = const 114
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -78,7 +80,8 @@ b4:
   call.runtime errinfo_set(v7)
   site.set s1
   call f2()
-  jump b6
+  v9 = exc.pending
+  br v9, b5, b6
 b5:
   jump b8
 b6:
@@ -100,18 +103,28 @@ b0:
   br v1, b1, b2
 b1:
   v2 = const "ensure: nil"
-  jump b3(v2)
+  jump b6(v2)
 b2:
   v3 = const "ensure: "
-  v4 = call.runtime exc_message(v0)
-  v5 = const 8
-  v6 = call.runtime strbuf_new(v5)
-  call.runtime strbuf_push_str(v6, v3)
-  call.runtime strbuf_push_str(v6, v4)
-  v7 = call.runtime strbuf_finish(v6)
-  jump b3(v7)
-b3(v8: Ptr):
-  call.runtime puts_str(v8)
+  site.set s0
+  v4 = call.vtable [9](v0)
+  v5 = exc.pending
+  br v5, b3, b4
+b3:
+  jump b5
+b4:
+  v6 = const 8
+  v7 = call.runtime strbuf_new(v6)
+  call.runtime strbuf_push_str(v7, v3)
+  call.runtime strbuf_push_str(v7, v4)
+  v8 = call.runtime strbuf_finish(v7)
+  jump b6(v8)
+b5:
   ret
+b6(v9: Ptr):
+  call.runtime puts_str(v9)
+  ret
+s0: tests/programs/errinfo_ensure.rb:9 Object#ee_seen
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

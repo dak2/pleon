@@ -7,11 +7,11 @@ b0:
 b1:
   jump b3
 b2:
-  jump b8
+  jump b11
 b3:
   v2 = exc.class
   v3 = const 93
-  v4 = const 33
+  v4 = const 38
   v5 = isub.wrap v2, v3
   v6 = icmp.ult v5, v4
   br v6, b4, b5
@@ -23,196 +23,222 @@ b5:
 b6:
   ret
 b7:
-  v8 = const "outer "
-  v9 = call.runtime exc_message(v7)
-  v10 = const 6
-  v11 = call.runtime strbuf_new(v10)
-  call.runtime strbuf_push_str(v11, v8)
-  call.runtime strbuf_push_str(v11, v9)
-  v12 = call.runtime strbuf_finish(v11)
-  call.runtime puts_str(v12)
-  jump b8
+  v8 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v7)
+  v9 = const "outer "
+  site.set s1
+  v10 = call.vtable [9](v7)
+  v11 = exc.pending
+  br v11, b8, b9
 b8:
-  v13 = const "one"
-  v14 = const 1
-  v15 = const 40
-  v16 = const 119
-  v17 = const class [0, 1, 2]
-  v18 = call.runtime alloc(v15, v16, v17)
-  ivar.set v18, 16, v13
-  v19 = const s1
-  call.runtime raise_object(v18, v19)
-  jump b12
+  jump b10
 b9:
-  unreachable
+  v12 = const 6
+  v13 = call.runtime strbuf_new(v12)
+  call.runtime strbuf_push_str(v13, v9)
+  call.runtime strbuf_push_str(v13, v10)
+  v14 = call.runtime strbuf_finish(v13)
+  call.runtime puts_str(v14)
+  call.runtime errinfo_set(v8)
+  jump b11
 b10:
-  unreachable
+  call.runtime errinfo_set(v8)
+  jump b6
 b11:
-  unreachable
-b12:
-  v20 = call.runtime exc_take()
-  v21 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v20)
-  v22 = const "two"
-  v23 = const 1
-  v24 = const 40
-  v25 = const 119
-  v26 = const class [0, 1, 2]
-  v27 = call.runtime alloc(v24, v25, v26)
-  ivar.set v27, 16, v22
-  v28 = const s2
-  call.runtime raise_object(v27, v28)
+  v15 = const "one"
+  v16 = const 1
+  v17 = const 40
+  v18 = const 124
+  v19 = const class [0, 1, 2]
+  v20 = call.runtime alloc(v17, v18, v19)
+  ivar.set v20, 16, v15
+  v21 = const s2
+  call.runtime raise_object(v20, v21)
   jump b15
+b12:
+  unreachable
 b13:
   unreachable
 b14:
   unreachable
 b15:
-  call.runtime errinfo_set(v21)
-  jump b16
+  v22 = call.runtime exc_take()
+  v23 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v22)
+  v24 = const "two"
+  v25 = const 1
+  v26 = const 40
+  v27 = const 124
+  v28 = const class [0, 1, 2]
+  v29 = call.runtime alloc(v26, v27, v28)
+  ivar.set v29, 16, v24
+  v30 = const s3
+  call.runtime raise_object(v29, v30)
+  jump b18
 b16:
-  v29 = exc.class
-  v30 = const 93
-  v31 = const 33
-  v32 = isub.wrap v29, v30
-  v33 = icmp.ult v32, v31
-  br v33, b17, b18
+  unreachable
 b17:
-  v34 = call.runtime exc_take()
-  jump b19
+  unreachable
 b18:
-  jump b6
+  call.runtime errinfo_set(v23)
+  jump b19
 b19:
-  v35 = const "inline "
-  v36 = call.runtime exc_message(v34)
-  v37 = const 7
-  v38 = call.runtime strbuf_new(v37)
-  call.runtime strbuf_push_str(v38, v35)
-  call.runtime strbuf_push_str(v38, v36)
-  v39 = call.runtime strbuf_finish(v38)
-  call.runtime puts_str(v39)
-  jump b20
+  v31 = exc.class
+  v32 = const 93
+  v33 = const 38
+  v34 = isub.wrap v31, v32
+  v35 = icmp.ult v34, v33
+  br v35, b20, b21
 b20:
-  site.set s3
-  v40 = call f1()
-  v41 = exc.pending
-  br v41, b21, b22
+  v36 = call.runtime exc_take()
+  jump b22
 b21:
   jump b6
 b22:
-  call.runtime puts_i64(v40)
-  v42 = const 1
-  v43 = const 2
-  v44 = const 2
-  v45 = const 0
-  v46 = call.runtime array_new(v44, v45)
-  array.init v46, 0, v42
-  array.init v46, 1, v43
-  v47 = const 0
-  jump b23(v47)
-b23(v48: I64):
-  v49 = array.len v46
-  v50 = icmp.slt v48, v49
-  br v50, b24, b25
+  v37 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v36)
+  v38 = const "inline "
+  site.set s4
+  v39 = call.vtable [9](v36)
+  v40 = exc.pending
+  br v40, b23, b24
+b23:
+  jump b25
 b24:
-  v51 = array.get v46, v48
-  v52 = const "lost"
-  v53 = const 1
-  v54 = const 40
-  v55 = const 119
-  v56 = const class [0, 1, 2]
-  v57 = call.runtime alloc(v54, v55, v56)
-  ivar.set v57, 16, v52
-  v58 = const s4
-  call.runtime raise_object(v57, v58)
-  jump b29
+  v41 = const 7
+  v42 = call.runtime strbuf_new(v41)
+  call.runtime strbuf_push_str(v42, v38)
+  call.runtime strbuf_push_str(v42, v39)
+  v43 = call.runtime strbuf_finish(v42)
+  call.runtime puts_str(v43)
+  call.runtime errinfo_set(v37)
+  jump b26
 b25:
-  v67 = const 1
-  v68 = const 2
-  v69 = const 3
-  v70 = const 3
-  v71 = const 0
-  v72 = call.runtime array_new(v70, v71)
-  array.init v72, 0, v67
-  array.init v72, 1, v68
-  array.init v72, 2, v69
-  v73 = const 0
-  jump b32(v73)
+  call.runtime errinfo_set(v37)
+  jump b6
 b26:
-  unreachable
+  site.set s5
+  v44 = call f1()
+  v45 = exc.pending
+  br v45, b27, b28
 b27:
-  unreachable
+  jump b6
 b28:
-  unreachable
-b29:
-  v59 = call.runtime exc_take()
-  v60 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v59)
-  v61 = const "e"
-  v62 = const 1
-  v63 = call.runtime strbuf_new(v62)
-  call.runtime strbuf_push_str(v63, v61)
-  call.runtime strbuf_push_int(v63, v51)
-  v64 = call.runtime strbuf_finish(v63)
-  call.runtime puts_str(v64)
-  call.runtime errinfo_set(v60)
-  jump b31
+  call.runtime puts_i64(v44)
+  v46 = const 1
+  v47 = const 2
+  v48 = const 2
+  v49 = const 0
+  v50 = call.runtime array_new(v48, v49)
+  array.init v50, 0, v46
+  array.init v50, 1, v47
+  v51 = const 0
+  jump b29(v51)
+b29(v52: I64):
+  v53 = array.len v50
+  v54 = icmp.slt v52, v53
+  br v54, b30, b31
 b30:
-  unreachable
+  v55 = array.get v50, v52
+  v56 = const "lost"
+  v57 = const 1
+  v58 = const 40
+  v59 = const 124
+  v60 = const class [0, 1, 2]
+  v61 = call.runtime alloc(v58, v59, v60)
+  ivar.set v61, 16, v56
+  v62 = const s6
+  call.runtime raise_object(v61, v62)
+  jump b35
 b31:
-  v65 = const 1
-  v66 = iadd.nsw v48, v65
-  jump b23(v66)
-b32(v74: I64):
-  v75 = array.len v72
-  v76 = icmp.slt v74, v75
-  br v76, b33, b34
-b33:
-  v77 = array.get v72, v74
-  v78 = const "lost"
-  v79 = const 1
-  v80 = const 40
-  v81 = const 119
-  v82 = const class [0, 1, 2]
-  v83 = call.runtime alloc(v80, v81, v82)
-  ivar.set v83, 16, v78
-  v84 = const s5
-  call.runtime raise_object(v83, v84)
-  jump b38
-b34:
-  jump b40(v72)
-b35:
+  v71 = const 1
+  v72 = const 2
+  v73 = const 3
+  v74 = const 3
+  v75 = const 0
+  v76 = call.runtime array_new(v74, v75)
+  array.init v76, 0, v71
+  array.init v76, 1, v72
+  array.init v76, 2, v73
+  v77 = const 0
+  jump b38(v77)
+b32:
   unreachable
+b33:
+  unreachable
+b34:
+  unreachable
+b35:
+  v63 = call.runtime exc_take()
+  v64 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v63)
+  v65 = const "e"
+  v66 = const 1
+  v67 = call.runtime strbuf_new(v66)
+  call.runtime strbuf_push_str(v67, v65)
+  call.runtime strbuf_push_int(v67, v55)
+  v68 = call.runtime strbuf_finish(v67)
+  call.runtime puts_str(v68)
+  call.runtime errinfo_set(v64)
+  jump b37
 b36:
   unreachable
 b37:
-  unreachable
-b38:
-  v85 = call.runtime exc_take()
-  v86 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v85)
-  call.runtime errinfo_set(v86)
-  v88 = const nil
-  jump b40(v88)
+  v69 = const 1
+  v70 = iadd.nsw v52, v69
+  jump b29(v70)
+b38(v78: I64):
+  v79 = array.len v76
+  v80 = icmp.slt v78, v79
+  br v80, b39, b40
 b39:
+  v81 = array.get v76, v78
+  v82 = const "lost"
+  v83 = const 1
+  v84 = const 40
+  v85 = const 124
+  v86 = const class [0, 1, 2]
+  v87 = call.runtime alloc(v84, v85, v86)
+  ivar.set v87, 16, v82
+  v88 = const s7
+  call.runtime raise_object(v87, v88)
+  jump b44
+b40:
+  jump b46(v76)
+b41:
   unreachable
-b40(v87: Ptr):
-  v89 = const "ok"
-  call.runtime puts_str(v89)
+b42:
+  unreachable
+b43:
+  unreachable
+b44:
+  v89 = call.runtime exc_take()
+  v90 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v89)
+  call.runtime errinfo_set(v90)
+  v92 = const nil
+  jump b46(v92)
+b45:
+  unreachable
+b46(v91: Ptr):
+  v93 = const "ok"
+  call.runtime puts_str(v93)
   ret
 s0: tests/programs/rescue_ensure_exit.rb:18 <main>
-s1: tests/programs/rescue_ensure_exit.rb:25 <main>
-s2: tests/programs/rescue_ensure_exit.rb:27 <main>
-s3: tests/programs/rescue_ensure_exit.rb:33 <main>
-s4: tests/programs/rescue_ensure_exit.rb:37 block in <main> < tests/programs/rescue_ensure_exit.rb:35 Array#each < tests/programs/rescue_ensure_exit.rb:35 <main>
-s5: tests/programs/rescue_ensure_exit.rb:46 block in <main> < tests/programs/rescue_ensure_exit.rb:44 Array#each < tests/programs/rescue_ensure_exit.rb:44 <main>
+s1: tests/programs/rescue_ensure_exit.rb:20 <main>
+s2: tests/programs/rescue_ensure_exit.rb:25 <main>
+s3: tests/programs/rescue_ensure_exit.rb:27 <main>
+s4: tests/programs/rescue_ensure_exit.rb:30 <main>
+s5: tests/programs/rescue_ensure_exit.rb:33 <main>
+s6: tests/programs/rescue_ensure_exit.rb:37 block in <main> < tests/programs/rescue_ensure_exit.rb:35 Array#each < tests/programs/rescue_ensure_exit.rb:35 <main>
+s7: tests/programs/rescue_ensure_exit.rb:46 block in <main> < tests/programs/rescue_ensure_exit.rb:44 Array#each < tests/programs/rescue_ensure_exit.rb:44 <main>
 }
 fn rx_swallow {
 b0:
   v0 = const "lost"
   v1 = const 1
   v2 = const 40
-  v3 = const 119
+  v3 = const 124
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -241,7 +267,7 @@ b0:
   v0 = const "one"
   v1 = const 1
   v2 = const 40
-  v3 = const 119
+  v3 = const 124
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -261,7 +287,7 @@ b4:
   v9 = const "two"
   v10 = const 1
   v11 = const 40
-  v12 = const 119
+  v12 = const 124
   v13 = const class [0, 1, 2]
   v14 = call.runtime alloc(v11, v12, v13)
   ivar.set v14, 16, v9
@@ -282,3 +308,4 @@ s0: tests/programs/rescue_ensure_exit.rb:11 Object#rx_chain
 s1: tests/programs/rescue_ensure_exit.rb:13 Object#rx_chain
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

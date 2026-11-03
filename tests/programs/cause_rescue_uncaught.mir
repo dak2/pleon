@@ -3,7 +3,7 @@ b0:
   v0 = const "a"
   v1 = const 1
   v2 = const 40
-  v3 = const 119
+  v3 = const 124
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -17,7 +17,7 @@ b2:
 b3:
   v7 = exc.class
   v8 = const 93
-  v9 = const 33
+  v9 = const 38
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9
   br v11, b4, b5
@@ -34,7 +34,7 @@ b7:
   v14 = const "b"
   v15 = const 1
   v16 = const 40
-  v17 = const 119
+  v17 = const 124
   v18 = const class [0, 1, 2]
   v19 = call.runtime alloc(v16, v17, v18)
   ivar.set v19, 16, v14
