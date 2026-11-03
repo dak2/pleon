@@ -1220,6 +1220,25 @@ pub fn is_raise(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"raise" && call.receiver().is_none() && call.block().is_none()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    // `exit`: raises SystemExit, so `ensure` runs.
+    Raise,
+    // `exit!`: ends the process at once.
+    Now,
+    Abort,
+}
+
+pub fn exit_call(call: &CallNode<'_>) -> Option<Exit> {
+    let exit = match call.name().as_slice() {
+        b"exit" => Exit::Raise,
+        b"exit!" => Exit::Now,
+        b"abort" => Exit::Abort,
+        _ => return None,
+    };
+    (call.receiver().is_none() && call.block().is_none()).then_some(exit)
+}
+
 pub fn class_call(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"new"
         && call

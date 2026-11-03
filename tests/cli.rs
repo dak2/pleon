@@ -38,6 +38,14 @@ fn rel(path: &Path) -> String {
     path.strip_prefix(root()).unwrap().display().to_string()
 }
 
+// Not only 0 or 1: a `.status` file holds the code a program passes to `exit`.
+fn exit_code(rb: &Path, failed: bool) -> i32 {
+    match std::fs::read_to_string(rb.with_extension("status")) {
+        Ok(s) => s.trim().parse().unwrap(),
+        Err(_) => i32::from(failed),
+    }
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -92,7 +100,7 @@ fn assert_no_orphans(dir: &str, ext: &str) {
 
 #[test]
 fn every_expected_file_has_a_source() {
-    for ext in ["stdout", "stderr", "mir"] {
+    for ext in ["stdout", "stderr", "mir", "status"] {
         assert_no_orphans("tests/programs", ext);
     }
     assert_no_orphans("tests/diagnostics", "stderr");
@@ -150,7 +158,7 @@ fn snapshots_match_ruby() {
             ruby_stdout.starts_with(&stdout)
         } else {
             let ruby_stderr = text(&out.stderr).replace(&root_prefix, "");
-            let code = Some(i32::from(!stderr.is_empty()));
+            let code = Some(exit_code(&rb, !stderr.is_empty()));
             (out.status.code(), &ruby_stdout, &ruby_stderr) == (code, &stdout, &stderr)
         };
         if !ok {
@@ -179,7 +187,7 @@ fn run_prints_what_snapshots_say() {
                 (
                     stdout.clone(),
                     stderr.clone().unwrap_or_default(),
-                    Some(stderr.is_some().into())
+                    Some(exit_code(&rb, stderr.is_some()))
                 ),
                 "{} {mode:?}",
                 rel(&rb)

@@ -32,6 +32,11 @@ class Interrupt < SignalException
 end
 
 class SystemExit < Exception
+  @status: Integer
+
+  def initialize: (?String message) -> void
+  def status: () -> Integer
+  def success?: () -> bool
 end
 
 class SystemStackError < Exception
