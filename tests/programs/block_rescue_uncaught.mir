@@ -1,0 +1,90 @@
+fn main {
+b0:
+  site.set s0
+  call f1()
+  v0 = exc.pending
+  br v0, b1, b2
+b1:
+  jump b3
+b2:
+  ret
+b3:
+  ret
+s0: tests/programs/block_rescue_uncaught.rb:9 <main>
+}
+fn bru_m {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = const 0
+  jump b1(v4)
+b1(v5: I64):
+  v6 = array.len v3
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v3, v5
+  v9 = const "a "
+  v10 = const 2
+  v11 = call.runtime strbuf_new(v10)
+  call.runtime strbuf_push_str(v11, v9)
+  call.runtime strbuf_push_int(v11, v8)
+  v12 = call.runtime strbuf_finish(v11)
+  v13 = const 1
+  v14 = const 40
+  v15 = const 119
+  v16 = const class [0, 1, 2]
+  v17 = call.runtime alloc(v14, v15, v16)
+  ivar.set v17, 16, v12
+  v18 = const s0
+  call.runtime raise_object(v17, v18)
+  jump b6
+b3:
+  ret
+b4:
+  unreachable
+b5:
+  unreachable
+b6:
+  v19 = exc.class
+  v20 = const 93
+  v21 = const 33
+  v22 = isub.wrap v19, v20
+  v23 = icmp.ult v22, v21
+  br v23, b7, b8
+b7:
+  v24 = call.runtime exc_take()
+  jump b10
+b8:
+  jump b9
+b9:
+  ret
+b10:
+  v25 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v24)
+  v26 = const "b"
+  v27 = const 1
+  v28 = const 40
+  v29 = const 119
+  v30 = const class [0, 1, 2]
+  v31 = call.runtime alloc(v28, v29, v30)
+  ivar.set v31, 16, v26
+  v32 = const s1
+  call.runtime raise_object(v31, v32)
+  jump b13
+b11:
+  unreachable
+b12:
+  unreachable
+b13:
+  call.runtime errinfo_set(v25)
+  jump b9
+b14:
+  unreachable
+s0: tests/programs/block_rescue_uncaught.rb:3 block in Object#bru_m < tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
+s1: tests/programs/block_rescue_uncaught.rb:5 block in Object#bru_m < tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

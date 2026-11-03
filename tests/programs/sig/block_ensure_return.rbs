@@ -1,0 +1,4 @@
+class Object
+  def guarded: () { (Integer) -> void } -> void
+  def ret_find: () -> Integer
+end

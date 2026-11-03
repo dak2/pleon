@@ -1,0 +1,8 @@
+tests/programs/block_rescue_uncaught.rb:5:in 'block in Object#bru_m': b (RuntimeError)
+	from tests/programs/block_rescue_uncaught.rb:2:in 'Array#each'
+	from tests/programs/block_rescue_uncaught.rb:2:in 'Object#bru_m'
+	from tests/programs/block_rescue_uncaught.rb:9:in '<main>'
+tests/programs/block_rescue_uncaught.rb:3:in 'block in Object#bru_m': a 1 (RuntimeError)
+	from tests/programs/block_rescue_uncaught.rb:2:in 'Array#each'
+	from tests/programs/block_rescue_uncaught.rb:2:in 'Object#bru_m'
+	from tests/programs/block_rescue_uncaught.rb:9:in '<main>'

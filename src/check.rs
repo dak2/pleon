@@ -1648,10 +1648,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.assign(node, p.name, ty);
         }
         let want = (!decl.void).then_some(&decl.sig.ret);
-        let ty = match def.body().filter(|_| unblocked.is_none()) {
-            Some(b) if b.as_begin_node().is_some() => self.expr_as(&b, !decl.void, want),
-            b => self.statements(b.and_then(|b| b.as_statements_node()), !decl.void, want),
-        };
+        let ty = self.body(def.body().filter(|_| unblocked.is_none()), !decl.void, want);
         if let Some(ty) = ty
             .filter(|ty| unblocked.is_none() && self.reachable && !decl.void && ty != &decl.sig.ret)
         {
@@ -3865,7 +3862,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         // Not narrowed inside or after: the block may run many times or never.
         if let Some(body) = front::block_body(block) {
-            self.forget_writes(&body.as_node());
+            self.forget_writes(&body);
         }
         let narrow = self.locals.narrow.clone();
         let shadowed = self.enter_block(block);
@@ -3881,7 +3878,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             block: true,
             ..Jumps::default()
         });
-        let ty = self.statements(front::block_body(block), used, want);
+        let ty = self.body(front::block_body(block), used, want);
         let jumps = self.jumps.pop().expect("pushed above");
         let reached = std::mem::replace(&mut self.reachable, reachable);
         self.restore(entry);
@@ -4030,9 +4027,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         if uses_self {
             self.initialized(node, Use::SelfRef)?;
         }
-        let body = lambda.body().and_then(|b| b.as_statements_node());
+        let body = lambda.body();
         if let Some(b) = &body {
-            self.forget_writes(&b.as_node());
+            self.forget_writes(b);
         }
         let narrow = std::mem::take(&mut self.locals.narrow);
         let shadowed = self.enter_scope(node, lambda.locals());
@@ -4070,7 +4067,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else {
             None
         };
-        let ty = self.statements(body, !void, want_ret);
+        let ty = self.body(body, !void, want_ret);
         if shadows {
             self.block_param = blk;
         }
@@ -4664,6 +4661,15 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.error(node, msg)
             }
             _ => Some(ty),
+        }
+    }
+
+    // A def, block or lambda body: statements, or a `begin` when it has
+    // `rescue` or `ensure`.
+    fn body(&mut self, body: Option<Node<'_>>, used: bool, want: Option<&Ty>) -> Option<Ty> {
+        match body {
+            Some(b) if b.as_begin_node().is_some() => self.expr_as(&b, used, want),
+            b => self.statements(b.and_then(|b| b.as_statements_node()), used, want),
         }
     }
 
