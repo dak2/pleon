@@ -1,0 +1,152 @@
+fn main {
+b0:
+  v0 = const "first"
+  v1 = const 1
+  v2 = const 40
+  v3 = const 109
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v7 = exc.class
+  v8 = const 93
+  v9 = const 33
+  v10 = isub.wrap v7, v8
+  v11 = icmp.ult v10, v9
+  br v11, b4, b5
+b4:
+  v12 = call.runtime exc_take()
+  jump b6
+b5:
+  jump b11
+b6:
+  v13 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v12)
+  site.set s1
+  call f1()
+  v14 = exc.pending
+  br v14, b7, b8
+b7:
+  jump b9
+b8:
+  call.runtime errinfo_set(v13)
+  jump b10
+b9:
+  call.runtime errinfo_set(v13)
+  jump b11
+b10:
+  jump b16
+b11:
+  v15 = exc.class
+  v16 = const 93
+  v17 = const 33
+  v18 = isub.wrap v15, v16
+  v19 = icmp.ult v18, v17
+  br v19, b12, b13
+b12:
+  v20 = call.runtime exc_take()
+  jump b15
+b13:
+  jump b14
+b14:
+  ret
+b15:
+  v21 = const "wrapped "
+  v22 = call.runtime exc_message(v20)
+  v23 = const 8
+  v24 = call.runtime strbuf_new(v23)
+  call.runtime strbuf_push_str(v24, v21)
+  call.runtime strbuf_push_str(v24, v22)
+  v25 = call.runtime strbuf_finish(v24)
+  call.runtime puts_str(v25)
+  jump b16
+b16:
+  jump b17
+b17:
+  v26 = const "x"
+  v27 = const 1
+  v28 = const 40
+  v29 = const 119
+  v30 = const class [0, 1, 2]
+  v31 = call.runtime alloc(v28, v29, v30)
+  ivar.set v31, 16, v26
+  v32 = const s2
+  call.runtime raise_object(v31, v32)
+  jump b20
+b18:
+  unreachable
+b19:
+  unreachable
+b20:
+  v33 = exc.class
+  v34 = const 93
+  v35 = const 33
+  v36 = isub.wrap v33, v34
+  v37 = icmp.ult v36, v35
+  br v37, b21, b22
+b21:
+  v38 = call.runtime exc_take()
+  jump b23
+b22:
+  jump b14
+b23:
+  v39 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v38)
+  v40 = const 1
+  v41 = const 1
+  v42 = const 0
+  v43 = call.runtime array_new(v41, v42)
+  array.init v43, 0, v40
+  v44 = const 0
+  jump b24(v44)
+b24(v45: I64):
+  v46 = array.len v43
+  v47 = icmp.slt v45, v46
+  br v47, b25, b26
+b25:
+  v48 = array.get v43, v45
+  v49 = const s3
+  call.runtime reraise(v49)
+  jump b29
+b26:
+  call.runtime errinfo_set(v39)
+  jump b30
+b27:
+  unreachable
+b28:
+  unreachable
+b29:
+  call.runtime errinfo_set(v39)
+  jump b14
+b30:
+  ret
+s0: tests/programs/reraise_method.rb:13 block in <main> < tests/programs/reraise_method.rb:6 Object#rm_wrap < tests/programs/reraise_method.rb:11 <main>
+s1: tests/programs/reraise_method.rb:15 block in <main> < tests/programs/reraise_method.rb:6 Object#rm_wrap < tests/programs/reraise_method.rb:11 <main>
+s2: tests/programs/reraise_method.rb:20 <main>
+s3: tests/programs/reraise_method.rb:22 block in <main> < tests/programs/reraise_method.rb:22 Array#each < tests/programs/reraise_method.rb:22 <main>
+}
+fn rm_again {
+b0:
+  v0 = const s0
+  call.runtime reraise(v0)
+  jump b1
+b1:
+  ret
+b2:
+  unreachable
+b3:
+  unreachable
+s0: tests/programs/reraise_method.rb:2 Object#rm_again
+}
+fn rm_wrap {
+b0:
+  unreachable
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

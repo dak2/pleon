@@ -1,0 +1,69 @@
+fn main {
+b0:
+  site.set s0
+  call f1()
+  v0 = exc.pending
+  br v0, b1, b2
+b1:
+  jump b3
+b2:
+  ret
+b3:
+  ret
+s0: tests/programs/cause_ensure_uncaught.rb:7 <main>
+}
+fn ca_f {
+b0:
+  v0 = const "inner"
+  v1 = const 1
+  v2 = const 40
+  v3 = const 102
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  jump b4
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  unreachable
+b4:
+  v7 = call.runtime exc_take()
+  v8 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v7)
+  v9 = call.runtime errinfo_get()
+  v10 = truthy v9
+  br v10, b5, b6
+b5:
+  v11 = const "from ensure"
+  v12 = const 1
+  v13 = const 40
+  v14 = const 119
+  v15 = const class [0, 1, 2]
+  v16 = call.runtime alloc(v13, v14, v15)
+  ivar.set v16, 16, v11
+  v17 = const s1
+  call.runtime raise_object(v16, v17)
+  jump b11
+b6:
+  jump b9
+b7:
+  unreachable
+b8:
+  unreachable
+b9:
+  call.runtime errinfo_set(v8)
+  call.runtime exc_restore(v7)
+  jump b10
+b10:
+  ret
+b11:
+  call.runtime errinfo_set(v8)
+  jump b10
+s0: tests/programs/cause_ensure_uncaught.rb:2 Object#ca_f (highlighted)
+s1: tests/programs/cause_ensure_uncaught.rb:4 Object#ca_f
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

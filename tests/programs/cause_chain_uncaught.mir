@@ -1,0 +1,106 @@
+fn main {
+b0:
+  v0 = const 2
+  site.set s0
+  call f1(v0)
+  v1 = exc.pending
+  br v1, b1, b2
+b1:
+  jump b3
+b2:
+  ret
+b3:
+  ret
+s0: tests/programs/cause_chain_uncaught.rb:10 <main>
+}
+fn ca_g {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const "level "
+  v4 = const 6
+  v5 = call.runtime strbuf_new(v4)
+  call.runtime strbuf_push_str(v5, v3)
+  call.runtime strbuf_push_int(v5, v0)
+  v6 = call.runtime strbuf_finish(v5)
+  v7 = const 1
+  v8 = const 40
+  v9 = const 119
+  v10 = const class [0, 1, 2]
+  v11 = call.runtime alloc(v8, v9, v10)
+  ivar.set v11, 16, v6
+  v12 = const s0
+  call.runtime raise_object(v11, v12)
+  jump b3
+b2:
+  jump b6
+b3:
+  ret
+b4:
+  unreachable
+b5:
+  unreachable
+b6:
+  v13 = const 1
+  v15 = isub.ovf v0, v13 else b7
+  site.set s2
+  call f1(v15)
+  v16 = exc.pending
+  br v16, b9, b10
+b7:
+  v14 = const s1
+  call.runtime integer_overflow(v14)
+  jump b11
+b8:
+  unreachable
+b9:
+  jump b11
+b10:
+  jump b18
+b11:
+  v17 = exc.class
+  v18 = const 93
+  v19 = const 33
+  v20 = isub.wrap v17, v18
+  v21 = icmp.ult v20, v19
+  br v21, b12, b13
+b12:
+  v22 = call.runtime exc_take()
+  jump b14
+b13:
+  jump b3
+b14:
+  v23 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v22)
+  v24 = const "level "
+  v25 = const 6
+  v26 = call.runtime strbuf_new(v25)
+  call.runtime strbuf_push_str(v26, v24)
+  call.runtime strbuf_push_int(v26, v0)
+  v27 = call.runtime strbuf_finish(v26)
+  v28 = const 1
+  v29 = const 40
+  v30 = const 119
+  v31 = const class [0, 1, 2]
+  v32 = call.runtime alloc(v29, v30, v31)
+  ivar.set v32, 16, v27
+  v33 = const s3
+  call.runtime raise_object(v32, v33)
+  jump b17
+b15:
+  unreachable
+b16:
+  unreachable
+b17:
+  call.runtime errinfo_set(v23)
+  jump b3
+b18:
+  ret
+s0: tests/programs/cause_chain_uncaught.rb:2 Object#ca_g
+s1: tests/programs/cause_chain_uncaught.rb:4 Integer#- < tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
+s2: tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
+s3: tests/programs/cause_chain_uncaught.rb:6 Object#ca_g
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

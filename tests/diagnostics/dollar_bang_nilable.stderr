@@ -1,0 +1,1 @@
+tests/diagnostics/dollar_bang_nilable.rb:1:6: error: `message` called on Exception?, which may be nil; test with `nil?` or `is_a?` first

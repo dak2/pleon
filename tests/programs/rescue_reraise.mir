@@ -2,9 +2,9 @@ fn main {
 b0:
   v0 = const "inner"
   v1 = const 1
-  v2 = const 32
+  v2 = const 40
   v3 = const 102
-  v4 = const class [0, 1]
+  v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
   v6 = const s0
@@ -25,291 +25,321 @@ b4:
   v12 = call.runtime exc_take()
   jump b6
 b5:
-  jump b10
+  jump b11
 b6:
-  v13 = const "saw it"
-  call.runtime puts_str(v13)
-  v14 = const s1
-  call.runtime raise_object(v12, v14)
-  jump b10
+  v13 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v12)
+  v14 = const "saw it"
+  call.runtime puts_str(v14)
+  v15 = const s1
+  call.runtime reraise(v15)
+  jump b9
 b7:
   unreachable
 b8:
   unreachable
 b9:
-  unreachable
+  call.runtime errinfo_set(v13)
+  jump b11
 b10:
-  v15 = exc.class
-  v16 = const 93
-  v17 = const 33
-  v18 = isub.wrap v15, v16
-  v19 = icmp.ult v18, v17
-  br v19, b11, b12
-b11:
-  v20 = call.runtime exc_take()
-  jump b14
-b12:
-  jump b13
-b13:
-  ret
-b14:
-  v21 = const "outer "
-  v22 = call.runtime exc_message(v20)
-  v23 = const 6
-  v24 = call.runtime strbuf_new(v23)
-  call.runtime strbuf_push_str(v24, v21)
-  call.runtime strbuf_push_str(v24, v22)
-  v25 = call.runtime strbuf_finish(v24)
-  call.runtime puts_str(v25)
-  jump b15
-b15:
-  v26 = const "current"
-  v27 = const 1
-  v28 = const 32
-  v29 = const 119
-  v30 = const class [0, 1]
-  v31 = call.runtime alloc(v28, v29, v30)
-  ivar.set v31, 16, v26
-  v32 = const s2
-  call.runtime raise_object(v31, v32)
-  jump b18
-b16:
   unreachable
+b11:
+  v16 = exc.class
+  v17 = const 93
+  v18 = const 33
+  v19 = isub.wrap v16, v17
+  v20 = icmp.ult v19, v18
+  br v20, b12, b13
+b12:
+  v21 = call.runtime exc_take()
+  jump b15
+b13:
+  jump b14
+b14:
+  ret
+b15:
+  v22 = const "outer "
+  v23 = call.runtime exc_message(v21)
+  v24 = const 6
+  v25 = call.runtime strbuf_new(v24)
+  call.runtime strbuf_push_str(v25, v22)
+  call.runtime strbuf_push_str(v25, v23)
+  v26 = call.runtime strbuf_finish(v25)
+  call.runtime puts_str(v26)
+  jump b16
+b16:
+  v27 = const "current"
+  v28 = const 1
+  v29 = const 40
+  v30 = const 119
+  v31 = const class [0, 1, 2]
+  v32 = call.runtime alloc(v29, v30, v31)
+  ivar.set v32, 16, v27
+  v33 = const s2
+  call.runtime raise_object(v32, v33)
+  jump b19
 b17:
   unreachable
 b18:
-  v33 = exc.class
-  v34 = const 93
-  v35 = const 33
-  v36 = isub.wrap v33, v34
-  v37 = icmp.ult v36, v35
-  br v37, b19, b20
+  unreachable
 b19:
-  v38 = call.runtime exc_take()
-  jump b21
+  v34 = exc.class
+  v35 = const 93
+  v36 = const 33
+  v37 = isub.wrap v34, v35
+  v38 = icmp.ult v37, v36
+  br v38, b20, b21
 b20:
-  jump b13
-b21:
-  v39 = call.runtime exc_message(v38)
-  call.runtime puts_str(v39)
+  v39 = call.runtime exc_take()
   jump b22
+b21:
+  jump b14
 b22:
-  v40 = const 1
-  v41 = const 0
-  v42 = const 0
-  v43 = icmp.eq v41, v42
-  br v43, b23, b25
+  v40 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v39)
+  v41 = call.runtime errinfo_get()
+  v42 = call.runtime exc_message(v41)
+  call.runtime puts_str(v42)
+  call.runtime errinfo_set(v40)
+  jump b23
 b23:
-  v44 = const s3
-  call.runtime zero_division(v44)
-  jump b28
+  v43 = const 1
+  v44 = const 0
+  v45 = const 0
+  v46 = icmp.eq v44, v45
+  br v46, b24, b26
 b24:
-  unreachable
+  v47 = const s3
+  call.runtime zero_division(v47)
+  jump b29
 b25:
-  v46 = idiv.floor.ovf v40, v41 else b26
-  jump b34
+  unreachable
 b26:
-  v45 = const s3
-  call.runtime integer_overflow(v45)
-  jump b13
+  v49 = idiv.floor.ovf v43, v44 else b27
+  jump b36
 b27:
-  unreachable
+  v48 = const s3
+  call.runtime integer_overflow(v48)
+  jump b14
 b28:
-  v47 = exc.class
-  v48 = const 123
-  v49 = const 1
-  v50 = isub.wrap v47, v48
-  v51 = icmp.ult v50, v49
-  br v51, b29, b30
-b29:
-  v52 = call.runtime exc_take()
-  jump b31
-b30:
-  jump b35
-b31:
-  v53 = const s4
-  call.runtime raise_object(v52, v53)
-  jump b35
-b32:
   unreachable
+b29:
+  v50 = exc.class
+  v51 = const 123
+  v52 = const 1
+  v53 = isub.wrap v50, v51
+  v54 = icmp.ult v53, v52
+  br v54, b30, b31
+b30:
+  v55 = call.runtime exc_take()
+  jump b32
+b31:
+  jump b37
+b32:
+  v56 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v55)
+  v57 = const s4
+  call.runtime reraise(v57)
+  jump b35
 b33:
   unreachable
 b34:
-  jump b39(v20)
+  unreachable
 b35:
-  v54 = exc.class
-  v55 = const 123
-  v56 = const 1
-  v57 = isub.wrap v54, v55
-  v58 = icmp.ult v57, v56
-  br v58, b36, b37
+  call.runtime errinfo_set(v56)
+  jump b37
 b36:
-  v59 = call.runtime exc_take()
-  jump b38
+  jump b41(v21)
 b37:
-  jump b13
+  v58 = exc.class
+  v59 = const 123
+  v60 = const 1
+  v61 = isub.wrap v58, v59
+  v62 = icmp.ult v61, v60
+  br v62, b38, b39
 b38:
-  v60 = const "kept "
-  v61 = call.runtime exc_message(v59)
-  v62 = const 5
-  v63 = call.runtime strbuf_new(v62)
-  call.runtime strbuf_push_str(v63, v60)
-  call.runtime strbuf_push_str(v63, v61)
-  v64 = call.runtime strbuf_finish(v63)
-  call.runtime puts_str(v64)
-  jump b39(v59)
-b39(v65: Ptr):
-  v66 = const "outer one"
-  v67 = const 1
-  v68 = const 32
-  v69 = const 119
-  v70 = const class [0, 1]
-  v71 = call.runtime alloc(v68, v69, v70)
-  ivar.set v71, 16, v66
-  v72 = const s5
-  call.runtime raise_object(v71, v72)
-  jump b42
+  v63 = call.runtime exc_take()
+  jump b40
+b39:
+  jump b14
 b40:
-  unreachable
-b41:
-  unreachable
+  v64 = const "kept "
+  v65 = call.runtime exc_message(v63)
+  v66 = const 5
+  v67 = call.runtime strbuf_new(v66)
+  call.runtime strbuf_push_str(v67, v64)
+  call.runtime strbuf_push_str(v67, v65)
+  v68 = call.runtime strbuf_finish(v67)
+  call.runtime puts_str(v68)
+  jump b41(v63)
+b41(v69: Ptr):
+  v70 = const "outer one"
+  v71 = const 1
+  v72 = const 40
+  v73 = const 119
+  v74 = const class [0, 1, 2]
+  v75 = call.runtime alloc(v72, v73, v74)
+  ivar.set v75, 16, v70
+  v76 = const s5
+  call.runtime raise_object(v75, v76)
+  jump b44
 b42:
-  v73 = exc.class
-  v74 = const 93
-  v75 = const 33
-  v76 = isub.wrap v73, v74
-  v77 = icmp.ult v76, v75
-  br v77, b43, b44
+  unreachable
 b43:
-  v78 = call.runtime exc_take()
-  jump b45
+  unreachable
 b44:
-  jump b13
+  v77 = exc.class
+  v78 = const 93
+  v79 = const 33
+  v80 = isub.wrap v77, v78
+  v81 = icmp.ult v80, v79
+  br v81, b45, b46
 b45:
-  v79 = const "inner one"
-  v80 = const 1
-  v81 = const 32
-  v82 = const 119
-  v83 = const class [0, 1]
-  v84 = call.runtime alloc(v81, v82, v83)
-  ivar.set v84, 16, v79
-  v85 = const s6
-  call.runtime raise_object(v84, v85)
-  jump b48
+  v82 = call.runtime exc_take()
+  jump b47
 b46:
-  unreachable
+  jump b14
 b47:
-  unreachable
+  v83 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v82)
+  v84 = const "inner one"
+  v85 = const 1
+  v86 = const 40
+  v87 = const 119
+  v88 = const class [0, 1, 2]
+  v89 = call.runtime alloc(v86, v87, v88)
+  ivar.set v89, 16, v84
+  v90 = const s6
+  call.runtime raise_object(v89, v90)
+  jump b50
 b48:
-  v86 = exc.class
-  v87 = const 93
-  v88 = const 33
-  v89 = isub.wrap v86, v87
-  v90 = icmp.ult v89, v88
-  br v90, b49, b50
+  unreachable
 b49:
-  v91 = call.runtime exc_take()
-  jump b51
+  unreachable
 b50:
-  jump b13
+  v91 = exc.class
+  v92 = const 93
+  v93 = const 33
+  v94 = isub.wrap v91, v92
+  v95 = icmp.ult v94, v93
+  br v95, b51, b52
 b51:
-  v92 = call.runtime exc_message(v91)
-  call.runtime puts_str(v92)
-  jump b52
-b52:
-  v93 = call.runtime exc_message(v78)
-  call.runtime puts_str(v93)
+  v96 = call.runtime exc_take()
   jump b53
+b52:
+  jump b55
 b53:
-  v94 = const "with ensure"
-  v95 = const 1
-  v96 = const 32
-  v97 = const 119
-  v98 = const class [0, 1]
-  v99 = call.runtime alloc(v96, v97, v98)
-  ivar.set v99, 16, v94
-  v100 = const s7
-  call.runtime raise_object(v99, v100)
-  jump b56
+  v97 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v96)
+  v98 = call.runtime errinfo_get()
+  v99 = call.runtime exc_message(v98)
+  call.runtime puts_str(v99)
+  call.runtime errinfo_set(v97)
+  jump b54
 b54:
-  unreachable
+  v100 = call.runtime errinfo_get()
+  v101 = call.runtime exc_message(v100)
+  call.runtime puts_str(v101)
+  call.runtime errinfo_set(v83)
+  jump b56
 b55:
-  unreachable
+  call.runtime errinfo_set(v83)
+  jump b14
 b56:
-  v101 = exc.class
-  v102 = const 93
-  v103 = const 33
-  v104 = isub.wrap v101, v102
-  v105 = icmp.ult v104, v103
-  br v105, b57, b58
-b57:
-  v106 = call.runtime exc_take()
+  v102 = const "with ensure"
+  v103 = const 1
+  v104 = const 40
+  v105 = const 119
+  v106 = const class [0, 1, 2]
+  v107 = call.runtime alloc(v104, v105, v106)
+  ivar.set v107, 16, v102
+  v108 = const s7
+  call.runtime raise_object(v107, v108)
   jump b59
+b57:
+  unreachable
 b58:
-  jump b63
+  unreachable
 b59:
-  v107 = const s8
-  call.runtime raise_object(v106, v107)
-  jump b63
+  v109 = exc.class
+  v110 = const 93
+  v111 = const 33
+  v112 = isub.wrap v109, v110
+  v113 = icmp.ult v112, v111
+  br v113, b60, b61
 b60:
-  unreachable
+  v114 = call.runtime exc_take()
+  jump b62
 b61:
-  unreachable
+  jump b67
 b62:
-  unreachable
+  v115 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v114)
+  v116 = const s8
+  call.runtime reraise(v116)
+  jump b65
 b63:
-  v109 = const "ensured"
-  call.runtime puts_str(v109)
-  jump b64
+  unreachable
 b64:
-  v110 = exc.class
-  v111 = const 93
-  v112 = const 33
-  v113 = isub.wrap v110, v111
-  v114 = icmp.ult v113, v112
-  br v114, b65, b66
+  unreachable
 b65:
-  v115 = call.runtime exc_take()
+  call.runtime errinfo_set(v115)
   jump b67
 b66:
-  jump b13
+  unreachable
 b67:
-  v116 = call.runtime exc_message(v115)
-  call.runtime puts_str(v116)
+  v119 = const "ensured"
+  call.runtime puts_str(v119)
   jump b68
 b68:
-  v117 = const 0
-  site.set s9
-  call f1(v117)
-  v118 = exc.pending
-  br v118, b69, b70
+  v120 = exc.class
+  v121 = const 93
+  v122 = const 33
+  v123 = isub.wrap v120, v121
+  v124 = icmp.ult v123, v122
+  br v124, b69, b70
 b69:
+  v125 = call.runtime exc_take()
   jump b71
 b70:
-  jump b75(v115)
+  jump b14
 b71:
-  v119 = exc.class
-  v120 = const 93
-  v121 = const 33
-  v122 = isub.wrap v119, v120
-  v123 = icmp.ult v122, v121
-  br v123, b72, b73
+  v126 = call.runtime exc_message(v125)
+  call.runtime puts_str(v126)
+  jump b72
 b72:
-  v124 = call.runtime exc_take()
-  jump b74
+  v127 = const 0
+  site.set s9
+  call f1(v127)
+  v128 = exc.pending
+  br v128, b73, b74
 b73:
-  jump b13
+  jump b75
 b74:
-  v125 = const "caller "
-  v126 = call.runtime exc_message(v124)
-  v127 = const 7
-  v128 = call.runtime strbuf_new(v127)
-  call.runtime strbuf_push_str(v128, v125)
-  call.runtime strbuf_push_str(v128, v126)
-  v129 = call.runtime strbuf_finish(v128)
-  call.runtime puts_str(v129)
-  jump b75(v124)
-b75(v130: Ptr):
+  jump b79(v125)
+b75:
+  v129 = exc.class
+  v130 = const 93
+  v131 = const 33
+  v132 = isub.wrap v129, v130
+  v133 = icmp.ult v132, v131
+  br v133, b76, b77
+b76:
+  v134 = call.runtime exc_take()
+  jump b78
+b77:
+  jump b14
+b78:
+  v135 = const "caller "
+  v136 = call.runtime exc_message(v134)
+  v137 = const 7
+  v138 = call.runtime strbuf_new(v137)
+  call.runtime strbuf_push_str(v138, v135)
+  call.runtime strbuf_push_str(v138, v136)
+  v139 = call.runtime strbuf_finish(v138)
+  call.runtime puts_str(v139)
+  jump b79(v134)
+b79(v140: Ptr):
   ret
 s0: tests/programs/rescue_reraise.rb:3 <main> (highlighted)
 s1: tests/programs/rescue_reraise.rb:6 <main>
@@ -337,7 +367,7 @@ b2:
 b3:
   v6 = idiv.floor.ovf v1, v0 else b4
   call.runtime puts_i64(v6)
-  jump b13
+  jump b14
 b4:
   v5 = const s0
   call.runtime integer_overflow(v5)
@@ -359,16 +389,21 @@ b8:
 b9:
   jump b5
 b10:
-  v13 = const "logging"
-  call.runtime puts_str(v13)
-  v14 = const s1
-  call.runtime raise_object(v12, v14)
-  jump b5
+  v13 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v12)
+  v14 = const "logging"
+  call.runtime puts_str(v14)
+  v15 = const s1
+  call.runtime reraise(v15)
+  jump b13
 b11:
   unreachable
 b12:
   unreachable
 b13:
+  call.runtime errinfo_set(v13)
+  jump b5
+b14:
   ret
 s0: tests/programs/rescue_reraise.rb:52 Integer#/ < tests/programs/rescue_reraise.rb:52 Object#rx_log
 s1: tests/programs/rescue_reraise.rb:55 Object#rx_log

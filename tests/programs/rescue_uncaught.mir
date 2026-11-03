@@ -70,11 +70,11 @@ b6(v7: I64):
   call.runtime puts_str(v8)
   ret v7
 b7:
-  v10 = const "cleanup"
-  call.runtime puts_str(v10)
+  v11 = const "cleanup"
+  call.runtime puts_str(v11)
   jump b8
 b8:
-  v11 = const 0
-  ret v11
+  v12 = const 0
+  ret v12
 s0: tests/programs/rescue_uncaught.rb:2 Integer#/ < tests/programs/rescue_uncaught.rb:2 Object#rs_divide
 }

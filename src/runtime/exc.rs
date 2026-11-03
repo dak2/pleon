@@ -17,7 +17,7 @@ use crate::{
 
 // The errors the runtime raises itself, by kind: the glue lists each one's
 // class, which the program numbers.
-pub const EXC_KINDS: [&str; 7] = [
+pub const EXC_KINDS: [&str; 8] = [
     "RangeError",
     "ZeroDivisionError",
     "IndexError",
@@ -25,6 +25,7 @@ pub const EXC_KINDS: [&str; 7] = [
     "ArgumentError",
     "FloatDomainError",
     "Math::DomainError",
+    "RuntimeError",
 ];
 pub const KIND_RANGE: usize = 0;
 pub const KIND_ZERO_DIVISION: usize = 1;
@@ -33,10 +34,12 @@ pub const KIND_KEY: usize = 3;
 pub const KIND_ARGUMENT: usize = 4;
 pub const KIND_FLOAT_DOMAIN: usize = 5;
 pub const KIND_MATH_DOMAIN: usize = 6;
+pub const KIND_RUNTIME: usize = 7;
 
-// Byte offsets of `Exception`'s `@message` and `@__backtrace`.
+// Byte offsets of `Exception`'s `@message`, `@__backtrace` and `@__cause`.
 pub const MESSAGE_OFFSET: u32 = 16;
 pub const BACKTRACE_OFFSET: u32 = 24;
+pub const CAUSE_OFFSET: u32 = 32;
 
 /// What the runtime needs to build an exception of one kind.
 #[repr(C)]
@@ -79,6 +82,10 @@ pub static pleon_rt_exc_class: AtomicU32 = AtomicU32::new(0);
 // reading it, so it is built only when a clause binds it.
 struct Pending {
     obj: *mut Header,
+    // `$!`: what the innermost running clause or `ensure` handles, or null.
+    errinfo: *mut Header,
+    // For a runtime error without its object yet.
+    cause: *mut Header,
     kind: usize,
     message: String,
     note: *const u8,
@@ -92,6 +99,8 @@ unsafe impl Sync for Global {}
 
 static PENDING: Global = Global(UnsafeCell::new(Pending {
     obj: std::ptr::null_mut(),
+    errinfo: std::ptr::null_mut(),
+    cause: std::ptr::null_mut(),
     kind: 0,
     message: String::new(),
     note: std::ptr::null(),
@@ -134,11 +143,32 @@ fn class_word() -> u32 {
 
 /// The pending exception, for the collector.
 pub fn roots(mut mark: impl FnMut(*mut Header)) {
-    // SAFETY: single-threaded; nothing writes `obj` while the collector runs.
-    let obj = unsafe { (*pending()).obj };
-    if class_word() != 0 && !obj.is_null() {
-        mark(obj);
+    // SAFETY: single-threaded; nothing writes `Pending` while the collector runs.
+    let p = unsafe { &*pending() };
+    if class_word() != 0 {
+        for obj in [p.obj, p.cause] {
+            if !obj.is_null() {
+                mark(obj);
+            }
+        }
     }
+    if !p.errinfo.is_null() {
+        mark(p.errinfo);
+    }
+}
+
+/// `$!`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_errinfo_get() -> *mut Header {
+    // SAFETY: single-threaded.
+    unsafe { (*pending()).errinfo }
+}
+
+/// Sets `$!`, as a clause or `ensure` does on entry and undoes on exit.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_errinfo_set(obj: *mut Header) {
+    // SAFETY: single-threaded.
+    unsafe { (*pending()).errinfo = obj }
 }
 
 struct FrameSink<'a>(&'a mut Vec<*const SiteFrame>);
@@ -187,6 +217,7 @@ pub unsafe fn raise_kind(
     unsafe {
         let p = &mut *pending();
         p.obj = std::ptr::null_mut();
+        p.cause = p.errinfo;
         p.kind = kind;
         p.message.clear();
         let _ = p.message.write_fmt(msg);
@@ -211,6 +242,11 @@ pub unsafe fn raise_object(obj: *mut Header, site: *const Site, frame: *const Fr
     unsafe {
         if !(*slot(obj, BACKTRACE_OFFSET)).is_null() {
             return pleon_rt_exc_restore(obj);
+        }
+        let errinfo = (*pending()).errinfo;
+        let cause = slot(obj, CAUSE_OFFSET);
+        if !errinfo.is_null() && errinfo != obj && (*cause).is_null() {
+            *cause = errinfo;
         }
         (*pending()).obj = obj;
         capture(site, frame);
@@ -240,6 +276,7 @@ unsafe fn materialize() -> *mut Header {
             let msg = RString::new(&[message.as_bytes()], &[obj]);
             (*p).message = message;
             *slot(obj, MESSAGE_OFFSET) = msg.cast();
+            *slot(obj, CAUSE_OFFSET) = std::mem::replace(&mut (*p).cause, std::ptr::null_mut());
         }
         let obj = (*p).obj;
         if (*slot(obj, BACKTRACE_OFFSET)).is_null() {
@@ -292,6 +329,23 @@ pub unsafe extern "C" fn pleon_rt_exc_restore(obj: *mut Header) {
     }
 }
 
+/// Bare `raise`: `$!` again, or a RuntimeError when nothing is handled.
+///
+/// # Safety
+/// `site` and `frame` as for `crate::raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_reraise(site: *const Site, frame: *const Frame) {
+    let errinfo = pleon_rt_errinfo_get();
+    // SAFETY: `$!` is a raised exception, and the caller passes its site and frame.
+    unsafe {
+        if errinfo.is_null() {
+            raise_kind(site, frame, KIND_RUNTIME, format_args!(""));
+        } else {
+            raise_object(errinfo, site, frame);
+        }
+    }
+}
+
 /// `Exception#message`: the message, or the class name without one.
 ///
 /// # Safety
@@ -316,7 +370,11 @@ pub extern "C" fn pleon_rt_uncaught() -> ! {
     // SAFETY: single-threaded, and reporting never collects.
     let p = unsafe { &*pending() };
     let (class, mut message, blank) = if p.obj.is_null() {
-        (EXC_KINDS[p.kind], p.message.clone().into_bytes(), false)
+        (
+            EXC_KINDS[p.kind],
+            p.message.clone().into_bytes(),
+            p.message.is_empty(),
+        )
     } else {
         // SAFETY: the pending object is a live exception.
         unsafe {
@@ -336,7 +394,53 @@ pub extern "C" fn pleon_rt_uncaught() -> ! {
     // SAFETY: captured frames are compiler-emitted and static.
     let frames: Vec<&SiteFrame> = p.frames.iter().map(|&f| unsafe { &*f }).collect();
     crate::pleon_rt_shutdown();
-    let out = report(&frames, class, &message, blank);
+    let mut out = report(&frames, class, &message, blank);
+    let mut cause = if p.obj.is_null() {
+        p.cause
+    } else {
+        // SAFETY: the pending object is a live exception.
+        unsafe { *slot(p.obj, CAUSE_OFFSET) }
+    };
+    let mut shown: Vec<*mut Header> = Vec::new();
+    while !cause.is_null() && !shown.contains(&cause) {
+        shown.push(cause);
+        // SAFETY: causes are live exceptions that were raised.
+        unsafe {
+            report_cause(cause, &mut out);
+            cause = *slot(cause, CAUSE_OFFSET);
+        }
+    }
     let _ = std::io::stderr().write_all(&out);
     std::process::exit(1);
+}
+
+// Like CRuby, a cause is reported the way it would be if it were uncaught.
+// SAFETY: `obj` must be a live exception.
+unsafe fn report_cause(obj: *mut Header, out: &mut Vec<u8>) {
+    // SAFETY: the caller passes a live exception; its backtrace, when it has
+    // one, holds its site note and then compiler-emitted frames.
+    unsafe {
+        let class = class_name((*obj).class_id);
+        let msg = (*slot(obj, MESSAGE_OFFSET)).cast::<RString>();
+        let (mut message, blank) = if msg.is_null() {
+            (class.as_bytes().to_vec(), false)
+        } else {
+            let bytes = RString::bytes(msg).to_vec();
+            let blank = bytes.is_empty();
+            (bytes, blank)
+        };
+        let arr = (*slot(obj, BACKTRACE_OFFSET)).cast::<RArray>();
+        let words: &[u64] = if arr.is_null() {
+            &[]
+        } else {
+            std::slice::from_raw_parts((*arr).ptr, (*arr).len as usize)
+        };
+        if let Some(&note) = words.first() {
+            message.extend_from_slice(c_str(note as usize as *const u8));
+        }
+        let frames: Vec<&SiteFrame> = (words.iter().skip(1))
+            .map(|&w| &*(w as usize as *const SiteFrame))
+            .collect();
+        out.extend_from_slice(&report(&frames, class, &message, blank));
+    }
 }

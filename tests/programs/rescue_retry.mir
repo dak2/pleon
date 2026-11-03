@@ -26,9 +26,9 @@ b4:
 b5:
   v11 = const "flaky"
   v12 = const 1
-  v13 = const 32
+  v13 = const 40
   v14 = const 102
-  v15 = const class [0, 1]
+  v15 = const class [0, 1, 2]
   v16 = call.runtime alloc(v13, v14, v15)
   ivar.set v16, 16, v11
   v17 = const s1

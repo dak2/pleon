@@ -237,8 +237,10 @@ pub unsafe fn raise_at(
     class: &str,
     msg: std::fmt::Arguments<'_>,
 ) -> ! {
+    let message = msg.to_string().into_bytes();
+    let blank = message.is_empty();
     // SAFETY: the caller passes its own site and frame.
-    unsafe { raise_with(site, frame, class, msg.to_string().into_bytes(), false) }
+    unsafe { raise_with(site, frame, class, message, blank) }
 }
 
 // SAFETY: `site` and `frame` as for `raise_at`.

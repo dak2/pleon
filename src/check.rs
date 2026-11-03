@@ -128,6 +128,7 @@ impl MethodId {
     pub const INTEGER_PRED: MethodId = MethodId(92);
     pub const ARRAY_NEW: MethodId = MethodId(93);
     pub const EXCEPTION_MESSAGE: MethodId = MethodId(94);
+    pub const EXCEPTION_CAUSE: MethodId = MethodId(95);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -145,6 +146,94 @@ impl MethodId {
             .then(|| self.0.checked_sub(Self::FIRST_DEF))
             .flatten()
             .map(|i| i as usize)
+    }
+
+    // Not raising anything CRuby would (overflow is pleon's own), nor
+    // running code that could: what a `rescue` clause may call without
+    // making `$!` observable.
+    pub fn quiet(self) -> bool {
+        use MethodId as M;
+        matches!(
+            self,
+            M::INTEGER_ADD
+                | M::INTEGER_SUB
+                | M::INTEGER_MUL
+                | M::KERNEL_PUTS
+                | M::INTEGER_LT
+                | M::INTEGER_LE
+                | M::INTEGER_GT
+                | M::INTEGER_GE
+                | M::INTEGER_EQ
+                | M::INTEGER_NE
+                | M::INTEGER_NEG
+                | M::BOOL_NOT
+                | M::STRING_CONCAT
+                | M::STRING_EQ
+                | M::STRING_NE
+                | M::STRING_LENGTH
+                | M::INTEGER_TO_S
+                | M::ARRAY_PUSH
+                | M::ARRAY_SIZE
+                | M::ARRAY_EMPTY
+                | M::INTEGER_TIMES
+                | M::INTEGER_UPTO
+                | M::ARRAY_EACH
+                | M::ARRAY_EACH_WITH_INDEX
+                | M::ARRAY_MAP
+                | M::ARRAY_SELECT
+                | M::NIL_P
+                | M::IS_A
+                | M::ARRAY_AT
+                | M::ARRAY_FIRST
+                | M::ARRAY_LAST
+                | M::ARRAY_POP
+                | M::FLOAT_ADD
+                | M::FLOAT_SUB
+                | M::FLOAT_MUL
+                | M::FLOAT_DIV
+                | M::FLOAT_LT
+                | M::FLOAT_LE
+                | M::FLOAT_GT
+                | M::FLOAT_GE
+                | M::FLOAT_EQ
+                | M::FLOAT_NE
+                | M::FLOAT_NEG
+                | M::FLOAT_TO_S
+                | M::FLOAT_ABS
+                | M::INTEGER_TO_F
+                | M::SYMBOL_EQ
+                | M::SYMBOL_NE
+                | M::SYMBOL_TO_S
+                | M::HASH_AT
+                | M::HASH_SET
+                | M::HASH_KEY_P
+                | M::HASH_SIZE
+                | M::HASH_EMPTY
+                | M::HASH_DELETE
+                | M::HASH_KEYS
+                | M::HASH_VALUES
+                | M::HASH_EACH
+                | M::HASH_EACH_KEY
+                | M::HASH_EACH_VALUE
+                | M::RANGE_INCLUDE
+                | M::RANGE_FIRST
+                | M::RANGE_LAST
+                | M::RANGE_SIZE
+                | M::RANGE_EXCLUDE_END
+                | M::RANGE_EACH
+                | M::INTEGER_AND
+                | M::INTEGER_OR
+                | M::INTEGER_XOR
+                | M::INTEGER_INVERT
+                | M::INTEGER_ABS
+                | M::INTEGER_EVEN
+                | M::INTEGER_ODD
+                | M::INTEGER_ZERO
+                | M::INTEGER_SUCC
+                | M::INTEGER_PRED
+                | M::EXCEPTION_MESSAGE
+                | M::EXCEPTION_CAUSE
+        )
     }
 
     pub fn extern_index(self) -> Option<usize> {
@@ -814,6 +903,7 @@ pub fn collect<'a, 'u>(
         inferring: false,
         lifting: Vec::new(),
         handling: None,
+        handlings: Vec::new(),
         rescue_bound: FxHashSet::default(),
         block_param: None,
         subst: None,
@@ -1065,6 +1155,7 @@ struct Checker<'a, 'u> {
     inferring: bool,
     lifting: Vec<Lift>,
     handling: Option<Ty>,
+    handlings: Vec<Option<Ty>>,
     rescue_bound: FxHashSet<usize>,
     // The current method's `&blk` parameter.
     block_param: Option<&'a [u8]>,
@@ -1866,14 +1957,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             .map(|c| c.name())
             .filter(|name| !self.locals.index.contains_key(name.as_slice()));
         let (c, source) = match args {
-            [] if self.handling.is_some() => (
-                self.handled_class().expect("checked above"),
+            [] => (
+                (self.handled_class()).unwrap_or_else(|| self.exception()),
                 RaiseSource::Current,
             ),
-            [] => {
-                let msg = "`raise` without arguments is only supported in a `rescue` clause";
-                return self.error(node, msg);
-            }
             [_, rest @ ..] if class.is_some() && rest.len() <= 1 => {
                 let name = class.as_ref().expect("matched");
                 (
@@ -1963,9 +2050,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    fn exception(&self) -> ClassId {
+        (self.env.class_named("Exception")).expect("the core library declares it")
+    }
+
     fn is_exception(&self, c: ClassId) -> bool {
-        let exception = (self.env.class_named("Exception")).expect("the core library declares it");
-        self.env.is_subclass(c, exception)
+        self.env.is_subclass(c, self.exception())
+    }
+
+    // `$!` where no clause narrows it: whatever is being handled, if anything.
+    fn errinfo(&self) -> Ty {
+        Ty::union([Ty::Instance(self.exception(), Box::new([])), Ty::Nil])
     }
 
     fn exception_class(
@@ -2206,7 +2301,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             } else if node.as_global_variable_read_node().is_some() {
                 match &self.handling {
                     Some(t) => t.clone(),
-                    None => return self.error(node, "`$!` is only supported in a `rescue` clause"),
+                    None => self.errinfo(),
                 }
             } else if node.as_retry_node().is_some() {
                 self.reachable = false;
@@ -3158,6 +3253,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                 0,
                 self.sigs.get(None, &Ty::String),
             )
+        } else if let (Some(Ty::Instance(c, _)), "cause", []) = (&site.receiver, name, args)
+            && self.is_exception(*c)
+        {
+            let ret = self.errinfo();
+            (MethodId::EXCEPTION_CAUSE, 0, self.sigs.get(None, &ret))
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);
@@ -4039,8 +4139,11 @@ impl<'a, 'u> Checker<'a, 'u> {
         *self.scopes.last().expect("the program scope is never left")
     }
 
+    // Not the clause's `$!` inside: a block or lambda may run outside it.
     fn enter_scope(&mut self, node: &Node<'_>, locals: ruby_prism::ConstantList<'_>) -> Shadowed {
         self.scopes.push(NodeId::of(node));
+        let handling = self.handling.take();
+        self.handlings.push(handling);
         locals
             .iter()
             .map(|l| {
@@ -4053,6 +4156,7 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn leave_block(&mut self, shadowed: Shadowed) {
         self.scopes.pop();
+        self.handling = self.handlings.pop().expect("pushed on entry");
         for (name, prev) in shadowed.into_iter().rev() {
             match prev {
                 Some(i) => self.locals.index.insert(name, i),
@@ -4968,7 +5072,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         let joined = std::mem::replace(&mut self.locals.narrow, narrow.clone());
         let left = std::mem::replace(&mut self.reachable, reachable);
         self.forget_writes(node);
+        // Not the clause's `$!`: on the way out of a raise it is that exception.
+        let handling = self.handling.take();
         let ok = self.statements(ensure.statements(), false, None).is_some();
+        self.handling = handling;
         let ensured = std::mem::replace(&mut self.locals.defined, after);
         for (i, _) in (ensured.iter().enumerate())
             .filter(|&(i, &d)| d && !entry.get(i).copied().unwrap_or(false))
@@ -5005,7 +5112,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             .expect("core declares it");
         let info = self.rescue_info(&[standard]);
         record(&mut self.checked.table.rescues, node, info);
+        let current = Some(Ty::Instance(standard, Box::new([])));
+        let outer = std::mem::replace(&mut self.handling, current);
         let t = self.expr_as(&fallback, used, want);
+        self.handling = outer;
         exits.push(self.exit(t, Some(fallback)));
         self.join_exits(node, exits, used, want)
     }

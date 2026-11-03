@@ -1,1 +1,0 @@
-tests/diagnostics/reraise_in_block.rb:4:18: error: `raise` without arguments is only supported in a `rescue` clause

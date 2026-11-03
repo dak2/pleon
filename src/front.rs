@@ -647,8 +647,6 @@ impl<'u> Validator<'_, 'u> {
         } else if let Some(g) = node.as_global_variable_read_node() {
             if g.name().as_slice() != b"$!" {
                 self.error(node, "global variables are not supported yet, except `$!`");
-            } else if !self.rescue {
-                self.error(node, "`$!` is only supported in a `rescue` clause");
             }
         } else if node.as_retry_node().is_some() {
             if !self.rescue {
@@ -826,12 +824,6 @@ impl<'u> Validator<'_, 'u> {
         let arguments = call.arguments();
         let args = arguments.as_ref().map(|a| a.arguments());
         let receiver = call.receiver();
-        if is_raise(call) && arguments.is_none() && !self.rescue {
-            return self.error(
-                node,
-                "`raise` without arguments is only supported in a `rescue` clause",
-            );
-        }
         if is_dynamic_dispatch(&name)
             && args
                 .as_ref()
@@ -1189,25 +1181,6 @@ pub fn has_rescue(unit: &SourceUnit<'_>) -> bool {
     }
     let mut find = Find(false);
     find.visit(&unit.ast.node());
-    find.0
-}
-
-// Whether a clause re-raises the exception it handles or reads `$!`.
-pub fn reads_current_exception(clause: &ruby_prism::RescueNode<'_>) -> bool {
-    struct Find(bool);
-    impl<'pr> Visit<'pr> for Find {
-        fn visit_call_node(&mut self, node: &CallNode<'pr>) {
-            self.0 |= is_raise(node) && node.arguments().is_none();
-            ruby_prism::visit_call_node(self, node);
-        }
-        fn visit_global_variable_read_node(&mut self, _: &ruby_prism::GlobalVariableReadNode<'pr>) {
-            self.0 = true;
-        }
-    }
-    let mut find = Find(false);
-    if let Some(s) = clause.statements() {
-        find.visit_statements_node(&s);
-    }
     find.0
 }
 
