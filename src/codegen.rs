@@ -8,6 +8,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::intrinsics::Intrinsic;
+use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::{Linkage, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
@@ -127,6 +128,20 @@ impl Codegen {
         let ctx = Context::create();
         let unit = self.build_unit(&ctx, funcs, shared, exported)?;
         unit.finish(self.opt == OptLevel::Release, kind, out)
+    }
+
+    pub fn emit_unit_object(
+        &self,
+        funcs: &[Function],
+        shared: &Shared,
+        exported: &FxHashSet<String>,
+    ) -> Result<MemoryBuffer<'_>, String> {
+        let ctx = Context::create();
+        let unit = self.build_unit(&ctx, funcs, shared, exported)?;
+        unit.optimize(self.opt == OptLevel::Release)?;
+        (unit.machine)
+            .write_to_memory_buffer(&unit.module, FileType::Object)
+            .map_err(err)
     }
 
     // Not one file per unit: `--emit llvm-ir` writes the whole program as one
@@ -280,6 +295,10 @@ fn target_machine(opt: OptLevel, triple: &TargetTriple) -> Result<TargetMachine,
 
 // Not the default triple on macOS: it carries the host OS version, and ld
 // warns on objects built for a newer macOS than the one being linked for.
+pub fn target_triple() -> Result<String, String> {
+    Ok(host_triple()?.as_str().to_string_lossy().into_owned())
+}
+
 fn host_triple() -> Result<TargetTriple, String> {
     let host = TargetMachine::get_default_triple();
     if !cfg!(target_os = "macos") {
@@ -909,13 +928,18 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         Ok(func)
     }
 
-    fn finish(self, optimize: bool, kind: Artifact, out: &Path) -> Result<(), String> {
+    fn optimize(&self, optimize: bool) -> Result<(), String> {
         self.module.verify().map_err(err)?;
         if optimize {
             self.module
                 .run_passes("default<O3>", self.machine, PassBuilderOptions::create())
                 .map_err(err)?;
         }
+        Ok(())
+    }
+
+    fn finish(self, optimize: bool, kind: Artifact, out: &Path) -> Result<(), String> {
+        self.optimize(optimize)?;
         match kind {
             Artifact::Object => self
                 .machine
