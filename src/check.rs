@@ -132,6 +132,8 @@ impl MethodId {
     pub const OBJECT_CLASS: MethodId = MethodId(96);
     pub const CLASS_NAME: MethodId = MethodId(97);
     pub const CLASS_EQ: MethodId = MethodId(98);
+    pub const EXCEPTION_FULL_MESSAGE: MethodId = MethodId(99);
+    pub const EXCEPTION_BACKTRACE: MethodId = MethodId(100);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -655,6 +657,7 @@ pub enum RaiseSource {
     // ivar when `new` would run exactly that, so lowering can store to it.
     Built { skip: usize, message: Option<u32> },
     Object,
+    Copy,
     Current,
 }
 
@@ -1998,10 +2001,26 @@ impl<'a, 'u> Checker<'a, 'u> {
                     return self.error(first, msg);
                 }
             },
-            [_, _] => {
-                let msg = "`raise` takes no message with an exception object yet";
-                return self.error(node, msg);
-            }
+            [first, second] => match self.arg_types(args)[..] {
+                [Some(Ty::Instance(c, _)), Some(Ty::String)] if self.is_exception(c) => {
+                    (c, RaiseSource::Copy)
+                }
+                [Some(ref ty), Some(Ty::String)] => {
+                    let msg = format!(
+                        "`raise` with a message takes an exception class or object, got {}",
+                        self.env.ruby_name(ty)
+                    );
+                    return self.error(first, msg);
+                }
+                [Some(_), Some(ref ty)] => {
+                    let msg = format!(
+                        "the message must be a String, got {}",
+                        self.env.ruby_name(ty)
+                    );
+                    return self.error(second, msg);
+                }
+                _ => return None,
+            },
             _ => {
                 let msg = "`raise` takes an exception class and a message, or a message";
                 return self.error(node, msg);
@@ -2088,6 +2107,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let c = self.env.class_named(&String::from_utf8_lossy(name))?;
         (!self.env.class(c).module).then_some(c)
+    }
+
+    // Not a call when no class the receiver may be overrides `message` or
+    // `to_s`: the core ones read the message slot, or name the class.
+    fn core_message(&self, site: &CallSite<'_, '_>) -> bool {
+        let (Some(Ty::Instance(c, _)), "message" | "to_s", []) =
+            (&site.receiver, site.name, site.args)
+        else {
+            return false;
+        };
+        self.is_exception(*c) && !self.env.overrides_message(*c, self.exception())
     }
 
     fn exception(&self) -> ClassId {
@@ -3239,7 +3269,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         let mut user = None;
         let instance;
-        let (method, overload, sig) = if let Some((c, decl)) = self.user_site(&site)? {
+        let (method, overload, sig) = if self.core_message(&site) {
+            (
+                MethodId::EXCEPTION_MESSAGE,
+                0,
+                self.sigs.get(None, &Ty::String),
+            )
+        } else if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
             let generic = !decl.type_params.is_empty();
             let decl = if !generic {
@@ -3318,19 +3354,37 @@ impl<'a, 'u> Checker<'a, 'u> {
                 env.ruby_name(r)
             );
             return self.error(node, msg);
-        } else if let (Some(Ty::Instance(c, _)), "message", []) = (&site.receiver, name, args)
-            && self.is_exception(*c)
-        {
-            (
-                MethodId::EXCEPTION_MESSAGE,
-                0,
-                self.sigs.get(None, &Ty::String),
-            )
         } else if let (Some(Ty::Instance(c, _)), "cause", []) = (&site.receiver, name, args)
             && self.is_exception(*c)
         {
             let ret = self.errinfo();
             (MethodId::EXCEPTION_CAUSE, 0, self.sigs.get(None, &ret))
+        } else if let (Some(Ty::Instance(c, _)), "backtrace", []) = (&site.receiver, name, args)
+            && self.is_exception(*c)
+        {
+            let ret = Ty::union([Ty::Array(Box::new(Ty::String)), Ty::Nil]);
+            (MethodId::EXCEPTION_BACKTRACE, 0, self.sigs.get(None, &ret))
+        } else if let (Some(Ty::Instance(c, _)), "full_message") = (&site.receiver, name)
+            && self.is_exception(*c)
+        {
+            match args {
+                [] => {}
+                [a] => match front::highlight_arg(a) {
+                    Some(v) => {
+                        self.expr_want(&v, &Ty::Bool)?;
+                    }
+                    None => return self.error(a, "`full_message` takes only `highlight:` yet"),
+                },
+                _ => return self.error(node, "`full_message` takes only `highlight:` yet"),
+            }
+            let resolution = Resolution {
+                method: MethodId::EXCEPTION_FULL_MESSAGE,
+                overload: 0,
+                sig: self.sigs.get(None, &Ty::String),
+                arms: None,
+            };
+            record(&mut self.checked.table.calls, node, resolution);
+            return Some(Ty::String);
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);

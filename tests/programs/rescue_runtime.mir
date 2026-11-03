@@ -53,7 +53,7 @@ b9:
   unreachable
 b10:
   v24 = exc.class
-  v25 = const 109
+  v25 = const 114
   v26 = const 4
   v27 = isub.wrap v24, v25
   v28 = icmp.ult v27, v26
@@ -96,7 +96,7 @@ b18(v45: I64):
   jump b23
 b19:
   v46 = exc.class
-  v47 = const 110
+  v47 = const 115
   v48 = const 1
   v49 = isub.wrap v46, v47
   v50 = icmp.ult v49, v48
@@ -181,11 +181,11 @@ b39:
   unreachable
 b40(v81: I64):
   call.runtime puts_i64(v81)
-  jump b45
+  jump b48
 b41:
   v82 = exc.class
   v83 = const 93
-  v84 = const 33
+  v84 = const 38
   v85 = isub.wrap v82, v83
   v86 = icmp.ult v85, v84
   br v86, b42, b43
@@ -195,76 +195,88 @@ b42:
 b43:
   jump b3
 b44:
-  v88 = const "standard: "
-  v89 = call.runtime exc_message(v87)
-  v90 = const 10
-  v91 = call.runtime strbuf_new(v90)
-  call.runtime strbuf_push_str(v91, v88)
-  call.runtime strbuf_push_str(v91, v89)
-  v92 = call.runtime strbuf_finish(v91)
-  call.runtime puts_str(v92)
-  jump b45
+  v88 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v87)
+  v89 = const "standard: "
+  site.set s7
+  v90 = call.vtable [9](v87)
+  v91 = exc.pending
+  br v91, b45, b46
 b45:
-  v93 = const 0
-  v94 = const 2
-  v95 = const 0
-  v96 = const 5
-  v97 = const 3
-  v98 = const 0
-  v99 = call.runtime array_new(v97, v98)
-  array.init v99, 0, v94
-  array.init v99, 1, v95
-  array.init v99, 2, v96
-  v100 = const 0
-  jump b46(v100, v93)
-b46(v102: I64, v101: I64):
-  v103 = array.len v99
-  v104 = icmp.slt v102, v103
-  br v104, b47, b48
+  jump b47
+b46:
+  v92 = const 10
+  v93 = call.runtime strbuf_new(v92)
+  call.runtime strbuf_push_str(v93, v89)
+  call.runtime strbuf_push_str(v93, v90)
+  v94 = call.runtime strbuf_finish(v93)
+  call.runtime puts_str(v94)
+  call.runtime errinfo_set(v88)
+  jump b48
 b47:
-  v105 = array.get v99, v102
-  v106 = const 10
-  v107 = const 0
-  v108 = icmp.eq v105, v107
-  br v108, b49, b51
-b48:
-  call.runtime puts_i64(v101)
-  ret
-b49:
-  v109 = const s7
-  jump b56
-b50:
-  unreachable
-b51:
-  v111 = idiv.floor.ovf v106, v105 else b52
-  v113 = iadd.ovf v101, v111 else b54
-  jump b59(v113)
-b52:
-  v110 = const s7
-  call.runtime integer_overflow(v110)
+  call.runtime errinfo_set(v88)
   jump b3
+b48:
+  v95 = const 0
+  v96 = const 2
+  v97 = const 0
+  v98 = const 5
+  v99 = const 3
+  v100 = const 0
+  v101 = call.runtime array_new(v99, v100)
+  array.init v101, 0, v96
+  array.init v101, 1, v97
+  array.init v101, 2, v98
+  v102 = const 0
+  jump b49(v102, v95)
+b49(v104: I64, v103: I64):
+  v105 = array.len v101
+  v106 = icmp.slt v104, v105
+  br v106, b50, b51
+b50:
+  v107 = array.get v101, v104
+  v108 = const 10
+  v109 = const 0
+  v110 = icmp.eq v107, v109
+  br v110, b52, b54
+b51:
+  call.runtime puts_i64(v103)
+  ret
+b52:
+  v111 = const s8
+  jump b59
 b53:
   unreachable
 b54:
+  v113 = idiv.floor.ovf v108, v107 else b55
+  v115 = iadd.ovf v103, v113 else b57
+  jump b62(v115)
+b55:
   v112 = const s8
   call.runtime integer_overflow(v112)
   jump b3
-b55:
-  unreachable
 b56:
-  v114 = const 100
-  v116 = iadd.ovf v101, v114 else b57
-  jump b59(v116)
+  unreachable
 b57:
-  v115 = const s9
-  call.runtime integer_overflow(v115)
+  v114 = const s9
+  call.runtime integer_overflow(v114)
   jump b3
 b58:
   unreachable
-b59(v117: I64):
-  v118 = const 1
-  v119 = iadd.nsw v102, v118
-  jump b46(v119, v117)
+b59:
+  v116 = const 100
+  v118 = iadd.ovf v103, v116 else b60
+  jump b62(v118)
+b60:
+  v117 = const s10
+  call.runtime integer_overflow(v117)
+  jump b3
+b61:
+  unreachable
+b62(v119: I64):
+  v120 = const 1
+  v121 = iadd.nsw v104, v120
+  jump b49(v121, v119)
 s0: tests/programs/rescue_runtime.rb:8 <main>
 s1: tests/programs/rescue_runtime.rb:9 <main>
 s2: tests/programs/rescue_runtime.rb:13 Array#fetch < tests/programs/rescue_runtime.rb:13 <main>
@@ -272,9 +284,10 @@ s3: tests/programs/rescue_runtime.rb:20 Hash#fetch < tests/programs/rescue_runti
 s4: tests/programs/rescue_runtime.rb:26 Integer#% < tests/programs/rescue_runtime.rb:26 <main>
 s5: tests/programs/rescue_runtime.rb:36 Array#fetch < tests/programs/rescue_runtime.rb:36 <main>
 s6: tests/programs/rescue_runtime.rb:44 Hash#fetch < tests/programs/rescue_runtime.rb:44 <main>
-s7: tests/programs/rescue_runtime.rb:52 Integer#/ < tests/programs/rescue_runtime.rb:52 block in <main> < tests/programs/rescue_runtime.rb:50 Array#each < tests/programs/rescue_runtime.rb:50 <main>
-s8: tests/programs/rescue_runtime.rb:52 Integer#+ < tests/programs/rescue_runtime.rb:52 block in <main> < tests/programs/rescue_runtime.rb:50 Array#each < tests/programs/rescue_runtime.rb:50 <main>
-s9: tests/programs/rescue_runtime.rb:54 Integer#+ < tests/programs/rescue_runtime.rb:54 block in <main> < tests/programs/rescue_runtime.rb:50 Array#each < tests/programs/rescue_runtime.rb:50 <main>
+s7: tests/programs/rescue_runtime.rb:46 <main>
+s8: tests/programs/rescue_runtime.rb:52 Integer#/ < tests/programs/rescue_runtime.rb:52 block in <main> < tests/programs/rescue_runtime.rb:50 Array#each < tests/programs/rescue_runtime.rb:50 <main>
+s9: tests/programs/rescue_runtime.rb:52 Integer#+ < tests/programs/rescue_runtime.rb:52 block in <main> < tests/programs/rescue_runtime.rb:50 Array#each < tests/programs/rescue_runtime.rb:50 <main>
+s10: tests/programs/rescue_runtime.rb:54 Integer#+ < tests/programs/rescue_runtime.rb:54 block in <main> < tests/programs/rescue_runtime.rb:50 Array#each < tests/programs/rescue_runtime.rb:50 <main>
 }
 fn rs_ratio {
 b0(v0: I64, v1: I64):
@@ -301,7 +314,7 @@ b6:
   unreachable
 b7:
   v8 = exc.class
-  v9 = const 123
+  v9 = const 128
   v10 = const 1
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
@@ -326,3 +339,4 @@ b11(v20: I64):
   ret v20
 s0: tests/programs/rescue_runtime.rb:2 Integer#/ < tests/programs/rescue_runtime.rb:2 Object#rs_ratio
 }
+extern fn Exception#message(Ptr) -> Ptr

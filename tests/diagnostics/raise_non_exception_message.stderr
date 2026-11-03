@@ -1,0 +1,1 @@
+tests/diagnostics/raise_non_exception_message.rb:1:7: error: `raise` with a message takes an exception class or object, got Integer

@@ -516,6 +516,9 @@ fn check_program(
             .iter()
             .flat_map(|v| v.entries.iter().flatten().cloned()),
     );
+    let report_message =
+        overrides_message(&env).then(|| method_symbol(Some("Exception"), "__pleon_report_message"));
+    exported.extend(report_message.clone());
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
     let units = (program.units.iter().zip(&checked))
         .map(|(s, c)| {
@@ -524,6 +527,7 @@ fn check_program(
         })
         .collect();
     let class_names = class_names(&env);
+    let class_sizes = class_sizes(&env);
     let exc_kinds = exc_kinds(&env)?;
     Ok((
         units,
@@ -531,7 +535,9 @@ fn check_program(
             exported,
             vtables,
             class_names,
+            class_sizes,
             rescue,
+            report_message,
             exc_kinds,
         },
     ))
@@ -578,6 +584,23 @@ fn exc_kinds(env: &types::Env) -> Result<Vec<codegen::ExcKind>, Failure> {
         .collect())
 }
 
+fn overrides_message(env: &types::Env) -> bool {
+    let exception = env
+        .class_named("Exception")
+        .expect("the core library declares it");
+    (0..env.classes.len() as u32)
+        .map(types::ClassId)
+        .any(|c| env.is_subclass(c, exception) && env.defines_message(c, exception))
+}
+
+fn class_sizes(env: &types::Env) -> Vec<u32> {
+    let mut sizes = vec![0; env.preorder.len()];
+    for class in env.classes.iter().filter(|c| !c.module) {
+        sizes[(class.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize] = class.size;
+    }
+    sizes
+}
+
 fn class_names(env: &types::Env) -> Vec<std::sync::Arc<str>> {
     let mut names = vec![std::sync::Arc::<str>::from(""); env.preorder.len()];
     for class in env.classes.iter().filter(|c| !c.module) {
@@ -601,8 +624,14 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
                 let (owner, _) = env.lookup(d, &vt.method)?;
                 let owner = &env.class(owner).name;
                 let method = check::Key::Method(Some(Rc::clone(owner)), Rc::clone(&vt.method));
-                (defined.contains(&class) && defined.contains(&method))
-                    .then(|| method_symbol(Some(owner), &vt.method))
+                if !defined.contains(&method) {
+                    return None;
+                }
+                // Not only defined classes: runtime errors build instances of
+                // core classes the core Ruby never defines.
+                (defined.contains(&class)
+                    || pleon_runtime::EXC_KINDS.contains(&&*env.class(d).name))
+                .then(|| method_symbol(Some(owner), &vt.method))
             })
             .collect();
         let class = env.class(vt.class);

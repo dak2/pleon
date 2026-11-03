@@ -354,7 +354,7 @@ fn Greets#greet {
 b0(v0: Ptr):
   v1 = const "hi, "
   site.set s0
-  v2 = call.vtable [17](v0)
+  v2 = call.vtable [19](v0)
   v3 = const 4
   v4 = call.runtime strbuf_new(v3)
   call.runtime strbuf_push_str(v4, v1)

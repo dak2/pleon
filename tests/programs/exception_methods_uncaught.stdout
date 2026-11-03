@@ -1,0 +1,15 @@
+no such key: a
+missing
+EmNotFound: no such key: a
+label
+plain
+plain
+true
+5
+StandardError
+second
+first
+ArgumentError
+2
+tests/programs/exception_methods_uncaught.rb:52:in 'Object#em_fail': deep (RuntimeError)
+	from tests/programs/exception_methods_uncaught.rb:56:in '<main>'

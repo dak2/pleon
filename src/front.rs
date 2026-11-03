@@ -1239,6 +1239,14 @@ pub fn exit_call(call: &CallNode<'_>) -> Option<Exit> {
     (call.receiver().is_none() && call.block().is_none()).then_some(exit)
 }
 
+pub fn highlight_arg<'pr>(arg: &Node<'pr>) -> Option<Node<'pr>> {
+    let hash = arg.as_keyword_hash_node()?;
+    let mut elements = hash.elements().iter();
+    let assoc = elements.next()?.as_assoc_node()?;
+    let key = assoc.key().as_symbol_node()?;
+    (elements.next().is_none() && key.unescaped() == b"highlight").then(|| assoc.value())
+}
+
 pub fn class_call(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"new"
         && call

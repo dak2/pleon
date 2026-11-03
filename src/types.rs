@@ -347,6 +347,22 @@ impl Env {
             .find_map(|a| self.class(a).methods.get(name).map(|m| (a, m)))
     }
 
+    // Whether a message of `c` (an exception) may come from user code: it, or
+    // a class it may be, overrides one of `MESSAGE_METHODS`.
+    pub fn overrides_message(&self, c: ClassId, exception: ClassId) -> bool {
+        self.defines_message(c, exception)
+            || MESSAGE_METHODS
+                .iter()
+                .any(|n| self.dispatch(c, n).is_some())
+    }
+
+    // Whether `c` itself finds a `MESSAGE_METHODS` definition outside `exception`.
+    pub fn defines_message(&self, c: ClassId, exception: ClassId) -> bool {
+        MESSAGE_METHODS
+            .iter()
+            .any(|n| self.lookup(c, n).is_none_or(|(o, _)| o != exception))
+    }
+
     // Not a vtable when every class the receiver may be finds the same
     // definition: in the closed world the call has one target.
     pub fn dispatch(&self, recv: ClassId, name: &str) -> Option<u32> {
@@ -471,6 +487,8 @@ pub const BUILTIN_CLASSES: &[&str] = &[
 ];
 
 // Not packed by size: one 8-byte slot per ivar keeps every offset aligned.
+pub const MESSAGE_METHODS: [&str; 2] = ["message", "to_s"];
+
 const IVAR_SLOT: u32 = 8;
 
 const CORE_RBS: (&str, &str) = (

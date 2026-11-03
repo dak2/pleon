@@ -1,0 +1,1 @@
+tests/programs/full_message_unraised.rb:2:in 'full_message': x (RuntimeError)

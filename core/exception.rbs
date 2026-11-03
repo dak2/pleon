@@ -5,6 +5,9 @@ class Exception
   @__cause: Exception?
 
   def initialize: (?String? message) -> void
+  def to_s: () -> String
+  def message: () -> String
+  private def __pleon_report_message: () -> String
 end
 
 class NoMemoryError < Exception

@@ -50,7 +50,7 @@ b9:
   unreachable
 b10:
   v17 = exc.class
-  v18 = const 123
+  v18 = const 128
   v19 = const 1
   v20 = isub.wrap v17, v18
   v21 = icmp.ult v20, v19
@@ -86,7 +86,7 @@ b17:
   v58 = const 7
   v59 = const class []
   v60 = call.runtime alloc(v57, v58, v59)
-  v61 = const f3
+  v61 = const f4
   closure.set v60, 16, v61
   v62 = closure.get v60, 16
   site.set s2
@@ -368,12 +368,13 @@ b12:
 s0: tests/programs/block_rescue.rb:43 Integer#* < tests/programs/block_rescue.rb:43 block in Object#br_find < tests/programs/block_rescue.rb:42 Array#each < tests/programs/block_rescue.rb:42 Object#br_find
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr
 fn _PLEONlambda0$main {
 b0(v0: Ptr):
   v1 = const "in lambda"
   v2 = const 1
   v3 = const 40
-  v4 = const 119
+  v4 = const 124
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v1
@@ -387,7 +388,7 @@ b2:
 b3:
   v8 = exc.class
   v9 = const 93
-  v10 = const 33
+  v10 = const 38
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
   br v12, b4, b5
@@ -395,22 +396,35 @@ b4:
   v13 = call.runtime exc_take()
   jump b6
 b5:
-  jump b8
+  jump b11
 b6:
-  v14 = call.runtime exc_message(v13)
-  call.runtime puts_str(v14)
-  v15 = const 1
-  jump b7(v15)
-b7(v16: I64):
-  v17 = const "lambda ensure"
-  call.runtime puts_str(v17)
-  ret v16
-b8:
-  v20 = const "lambda ensure"
-  call.runtime puts_str(v20)
+  v14 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v13)
+  site.set s1
+  v15 = call.vtable [9](v13)
+  v16 = exc.pending
+  br v16, b7, b8
+b7:
   jump b9
+b8:
+  call.runtime puts_str(v15)
+  v17 = const 1
+  call.runtime errinfo_set(v14)
+  jump b10(v17)
 b9:
-  v21 = const 0
-  ret v21
+  call.runtime errinfo_set(v14)
+  jump b11
+b10(v18: I64):
+  v19 = const "lambda ensure"
+  call.runtime puts_str(v19)
+  ret v18
+b11:
+  v22 = const "lambda ensure"
+  call.runtime puts_str(v22)
+  jump b12
+b12:
+  v23 = const 0
+  ret v23
 s0: tests/programs/block_rescue.rb:17 block in <main>
+s1: tests/programs/block_rescue.rb:19 block in <main>
 }

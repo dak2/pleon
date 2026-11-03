@@ -1,0 +1,104 @@
+fn main {
+b0:
+  v0 = const "first"
+  v1 = const 1
+  v2 = const 40
+  v3 = const 107
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v7 = exc.class
+  v8 = const 93
+  v9 = const 38
+  v10 = isub.wrap v7, v8
+  v11 = icmp.ult v10, v9
+  br v11, b4, b5
+b4:
+  v12 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v13 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v12)
+  v14 = const "second"
+  v15 = call.runtime exc_with_message(v12, v14)
+  v16 = const s1
+  call.runtime raise_object(v15, v16)
+  jump b10
+b8:
+  unreachable
+b9:
+  unreachable
+b10:
+  v17 = exc.class
+  v18 = const 93
+  v19 = const 38
+  v20 = isub.wrap v17, v18
+  v21 = icmp.ult v20, v19
+  br v21, b11, b12
+b11:
+  v22 = call.runtime exc_take()
+  jump b13
+b12:
+  jump b23(v12)
+b13:
+  v23 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v22)
+  site.set s2
+  v24 = call.vtable [9](v22)
+  v25 = exc.pending
+  br v25, b14, b15
+b14:
+  jump b21
+b15:
+  call.runtime puts_str(v24)
+  v26 = ivar.get v22, 32
+  v27 = truthy v26
+  br v27, b16, b17
+b16:
+  site.set s3
+  v28 = call.vtable [9](v26)
+  v29 = exc.pending
+  br v29, b18, b19
+b17:
+  jump b20
+b18:
+  jump b21
+b19:
+  call.runtime puts_str(v28)
+  jump b20
+b20:
+  v30 = ivar.get v12, 32
+  v31 = isnil v30
+  call.runtime puts_bool(v31)
+  call.runtime errinfo_set(v23)
+  jump b22
+b21:
+  call.runtime errinfo_set(v23)
+  jump b23(v22)
+b22:
+  call.runtime errinfo_set(v13)
+  jump b24
+b23(v32: Ptr):
+  call.runtime errinfo_set(v13)
+  jump b6
+b24:
+  ret
+s0: tests/programs/raise_copy_cause.rb:2 <main> (highlighted)
+s1: tests/programs/raise_copy_cause.rb:5 <main>
+s2: tests/programs/raise_copy_cause.rb:7 <main>
+s3: tests/programs/raise_copy_cause.rb:9 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr
