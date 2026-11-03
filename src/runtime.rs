@@ -471,6 +471,31 @@ pub extern "C" fn pleon_rt_array_with_capacity(cap: i64, elem: i64) -> *mut RArr
     array_with_capacity(cap, elem)
 }
 
+/// # Safety
+/// `arr` must be a live array with at least `start + count` elements, or
+/// null when `count` is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_slice(
+    arr: *const RArray,
+    start: i64,
+    count: i64,
+    elem: i64,
+) -> *mut RArray {
+    let count = count.max(0);
+    let pins: &[*const Header] = if arr.is_null() { &[] } else { &[arr.cast()] };
+    let out = array_pinned(count, elem, pins);
+    // SAFETY: the caller passes `count` elements of `arr` from `start`, and
+    // `out` was reserved for `count`.
+    unsafe {
+        if count > 0 {
+            let from = (*arr).ptr.add(start as usize);
+            std::ptr::copy_nonoverlapping(from, (*out).ptr, count as usize);
+        }
+        (*out).len = count;
+    }
+    out
+}
+
 fn array_with_capacity(cap: i64, elem: i64) -> *mut RArray {
     array_pinned(cap, elem, &[])
 }

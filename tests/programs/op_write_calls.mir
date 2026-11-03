@@ -1,7 +1,7 @@
 fn main {
 b0:
   v0 = const 24
-  v1 = const 57
+  v1 = const 59
   v2 = const class []
   v3 = call.runtime alloc(v0, v1, v2)
   site.set s0
@@ -56,12 +56,12 @@ b9:
   v26 = call f3(v25)
   call.runtime puts_i64(v26)
   v27 = const 16
-  v28 = const 58
+  v28 = const 60
   v29 = const class []
   v30 = call.runtime alloc(v27, v28, v29)
   v31 = box.ptr v30
   v32 = const 16
-  v33 = const 59
+  v33 = const 61
   v34 = const class []
   v35 = call.runtime alloc(v32, v33, v34)
   v36 = box.ptr v35
@@ -75,7 +75,7 @@ b9:
   v42 = array.get v39, v41
   v43 = const 1
   v44 = unbox.ptr v42
-  v45 = is.class v42, 58
+  v45 = is.class v42, 60
   br v45, b10, b11
 b10:
   site.set s6
@@ -123,7 +123,7 @@ b21:
   v61 = array.get v39, v60
   v62 = const 1
   v63 = unbox.ptr v61
-  v64 = is.class v61, 58
+  v64 = is.class v61, 60
   br v64, b22, b23
 b22:
   site.set s8
@@ -169,7 +169,7 @@ b33:
   v78 = const 0
   v79 = array.fetch v39, v78 at s9
   v80 = unbox.ptr v79
-  v81 = is.class v79, 58
+  v81 = is.class v79, 60
   br v81, b34, b35
 b34:
   site.set s10
@@ -184,7 +184,7 @@ b36(v84: Ptr):
   v85 = const 1
   v86 = array.fetch v39, v85 at s11
   v87 = unbox.ptr v86
-  v88 = is.class v86, 58
+  v88 = is.class v86, 60
   br v88, b37, b38
 b37:
   site.set s12
@@ -201,7 +201,7 @@ b39(v91: Ptr):
   v94 = array.get v39, v93
   v95 = const 1
   v96 = unbox.ptr v94
-  v97 = is.class v94, 58
+  v97 = is.class v94, 60
   br v97, b40, b41
 b40:
   site.set s14
@@ -245,7 +245,7 @@ b50:
   jump b51
 b51:
   v111 = unbox.ptr v100
-  v112 = is.class v100, 58
+  v112 = is.class v100, 60
   br v112, b52, b53
 b52:
   site.set s14
@@ -262,7 +262,7 @@ b54(v115: Ptr):
   v118 = call.runtime hash_new(v116, v117)
   v119 = const :"a"
   v120 = const 16
-  v121 = const 58
+  v121 = const 60
   v122 = const class []
   v123 = call.runtime alloc(v120, v121, v122)
   v124 = box.ptr v123
@@ -279,7 +279,7 @@ b55:
   v133 = entry.value v132
   v134 = const 1
   v135 = unbox.ptr v133
-  v136 = is.class v133, 58
+  v136 = is.class v133, 60
   br v136, b57, b58
 b56:
   v131 = const s15
@@ -312,7 +312,7 @@ b61:
   unreachable
 b62(v149: Tagged):
   v150 = unbox.ptr v149
-  v151 = is.class v149, 58
+  v151 = is.class v149, 60
   br v151, b63, b64
 b63:
   site.set s18
@@ -325,7 +325,7 @@ b64:
 b65(v154: Ptr):
   call.runtime puts_str(v154)
   v155 = const 32
-  v156 = const 60
+  v156 = const 62
   v157 = const class [0, 1]
   v158 = call.runtime alloc(v155, v156, v157)
   site.set s19
@@ -393,7 +393,7 @@ b0(v0: Ptr):
 fn Ping#+ {
 b0(v0: Ptr, v1: I64):
   v2 = const 16
-  v3 = const 59
+  v3 = const 61
   v4 = const class []
   v5 = call.runtime alloc(v2, v3, v4)
   v6 = box.ptr v5
@@ -407,7 +407,7 @@ b0(v0: Ptr):
 fn Pong#+ {
 b0(v0: Ptr, v1: I64):
   v2 = const 16
-  v3 = const 58
+  v3 = const 60
   v4 = const class []
   v5 = call.runtime alloc(v2, v3, v4)
   v6 = box.ptr v5
@@ -421,7 +421,7 @@ b0(v0: Ptr):
 fn Dial#initialize {
 b0(v0: Ptr):
   v1 = const 24
-  v2 = const 57
+  v2 = const 59
   v3 = const class []
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -432,12 +432,12 @@ b0(v0: Ptr):
   array.init v7, 0, v4
   ivar.set v0, 16, v7
   v8 = const 16
-  v9 = const 58
+  v9 = const 60
   v10 = const class []
   v11 = call.runtime alloc(v8, v9, v10)
   v12 = box.ptr v11
   v13 = const 16
-  v14 = const 59
+  v14 = const 61
   v15 = const class []
   v16 = call.runtime alloc(v13, v14, v15)
   v17 = box.ptr v16
@@ -499,7 +499,7 @@ b9:
   v22 = array.get v19, v21
   v23 = const 1
   v24 = unbox.ptr v22
-  v25 = is.class v22, 58
+  v25 = is.class v22, 60
   br v25, b10, b11
 b10:
   site.set s3
@@ -552,7 +552,7 @@ b21:
   v45 = const 0
   v46 = array.fetch v44, v45 at s4
   v47 = unbox.ptr v46
-  v48 = is.class v46, 58
+  v48 = is.class v46, 60
   br v48, b22, b23
 b22:
   site.set s5
@@ -575,7 +575,7 @@ s5: tests/programs/op_write_calls.rb:45 Dial#read
 fn Dial#turn {
 b0(v0: Ptr):
   v1 = const 24
-  v2 = const 57
+  v2 = const 59
   v3 = const class []
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -586,7 +586,7 @@ b0(v0: Ptr):
   site.set s1
   v8 = call f2(v4, v5, v6, v7)
   v9 = const 16
-  v10 = const 58
+  v10 = const 60
   v11 = const class []
   v12 = call.runtime alloc(v9, v10, v11)
   v13 = box.ptr v12
@@ -598,7 +598,7 @@ b0(v0: Ptr):
   v17 = call f3(v8)
   v18 = call.runtime int_to_s(v17)
   v19 = unbox.ptr v16
-  v20 = is.class v16, 58
+  v20 = is.class v16, 60
   br v20, b1, b2
 b1:
   site.set s3

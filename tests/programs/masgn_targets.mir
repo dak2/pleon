@@ -1,0 +1,161 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 32
+  v3 = const 50
+  v4 = const class []
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f5(v5, v0, v1)
+  site.set s1
+  call f6(v5)
+  v6 = call f1(v5)
+  call.runtime puts_i64(v6)
+  site.set s2
+  call f7(v5)
+  v7 = call f1(v5)
+  call.runtime puts_i64(v7)
+  v8 = const 10
+  v9 = const 20
+  v10 = call f2(v5, v8)
+  v11 = call f4(v5, v9)
+  site.set s3
+  v12 = call f8(v5)
+  call.runtime puts_i64(v12)
+  v13 = const 0
+  v14 = const 0
+  v15 = const 32
+  v16 = const 50
+  v17 = const class []
+  v18 = call.runtime alloc(v15, v16, v17)
+  site.set s4
+  call f5(v18, v13, v14)
+  v19 = const 3
+  v20 = const 4
+  v21 = const 5
+  v22 = call f2(v18, v19)
+  v23 = call f4(v18, v20)
+  site.set s5
+  v24 = call f8(v18)
+  call.runtime puts_i64(v24)
+  call.runtime puts_i64(v21)
+  v25 = const 24
+  v26 = const 51
+  v27 = const class [0]
+  v28 = call.runtime alloc(v25, v26, v27)
+  site.set s6
+  call f10(v28)
+  v29 = const 7
+  v30 = const 8
+  v31 = const 2
+  v32 = const 0
+  v33 = call.runtime array_new(v31, v32)
+  array.init v33, 0, v29
+  array.init v33, 1, v30
+  site.set s7
+  call f11(v28, v33)
+  v34 = call f9(v28)
+  v35 = isnil v34
+  call.runtime puts_bool(v35)
+  v36 = const 0
+  v37 = const 0
+  v38 = call.runtime array_new(v36, v37)
+  site.set s8
+  call f11(v28, v38)
+  v39 = call f9(v28)
+  v40 = isnil v39
+  call.runtime puts_bool(v40)
+  ret
+s0: tests/programs/masgn_targets.rb:22 <main>
+s1: tests/programs/masgn_targets.rb:23 <main>
+s2: tests/programs/masgn_targets.rb:25 <main>
+s3: tests/programs/masgn_targets.rb:28 <main>
+s4: tests/programs/masgn_targets.rb:29 <main>
+s5: tests/programs/masgn_targets.rb:31 <main>
+s6: tests/programs/masgn_targets.rb:46 <main>
+s7: tests/programs/masgn_targets.rb:47 <main>
+s8: tests/programs/masgn_targets.rb:49 <main>
+}
+fn MasgnPair#left {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn MasgnPair#left= {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 16, v1
+  ret v1
+}
+fn MasgnPair#right {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn MasgnPair#right= {
+b0(v0: Ptr, v1: I64):
+  ivar.set v0, 24, v1
+  ret v1
+}
+fn MasgnPair#initialize {
+b0(v0: Ptr, v1: I64, v2: I64):
+  ivar.set v0, 16, v1
+  ivar.set v0, 24, v2
+  ret
+}
+fn MasgnPair#swap {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  v2 = ivar.get v0, 16
+  ivar.set v0, 16, v1
+  ivar.set v0, 24, v2
+  ret
+}
+fn MasgnPair#flip {
+b0(v0: Ptr):
+  v1 = call f3(v0)
+  v2 = call f1(v0)
+  v3 = call f2(v0, v1)
+  v4 = call f4(v0, v2)
+  ret
+}
+fn MasgnPair#sum {
+b0(v0: Ptr):
+  v1 = call f1(v0)
+  v2 = call f3(v0)
+  v4 = iadd.ovf v1, v2 else b1
+  ret v4
+b1:
+  v3 = const s0
+  call.runtime integer_overflow(v3)
+  unreachable
+s0: tests/programs/masgn_targets.rb:18 Integer#+ < tests/programs/masgn_targets.rb:18 MasgnPair#sum
+}
+fn MasgnCounter#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn MasgnCounter#initialize {
+b0(v0: Ptr):
+  v1 = const nil
+  ivar.set v0, 16, v1
+  ret
+}
+fn MasgnCounter#take {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v1
+  v3 = const 0
+  v4 = icmp.ult v3, v2
+  br v4, b1, b2
+b1:
+  v5 = array.get v1, v3
+  v6 = box.int v5
+  jump b3(v6)
+b2:
+  v7 = const nil
+  jump b3(v7)
+b3(v8: Tagged):
+  ivar.set v0, 16, v8
+  ret
+}

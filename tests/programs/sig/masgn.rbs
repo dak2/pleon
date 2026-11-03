@@ -1,0 +1,3 @@
+class Object
+  def masgn_show: (String label, Integer x) -> Integer
+end

@@ -564,6 +564,9 @@ impl<'u> Validator<'_, 'u> {
                 return self.error(node, "assigning the method's block is not supported");
             }
             self.expr(&w.value());
+        } else if let Some(w) = node.as_multi_write_node() {
+            self.targets(w.lefts(), w.rest(), w.rights());
+            self.expr(&w.value());
         } else if let Some(w) = node.as_local_variable_operator_write_node() {
             if self.is_block_param(w.name().as_slice()) {
                 return self.error(node, "assigning the method's block is not supported");
@@ -695,6 +698,62 @@ impl<'u> Validator<'_, 'u> {
             self.error(
                 node,
                 "constants can only be assigned by a top-level statement yet",
+            );
+        } else {
+            self.error(node, format!("unsupported syntax: {}", kind(node)));
+        }
+    }
+
+    fn targets(&mut self, lefts: NodeList<'_>, rest: Option<Node<'_>>, rights: NodeList<'_>) {
+        for t in &lefts {
+            self.target(&t);
+        }
+        if let Some(r) = rest.as_ref().and_then(|r| r.as_splat_node()) {
+            if let Some(e) = r.expression() {
+                self.target(&e);
+            }
+        }
+        for t in &rights {
+            self.target(&t);
+        }
+    }
+
+    fn target(&mut self, node: &Node<'_>) {
+        if let Some(t) = node.as_local_variable_target_node() {
+            if self.is_block_param(t.name().as_slice()) {
+                self.error(node, "assigning the method's block is not supported");
+            }
+        } else if node.as_instance_variable_target_node().is_some() {
+            self.in_method(node, IVAR_OUTSIDE);
+        } else if let Some(t) = node.as_multi_target_node() {
+            self.targets(t.lefts(), t.rest(), t.rights());
+        } else if let Some(t) = node.as_index_target_node() {
+            let args = t.arguments().map(|a| a.arguments());
+            let one = args.as_ref().is_some_and(|a| a.len() == 1)
+                && args.iter().flat_map(NodeList::iter).all(|a| {
+                    a.as_splat_node().is_none()
+                        && a.as_keyword_hash_node().is_none()
+                        && a.as_block_argument_node().is_none()
+                });
+            if t.block().is_some() || !one {
+                return self.error(
+                    node,
+                    "`[]=` in a multiple assignment takes exactly one index",
+                );
+            }
+            self.expr(&t.receiver());
+            for a in args.iter().flat_map(NodeList::iter) {
+                self.expr(&a);
+            }
+        } else if let Some(t) = node.as_call_target_node() {
+            if t.is_safe_navigation() {
+                return self.error(node, "`&.` in a multiple assignment is not supported");
+            }
+            self.expr(&t.receiver());
+        } else if node.as_constant_target_node().is_some() {
+            self.error(
+                node,
+                "constants in a multiple assignment are not supported yet",
             );
         } else {
             self.error(node, format!("unsupported syntax: {}", kind(node)));
@@ -1346,6 +1405,63 @@ pub fn inner<'pr>(paren: &ruby_prism::ParenthesesNode<'pr>) -> Option<Node<'pr>>
     };
     let list = stmts.body();
     if list.len() == 1 { list.first() } else { None }
+}
+
+pub struct Targets<'pr> {
+    pub lefts: SmallVec<[Node<'pr>; 4]>,
+    pub rest: Option<(Node<'pr>, Option<Node<'pr>>)>,
+    pub rights: SmallVec<[Node<'pr>; 2]>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Left(usize),
+    Rest,
+    Right(usize),
+    Drop,
+}
+
+impl<'pr> Targets<'pr> {
+    fn new(lefts: NodeList<'pr>, rest: Option<Node<'pr>>, rights: NodeList<'pr>) -> Self {
+        let rest = rest.and_then(|r| {
+            let splat = r.as_splat_node()?;
+            Some((r, splat.expression()))
+        });
+        Targets {
+            lefts: lefts.iter().collect(),
+            rest,
+            rights: rights.iter().collect(),
+        }
+    }
+
+    pub fn of_write(w: &ruby_prism::MultiWriteNode<'pr>) -> Self {
+        Targets::new(w.lefts(), w.rest(), w.rights())
+    }
+
+    pub fn nested(node: &Node<'pr>) -> Option<Self> {
+        let t = node.as_multi_target_node()?;
+        Some(Targets::new(t.lefts(), t.rest(), t.rights()))
+    }
+
+    pub fn slot(&self, i: usize, n: usize) -> Slot {
+        let (l, r) = (self.lefts.len(), self.rights.len());
+        if i < l {
+            return Slot::Left(i);
+        }
+        if self.rest.is_none() {
+            return Slot::Drop;
+        }
+        let k = n.saturating_sub(l + r);
+        if i < l + k {
+            Slot::Rest
+        } else {
+            Slot::Right(i - l - k)
+        }
+    }
+}
+
+pub fn literal_list<'pr>(node: &Node<'pr>) -> Option<ruby_prism::ArrayNode<'pr>> {
+    node.as_array_node().filter(|a| !a.is_contains_splat())
 }
 
 pub fn negated<'pr>(node: &Node<'pr>) -> Option<Node<'pr>> {
