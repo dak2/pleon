@@ -196,6 +196,33 @@ fn run_prints_what_snapshots_say() {
     }
 }
 
+// Not a snapshot: how deep the stack gets, and so the elided frame count,
+// depends on the machine.
+#[test]
+fn deep_recursion_reports_stack_level_too_deep() {
+    let rb = root().join("tests/overflow/stack_overflow.rb");
+    let first = "tests/overflow/stack_overflow.rb:2:in 'Object#so_deep': stack level too deep (SystemStackError)";
+    for mode in MODES.iter().filter(|m| !m.gc_stress) {
+        let out = pleon_run(&rb, *mode);
+        let err = text(&out.stderr);
+        assert_eq!(
+            (text(&out.stdout), err.lines().next(), out.status.code()),
+            ("start\n".to_string(), Some(first), Some(1)),
+            "{mode:?}\n{err}"
+        );
+        assert!(
+            err.ends_with("from tests/overflow/stack_overflow.rb:6:in '<main>'\n"),
+            "{err}"
+        );
+        let lines: Vec<_> = err.lines().collect();
+        assert_eq!(lines.len(), 14, "{err}");
+        assert!(
+            lines[9].starts_with("\t ... ") && lines[9].ends_with(" levels..."),
+            "{err}"
+        );
+    }
+}
+
 #[test]
 fn diagnostics() {
     let exe = std::env::temp_dir().join(format!("pleon-diag-{}", std::process::id()));
