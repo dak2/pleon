@@ -134,6 +134,8 @@ impl MethodId {
     pub const CLASS_EQ: MethodId = MethodId(98);
     pub const EXCEPTION_FULL_MESSAGE: MethodId = MethodId(99);
     pub const EXCEPTION_BACKTRACE: MethodId = MethodId(100);
+    pub const INSPECT: MethodId = MethodId(101);
+    pub const KERNEL_P: MethodId = MethodId(102);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -764,6 +766,7 @@ pub struct TypeTable {
     pub narrowed: FxHashMap<NodeId, (Ty, Ty)>,
     // `is_a?` calls whose receiver may hold what they test.
     pub tests: FxHashMap<NodeId, IsA>,
+    pub p_inspects: FxHashSet<NodeId>,
     // Operator writes whose result widens to the local's type when stored.
     pub widened: FxHashMap<NodeId, Ty>,
     // Calls to methods with optional or keyword parameters: what fills each
@@ -2885,6 +2888,59 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(MethodId::def(index))
     }
 
+    // Not several values yet: `p a, b` gives them back as a Tuple.
+    fn p_(
+        &mut self,
+        node: &Node<'_>,
+        args: &[Node<'_>],
+        mut arg_tys: SmallVec<[Option<Ty>; 1]>,
+    ) -> Option<Ty> {
+        let resolution = |sig| Resolution {
+            method: MethodId::KERNEL_P,
+            overload: 0,
+            sig,
+            arms: None,
+        };
+        let arg = match args {
+            [] => {
+                let sig = self.sigs.get(None, &Ty::Nil);
+                record(&mut self.checked.table.calls, node, resolution(sig));
+                return Some(Ty::Nil);
+            }
+            [arg] => arg,
+            _ => return self.error(node, "`p` with several values is not supported yet"),
+        };
+        let ty = match arg_tys[0].take() {
+            Some(ty) => ty,
+            None if is_empty_array(arg) => self.expr_want(arg, &Ty::Array(Box::new(Ty::Int)))?,
+            None if needs_want(arg) => self.expr(arg, true)?,
+            None => return None,
+        };
+        if !inspectable(&ty) {
+            let msg = format!("cannot inspect {} yet", self.env.ruby_name(&ty));
+            return self.error(arg, msg);
+        }
+        if self.hides_user_inspect(&ty, true) {
+            let msg = format!("`p` of {} is not supported yet", self.env.ruby_name(&ty));
+            return self.error(arg, msg);
+        }
+        if matches!(ty, Ty::Instance(..)) && self.user_decl(Some(&ty), "inspect").is_some() {
+            let got = self.call(node, "inspect", Some(ty.clone()), false, &[], true)?;
+            if got != Ty::String {
+                let msg = format!(
+                    "`p` needs `inspect` to return String, got {}",
+                    self.env.ruby_name(&got)
+                );
+                return self.error(node, msg);
+            }
+            self.checked.table.p_inspects.insert(NodeId::of(node));
+        } else {
+            let sig = self.sigs.get(Some(&ty), &ty);
+            record(&mut self.checked.table.calls, node, resolution(sig));
+        }
+        Some(ty)
+    }
+
     // Not inferred from the return type or a block: only arguments bind
     // type parameters, so a call's types never depend on where it is used.
     fn generic_call(
@@ -3325,6 +3381,19 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             user = Some(decl);
             (method, 0, Arc::clone(&decl.sig))
+        } else if let (None, "p") = (&site.receiver, name) {
+            return self.p_(node, args, arg_tys);
+        } else if let (Some(r), "inspect", []) = (&site.receiver, name, args)
+            && inspectable(r)
+        {
+            if self.hides_user_inspect(r, false) {
+                let msg = format!(
+                    "`inspect` of {} is not supported yet",
+                    self.env.ruby_name(r)
+                );
+                return self.error(node, msg);
+            }
+            (MethodId::INSPECT, 0, self.sigs.get(None, &Ty::String))
         } else if let (Some(_), "nil?", []) = (&site.receiver, name, args) {
             (MethodId::NIL_P, 0, self.sigs.get(None, &Ty::Bool))
         } else if let (Some(r), "class", []) = (&site.receiver, name, args)
@@ -3764,6 +3833,23 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     // Not a lookup by receiver type alone: inside a class, an implicit
     // receiver finds the class's methods before `Object`'s.
+    // Not dispatched: the runtime prints an object nested in a container or
+    // a union with the default form, so a user `inspect` there would be skipped.
+    // Not an exception either: CRuby prints its message, the runtime its address.
+    fn hides_user_inspect(&self, ty: &Ty, allow_instance: bool) -> bool {
+        if allow_instance && let Ty::Instance(c, _) = ty {
+            return self.is_exception(*c) && self.user_decl(Some(ty), "inspect").is_none();
+        }
+        ty.members().iter().any(|m| match m {
+            Ty::Instance(c, _) => {
+                self.is_exception(*c) || self.user_decl(Some(m), "inspect").is_some()
+            }
+            Ty::Array(e) => self.hides_user_inspect(e, false),
+            Ty::Hash(kv) => self.hides_user_inspect(&kv.1, false),
+            _ => false,
+        })
+    }
+
     fn user_decl(
         &self,
         receiver: Option<&Ty>,
@@ -5998,6 +6084,14 @@ fn unify(want: &Ty, got: &Ty, map: &mut Vec<(TyVarId, Ty)>) {
 const CORE_CLASSES: [&str; 7] = [
     "Integer", "Float", "String", "Symbol", "NilClass", "Array", "Hash",
 ];
+
+// Not an interface or an untyped value: the runtime knows only the
+// layouts of concrete types.
+fn inspectable(ty: &Ty) -> bool {
+    ty.members()
+        .iter()
+        .all(|m| !matches!(m, Ty::Interface(..) | Ty::Untyped | Ty::Var(_)))
+}
 
 struct Subject {
     ty: Ty,

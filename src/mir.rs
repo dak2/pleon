@@ -109,10 +109,12 @@ pub enum RuntimeFn {
     ExcBacktrace,
     ExcWithMessage,
     ArraySlice,
+    InspectObj,
+    InspectTagged,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 61;
+    pub const COUNT: usize = 63;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -177,6 +179,8 @@ impl RuntimeFn {
             RuntimeFn::ExcBacktrace => "pleon_rt_exc_backtrace",
             RuntimeFn::ExcWithMessage => "pleon_rt_exc_with_message",
             RuntimeFn::ArraySlice => "pleon_rt_array_slice",
+            RuntimeFn::InspectObj => "pleon_rt_inspect_obj",
+            RuntimeFn::InspectTagged => "pleon_rt_inspect_tagged",
         }
     }
 
@@ -242,6 +246,8 @@ impl RuntimeFn {
             RuntimeFn::ExcBacktrace => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::ExcWithMessage => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::ArraySlice => sig(&[Ptr, I64, I64, I64], Some(Ptr)),
+            RuntimeFn::InspectObj => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::InspectTagged => sig(&[Tagged], Some(Ptr)),
         }
     }
 
@@ -308,6 +314,8 @@ impl RuntimeFn {
                 | RuntimeFn::ClassName
                 | RuntimeFn::ExcWithMessage
                 | RuntimeFn::ArraySlice
+                | RuntimeFn::InspectObj
+                | RuntimeFn::InspectTagged
         )
     }
 
@@ -4359,6 +4367,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(exit) = front::exit_call(&call) {
             return self.exit_(&call, exit);
         }
+        if self.table.p_inspects.contains(&id) {
+            let arg = front::arg_values(&call).next().expect("checked `p x`");
+            let x = self.expr(&arg);
+            let s = self.call_resolved(node, x.into_iter().collect(), &[]);
+            let s = s.expect("checked `inspect` gives a String");
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsStr,
+                args: smallvec![s],
+            });
+            return x;
+        }
         let res = self.table.calls.get(&id);
         if res.map(|r| r.method) == Some(MethodId::ARRAY_NEW) {
             return self.array_new(node, &call);
@@ -5668,6 +5688,41 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         None
     }
 
+    fn inspect(&mut self, v: Option<Value>, ty: &Ty) -> Value {
+        let call = |cx: &mut Self, func, val| {
+            cx.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func,
+                args: smallvec![val],
+            })
+        };
+        let Some(v) = v else {
+            let val: Box<[u8]> = b"nil"[..].into();
+            return self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+        };
+        match ty {
+            Ty::Int => call(self, RuntimeFn::IntToS, v),
+            Ty::Float => call(self, RuntimeFn::FloatToS, v),
+            Ty::Class(_) => self.class_name(v),
+            Ty::Bool => {
+                let (t, e) = self.split(v);
+                let before = self.vars.clone();
+                let word = |cx: &mut Self, block, text: &[u8], restore| {
+                    cx.cur = block;
+                    let val: Box<[u8]> = text.into();
+                    let s = cx.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+                    cx.arm(Some(s), restore)
+                };
+                let yes = word(self, t, b"true", before);
+                let no = word(self, e, b"false", Vec::new());
+                self.join([yes, no], Some(Repr::Ptr))
+                    .expect("both arms are live")
+            }
+            t if t.repr() == Repr::Tagged => call(self, RuntimeFn::InspectTagged, v),
+            _ => call(self, RuntimeFn::InspectObj, v),
+        }
+    }
+
     fn class_name(&mut self, id: Value) -> Value {
         // Not a runtime call: a class named by a constant needs no allocation.
         if let Some(name) = self.class_consts.get(&id) {
@@ -5921,6 +5976,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(self.value(Repr::I64, |dst| Inst::ClassOf { dst, obj }));
             }
             MethodId::CLASS_NAME => return Some(self.class_name(operands[0])),
+            MethodId::INSPECT => {
+                let recv = call_receiver(node);
+                let ty = self.ty(&recv);
+                return Some(self.inspect(operands.first().copied(), ty));
+            }
+            MethodId::KERNEL_P => {
+                // Not `p nil` without an argument: bare `p` prints nothing.
+                node.as_call_node().and_then(|c| c.arguments())?;
+                let x = operands.first().copied();
+                let (func, arg) = match x {
+                    Some(v) if matches!(self.ty(node), Ty::Int) => (RuntimeFn::PutsI64, v),
+                    _ => (RuntimeFn::PutsStr, self.inspect(x, self.ty(node))),
+                };
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func,
+                    args: smallvec![arg],
+                });
+                return x;
+            }
             MethodId::CLASS_EQ => {
                 let op = if overload == 0 { CmpOp::Eq } else { CmpOp::Ne };
                 let (a, b) = (operands[0], operands[1]);
@@ -7739,6 +7814,8 @@ pub mod tests {
         RuntimeFn::ExcBacktrace,
         RuntimeFn::ExcWithMessage,
         RuntimeFn::ArraySlice,
+        RuntimeFn::InspectObj,
+        RuntimeFn::InspectTagged,
     ];
 
     #[test]

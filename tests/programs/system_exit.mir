@@ -10,7 +10,7 @@ b2:
   unreachable
 b3:
   v2 = exc.class
-  v3 = const 98
+  v3 = const 99
   v4 = const 38
   v5 = isub.wrap v2, v3
   v6 = icmp.ult v5, v4
@@ -19,7 +19,7 @@ b4:
   v7 = call.runtime exc_take()
   jump b9
 b5:
-  v8 = const 96
+  v8 = const 97
   v9 = const 1
   v10 = isub.wrap v2, v8
   v11 = icmp.ult v10, v9
@@ -90,7 +90,7 @@ b21:
   unreachable
 b22:
   v28 = exc.class
-  v29 = const 96
+  v29 = const 97
   v30 = const 1
   v31 = isub.wrap v28, v29
   v32 = icmp.ult v31, v30
@@ -138,7 +138,7 @@ b33:
   unreachable
 b34:
   v44 = exc.class
-  v45 = const 96
+  v45 = const 97
   v46 = const 1
   v47 = isub.wrap v44, v45
   v48 = icmp.ult v47, v46
@@ -181,7 +181,7 @@ b45:
   jump b46
 b46:
   v58 = exc.class
-  v59 = const 96
+  v59 = const 97
   v60 = const 1
   v61 = isub.wrap v58, v59
   v62 = icmp.ult v61, v60

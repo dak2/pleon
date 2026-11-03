@@ -1,0 +1,1 @@
+tests/diagnostics/p_inspect_exception.rb:4:5: error: `p` of StandardError is not supported yet

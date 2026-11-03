@@ -23,6 +23,9 @@ pub mod exc;
 #[path = "runtime/overflow.rs"]
 mod overflow;
 
+#[path = "runtime/inspect.rs"]
+mod inspect;
+
 pub use exc::{EXC_KINDS, ExcKind};
 use exc::{
     KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_MATH_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION,

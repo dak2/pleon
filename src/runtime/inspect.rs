@@ -1,0 +1,287 @@
+use std::io::Write;
+
+use crate::{
+    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE, CLASS_STRING, CLASS_SYMBOL,
+    ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED,
+    Header, KEY_INT, KEY_SHIFT, RArray, RHash, RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL,
+    TAG_TRUE, format_float,
+};
+
+const INITIAL_CAPACITY: usize = 64;
+
+/// # Safety
+/// `obj` must be null or a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_inspect_obj(obj: *const Header) -> *mut RString {
+    let mut out = Vec::with_capacity(INITIAL_CAPACITY);
+    // SAFETY: the caller passes a live object or null.
+    unsafe { object(&mut out, obj) };
+    RString::new(&[&out], &[])
+}
+
+/// # Safety
+/// `value` must be a tagged value of a live member.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_inspect_tagged(value: u64) -> *mut RString {
+    let mut out = Vec::with_capacity(INITIAL_CAPACITY);
+    // SAFETY: the caller passes a tagged value.
+    unsafe { tagged(&mut out, value) };
+    RString::new(&[&out], &[])
+}
+
+// SAFETY: `word` must hold a value of element kind `elem`.
+unsafe fn word(out: &mut Vec<u8>, word: u64, elem: u32) {
+    match elem {
+        ELEM_INT => out.extend_from_slice(itoa::Buffer::new().format(word as i64).as_bytes()),
+        ELEM_BOOL => out.extend_from_slice(if word as u8 != 0 { b"true" } else { b"false" }),
+        ELEM_FLOAT => out.extend_from_slice(format_float(f64::from_bits(word)).as_bytes()),
+        // SAFETY: the slot holds a tagged value, or a live object or nil.
+        ELEM_TAGGED => unsafe { tagged(out, word) },
+        ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT => unsafe {
+            object(out, word as usize as *const Header)
+        },
+        e => unreachable!("element kind {e}"),
+    }
+}
+
+// SAFETY: `value` must be a tagged value of a live member.
+unsafe fn tagged(out: &mut Vec<u8>, value: u64) {
+    match value {
+        TAG_NIL => out.extend_from_slice(b"nil"),
+        TAG_FALSE => out.extend_from_slice(b"false"),
+        TAG_TRUE => out.extend_from_slice(b"true"),
+        v if v & TAG_INT != 0 => {
+            out.extend_from_slice(itoa::Buffer::new().format(v as i64 >> 1).as_bytes());
+        }
+        // SAFETY: any other word is a live object.
+        v => unsafe { object(out, v as usize as *const Header) },
+    }
+}
+
+// SAFETY: `obj` must be null or a live object.
+unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
+    if obj.is_null() {
+        out.extend_from_slice(b"nil");
+        return;
+    }
+    // SAFETY: `obj` is live, and its class ID says what follows the header.
+    unsafe {
+        match (*obj).class_id {
+            CLASS_STRING => string(out, RString::bytes(obj.cast())),
+            CLASS_SYMBOL => symbol(out, RString::bytes(obj.cast())),
+            CLASS_INTEGER => {
+                let v = (*obj.cast::<RInteger>()).value;
+                out.extend_from_slice(itoa::Buffer::new().format(v).as_bytes());
+            }
+            CLASS_ARRAY => array(out, obj.cast()),
+            CLASS_HASH => hash(out, obj.cast()),
+            CLASS_RANGE => {
+                let slots = obj.add(1).cast::<i64>();
+                let (first, last, held) = (*slots, *slots.add(1), *slots.add(2));
+                let mut buf = itoa::Buffer::new();
+                out.extend_from_slice(buf.format(first).as_bytes());
+                out.extend_from_slice(if held == last { b".." } else { b"..." });
+                out.extend_from_slice(buf.format(last).as_bytes());
+            }
+            CLASS_PROC => {
+                let _ = write!(out, "#<Proc:0x{:016x} (lambda)>", obj as usize);
+            }
+            c => {
+                let _ = write!(out, "#<{}:0x{:016x}>", crate::class_name(c), obj as usize);
+            }
+        }
+    }
+}
+
+// SAFETY: `arr` must be a live array.
+unsafe fn array(out: &mut Vec<u8>, arr: *const RArray) {
+    // SAFETY: the caller passes a live array, whose `ptr` covers `len` slots.
+    unsafe {
+        let elem = (*arr).header.flags >> ELEM_SHIFT;
+        let slots = std::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
+        out.push(b'[');
+        for (i, &slot) in slots.iter().enumerate() {
+            if i > 0 {
+                out.extend_from_slice(b", ");
+            }
+            word(out, slot, elem);
+        }
+        out.push(b']');
+    }
+}
+
+// SAFETY: `h` must be a live hash.
+unsafe fn hash(out: &mut Vec<u8>, h: *const RHash) {
+    // SAFETY: the caller passes a live hash, whose entries cover `len` pairs.
+    unsafe {
+        let flags = (*h).header.flags;
+        let (key, elem) = ((flags >> KEY_SHIFT) & 0xff, (flags >> ELEM_SHIFT) & 0xff);
+        let entries = std::slice::from_raw_parts((*h).entries, 2 * (*h).len as usize);
+        if entries.is_empty() {
+            out.extend_from_slice(b"{}");
+            return;
+        }
+        out.push(b'{');
+        for (i, pair) in entries.chunks_exact(2).enumerate() {
+            if i > 0 {
+                out.extend_from_slice(b", ");
+            }
+            let k = pair[0] as usize as *const RString;
+            match key {
+                KEY_INT => {
+                    word(out, pair[0], ELEM_INT);
+                    out.extend_from_slice(b" => ");
+                }
+                _ if (*k).header.class_id == CLASS_SYMBOL => {
+                    let name = RString::bytes(k);
+                    if simple_label(name) {
+                        out.extend_from_slice(name);
+                    } else {
+                        string(out, name);
+                    }
+                    out.extend_from_slice(b": ");
+                }
+                _ => {
+                    string(out, RString::bytes(k));
+                    out.extend_from_slice(b" => ");
+                }
+            }
+            word(out, pair[1], elem);
+        }
+        out.push(b'}');
+    }
+}
+
+fn string(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'"');
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let (valid, bad) = match std::str::from_utf8(rest) {
+            Ok(s) => (s, &[][..]),
+            Err(e) => {
+                let (ok, tail) = rest.split_at(e.valid_up_to());
+                let n = e.error_len().unwrap_or(tail.len());
+                // SAFETY: `valid_up_to` bytes are valid UTF-8.
+                (unsafe { std::str::from_utf8_unchecked(ok) }, &tail[..n])
+            }
+        };
+        let mut run = 0;
+        let mut chars = valid.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            let escape: &[u8] = match c {
+                '"' => b"\\\"",
+                '\\' => b"\\\\",
+                '\n' => b"\\n",
+                '\r' => b"\\r",
+                '\t' => b"\\t",
+                '\x0c' => b"\\f",
+                '\x0b' => b"\\v",
+                '\x08' => b"\\b",
+                '\x07' => b"\\a",
+                '\x1b' => b"\\e",
+                '#' if matches!(chars.peek(), Some((_, '{' | '$' | '@'))) => b"\\#",
+                c if c.is_control() => {
+                    out.extend_from_slice(&valid.as_bytes()[run..at]);
+                    let _ = write!(out, "\\u{:04X}", c as u32);
+                    run = at + c.len_utf8();
+                    continue;
+                }
+                _ => continue,
+            };
+            out.extend_from_slice(&valid.as_bytes()[run..at]);
+            out.extend_from_slice(escape);
+            run = at + c.len_utf8();
+        }
+        out.extend_from_slice(&valid.as_bytes()[run..]);
+        for b in bad {
+            let _ = write!(out, "\\x{b:02X}");
+        }
+        rest = &rest[valid.len() + bad.len()..];
+    }
+    out.push(b'"');
+}
+
+fn symbol(out: &mut Vec<u8>, name: &[u8]) {
+    out.push(b':');
+    if plain_symbol(name) {
+        out.extend_from_slice(name);
+    } else {
+        string(out, name);
+    }
+}
+
+fn ident(name: &[u8]) -> bool {
+    let start = |b: u8| b == b'_' || b.is_ascii_alphabetic() || b >= 0x80;
+    let rest = |b: u8| start(b) || b.is_ascii_digit();
+    matches!(name.first(), Some(&b) if start(b)) && name[1..].iter().all(|&b| rest(b))
+}
+
+fn plain_symbol(name: &[u8]) -> bool {
+    const OPERATORS: [&[u8]; 28] = [
+        b"+", b"-", b"*", b"/", b"%", b"**", b"==", b"!=", b"<", b">", b"<=", b">=", b"<=>",
+        b"===", b"=~", b"!~", b"!", b"[]", b"[]=", b"<<", b">>", b"&", b"|", b"^", b"~", b"+@",
+        b"-@", b"`",
+    ];
+    if !name
+        .first()
+        .is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_')
+        && OPERATORS.contains(&name)
+    {
+        return true;
+    }
+    let body = match name {
+        [b'@', b'@', rest @ ..] | [b'@', rest @ ..] | [b'$', rest @ ..] => {
+            return ident(rest);
+        }
+        [rest @ .., b'?' | b'!' | b'='] => rest,
+        _ => name,
+    };
+    ident(body)
+}
+
+fn simple_label(name: &[u8]) -> bool {
+    let body = match name {
+        [rest @ .., b'?' | b'!'] => rest,
+        _ => name,
+    };
+    ident(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(bytes: &[u8]) -> String {
+        let mut out = Vec::with_capacity(INITIAL_CAPACITY);
+        string(&mut out, bytes);
+        String::from_utf8(out).unwrap()
+    }
+
+    fn sym(name: &str) -> String {
+        let mut out = Vec::with_capacity(INITIAL_CAPACITY);
+        symbol(&mut out, name.as_bytes());
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn strings_escape_as_cruby_does() {
+        assert_eq!(s(b"a\x01b\x7f\x1b\t\"\\"), r#""a\u0001b\u007F\e\t\"\\""#);
+        assert_eq!(s(b"#{x}#$y#@z#"), r#""\#{x}\#$y\#@z#""#);
+        assert_eq!(s(b"\xff"), r#""\xFF""#);
+        assert_eq!(
+            s("\u{3042}\0\x0b\x0c\x07\x08\r\n".as_bytes()),
+            r#""あ\u0000\v\f\a\b\r\n""#
+        );
+    }
+
+    #[test]
+    fn symbols_print_bare_unless_quoting_is_needed() {
+        for name in [
+            "foo", "foo?", "+", "[]=", "@iv", "$g", "A", "a=", "foo!", "<=>", "!", "-@",
+        ] {
+            assert_eq!(sym(name), format!(":{name}"));
+        }
+        assert_eq!(sym("foo bar"), r#":"foo bar""#);
+        assert_eq!(sym("9a"), r#":"9a""#);
+    }
+}
