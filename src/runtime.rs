@@ -784,6 +784,24 @@ pub unsafe extern "C" fn pleon_rt_sym_to_s(sym: *const RString) -> *mut RString 
     RString::new(&[unsafe { RString::bytes(sym) }], &[])
 }
 
+/// `Class#name`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_class_name(class_id: i64) -> *mut RString {
+    // SAFETY: generated code passes class IDs of the program's classes.
+    let name = unsafe { class_name(class_id as u32) };
+    RString::new(&[name.as_bytes()], &[])
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_puts_class(class_id: i64) {
+    // SAFETY: generated code passes class IDs of the program's classes.
+    let name = unsafe { class_name(class_id as u32) };
+    with_stdout(|out| {
+        let _ = out.write_all(name.as_bytes());
+        let _ = out.write_all(b"\n");
+    });
+}
+
 pub struct StrBuf(Vec<u8>);
 
 #[unsafe(no_mangle)]

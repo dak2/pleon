@@ -46,6 +46,8 @@ pub enum Ty {
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
     Proc(Arc<FnSig>),
+    // A class object: `C` or a subclass, as its run-time class ID.
+    Class(ClassId),
     Var(TyVarId),
     Untyped,
 }
@@ -282,6 +284,29 @@ impl Env {
         !ca.module && (cb.runtime_id..cb.subtree_end).contains(&ca.runtime_id)
     }
 
+    // Not a module: it has no instance whose class could be asked.
+    pub fn common_class(&self, ty: &Ty) -> Option<ClassId> {
+        let mut common: Option<ClassId> = None;
+        for t in ty.members() {
+            let Ty::Instance(c, _) = t else {
+                return None;
+            };
+            if self.class(*c).module {
+                return None;
+            }
+            common = Some(match common {
+                None => *c,
+                Some(mut up) => {
+                    while !self.is_subclass(*c, up) {
+                        up = self.class(up).superclass?;
+                    }
+                    up
+                }
+            });
+        }
+        common
+    }
+
     // The classes whose instances are a `c`, in class ID order.
     pub fn family(&self, c: ClassId) -> &[ClassId] {
         let class = self.class(c);
@@ -364,7 +389,9 @@ impl Env {
         got == want
             || got.members().iter().all(|t| {
                 want.members().iter().any(|w| match (t, w) {
-                    (Ty::Instance(a, _), Ty::Instance(b, _)) => self.is_subclass(*a, *b),
+                    (Ty::Instance(a, _), Ty::Instance(b, _)) | (Ty::Class(a), Ty::Class(b)) => {
+                        self.is_subclass(*a, *b)
+                    }
                     _ => t == w,
                 })
             })
@@ -377,11 +404,10 @@ impl Env {
             return ty;
         };
         let covered = |t: &Ty| {
-            let Ty::Instance(a, _) = t else {
-                return false;
-            };
-            m.iter().any(|w| match w {
-                Ty::Instance(b, _) => a != b && self.is_subclass(*a, *b),
+            m.iter().any(|w| match (t, w) {
+                (Ty::Instance(a, _), Ty::Instance(b, _)) | (Ty::Class(a), Ty::Class(b)) => {
+                    a != b && self.is_subclass(*a, *b)
+                }
                 _ => false,
             })
         };
@@ -402,6 +428,7 @@ impl Env {
             Ty::Symbol => "Symbol".into(),
             Ty::String => "String".into(),
             Ty::Instance(c, _) => self.class(*c).name.to_string(),
+            Ty::Class(c) => format!("singleton({})", self.class(*c).name),
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
             Ty::Hash(kv) => format!("Hash[{}, {}]", self.ruby_name(&kv.0), self.ruby_name(&kv.1)),
             Ty::Range(elem) => format!("Range[{}]", self.ruby_name(elem)),
@@ -1635,7 +1662,7 @@ impl Ty {
 
     pub fn repr(&self) -> Repr {
         match self {
-            Ty::Int => Repr::I64,
+            Ty::Int | Ty::Class(_) => Repr::I64,
             Ty::Float => Repr::F64,
             Ty::Bool => Repr::I8,
             Ty::Nil => Repr::None,
@@ -1720,8 +1747,9 @@ impl Ty {
             Ty::Hash(_) => (5, 1),
             Ty::Range(_) => (5, 2),
             Ty::Instance(c, _) => (6, c.0),
+            Ty::Class(c) => (7, c.0),
             Ty::Nil => (u8::MAX, 0),
-            _ => (7, 0),
+            _ => (7, u32::MAX),
         }
     }
 
@@ -1734,6 +1762,8 @@ impl Ty {
 
     // Not a tagged value: two arrays would be told apart only by element
     // type, and a Float has no boxed form yet.
+    // Not a tagged value: a class value is an I64 ID, so beside an Integer or
+    // another class value it would carry the same tag.
     // Not judged for a member with a type parameter: its layout is known only
     // once the method is instantiated, and that pass checks the union again.
     pub fn untaggable(&self) -> bool {
@@ -1750,6 +1780,7 @@ impl Ty {
             }
             if arrays > 1
                 || hashes > 1
+                || matches!(t, Ty::Class(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || procs > 1
                 || t.value_repr().is_some_and(|r| Boxed::of(r).is_none())
             {

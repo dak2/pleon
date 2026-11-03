@@ -1,4 +1,4 @@
 tests/diagnostics/constants.rb:2:1: error: constant `N` is already assigned
 tests/diagnostics/constants.rb:3:6: error: uninitialized constant `M`; assign it in top-level code above
 tests/diagnostics/constants.rb:5:6: error: only `Math.sqrt` is supported on `Math` yet
-tests/diagnostics/constants.rb:6:6: error: `Pair` is a class; only `Pair.new` is supported on it yet
+tests/diagnostics/constants.rb:6:6: error: undefined method `allocate` for singleton(Pair)

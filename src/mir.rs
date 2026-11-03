@@ -99,10 +99,12 @@ pub enum RuntimeFn {
     ErrinfoGet,
     ErrinfoSet,
     Reraise,
+    ClassName,
+    PutsClass,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 52;
+    pub const COUNT: usize = 54;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -158,6 +160,8 @@ impl RuntimeFn {
             RuntimeFn::ErrinfoGet => "pleon_rt_errinfo_get",
             RuntimeFn::ErrinfoSet => "pleon_rt_errinfo_set",
             RuntimeFn::Reraise => "pleon_rt_reraise",
+            RuntimeFn::ClassName => "pleon_rt_class_name",
+            RuntimeFn::PutsClass => "pleon_rt_puts_class",
         }
     }
 
@@ -214,6 +218,8 @@ impl RuntimeFn {
             RuntimeFn::ErrinfoGet => sig(&[], Some(Ptr)).effects(Effects::ReadOnly),
             RuntimeFn::ErrinfoSet => sig(&[Ptr], None),
             RuntimeFn::Reraise => sig(&[], None).raises(),
+            RuntimeFn::ClassName => sig(&[I64], Some(Ptr)),
+            RuntimeFn::PutsClass => sig(&[I64], None),
         }
     }
 
@@ -277,6 +283,7 @@ impl RuntimeFn {
                 | RuntimeFn::HashKeys
                 | RuntimeFn::HashValues
                 | RuntimeFn::RangeToA
+                | RuntimeFn::ClassName
         )
     }
 
@@ -551,6 +558,11 @@ pub enum Inst {
     IsNil {
         dst: Value,
         val: Value,
+    },
+    // An object's run-time class ID.
+    ClassOf {
+        dst: Value,
+        obj: Value,
     },
     // The member a tagged value is known to hold, back in its own repr.
     Unbox {
@@ -867,6 +879,7 @@ impl Inst {
                 | Inst::ExcClass { .. }
                 | Inst::ExcClear
                 | Inst::IsNil { .. }
+                | Inst::ClassOf { .. }
                 | Inst::Unbox { .. }
                 | Inst::Test { .. }
                 | Inst::IAddNsw { .. }
@@ -933,6 +946,7 @@ impl Inst {
             | Inst::ConstNil { dst }
             | Inst::Box { dst, .. }
             | Inst::IsNil { dst, .. }
+            | Inst::ClassOf { dst, .. }
             | Inst::Unbox { dst, .. }
             | Inst::Test { dst, .. }
             | Inst::IAddNsw { dst, .. }
@@ -1019,6 +1033,7 @@ impl Inst {
                 | Inst::HasBit { mask: a, .. }
                 | Inst::Box { val: a, .. }
                 | Inst::IsNil { val: a, .. }
+                | Inst::ClassOf { obj: a, .. }
                 | Inst::Unbox { val: a, .. }
                 | Inst::Test { val: a, .. }
                 | Inst::IvarGet { obj: a, .. }
@@ -1357,6 +1372,10 @@ impl Function {
             Inst::IsNil { dst, val } => {
                 self.nilable(*val)?;
                 self.operand(*dst, Repr::I8)
+            }
+            Inst::ClassOf { dst, obj } => {
+                self.operand(*obj, Repr::Ptr)?;
+                self.operand(*dst, Repr::I64)
             }
             Inst::Unbox { dst, val, to } => {
                 self.operand(*val, Repr::Tagged)?;
@@ -2061,6 +2080,7 @@ impl fmt::Display for Inst {
             Inst::Box { val, from, .. } => write!(f, "box.{} {val}", from.name()),
             Inst::Unbox { val, to, .. } => write!(f, "unbox.{} {val}", to.name()),
             Inst::IsNil { val, .. } => write!(f, "isnil {val}"),
+            Inst::ClassOf { obj, .. } => write!(f, "class.of {obj}"),
             Inst::Test { val, test, .. } => match test {
                 Test::Truthy => write!(f, "truthy {val}"),
                 Test::Int => write!(f, "is.int {val}"),
@@ -3053,6 +3073,7 @@ struct At<'a, 'pr> {
 
 struct Lower<'a, 'pr> {
     table: &'a TypeTable,
+    class_consts: FxHashMap<Value, &'a str>,
     shared: &'a UnitTable,
     defs: &'a [Option<DefNode<'pr>>],
     frames: Vec<Frame<'pr>>,
@@ -3088,6 +3109,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         f.rescue = unit.rescue;
         Lower {
             table,
+            class_consts: FxHashMap::default(),
             shared: unit.shared,
             defs: unit.defs,
             frames: Vec::new(),
@@ -4050,6 +4072,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn expr_inner(&mut self, node: &Node<'pr>) -> Option<Value> {
+        if let Some((id, name)) = self.table.class_values.get(&NodeId::of(node)) {
+            let val = i64::from(*id);
+            let v = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+            self.class_consts.insert(v, name);
+            return Some(v);
+        }
         if let Some(int) = node.as_integer_node() {
             let val = front::integer_value(&int).expect("validated literal");
             return Some(self.node_value(node, |dst| Inst::ConstInt { dst, val }));
@@ -5542,6 +5570,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         None
     }
 
+    fn class_name(&mut self, id: Value) -> Value {
+        // Not a runtime call: a class named by a constant needs no allocation.
+        if let Some(name) = self.class_consts.get(&id) {
+            let val = name.as_bytes().into();
+            return self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+        }
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ClassName,
+            args: smallvec![id],
+        })
+    }
+
     fn current_exception(&self) -> Value {
         match self.index.get(CURRENT_EXCEPTION).map(|&i| self.vars[i]) {
             Some(Var::Val(v)) => v,
@@ -5696,6 +5737,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::ExcMessage,
                     args: smallvec![operands[0]],
                 }));
+            }
+            MethodId::OBJECT_CLASS => {
+                let recv = operands[0];
+                let obj = match self.f.repr(recv) {
+                    Repr::Tagged => self.value(Repr::Ptr, |dst| Inst::Unbox {
+                        dst,
+                        val: recv,
+                        to: Boxed::Ptr,
+                    }),
+                    _ => recv,
+                };
+                return Some(self.value(Repr::I64, |dst| Inst::ClassOf { dst, obj }));
+            }
+            MethodId::CLASS_NAME => return Some(self.class_name(operands[0])),
+            MethodId::CLASS_EQ => {
+                let op = if overload == 0 { CmpOp::Eq } else { CmpOp::Ne };
+                let (a, b) = (operands[0], operands[1]);
+                return Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }));
+            }
+            MethodId::KERNEL_PUTS if overload == check::PUTS_CLASS => {
+                let id = operands[0];
+                let (func, arg) = if self.class_consts.contains_key(&id) {
+                    (RuntimeFn::PutsStr, self.class_name(id))
+                } else {
+                    (RuntimeFn::PutsClass, id)
+                };
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func,
+                    args: smallvec![arg],
+                });
+                return None;
             }
             MethodId::EXCEPTION_CAUSE => {
                 let (obj, offset) = (operands[0], pleon_runtime::exc::CAUSE_OFFSET);
@@ -5897,6 +5970,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let v = self.expr(&e).expect("checked Integer or String");
             match self.ty(&e) {
                 Ty::String | Ty::Symbol => parts.push((v, Part::Str)),
+                Ty::Class(_) => {
+                    let name = self.class_name(v);
+                    parts.push((name, Part::Str));
+                }
                 Ty::Int => parts.push((v, Part::Int)),
                 Ty::Float => parts.push((v, Part::Float)),
                 t => unreachable!("checked Integer, Float or String, got {t:?}"),
@@ -7187,6 +7264,8 @@ pub mod tests {
         RuntimeFn::ErrinfoGet,
         RuntimeFn::ErrinfoSet,
         RuntimeFn::Reraise,
+        RuntimeFn::ClassName,
+        RuntimeFn::PutsClass,
     ];
 
     #[test]
