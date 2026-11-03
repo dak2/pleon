@@ -16,6 +16,15 @@ pub use gc::{FLAG_MARK, Frame, pleon_gc_top};
 #[path = "runtime/hash.rs"]
 pub mod hash;
 
+#[path = "runtime/exc.rs"]
+pub mod exc;
+
+pub use exc::{EXC_KINDS, ExcKind};
+use exc::{
+    KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_MATH_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION,
+    raise_kind,
+};
+
 pub use hash::RHash;
 
 // Not std's stdout: it is line-buffered even when piped, so every `puts`
@@ -196,8 +205,11 @@ unsafe fn site_frames<'a>(site: *const Site) -> &'a [SiteFrame] {
 /// the site's frames, then those of each call still on the shadow stack.
 // Not `frame`'s own site: it names the function's last call, not the raise.
 // SAFETY: `site` and `frame` must be null or what the raising function passed.
-unsafe fn backtrace<'a>(site: *const Site, frame: *const Frame) -> Vec<&'a SiteFrame> {
-    let mut out: Vec<&SiteFrame> = Vec::new();
+unsafe fn backtrace_into<'a>(
+    site: *const Site,
+    frame: *const Frame,
+    out: &mut impl Extend<&'a SiteFrame>,
+) {
     // SAFETY: sites and the frames linked from `pleon_gc_top` are live.
     unsafe {
         out.extend(site_frames(site));
@@ -210,7 +222,6 @@ unsafe fn backtrace<'a>(site: *const Site, frame: *const Frame) -> Vec<&'a SiteF
             f = (*f).prev;
         }
     }
-    out
 }
 
 /// Prints the error the way CRuby reports an uncaught exception, then exits.
@@ -246,7 +257,9 @@ unsafe fn raise_with(
         if !site.is_null() {
             message.extend_from_slice(c_str((*site).note));
         }
-        backtrace(site, frame)
+        let mut frames = Vec::new();
+        backtrace_into(site, frame, &mut frames);
+        frames
     };
     let out = report(&frames, class, &message, blank);
     let _ = std::io::stderr().write_all(&out);
@@ -289,12 +302,15 @@ unsafe fn class_name<'a>(class_id: u32) -> &'a str {
 // Not the class name for an empty message: only a missing one defaults to it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_raise_object(
-    exception: *const Header,
+    exception: *mut Header,
     site: *const Site,
     frame: *const Frame,
-) -> ! {
+) {
     // SAFETY: the caller passes an exception whose message is nil or a String.
     unsafe {
+        if exc::rescuing() {
+            return exc::raise_object(exception, site, frame);
+        }
         let class = class_name((*exception).class_id);
         let slot = exception.cast::<u8>().add(size_of::<Header>());
         let message = *slot.cast::<*const RString>();
@@ -492,24 +508,26 @@ pub unsafe extern "C" fn pleon_rt_array_slot(
         let len = (*arr).len;
         let at = if index < 0 { index + len } else { index };
         if at < 0 {
-            raise_at(
+            raise_kind(
                 site,
                 frame,
-                "IndexError",
+                KIND_INDEX,
                 format_args!("index {index} too small for array; minimum: -{len}"),
             );
+            return exc::scratch_slot();
         }
         if at >= len {
             // Not Ruby's padding: nil does not fit the element type.
             if at > len && pad == 0 {
-                raise_at(
+                raise_kind(
                     site,
                     frame,
-                    "IndexError",
+                    KIND_INDEX,
                     format_args!(
                         "index {index} would pad the array with nil, which it cannot hold"
                     ),
                 );
+                return exc::scratch_slot();
             }
             let need = (at.checked_add(1).and_then(|n| usize::try_from(n).ok()))
                 .unwrap_or_else(|| capacity_overflow());
@@ -530,10 +548,10 @@ pub unsafe extern "C" fn pleon_rt_index_error(
     len: i64,
     site: *const Site,
     frame: *const Frame,
-) -> ! {
+) {
     let bounds = format_args!("index {index} outside of array bounds: {}...{len}", -len);
     // SAFETY: the caller passes its site and frame.
-    unsafe { raise_at(site, frame, "IndexError", bounds) }
+    unsafe { raise_kind(site, frame, KIND_INDEX, bounds) }
 }
 
 /// # Safety
@@ -800,13 +818,13 @@ pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RStrin
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_zero_division(site: *const Site, frame: *const Frame) -> ! {
+pub unsafe extern "C" fn pleon_rt_zero_division(site: *const Site, frame: *const Frame) {
     // SAFETY: the caller passes its site and frame.
     unsafe {
-        raise_at(
+        raise_kind(
             site,
             frame,
-            "ZeroDivisionError",
+            KIND_ZERO_DIVISION,
             format_args!("divided by 0"),
         )
     }
@@ -950,16 +968,17 @@ pub unsafe extern "C" fn pleon_rt_float_to_i_error(
     value: f64,
     site: *const Site,
     frame: *const Frame,
-) -> ! {
-    let (class, msg) = if value.is_nan() || value.is_infinite() {
-        let shown = format_float(value);
-        let shown = String::from_utf8_lossy(shown.as_bytes()).into_owned();
-        ("FloatDomainError", shown)
-    } else {
-        ("RangeError", "integer overflow".to_string())
-    };
+) {
     // SAFETY: the caller passes its site and frame.
-    unsafe { raise_at(site, frame, class, format_args!("{msg}")) }
+    unsafe {
+        if value.is_nan() || value.is_infinite() {
+            let shown = format_float(value);
+            let shown = String::from_utf8_lossy(shown.as_bytes());
+            raise_kind(site, frame, KIND_FLOAT_DOMAIN, format_args!("{shown}"))
+        } else {
+            raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow"))
+        }
+    }
 }
 
 // Not `i as f64`: Integers above 2**53 would round to equal a nearby Float.
@@ -988,15 +1007,17 @@ pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_math_domain(site: *const Site, frame: *const Frame) -> ! {
+pub unsafe extern "C" fn pleon_rt_math_domain(site: *const Site, frame: *const Frame) {
     let msg = format_args!("Numerical argument is out of domain - sqrt");
     // SAFETY: the caller passes its site and frame.
-    unsafe { raise_at(site, frame, "Math::DomainError", msg) }
+    unsafe { raise_kind(site, frame, KIND_MATH_DOMAIN, msg) }
 }
 
-fn overflow(site: *const Site, frame: *const Frame) -> ! {
+// Not a value the caller may use: after a raise it only tests for one.
+fn overflow(site: *const Site, frame: *const Frame) -> i64 {
     // SAFETY: callers pass the site and frame generated code gave them.
-    unsafe { pleon_rt_integer_overflow(site, frame) }
+    unsafe { pleon_rt_integer_overflow(site, frame) };
+    0
 }
 
 // Not a Ruby error: Pleon integers are 64-bit, and a larger count would not fit.
@@ -1044,18 +1065,14 @@ pub unsafe extern "C" fn pleon_rt_range_sum(
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_step_error(
-    step: i64,
-    site: *const Site,
-    frame: *const Frame,
-) -> ! {
+pub unsafe extern "C" fn pleon_rt_step_error(step: i64, site: *const Site, frame: *const Frame) {
     let why = if step == 0 { "0" } else { "negative" };
     // SAFETY: the caller passes its site and frame.
     unsafe {
-        raise_at(
+        raise_kind(
             site,
             frame,
-            "ArgumentError",
+            KIND_ARGUMENT,
             format_args!("step can't be {why}"),
         )
     }
@@ -1064,13 +1081,13 @@ pub unsafe extern "C" fn pleon_rt_step_error(
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const Frame) -> ! {
+pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const Frame) {
     // SAFETY: the caller passes its site and frame.
     unsafe {
-        raise_at(
+        raise_kind(
             site,
             frame,
-            "ArgumentError",
+            KIND_ARGUMENT,
             format_args!("negative array size"),
         )
     }
@@ -1080,9 +1097,9 @@ pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const
 /// `site` must be null or the raise's compiler-emitted site, and `frame`
 /// null or the raising function's shadow-stack frame.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_integer_overflow(site: *const Site, frame: *const Frame) -> ! {
+pub unsafe extern "C" fn pleon_rt_integer_overflow(site: *const Site, frame: *const Frame) {
     // SAFETY: the caller passes its site and frame.
-    unsafe { raise_at(site, frame, "RangeError", format_args!("integer overflow")) }
+    unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow")) }
 }
 
 #[cfg(test)]

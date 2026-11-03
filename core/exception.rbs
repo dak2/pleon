@@ -1,5 +1,7 @@
 class Exception
   @message: String?
+  # Not a Ruby-visible backtrace yet: the raise's site note, then its frames, as addresses.
+  @__backtrace: Array[Integer]?
 
   def initialize: (?String? message) -> void
 end
@@ -38,6 +40,9 @@ class StandardError < Exception
 end
 
 class ArgumentError < StandardError
+end
+
+class Math::DomainError < StandardError
 end
 
 class UncaughtThrowError < ArgumentError

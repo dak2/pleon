@@ -1,0 +1,80 @@
+fn main {
+b0:
+  v0 = const 5
+  site.set s0
+  v1 = call f1(v0)
+  v2 = exc.pending
+  br v2, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_i64(v1)
+  jump b8
+b3:
+  v3 = exc.class
+  v4 = const 109
+  v5 = const 4
+  v6 = isub.wrap v3, v4
+  v7 = icmp.ult v6, v5
+  br v7, b4, b5
+b4:
+  exc.clear
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v8 = const "never"
+  call.runtime puts_str(v8)
+  jump b8
+b8:
+  v9 = const 0
+  site.set s1
+  v10 = call f1(v9)
+  v11 = exc.pending
+  br v11, b9, b10
+b9:
+  jump b6
+b10:
+  call.runtime puts_i64(v10)
+  v12 = const "not reached"
+  call.runtime puts_str(v12)
+  ret
+s0: tests/programs/rescue_uncaught.rb:8 <main>
+s1: tests/programs/rescue_uncaught.rb:12 <main>
+}
+fn rs_divide {
+b0(v0: I64):
+  v1 = const 10
+  v2 = const 0
+  v3 = icmp.eq v0, v2
+  br v3, b1, b3
+b1:
+  v4 = const s0
+  call.runtime zero_division(v4)
+  jump b7
+b2:
+  unreachable
+b3:
+  v6 = idiv.floor.ovf v1, v0 else b4
+  jump b6(v6)
+b4:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  jump b7
+b5:
+  unreachable
+b6(v7: I64):
+  v8 = const "cleanup"
+  call.runtime puts_str(v8)
+  ret v7
+b7:
+  v10 = const "cleanup"
+  call.runtime puts_str(v10)
+  jump b8
+b8:
+  v11 = const 0
+  ret v11
+s0: tests/programs/rescue_uncaught.rb:2 Integer#/ < tests/programs/rescue_uncaught.rb:2 Object#rs_divide
+}

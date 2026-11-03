@@ -1,0 +1,63 @@
+fn main {
+b0:
+  v0 = const "boom"
+  v1 = const 1
+  v2 = const 32
+  v3 = const 119
+  v4 = const class [0, 1]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  jump b4
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  unreachable
+b4:
+  v8 = const "e"
+  call.runtime puts_str(v8)
+  jump b6
+b5:
+  unreachable
+b6:
+  v9 = exc.class
+  v10 = const 93
+  v11 = const 33
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b7, b8
+b7:
+  v14 = call.runtime exc_take()
+  jump b10
+b8:
+  jump b9
+b9:
+  ret
+b10:
+  v15 = call.runtime exc_message(v14)
+  call.runtime puts_str(v15)
+  jump b11
+b11:
+  v16 = const "blk"
+  call.runtime puts_str(v16)
+  v17 = const 1
+  jump b13(v17)
+b12:
+  unreachable
+b13(v18: I64):
+  call.runtime puts_i64(v18)
+  ret
+s0: tests/programs/rescue_inline_dead.rb:13 block in <main> < tests/programs/rescue_inline_dead.rb:2 Object#rx_with_log < tests/programs/rescue_inline_dead.rb:13 <main>
+}
+fn rx_with_log {
+b0:
+  unreachable
+}
+fn rx_ret_last {
+b0:
+  unreachable
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

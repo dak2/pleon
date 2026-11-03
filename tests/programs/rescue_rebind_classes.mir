@@ -1,0 +1,150 @@
+fn main {
+b0:
+  v0 = const "first"
+  v1 = const 1
+  v2 = const 32
+  v3 = const 100
+  v4 = const class [0, 1]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v7 = exc.class
+  v8 = const 100
+  v9 = const 1
+  v10 = isub.wrap v7, v8
+  v11 = icmp.ult v10, v9
+  br v11, b4, b5
+b4:
+  v12 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v13 = call.runtime exc_message(v12)
+  call.runtime puts_str(v13)
+  jump b8
+b8:
+  v14 = const "second"
+  v15 = const 1
+  v16 = const 32
+  v17 = const 102
+  v18 = const class [0, 1]
+  v19 = call.runtime alloc(v16, v17, v18)
+  ivar.set v19, 16, v14
+  v20 = const s1
+  call.runtime raise_object(v19, v20)
+  jump b11
+b9:
+  unreachable
+b10:
+  unreachable
+b11:
+  v21 = exc.class
+  v22 = const 102
+  v23 = const 2
+  v24 = isub.wrap v21, v22
+  v25 = icmp.ult v24, v23
+  br v25, b12, b13
+b12:
+  v26 = call.runtime exc_take()
+  jump b14
+b13:
+  jump b6
+b14:
+  v27 = call.runtime exc_message(v26)
+  call.runtime puts_str(v27)
+  jump b15
+b15:
+  v28 = const 1
+  v29 = const 0
+  v30 = const 0
+  v31 = icmp.eq v29, v30
+  br v31, b16, b18
+b16:
+  v32 = const s2
+  call.runtime zero_division(v32)
+  jump b21
+b17:
+  unreachable
+b18:
+  v34 = idiv.floor.ovf v28, v29 else b19
+  jump b25(v26)
+b19:
+  v33 = const s2
+  call.runtime integer_overflow(v33)
+  jump b6
+b20:
+  unreachable
+b21:
+  v35 = exc.class
+  v36 = const 123
+  v37 = const 1
+  v38 = isub.wrap v35, v36
+  v39 = icmp.ult v38, v37
+  br v39, b22, b23
+b22:
+  v40 = call.runtime exc_take()
+  jump b24
+b23:
+  jump b6
+b24:
+  v41 = call.runtime exc_message(v40)
+  call.runtime puts_str(v41)
+  jump b25(v40)
+b25(v42: Ptr):
+  v43 = const "third"
+  v44 = const 1
+  v45 = const 32
+  v46 = const 101
+  v47 = const class [0, 1]
+  v48 = call.runtime alloc(v45, v46, v47)
+  ivar.set v48, 16, v43
+  v49 = const s3
+  call.runtime raise_object(v48, v49)
+  jump b28
+b26:
+  unreachable
+b27:
+  unreachable
+b28:
+  v50 = exc.class
+  v51 = const 101
+  v52 = const 1
+  v53 = isub.wrap v50, v51
+  v54 = icmp.ult v53, v52
+  br v54, b29, b30
+b29:
+  v55 = call.runtime exc_take()
+  jump b33(v55)
+b30:
+  v56 = const 100
+  v57 = const 1
+  v58 = isub.wrap v50, v56
+  v59 = icmp.ult v58, v57
+  br v59, b31, b32
+b31:
+  v60 = call.runtime exc_take()
+  jump b33(v60)
+b32:
+  jump b6
+b33(v61: Ptr):
+  v62 = call.runtime exc_message(v61)
+  call.runtime puts_str(v62)
+  jump b34
+b34:
+  ret
+s0: tests/programs/rescue_rebind_classes.rb:8 <main>
+s1: tests/programs/rescue_rebind_classes.rb:14 <main> (highlighted)
+s2: tests/programs/rescue_rebind_classes.rb:20 Integer#/ < tests/programs/rescue_rebind_classes.rb:20 <main>
+s3: tests/programs/rescue_rebind_classes.rb:26 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

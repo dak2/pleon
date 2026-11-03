@@ -2,9 +2,9 @@ fn main {
 b0:
   v0 = const "line one\nline two"
   v1 = const 1
-  v2 = const 24
-  v3 = const 114
-  v4 = const class [0]
+  v2 = const 32
+  v3 = const 119
+  v4 = const class [0, 1]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
   v6 = const s0

@@ -516,21 +516,50 @@ fn check_program(
             .iter()
             .flat_map(|v| v.entries.iter().flatten().cloned()),
     );
+    let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
     let units = (program.units.iter().zip(&checked))
         .map(|(s, c)| {
             let name = codegen::unit_symbol(&path_str(&s.rel));
-            mir::lower_unit(&s.unit, c, &name, &s.origin, method_symbol)
+            mir::lower_unit(&s.unit, c, &name, &s.origin, rescue, method_symbol)
         })
         .collect();
     let class_names = class_names(&env);
+    let exc_kinds = exc_kinds(&env)?;
     Ok((
         units,
         codegen::Program {
             exported,
             vtables,
             class_names,
+            rescue,
+            exc_kinds,
         },
     ))
+}
+
+// What the runtime needs to build each error it raises itself.
+fn exc_kinds(env: &types::Env) -> Result<Vec<codegen::ExcKind>, Failure> {
+    use pleon_runtime::exc::{BACKTRACE_OFFSET, MESSAGE_OFFSET};
+    let exception = env
+        .class_named("Exception")
+        .expect("the core library declares it");
+    let e = env.class(exception);
+    let at = |name: &[u8]| e.ivar(name).and_then(|i| i.offset);
+    if at(b"@message") != Some(MESSAGE_OFFSET) || at(b"@__backtrace") != Some(BACKTRACE_OFFSET) {
+        return Err(Failure::Internal(
+            "core library: Exception's layout moved".into(),
+        ));
+    }
+    Ok((pleon_runtime::EXC_KINDS.iter())
+        .map(|name| {
+            let c = env.class(env.class_named(name).expect("the core library declares it"));
+            codegen::ExcKind {
+                class_id: c.runtime_id,
+                size: c.size,
+                pointers: c.pointers.clone(),
+            }
+        })
+        .collect())
 }
 
 fn class_names(env: &types::Env) -> Vec<std::sync::Arc<str>> {
@@ -666,7 +695,7 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
         .filter(|u| !u[0].only_returns())
         .map(|u| u[0].name.clone())
         .collect();
-    cg.emit_glue(&inits, &shared.vtables, &shared.class_names, &glue)
+    cg.emit_glue(&inits, &shared, &glue)
         .map_err(internal(glue.display()))?;
     objects.push(glue);
     SystemCcLinker

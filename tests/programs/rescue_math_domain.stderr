@@ -1,0 +1,2 @@
+tests/programs/rescue_math_domain.rb:21:in 'Math.sqrt': Numerical argument is out of domain - sqrt (Math::DomainError)
+	from tests/programs/rescue_math_domain.rb:21:in '<main>'

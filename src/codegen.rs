@@ -75,6 +75,17 @@ pub struct Program {
     pub exported: FxHashSet<String>,
     pub vtables: Vec<Vtable>,
     pub class_names: Vec<std::sync::Arc<str>>,
+    // Whether raises return to look for a `rescue`, rather than exit.
+    pub rescue: bool,
+    pub exc_kinds: Vec<ExcKind>,
+}
+
+// The class of one of the errors the runtime raises, by `EXC_KINDS` order.
+#[derive(Debug)]
+pub struct ExcKind {
+    pub class_id: u32,
+    pub size: u32,
+    pub pointers: std::sync::Arc<[u32]>,
 }
 
 pub fn vtable_symbol(class: &str, method: &str) -> String {
@@ -139,6 +150,7 @@ impl Codegen {
     ) -> Result<Unit<'ctx, 'ctx>, String> {
         mir::validate_unit(funcs)?;
         let mut unit = Unit::new(ctx, "unit", &self.machine, &program.vtables);
+        unit.rescue = program.rescue;
         let fns = funcs
             .iter()
             .map(|f| unit.declare(f, &program.exported))
@@ -152,14 +164,14 @@ impl Codegen {
     pub fn emit_glue(
         &self,
         unit_inits: &[String],
-        vtables: &[Vtable],
-        class_names: &[std::sync::Arc<str>],
+        program: &Program,
         out: &Path,
     ) -> Result<(), String> {
         let ctx = Context::create();
         let mut unit = Unit::new(&ctx, "glue", &self.machine, &[]);
-        unit.define_vtables(vtables);
-        unit.define_class_names(class_names);
+        unit.define_vtables(&program.vtables);
+        unit.define_class_names(&program.class_names);
+        unit.define_exc_kinds(program);
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -177,10 +189,41 @@ impl Codegen {
             callees.push(unit.module.add_function(name, void_ty, None));
         }
         callees.push(unit.runtime(RuntimeFn::Shutdown));
+        let uncaught = program.rescue.then(|| {
+            let f = unit.module.add_function("pleon_rt_uncaught", void_ty, None);
+            unit.add_attr(f, "noreturn");
+            f
+        });
+        let class = uncaught.map(|_| unit.exc_class());
         let b = &unit.builder;
         b.position_at_end(ctx.append_basic_block(main, "entry"));
-        for f in callees {
+        let inits = callees.len() - 1;
+        for (i, f) in callees.into_iter().enumerate() {
             b.build_call(f, &[], "").map_err(err)?;
+            // Not after `pleon_rt_init` or the last: nothing raises there.
+            let (Some(report), Some(class)) = (uncaught, class) else {
+                continue;
+            };
+            if i == 0 || i == inits {
+                continue;
+            }
+            let pending = b
+                .build_load(i32t, class.as_pointer_value(), "")
+                .map_err(err)?
+                .into_int_value();
+            let raised = b
+                .build_int_compare(IntPredicate::NE, pending, i32t.const_zero(), "")
+                .map_err(err)?;
+            let (fail, next) = (
+                ctx.append_basic_block(main, "uncaught"),
+                ctx.append_basic_block(main, ""),
+            );
+            b.build_conditional_branch(raised, fail, next)
+                .map_err(err)?;
+            b.position_at_end(fail);
+            b.build_call(report, &[], "").map_err(err)?;
+            b.build_unreachable().map_err(err)?;
+            b.position_at_end(next);
         }
         b.build_return(Some(&i32t.const_zero())).map_err(err)?;
         // Not optimized: the body is a straight line of calls.
@@ -282,6 +325,8 @@ struct Unit<'ctx, 'm> {
     symbols: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
+    exc_class: Option<GlobalValue<'ctx>>,
+    rescue: bool,
     vtables: &'m [Vtable],
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
     tbaa: Tbaa<'ctx>,
@@ -371,6 +416,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             symbols: FxHashMap::default(),
             classes: FxHashMap::default(),
             gc_top: None,
+            exc_class: None,
+            rescue: false,
             vtables,
             vtable_globals: FxHashMap::default(),
             tbaa: Tbaa::new(ctx),
@@ -417,6 +464,51 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             g.set_initializer(&init);
             g.set_constant(true);
         }
+    }
+
+    fn exc_class(&mut self) -> GlobalValue<'ctx> {
+        if let Some(g) = self.exc_class {
+            return g;
+        }
+        let i32t = self.ctx.i32_type();
+        let g = self.module.add_global(i32t, None, "pleon_rt_exc_class");
+        g.set_alignment(align_of::<u32>() as u32);
+        self.exc_class = Some(g);
+        g
+    }
+
+    fn define_exc_kinds(&mut self, program: &Program) {
+        let i8t = self.ctx.i8_type();
+        let flag = self.module.add_global(i8t, None, "pleon_rescue");
+        flag.set_initializer(&i8t.const_int(u64::from(program.rescue), false));
+        flag.set_constant(true);
+        let i64t = self.ctx.i64_type();
+        let ptr = self.ptr();
+        let ty = self
+            .ctx
+            .struct_type(&[i64t.into(), i64t.into(), ptr], false);
+        let null = ptr.into_pointer_type().const_null();
+        let entries: Vec<_> = (0..pleon_runtime::EXC_KINDS.len())
+            .map(|k| match program.exc_kinds.get(k) {
+                Some(e) => {
+                    let class = self.class(&e.pointers).as_pointer_value();
+                    let id = i64t.const_int(u64::from(e.class_id), false);
+                    let size = i64t.const_int(u64::from(e.size), false);
+                    ty.const_named_struct(&[id.into(), size.into(), class.into()])
+                }
+                None => ty.const_named_struct(&[
+                    i64t.const_zero().into(),
+                    i64t.const_zero().into(),
+                    null.into(),
+                ]),
+            })
+            .collect();
+        let init = ty.const_array(&entries);
+        let table = self
+            .module
+            .add_global(init.get_type(), None, "pleon_exc_kinds");
+        table.set_initializer(&init);
+        table.set_constant(true);
     }
 
     fn gc_top(&mut self) -> GlobalValue<'ctx> {
@@ -651,8 +743,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         // Not unwinding: raising exits the process, and a Rust panic aborts at
         // the `extern "C"` boundary.
         self.add_attr(f, "nounwind");
+        // Not `noreturn` with a `rescue`: raises return to the handler.
         if rf.noreturn() {
-            self.add_attr(f, "noreturn");
+            if !self.rescue {
+                self.add_attr(f, "noreturn");
+            }
             self.add_attr(f, "cold");
         }
         // Not `willreturn` for inaccessible memory: the overflow exit lives there.
@@ -782,6 +877,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
     }
 }
 
+// Not 1:1: a raise is rare next to the calls each check follows.
+const EXC_WEIGHT: u64 = 2000;
+
 struct FnCx<'u, 'ctx, 'm> {
     unit: &'u mut Unit<'ctx, 'm>,
     f: &'u Function,
@@ -795,6 +893,8 @@ struct FnCx<'u, 'ctx, 'm> {
     unlinked: Vec<bool>,
     at: usize,
     sites: Vec<Option<GlobalValue<'ctx>>>,
+    // Values that hold `ExcPending`, so branches on them are unlikely.
+    exc_conds: FxHashSet<Value>,
 }
 
 impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
@@ -817,6 +917,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             unlinked: vec![false; f.blocks.len()],
             at: 0,
             sites: vec![None; f.sites.len()],
+            exc_conds: FxHashSet::default(),
         }
     }
 
@@ -1625,7 +1726,51 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let c = self.truthy(*cond)?;
                 let t = self.edge(then_.0, &then_.1)?;
                 let e = self.edge(else_.0, &else_.1)?;
-                self.b().build_conditional_branch(c, t, e).map_err(err)?;
+                let br = self.b().build_conditional_branch(c, t, e).map_err(err)?;
+                let unlikely_then = self.exc_conds.contains(cond) || self.f.cold.contains(&then_.0);
+                let weights = match (unlikely_then, self.f.cold.contains(&else_.0)) {
+                    (true, _) => Some((1, EXC_WEIGHT)),
+                    (false, true) => Some((EXC_WEIGHT, 1)),
+                    _ => None,
+                };
+                if let Some((w_then, w_else)) = weights {
+                    let i32t = ctx.i32_type();
+                    let weights = ctx.metadata_node(&[
+                        ctx.metadata_string("branch_weights").into(),
+                        i32t.const_int(w_then, false).into(),
+                        i32t.const_int(w_else, false).into(),
+                    ]);
+                    br.set_metadata(weights, ctx.get_kind_id("prof"))
+                        .map_err(err)?;
+                }
+            }
+            Inst::ExcPending { dst } => {
+                let g = self.unit.exc_class().as_pointer_value();
+                let i32t = ctx.i32_type();
+                let bd = self.b();
+                let class = bd.build_load(i32t, g, "").map_err(err)?.into_int_value();
+                let c = bd
+                    .build_int_compare(IntPredicate::NE, class, i32t.const_zero(), "")
+                    .map_err(err)?;
+                let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
+                self.exc_conds.insert(*dst);
+                self.set(*dst, v);
+            }
+            Inst::ExcClass { dst } => {
+                let g = self.unit.exc_class().as_pointer_value();
+                let bd = self.b();
+                let class = bd
+                    .build_load(ctx.i32_type(), g, "")
+                    .map_err(err)?
+                    .into_int_value();
+                let v = bd.build_int_z_extend(class, i64t, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::ExcClear => {
+                let g = self.unit.exc_class().as_pointer_value();
+                self.b()
+                    .build_store(g, ctx.i32_type().const_zero())
+                    .map_err(err)?;
             }
             Inst::Return { value } => {
                 self.pop_frame()?;
@@ -2211,7 +2356,7 @@ mod tests {
     }
 
     fn emit_glue(inits: &[String], opt: OptLevel) -> Result<Vec<u8>, String> {
-        emit_bytes(opt, |c, out| c.emit_glue(inits, &[], &[], out))
+        emit_bytes(opt, |c, out| c.emit_glue(inits, &Program::default(), out))
     }
 
     #[test]
@@ -2429,6 +2574,8 @@ mod tests {
         ];
         f.blocks[0].insts = insts;
         let program = Program {
+            rescue: false,
+            exc_kinds: Vec::new(),
             exported: FxHashSet::default(),
             vtables: Vec::new(),
             class_names: Vec::new(),
@@ -2535,6 +2682,8 @@ mod tests {
         );
         let funcs = [caller, Function::external(&callee, false, &decl)];
         let program = Program {
+            rescue: false,
+            exc_kinds: Vec::new(),
             exported: FxHashSet::from_iter([funcs[0].name.clone()]),
             vtables: Vec::new(),
             class_names: Vec::new(),

@@ -1486,8 +1486,16 @@ fn union(
 }
 
 fn top_level(name: &TypeNameNode<'_>) -> Option<String> {
-    let nested = name.namespace().path().iter().next().is_some();
-    (!nested).then(|| name.name().as_str().to_string())
+    let mut path = name.namespace().path().iter();
+    let id = name.name();
+    let own = id.as_str();
+    match (path.next(), path.next()) {
+        (None, _) => Some(own.to_string()),
+        (Some(RbsNode::Symbol(ns)), None) if ns.as_str() == "Math" && own == "DomainError" => {
+            Some("Math::DomainError".to_string())
+        }
+        _ => None,
+    }
 }
 
 fn location(node: &RbsNode<'_>) -> RBSLocationRange {
