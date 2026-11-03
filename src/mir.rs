@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
@@ -107,10 +108,11 @@ pub enum RuntimeFn {
     ExcFullMessage,
     ExcBacktrace,
     ExcWithMessage,
+    ArraySlice,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 60;
+    pub const COUNT: usize = 61;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -174,6 +176,7 @@ impl RuntimeFn {
             RuntimeFn::ExcFullMessage => "pleon_rt_exc_full_message",
             RuntimeFn::ExcBacktrace => "pleon_rt_exc_backtrace",
             RuntimeFn::ExcWithMessage => "pleon_rt_exc_with_message",
+            RuntimeFn::ArraySlice => "pleon_rt_array_slice",
         }
     }
 
@@ -238,6 +241,7 @@ impl RuntimeFn {
             RuntimeFn::ExcFullMessage => sig(&[Ptr, I64], Some(Ptr)).site(),
             RuntimeFn::ExcBacktrace => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::ExcWithMessage => sig(&[Ptr, Ptr], Some(Ptr)),
+            RuntimeFn::ArraySlice => sig(&[Ptr, I64, I64, I64], Some(Ptr)),
         }
     }
 
@@ -303,6 +307,7 @@ impl RuntimeFn {
                 | RuntimeFn::RangeToA
                 | RuntimeFn::ClassName
                 | RuntimeFn::ExcWithMessage
+                | RuntimeFn::ArraySlice
         )
     }
 
@@ -2872,6 +2877,32 @@ impl<'pr> Visit<'pr> for Assigned<'pr> {
         self.0.insert(node.name().as_slice());
         ruby_prism::visit_local_variable_operator_write_node(self, node);
     }
+
+    fn visit_local_variable_target_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableTargetNode<'pr>,
+    ) {
+        self.0.insert(node.name().as_slice());
+    }
+}
+
+#[derive(Clone)]
+enum Rhs<'t> {
+    Val(Option<Value>, Cow<'t, Ty>),
+    List(Vec<Rhs<'t>>),
+}
+
+type Places = FxHashMap<NodeId, (Value, Option<Value>)>;
+
+fn call_receiver<'pr>(node: &Node<'pr>) -> Node<'pr> {
+    if let Some(t) = node.as_index_target_node() {
+        return t.receiver();
+    }
+    if let Some(t) = node.as_call_target_node() {
+        return t.receiver();
+    }
+    let call = node.as_call_node().expect("a method call");
+    call.receiver().expect("checked receiver")
 }
 
 // What runs where a method yields.
@@ -3143,6 +3174,7 @@ struct Lower<'a, 'pr> {
     propagate: Option<BlockId>,
     // The class a raise being pushed is known to have.
     raising: Option<Known>,
+    preset: FxHashMap<NodeId, Option<Value>>,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
@@ -3178,6 +3210,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             retries: Vec::new(),
             propagate: None,
             raising: None,
+            preset: FxHashMap::default(),
         }
     }
 
@@ -4163,6 +4196,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(w) = node.as_local_variable_write_node() {
             let v = self.expr(&w.value());
             self.set_var(w.name().as_slice(), v);
+            return v;
+        }
+        if let Some(w) = node.as_multi_write_node() {
+            return self.multi_write(&w);
+        }
+        if let Some(&v) = (!self.preset.is_empty())
+            .then(|| self.preset.get(&NodeId::of(node)))
+            .flatten()
+        {
             return v;
         }
         if let Some(w) = node.as_constant_write_node() {
@@ -5297,8 +5339,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         overload: u32,
         operands: &[Value],
     ) -> Option<Value> {
-        let call = node.as_call_node().expect("a Hash method is a call");
-        let Ty::Hash(kv) = self.ty(&call.receiver().expect("checked receiver")) else {
+        let Ty::Hash(kv) = self.ty(&call_receiver(node)) else {
             unreachable!("checked Hash receiver")
         };
         let out = self.ty(node);
@@ -6553,8 +6594,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // is one add; only padding and errors go out of line.
     fn array_set(&mut self, node: &Node<'pr>, operands: &[Value]) -> Value {
         let (arr, index, val) = (operands[0], operands[1], operands[2]);
-        let call = node.as_call_node().expect("`[]=` is a call");
-        let recv = call.receiver().expect("checked receiver");
+        let recv = call_receiver(node);
         let pad = matches!(self.ty(&recv), Ty::Array(e) if e.has_nil());
         self.array_store(arr, index, val, pad);
         val
@@ -6811,7 +6851,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 })
             }
         };
-        // Not two signed checks: a negative index is a huge unsigned one.
+        let reported = reported.unwrap_or(index);
+        let pop = method == MethodId::ARRAY_POP;
+        self.get_or_nil([arr, len, index, reported], elem, opt, pop)
+    }
+
+    // Not two signed checks: a negative index is a huge unsigned one.
+    fn get_or_nil(
+        &mut self,
+        [arr, len, index, reported]: [Value; 4],
+        elem: &Ty,
+        opt: &Ty,
+        pop: bool,
+    ) -> Option<Value> {
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
             op: CmpOp::Ult,
@@ -6822,7 +6874,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let before = self.vars.clone();
         self.cur = t;
         let x = self.value(elem.repr(), |dst| Inst::ArrayGet { dst, arr, index });
-        if method == MethodId::ARRAY_POP {
+        if pop {
             self.push(Inst::ArraySetLen { arr, len: index });
         }
         let x = self.coerce(Some(x), elem, opt);
@@ -6831,7 +6883,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let nil = match opt.has_nil() {
             true => self.coerce(None, &Ty::Nil, opt),
             false => {
-                let args = self.sited(smallvec![reported.unwrap_or(index), len]);
+                let args = self.sited(smallvec![reported, len]);
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: RuntimeFn::IndexError,
@@ -6843,6 +6895,250 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let miss = self.arm(nil, Vec::new());
         self.join([hit, miss], opt.value_repr())
+    }
+
+    fn multi_write(&mut self, w: &ruby_prism::MultiWriteNode<'pr>) -> Option<Value> {
+        let targets = front::Targets::of_write(w);
+        let mut places = FxHashMap::default();
+        self.target_places(&targets, &mut places);
+        let value = w.value();
+        let (src, result) = match front::literal_list(&value) {
+            Some(list) => (self.list_src(&targets, &list), None),
+            None => {
+                let v = self.expr(&value);
+                (Rhs::Val(v, Cow::Borrowed(self.final_ty(&value))), v)
+            }
+        };
+        self.destructure(&targets, src, &places);
+        result
+    }
+
+    fn final_ty(&self, node: &Node<'pr>) -> &'a Ty {
+        let table = self.table;
+        match table.coercions.get(&NodeId::of(node)) {
+            Some(to) => to,
+            None => self.ty(node),
+        }
+    }
+
+    fn target_places(&mut self, targets: &front::Targets<'pr>, places: &mut Places) {
+        let rest = targets.rest.as_ref().and_then(|(_, t)| t.as_ref());
+        for t in targets.lefts.iter().chain(rest).chain(&targets.rights) {
+            if let Some(nested) = front::Targets::nested(t) {
+                self.target_places(&nested, places);
+            } else if let Some(i) = t.as_index_target_node() {
+                let recv = self.expr(&i.receiver()).expect("checked container");
+                let index = (i.arguments().and_then(|a| a.arguments().first())).expect("checked");
+                let index = self.expr(&index);
+                places.insert(NodeId::of(t), (recv, index));
+            } else if let Some(c) = t.as_call_target_node() {
+                let recv = self.expr(&c.receiver()).expect("checked receiver");
+                places.insert(NodeId::of(t), (recv, None));
+            }
+        }
+    }
+
+    fn list_src(
+        &mut self,
+        targets: &front::Targets<'pr>,
+        list: &ruby_prism::ArrayNode<'pr>,
+    ) -> Rhs<'a> {
+        let elements = list.elements();
+        let n = elements.len();
+        let items = (elements.iter().enumerate())
+            .map(|(i, e)| {
+                let target = match targets.slot(i, n) {
+                    front::Slot::Left(j) => Some(&targets.lefts[j]),
+                    front::Slot::Right(j) => Some(&targets.rights[j]),
+                    front::Slot::Rest | front::Slot::Drop => None,
+                };
+                let nested = target.and_then(front::Targets::nested);
+                match (nested, front::literal_list(&e)) {
+                    (Some(nested), Some(inner)) => self.list_src(&nested, &inner),
+                    _ => {
+                        let v = self.expr(&e);
+                        Rhs::Val(v, Cow::Borrowed(self.final_ty(&e)))
+                    }
+                }
+            })
+            .collect();
+        Rhs::List(items)
+    }
+
+    fn destructure(&mut self, targets: &front::Targets<'pr>, src: Rhs<'a>, places: &Places) {
+        let (l, r) = (targets.lefts.len(), targets.rights.len());
+        let mut lefts: SmallVec<[Option<Rhs<'a>>; 4]> = smallvec![None; l];
+        let mut rights: SmallVec<[Option<Rhs<'a>>; 2]> = smallvec![None; r];
+        let mut rest: Option<(Value, Ty)> = None;
+        match src {
+            Rhs::Val(v, ty) => {
+                let Some(elem) = check::array_parts(&ty) else {
+                    return self.destructure(targets, Rhs::List(vec![Rhs::Val(v, ty)]), places);
+                };
+                let arr = v.expect("an Array may be nil, a Tuple never");
+                let len = match ty.has_nil() {
+                    false => self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr }),
+                    true => self.nilable_len(arr),
+                };
+                let opt = check::elem_or_nil(elem);
+                for (i, slot) in lefts.iter_mut().enumerate() {
+                    let index = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: i as i64 });
+                    let x = self.get_or_nil([arr, len, index, index], elem, &opt, false);
+                    *slot = Some(Rhs::Val(x, Cow::Owned(opt.clone())));
+                }
+                if let Some((_, target)) = &targets.rest {
+                    let fixed = (l + r) as i64;
+                    let fixed = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: fixed });
+                    let more = self.value(Repr::I64, |dst| Inst::ISubNsw {
+                        dst,
+                        a: len,
+                        b: fixed,
+                    });
+                    let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                    let short = self.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Lt,
+                        a: more,
+                        b: zero,
+                    });
+                    let k = self.value(Repr::I64, |dst| Inst::Select {
+                        dst,
+                        cond: short,
+                        a: zero,
+                        b: more,
+                    });
+                    let start = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: l as i64 });
+                    if target.is_some() {
+                        let kind = elem.array_elem_kind().expect("checked storable");
+                        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                            dst,
+                            val: i64::from(kind),
+                        });
+                        let slice = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                            dst: Some(dst),
+                            func: RuntimeFn::ArraySlice,
+                            args: smallvec![arr, start, k, kind],
+                        });
+                        rest = Some((slice, Ty::Array(Box::new(elem.clone()))));
+                    }
+                    let base = self.value(Repr::I64, |dst| Inst::IAddNsw {
+                        dst,
+                        a: start,
+                        b: k,
+                    });
+                    for (j, slot) in rights.iter_mut().enumerate() {
+                        let j = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: j as i64 });
+                        let index =
+                            self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: base, b: j });
+                        let x = self.get_or_nil([arr, len, index, index], elem, &opt, false);
+                        *slot = Some(Rhs::Val(x, Cow::Owned(opt.clone())));
+                    }
+                }
+            }
+            Rhs::List(items) => {
+                let n = items.len();
+                let mut kept: SmallVec<[(Option<Value>, Cow<'a, Ty>); 4]> = SmallVec::new();
+                for (i, item) in items.into_iter().enumerate() {
+                    match targets.slot(i, n) {
+                        front::Slot::Left(j) => lefts[j] = Some(item),
+                        front::Slot::Right(j) => rights[j] = Some(item),
+                        front::Slot::Rest => match item {
+                            Rhs::Val(v, ty) => kept.push((v, ty)),
+                            Rhs::List(_) => unreachable!("only a nested target takes a list"),
+                        },
+                        front::Slot::Drop => {}
+                    }
+                }
+                if let Some((splat, Some(_))) = &targets.rest {
+                    let arr = self.rest_array(splat, &kept);
+                    rest = Some((arr, self.ty(splat).clone()));
+                }
+            }
+        }
+        let nil = || Rhs::Val(None, Cow::Owned(Ty::Nil));
+        for (t, src) in targets.lefts.iter().zip(lefts) {
+            self.bind(t, src.unwrap_or_else(nil), places);
+        }
+        if let (Some((_, Some(t))), Some((v, ty))) = (&targets.rest, rest) {
+            self.bind(t, Rhs::Val(Some(v), Cow::Owned(ty)), places);
+        }
+        for (t, src) in targets.rights.iter().zip(rights) {
+            self.bind(t, src.unwrap_or_else(nil), places);
+        }
+    }
+
+    fn nilable_len(&mut self, arr: Value) -> Value {
+        let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: arr });
+        let (t, e) = self.split(nil);
+        let before = self.vars.clone();
+        self.cur = t;
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let empty = self.arm(Some(zero), before);
+        self.cur = e;
+        let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let full = self.arm(Some(len), Vec::new());
+        self.join([empty, full], Some(Repr::I64))
+            .expect("both arms are live")
+    }
+
+    fn rest_array(&mut self, splat: &Node<'pr>, items: &[(Option<Value>, Cow<'a, Ty>)]) -> Value {
+        let Ty::Array(elem) = self.ty(splat) else {
+            unreachable!("checked rest")
+        };
+        let vals: SmallVec<[Value; 4]> = (items.iter())
+            .map(|(v, ty)| self.coerce(*v, ty, elem).expect("checked storable"))
+            .collect();
+        let kind = elem.array_elem_kind().expect("checked storable");
+        let len = vals.len() as i64;
+        let len = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: len });
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(kind),
+        });
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArrayNew,
+            args: smallvec![len, kind],
+        });
+        for (index, &val) in vals.iter().enumerate() {
+            let index = index as u32;
+            self.push(Inst::ArrayInit { arr, index, val });
+        }
+        arr
+    }
+
+    fn bind(&mut self, target: &Node<'pr>, src: Rhs<'a>, places: &Places) {
+        if let Some(nested) = front::Targets::nested(target) {
+            return self.destructure(&nested, src, places);
+        }
+        let Rhs::Val(v, ty) = src else {
+            unreachable!("only a nested target takes a list")
+        };
+        let table = self.table;
+        let id = NodeId::of(target);
+        if let Some(t) = target.as_local_variable_target_node() {
+            let v = match table.coercions.get(&id) {
+                Some(to) => self.coerce(v, &ty, to),
+                None => v,
+            };
+            self.set_var(t.name().as_slice(), v);
+        } else if target.as_instance_variable_target_node().is_some() {
+            let v = match table.coercions.get(&id) {
+                Some(to) => self.coerce(v, &ty, to),
+                None => v,
+            };
+            self.ivar_set(target, v);
+        } else {
+            let (recv, index) = places[&id];
+            self.preset.insert(id, v);
+            let v = self.expr(target);
+            let mut vals: SmallVec<[Option<Value>; 2]> = SmallVec::new();
+            if target.as_index_target_node().is_some() {
+                vals.push(index);
+            }
+            vals.push(v);
+            self.call_resolved(target, smallvec![recv], &vals);
+        }
     }
 
     fn split(&mut self, cond: Value) -> (BlockId, BlockId) {
@@ -7408,6 +7704,7 @@ pub mod tests {
         RuntimeFn::ExcFullMessage,
         RuntimeFn::ExcBacktrace,
         RuntimeFn::ExcWithMessage,
+        RuntimeFn::ArraySlice,
     ];
 
     #[test]

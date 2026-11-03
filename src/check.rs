@@ -917,6 +917,7 @@ pub fn collect<'a, 'u>(
         block_param: None,
         subst: None,
         keyword_tys: FxHashMap::default(),
+        preset: FxHashMap::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1173,6 +1174,9 @@ struct Checker<'a, 'u> {
     // Not checked twice: a keyword value checked to bind type parameters is
     // reused when the arguments are matched with the parameters.
     keyword_tys: FxHashMap<NodeId, Option<Ty>>,
+    // Not a node of its own: a multiple assignment target passes the value it
+    // got to `[]=` or a writer as if it were the argument.
+    preset: FxHashMap<NodeId, Ty>,
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -1248,6 +1252,11 @@ impl<'pr> Visit<'pr> for Callees<'pr> {
             },
         });
         ruby_prism::visit_call_node(self, node);
+    }
+
+    fn visit_call_target_node(&mut self, node: &ruby_prism::CallTargetNode<'pr>) {
+        self.0.push(Callee::Explicit(node.name().as_slice()));
+        ruby_prism::visit_call_target_node(self, node);
     }
 
     fn visit_super_node(&mut self, node: &ruby_prism::SuperNode<'pr>) {
@@ -2249,6 +2258,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.read(node, r.name().as_slice())?
             } else if let Some(w) = node.as_local_variable_write_node() {
                 self.local_write(node, w.name().as_slice(), w.value())?
+            } else if let Some(w) = node.as_multi_write_node() {
+                self.multi_write(node, &w, used)?
+            } else if let Some(ty) = (!self.preset.is_empty())
+                .then(|| self.preset.get(&NodeId::of(node)))
+                .flatten()
+            {
+                ty.clone()
             } else if let Some(w) = node.as_constant_write_node() {
                 let name = w.name().as_slice();
                 let taken = self.assigned_elsewhere(name);
@@ -4649,6 +4665,292 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(held)
     }
 
+    // Not a Tuple yet: targets get the values one by one, so a literal list
+    // on the right needs no array.
+    fn multi_write(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::MultiWriteNode<'_>,
+        used: bool,
+    ) -> Option<Ty> {
+        let targets = front::Targets::of_write(w);
+        self.target_receivers(&targets)?;
+        let value = w.value();
+        let (src, ty) = match front::literal_list(&value) {
+            Some(list) => {
+                if used {
+                    return self.error(
+                        node,
+                        "the value of a multiple assignment from a list is not supported yet",
+                    );
+                }
+                (self.list_src(&targets, &list)?, Ty::Nil)
+            }
+            None => {
+                let ty = self.expr(&value, true)?;
+                (Src::Val(ty.clone()), ty)
+            }
+        };
+        self.destructure(&targets, src)?;
+        Some(ty)
+    }
+
+    fn target_receivers(&mut self, targets: &front::Targets<'_>) -> Option<()> {
+        let rest = targets.rest.as_ref().and_then(|(_, t)| t.as_ref());
+        let mut ok = true;
+        for t in targets.lefts.iter().chain(rest).chain(&targets.rights) {
+            if let Some(nested) = front::Targets::nested(t) {
+                ok &= self.target_receivers(&nested).is_some();
+            } else if let Some(i) = t.as_index_target_node() {
+                ok &= self.expr(&i.receiver(), true).is_some();
+            } else if let Some(c) = t.as_call_target_node() {
+                ok &= self.expr(&c.receiver(), true).is_some();
+            }
+        }
+        ok.then_some(())
+    }
+
+    fn list_src(
+        &mut self,
+        targets: &front::Targets<'_>,
+        list: &ruby_prism::ArrayNode<'_>,
+    ) -> Option<Src> {
+        let elements = list.elements();
+        let n = elements.len();
+        let mut items = Vec::with_capacity(n);
+        let mut ok = true;
+        for (i, e) in elements.iter().enumerate() {
+            let target = match targets.slot(i, n) {
+                front::Slot::Left(j) => Some(&targets.lefts[j]),
+                front::Slot::Right(j) => Some(&targets.rights[j]),
+                front::Slot::Rest | front::Slot::Drop => None,
+            };
+            let nested = target.and_then(front::Targets::nested);
+            let item = match (nested, front::literal_list(&e)) {
+                (Some(nested), Some(inner)) => self.list_src(&nested, &inner),
+                _ => {
+                    // Not `T?` for `a[i], a[j] = a[j], a[i]`: the store could not
+                    // take nil, so the read raises outside like `fetch`.
+                    let into_index = target.is_some_and(|t| t.as_index_target_node().is_some());
+                    if into_index
+                        && e.as_call_node()
+                            .is_some_and(|c| c.name().as_slice() == b"[]")
+                    {
+                        self.fetch_read = Some(NodeId::of(&e));
+                    }
+                    let want = target.and_then(|t| self.target_want(t));
+                    let ty = match want {
+                        Some(want) => self.expr_want(&e, &want),
+                        None => self.expr(&e, true),
+                    };
+                    self.fetch_read = None;
+                    ty.map(Src::Val)
+                }
+            };
+            match item {
+                Some(item) => items.push(item),
+                None => ok = false,
+            }
+        }
+        ok.then_some(Src::List(items))
+    }
+
+    fn target_want(&self, target: &Node<'_>) -> Option<Ty> {
+        if let Some(t) = target.as_local_variable_target_node() {
+            let i = *self.locals.index.get(t.name().as_slice())?;
+            return self.locals.types[i].clone();
+        }
+        let t = target.as_instance_variable_target_node()?;
+        let c = self.class?;
+        Some(self.env.class(c).ivar(t.name().as_slice())?.ty.clone())
+    }
+
+    fn destructure(&mut self, targets: &front::Targets<'_>, src: Src) -> Option<()> {
+        let (l, r) = (targets.lefts.len(), targets.rights.len());
+        let mut lefts: SmallVec<[Option<Src>; 4]> = smallvec::smallvec![None; l];
+        let mut rights: SmallVec<[Option<Src>; 2]> = smallvec::smallvec![None; r];
+        let rest_ty = match src {
+            Src::Val(ty) => match array_parts(&ty) {
+                Some(elem) => {
+                    let one = elem_or_nil(elem);
+                    for slot in lefts.iter_mut().chain(rights.iter_mut()) {
+                        *slot = Some(Src::Val(one.clone()));
+                    }
+                    Some(Ty::Array(Box::new(elem.clone())))
+                }
+                None => return self.destructure(targets, Src::List(vec![Src::Val(ty)])),
+            },
+            Src::List(items) => {
+                let n = items.len();
+                let all: SmallVec<[Ty; 4]> = (items.iter())
+                    .filter_map(|i| match i {
+                        Src::Val(ty) if *ty != Ty::Nil => Some(ty.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let mut rest: SmallVec<[Ty; 4]> = SmallVec::new();
+                for (i, item) in items.into_iter().enumerate() {
+                    match targets.slot(i, n) {
+                        front::Slot::Left(j) => lefts[j] = Some(item),
+                        front::Slot::Right(j) => rights[j] = Some(item),
+                        front::Slot::Rest => match item {
+                            Src::Val(ty) => rest.push(ty),
+                            Src::List(_) => unreachable!("only a nested target takes a list"),
+                        },
+                        front::Slot::Drop => {}
+                    }
+                }
+                match &targets.rest {
+                    Some((splat, Some(target))) => Some(self.rest_ty(splat, target, rest, &all)?),
+                    _ => None,
+                }
+            }
+        };
+        let mut ok = true;
+        for (t, src) in targets.lefts.iter().zip(lefts) {
+            ok &= self.bind(t, src.unwrap_or(Src::Val(Ty::Nil))).is_some();
+        }
+        if let (Some((_, Some(t))), Some(ty)) = (&targets.rest, rest_ty) {
+            ok &= self.bind(t, Src::Val(ty)).is_some();
+        }
+        for (t, src) in targets.rights.iter().zip(rights) {
+            ok &= self.bind(t, src.unwrap_or(Src::Val(Ty::Nil))).is_some();
+        }
+        ok.then_some(())
+    }
+
+    fn rest_ty(
+        &mut self,
+        splat: &Node<'_>,
+        target: &Node<'_>,
+        items: SmallVec<[Ty; 4]>,
+        all: &[Ty],
+    ) -> Option<Ty> {
+        // Not an error for an empty rest: Ruby gives `[]`, typed by what the
+        // target holds or else by the values beside it.
+        let elem = if items.is_empty() {
+            match self.target_want(target) {
+                Some(Ty::Array(elem)) => *elem,
+                _ if !all.is_empty() => self.env.union(all.iter().cloned()),
+                _ => {
+                    return self.error(
+                        splat,
+                        "the rest is always empty here, so its element type is unknown",
+                    );
+                }
+            }
+        } else {
+            self.env.union(items)
+        };
+        if elem.array_elem_kind().is_none() || elem.untaggable() {
+            let msg = format!(
+                "the rest would hold {}, which an Array cannot hold yet",
+                self.env.ruby_name(&elem)
+            );
+            return self.error(splat, msg);
+        }
+        let ty = Ty::Array(Box::new(elem));
+        record(&mut self.checked.table.node_types, splat, ty.clone());
+        Some(ty)
+    }
+
+    fn bind(&mut self, target: &Node<'_>, src: Src) -> Option<()> {
+        if let Some(nested) = front::Targets::nested(target) {
+            return self.destructure(&nested, src);
+        }
+        let Src::Val(ty) = src else {
+            unreachable!("only a nested target takes a list")
+        };
+        if let Some(t) = target.as_local_variable_target_node() {
+            self.local_target(target, t.name().as_slice(), ty)?;
+        } else if let Some(t) = target.as_instance_variable_target_node() {
+            let name = t.name().as_slice();
+            let c = self.class.expect("validated ivar is in a class");
+            let ty = match self.env.class(c).ivar(name) {
+                Some(ivar) => {
+                    let want = ivar.ty.clone();
+                    self.fit_target(target, ty, want)?
+                }
+                None => ty,
+            };
+            self.ivar(target, name)?;
+            self.assign(target, name, Some(ty))?;
+        } else if let Some(t) = target.as_index_target_node() {
+            let recv = t.receiver();
+            let recv_ty = self.checked.table.node_types[&NodeId::of(&recv)].clone();
+            let index = (t.arguments().and_then(|a| a.arguments().first())).expect("validated");
+            self.preset.insert(NodeId::of(target), ty);
+            let args = [index, t.as_node()];
+            self.call(target, "[]=", Some(recv_ty), false, &args, false)?;
+        } else if let Some(t) = target.as_call_target_node() {
+            let recv = t.receiver();
+            let recv_ty = self.checked.table.node_types[&NodeId::of(&recv)].clone();
+            let explicit_self = recv.as_self_node().is_some();
+            let name = String::from_utf8_lossy(t.name().as_slice());
+            self.preset.insert(NodeId::of(target), ty);
+            let args = [t.as_node()];
+            self.call(target, &name, Some(recv_ty), explicit_self, &args, false)?;
+        } else {
+            unreachable!("validated target")
+        }
+        Some(())
+    }
+
+    fn fit_target(&mut self, target: &Node<'_>, got: Ty, want: Ty) -> Option<Ty> {
+        if got == want {
+            return Some(got);
+        }
+        if self.env.fits(&got, &want) {
+            self.widen(NodeId::of(target), want.clone());
+            return Some(want);
+        }
+        let msg = format!(
+            "type mismatch: the target holds {}, got {}",
+            self.env.ruby_name(&want),
+            self.env.ruby_name(&got)
+        );
+        self.error(target, msg)
+    }
+
+    fn local_target(&mut self, target: &Node<'_>, name: &[u8], got: Ty) -> Option<Ty> {
+        let held = (self.locals.index.get(name)).and_then(|&i| self.locals.types[i].clone());
+        let lift = held
+            .is_none()
+            .then(|| self.lifting_position(name))
+            .flatten();
+        let ty = match (&held, lift) {
+            (Some(want), _) if self.env.fits(&got, want) => {
+                self.fit_target(target, got.clone(), want.clone())?
+            }
+            (None, Some(at)) => {
+                let nilable = self.env.union([got.clone(), Ty::Nil]);
+                if nilable.untaggable() {
+                    got.clone()
+                } else {
+                    if nilable != got {
+                        self.widen(NodeId::of(target), nilable.clone());
+                    }
+                    self.lifting[at].declared = Some((usize::MAX, nilable.clone()));
+                    nilable
+                }
+            }
+            _ => got.clone(),
+        };
+        let held = self.assign(target, name, Some(ty))?;
+        if let Some(Lift {
+            declared: Some((i, _)),
+            ..
+        }) = self.lifting.iter_mut().find(|l| &*l.name == name)
+        {
+            *i = self.locals.index[name];
+        }
+        if got != held {
+            let i = self.locals.index[name];
+            self.narrow(i, Some(got));
+        }
+        Some(held)
+    }
+
     // Not narrowed to bare nil: it has no value to unbox, and `puts x` on it
     // would refuse a program that was accepted before.
     // Not narrowed when a lambda assigns it: calling the lambda anywhere could
@@ -5599,6 +5901,31 @@ fn unify(want: &Ty, got: &Ty, map: &mut Vec<(TyVarId, Ty)>) {
     }
 }
 
+#[derive(Clone)]
+enum Src {
+    Val(Ty),
+    List(Vec<Src>),
+}
+
+pub fn array_parts(ty: &Ty) -> Option<&Ty> {
+    match ty {
+        Ty::Array(elem) => Some(elem),
+        Ty::Union(m) if m.len() == 2 && ty.has_nil() => match m.iter().find(|t| **t != Ty::Nil) {
+            Some(Ty::Array(elem)) => Some(elem),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// Not `Float?`: no union holds a Float, so a missing one raises as `[]` does.
+pub fn elem_or_nil(elem: &Ty) -> Ty {
+    match elem {
+        Ty::Float => Ty::Float,
+        _ => Ty::union([elem.clone(), Ty::Nil]),
+    }
+}
+
 fn innermost<'pr>(node: Node<'pr>) -> Node<'pr> {
     match node.as_parentheses_node().and_then(|p| front::inner(&p)) {
         Some(inner) => innermost(inner),
@@ -5750,6 +6077,20 @@ impl<'pr> Visit<'pr> for Captures {
         self.reach(node.name().as_slice(), node.depth(), true);
         ruby_prism::visit_local_variable_operator_write_node(self, node);
     }
+
+    fn visit_local_variable_target_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableTargetNode<'pr>,
+    ) {
+        self.reach(node.name().as_slice(), node.depth(), true);
+    }
+
+    fn visit_instance_variable_target_node(
+        &mut self,
+        _: &ruby_prism::InstanceVariableTargetNode<'pr>,
+    ) {
+        self.use_self();
+    }
 }
 
 #[derive(Default)]
@@ -5776,6 +6117,13 @@ impl<'pr> Visit<'pr> for Writes<'pr> {
     ) {
         self.0.push(node.name().as_slice());
         ruby_prism::visit_local_variable_operator_write_node(self, node);
+    }
+
+    fn visit_local_variable_target_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableTargetNode<'pr>,
+    ) {
+        self.0.push(node.name().as_slice());
     }
 }
 

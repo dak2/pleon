@@ -1,0 +1,16 @@
+class MasgnPair
+  attr_accessor left: Integer
+  attr_accessor right: Integer
+
+  def initialize: (Integer left, Integer right) -> void
+  def swap: () -> void
+  def flip: () -> void
+  def sum: () -> Integer
+end
+
+class MasgnCounter
+  attr_reader count: Integer?
+
+  def initialize: () -> void
+  def take: (Array[Integer] xs) -> void
+end
