@@ -127,6 +127,7 @@ impl MethodId {
     pub const INTEGER_SUCC: MethodId = MethodId(91);
     pub const INTEGER_PRED: MethodId = MethodId(92);
     pub const ARRAY_NEW: MethodId = MethodId(93);
+    pub const EXCEPTION_MESSAGE: MethodId = MethodId(94);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -561,12 +562,29 @@ pub enum RaiseSource {
     // ivar when `new` would run exactly that, so lowering can store to it.
     Built { skip: usize, message: Option<u32> },
     Object,
+    Current,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaiseInfo {
     pub source: RaiseSource,
     pub highlight: bool,
+    // The run-time class ID when the raised class is known exactly.
+    pub exact: Option<u32>,
+}
+
+// The classes one `rescue` clause catches, as run-time ID ranges, and which
+// of the runtime's own errors (`pleon_runtime::EXC_KINDS`) are among them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RescueInfo {
+    pub ranges: SmallVec<[(u32, u32); 2]>,
+    pub kinds: u32,
+}
+
+impl RescueInfo {
+    pub fn catches(&self, class_id: u32) -> bool {
+        (self.ranges.iter()).any(|&(lo, hi)| (lo..hi).contains(&class_id))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -620,6 +638,8 @@ pub struct UnitTable {
     pub instances: Vec<Instance>,
 }
 
+pub type Lifted = (Rc<[u8]>, Ty);
+
 #[derive(Debug, Default)]
 pub struct TypeTable {
     pub node_types: FxHashMap<NodeId, Ty>,
@@ -628,6 +648,8 @@ pub struct TypeTable {
     pub ivars: FxHashMap<NodeId, u32>,
     pub news: FxHashMap<NodeId, NewInfo>,
     pub raises: FxHashMap<NodeId, RaiseInfo>,
+    // `rescue` clauses and `rescue` modifiers.
+    pub rescues: FxHashMap<NodeId, RescueInfo>,
     // Calls whose block has a `break`: whether its value is the call's.
     pub breaks: FxHashMap<NodeId, bool>,
     // Range iterations whose value is used, so a literal range needs an object.
@@ -637,6 +659,9 @@ pub struct TypeTable {
     // Locals a lambda shares with the scope that owns them, by that scope's
     // node: they live in cells, created where the scope starts.
     pub cells: FxHashMap<NodeId, Vec<Cell>>,
+    // Per `begin`: the locals its clauses may read before the body assigned
+    // them, with the nilable type each holds.
+    pub lifted: FxHashMap<NodeId, Vec<Lifted>>,
     // Expressions whose value widens to a union, keyed by the innermost node.
     pub coercions: FxHashMap<NodeId, Ty>,
     // Local reads narrowed from their declared union: (declared, narrowed).
@@ -787,6 +812,9 @@ pub fn collect<'a, 'u>(
         params: SmallVec::new(),
         captures: Captures::default(),
         inferring: false,
+        lifting: Vec::new(),
+        handling: None,
+        rescue_bound: FxHashSet::default(),
         block_param: None,
         subst: None,
         keyword_tys: FxHashMap::default(),
@@ -1035,6 +1063,9 @@ struct Checker<'a, 'u> {
     captures: Captures,
     // Inside a lambda whose return type comes from its body.
     inferring: bool,
+    lifting: Vec<Lift>,
+    handling: Option<Ty>,
+    rescue_bound: FxHashSet<usize>,
     // The current method's `&blk` parameter.
     block_param: Option<&'a [u8]>,
     // The generic method instance being checked, and its type arguments.
@@ -1042,6 +1073,14 @@ struct Checker<'a, 'u> {
     // Not checked twice: a keyword value checked to bind type parameters is
     // reused when the arguments are matched with the parameters.
     keyword_tys: FxHashMap<NodeId, Option<Ty>>,
+}
+
+// A local a `begin`'s clauses read that its body is the first to assign: it
+// is nil until then, so it is declared nilable.
+struct Lift {
+    scope: NodeId,
+    name: Rc<[u8]>,
+    declared: Option<(usize, Ty)>,
 }
 
 // The `next`s and `break`s of the innermost loop or block, by offset.
@@ -1059,6 +1098,15 @@ struct JumpOut {
 }
 
 type BlockOutcome = (Option<Ty>, Vec<JumpOut>);
+
+// One way out of a `begin`: what it leaves in the locals, and its value.
+struct Exit<'n> {
+    defined: Vec<bool>,
+    narrow: Narrow,
+    reachable: bool,
+    ty: Option<Ty>,
+    last: Option<Node<'n>>,
+}
 
 struct CallSite<'a, 'n> {
     node: &'a Node<'n>,
@@ -1508,9 +1556,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             self.assign(node, p.name, ty);
         }
-        let body = def.body().and_then(|b| b.as_statements_node());
-        let body = body.filter(|_| unblocked.is_none());
-        let ty = self.statements(body, !decl.void, (!decl.void).then_some(&decl.sig.ret));
+        let want = (!decl.void).then_some(&decl.sig.ret);
+        let ty = match def.body().filter(|_| unblocked.is_none()) {
+            Some(b) if b.as_begin_node().is_some() => self.expr_as(&b, !decl.void, want),
+            b => self.statements(b.and_then(|b| b.as_statements_node()), !decl.void, want),
+        };
         if let Some(ty) = ty
             .filter(|ty| unblocked.is_none() && self.reachable && !decl.void && ty != &decl.sig.ret)
         {
@@ -1816,8 +1866,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             .map(|c| c.name())
             .filter(|name| !self.locals.index.contains_key(name.as_slice()));
         let (c, source) = match args {
+            [] if self.handling.is_some() => (
+                self.handled_class().expect("checked above"),
+                RaiseSource::Current,
+            ),
             [] => {
-                let msg = "`raise` without arguments is only supported in `rescue` (not yet)";
+                let msg = "`raise` without arguments is only supported in a `rescue` clause";
                 return self.error(node, msg);
             }
             [_, rest @ ..] if class.is_some() && rest.len() <= 1 => {
@@ -1875,10 +1929,15 @@ impl<'a, 'u> Checker<'a, 'u> {
             .iter()
             .filter_map(|n| env.class_named(n))
             .any(|base| env.is_subclass(c, base));
+        let exact = matches!(source, RaiseSource::Built { .. }).then(|| env.class(c).runtime_id);
         record(
             &mut self.checked.table.raises,
             node,
-            RaiseInfo { source, highlight },
+            RaiseInfo {
+                source,
+                highlight,
+                exact,
+            },
         );
         self.reachable = false;
         Some(Ty::Nil)
@@ -1895,6 +1954,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             return None;
         }
         self.env.class(exception).ivar(b"@message")?.offset
+    }
+
+    fn handled_class(&self) -> Option<ClassId> {
+        match self.handling {
+            Some(Ty::Instance(c, _)) => Some(c),
+            _ => None,
+        }
     }
 
     fn is_exception(&self, c: ClassId) -> bool {
@@ -2133,6 +2199,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.loop_(&n.predicate(), n.statements(), false)?
             } else if let Some(n) = node.as_until_node() {
                 self.loop_(&n.predicate(), n.statements(), true)?
+            } else if let Some(begin) = node.as_begin_node() {
+                self.begin_(node, &begin, used, want)?
+            } else if let Some(n) = node.as_rescue_modifier_node() {
+                self.rescue_modifier(node, &n, used, want)?
+            } else if node.as_global_variable_read_node().is_some() {
+                match &self.handling {
+                    Some(t) => t.clone(),
+                    None => return self.error(node, "`$!` is only supported in a `rescue` clause"),
+                }
+            } else if node.as_retry_node().is_some() {
+                self.reachable = false;
+                Ty::Nil
             } else if let Some(ret) = node.as_return_node() {
                 self.return_(node, &ret)?
             } else if let Some(y) = node.as_yield_node() {
@@ -3072,6 +3150,14 @@ impl<'a, 'u> Checker<'a, 'u> {
                 env.ruby_name(r)
             );
             return self.error(node, msg);
+        } else if let (Some(Ty::Instance(c, _)), "message", []) = (&site.receiver, name, args)
+            && self.is_exception(*c)
+        {
+            (
+                MethodId::EXCEPTION_MESSAGE,
+                0,
+                self.sigs.get(None, &Ty::String),
+            )
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
             return self.error(node, msg);
@@ -4272,9 +4358,27 @@ impl<'a, 'u> Checker<'a, 'u> {
             .index
             .get(name)
             .and_then(|&i| self.locals.types[i].clone());
+        let lift = (held.is_none() && annotated.is_none())
+            .then(|| self.lifting_position(name))
+            .flatten();
         let ty = match annotated.as_ref().or(held.as_ref()) {
             Some(want) => self.expr_want(&value, want),
             None => self.expr(&value, true),
+        };
+        let ty = match (lift, ty) {
+            (Some(at), Some(t)) => {
+                let nilable = self.env.union([t.clone(), Ty::Nil]);
+                if nilable.untaggable() {
+                    Some(t)
+                } else {
+                    if nilable != t {
+                        self.coerce(&value, nilable.clone());
+                    }
+                    self.lifting[at].declared = Some((usize::MAX, nilable.clone()));
+                    Some(nilable)
+                }
+            }
+            (_, ty) => ty,
         };
         if let (Some(want), Some(got)) = (&annotated, &ty) {
             if want != got {
@@ -4288,6 +4392,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
         }
         let held = self.assign(node, name, ty)?;
+        if let Some(Lift {
+            declared: Some((i, _)),
+            ..
+        }) = self.lifting.iter_mut().find(|l| &*l.name == name)
+        {
+            *i = self.locals.index[name];
+        }
         // The value's own type, before it widened to the local's.
         let value = self
             .checked
@@ -4324,6 +4435,45 @@ impl<'a, 'u> Checker<'a, 'u> {
         for (i, ty) in facts {
             self.narrow(*i, Some(ty.clone()));
         }
+    }
+
+    fn lifting_position(&self, name: &[u8]) -> Option<usize> {
+        let scope = self.scope();
+        (self.lifting.iter())
+            .position(|l| l.scope == scope && &*l.name == name && l.declared.is_none())
+    }
+
+    fn lift_candidates(&self, begin: &ruby_prism::BeginNode<'_>) -> Vec<Rc<[u8]>> {
+        let mut reads = Reads::default();
+        let mut clause = begin.rescue_clause();
+        while let Some(r) = clause {
+            reads.visit(&r.as_node());
+            clause = r.subsequent();
+        }
+        if let Some(e) = begin.ensure_clause() {
+            reads.visit(&e.as_node());
+        }
+        if reads.0.is_empty() {
+            return Vec::new();
+        }
+        let mut writes = Writes::default();
+        if let Some(s) = begin.statements() {
+            writes.visit(&s.as_node());
+        }
+        if let Some(e) = begin.else_clause() {
+            writes.visit(&e.as_node());
+        }
+        let scope = self.scope();
+        let mut names: Vec<Rc<[u8]>> = Vec::new();
+        for name in writes.0 {
+            let name: Rc<[u8]> = Rc::from(name);
+            let fresh = !self.locals.index.contains_key(&name)
+                && !self.captures.written.contains(&(Rc::clone(&name), scope));
+            if fresh && reads.0.contains(&&*name) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
     }
 
     fn forget_writes(&mut self, node: &Node<'_>) {
@@ -4723,6 +4873,354 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(joined)
     }
 
+    // Not the locals the body assigns at a `rescue`: a raise may come before
+    // any of them, so each clause starts from what held at `begin`.
+    fn begin_(
+        &mut self,
+        node: &Node<'_>,
+        begin: &ruby_prism::BeginNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let ensure = begin.ensure_clause();
+        if begin.rescue_clause().is_none() && ensure.is_none() {
+            return self.statements(begin.statements(), used, want);
+        }
+        if front::retries(begin) {
+            // Not narrowed at the start: `retry` runs it again after the clauses' writes.
+            self.forget_writes(node);
+        }
+        let entry = self.locals.defined.clone();
+        let (reachable, narrow) = (self.reachable, self.locals.narrow.clone());
+        let lifts = self.lift_candidates(begin);
+        let kept = self.lifting.len();
+        let scope = self.scope();
+        self.lifting.extend(lifts.into_iter().map(|name| Lift {
+            scope,
+            name,
+            declared: None,
+        }));
+        let else_ = || begin.else_clause().and_then(|e| e.statements());
+        let (t, last_main) = match else_() {
+            Some(e) => {
+                let body = self.statements(begin.statements(), false, None);
+                (
+                    body.and(self.statements(Some(e), used, want)),
+                    last(else_()),
+                )
+            }
+            None => (
+                self.statements(begin.statements(), used, want),
+                last(begin.statements()),
+            ),
+        };
+        let lifted: Vec<(Rc<[u8]>, usize, Ty)> = self
+            .lifting
+            .drain(kept..)
+            .filter_map(|l| {
+                let (i, t) = l.declared?;
+                Some((l.name, i, t))
+            })
+            .collect();
+        let mut entry = entry;
+        for (_, i, _) in &lifted {
+            if entry.len() <= *i {
+                entry.resize(*i + 1, false);
+            }
+            entry[*i] = true;
+        }
+        if !lifted.is_empty() {
+            let table = lifted.iter().map(|(n, _, t)| (Rc::clone(n), t.clone()));
+            let table = table.collect();
+            self.checked.table.lifted.insert(NodeId::of(node), table);
+        }
+        let mut exits = vec![self.exit(t, last_main)];
+        let body = begin.statements().map(|s| s.as_node());
+        let mut clause = begin.rescue_clause();
+        while let Some(r) = clause {
+            self.locals.defined.clone_from(&entry);
+            (self.reachable, self.locals.narrow) = (reachable, narrow.clone());
+            if let Some(b) = &body {
+                self.forget_writes(b);
+            }
+            let t = self.rescue_clause(&r, begin, used, want);
+            exits.push(self.exit(t, last(r.statements())));
+            clause = r.subsequent();
+        }
+        let ty = self.join_exits(node, exits, used, want);
+        let Some(e) = ensure else {
+            return ty;
+        };
+        self.ensure(node, &e, &entry, reachable, &narrow).and(ty)
+    }
+
+    // Not a value: `ensure` runs on every way out, and the `begin` gives what
+    // its body or a clause gave.
+    fn ensure(
+        &mut self,
+        node: &Node<'_>,
+        ensure: &ruby_prism::EnsureNode<'_>,
+        entry: &[bool],
+        reachable: bool,
+        narrow: &Narrow,
+    ) -> Option<()> {
+        let after = std::mem::replace(&mut self.locals.defined, entry.to_vec());
+        let joined = std::mem::replace(&mut self.locals.narrow, narrow.clone());
+        let left = std::mem::replace(&mut self.reachable, reachable);
+        self.forget_writes(node);
+        let ok = self.statements(ensure.statements(), false, None).is_some();
+        let ensured = std::mem::replace(&mut self.locals.defined, after);
+        for (i, _) in (ensured.iter().enumerate())
+            .filter(|&(i, &d)| d && !entry.get(i).copied().unwrap_or(false))
+        {
+            if self.locals.defined.len() <= i {
+                self.locals.defined.resize(i + 1, false);
+            }
+            self.locals.defined[i] = true;
+        }
+        self.locals.narrow = joined;
+        self.forget_writes(&ensure.as_node());
+        self.reachable &= left;
+        ok.then_some(())
+    }
+
+    fn rescue_modifier(
+        &mut self,
+        node: &Node<'_>,
+        n: &ruby_prism::RescueModifierNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let entry = self.locals.defined.clone();
+        let (reachable, narrow) = (self.reachable, self.locals.narrow.clone());
+        let (expr, fallback) = (n.expression(), n.rescue_expression());
+        let t = self.expr_as(&expr, used, want);
+        let mut exits = vec![self.exit(t, Some(n.expression()))];
+        self.locals.defined = entry;
+        (self.reachable, self.locals.narrow) = (reachable, narrow);
+        self.forget_writes(&expr);
+        let standard = self
+            .env
+            .class_named("StandardError")
+            .expect("core declares it");
+        let info = self.rescue_info(&[standard]);
+        record(&mut self.checked.table.rescues, node, info);
+        let t = self.expr_as(&fallback, used, want);
+        exits.push(self.exit(t, Some(fallback)));
+        self.join_exits(node, exits, used, want)
+    }
+
+    fn rescue_clause(
+        &mut self,
+        r: &ruby_prism::RescueNode<'_>,
+        begin: &ruby_prism::BeginNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let classes = self.rescued(r);
+        if let Some(cs) = &classes {
+            let info = self.rescue_info(cs);
+            record(&mut self.checked.table.rescues, &r.as_node(), info);
+        }
+        let bound = match (r.reference(), &classes) {
+            (Some(target), Some(cs)) => self.bind_rescued(&target, cs, begin),
+            (Some(_), None) => None,
+            (None, _) => Some(()),
+        };
+        let current = classes
+            .as_ref()
+            .map(|cs| Ty::Instance(self.common_class(cs), Box::new([])));
+        let outer = std::mem::replace(&mut self.handling, current);
+        let t = self.statements(r.statements(), used, want);
+        self.handling = outer;
+        classes.and(bound).and(t)
+    }
+
+    fn rescued(&mut self, r: &ruby_prism::RescueNode<'_>) -> Option<SmallVec<[ClassId; 2]>> {
+        let mut classes = SmallVec::new();
+        for e in &r.exceptions() {
+            let text = front::class_ref(&e).expect("validated class name");
+            let class = (self.env.class_named(&text)).filter(|&c| {
+                !self.locals.index.contains_key(text.as_bytes()) && self.is_exception(c)
+            });
+            match class {
+                Some(c) => classes.push(c),
+                None => {
+                    self.error::<()>(&e, format!("`{text}` is not an exception class"));
+                }
+            }
+        }
+        if classes.len() < r.exceptions().len() {
+            return None;
+        }
+        if classes.is_empty() {
+            classes.push(
+                self.env
+                    .class_named("StandardError")
+                    .expect("core declares it"),
+            );
+        }
+        Some(classes)
+    }
+
+    fn rescue_info(&self, classes: &[ClassId]) -> RescueInfo {
+        let env = self.env;
+        let ranges: SmallVec<[(u32, u32); 2]> = (classes.iter())
+            .map(|&c| (env.class(c).runtime_id, env.class(c).subtree_end))
+            .collect();
+        let mut info = RescueInfo { ranges, kinds: 0 };
+        for (k, name) in pleon_runtime::EXC_KINDS.iter().enumerate() {
+            if env
+                .class_named(name)
+                .is_some_and(|c| info.catches(env.class(c).runtime_id))
+            {
+                info.kinds |= 1 << k;
+            }
+        }
+        info
+    }
+
+    // Not each clause's own classes: clauses that bind one name share its
+    // type, the closest class above all they catch.
+    fn bind_rescued(
+        &mut self,
+        target: &Node<'_>,
+        classes: &[ClassId],
+        begin: &ruby_prism::BeginNode<'_>,
+    ) -> Option<()> {
+        let name = target
+            .as_local_variable_target_node()
+            .expect("validated local")
+            .name();
+        let name = name.as_slice();
+        let mut all: SmallVec<[ClassId; 4]> = SmallVec::from_slice(classes);
+        let mut clause = begin.rescue_clause();
+        while let Some(r) = clause {
+            let same = r
+                .reference()
+                .as_ref()
+                .and_then(|t| t.as_local_variable_target_node());
+            if same.is_some_and(|l| l.name().as_slice() == name) {
+                all.extend(self.quiet_rescued(&r));
+            }
+            clause = r.subsequent();
+        }
+        let common = self.common_class(&all);
+        let ty = Ty::Instance(common, Box::new([]));
+        let at = self.locals.index.get(name).copied();
+        let held = at.and_then(|i| self.locals.types[i].clone());
+        let ty = match (held, at) {
+            (Some(h), _) if self.env.fits(&ty, &h) => h,
+            // Not widened inside a loop or block: a read before the rebind
+            // would see the wider class's object under the narrower type.
+            (Some(Ty::Instance(h, _)), Some(i))
+                if self.rescue_bound.contains(&i) && self.jumps.is_empty() =>
+            {
+                let wide = Ty::Instance(self.common_class(&[h, common]), Box::new([]));
+                self.locals.types[i] = Some(wide.clone());
+                wide
+            }
+            _ => ty,
+        };
+        record(&mut self.checked.table.node_types, target, ty.clone());
+        let bound = self.assign(target, name, Some(ty)).map(|_| ());
+        if bound.is_some() {
+            self.rescue_bound.insert(self.locals.index[name]);
+        }
+        bound
+    }
+
+    fn quiet_rescued(&self, r: &ruby_prism::RescueNode<'_>) -> SmallVec<[ClassId; 2]> {
+        let mut out: SmallVec<[ClassId; 2]> = (r.exceptions().iter())
+            .filter_map(|e| self.env.class_named(&front::class_ref(&e)?))
+            .filter(|&c| self.is_exception(c))
+            .collect();
+        if r.exceptions().iter().next().is_none() {
+            out.extend(self.env.class_named("StandardError"));
+        }
+        out
+    }
+
+    fn common_class(&self, classes: &[ClassId]) -> ClassId {
+        let env = self.env;
+        let mut common = classes[0];
+        for &c in &classes[1..] {
+            while !env.is_subclass(c, common) {
+                common = env
+                    .class(common)
+                    .superclass
+                    .expect("Exception is above every rescued class");
+            }
+        }
+        common
+    }
+
+    fn exit<'n>(&self, ty: Option<Ty>, last: Option<Node<'n>>) -> Exit<'n> {
+        Exit {
+            defined: self.locals.defined.clone(),
+            narrow: self.locals.narrow.clone(),
+            reachable: self.reachable,
+            ty,
+            last,
+        }
+    }
+
+    // The union of what each live way out gives, or `want` when all fit it,
+    // and the locals every one of them assigns.
+    fn join_exits(
+        &mut self,
+        node: &Node<'_>,
+        exits: Vec<Exit<'_>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let failed = exits.iter().any(|e| e.ty.is_none());
+        let live: SmallVec<[&Exit<'_>; 2]> = exits.iter().filter(|e| e.reachable).collect();
+        let Some((first, rest)) = live.split_first() else {
+            self.reachable = false;
+            return (!failed).then_some(Ty::Nil);
+        };
+        self.locals.defined.clone_from(&first.defined);
+        self.locals.narrow = first.narrow.clone();
+        for e in rest {
+            join(&mut self.locals.defined, &e.defined);
+            self.join_narrow(&e.narrow);
+        }
+        self.reachable = true;
+        if failed {
+            return None;
+        }
+        if !used {
+            return Some(Ty::Nil);
+        }
+        let tys: SmallVec<[Ty; 2]> = live
+            .iter()
+            .map(|e| e.ty.clone().expect("checked"))
+            .collect();
+        if tys.iter().all(|t| t == &tys[0]) {
+            return Some(tys[0].clone());
+        }
+        let joined = match want {
+            Some(w) if tys.iter().all(|t| self.env.fits(t, w)) => w.clone(),
+            _ => self.env.union(tys.iter().cloned()),
+        };
+        if joined.untaggable() {
+            let other = tys.iter().find(|t| *t != &tys[0]).expect("not all equal");
+            let msg = format!(
+                "branches have different types: {} and {}",
+                self.env.ruby_name(&tys[0]),
+                self.env.ruby_name(other)
+            );
+            return self.error(node, msg);
+        }
+        for (e, ty) in live.iter().zip(&tys) {
+            if let Some(last) = e.last.as_ref().filter(|_| ty != &joined) {
+                self.coerce(last, joined.clone());
+            }
+        }
+        Some(joined)
+    }
+
     fn loop_(
         &mut self,
         predicate: &Node<'_>,
@@ -4999,6 +5497,15 @@ impl<'pr> Visit<'pr> for Captures {
     ) {
         self.reach(node.name().as_slice(), node.depth(), true);
         ruby_prism::visit_local_variable_operator_write_node(self, node);
+    }
+}
+
+#[derive(Default)]
+struct Reads<'pr>(SmallVec<[&'pr [u8]; 4]>);
+
+impl<'pr> Visit<'pr> for Reads<'pr> {
+    fn visit_local_variable_read_node(&mut self, node: &ruby_prism::LocalVariableReadNode<'pr>) {
+        self.0.push(node.name().as_slice());
     }
 }
 

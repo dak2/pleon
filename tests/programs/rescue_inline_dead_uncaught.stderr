@@ -1,0 +1,3 @@
+tests/programs/rescue_inline_dead_uncaught.rb:5:in 'block in <main>': boom (RuntimeError)
+	from tests/programs/rescue_inline_dead_uncaught.rb:2:in 'Object#rx_wrap'
+	from tests/programs/rescue_inline_dead_uncaught.rb:5:in '<main>'

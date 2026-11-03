@@ -1,0 +1,157 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 3
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  v6 = const 5
+  v7 = array.len v5
+  v8 = icmp.ult v6, v7
+  br v8, b1(v6), b2
+b1(v9: I64):
+  v15 = array.get v5, v9
+  call.runtime puts_i64(v15)
+  jump b10
+b2:
+  v10 = const 0
+  v11 = isub.wrap v10, v7
+  v12 = isub.wrap v6, v11
+  v13 = icmp.ult v12, v7
+  br v13, b1(v12), b3
+b3:
+  v14 = const s0
+  call.runtime index_error(v6, v7, v14)
+  jump b5
+b4:
+  unreachable
+b5:
+  v16 = exc.class
+  v17 = const 109
+  v18 = const 4
+  v19 = isub.wrap v16, v17
+  v20 = icmp.ult v19, v18
+  br v20, b6, b7
+b6:
+  v21 = call.runtime exc_take()
+  jump b9
+b7:
+  jump b8
+b8:
+  ret
+b9:
+  v22 = call.runtime exc_message(v21)
+  call.runtime puts_str(v22)
+  jump b10
+b10:
+  v23 = const 1
+  v24 = const 131072
+  v25 = call.runtime hash_new(v23, v24)
+  v26 = const "a"
+  v27 = const 1
+  v28 = call.runtime hash_insert_obj(v25, v26)
+  v29 = hash.entry v25, v28
+  entry.setvalue v29, v27
+  v30 = const "b"
+  v31 = call.runtime hash_find_obj(v25, v30)
+  v32 = const 0
+  v33 = icmp.sge v31, v32
+  br v33, b11, b12
+b11:
+  v34 = hash.entry v25, v31
+  v35 = entry.value v34
+  jump b14(v35)
+b12:
+  v36 = const s1
+  call.runtime key_error_obj(v25, v30, v36)
+  jump b15
+b13:
+  unreachable
+b14(v37: I64):
+  call.runtime puts_i64(v37)
+  jump b19
+b15:
+  v38 = exc.class
+  v39 = const 110
+  v40 = const 1
+  v41 = isub.wrap v38, v39
+  v42 = icmp.ult v41, v40
+  br v42, b16, b17
+b16:
+  v43 = call.runtime exc_take()
+  jump b18
+b17:
+  jump b8
+b18:
+  v44 = call.runtime exc_message(v43)
+  call.runtime puts_str(v44)
+  jump b19
+b19:
+  v45 = const "a"
+  v46 = call.runtime hash_find_obj(v25, v45)
+  v47 = const 0
+  v48 = icmp.sge v46, v47
+  br v48, b20, b21
+b20:
+  v49 = hash.entry v25, v46
+  v50 = entry.value v49
+  jump b23(v50)
+b21:
+  v51 = const s2
+  call.runtime key_error_obj(v25, v45, v51)
+  jump b8
+b22:
+  unreachable
+b23(v52: I64):
+  call.runtime puts_i64(v52)
+  v53 = const 4
+  v54 = const 1
+  v55 = const 0
+  v56 = const 0
+  v57 = icmp.eq v55, v56
+  br v57, b24, b26
+b24:
+  v58 = const s3
+  call.runtime zero_division(v58)
+  jump b29
+b25:
+  unreachable
+b26:
+  v60 = idiv.floor.ovf v54, v55 else b27
+  call.runtime puts_i64(v60)
+  jump b33
+b27:
+  v59 = const s3
+  call.runtime integer_overflow(v59)
+  jump b8
+b28:
+  unreachable
+b29:
+  v61 = exc.class
+  v62 = const 123
+  v63 = const 1
+  v64 = isub.wrap v61, v62
+  v65 = icmp.ult v64, v63
+  br v65, b30, b31
+b30:
+  v66 = call.runtime exc_take()
+  jump b32
+b31:
+  jump b8
+b32:
+  v67 = call.runtime exc_message(v66)
+  call.runtime puts_str(v67)
+  jump b33
+b33:
+  v68 = const 9
+  call.runtime puts_i64(v68)
+  ret
+s0: tests/programs/rescue_rebind.rb:3 Array#fetch < tests/programs/rescue_rebind.rb:3 <main>
+s1: tests/programs/rescue_rebind.rb:9 Hash#fetch < tests/programs/rescue_rebind.rb:9 <main>
+s2: tests/programs/rescue_rebind.rb:13 Hash#fetch < tests/programs/rescue_rebind.rb:13 <main>
+s3: tests/programs/rescue_rebind.rb:17 Integer#/ < tests/programs/rescue_rebind.rb:17 <main>
+}

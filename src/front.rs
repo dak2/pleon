@@ -144,6 +144,7 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         lambdas: 0,
         jump: Jump::None,
         block_param: None,
+        rescue: false,
     };
     let mut leading = true;
     for stmt in &unit.statements() {
@@ -309,6 +310,8 @@ struct Validator<'a, 'u> {
     jump: Jump,
     // The name of the method's `&blk` parameter, `&` when anonymous.
     block_param: Option<&'u [u8]>,
+    // Inside a `rescue` clause, where `retry` may run the `begin` again.
+    rescue: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -404,14 +407,15 @@ impl<'u> Validator<'_, 'u> {
                 );
             }
         }
-        let body = match def.body() {
-            None => None,
-            Some(b) => match b.as_statements_node() {
-                Some(s) => Some(s),
-                None => return self.error(&b, format!("unsupported syntax: {}", kind(&b))),
-            },
-        };
+        let body = def.body();
+        if let Some(b) = body
+            .as_ref()
+            .filter(|b| b.as_statements_node().is_none() && b.as_begin_node().is_none())
+        {
+            return self.error(b, format!("unsupported syntax: {}", kind(b)));
+        }
         self.in_def = true;
+        let rescue = std::mem::take(&mut self.rescue);
         self.block_param = block_param(def);
         // Not `yield` in a default: a method with a block is inlined at each
         // call, before its block is bound.
@@ -427,7 +431,11 @@ impl<'u> Validator<'_, 'u> {
             }
         }
         self.in_default = false;
-        self.statements(body);
+        match body.as_ref().and_then(|b| b.as_begin_node()) {
+            Some(begin) => self.begin(&begin),
+            None => self.statements(body.and_then(|b| b.as_statements_node())),
+        }
+        self.rescue = rescue;
         self.in_def = false;
         self.block_param = None;
     }
@@ -631,6 +639,21 @@ impl<'u> Validator<'_, 'u> {
             self.loop_(node, n.is_begin_modifier(), &n.predicate(), n.statements());
         } else if let Some(n) = node.as_until_node() {
             self.loop_(node, n.is_begin_modifier(), &n.predicate(), n.statements());
+        } else if let Some(begin) = node.as_begin_node() {
+            self.begin(&begin);
+        } else if let Some(n) = node.as_rescue_modifier_node() {
+            self.expr(&n.expression());
+            self.expr(&n.rescue_expression());
+        } else if let Some(g) = node.as_global_variable_read_node() {
+            if g.name().as_slice() != b"$!" {
+                self.error(node, "global variables are not supported yet, except `$!`");
+            } else if !self.rescue {
+                self.error(node, "`$!` is only supported in a `rescue` clause");
+            }
+        } else if node.as_retry_node().is_some() {
+            if !self.rescue {
+                self.error(node, "`retry` is only supported in a `rescue` clause");
+            }
         } else if let Some(call) = node.as_call_node() {
             self.call(node, &call);
         } else if let Some(y) = node.as_yield_node() {
@@ -755,6 +778,34 @@ impl<'u> Validator<'_, 'u> {
         self.jump = outer;
     }
 
+    fn begin(&mut self, begin: &ruby_prism::BeginNode<'_>) {
+        self.statements(begin.statements());
+        let mut clause = begin.rescue_clause();
+        while let Some(r) = clause {
+            for e in &r.exceptions() {
+                if class_ref(&e).is_none() {
+                    self.error(&e, "`rescue` takes only exception class names yet");
+                }
+            }
+            if let Some(target) = r.reference() {
+                let local = target.as_local_variable_target_node();
+                match local {
+                    Some(l) if self.is_block_param(l.name().as_slice()) => {
+                        self.error(&target, "assigning the method's block is not supported");
+                    }
+                    Some(_) => {}
+                    None => self.error(&target, "`rescue =>` takes only a local variable yet"),
+                }
+            }
+            let outer = std::mem::replace(&mut self.rescue, true);
+            self.statements(r.statements());
+            self.rescue = outer;
+            clause = r.subsequent();
+        }
+        self.statements(begin.else_clause().and_then(|e| e.statements()));
+        self.statements(begin.ensure_clause().and_then(|e| e.statements()));
+    }
+
     fn call(&mut self, node: &Node<'_>, call: &CallNode<'_>) {
         let name = String::from_utf8_lossy(call.name().as_slice());
         let at = call.message_loc().unwrap_or_else(|| node.location());
@@ -775,6 +826,12 @@ impl<'u> Validator<'_, 'u> {
         let arguments = call.arguments();
         let args = arguments.as_ref().map(|a| a.arguments());
         let receiver = call.receiver();
+        if is_raise(call) && arguments.is_none() && !self.rescue {
+            return self.error(
+                node,
+                "`raise` without arguments is only supported in a `rescue` clause",
+            );
+        }
         if is_dynamic_dispatch(&name)
             && args
                 .as_ref()
@@ -916,7 +973,10 @@ impl<'u> Validator<'_, 'u> {
             }
         }
         let outer = std::mem::replace(&mut self.jump, Jump::Loop);
+        // Not in a block: its body may run as a closure, outside the `begin`.
+        let rescue = std::mem::take(&mut self.rescue);
         self.body(block.body());
+        self.rescue = rescue;
         self.jump = outer;
     }
 
@@ -947,7 +1007,9 @@ impl<'u> Validator<'_, 'u> {
         };
         self.lambdas += 1;
         let outer = std::mem::replace(&mut self.jump, Jump::Lambda);
+        let rescue = std::mem::take(&mut self.rescue);
         self.body(lambda.body());
+        self.rescue = rescue;
         self.jump = outer;
         self.lambdas -= 1;
         if shadows {
@@ -1112,6 +1174,74 @@ pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
 }
 
 // Not every constant receiver: other calls on one call its value.
+// Not per method: a raise anywhere may reach a `rescue` anywhere, so every
+// unit pays for the checks once the program has one.
+pub fn has_rescue(unit: &SourceUnit<'_>) -> bool {
+    struct Find(bool);
+    impl<'pr> Visit<'pr> for Find {
+        fn visit_begin_node(&mut self, node: &ruby_prism::BeginNode<'pr>) {
+            self.0 |= node.rescue_clause().is_some() || node.ensure_clause().is_some();
+            ruby_prism::visit_begin_node(self, node);
+        }
+        fn visit_rescue_modifier_node(&mut self, _: &ruby_prism::RescueModifierNode<'pr>) {
+            self.0 = true;
+        }
+    }
+    let mut find = Find(false);
+    find.visit(&unit.ast.node());
+    find.0
+}
+
+// Whether a clause re-raises the exception it handles or reads `$!`.
+pub fn reads_current_exception(clause: &ruby_prism::RescueNode<'_>) -> bool {
+    struct Find(bool);
+    impl<'pr> Visit<'pr> for Find {
+        fn visit_call_node(&mut self, node: &CallNode<'pr>) {
+            self.0 |= is_raise(node) && node.arguments().is_none();
+            ruby_prism::visit_call_node(self, node);
+        }
+        fn visit_global_variable_read_node(&mut self, _: &ruby_prism::GlobalVariableReadNode<'pr>) {
+            self.0 = true;
+        }
+    }
+    let mut find = Find(false);
+    if let Some(s) = clause.statements() {
+        find.visit_statements_node(&s);
+    }
+    find.0
+}
+
+// Whether a `retry` in `begin`'s own `rescue` clauses runs it again.
+pub fn retries(begin: &ruby_prism::BeginNode<'_>) -> bool {
+    struct Find(bool);
+    impl<'pr> Visit<'pr> for Find {
+        fn visit_retry_node(&mut self, _: &ruby_prism::RetryNode<'pr>) {
+            self.0 = true;
+        }
+        // Not the clauses of a nested `begin`: its `retry` runs that one.
+        fn visit_begin_node(&mut self, node: &ruby_prism::BeginNode<'pr>) {
+            if let Some(s) = node.statements() {
+                self.visit_statements_node(&s);
+            }
+            if let Some(e) = node.else_clause() {
+                self.visit_else_node(&e);
+            }
+            if let Some(e) = node.ensure_clause() {
+                self.visit_ensure_node(&e);
+            }
+        }
+    }
+    let mut find = Find(false);
+    let mut clause = begin.rescue_clause();
+    while let Some(r) = clause {
+        if let Some(s) = r.statements() {
+            find.visit_statements_node(&s);
+        }
+        clause = r.subsequent();
+    }
+    find.0
+}
+
 pub fn is_raise(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"raise" && call.receiver().is_none() && call.block().is_none()
 }
@@ -1303,6 +1433,15 @@ pub fn forbidden_call(name: &str) -> Option<Constraint> {
         "instance_variable_get" | "instance_variable_set" => Some(Constraint::ReadOnlyReflection),
         _ => None,
     }
+}
+
+pub fn class_ref(node: &Node<'_>) -> Option<String> {
+    if let Some(c) = node.as_constant_read_node() {
+        return Some(String::from_utf8_lossy(c.name().as_slice()).into_owned());
+    }
+    let path = node.as_constant_path_node()?;
+    path.parent()?.as_constant_read_node()?;
+    Some(String::from_utf8_lossy(node.location().as_slice()).into_owned())
 }
 
 pub fn is_math_sqrt(call: &CallNode<'_>) -> bool {

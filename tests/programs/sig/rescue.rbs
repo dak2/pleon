@@ -1,0 +1,13 @@
+class Object
+  def rs_ratio: (Integer a, Integer b) -> Integer
+  def rs_guarded: (Integer n) -> Integer
+  def rs_connect: (Integer n) -> Integer
+  def rs_try: (Integer n) -> Integer
+  def rs_divide: (Integer a) -> Integer
+end
+
+class RsError < StandardError
+end
+
+class RsDbError < RsError
+end

@@ -1,0 +1,23 @@
+fn main {
+b0:
+  v0 = const "boom"
+  v1 = const 1
+  v2 = const 32
+  v3 = const 119
+  v4 = const class [0, 1]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  unreachable
+b1:
+  unreachable
+b2:
+  unreachable
+s0: tests/programs/rescue_inline_dead_uncaught.rb:5 block in <main> < tests/programs/rescue_inline_dead_uncaught.rb:2 Object#rx_wrap < tests/programs/rescue_inline_dead_uncaught.rb:5 <main>
+}
+fn rx_wrap {
+b0:
+  unreachable
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

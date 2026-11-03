@@ -6,7 +6,7 @@ use std::hash::Hasher;
 
 use crate::{
     CLASS_HASH, ELEM_SHIFT, Frame, Header, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, RArray, RString,
-    Site, capacity_overflow, gc, raise_at,
+    Site, capacity_overflow, gc,
 };
 
 #[repr(C)]
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn pleon_rt_key_error(
     key: u64,
     site: *const Site,
     frame: *const Frame,
-) -> ! {
+) {
     // SAFETY: the caller passes a live hash and a key of its kind.
     let shown = unsafe {
         match (*h).key_kind() {
@@ -378,10 +378,10 @@ pub unsafe extern "C" fn pleon_rt_key_error(
     };
     // SAFETY: the caller passes its site and frame.
     unsafe {
-        raise_at(
+        crate::exc::raise_kind(
             site,
             frame,
-            "KeyError",
+            crate::exc::KIND_KEY,
             format_args!("key not found: {shown}"),
         )
     }
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn pleon_rt_key_error_obj(
     key: *const Header,
     site: *const Site,
     frame: *const Frame,
-) -> ! {
+) {
     unsafe { pleon_rt_key_error(h, key as usize as u64, site, frame) }
 }
 

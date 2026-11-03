@@ -1,0 +1,24 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = const 0
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = array.len v3
+  v5 = const 2
+  v6 = icmp.eq v4, v5
+  br v6, b1, b2
+b1:
+  v7 = const 5
+  call.runtime puts_i64(v7)
+  jump b3
+b2:
+  jump b3
+b3:
+  v8 = const 7
+  v9 = const 9
+  call.runtime puts_i64(v9)
+  call.runtime puts_i64(v8)
+  ret
+}

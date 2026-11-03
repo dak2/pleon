@@ -1,0 +1,6 @@
+tests/programs/rescue_reraise_uncaught.rb:2:in 'Object#rx_fail': bad 3 (ArgumentError)
+
+  raise ArgumentError, "bad #{n}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^
+	from tests/programs/rescue_reraise_uncaught.rb:6:in 'Object#rx_rethrow'
+	from tests/programs/rescue_reraise_uncaught.rb:12:in '<main>'

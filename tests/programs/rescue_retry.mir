@@ -1,0 +1,135 @@
+fn main {
+b0:
+  v0 = const 0
+  jump b1(v0)
+b1(v1: I64):
+  v2 = const 1
+  v4 = iadd.ovf v1, v2 else b2
+  v5 = const "attempt "
+  v6 = const 8
+  v7 = call.runtime strbuf_new(v6)
+  call.runtime strbuf_push_str(v7, v5)
+  call.runtime strbuf_push_int(v7, v4)
+  v8 = call.runtime strbuf_finish(v7)
+  call.runtime puts_str(v8)
+  v9 = const 3
+  v10 = icmp.slt v4, v9
+  br v10, b5, b6
+b2:
+  v3 = const s0
+  call.runtime integer_overflow(v3)
+  jump b3
+b3:
+  ret
+b4:
+  unreachable
+b5:
+  v11 = const "flaky"
+  v12 = const 1
+  v13 = const 32
+  v14 = const 102
+  v15 = const class [0, 1]
+  v16 = call.runtime alloc(v13, v14, v15)
+  ivar.set v16, 16, v11
+  v17 = const s1
+  call.runtime raise_object(v16, v17)
+  jump b10
+b6:
+  jump b9
+b7:
+  unreachable
+b8:
+  unreachable
+b9:
+  v18 = const "succeeded"
+  call.runtime puts_str(v18)
+  jump b15
+b10:
+  v19 = exc.class
+  v20 = const 102
+  v21 = const 2
+  v22 = isub.wrap v19, v20
+  v23 = icmp.ult v22, v21
+  br v23, b11, b12
+b11:
+  v24 = call.runtime exc_take()
+  jump b13
+b12:
+  jump b3
+b13:
+  v25 = const "retrying after "
+  v26 = call.runtime exc_message(v24)
+  v27 = const 15
+  v28 = call.runtime strbuf_new(v27)
+  call.runtime strbuf_push_str(v28, v25)
+  call.runtime strbuf_push_str(v28, v26)
+  v29 = call.runtime strbuf_finish(v28)
+  call.runtime puts_str(v29)
+  jump b1(v4)
+b14:
+  unreachable
+b15:
+  call.runtime puts_i64(v4)
+  v30 = const 0
+  jump b16(v30)
+b16(v31: I64):
+  v32 = const 1
+  v34 = iadd.ovf v31, v32 else b17
+  v35 = const 1
+  v36 = const 2
+  v37 = const 2
+  v38 = const 0
+  v39 = call.runtime array_new(v37, v38)
+  array.init v39, 0, v35
+  array.init v39, 1, v36
+  v40 = array.len v39
+  v41 = icmp.ult v34, v40
+  br v41, b19(v34), b20
+b17:
+  v33 = const s2
+  call.runtime integer_overflow(v33)
+  jump b3
+b18:
+  unreachable
+b19(v42: I64):
+  v48 = array.get v39, v42
+  call.runtime puts_i64(v48)
+  jump b28
+b20:
+  v43 = const 0
+  v44 = isub.wrap v43, v40
+  v45 = isub.wrap v34, v44
+  v46 = icmp.ult v45, v40
+  br v46, b19(v45), b21
+b21:
+  v47 = const s3
+  jump b23
+b22:
+  unreachable
+b23:
+  v49 = const 4
+  v50 = icmp.slt v34, v49
+  br v50, b24, b25
+b24:
+  jump b16(v34)
+b25:
+  jump b27
+b26:
+  unreachable
+b27:
+  v51 = const "gave up at "
+  v52 = const 11
+  v53 = call.runtime strbuf_new(v52)
+  call.runtime strbuf_push_str(v53, v51)
+  call.runtime strbuf_push_int(v53, v34)
+  v54 = call.runtime strbuf_finish(v53)
+  call.runtime puts_str(v54)
+  jump b28
+b28:
+  ret
+s0: tests/programs/rescue_retry.rb:3 Integer#+ < tests/programs/rescue_retry.rb:3 <main>
+s1: tests/programs/rescue_retry.rb:5 <main> (highlighted)
+s2: tests/programs/rescue_retry.rb:15 Integer#+ < tests/programs/rescue_retry.rb:15 <main>
+s3: tests/programs/rescue_retry.rb:16 Array#fetch < tests/programs/rescue_retry.rb:16 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

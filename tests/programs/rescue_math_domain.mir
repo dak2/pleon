@@ -1,0 +1,128 @@
+fn main {
+b0:
+  v0 = const -1.0
+  v1 = const 0.0
+  v2 = fcmp.olt v0, v1
+  br v2, b1, b3
+b1:
+  v3 = const s0
+  call.runtime math_domain(v3)
+  jump b4
+b2:
+  unreachable
+b3:
+  v4 = fsqrt v0
+  call.runtime puts_f64(v4)
+  jump b9
+b4:
+  v5 = exc.class
+  v6 = const 104
+  v7 = const 1
+  v8 = isub.wrap v5, v6
+  v9 = icmp.ult v8, v7
+  br v9, b5, b6
+b5:
+  v10 = call.runtime exc_take()
+  jump b8
+b6:
+  jump b7
+b7:
+  ret
+b8:
+  v11 = const "dom "
+  v12 = call.runtime exc_message(v10)
+  v13 = const 4
+  v14 = call.runtime strbuf_new(v13)
+  call.runtime strbuf_push_str(v14, v11)
+  call.runtime strbuf_push_str(v14, v12)
+  v15 = call.runtime strbuf_finish(v14)
+  call.runtime puts_str(v15)
+  jump b9
+b9:
+  v16 = const -4
+  v17 = itof v16
+  v18 = const 0.0
+  v19 = fcmp.olt v17, v18
+  br v19, b10, b12
+b10:
+  v20 = const s1
+  call.runtime math_domain(v20)
+  jump b13
+b11:
+  unreachable
+b12:
+  v21 = fsqrt v17
+  jump b17
+b13:
+  v22 = exc.class
+  v23 = const 93
+  v24 = const 33
+  v25 = isub.wrap v22, v23
+  v26 = icmp.ult v25, v24
+  br v26, b14, b15
+b14:
+  v27 = call.runtime exc_take()
+  jump b16
+b15:
+  jump b7
+b16:
+  v28 = call.runtime exc_message(v27)
+  call.runtime puts_str(v28)
+  jump b17
+b17:
+  v29 = const 9.0
+  site.set s2
+  v30 = call f1(v29)
+  jump b19
+b18:
+  jump b7
+b19:
+  call.runtime puts_f64(v30)
+  v32 = const -9.0
+  site.set s3
+  v33 = call f1(v32)
+  jump b21
+b20:
+  jump b7
+b21:
+  call.runtime puts_f64(v33)
+  v35 = const -1.0
+  v36 = const 0.0
+  v37 = fcmp.olt v35, v36
+  br v37, b22, b24
+b22:
+  v38 = const s4
+  call.runtime math_domain(v38)
+  jump b7
+b23:
+  unreachable
+b24:
+  v39 = fsqrt v35
+  call.runtime puts_f64(v39)
+  ret
+s0: tests/programs/rescue_math_domain.rb:2 Math.sqrt < tests/programs/rescue_math_domain.rb:2 <main>
+s1: tests/programs/rescue_math_domain.rb:8 Math.sqrt < tests/programs/rescue_math_domain.rb:8 <main>
+s2: tests/programs/rescue_math_domain.rb:19 <main>
+s3: tests/programs/rescue_math_domain.rb:20 <main>
+s4: tests/programs/rescue_math_domain.rb:21 Math.sqrt < tests/programs/rescue_math_domain.rb:21 <main>
+}
+fn rx_root {
+b0(v0: F64):
+  v1 = const 0.0
+  v2 = fcmp.olt v0, v1
+  br v2, b1, b3
+b1:
+  v3 = const s0
+  jump b4
+b2:
+  unreachable
+b3:
+  v4 = fsqrt v0
+  jump b5(v4)
+b4:
+  v5 = const -1.0
+  jump b5(v5)
+b5(v6: F64):
+  ret v6
+s0: tests/programs/rescue_math_domain.rb:14 Math.sqrt < tests/programs/rescue_math_domain.rb:14 Object#rx_root
+}

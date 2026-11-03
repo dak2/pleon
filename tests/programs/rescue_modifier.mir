@@ -1,0 +1,83 @@
+fn main {
+b0:
+  v0 = const 10
+  v1 = const 0
+  v2 = const 0
+  v3 = icmp.eq v1, v2
+  br v3, b1, b3
+b1:
+  v4 = const s0
+  jump b6
+b2:
+  unreachable
+b3:
+  v6 = idiv.floor.ovf v0, v1 else b4
+  jump b7(v6)
+b4:
+  v5 = const s0
+  jump b6
+b5:
+  unreachable
+b6:
+  v7 = const -1
+  jump b7(v7)
+b7(v8: I64):
+  call.runtime puts_i64(v8)
+  v9 = const 4
+  v10 = const 5
+  v11 = const 2
+  v12 = const 0
+  v13 = call.runtime array_new(v11, v12)
+  array.init v13, 0, v9
+  array.init v13, 1, v10
+  v14 = const 9
+  v15 = array.len v13
+  v16 = icmp.ult v14, v15
+  br v16, b8(v14), b9
+b8(v17: I64):
+  v23 = array.get v13, v17
+  jump b13(v23)
+b9:
+  v18 = const 0
+  v19 = isub.wrap v18, v15
+  v20 = isub.wrap v14, v19
+  v21 = icmp.ult v20, v15
+  br v21, b8(v20), b10
+b10:
+  v22 = const s1
+  jump b12
+b11:
+  unreachable
+b12:
+  v24 = const 0
+  jump b13(v24)
+b13(v25: I64):
+  call.runtime puts_i64(v25)
+  v26 = const 8
+  v27 = const 2
+  v28 = const 0
+  v29 = icmp.eq v27, v28
+  br v29, b14, b16
+b14:
+  v30 = const s2
+  jump b19
+b15:
+  unreachable
+b16:
+  v32 = idiv.floor.ovf v26, v27 else b17
+  jump b20(v32)
+b17:
+  v31 = const s2
+  jump b19
+b18:
+  unreachable
+b19:
+  v33 = const 99
+  jump b20(v33)
+b20(v34: I64):
+  call.runtime puts_i64(v34)
+  ret
+s0: tests/programs/rescue_modifier.rb:1 Integer#/ < tests/programs/rescue_modifier.rb:1 <main>
+s1: tests/programs/rescue_modifier.rb:3 Array#fetch < tests/programs/rescue_modifier.rb:3 <main>
+s2: tests/programs/rescue_modifier.rb:5 Integer#/ < tests/programs/rescue_modifier.rb:5 <main>
+}

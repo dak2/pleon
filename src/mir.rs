@@ -93,10 +93,13 @@ pub enum RuntimeFn {
     ArraySlot,
     NegativeSize,
     RaiseObject,
+    ExcTake,
+    ExcRestore,
+    ExcMessage,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 46;
+    pub const COUNT: usize = 49;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -146,6 +149,9 @@ impl RuntimeFn {
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
             RuntimeFn::NegativeSize => "pleon_rt_negative_size",
             RuntimeFn::RaiseObject => "pleon_rt_raise_object",
+            RuntimeFn::ExcTake => "pleon_rt_exc_take",
+            RuntimeFn::ExcRestore => "pleon_rt_exc_restore",
+            RuntimeFn::ExcMessage => "pleon_rt_exc_message",
         }
     }
 
@@ -196,6 +202,9 @@ impl RuntimeFn {
             RuntimeFn::KeyError => sig(&[Ptr, I64], None).raises(),
             RuntimeFn::KeyErrorObj => sig(&[Ptr, Ptr], None).raises(),
             RuntimeFn::RaiseObject => sig(&[Ptr], None).raises(),
+            RuntimeFn::ExcTake => sig(&[], Some(Ptr)),
+            RuntimeFn::ExcRestore => sig(&[Ptr], None),
+            RuntimeFn::ExcMessage => sig(&[Ptr], Some(Ptr)),
         }
     }
 
@@ -234,6 +243,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::RaiseObject
+                | RuntimeFn::ExcRestore
                 | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
                 | RuntimeFn::NegativeSize
@@ -296,6 +306,25 @@ impl RuntimeFn {
 
     fn name(self) -> &'static str {
         self.symbol().trim_start_matches("pleon_rt_")
+    }
+
+    // The runtime error this raises, when that is known before it runs.
+    fn raised(self) -> Option<usize> {
+        use pleon_runtime::exc::*;
+        Some(match self {
+            RuntimeFn::IntegerOverflow => KIND_RANGE,
+            RuntimeFn::ZeroDivision => KIND_ZERO_DIVISION,
+            RuntimeFn::IndexError => KIND_INDEX,
+            RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
+            RuntimeFn::StepError | RuntimeFn::NegativeSize => KIND_ARGUMENT,
+            RuntimeFn::MathDomain => KIND_MATH_DOMAIN,
+            _ => return None,
+        })
+    }
+
+    // Not only `noreturn`: these return a value, or a dummy after a raise.
+    pub fn may_raise(self) -> bool {
+        self.noreturn() || self.takes_site()
     }
 }
 
@@ -765,6 +794,16 @@ pub enum Inst {
         dst: Value,
         site: SiteId,
     },
+    // Whether an exception is pending, after a call that may raise.
+    ExcPending {
+        dst: Value,
+    },
+    // The pending exception's class ID.
+    ExcClass {
+        dst: Value,
+    },
+    // Not `ExcTake`: a clause that binds nothing needs no object.
+    ExcClear,
     Jump {
         target: BlockId,
         args: Args,
@@ -813,6 +852,9 @@ impl Inst {
                 | Inst::ConstNil { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstSite { .. }
+                | Inst::ExcPending { .. }
+                | Inst::ExcClass { .. }
+                | Inst::ExcClear
                 | Inst::IsNil { .. }
                 | Inst::Unbox { .. }
                 | Inst::Test { .. }
@@ -875,6 +917,8 @@ impl Inst {
             | Inst::ConstClass { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. }
+            | Inst::ExcPending { dst }
+            | Inst::ExcClass { dst }
             | Inst::ConstNil { dst }
             | Inst::Box { dst, .. }
             | Inst::IsNil { dst, .. }
@@ -923,6 +967,7 @@ impl Inst {
             | Inst::EntrySet { .. }
             | Inst::ArrayInit { .. }
             | Inst::SetSite { .. }
+            | Inst::ExcClear
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Return { .. }
@@ -954,6 +999,9 @@ impl Inst {
                 | Inst::ConstNil { .. }
                 | Inst::ConstSite { .. }
                 | Inst::SetSite { .. }
+                | Inst::ExcPending { .. }
+                | Inst::ExcClass { .. }
+                | Inst::ExcClear
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::CallIndirect { callee, args, .. } => (Some(*callee), None, args, &[]),
                 Inst::BNot { a, .. }
@@ -1083,6 +1131,9 @@ pub struct Function {
     pub external: bool,
     pub closure_bytes: Option<u32>,
     pub sites: Vec<Site>,
+    // Whether raises return to look for a `rescue`, rather than exit.
+    pub rescue: bool,
+    pub cold: FxHashSet<BlockId>,
 }
 
 impl Function {
@@ -1250,8 +1301,9 @@ impl Function {
                     if func.takes_site() && !args.last().is_some_and(|a| sites[a.0 as usize]) {
                         return Err(format!("{b}: {} has no site", func.name()));
                     }
-                    if func.noreturn() && !matches!(block.insts.get(j + 1), Some(Inst::Unreachable))
-                    {
+                    let next = block.insts.get(j + 1);
+                    let lands = self.rescue && next.is_some_and(Inst::is_terminator);
+                    if func.noreturn() && !lands && !matches!(next, Some(Inst::Unreachable)) {
                         return Err(format!(
                             "{b}: {} is not followed by unreachable",
                             func.name()
@@ -1277,6 +1329,8 @@ impl Function {
             Inst::ConstClass { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. } => self.operand(*dst, Repr::Raw),
+            Inst::ExcPending { dst } => self.operand(*dst, Repr::I8),
+            Inst::ExcClass { dst } => self.operand(*dst, Repr::I64),
             Inst::CallIndirect { callee, args, .. } => {
                 self.operand(*callee, Repr::Raw)?;
                 match args.first() {
@@ -1468,6 +1522,7 @@ impl Function {
             Inst::CallStatic { .. }
             | Inst::CallVtable { .. }
             | Inst::SetSite { .. }
+            | Inst::ExcClear
             | Inst::Jump { .. }
             | Inst::Unreachable => Ok(()),
         }
@@ -2087,6 +2142,9 @@ impl fmt::Display for Inst {
                 target(f, else_.0, &else_.1)
             }
             Inst::SetSite { site } => write!(f, "site.set s{}", site.0),
+            Inst::ExcPending { .. } => write!(f, "exc.pending"),
+            Inst::ExcClass { .. } => write!(f, "exc.class"),
+            Inst::ExcClear => write!(f, "exc.clear"),
             Inst::ConstSite { site, .. } => write!(f, "const s{}", site.0),
             Inst::Return { value: Some(v) } => write!(f, "ret {v}"),
             Inst::Return { value: None } => write!(f, "ret"),
@@ -2153,6 +2211,7 @@ pub fn lower_unit(
     checked: &Checked,
     name: &str,
     origin: &Origin,
+    rescue: bool,
     method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
     let shared = &checked.shared;
@@ -2189,6 +2248,7 @@ pub fn lower_unit(
         shared,
         defs: &defs,
         src: &src,
+        rescue,
     };
     let main = Function::new(name);
     let mut cx = Lower::new(&checked.table, &unit_cx, top.clone(), main);
@@ -2277,7 +2337,65 @@ pub fn lower_unit(
         });
     }
     funcs.iter_mut().for_each(Function::eliminate_checks);
+    if rescue {
+        drop_exc_checks(&mut funcs);
+    }
     funcs
+}
+
+// Not a check after a call that cannot raise: a function raises only if it
+// has a raising instruction or calls one that may, least fixed point first.
+fn drop_exc_checks(funcs: &mut [Function]) {
+    let mut raises: Vec<bool> = funcs.iter().map(|f| f.external).collect();
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); funcs.len()];
+    for (i, f) in funcs.iter().enumerate() {
+        for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+            match inst {
+                Inst::CallStatic { func, .. } => match callers.get_mut(func.0 as usize) {
+                    Some(c) => c.push(i),
+                    None => raises[i] = true,
+                },
+                Inst::CallVtable { .. } | Inst::CallIndirect { .. } => raises[i] = true,
+                Inst::CallRuntime { func, .. } => raises[i] |= func.may_raise(),
+                _ => {}
+            }
+        }
+    }
+    let mut work: Vec<usize> = (0..funcs.len()).filter(|&i| raises[i]).collect();
+    while let Some(i) = work.pop() {
+        for &c in &callers[i] {
+            if !raises[c] {
+                raises[c] = true;
+                work.push(c);
+            }
+        }
+    }
+    for f in funcs.iter_mut() {
+        for b in &mut f.blocks {
+            let n = b.insts.len();
+            let [
+                ..,
+                call,
+                Inst::ExcPending { dst },
+                Inst::Branch { cond, else_, .. },
+            ] = &b.insts[..]
+            else {
+                continue;
+            };
+            let Inst::CallStatic { func, .. } = call else {
+                continue;
+            };
+            if cond != dst || raises.get(func.0 as usize).copied().unwrap_or(true) {
+                continue;
+            }
+            let target = else_.0;
+            b.insts.truncate(n - 2);
+            b.insts.push(Inst::Jump {
+                target,
+                args: Args::new(),
+            });
+        }
+    }
 }
 
 // Each lambda's node and the scope it is written in; labels are textual,
@@ -2350,6 +2468,7 @@ struct UnitCx<'a, 'pr> {
     shared: &'a UnitTable,
     defs: &'a [Option<DefNode<'pr>>],
     src: &'a Src<'a>,
+    rescue: bool,
 }
 
 fn lower_lambda<'pr>(
@@ -2456,7 +2575,7 @@ fn lower_def<'pr>(
         })
         .collect();
     cx.bind_params(def, shape, &given);
-    let v = cx.statements(def.body().and_then(|b| b.as_statements_node()));
+    let v = cx.body(def.body());
     cx.finish(v);
     cx.f
 }
@@ -2549,6 +2668,13 @@ struct RangeParts {
 }
 
 const CELL_SLOT: u32 = 16;
+
+// Not a name a program can write: the hidden local that holds the
+// exception a clause handles.
+const CURRENT_EXCEPTION: &[u8] = b"$!";
+
+type Names<'pr> = SmallVec<[&'pr [u8]; 2]>;
+
 const CLOSURE_FN: u32 = 16;
 const CLOSURE_SLOTS: u32 = 24;
 const RANGE_FIRST: u32 = 16;
@@ -2661,6 +2787,7 @@ struct Frame<'pr> {
     ret: Option<Repr>,
     sink: usize,
     arms: Vec<Arm>,
+    handlers: usize,
 }
 
 // Where the `next`s of a loop body or block go, and the sink of its `break`s.
@@ -2668,6 +2795,7 @@ struct Jumps {
     nexts: Vec<Arm>,
     value: Option<Repr>,
     sink: usize,
+    handlers: usize,
 }
 
 // The `break`s that leave one loop or call with a block; `base` is the
@@ -2676,6 +2804,7 @@ struct Sink {
     arms: Vec<Arm>,
     base: usize,
     valued: bool,
+    handlers: usize,
 }
 
 struct Arm {
@@ -2683,6 +2812,62 @@ struct Arm {
     vars: Vec<Var>,
     value: Option<Value>,
     live: bool,
+}
+
+// What a raise knows about its class before it runs.
+#[derive(Clone, Copy)]
+enum Known {
+    Kind(usize),
+    Class(u32),
+}
+
+enum Route {
+    // To a clause of the handler at `.0`, without the runtime.
+    Direct(usize, usize),
+    // To the handler below this depth, or out of the function at 0.
+    Land(usize),
+}
+
+struct Clause {
+    info: check::RescueInfo,
+    binds: bool,
+}
+
+impl Clause {
+    fn catches(&self, known: Known) -> bool {
+        match known {
+            Known::Kind(k) => self.info.kinds >> k & 1 == 1,
+            Known::Class(id) => self.info.catches(id),
+        }
+    }
+}
+
+// A `rescue` or an `ensure` around the code being lowered.
+struct Handler<'pr> {
+    clauses: Option<SmallVec<[Clause; 2]>>,
+    ensure: Option<ruby_prism::EnsureNode<'pr>>,
+    // Where the `ensure` is written, for a `return` from a block it yields to.
+    scope: Option<HandlerScope>,
+    base: usize,
+    // Raises that land here to test their class, and those that go straight
+    // to a clause.
+    arms: Vec<Arm>,
+    direct: Vec<Vec<Arm>>,
+}
+
+struct HandlerScope {
+    index: FxHashMap<Box<[u8]>, usize>,
+    self_val: Option<Value>,
+    ctx: Option<usize>,
+    scope: Scope,
+}
+
+// Where `retry` runs a `begin` again: its header, the locals it carries, and
+// the handlers it stays inside.
+struct Retry {
+    header: BlockId,
+    carried: Vec<(usize, Value)>,
+    handlers: usize,
 }
 
 // Where a unit's code reports itself: the path CRuby would print, the
@@ -2825,6 +3010,7 @@ struct Lower<'a, 'pr> {
     f: Function,
     cur: BlockId,
     clobbers: u32,
+    exc_touches: u32,
     src: &'a Src<'a>,
     scope: Scope,
     at: At<'a, 'pr>,
@@ -2837,10 +3023,17 @@ struct Lower<'a, 'pr> {
     live: bool,
     self_val: Option<Value>,
     no_pointers: Arc<[u32]>,
+    rescue: bool,
+    handlers: Vec<Handler<'pr>>,
+    retries: Vec<Retry>,
+    propagate: Option<BlockId>,
+    // The class a raise being pushed is known to have.
+    raising: Option<Known>,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
-    fn new(table: &'a TypeTable, unit: &UnitCx<'a, 'pr>, scope: Scope, f: Function) -> Self {
+    fn new(table: &'a TypeTable, unit: &UnitCx<'a, 'pr>, scope: Scope, mut f: Function) -> Self {
+        f.rescue = unit.rescue;
         Lower {
             table,
             shared: unit.shared,
@@ -2852,6 +3045,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             f,
             cur: BlockId(0),
             clobbers: 0,
+            exc_touches: 0,
             src: unit.src,
             scope,
             at: At::default(),
@@ -2864,6 +3058,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             live: true,
             self_val: None,
             no_pointers: Arc::from([]),
+            rescue: unit.rescue,
+            handlers: Vec::new(),
+            retries: Vec::new(),
+            propagate: None,
+            raising: None,
         }
     }
 
@@ -2888,6 +3087,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Some(a) => self.expr(&a),
             None => ret_repr.map(|r| self.value(r, |dst| Inst::ConstNil { dst })),
         };
+        let depth = self.ctx.map_or(0, |i| self.frames[i].handlers);
+        self.run_ensures(depth);
+        if !self.live {
+            return;
+        }
         match self.ctx.map(|i| &self.frames[i]) {
             Some(frame) => {
                 let arm = Arm {
@@ -2916,9 +3120,442 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if ruby_call {
             self.set_site();
         }
+        let (raise, check) = match &inst {
+            Inst::CallRuntime { func, .. } if self.rescue && func.noreturn() => {
+                let known = self.raising.take().or(func.raised().map(Known::Kind));
+                (Some(self.route(known)), false)
+            }
+            Inst::CallRuntime { func, .. } => (None, self.rescue && func.may_raise()),
+            _ => (None, self.rescue && ruby_call),
+        };
+        // Not called: a clause here catches it and binds nothing, so the
+        // raise is a jump to that clause.
+        if let Some(Route::Direct(h, c)) = raise {
+            self.exc_touches += 1;
+            return self.direct(h, c);
+        }
         self.clobbers += inst.may_resize() as u32;
+        self.exc_touches += (raise.is_some() || check) as u32;
         let cur = self.cur;
         self.f.block_mut(cur).insts.push(inst);
+        if let Some(Route::Land(depth)) = raise {
+            self.land(depth);
+            self.cur = self.f.new_block();
+        } else if check {
+            self.check_exc();
+        }
+    }
+
+    fn route(&self, known: Option<Known>) -> Route {
+        let mut depth = self.handlers.len();
+        while let (Some(k), Some(i)) = (known, depth.checked_sub(1)) {
+            let Some(clauses) = &self.handlers[i].clauses else {
+                break;
+            };
+            match clauses.iter().position(|c| c.catches(k)) {
+                Some(c) if !clauses[c].binds => return Route::Direct(i, c),
+                Some(_) => break,
+                None => depth = i,
+            }
+        }
+        Route::Land(depth)
+    }
+
+    fn check_exc(&mut self) {
+        let p = self.value(Repr::I8, |dst| Inst::ExcPending { dst });
+        let (exc, ok) = self.split(p);
+        self.cur = exc;
+        self.land(self.handlers.len());
+        self.cur = ok;
+    }
+
+    // Ends the current block by sending the pending exception to the
+    // handler below `depth`, or out of the function at 0. Not a new block
+    // after: a check continues in its other branch.
+    fn land(&mut self, depth: usize) {
+        match depth.checked_sub(1) {
+            None => {
+                let target = self.propagate_block();
+                let cur = self.cur;
+                self.f.block_mut(cur).insts.push(Inst::Jump {
+                    target,
+                    args: Args::new(),
+                });
+            }
+            Some(i) => {
+                let arm = self.handler_arm(i);
+                self.handlers[i].arms.push(arm);
+            }
+        }
+    }
+
+    fn direct(&mut self, h: usize, clause: usize) {
+        let arm = self.handler_arm(h);
+        self.handlers[h].direct[clause].push(arm);
+        self.cur = self.f.new_block();
+    }
+
+    fn handler_arm(&self, h: usize) -> Arm {
+        let base = self.handlers[h].base.min(self.vars.len());
+        Arm {
+            block: self.cur,
+            vars: self.vars[..base].to_vec(),
+            value: None,
+            live: true,
+        }
+    }
+
+    // Not one return per raise: every path out shares a block that returns
+    // a dummy, which callers test for the pending exception before using.
+    fn propagate_block(&mut self) -> BlockId {
+        if let Some(b) = self.propagate {
+            return b;
+        }
+        let b = self.f.new_block();
+        let saved = std::mem::replace(&mut self.cur, b);
+        let value = (self.f.ret)
+            .filter(|&r| r != Repr::None)
+            .map(|r| self.dummy(r));
+        self.push(Inst::Return { value });
+        self.cur = saved;
+        self.propagate = Some(b);
+        b
+    }
+
+    fn dummy(&mut self, repr: Repr) -> Value {
+        match repr {
+            Repr::I64 => self.value(repr, |dst| Inst::ConstInt { dst, val: 0 }),
+            Repr::I8 => self.value(repr, |dst| Inst::ConstBool { dst, val: false }),
+            Repr::F64 => self.value(repr, |dst| Inst::ConstFloat { dst, val: 0.0 }),
+            _ => self.value(repr, |dst| Inst::ConstNil { dst }),
+        }
+    }
+
+    // Runs, innermost first, the `ensure`s that a jump to `depth` leaves.
+    fn run_ensures(&mut self, depth: usize) {
+        self.exc_touches += 1;
+        let mut i = self.handlers.len();
+        while i > depth && self.live {
+            i -= 1;
+            let Some(body) = self.handlers[i].ensure.as_ref().map(|e| e.statements()) else {
+                continue;
+            };
+            let inner = self.handlers.split_off(i);
+            let scope = inner[0].scope.as_ref().expect("an ensure keeps its scope");
+            let index = std::mem::replace(&mut self.index, scope.index.clone());
+            let self_val = std::mem::replace(&mut self.self_val, scope.self_val);
+            let ctx = std::mem::replace(&mut self.ctx, scope.ctx);
+            let outer = std::mem::replace(&mut self.scope, scope.scope.clone());
+            self.statements(body);
+            self.index = index;
+            self.self_val = self_val;
+            self.ctx = ctx;
+            self.scope = outer;
+            self.handlers.extend(inner);
+        }
+    }
+
+    fn handler(
+        &self,
+        clauses: Option<SmallVec<[Clause; 2]>>,
+        ensure: Option<ruby_prism::EnsureNode<'pr>>,
+    ) -> Handler<'pr> {
+        let scope = ensure.is_some().then(|| HandlerScope {
+            index: self.index.clone(),
+            self_val: self.self_val,
+            ctx: self.ctx,
+            scope: self.scope.clone(),
+        });
+        let direct = clauses.as_ref().map_or(0, |c| c.len());
+        Handler {
+            clauses,
+            ensure,
+            scope,
+            base: self.vars.len(),
+            arms: Vec::new(),
+            direct: (0..direct).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    // Not more than the code inside it needs: a `begin` without `rescue` or
+    // `ensure` is its statements.
+    fn begin_(&mut self, node: &Node<'pr>, begin: &ruby_prism::BeginNode<'pr>) -> Option<Value> {
+        let ensure = begin.ensure_clause();
+        if begin.rescue_clause().is_none() && ensure.is_none() {
+            return self.statements(begin.statements());
+        }
+        let repr = self.ty(node).value_repr();
+        let table = self.table;
+        for (name, ty) in table.lifted.get(&NodeId::of(node)).into_iter().flatten() {
+            let repr = ty.value_repr().expect("a nilable local has a value");
+            let nil = self.value(repr, |dst| Inst::ConstNil { dst });
+            self.set_var(name, Some(nil));
+        }
+        let ensured = ensure.is_some();
+        let retry = front::retries(begin).then(|| self.retry_header(node, ensured));
+        let retries = retry.is_some();
+        if let Some(e) = ensure {
+            let h = self.handler(None, Some(e));
+            self.handlers.push(h);
+        }
+        let mut clauses: SmallVec<[ruby_prism::RescueNode<'pr>; 2]> = SmallVec::new();
+        let mut next = begin.rescue_clause();
+        while let Some(r) = next {
+            next = r.subsequent();
+            clauses.push(r);
+        }
+        let table = self.table;
+        if !clauses.is_empty() {
+            let cs = (clauses.iter())
+                .map(|r| Clause {
+                    info: table.rescues[&NodeId::of(&r.as_node())].clone(),
+                    binds: r.reference().is_some() || front::reads_current_exception(r),
+                })
+                .collect();
+            let h = self.handler(Some(cs), None);
+            self.handlers.push(h);
+        }
+        let mut v = self.statements(begin.statements());
+        let caught = (!clauses.is_empty()).then(|| self.handlers.pop().expect("pushed above"));
+        if let Some(e) = begin.else_clause() {
+            v = self.statements(e.statements());
+        }
+        let mut exits = vec![Arm {
+            block: self.cur,
+            vars: self.vars.clone(),
+            value: v,
+            live: self.live,
+        }];
+        if let Some(h) = caught {
+            let names: SmallVec<[Names<'pr>; 2]> = (clauses.iter())
+                .map(|r| {
+                    let named = (r.reference())
+                        .and_then(|t| Some(t.as_local_variable_target_node()?.name().as_slice()));
+                    let current = front::reads_current_exception(r).then_some(CURRENT_EXCEPTION);
+                    named.into_iter().chain(current).collect()
+                })
+                .collect();
+            self.retries.extend(retry);
+            self.rescue_landing(h, &names, &mut exits, |cx, i| {
+                cx.statements(clauses[i].statements())
+            });
+            if retries {
+                self.retries.pop();
+            }
+        }
+        let v = self.join(exits, repr);
+        match begin.ensure_clause() {
+            Some(e) => self.ensure_paths(&e, v),
+            None => v,
+        }
+    }
+
+    fn rescue_modifier(
+        &mut self,
+        node: &Node<'pr>,
+        n: &ruby_prism::RescueModifierNode<'pr>,
+    ) -> Option<Value> {
+        let repr = self.ty(node).value_repr();
+        let clause = Clause {
+            info: self.table.rescues[&NodeId::of(node)].clone(),
+            binds: false,
+        };
+        let h = self.handler(Some(smallvec![clause]), None);
+        self.handlers.push(h);
+        let v = self.expr(&n.expression());
+        let h = self.handlers.pop().expect("pushed above");
+        let mut exits = vec![Arm {
+            block: self.cur,
+            vars: self.vars.clone(),
+            value: v,
+            live: self.live,
+        }];
+        let fallback = n.rescue_expression();
+        self.rescue_landing(h, &[Names::new()], &mut exits, |cx, _| cx.expr(&fallback));
+        self.join(exits, repr)
+    }
+
+    fn unbind_current(&mut self, landed: &[Var], names: &Names<'pr>) {
+        if !names.contains(&CURRENT_EXCEPTION) {
+            return;
+        }
+        let slot = self.index[CURRENT_EXCEPTION];
+        if let Some(v) = self.vars.get_mut(slot) {
+            *v = landed.get(slot).copied().unwrap_or(Var::Unset);
+        }
+    }
+
+    // Tests the class of what landed against each clause in turn, then
+    // lowers the clauses that something reaches.
+    fn rescue_landing(
+        &mut self,
+        h: Handler<'pr>,
+        names: &[Names<'pr>],
+        exits: &mut Vec<Arm>,
+        mut body: impl FnMut(&mut Self, usize) -> Option<Value>,
+    ) {
+        let Handler {
+            clauses,
+            arms,
+            direct,
+            ..
+        } = h;
+        let clauses = clauses.expect("a rescue has clauses");
+        let mut entries = direct;
+        let mut landed = Vec::new();
+        if !arms.is_empty() {
+            self.join(arms, None);
+            landed = self.vars.clone();
+            let class = self.value(Repr::I64, |dst| Inst::ExcClass { dst });
+            for (i, c) in clauses.iter().enumerate() {
+                for &(first, end) in &c.info.ranges {
+                    let lo = self.value(Repr::I64, |dst| Inst::ConstInt {
+                        dst,
+                        val: i64::from(first),
+                    });
+                    let span = self.value(Repr::I64, |dst| Inst::ConstInt {
+                        dst,
+                        val: i64::from(end) - i64::from(first),
+                    });
+                    let off = self.value(Repr::I64, |dst| Inst::ISubWrap {
+                        dst,
+                        a: class,
+                        b: lo,
+                    });
+                    let hit = self.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Ult,
+                        a: off,
+                        b: span,
+                    });
+                    let (t, e) = self.split(hit);
+                    self.cur = t;
+                    if names[i].is_empty() {
+                        self.push(Inst::ExcClear);
+                    } else {
+                        let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                            dst: Some(dst),
+                            func: RuntimeFn::ExcTake,
+                            args: Args::new(),
+                        });
+                        for name in &names[i] {
+                            self.set_var(name, Some(obj));
+                        }
+                    }
+                    entries[i].push(Arm {
+                        block: self.cur,
+                        vars: std::mem::replace(&mut self.vars, landed.clone()),
+                        value: None,
+                        live: true,
+                    });
+                    self.cur = e;
+                }
+            }
+            self.land(self.handlers.len());
+        }
+        for (i, arms) in entries.into_iter().enumerate() {
+            if arms.is_empty() {
+                continue;
+            }
+            self.join(arms, None);
+            let v = body(self, i);
+            self.unbind_current(&landed, &names[i]);
+            exits.push(Arm {
+                block: self.cur,
+                vars: self.vars.clone(),
+                value: v,
+                live: self.live,
+            });
+        }
+    }
+
+    // Not the exception's value: the `begin` gives what its body or a clause
+    // gave, and `ensure` runs once on the way out, normally or raising.
+    fn ensure_paths(&mut self, e: &ruby_prism::EnsureNode<'pr>, v: Option<Value>) -> Option<Value> {
+        let h = self.handlers.pop().expect("pushed for the ensure");
+        if self.live {
+            self.statements(e.statements());
+        }
+        if h.arms.is_empty() {
+            return v;
+        }
+        let after = (self.cur, std::mem::take(&mut self.vars), self.live);
+        self.join(h.arms, None);
+        let saved = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ExcTake,
+            args: Args::new(),
+        });
+        let take_block = self.cur;
+        let take_at = self.f.block_mut(take_block).insts.len() - 1;
+        let touches = self.exc_touches;
+        self.statements(e.statements());
+        let untouched = self.exc_touches == touches;
+        if untouched {
+            self.f.block_mut(take_block).insts.remove(take_at);
+        }
+        if self.live {
+            if !untouched {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::ExcRestore,
+                    args: smallvec![saved],
+                });
+            }
+            self.land(self.handlers.len());
+        } else {
+            self.push(Inst::Unreachable);
+        }
+        (self.cur, self.vars, self.live) = after;
+        v
+    }
+
+    // A loop header at the `begin`, for `retry` to jump back to.
+    fn retry_header(&mut self, node: &Node<'pr>, ensured: bool) -> Retry {
+        let mut assigned = Assigned(FxHashSet::default(), false, self.blk());
+        assigned.visit(node);
+        let header = self.f.new_block();
+        let carried = self.carry(&assigned, header);
+        let args = carried.iter().map(|&(_, v)| v).collect();
+        self.push(Inst::Jump {
+            target: header,
+            args,
+        });
+        self.cur = header;
+        Retry {
+            header,
+            carried,
+            handlers: self.handlers.len() + usize::from(ensured),
+        }
+    }
+
+    fn retry(&mut self) {
+        let depth = self.retries.last().expect("checked `retry`").handlers;
+        self.run_ensures(depth);
+        if !self.live {
+            return;
+        }
+        let r = self.retries.last().expect("checked above");
+        let header = r.header;
+        let args = (r.carried.iter())
+            .map(|&(slot, _)| slot)
+            .collect::<SmallVec<[usize; 4]>>()
+            .into_iter()
+            .map(|slot| self.carried(slot))
+            .collect();
+        self.push(Inst::Jump {
+            target: header,
+            args,
+        });
+        self.cur = self.f.new_block();
+        self.live = false;
+    }
+
+    fn body(&mut self, body: Option<Node<'pr>>) -> Option<Value> {
+        match body {
+            Some(b) if b.as_begin_node().is_some() => self.expr(&b),
+            b => self.statements(b.and_then(|b| b.as_statements_node())),
+        }
     }
 
     fn value(&mut self, repr: Repr, inst: impl FnOnce(Value) -> Inst) -> Value {
@@ -2947,23 +3584,28 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     // Not one block per function: each raise names its own site.
+    // Not shared inside a handler: what lands there takes the locals of
+    // the raise.
     fn raise_block(&mut self, func: RuntimeFn, note: Option<Box<str>>) -> BlockId {
         let site = self.raise_site(note);
-        if let Some(&b) = self.raises.get(&(func, site)) {
+        let shared = !self.rescue || self.handlers.is_empty();
+        if let Some(&b) = self.raises.get(&(func, site)).filter(|_| shared) {
             return b;
         }
         let b = self.f.new_block();
-        let v = self.f.new_value(Repr::Raw);
-        self.f.block_mut(b).insts = vec![
-            Inst::ConstSite { dst: v, site },
-            Inst::CallRuntime {
-                dst: None,
-                func,
-                args: smallvec![v],
-            },
-            Inst::Unreachable,
-        ];
-        self.raises.insert((func, site), b);
+        let saved = std::mem::replace(&mut self.cur, b);
+        let v = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func,
+            args: smallvec![v],
+        });
+        self.push(Inst::Unreachable);
+        self.cur = saved;
+        self.f.cold.insert(b);
+        if shared {
+            self.raises.insert((func, site), b);
+        }
         b
     }
 
@@ -3191,11 +3833,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             return;
         }
-        // Not `index.len()`: a block's locals leave the index but keep their slots.
-        let next = self.vars.len();
         let i = match self.index.get(name) {
             Some(&i) => i,
             None => {
+                // Not `index.len()`: a block's locals leave the index but keep
+                // their slots. Not `vars.len()` alone: a join keeps only the
+                // slots every arm has, and a local from one arm keeps its own.
+                let next = self
+                    .index
+                    .values()
+                    .map(|&i| i + 1)
+                    .fold(self.vars.len(), usize::max);
                 self.index.insert(name.into(), next);
                 next
             }
@@ -3347,6 +3995,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.set_var(name, stored);
             return v;
         }
+        if node.as_global_variable_read_node().is_some() {
+            return Some(self.current_exception());
+        }
         if node.as_instance_variable_read_node().is_some() {
             return self.ivar_get(node);
         }
@@ -3400,6 +4051,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(n) = node.as_until_node() {
             self.loop_(&n.predicate(), n.statements(), false);
+            return None;
+        }
+        if let Some(begin) = node.as_begin_node() {
+            return self.begin_(node, &begin);
+        }
+        if let Some(n) = node.as_rescue_modifier_node() {
+            return self.rescue_modifier(node, &n);
+        }
+        if node.as_retry_node().is_some() {
+            self.retry();
             return None;
         }
         if let Some(ret) = node.as_return_node() {
@@ -3692,6 +4353,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let outer_scope = std::mem::replace(&mut self.scope, callee_scope);
         let frame = Frame {
+            handlers: self.handlers.len(),
             block: Some(block),
             blk: front::block_param(node),
             outer_ctx: self.ctx,
@@ -3715,7 +4377,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.bind_params(node, &info.decl.params, &given);
         self.ctx = Some(self.frames.len());
         self.frames.push(frame);
-        let v = self.statements(node.body().and_then(|b| b.as_statements_node()));
+        let v = self.body(node.body());
         let mut frame = self.frames.pop().expect("pushed above");
         self.ctx = frame.outer_ctx;
         if self.live {
@@ -3724,6 +4386,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 vars: self.vars[..frame.base].to_vec(),
                 value: v.filter(|_| frame.ret.is_some()),
                 live: true,
+            });
+        } else {
+            frame.arms.push(Arm {
+                block: self.cur,
+                vars: Vec::new(),
+                value: None,
+                live: false,
             });
         }
         self.index = frame.outer_index;
@@ -3772,6 +4441,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn push_sink(&mut self, call: &Node<'pr>) -> usize {
         let valued = self.table.breaks.get(&NodeId::of(call)) == Some(&true);
         self.sinks.push(Sink {
+            handlers: self.handlers.len(),
             arms: Vec::new(),
             base: self.vars.len(),
             valued,
@@ -3798,6 +4468,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn jump(&mut self, node: &Node<'pr>) {
         let v = front::jump_value(node).and_then(|a| self.expr(&a));
+        let jumps = self.jumps.last().expect("checked loop or block");
+        let depth = match node.as_next_node() {
+            Some(_) => jumps.handlers,
+            None => self.sinks[jumps.sink].handlers,
+        };
+        self.run_ensures(depth);
+        if !self.live {
+            return;
+        }
         let jumps = self.jumps.last().expect("checked loop or block");
         if node.as_next_node().is_some() {
             let arm = Arm {
@@ -4666,6 +5345,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         raise: &check::RaiseInfo,
     ) -> Option<Value> {
         let obj = match raise.source {
+            check::RaiseSource::Current => self.current_exception(),
             check::RaiseSource::Object => {
                 let arg = front::arg_values(call).next().expect("checked argument");
                 self.expr(&arg).expect("an object has a value")
@@ -4694,15 +5374,24 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let note = self.args_note(node).filter(|_| raise.highlight);
         let site = self.raise_site(note);
         let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+        self.raising = raise.exact.map(Known::Class);
         self.push(Inst::CallRuntime {
             dst: None,
             func: RuntimeFn::RaiseObject,
             args: smallvec![obj, site],
         });
+        self.raising = None;
         self.push(Inst::Unreachable);
         self.cur = self.f.new_block();
         self.live = false;
         None
+    }
+
+    fn current_exception(&self) -> Value {
+        match self.index.get(CURRENT_EXCEPTION).map(|&i| self.vars[i]) {
+            Some(Var::Val(v)) => v,
+            _ => unreachable!("a clause that reads the exception binds it"),
+        }
     }
 
     fn new_(&mut self, new: check::NewInfo, args: Args) -> Value {
@@ -4831,11 +5520,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_FETCH => {
                 let (arr, index) = (operands[0], operands[1]);
                 let site = self.raise_site(None);
+                if self.rescue {
+                    let at = self.checked_index(arr, index, site);
+                    return Some(self.node_value(node, |dst| Inst::ArrayGet {
+                        dst,
+                        arr,
+                        index: at,
+                    }));
+                }
                 return Some(self.node_value(node, |dst| Inst::ArrayFetch {
                     dst,
                     arr,
                     index,
                     site,
+                }));
+            }
+            MethodId::EXCEPTION_MESSAGE => {
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ExcMessage,
+                    args: smallvec![operands[0]],
                 }));
             }
             MethodId::ARRAY_PUSH => {
@@ -5373,6 +6077,59 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         result
     }
 
+    // Not `ArrayIndex`: its out-of-bounds raise is codegen's, which cannot
+    // reach a handler, so programs with `rescue` test the bounds here.
+    fn checked_index(&mut self, arr: Value, index: Value, site: SiteId) -> Value {
+        let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let inside = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ult,
+            a: index,
+            b: len,
+        });
+        let (hit, from_end, outside) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
+        let at = self.f.new_value(Repr::I64);
+        self.f.block_mut(hit).params.push(at);
+        self.push(Inst::Branch {
+            cond: inside,
+            then_: Box::new((hit, smallvec![index])),
+            else_: Box::new((from_end, smallvec![])),
+        });
+        self.cur = from_end;
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let neg = self.value(Repr::I64, |dst| Inst::ISubWrap {
+            dst,
+            a: zero,
+            b: len,
+        });
+        let back = self.value(Repr::I64, |dst| Inst::ISubWrap {
+            dst,
+            a: index,
+            b: neg,
+        });
+        let within = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ult,
+            a: back,
+            b: len,
+        });
+        self.push(Inst::Branch {
+            cond: within,
+            then_: Box::new((hit, smallvec![back])),
+            else_: Box::new((outside, smallvec![])),
+        });
+        self.cur = outside;
+        let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::IndexError,
+            args: smallvec![index, len, site],
+        });
+        self.push(Inst::Unreachable);
+        self.cur = hit;
+        at
+    }
+
     fn branch_to(&mut self, cond: Value, raise: BlockId) {
         let ok = self.f.new_block();
         self.push(Inst::Branch {
@@ -5546,12 +6303,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         match recv_ty {
             Ty::Array(elem) => {
                 let site = self.raise_site(None);
-                let at = self.value(Repr::I64, |dst| Inst::ArrayIndex {
-                    dst,
-                    arr: recv,
-                    index: key,
-                    site,
-                });
+                let at = match self.rescue {
+                    true => self.checked_index(recv, key, site),
+                    false => self.value(Repr::I64, |dst| Inst::ArrayIndex {
+                        dst,
+                        arr: recv,
+                        index: key,
+                        site,
+                    }),
+                };
                 let cur = self.value(elem.repr(), |dst| Inst::ArrayGet {
                     dst,
                     arr: recv,
@@ -6138,6 +6898,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.set_var(p, v);
         }
         self.jumps.push(Jumps {
+            handlers: self.handlers.len(),
             nexts: Vec::new(),
             value,
             sink,
@@ -6161,6 +6922,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let sink = self.sinks.len();
         self.sinks.push(Sink {
+            handlers: self.handlers.len(),
             arms: Vec::new(),
             base: self.vars.len(),
             valued: false,
@@ -6175,6 +6937,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             },
             |cx, _| {
                 cx.jumps.push(Jumps {
+                    handlers: cx.handlers.len(),
                     nexts: Vec::new(),
                     value: None,
                     sink,
@@ -6254,6 +7017,9 @@ pub mod tests {
         RuntimeFn::ArraySlot,
         RuntimeFn::NegativeSize,
         RuntimeFn::RaiseObject,
+        RuntimeFn::ExcTake,
+        RuntimeFn::ExcRestore,
+        RuntimeFn::ExcMessage,
     ];
 
     #[test]
@@ -6340,11 +7106,12 @@ pub mod tests {
                 let checked = check::check_unit_with_core(&unit, &env)
                     .unwrap_or_else(|d| panic!("{path}: {d:?}"));
                 let origin = Origin::main(&path);
-                let funcs = lower_unit(&unit, &checked, "main", &origin, |c, m| match c {
+                let rescue = front::has_rescue(&unit);
+                let funcs = lower_unit(&unit, &checked, "main", &origin, rescue, |c, m| match c {
                     Some(c) => format!("{c}#{m}"),
                     None => m.to_string(),
                 });
-                validate_unit(&funcs).unwrap();
+                validate_unit(&funcs).unwrap_or_else(|e| panic!("{path}: {e}"));
                 let text: String = funcs.iter().map(|f| f.to_string()).collect();
                 expect::assert_expect(&rb.with_extension("mir"), &text).err()
             })
@@ -6361,7 +7128,7 @@ pub mod tests {
         let unit = front::parse("g.rb", src).unwrap();
         let checked = check::check_unit_with_core(&unit, &env).unwrap();
         let origin = Origin::main("g.rb");
-        let funcs = lower_unit(&unit, &checked, "main", &origin, |c, m| match c {
+        let funcs = lower_unit(&unit, &checked, "main", &origin, false, |c, m| match c {
             Some(c) => format!("{c}#{m}"),
             None => m.to_string(),
         });

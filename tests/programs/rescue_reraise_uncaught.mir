@@ -1,0 +1,80 @@
+fn main {
+b0:
+  v0 = const 3
+  site.set s0
+  call f2(v0)
+  v1 = exc.pending
+  br v1, b1, b2
+b1:
+  jump b3
+b2:
+  ret
+b3:
+  ret
+s0: tests/programs/rescue_reraise_uncaught.rb:12 <main>
+}
+fn rx_fail {
+b0(v0: I64):
+  v1 = const "bad "
+  v2 = const 4
+  v3 = call.runtime strbuf_new(v2)
+  call.runtime strbuf_push_str(v3, v1)
+  call.runtime strbuf_push_int(v3, v0)
+  v4 = call.runtime strbuf_finish(v3)
+  v5 = const 1
+  v6 = const 32
+  v7 = const 102
+  v8 = const class [0, 1]
+  v9 = call.runtime alloc(v6, v7, v8)
+  ivar.set v9, 16, v4
+  v10 = const s0
+  call.runtime raise_object(v9, v10)
+  jump b1
+b1:
+  ret
+b2:
+  unreachable
+b3:
+  unreachable
+s0: tests/programs/rescue_reraise_uncaught.rb:2 Object#rx_fail (highlighted)
+}
+fn rx_rethrow {
+b0(v0: I64):
+  site.set s0
+  call f1(v0)
+  v1 = exc.pending
+  br v1, b1, b2
+b1:
+  jump b3
+b2:
+  jump b10
+b3:
+  v2 = exc.class
+  v3 = const 102
+  v4 = const 2
+  v5 = isub.wrap v2, v3
+  v6 = icmp.ult v5, v4
+  br v6, b4, b5
+b4:
+  v7 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v8 = const "wrapping"
+  call.runtime puts_str(v8)
+  v9 = const s1
+  call.runtime raise_object(v7, v9)
+  jump b6
+b8:
+  unreachable
+b9:
+  unreachable
+b10:
+  ret
+s0: tests/programs/rescue_reraise_uncaught.rb:6 Object#rx_rethrow
+s1: tests/programs/rescue_reraise_uncaught.rb:9 Object#rx_rethrow
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
