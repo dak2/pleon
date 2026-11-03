@@ -1,0 +1,10 @@
+class Object
+  def ed_show: (String tag) -> void
+  def ed_inner: () -> void
+  def ee_body: () -> void
+  def ee_seen: () -> void
+  def rm_again: () -> void
+  def rm_wrap: () { () -> void } -> void
+  def ca_g: (Integer n) -> void
+  def ca_f: () -> void
+end

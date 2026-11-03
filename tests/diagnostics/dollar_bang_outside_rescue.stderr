@@ -1,1 +1,0 @@
-tests/diagnostics/dollar_bang_outside_rescue.rb:1:6: error: `$!` is only supported in a `rescue` clause

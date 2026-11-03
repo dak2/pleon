@@ -1,0 +1,11 @@
+fn main {
+b0:
+  v0 = const "before"
+  call.runtime puts_str(v0)
+  v1 = const s0
+  call.runtime reraise(v1)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/reraise_nothing_uncaught.rb:2 <main>
+}

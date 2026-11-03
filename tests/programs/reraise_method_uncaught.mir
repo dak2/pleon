@@ -1,0 +1,64 @@
+fn main {
+b0:
+  v0 = const "x"
+  v1 = const 1
+  v2 = const 40
+  v3 = const 109
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v7 = exc.class
+  v8 = const 93
+  v9 = const 33
+  v10 = isub.wrap v7, v8
+  v11 = icmp.ult v10, v9
+  br v11, b4, b5
+b4:
+  v12 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v13 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v12)
+  site.set s1
+  call f1()
+  v14 = exc.pending
+  br v14, b8, b9
+b8:
+  jump b10
+b9:
+  call.runtime errinfo_set(v13)
+  jump b11
+b10:
+  call.runtime errinfo_set(v13)
+  jump b6
+b11:
+  ret
+s0: tests/programs/reraise_method_uncaught.rb:6 <main>
+s1: tests/programs/reraise_method_uncaught.rb:8 <main>
+}
+fn rm_again {
+b0:
+  v0 = const s0
+  call.runtime reraise(v0)
+  jump b1
+b1:
+  ret
+b2:
+  unreachable
+b3:
+  unreachable
+s0: tests/programs/reraise_method_uncaught.rb:2 Object#rm_again
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

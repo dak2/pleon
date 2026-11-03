@@ -2,6 +2,7 @@ class Exception
   @message: String?
   # Not a Ruby-visible backtrace yet: the raise's site note, then its frames, as addresses.
   @__backtrace: Array[Integer]?
+  @__cause: Exception?
 
   def initialize: (?String? message) -> void
 end

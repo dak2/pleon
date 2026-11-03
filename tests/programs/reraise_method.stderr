@@ -1,0 +1,1 @@
+tests/programs/reraise_method.rb:20:in '<main>': x (RuntimeError)

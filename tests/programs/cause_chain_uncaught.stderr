@@ -1,0 +1,9 @@
+tests/programs/cause_chain_uncaught.rb:6:in 'Object#ca_g': level 2 (RuntimeError)
+	from tests/programs/cause_chain_uncaught.rb:10:in '<main>'
+tests/programs/cause_chain_uncaught.rb:6:in 'Object#ca_g': level 1 (RuntimeError)
+	from tests/programs/cause_chain_uncaught.rb:4:in 'Object#ca_g'
+	from tests/programs/cause_chain_uncaught.rb:10:in '<main>'
+tests/programs/cause_chain_uncaught.rb:2:in 'Object#ca_g': level 0 (RuntimeError)
+	from tests/programs/cause_chain_uncaught.rb:4:in 'Object#ca_g'
+	from tests/programs/cause_chain_uncaught.rb:4:in 'Object#ca_g'
+	from tests/programs/cause_chain_uncaught.rb:10:in '<main>'

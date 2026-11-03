@@ -96,10 +96,13 @@ pub enum RuntimeFn {
     ExcTake,
     ExcRestore,
     ExcMessage,
+    ErrinfoGet,
+    ErrinfoSet,
+    Reraise,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 49;
+    pub const COUNT: usize = 52;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -152,6 +155,9 @@ impl RuntimeFn {
             RuntimeFn::ExcTake => "pleon_rt_exc_take",
             RuntimeFn::ExcRestore => "pleon_rt_exc_restore",
             RuntimeFn::ExcMessage => "pleon_rt_exc_message",
+            RuntimeFn::ErrinfoGet => "pleon_rt_errinfo_get",
+            RuntimeFn::ErrinfoSet => "pleon_rt_errinfo_set",
+            RuntimeFn::Reraise => "pleon_rt_reraise",
         }
     }
 
@@ -205,6 +211,9 @@ impl RuntimeFn {
             RuntimeFn::ExcTake => sig(&[], Some(Ptr)),
             RuntimeFn::ExcRestore => sig(&[Ptr], None),
             RuntimeFn::ExcMessage => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::ErrinfoGet => sig(&[], Some(Ptr)).effects(Effects::ReadOnly),
+            RuntimeFn::ErrinfoSet => sig(&[Ptr], None),
+            RuntimeFn::Reraise => sig(&[], None).raises(),
         }
     }
 
@@ -244,6 +253,8 @@ impl RuntimeFn {
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::RaiseObject
                 | RuntimeFn::ExcRestore
+                | RuntimeFn::ErrinfoGet
+                | RuntimeFn::ErrinfoSet
                 | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
                 | RuntimeFn::NegativeSize
@@ -2673,6 +2684,45 @@ const CELL_SLOT: u32 = 16;
 // exception a clause handles.
 const CURRENT_EXCEPTION: &[u8] = b"$!";
 
+// Whether code run while an exception is handled may observe `$!`: it reads
+// it, raises (the new exception's cause), or calls what might do either.
+fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
+    struct Find<'t>(&'t TypeTable, bool);
+    impl<'pr> Visit<'pr> for Find<'_> {
+        fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+            if self.1 {
+                return;
+            }
+            let quiet =
+                (self.0.calls.get(&NodeId::of(&node.as_node()))).is_some_and(|r| r.method.quiet());
+            self.1 |= !quiet || front::is_raise(node);
+            ruby_prism::visit_call_node(self, node);
+        }
+        fn visit_block_argument_node(&mut self, _: &ruby_prism::BlockArgumentNode<'pr>) {
+            self.1 = true;
+        }
+        fn visit_global_variable_read_node(&mut self, _: &ruby_prism::GlobalVariableReadNode<'pr>) {
+            self.1 = true;
+        }
+        fn visit_yield_node(&mut self, _: &ruby_prism::YieldNode<'pr>) {
+            self.1 = true;
+        }
+        fn visit_super_node(&mut self, _: &ruby_prism::SuperNode<'pr>) {
+            self.1 = true;
+        }
+        fn visit_forwarding_super_node(&mut self, _: &ruby_prism::ForwardingSuperNode<'pr>) {
+            self.1 = true;
+        }
+        // Not its body: a lambda runs where it is called.
+        fn visit_lambda_node(&mut self, _: &ruby_prism::LambdaNode<'pr>) {}
+    }
+    let mut find = Find(table, false);
+    if let Some(b) = body {
+        find.visit(&b);
+    }
+    find.1
+}
+
 type Names<'pr> = SmallVec<[&'pr [u8]; 2]>;
 
 const CLOSURE_FN: u32 = 16;
@@ -2853,6 +2903,8 @@ struct Handler<'pr> {
     // to a clause.
     arms: Vec<Arm>,
     direct: Vec<Vec<Arm>>,
+    // `$!` before a clause or `ensure` set it, to restore on every way out.
+    restore: Option<Value>,
 }
 
 struct HandlerScope {
@@ -3237,6 +3289,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let mut i = self.handlers.len();
         while i > depth && self.live {
             i -= 1;
+            if let Some(prev) = self.handlers[i].restore {
+                self.set_errinfo(prev);
+                continue;
+            }
             let Some(body) = self.handlers[i].ensure.as_ref().map(|e| e.statements()) else {
                 continue;
             };
@@ -3253,6 +3309,52 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.scope = outer;
             self.handlers.extend(inner);
         }
+    }
+
+    fn set_errinfo(&mut self, val: Value) {
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::ErrinfoSet,
+            args: smallvec![val],
+        });
+    }
+
+    // Sets `$!` to `obj` while the code after runs, and returns what it was.
+    fn enter_errinfo(&mut self, obj: Value) -> Value {
+        let prev = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ErrinfoGet,
+            args: Args::new(),
+        });
+        self.set_errinfo(obj);
+        let mut h = self.handler(None, None);
+        h.restore = Some(prev);
+        self.handlers.push(h);
+        prev
+    }
+
+    // Restores `$!` on the ways out that `enter_errinfo` did not take:
+    // falling through, and raising.
+    fn leave_errinfo(&mut self) {
+        let h = self.handlers.pop().expect("pushed on entry");
+        let prev = h.restore.expect("an errinfo scope");
+        if self.live {
+            self.set_errinfo(prev);
+        }
+        self.restore_raised(h.arms, prev);
+    }
+
+    fn restore_raised(&mut self, arms: Vec<Arm>, prev: Value) {
+        if arms.is_empty() {
+            return;
+        }
+        let after = (self.cur, std::mem::take(&mut self.vars), self.live);
+        self.join(arms, None);
+        if self.live {
+            self.set_errinfo(prev);
+            self.land(self.handlers.len());
+        }
+        (self.cur, self.vars, self.live) = after;
     }
 
     fn handler(
@@ -3274,6 +3376,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             base: self.vars.len(),
             arms: Vec::new(),
             direct: (0..direct).map(|_| Vec::new()).collect(),
+            restore: None,
         }
     }
 
@@ -3305,11 +3408,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             clauses.push(r);
         }
         let table = self.table;
+        let errinfo: SmallVec<[bool; 2]> = (clauses.iter())
+            .map(|r| needs_errinfo(table, r.statements().map(|s| s.as_node())))
+            .collect();
         if !clauses.is_empty() {
             let cs = (clauses.iter())
-                .map(|r| Clause {
+                .zip(&errinfo)
+                .map(|(r, &errinfo)| Clause {
                     info: table.rescues[&NodeId::of(&r.as_node())].clone(),
-                    binds: r.reference().is_some() || front::reads_current_exception(r),
+                    binds: r.reference().is_some() || errinfo,
                 })
                 .collect();
             let h = self.handler(Some(cs), None);
@@ -3328,10 +3435,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }];
         if let Some(h) = caught {
             let names: SmallVec<[Names<'pr>; 2]> = (clauses.iter())
-                .map(|r| {
+                .zip(&errinfo)
+                .map(|(r, &errinfo)| {
                     let named = (r.reference())
                         .and_then(|t| Some(t.as_local_variable_target_node()?.name().as_slice()));
-                    let current = front::reads_current_exception(r).then_some(CURRENT_EXCEPTION);
+                    let current = errinfo.then_some(CURRENT_EXCEPTION);
                     named.into_iter().chain(current).collect()
                 })
                 .collect();
@@ -3356,9 +3464,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         n: &ruby_prism::RescueModifierNode<'pr>,
     ) -> Option<Value> {
         let repr = self.ty(node).value_repr();
+        let fallback = n.rescue_expression();
+        let errinfo = needs_errinfo(self.table, Some(n.rescue_expression()));
         let clause = Clause {
             info: self.table.rescues[&NodeId::of(node)].clone(),
-            binds: false,
+            binds: errinfo,
         };
         let h = self.handler(Some(smallvec![clause]), None);
         self.handlers.push(h);
@@ -3370,8 +3480,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             value: v,
             live: self.live,
         }];
-        let fallback = n.rescue_expression();
-        self.rescue_landing(h, &[Names::new()], &mut exits, |cx, _| cx.expr(&fallback));
+        let names: Names<'pr> = errinfo.then_some(CURRENT_EXCEPTION).into_iter().collect();
+        self.rescue_landing(h, &[names], &mut exits, |cx, _| cx.expr(&fallback));
         self.join(exits, repr)
     }
 
@@ -3458,7 +3568,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 continue;
             }
             self.join(arms, None);
+            let errinfo = names[i].contains(&CURRENT_EXCEPTION);
+            if errinfo {
+                let obj = self.current_exception();
+                self.enter_errinfo(obj);
+            }
             let v = body(self, i);
+            if errinfo {
+                self.leave_errinfo();
+            }
             self.unbind_current(&landed, &names[i]);
             exits.push(Arm {
                 block: self.cur,
@@ -3488,14 +3606,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         let take_block = self.cur;
         let take_at = self.f.block_mut(take_block).insts.len() - 1;
+        let prev = self.enter_errinfo(saved);
         let touches = self.exc_touches;
         self.statements(e.statements());
         let untouched = self.exc_touches == touches;
+        let scope = self.handlers.pop().expect("pushed above");
         if untouched {
-            self.f.block_mut(take_block).insts.remove(take_at);
+            // Not kept for `$!` either: nothing in the body reads it or raises.
+            self.f
+                .block_mut(take_block)
+                .insts
+                .drain(take_at..take_at + 3);
         }
         if self.live {
             if !untouched {
+                self.set_errinfo(prev);
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: RuntimeFn::ExcRestore,
@@ -3506,6 +3631,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         } else {
             self.push(Inst::Unreachable);
         }
+        self.restore_raised(scope.arms, prev);
         (self.cur, self.vars, self.live) = after;
         v
     }
@@ -3996,7 +4122,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return v;
         }
         if node.as_global_variable_read_node().is_some() {
-            return Some(self.current_exception());
+            self.exc_touches += 1;
+            return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::ErrinfoGet,
+                args: Args::new(),
+            }));
         }
         if node.as_instance_variable_read_node().is_some() {
             return self.ivar_get(node);
@@ -5345,7 +5476,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         raise: &check::RaiseInfo,
     ) -> Option<Value> {
         let obj = match raise.source {
-            check::RaiseSource::Current => self.current_exception(),
+            // Not the clause's object: `$!` also reaches code a clause calls.
+            check::RaiseSource::Current => {
+                let site = self.raise_site(None);
+                let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::Reraise,
+                    args: smallvec![site],
+                });
+                self.push(Inst::Unreachable);
+                self.cur = self.f.new_block();
+                self.live = false;
+                return None;
+            }
             check::RaiseSource::Object => {
                 let arg = front::arg_values(call).next().expect("checked argument");
                 self.expr(&arg).expect("an object has a value")
@@ -5541,6 +5685,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::ExcMessage,
                     args: smallvec![operands[0]],
                 }));
+            }
+            MethodId::EXCEPTION_CAUSE => {
+                let (obj, offset) = (operands[0], pleon_runtime::exc::CAUSE_OFFSET);
+                return Some(self.value(Repr::Ptr, |dst| Inst::IvarGet { dst, obj, offset }));
             }
             MethodId::ARRAY_PUSH => {
                 let (arr, val) = (operands[0], operands[1]);
@@ -7020,6 +7168,9 @@ pub mod tests {
         RuntimeFn::ExcTake,
         RuntimeFn::ExcRestore,
         RuntimeFn::ExcMessage,
+        RuntimeFn::ErrinfoGet,
+        RuntimeFn::ErrinfoSet,
+        RuntimeFn::Reraise,
     ];
 
     #[test]
@@ -7038,6 +7189,129 @@ pub mod tests {
             if func.noreturn() {
                 assert_eq!(func.effects(), Effects::Any, "{func:?}");
                 assert!(func.ret().is_none(), "{func:?} returns a value");
+            }
+        }
+    }
+
+    #[test]
+    fn quiet_methods_lower_to_nothing_that_can_raise_or_run_user_code() {
+        use crate::check::{self, MethodId as M};
+        const SNIPPETS: &[(M, &str)] = &[
+            (M::INTEGER_ADD, "1 + 2"),
+            (M::INTEGER_SUB, "1 - 2"),
+            (M::INTEGER_MUL, "2 * 3"),
+            (M::KERNEL_PUTS, "puts 1"),
+            (M::INTEGER_LT, "1 < 2"),
+            (M::INTEGER_LE, "1 <= 2"),
+            (M::INTEGER_GT, "1 > 2"),
+            (M::INTEGER_GE, "1 >= 2"),
+            (M::INTEGER_EQ, "1 == 2"),
+            (M::INTEGER_NE, "1 != 2"),
+            (M::INTEGER_NEG, "x = 1\n-x"),
+            (M::BOOL_NOT, "!true"),
+            (M::STRING_CONCAT, "\"a\" + \"b\""),
+            (M::STRING_EQ, "\"a\" == \"b\""),
+            (M::STRING_NE, "\"a\" != \"b\""),
+            (M::STRING_LENGTH, "\"a\".length"),
+            (M::INTEGER_TO_S, "1.to_s"),
+            (M::ARRAY_PUSH, "[1].push(2)"),
+            (M::ARRAY_SIZE, "[1].size"),
+            (M::ARRAY_EMPTY, "[1].empty?"),
+            (M::INTEGER_TIMES, "2.times { |i| puts i }"),
+            (M::INTEGER_UPTO, "1.upto(2) { |i| puts i }"),
+            (M::ARRAY_EACH, "[1].each { |i| puts i }"),
+            (
+                M::ARRAY_EACH_WITH_INDEX,
+                "[1].each_with_index { |a, i| puts a + i }",
+            ),
+            (M::ARRAY_MAP, "[1].map { |i| i + 1 }"),
+            (M::ARRAY_SELECT, "[1].select { |i| i > 0 }"),
+            (M::NIL_P, "1.nil?"),
+            (M::IS_A, "1.is_a?(Integer)"),
+            (M::ARRAY_AT, "[1][0]"),
+            (M::ARRAY_FIRST, "[1].first"),
+            (M::ARRAY_LAST, "[1].last"),
+            (M::ARRAY_POP, "[1].pop"),
+            (M::FLOAT_ADD, "1.0 + 2.0"),
+            (M::FLOAT_SUB, "1.0 - 2.0"),
+            (M::FLOAT_MUL, "1.0 * 2.0"),
+            (M::FLOAT_DIV, "1.0 / 2.0"),
+            (M::FLOAT_LT, "1.0 < 2.0"),
+            (M::FLOAT_LE, "1.0 <= 2.0"),
+            (M::FLOAT_GT, "1.0 > 2.0"),
+            (M::FLOAT_GE, "1.0 >= 2.0"),
+            (M::FLOAT_EQ, "1.0 == 2.0"),
+            (M::FLOAT_NE, "1.0 != 2.0"),
+            (M::FLOAT_NEG, "x = 1.0\n-x"),
+            (M::FLOAT_TO_S, "1.0.to_s"),
+            (M::FLOAT_ABS, "1.0.abs"),
+            (M::INTEGER_TO_F, "1.to_f"),
+            (M::SYMBOL_EQ, ":a == :b"),
+            (M::SYMBOL_NE, ":a != :b"),
+            (M::SYMBOL_TO_S, ":a.to_s"),
+            (M::HASH_AT, "{ 1 => 2 }[1]"),
+            (M::HASH_SET, "h = { 1 => 2 }\nh[3] = 4"),
+            (M::HASH_KEY_P, "{ 1 => 2 }.key?(1)"),
+            (M::HASH_SIZE, "{ 1 => 2 }.size"),
+            (M::HASH_EMPTY, "{ 1 => 2 }.empty?"),
+            (M::HASH_DELETE, "{ 1 => 2 }.delete(1)"),
+            (M::HASH_KEYS, "{ 1 => 2 }.keys"),
+            (M::HASH_VALUES, "{ 1 => 2 }.values"),
+            (M::HASH_EACH, "{ 1 => 2 }.each { |k, v| puts k + v }"),
+            (M::HASH_EACH_KEY, "{ 1 => 2 }.each_key { |k| puts k }"),
+            (M::HASH_EACH_VALUE, "{ 1 => 2 }.each_value { |v| puts v }"),
+            (M::RANGE_INCLUDE, "(1..2).include?(1)"),
+            (M::RANGE_FIRST, "(1..2).first"),
+            (M::RANGE_LAST, "(1..2).last"),
+            (M::RANGE_SIZE, "(1..2).size"),
+            (M::RANGE_EXCLUDE_END, "(1..2).exclude_end?"),
+            (M::RANGE_EACH, "(1..2).each { |i| puts i }"),
+            (M::INTEGER_AND, "1 & 2"),
+            (M::INTEGER_OR, "1 | 2"),
+            (M::INTEGER_XOR, "1 ^ 2"),
+            (M::INTEGER_INVERT, "~1"),
+            (M::INTEGER_ABS, "x = 1\nx.abs"),
+            (M::INTEGER_EVEN, "1.even?"),
+            (M::INTEGER_ODD, "1.odd?"),
+            (M::INTEGER_ZERO, "1.zero?"),
+            (M::INTEGER_SUCC, "1.succ"),
+            (M::INTEGER_PRED, "1.pred"),
+            (M::EXCEPTION_MESSAGE, "RuntimeError.new(\"x\").message"),
+            (M::EXCEPTION_CAUSE, "RuntimeError.new(\"x\").cause"),
+        ];
+        let (env, diags) = crate::types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        assert!(diags.is_empty(), "{diags:?}");
+        let quiet = (0..1 << 16).map(M).filter(|m| m.quiet());
+        let untested: Vec<_> = quiet
+            .filter(|m| !SNIPPETS.iter().any(|(s, _)| s == m))
+            .collect();
+        assert!(untested.is_empty(), "no snippet for {untested:?}");
+        for (method, src) in SNIPPETS {
+            assert!(method.quiet(), "{method:?} is not quiet");
+            let unit = front::parse("q.rb", src.as_bytes()).unwrap();
+            let checked =
+                check::check_unit_with_core(&unit, &env).unwrap_or_else(|d| panic!("{src}: {d:?}"));
+            assert!(
+                checked.table.calls.values().any(|r| r.method == *method),
+                "{src} does not call {method:?}"
+            );
+            let funcs = lower_unit(
+                &unit,
+                &checked,
+                "main",
+                &Origin::main("q.rb"),
+                false,
+                |_, m| m.to_string(),
+            );
+            for inst in funcs.iter().flat_map(|f| &f.blocks).flat_map(|b| &b.insts) {
+                let bad = match inst {
+                    Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
+                    Inst::CallRuntime { func, .. } => {
+                        func.may_raise() && *func != RuntimeFn::IntegerOverflow
+                    }
+                    _ => false,
+                };
+                assert!(!bad, "{src} lowers to {inst:?}");
             }
         }
     }

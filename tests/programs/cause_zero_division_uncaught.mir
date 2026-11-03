@@ -1,0 +1,64 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const "a"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 119
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v1
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v8 = exc.class
+  v9 = const 93
+  v10 = const 33
+  v11 = isub.wrap v8, v9
+  v12 = icmp.ult v11, v10
+  br v12, b4, b5
+b4:
+  v13 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v14 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v13)
+  v15 = const 1
+  v16 = const 0
+  v17 = icmp.eq v0, v16
+  br v17, b8, b10
+b8:
+  v18 = const s1
+  call.runtime zero_division(v18)
+  jump b13
+b9:
+  unreachable
+b10:
+  v20 = idiv.floor.ovf v15, v0 else b11
+  call.runtime puts_i64(v20)
+  call.runtime errinfo_set(v14)
+  jump b14
+b11:
+  v19 = const s1
+  call.runtime integer_overflow(v19)
+  jump b13
+b12:
+  unreachable
+b13:
+  call.runtime errinfo_set(v14)
+  jump b6
+b14:
+  ret
+s0: tests/programs/cause_zero_division_uncaught.rb:3 <main>
+s1: tests/programs/cause_zero_division_uncaught.rb:5 Integer#/ < tests/programs/cause_zero_division_uncaught.rb:5 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

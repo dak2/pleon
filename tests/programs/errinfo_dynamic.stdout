@@ -1,0 +1,12 @@
+top: nil
+clause: outer
+block: outer
+nested: inner
+after nested: outer
+after: nil
+y
+cause: x
+after method: nil
+
+modifier
+end: nil

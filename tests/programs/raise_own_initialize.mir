@@ -1,9 +1,9 @@
 fn main {
 b0:
   v0 = const 7
-  v1 = const 40
+  v1 = const 48
   v2 = const 97
-  v3 = const class [0, 1]
+  v3 = const class [0, 1, 2]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
   call f1(v4, v0)
@@ -16,6 +16,6 @@ s0: tests/programs/raise_own_initialize.rb:7 <main>
 }
 fn CodeError#initialize {
 b0(v0: Ptr, v1: I64):
-  ivar.set v0, 32, v1
+  ivar.set v0, 40, v1
   ret
 }

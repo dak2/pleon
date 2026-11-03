@@ -2,9 +2,9 @@ fn main {
 b0:
   v0 = const "first"
   v1 = const 1
-  v2 = const 32
+  v2 = const 40
   v3 = const 100
-  v4 = const class [0, 1]
+  v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
   v6 = const s0
@@ -35,9 +35,9 @@ b7:
 b8:
   v14 = const "second"
   v15 = const 1
-  v16 = const 32
+  v16 = const 40
   v17 = const 102
-  v18 = const class [0, 1]
+  v18 = const class [0, 1, 2]
   v19 = call.runtime alloc(v16, v17, v18)
   ivar.set v19, 16, v14
   v20 = const s1
@@ -103,9 +103,9 @@ b24:
 b25(v42: Ptr):
   v43 = const "third"
   v44 = const 1
-  v45 = const 32
+  v45 = const 40
   v46 = const 101
-  v47 = const class [0, 1]
+  v47 = const class [0, 1, 2]
   v48 = call.runtime alloc(v45, v46, v47)
   ivar.set v48, 16, v43
   v49 = const s3

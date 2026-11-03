@@ -2569,6 +2569,7 @@ mod tests {
             call(&mut f, RuntimeFn::HashFind, &[s, i]),
             call(&mut f, RuntimeFn::ArraySlot, &[s, i, i, site]),
             call(&mut f, RuntimeFn::StrConcat, &[s, s]),
+            call(&mut f, RuntimeFn::ErrinfoGet, &[]),
             call(&mut f, RuntimeFn::StepError, &[i, site]),
             Inst::Unreachable,
         ];
@@ -2651,6 +2652,11 @@ mod tests {
         assert!(
             step.contains("noreturn") && step.contains("cold") && step.contains("nounwind"),
             "{step}"
+        );
+        let (_, errinfo) = attrs("@pleon_rt_errinfo_get");
+        assert!(
+            errinfo.contains("memory(read") && errinfo.contains("willreturn"),
+            "{errinfo}"
         );
         let (concat, _) = attrs("@pleon_rt_str_concat");
         assert!(!concat.contains("noalias"), "{concat}");
