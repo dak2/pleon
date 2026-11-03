@@ -1,6 +1,7 @@
 // Not removed yet: many design types have no caller until later milestones.
 #![allow(dead_code)]
 
+mod cache;
 mod check;
 mod codegen;
 mod diag;
@@ -21,7 +22,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::codegen::{Artifact, Codegen, OptLevel};
+use crate::codegen::{Codegen, OptLevel};
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
 use crate::manifest::Manifest;
@@ -430,15 +431,24 @@ fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-fn load_env(program: &Program) -> Result<types::Env, Failure> {
+fn load_env(program: &Program) -> Result<(types::Env, cache::Key), Failure> {
     let cwd = std::env::current_dir().and_then(|d| d.canonicalize());
     let sig = match cwd {
         Ok(cwd) => relative(&program.root, &cwd).join(&program.manifest.sig),
         Err(_) => program.root.join(&program.manifest.sig),
     };
-    let (env, diags) = types::load_sig_dir(&sig).map_err(user(sig.display()))?;
+    let sources = types::read_sig_dir(&sig).map_err(user(sig.display()))?;
+    let mut h = cache::Hasher::new();
+    for (path, text) in &sources {
+        // Not the path as shown: it depends on the cwd.
+        let path = Path::new(path)
+            .strip_prefix(&sig)
+            .map_or(path.as_str(), |p| p.to_str().unwrap_or(path));
+        h.str(path).str(text);
+    }
+    let (env, diags) = types::load_env(&sources);
     report(&diags)?;
-    Ok(env)
+    Ok((env, h.finish()))
 }
 
 fn method_symbol(class: Option<&str>, method: &str) -> String {
@@ -450,10 +460,12 @@ fn method_symbol(class: Option<&str>, method: &str) -> String {
 struct Analysis {
     checked: Vec<check::Checked>,
     program: codegen::Program,
+    env_hash: cache::Key,
+    shape_hash: cache::Key,
 }
 
 fn check_program(program: &Program) -> Result<Analysis, Failure> {
-    let env = timing::stage("env", || load_env(program))?;
+    let (env, env_hash) = timing::stage("env", || load_env(program))?;
     let mut diags = Vec::new();
     let collected = timing::stage("collect", || {
         let mut collected = Vec::with_capacity(program.units.len());
@@ -473,6 +485,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             constants.entry(name).or_insert(i);
         }
     }
+    let shape_hash = shape_hash(program, &defined, &constants);
     let mut checking = timing::stage("check_top", || {
         let mut checking = Vec::with_capacity(collected.len());
         for (i, c) in collected.into_iter().enumerate() {
@@ -545,6 +558,8 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     let exc_kinds = exc_kinds(&env)?;
     Ok(Analysis {
         checked,
+        env_hash,
+        shape_hash,
         program: codegen::Program {
             shared: codegen::Shared { rescue, vtables },
             exported,
@@ -554,6 +569,85 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             exc_kinds,
         },
     })
+}
+
+// Not hashed in set order: Fx iteration order differs between runs.
+fn shape_hash(
+    program: &Program,
+    defined: &FxHashSet<check::Key>,
+    constants: &FxHashMap<std::rc::Rc<[u8]>, usize>,
+) -> cache::Key {
+    let mut h = cache::Hasher::new();
+    let mut keys: Vec<(u8, Option<&str>, &str)> = (defined.iter())
+        .map(|k| match k {
+            check::Key::Method(class, name) => (0, class.as_deref(), &**name),
+            check::Key::Class(name) => (1, None, &**name),
+        })
+        .collect();
+    keys.sort_unstable();
+    h.u64(keys.len() as u64);
+    for (kind, class, name) in keys {
+        h.u64(u64::from(kind))
+            .str(class.unwrap_or(""))
+            .u64(u64::from(class.is_some()));
+        h.str(name);
+    }
+    let mut consts: Vec<(&[u8], usize)> = constants.iter().map(|(n, &i)| (&**n, i)).collect();
+    consts.sort_unstable();
+    h.u64(consts.len() as u64);
+    for (name, unit) in consts {
+        h.bytes(name).u64(unit as u64);
+    }
+    for s in &program.units {
+        h.str(&path_str(&s.rel));
+    }
+    h.finish()
+}
+
+fn vtables_hash(vtables: &[mir::Vtable]) -> cache::Key {
+    let mut h = cache::Hasher::new();
+    h.u64(vtables.len() as u64);
+    for vt in vtables {
+        h.str(&vt.symbol).u64(u64::from(vt.base));
+        h.u64(vt.entries.len() as u64);
+        for e in &vt.entries {
+            h.str(e.as_deref().unwrap_or(""))
+                .u64(u64::from(e.is_some()));
+        }
+    }
+    h.finish()
+}
+
+// Not including what only the glue reads: class names and error kinds.
+fn unit_key(
+    base: &cache::Key,
+    index: usize,
+    source: &Source,
+    checked: &check::Checked,
+    exported: &FxHashSet<String>,
+) -> cache::Key {
+    let mut h = cache::Hasher::new();
+    h.bytes(base).u64(index as u64).str(&path_str(&source.rel));
+    let o = &source.origin;
+    h.str(&o.file).str(&o.top).u64(o.outer.len() as u64);
+    for f in o.outer.iter() {
+        h.str(&f.file).u64(u64::from(f.line)).str(&f.label);
+    }
+    h.bytes(source.unit.source());
+    let mut exports: Vec<&String> = exported.iter().collect();
+    exports.sort_unstable();
+    h.u64(exports.len() as u64);
+    for e in exports {
+        h.str(e);
+    }
+    // Not sorted: instance order is function order in the object.
+    let instances = &checked.shared.instances;
+    h.u64(instances.len() as u64);
+    for i in instances {
+        let class = i.class.as_ref().map_or("", |c| &*c.1);
+        h.str(class).str(&i.name).u64(u64::from(i.body.is_some()));
+    }
+    h.finish()
 }
 
 fn lower(source: &Source, checked: &check::Checked, rescue: bool) -> Vec<mir::Function> {
@@ -583,6 +677,20 @@ fn unit_exports(funcs: &[mir::Function], exported: &FxHashSet<String>) -> FxHash
     (funcs.iter())
         .filter(|f| !f.external && exported.contains(&f.name))
         .map(|f| f.name.clone())
+        .collect()
+}
+
+// Not from lowered functions: the key is needed before lowering, which a
+// hit skips. `build` checks it covers what lowering exports.
+fn key_exports(checked: &check::Checked, exported: &FxHashSet<String>) -> FxHashSet<String> {
+    let shared = &checked.shared;
+    let defs = (shared.defs.iter()).map(|d| (d.class.as_ref(), d.name.as_str()));
+    let instances = (shared.instances.iter())
+        .filter(|i| i.body.is_some())
+        .map(|i| (i.class.as_ref(), i.name.as_str()));
+    defs.chain(instances)
+        .map(|(class, name)| method_symbol(class.map(|c| &*c.1), name))
+        .filter(|s| exported.contains(s))
         .collect()
 }
 
@@ -752,28 +860,74 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
 
 fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     let (program, analysis) = check_entry(target, output)?;
-    let units = lower_all(&program, &analysis);
     let shared = &analysis.program.shared;
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
         .map(|s| obj_dir.join(format!("{}.o", s.rel.display())))
         .collect();
-    // Not skipping unchanged units yet: cache keys come with incremental builds.
+    let base = {
+        let mut h = cache::Hasher::new();
+        h.str(env!("PLEON_BUILD_ID"))
+            .str(&codegen::target_triple().map_err(internal("LLVM"))?)
+            .u64(u64::from(opt == OptLevel::Release))
+            .bytes(&analysis.env_hash)
+            .bytes(&analysis.shape_hash)
+            .u64(u64::from(shared.rescue))
+            .bytes(&vtables_hash(&shared.vtables));
+        h.finish()
+    };
+    let mut todo = Vec::new();
+    let mut init_empty = vec![false; program.units.len()];
+    for (i, (s, c)) in program.units.iter().zip(&analysis.checked).enumerate() {
+        let exported = key_exports(c, &analysis.program.exported);
+        let key = unit_key(&base, i, s, c, &exported);
+        match cache::lookup(&objects[i], &key) {
+            Some(empty) => init_empty[i] = empty,
+            None => todo.push((i, key, exported)),
+        }
+    }
+    if cache_log() {
+        let mut compiled = todo.iter().map(|t| t.0).peekable();
+        for (i, s) in program.units.iter().enumerate() {
+            let verb = match compiled.next_if_eq(&i) {
+                Some(_) => "compile",
+                None => "reuse",
+            };
+            eprintln!("{verb} {}", s.rel.display());
+        }
+    }
+    let lowered: Vec<Vec<mir::Function>> = timing::stage("lower", || {
+        (todo.iter())
+            .map(|&(i, ..)| lower(&program.units[i], &analysis.checked[i], shared.rescue))
+            .collect()
+    });
+    for (&(i, ..), funcs) in todo.iter().zip(&lowered) {
+        init_empty[i] = funcs[0].only_returns();
+    }
     // Not one shared Codegen: each thread needs its own target machine.
     let unit_times = timing::stage("codegen", || {
         std::thread::scope(|scope| {
-            let handles: Vec<_> = (units.iter().zip(&objects))
-                .map(|(funcs, obj)| {
+            let handles: Vec<_> = (todo.iter().zip(&lowered))
+                .map(|((i, key, keyed), funcs)| {
+                    let (obj, empty) = (&objects[*i], init_empty[*i]);
                     let obj_dir = &obj_dir;
-                    let program = &analysis.program;
+                    let all = &analysis.program.exported;
                     scope.spawn(move || {
                         timing::timed(|| -> Result<(), Failure> {
+                            let exported = unit_exports(funcs, all);
+                            if !exported.is_subset(keyed) {
+                                return Err(Failure::Internal(format!(
+                                    "{}: cache key misses an exported symbol",
+                                    obj.display()
+                                )));
+                            }
+                            let codegen = Codegen::new(opt).map_err(internal("LLVM"))?;
+                            let bytes = codegen
+                                .emit_unit_object(funcs, shared, &exported)
+                                .map_err(internal(obj.display()))?;
                             let dir = obj.parent().unwrap_or(obj_dir);
                             std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
-                            let exported = unit_exports(funcs, &program.exported);
-                            Codegen::new(opt)
-                                .map_err(internal("LLVM"))?
-                                .emit_unit(funcs, shared, &exported, Artifact::Object, obj)
+                            cache::store(obj, key, bytes.as_slice(), empty)
                                 .map_err(internal(obj.display()))
                         })
                     })
@@ -789,19 +943,23 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
         })
     })?;
     if timing::enabled() {
-        for (s, took) in program.units.iter().zip(unit_times) {
-            timing::print(&format!("  codegen {}", s.rel.display()), took);
+        for (&(i, ..), took) in todo.iter().zip(unit_times) {
+            timing::print(
+                &format!("  codegen {}", program.units[i].rel.display()),
+                took,
+            );
         }
     }
     let entry_rel = &program.units.last().expect("the entry is loaded").rel;
     // Not one glue.o per cache: concurrent builds of different entries would share it.
     let glue = obj_dir.join(format!("{}.glue.o", entry_rel.display()));
     // Not called: an init with nothing in it only costs a call at start-up.
-    let inits: Vec<String> = (units.iter())
-        .filter(|u| !u[0].only_returns())
-        .map(|u| u[0].name.clone())
+    let inits: Vec<String> = (program.units.iter().zip(&init_empty))
+        .filter(|&(_, &empty)| !empty)
+        .map(|(s, _)| codegen::unit_symbol(&path_str(&s.rel)))
         .collect();
     timing::stage("glue", || {
+        std::fs::create_dir_all(&obj_dir).map_err(internal(obj_dir.display()))?;
         Codegen::new(opt)
             .map_err(internal("LLVM"))?
             .emit_glue(&inits, &analysis.program, &glue)
@@ -817,6 +975,11 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
         })
     })
     .map_err(internal(output.display()))
+}
+
+// Not a CLI flag: tests assert on which units a build reuses.
+fn cache_log() -> bool {
+    std::env::var_os("PLEON_CACHE_LOG").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 fn opt_level(release: bool) -> OptLevel {

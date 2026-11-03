@@ -497,17 +497,21 @@ const CORE_RBS: (&str, &str) = (
 );
 
 pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
+    Ok(load_env(&read_sig_dir(dir)?))
+}
+
+pub fn read_sig_dir(dir: &Path) -> io::Result<Vec<(String, String)>> {
     let mut files = Vec::new();
     collect_rbs(dir, &mut files)?;
     files.sort();
-    let mut sources = Vec::with_capacity(files.len());
+    let mut sources = Vec::with_capacity(files.len() + 1);
     for f in files {
         let src = std::fs::read_to_string(&f)?;
         sources.push((f.display().to_string(), src));
     }
     // Not found in `dir`: every program has these classes.
     sources.push((CORE_RBS.0.into(), CORE_RBS.1.into()));
-    Ok(load_env(&sources))
+    Ok(sources)
 }
 
 fn collect_rbs(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
