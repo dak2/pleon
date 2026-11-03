@@ -136,6 +136,11 @@ impl MethodId {
     pub const EXCEPTION_BACKTRACE: MethodId = MethodId(100);
     pub const INSPECT: MethodId = MethodId(101);
     pub const KERNEL_P: MethodId = MethodId(102);
+    pub const TUPLE_AT: MethodId = MethodId(103);
+    pub const TUPLE_SIZE: MethodId = MethodId(104);
+    pub const TUPLE_EQ: MethodId = MethodId(105);
+    pub const TUPLE_TO_A: MethodId = MethodId(106);
+    pub const INTEGER_DIVMOD: MethodId = MethodId(107);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -256,6 +261,7 @@ pub const PUTS_UNION: u32 = 4;
 pub const PUTS_FLOAT: u32 = 5;
 pub const PUTS_SYMBOL: u32 = 6;
 pub const PUTS_CLASS: u32 = 7;
+pub const PUTS_TUPLE: u32 = 8;
 
 pub const WITH_SAME: u32 = 0;
 pub const WITH_OTHER: u32 = 1;
@@ -767,6 +773,12 @@ pub struct TypeTable {
     // `is_a?` calls whose receiver may hold what they test.
     pub tests: FxHashMap<NodeId, IsA>,
     pub p_inspects: FxHashSet<NodeId>,
+    // The element a `t[i]`, `first` or `last` on a tuple reads.
+    pub tuple_slots: FxHashMap<NodeId, u32>,
+    // Argument lists that build a tuple: `return a, b` and `p a, b`.
+    pub tuples: FxHashMap<NodeId, Ty>,
+    // Blocks whose parameters take apart the tuple yielded to them.
+    pub splats: FxHashMap<NodeId, Ty>,
     // Operator writes whose result widens to the local's type when stored.
     pub widened: FxHashMap<NodeId, Ty>,
     // Calls to methods with optional or keyword parameters: what fills each
@@ -1933,6 +1945,9 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn return_(&mut self, node: &Node<'_>, ret: &ruby_prism::ReturnNode<'_>) -> Option<Ty> {
+        if let Some(args) = ret.arguments().filter(|a| a.arguments().len() > 1) {
+            return self.return_values(node, &args);
+        }
         let arg = ret.arguments().and_then(|a| a.arguments().first());
         if self.inferring {
             let msg = "annotate the lambda's type to use `return` in it, as in `f = -> { return 1 } #: ^() -> Integer`";
@@ -1963,6 +1978,40 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.env.ruby_name(&ty)
             );
             self.error::<()>(node, msg);
+        }
+        self.initialized(node, Use::Exit);
+        self.reachable = false;
+        Some(Ty::Nil)
+    }
+
+    // `return a, b`: one tuple, as the RBS declares the return type.
+    fn return_values(
+        &mut self,
+        node: &Node<'_>,
+        args: &ruby_prism::ArgumentsNode<'_>,
+    ) -> Option<Ty> {
+        if self.inferring {
+            let msg = "annotate the lambda's type to use `return` in it, as in `f = -> { return 1 } #: ^() -> Integer`";
+            return self.error(node, msg);
+        }
+        let decl = (self.method.clone()).expect("validated `return` is inside a method");
+        let elements: SmallVec<[Node<'_>; 4]> = args.arguments().iter().collect();
+        let want = (!decl.void).then_some(&decl.sig.ret);
+        let ty = self.tuple_of(node, &elements, want);
+        if let Some(ty) = &ty {
+            if !decl.void && ty != &decl.sig.ret {
+                let msg = format!(
+                    "must return {} as declared at {}, got {}",
+                    self.env.ruby_name(&decl.sig.ret),
+                    decl.site,
+                    self.env.ruby_name(ty)
+                );
+                self.error::<()>(node, msg);
+            }
+            self.checked
+                .table
+                .tuples
+                .insert(NodeId::of(&args.as_node()), ty.clone());
         }
         self.initialized(node, Use::Exit);
         self.reachable = false;
@@ -2888,6 +2937,108 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(MethodId::def(index))
     }
 
+    // Not mutation, identity or an index that is not a literal: a tuple has
+    // a fixed shape and no identity, so its slots are known statically.
+    fn tuple_call(
+        &mut self,
+        node: &Node<'_>,
+        ts: &[Ty],
+        name: &str,
+        args: &[Node<'_>],
+        arg_tys: &[Option<Ty>],
+    ) -> Option<Ty> {
+        let n = ts.len() as i64;
+        let tuple = Ty::Tuple(ts.into());
+        let (method, overload, ret) = match (name, args) {
+            ("[]", [index]) => {
+                let Some(i) = index
+                    .as_integer_node()
+                    .and_then(|i| front::integer_value(&i))
+                else {
+                    return self.error(index, "a tuple index must be an Integer literal");
+                };
+                let at = if i < 0 { i + n } else { i };
+                if !(0..n).contains(&at) {
+                    let msg = format!(
+                        "index {i} is out of range for {}",
+                        self.env.ruby_name(&tuple)
+                    );
+                    return self.error(index, msg);
+                }
+                self.checked
+                    .table
+                    .tuple_slots
+                    .insert(NodeId::of(node), at as u32);
+                (MethodId::TUPLE_AT, 0, ts[at as usize].clone())
+            }
+            ("first" | "last", []) => {
+                let at = if name == "first" { 0 } else { n - 1 };
+                self.checked
+                    .table
+                    .tuple_slots
+                    .insert(NodeId::of(node), at as u32);
+                (MethodId::TUPLE_AT, 0, ts[at as usize].clone())
+            }
+            ("size" | "length", []) => (MethodId::TUPLE_SIZE, 0, Ty::Int),
+            ("==" | "!=", [arg]) => {
+                let other = arg_tys[0].clone()?;
+                let other = &self.refit(arg, other, &tuple);
+                if other != &tuple {
+                    let msg = format!(
+                        "`{name}` compares {} only with the same shape, got {}",
+                        self.env.ruby_name(&tuple),
+                        self.env.ruby_name(other)
+                    );
+                    return self.error(node, msg);
+                }
+                if !comparable(&tuple) {
+                    let msg = format!(
+                        "`{name}` on {} is not supported yet",
+                        self.env.ruby_name(&tuple)
+                    );
+                    return self.error(node, msg);
+                }
+                (MethodId::TUPLE_EQ, u32::from(name == "!="), Ty::Bool)
+            }
+            ("to_a", []) => {
+                let elem = self.env.union(ts.iter().cloned());
+                if elem.array_elem_kind().is_none() || elem.untaggable() {
+                    let msg = format!(
+                        "`to_a` on {} would give Array[{}], which is not supported",
+                        self.env.ruby_name(&tuple),
+                        self.env.ruby_name(&elem)
+                    );
+                    return self.error(node, msg);
+                }
+                (MethodId::TUPLE_TO_A, 0, Ty::Array(Box::new(elem)))
+            }
+            ("inspect" | "to_s", []) => (MethodId::INSPECT, 0, Ty::String),
+            _ => {
+                let msg = format!(
+                    "undefined method `{name}` for {}; to use it as an Array, annotate it, as in `x = [1, \"a\"] #: Array[Integer | String]`",
+                    self.env.ruby_name(&tuple)
+                );
+                return self.error(node, msg);
+            }
+        };
+        let params: Vec<Ty> = match method {
+            MethodId::TUPLE_EQ => vec![tuple.clone()],
+            _ => Vec::new(),
+        };
+        let sig = Arc::new(FnSig {
+            params,
+            ret: ret.clone(),
+        });
+        let resolution = Resolution {
+            method,
+            overload,
+            sig,
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ret)
+    }
+
     // Not several values yet: `p a, b` gives them back as a Tuple.
     fn p_(
         &mut self,
@@ -2908,7 +3059,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                 return Some(Ty::Nil);
             }
             [arg] => arg,
-            _ => return self.error(node, "`p` with several values is not supported yet"),
+            _ => {
+                let call = node.as_call_node().expect("`p` is a call");
+                let list = call.arguments().expect("several values");
+                let ty = self.tuple_ty(node, arg_tys.into_iter().collect::<Option<_>>()?)?;
+                self.checked
+                    .table
+                    .tuples
+                    .insert(NodeId::of(&list.as_node()), ty.clone());
+                let sig = self.sigs.get(Some(&ty), &ty);
+                record(&mut self.checked.table.calls, node, resolution(sig));
+                return Some(ty);
+            }
         };
         let ty = match arg_tys[0].take() {
             Some(ty) => ty,
@@ -3523,6 +3685,15 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
             };
             (method, overload, Arc::new(FnSig { params, ret }))
+        } else if let Some(Ty::Tuple(ts)) = &site.receiver {
+            return self.tuple_call(node, ts, name, args, &arg_tys);
+        } else if let (Some(Ty::Int), "divmod", Some(Ty::Int)) = (&site.receiver, name, &first) {
+            let pair = Ty::Tuple(Box::new([Ty::Int, Ty::Int]));
+            (
+                MethodId::INTEGER_DIVMOD,
+                0,
+                self.sigs.get(Some(&Ty::Int), &pair),
+            )
         } else if let Some(Ty::Range(elem)) = &site.receiver {
             let elem = (**elem).clone();
             let (method, params, ret) = match name {
@@ -3611,6 +3782,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let sig = self.sigs.get(Some(array), &Ty::Nil);
             (MethodId::KERNEL_PUTS, PUTS_ARRAY, sig)
+        } else if let Some(tuple @ Ty::Tuple(_)) = first
+            .as_ref()
+            .filter(|_| site.receiver.is_none() && name == "puts")
+        {
+            if !printable(tuple) {
+                let msg = format!("cannot `puts` {} yet", env.ruby_name(tuple));
+                return self.error(node, msg);
+            }
+            let sig = self.sigs.get(Some(tuple), &Ty::Nil);
+            (MethodId::KERNEL_PUTS, PUTS_TUPLE, sig)
         } else if let Some(union @ Ty::Union(_)) = first
             .as_ref()
             .filter(|_| site.receiver.is_none() && name == "puts")
@@ -4097,6 +4278,20 @@ impl<'a, 'u> Checker<'a, 'u> {
         want: Option<&Ty>,
     ) -> Option<BlockOutcome> {
         let params = front::block_params(block);
+        // Not one parameter for a yielded tuple: like a proc, a block with
+        // several parameters takes it apart.
+        let splat;
+        let yielded = match yielded {
+            [t @ Ty::Tuple(ts)] if params.len() > 1 => {
+                self.checked
+                    .table
+                    .splats
+                    .insert(NodeId::of(&block.as_node()), t.clone());
+                splat = ts.clone();
+                &splat[..]
+            }
+            _ => yielded,
+        };
         if params.len() > yielded.len() {
             let values = if yielded.len() == 1 {
                 "value"
@@ -4520,7 +4715,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         for ((arg, got), want) in args.iter().zip(arg_tys).zip(params) {
             let got = match got {
                 None if needs_want(arg) => self.expr_want(arg, want),
-                got => got,
+                Some(got) => Some(self.refit(arg, got, want)),
+                None => None,
             };
             match got {
                 Some(got) if &got == want => {}
@@ -4552,6 +4748,20 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
             })
             .collect()
+    }
+
+    // Not checked again for any argument: only a literal of literals, whose
+    // check records nothing but its types, can become the wanted tuple.
+    fn refit(&mut self, arg: &Node<'_>, got: Ty, want: &Ty) -> Ty {
+        let fits = match (&got, want, arg.as_array_node()) {
+            (Ty::Array(_), Ty::Tuple(ts), Some(a)) => a.elements().len() == ts.len(),
+            _ => false,
+        };
+        if !fits || !literal_of_literals(arg) {
+            return got;
+        }
+        unrecord_literal(&mut self.checked.table, arg);
+        self.expr_want(arg, want).unwrap_or(got)
     }
 
     fn expr_want(&mut self, node: &Node<'_>, want: &Ty) -> Option<Ty> {
@@ -4636,18 +4846,43 @@ impl<'a, 'u> Checker<'a, 'u> {
         array: &ruby_prism::ArrayNode<'_>,
         want: Option<&Ty>,
     ) -> Option<Ty> {
+        let elements: SmallVec<[Node<'_>; 4]> = array.elements().iter().collect();
+        if let Some(Ty::Tuple(_)) = want {
+            return self.tuple_of(node, &elements, want);
+        }
         let want_elem = match want {
             Some(Ty::Array(elem)) => Some(&**elem),
             _ => None,
         };
         let mut elem: Option<Ty> = None;
-        let mut ok = true;
-        for e in &array.elements() {
-            // Not only the outer type: `[[1], []]` types the empty one by its sibling.
-            ok &= self.sibling(&e, &mut elem, want_elem, "array elements");
+        let mut tys: SmallVec<[Option<Ty>; 4]> = SmallVec::new();
+        for e in &elements {
+            // Not only the outer type: `[[1], []]` types the empty one by its
+            // sibling. Not every element: `[[1, :a], [2, 3]]` holds two tuples.
+            let sibling = elem.as_ref().filter(|_| needs_want(e));
+            let ty = match want_elem.or(sibling) {
+                Some(w) => self.expr_want(e, w),
+                None => self.expr(e, true),
+            };
+            if elem.is_none() {
+                elem.clone_from(&ty);
+            }
+            tys.push(ty);
         }
-        if !ok {
-            return None;
+        let tys: SmallVec<[Ty; 4]> = tys.into_iter().collect::<Option<_>>()?;
+        let first = tys.first().cloned();
+        if let Some(i) = tys.iter().position(|t| Some(t) != first.as_ref()) {
+            // Not an error without an expected Array: values of several types
+            // side by side are a tuple (decided Nov 3).
+            if want_elem.is_none() {
+                return self.tuple_ty(node, tys.into_iter().collect());
+            }
+            let msg = format!(
+                "array elements must share one type: {} and {}",
+                self.env.ruby_name(first.as_ref().expect("an element")),
+                self.env.ruby_name(&tys[i])
+            );
+            return self.error(&elements[i], msg);
         }
         match elem {
             Some(t) if t.array_elem_kind().is_none() => {
@@ -4670,6 +4905,72 @@ impl<'a, 'u> Checker<'a, 'u> {
                 ),
             },
         }
+    }
+
+    // A tuple of these values, each checked against its slot of `want`.
+    fn tuple_of(
+        &mut self,
+        node: &Node<'_>,
+        elements: &[Node<'_>],
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let slots = match want {
+            Some(Ty::Tuple(ts)) if ts.len() == elements.len() => Some(&ts[..]),
+            Some(w @ Ty::Tuple(_)) => {
+                let msg = format!(
+                    "type mismatch: expected {}, got {} values",
+                    self.env.ruby_name(w),
+                    elements.len()
+                );
+                return self.error(node, msg);
+            }
+            _ => None,
+        };
+        let mut tys = Vec::with_capacity(elements.len());
+        let mut ok = true;
+        for (i, e) in elements.iter().enumerate() {
+            let ty = match slots {
+                Some(ts) => {
+                    let got = self.expr_want(e, &ts[i]);
+                    match got {
+                        Some(got) if got == ts[i] => Some(got),
+                        Some(got) => {
+                            let msg = format!(
+                                "type mismatch: element {i} must be {}, got {}",
+                                self.env.ruby_name(&ts[i]),
+                                self.env.ruby_name(&got)
+                            );
+                            self.error(e, msg)
+                        }
+                        None => None,
+                    }
+                }
+                None => self.expr(e, true),
+            };
+            match ty {
+                Some(t) => tys.push(t),
+                None => ok = false,
+            }
+        }
+        if !ok {
+            return None;
+        }
+        self.tuple_ty(node, tys.into_boxed_slice())
+    }
+
+    fn tuple_ty(&mut self, node: &Node<'_>, elems: Box<[Ty]>) -> Option<Ty> {
+        let ty = Ty::Tuple(elems);
+        let Ty::Tuple(elems) = &ty else {
+            unreachable!("built above")
+        };
+        if elems
+            .iter()
+            .any(|e| e.array_elem_kind().is_none() || e.untaggable())
+        {
+            let msg = format!("`{}` is not supported", self.env.ruby_name(&ty));
+            return self.error(node, msg);
+        }
+        Some(ty)
     }
 
     fn annotation(&self, text: &str) -> Result<Ty, String> {
@@ -4868,6 +5169,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut lefts: SmallVec<[Option<Src>; 4]> = smallvec::smallvec![None; l];
         let mut rights: SmallVec<[Option<Src>; 2]> = smallvec::smallvec![None; r];
         let rest_ty = match src {
+            Src::Val(Ty::Tuple(ts)) => {
+                return self.destructure(
+                    targets,
+                    Src::List(ts.iter().cloned().map(Src::Val).collect()),
+                );
+            }
             Src::Val(ty) => match array_parts(&ty) {
                 Some(elem) => {
                     let one = elem_or_nil(elem);
@@ -6085,6 +6392,15 @@ const CORE_CLASSES: [&str; 7] = [
     "Integer", "Float", "String", "Symbol", "NilClass", "Array", "Hash",
 ];
 
+// Not a call per element: MIR compares these slot by slot.
+fn comparable(ty: &Ty) -> bool {
+    match ty {
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol => true,
+        Ty::Tuple(ts) => ts.iter().all(comparable),
+        _ => false,
+    }
+}
+
 // Not an interface or an untyped value: the runtime knows only the
 // layouts of concrete types.
 fn inspectable(ty: &Ty) -> bool {
@@ -6410,6 +6726,29 @@ fn is_empty_array(node: &Node<'_>) -> bool {
 }
 
 // Not typed on its own either: a lambda's parameter types come from where it goes.
+fn literal_of_literals(node: &Node<'_>) -> bool {
+    if let Some(array) = node.as_array_node() {
+        return array.elements().iter().all(|e| literal_of_literals(&e));
+    }
+    node.as_integer_node().is_some()
+        || node.as_float_node().is_some()
+        || node.as_string_node().is_some()
+        || node.as_symbol_node().is_some()
+        || node.as_true_node().is_some()
+        || node.as_false_node().is_some()
+}
+
+fn unrecord_literal(table: &mut TypeTable, node: &Node<'_>) {
+    let id = NodeId::of(node);
+    table.node_types.remove(&id);
+    table.coercions.remove(&id);
+    if let Some(array) = node.as_array_node() {
+        for e in array.elements().iter() {
+            unrecord_literal(table, &e);
+        }
+    }
+}
+
 fn needs_want(node: &Node<'_>) -> bool {
     is_empty_array(node) || node.as_lambda_node().is_some()
 }
@@ -6419,6 +6758,10 @@ fn printable(ty: &Ty) -> bool {
     match ty {
         Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol => true,
         Ty::Array(elem) => printable(elem),
+        // Not a union slot yet: each slot prints through its own type's `puts`.
+        Ty::Tuple(ts) => ts
+            .iter()
+            .all(|t| !matches!(t, Ty::Union(_)) && printable(t)),
         Ty::Union(members) => members.iter().all(|m| m == &Ty::Nil || printable(m)),
         _ => false,
     }

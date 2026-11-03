@@ -352,6 +352,7 @@ struct Unit<'ctx, 'm> {
     c_strings: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
     symbols: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
+    shapes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
     exc_class: Option<GlobalValue<'ctx>>,
     rescue: bool,
@@ -445,6 +446,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             c_strings: FxHashMap::default(),
             symbols: FxHashMap::default(),
             classes: FxHashMap::default(),
+            shapes: FxHashMap::default(),
             gc_top: None,
             exc_class: None,
             rescue: false,
@@ -775,6 +777,30 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_initializer(&init);
         self.read_only(g, align_of::<u32>() as u32);
         self.classes.insert(std::sync::Arc::clone(pointers), g);
+        g
+    }
+
+    // `[pointer count, pointer slots..., element count, kinds...]`: the
+    // collector reads the head like any class's.
+    fn shape(&mut self, kinds: &std::sync::Arc<[u32]>) -> GlobalValue<'ctx> {
+        if let Some(&g) = self.shapes.get(kinds) {
+            return g;
+        }
+        let i32t = self.ctx.i32_type();
+        let pointers: Vec<u32> = (0..kinds.len() as u32)
+            .filter(|&i| pleon_runtime::holds_objects(kinds[i as usize]))
+            .collect();
+        let words: Vec<_> = std::iter::once(pointers.len() as u32)
+            .chain(pointers)
+            .chain(std::iter::once(kinds.len() as u32))
+            .chain(kinds.iter().copied())
+            .map(|w| i32t.const_int(u64::from(w), false))
+            .collect();
+        let init = i32t.const_array(&words);
+        let g = self.module.add_global(init.get_type(), None, "");
+        g.set_initializer(&init);
+        self.read_only(g, align_of::<u32>() as u32);
+        self.shapes.insert(std::sync::Arc::clone(kinds), g);
         g
     }
 
@@ -1267,6 +1293,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             }
             Inst::ConstClass { dst, pointers } => {
                 let g = self.unit.class(pointers);
+                self.set(*dst, g.as_pointer_value());
+            }
+            Inst::ConstShape { dst, kinds } => {
+                let g = self.unit.shape(kinds);
                 self.set(*dst, g.as_pointer_value());
             }
             Inst::ConstFn { dst, func } => {

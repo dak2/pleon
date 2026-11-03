@@ -593,6 +593,12 @@ pub enum Inst {
         dst: Value,
         pointers: Arc<[u32]>,
     },
+    // A tuple shape's class descriptor: its pointer slots, then the element
+    // kind of each slot, for `inspect` and hashing.
+    ConstShape {
+        dst: Value,
+        kinds: Arc<[u32]>,
+    },
     // nil of a union: a null `Ptr` or a `Tagged` 0.
     ConstNil {
         dst: Value,
@@ -919,6 +925,7 @@ impl Inst {
                 | Inst::ConstSym { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
+                | Inst::ConstShape { .. }
                 | Inst::ConstNil { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstSite { .. }
@@ -986,6 +993,7 @@ impl Inst {
             | Inst::ConstSym { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
+            | Inst::ConstShape { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. }
             | Inst::ExcPending { dst }
@@ -1067,6 +1075,7 @@ impl Inst {
                 | Inst::ConstSym { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
+                | Inst::ConstShape { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstNil { .. }
                 | Inst::ConstSite { .. }
@@ -1400,6 +1409,7 @@ impl Function {
             }
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::ConstClass { dst, .. }
+            | Inst::ConstShape { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. } => self.operand(*dst, Repr::Raw),
             Inst::ExcPending { dst } => self.operand(*dst, Repr::I8),
@@ -2117,6 +2127,7 @@ impl fmt::Display for Inst {
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
+            Inst::ConstShape { kinds, .. } => write!(f, "const shape {kinds:?}"),
             Inst::ConstFn { func, .. } => write!(f, "const f{}", func.0),
             Inst::CallIndirect { callee, args, .. } => {
                 write!(f, "call.indirect {callee}(")?;
@@ -2804,6 +2815,11 @@ const CLOSURE_SLOTS: u32 = 24;
 const RANGE_FIRST: u32 = 16;
 const RANGE_LAST: u32 = 24;
 const RANGE_MAX: u32 = 32;
+const TUPLE_BASE: u32 = 16;
+
+fn tuple_offset(i: usize) -> u32 {
+    TUPLE_BASE + 8 * i as u32
+}
 
 fn range_literal<'pr>(node: &Node<'pr>) -> Option<ruby_prism::RangeNode<'pr>> {
     match node.as_parentheses_node().and_then(|p| front::inner(&p)) {
@@ -3234,14 +3250,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn return_(&mut self, ret: &ReturnNode<'pr>) {
-        let arg = ret.arguments().and_then(|a| a.arguments().first());
+        let table = self.table;
+        let list = ret.arguments();
+        let arg = list.as_ref().and_then(|a| a.arguments().first());
+        let tuple = list.and_then(|a| table.tuples.get(&NodeId::of(&a.as_node())));
         let ret_repr = match self.ctx {
             Some(i) => self.frames[i].ret,
             None => self.f.ret,
         };
-        let v = match arg {
-            Some(a) => self.expr(&a),
-            None => ret_repr.map(|r| self.value(r, |dst| Inst::ConstNil { dst })),
+        let v = match (tuple, arg) {
+            (Some(ty), _) => {
+                let list = ret.arguments().expect("several values");
+                let vals: Option<SmallVec<[Value; 4]>> =
+                    list.arguments().iter().map(|a| self.expr(&a)).collect();
+                vals.map(|vals| self.tuple_new(ty, &vals))
+            }
+            (None, Some(a)) => self.expr(&a),
+            (None, None) => ret_repr.map(|r| self.value(r, |dst| Inst::ConstNil { dst })),
         };
         let depth = self.ctx.map_or(0, |i| self.frames[i].handlers);
         self.run_ensures(depth);
@@ -5573,8 +5598,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
-        let Ty::Array(elem) = self.ty(node) else {
-            unreachable!("checked array literal")
+        let elem = match self.ty(node) {
+            Ty::Array(elem) => elem,
+            ty @ Ty::Tuple(_) => {
+                let vals: SmallVec<[Value; 4]> = (array.elements().iter())
+                    .map(|e| self.expr(&e).expect("checked element with a value"))
+                    .collect();
+                return self.tuple_new(ty, &vals);
+            }
+            _ => unreachable!("checked array literal"),
         };
         let kind = elem
             .array_elem_kind()
@@ -5686,6 +5718,136 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.cur = self.f.new_block();
         self.live = false;
         None
+    }
+
+    // Not an Array: a tuple's shape is static, so it needs no length or capacity.
+    fn tuple_new(&mut self, ty: &Ty, vals: &[Value]) -> Value {
+        let Ty::Tuple(ts) = ty else {
+            unreachable!("a tuple type")
+        };
+        let kinds: Arc<[u32]> = (ts.iter())
+            .map(|t| t.array_elem_kind().expect("checked storable"))
+            .collect();
+        let size = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: tuple_offset(ts.len()).into(),
+        });
+        let class = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(pleon_runtime::CLASS_TUPLE),
+        });
+        let shape = self.value(Repr::Raw, |dst| Inst::ConstShape { dst, kinds });
+        let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::Alloc,
+            args: smallvec![size, class, shape],
+        });
+        for (i, &val) in vals.iter().enumerate() {
+            let offset = tuple_offset(i);
+            self.push(Inst::IvarSet { obj, offset, val });
+        }
+        obj
+    }
+
+    // Not one runtime call: like CRuby, `puts` flattens the tuple into a line per slot.
+    fn puts_tuple(&mut self, t: Value, ty: &Ty) {
+        let Ty::Tuple(ts) = ty else {
+            unreachable!("a tuple type")
+        };
+        for (v, ty) in self.tuple_parts(t, ts).into_iter().zip(ts) {
+            let v = v.expect("checked printable");
+            let func = match ty {
+                Ty::Tuple(_) => {
+                    self.puts_tuple(v, ty);
+                    continue;
+                }
+                Ty::Int => RuntimeFn::PutsI64,
+                Ty::Bool => RuntimeFn::PutsBool,
+                Ty::Float => RuntimeFn::PutsF64,
+                Ty::String | Ty::Symbol => RuntimeFn::PutsStr,
+                Ty::Array(_) => RuntimeFn::PutsArray,
+                t => unreachable!("checked printable, got {t:?}"),
+            };
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func,
+                args: smallvec![v],
+            });
+        }
+    }
+
+    fn tuple_parts(&mut self, obj: Value, ts: &[Ty]) -> SmallVec<[Option<Value>; 4]> {
+        (ts.iter().enumerate())
+            .map(|(i, t)| self.tuple_get(obj, i, t))
+            .collect()
+    }
+
+    fn tuple_get(&mut self, obj: Value, i: usize, ty: &Ty) -> Option<Value> {
+        let offset = tuple_offset(i);
+        let repr = ty.value_repr()?;
+        Some(self.value(repr, |dst| Inst::IvarGet { dst, obj, offset }))
+    }
+
+    // Not `==` through the runtime: the shape is static, so each slot
+    // compares with its own type's test and the first difference stops it.
+    fn tuple_eq(&mut self, a: Value, b: Value, ts: &[Ty]) -> Value {
+        let mut arms: SmallVec<[Arm; 4]> = SmallVec::new();
+        for (i, t) in ts.iter().enumerate() {
+            let x = self.tuple_get(a, i, t).expect("checked comparable");
+            let y = self.tuple_get(b, i, t).expect("checked comparable");
+            let c = self.value_eq(x, y, t);
+            if i + 1 == ts.len() {
+                arms.push(self.arm(Some(c), Vec::new()));
+                break;
+            }
+            let (same, differ) = self.split(c);
+            let before = self.vars.clone();
+            self.cur = differ;
+            let no = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false });
+            arms.push(self.arm(Some(no), before));
+            self.cur = same;
+        }
+        if arms.is_empty() {
+            return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+        }
+        self.join(arms, Some(Repr::I8))
+            .expect("bool has a run-time value")
+    }
+
+    fn value_eq(&mut self, a: Value, b: Value, ty: &Ty) -> Value {
+        match ty {
+            Ty::Int | Ty::Symbol => self.value(Repr::I8, |dst| Inst::ICmp {
+                dst,
+                op: CmpOp::Eq,
+                a,
+                b,
+            }),
+            Ty::Float => self.value(Repr::I8, |dst| Inst::FCmp {
+                dst,
+                op: CmpOp::Eq,
+                a,
+                b,
+            }),
+            Ty::String => self.value(Repr::I8, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrEq,
+                args: smallvec![a, b],
+            }),
+            // Not an xor: integer ops take only I64, so `a == b` is `a ? b : !b`.
+            Ty::Bool => {
+                let (t, e) = self.split(a);
+                let before = self.vars.clone();
+                self.cur = t;
+                let yes = self.arm(Some(b), before);
+                self.cur = e;
+                let not_b = self.value(Repr::I8, |dst| Inst::BNot { dst, a: b });
+                let no = self.arm(Some(not_b), Vec::new());
+                self.join([yes, no], Some(Repr::I8))
+                    .expect("bool has a run-time value")
+            }
+            Ty::Tuple(ts) => self.tuple_eq(a, b, ts),
+            t => unreachable!("checked comparable, got {t:?}"),
+        }
     }
 
     fn inspect(&mut self, v: Option<Value>, ty: &Ty) -> Value {
@@ -5983,7 +6145,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::KERNEL_P => {
                 // Not `p nil` without an argument: bare `p` prints nothing.
-                node.as_call_node().and_then(|c| c.arguments())?;
+                let list = node.as_call_node().and_then(|c| c.arguments())?;
+                if let Some(ty) = table.tuples.get(&NodeId::of(&list.as_node())) {
+                    let Ty::Tuple(ts) = ty else {
+                        unreachable!("a tuple type")
+                    };
+                    for (&x, t) in operands.iter().zip(ts) {
+                        let s = self.inspect(Some(x), t);
+                        self.push(Inst::CallRuntime {
+                            dst: None,
+                            func: RuntimeFn::PutsStr,
+                            args: smallvec![s],
+                        });
+                    }
+                    return Some(self.tuple_new(ty, operands));
+                }
                 let x = operands.first().copied();
                 let (func, arg) = match x {
                     Some(v) if matches!(self.ty(node), Ty::Int) => (RuntimeFn::PutsI64, v),
@@ -5995,6 +6171,66 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![arg],
                 });
                 return x;
+            }
+            MethodId::TUPLE_AT => {
+                let at = table.tuple_slots[&NodeId::of(node)] as usize;
+                return self.tuple_get(operands[0], at, self.ty(node));
+            }
+            MethodId::TUPLE_SIZE => {
+                let recv = call_receiver(node);
+                let Ty::Tuple(ts) = self.ty(&recv) else {
+                    unreachable!("a tuple receiver")
+                };
+                let val = ts.len() as i64;
+                return Some(self.value(Repr::I64, |dst| Inst::ConstInt { dst, val }));
+            }
+            MethodId::TUPLE_EQ => {
+                let recv = call_receiver(node);
+                let Ty::Tuple(ts) = self.ty(&recv) else {
+                    unreachable!("a tuple receiver")
+                };
+                let eq = self.tuple_eq(operands[0], operands[1], ts);
+                if overload == 0 {
+                    return Some(eq);
+                }
+                return Some(self.value(Repr::I8, |dst| Inst::BNot { dst, a: eq }));
+            }
+            MethodId::TUPLE_TO_A => {
+                let recv = call_receiver(node);
+                let (Ty::Tuple(ts), Ty::Array(elem)) = (self.ty(&recv), self.ty(node)) else {
+                    unreachable!("a tuple receiver")
+                };
+                let parts = self.tuple_parts(operands[0], ts);
+                let vals: SmallVec<[Value; 4]> = (parts.into_iter().zip(ts))
+                    .map(|(v, t)| self.coerce(v, t, elem).expect("an element has a value"))
+                    .collect();
+                let kind = elem.array_elem_kind().expect("checked storable");
+                let len = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: vals.len() as i64,
+                });
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: i64::from(kind),
+                });
+                let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArrayNew,
+                    args: smallvec![len, kind],
+                });
+                for (index, &val) in vals.iter().enumerate() {
+                    let index = index as u32;
+                    self.push(Inst::ArrayInit { arr, index, val });
+                }
+                return Some(arr);
+            }
+            MethodId::INTEGER_DIVMOD => {
+                let (a, b) = (operands[0], operands[1]);
+                self.check_nonzero(b);
+                let on_ovf = self.ovf_block();
+                let q = self.value(Repr::I64, |dst| Inst::IDivOvf { dst, a, b, on_ovf });
+                let m = self.value(Repr::I64, |dst| Inst::IMod { dst, a, b });
+                return Some(self.tuple_new(self.ty(node), &[q, m]));
             }
             MethodId::CLASS_EQ => {
                 let op = if overload == 0 { CmpOp::Eq } else { CmpOp::Ne };
@@ -6091,6 +6327,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::PutsTagged,
                     args: smallvec![val],
                 });
+                return None;
+            }
+            MethodId::KERNEL_PUTS if overload == check::PUTS_TUPLE => {
+                let recv = front::arg_values(&node.as_call_node().expect("`puts` is a call"))
+                    .next()
+                    .expect("checked argument");
+                self.puts_tuple(operands[0], self.ty(&recv));
                 return None;
             }
             MethodId::KERNEL_PUTS if overload == check::PUTS_ARRAY => {
@@ -7049,6 +7292,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let mut rights: SmallVec<[Option<Rhs<'a>>; 2]> = smallvec![None; r];
         let mut rest: Option<(Value, Ty)> = None;
         match src {
+            Rhs::Val(Some(t), ty) if matches!(*ty, Ty::Tuple(_)) => {
+                let Ty::Tuple(ts) = &*ty else {
+                    unreachable!("a tuple type")
+                };
+                let parts = self.tuple_parts(t, ts);
+                let items = (parts.into_iter().zip(ts.iter()))
+                    .map(|(v, e)| Rhs::Val(v, Cow::Owned(e.clone())))
+                    .collect();
+                return self.destructure(targets, Rhs::List(items), places);
+            }
             Rhs::Val(v, ty) => {
                 let Some(elem) = check::array_parts(&ty) else {
                     return self.destructure(targets, Rhs::List(vec![Rhs::Val(v, ty)]), places);
@@ -7671,6 +7924,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .map(|l| (l.as_slice(), self.index.remove_entry(l.as_slice())))
             .collect();
         self.open_cells(NodeId::of(&block.as_node()));
+        let table = self.table;
+        let parts;
+        let yielded = match table.splats.get(&NodeId::of(&block.as_node())) {
+            Some(Ty::Tuple(ts)) => {
+                let t = yielded[0].expect("a tuple has a run-time value");
+                parts = self.tuple_parts(t, ts);
+                &parts[..]
+            }
+            _ => yielded,
+        };
         for (p, &v) in front::block_params(block).iter().zip(yielded) {
             self.set_var(p, v);
         }

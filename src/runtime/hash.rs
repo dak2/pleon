@@ -5,8 +5,8 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, reall
 use std::hash::Hasher;
 
 use crate::{
-    CLASS_HASH, ELEM_SHIFT, Frame, Header, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, RArray, RString,
-    Site, capacity_overflow, gc,
+    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Frame, Header, KEY_SHIFT,
+    KEY_STRING, KEY_SYMBOL, KEY_TUPLE, RArray, RString, Site, capacity_overflow, gc,
 };
 
 #[repr(C)]
@@ -28,28 +28,27 @@ impl RHash {
 
     // SAFETY: `key` must be a key of this hash's kind.
     unsafe fn hash(&self, key: u64) -> u64 {
-        if self.key_kind() == KEY_STRING {
-            let mut h = rustc_hash::FxHasher::default();
-            // SAFETY: string keys are live strings.
-            h.write(unsafe { RString::bytes(key as usize as *const RString) });
-            return h.finish();
+        // SAFETY: the caller passes a key of this kind.
+        unsafe {
+            match self.key_kind() {
+                KEY_STRING => string_hash(key),
+                KEY_TUPLE => tuple_hash(key as usize as *const Header),
+                _ => mix(key),
+            }
         }
-        // Not the key itself: integers and aligned addresses share low bits.
-        let mut x = key;
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        x ^ (x >> 31)
     }
 
     // SAFETY: both must be keys of this hash's kind.
     unsafe fn same(&self, a: u64, b: u64) -> bool {
+        // SAFETY: the caller passes keys of this kind.
         a == b
-            || (self.key_kind() == KEY_STRING
-                // SAFETY: string keys are live strings.
-                && unsafe {
-                    RString::bytes(a as usize as *const RString)
-                        == RString::bytes(b as usize as *const RString)
-                })
+            || unsafe {
+                match self.key_kind() {
+                    KEY_STRING => string_eq(a, b),
+                    KEY_TUPLE => tuple_eq(a as usize as *const Header, b as usize as *const Header),
+                    _ => false,
+                }
+            }
     }
 
     // SAFETY: `at` must be below `len`.
@@ -213,7 +212,7 @@ pub unsafe fn objects(h: *const RHash, mut mark: impl FnMut(*mut Header)) {
     unsafe {
         let h = &*h;
         // Not symbols: they are static.
-        let keys = h.key_kind() == KEY_STRING;
+        let keys = matches!(h.key_kind(), KEY_STRING | KEY_TUPLE);
         let elem = (h.header.flags >> ELEM_SHIFT) & 0xff;
         let values = crate::holds_objects(elem);
         for at in 0..h.len as usize {
@@ -373,6 +372,11 @@ pub unsafe extern "C" fn pleon_rt_key_error(
                 let s = RString::bytes(key as usize as *const RString);
                 format!(":{}", String::from_utf8_lossy(s))
             }
+            KEY_TUPLE => {
+                let mut out = Vec::new();
+                crate::inspect::object(&mut out, key as usize as *const Header);
+                String::from_utf8_lossy(&out).into_owned()
+            }
             _ => (key as i64).to_string(),
         }
     };
@@ -399,6 +403,94 @@ pub unsafe extern "C" fn pleon_rt_key_error_obj(
     unsafe { pleon_rt_key_error(h, key as usize as u64, site, frame) }
 }
 
+// Not the key itself: integers and aligned addresses share low bits.
+fn mix(mut x: u64) -> u64 {
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+// SAFETY: `key` must be a live string.
+unsafe fn string_hash(key: u64) -> u64 {
+    let mut h = rustc_hash::FxHasher::default();
+    // SAFETY: the caller passes a live string.
+    h.write(unsafe { RString::bytes(key as usize as *const RString) });
+    h.finish()
+}
+
+// SAFETY: both must be live strings.
+unsafe fn string_eq(a: u64, b: u64) -> bool {
+    // SAFETY: the caller passes live strings.
+    unsafe {
+        RString::bytes(a as usize as *const RString) == RString::bytes(b as usize as *const RString)
+    }
+}
+
+// A tuple's element kinds, from its shape descriptor.
+// SAFETY: `t` must be a live tuple.
+pub(crate) unsafe fn tuple_kinds<'a>(t: *const Header) -> &'a [u32] {
+    // SAFETY: a tuple's descriptor is `[pointers, slots..., n, kinds...]`.
+    unsafe {
+        let d = (*t).class;
+        let at = 1 + *d as usize;
+        std::slice::from_raw_parts(d.add(at + 1), *d.add(at) as usize)
+    }
+}
+
+// SAFETY: `t` must be a live tuple.
+unsafe fn tuple_slots<'a>(t: *const Header) -> &'a [u64] {
+    // SAFETY: the slots follow the header, one per kind.
+    unsafe { std::slice::from_raw_parts(t.add(1).cast::<u64>(), tuple_kinds(t).len()) }
+}
+
+// Not one hash for a symbol and a string of the same name: `eql?` tells
+// them apart, so each only meets its own kind.
+// SAFETY: `t` must be a live tuple of hashable elements.
+unsafe fn tuple_hash(t: *const Header) -> u64 {
+    // SAFETY: the caller passes a live tuple; its slots match its kinds.
+    unsafe {
+        let mut h = 0u64;
+        for (&kind, &slot) in tuple_kinds(t).iter().zip(tuple_slots(t)) {
+            let e = match kind {
+                ELEM_STRING if (*(slot as usize as *const Header)).class_id == CLASS_SYMBOL => {
+                    mix(slot)
+                }
+                ELEM_STRING => string_hash(slot),
+                ELEM_OBJECT => tuple_hash(slot as usize as *const Header),
+                _ => mix(slot),
+            };
+            h = mix(h ^ e);
+        }
+        h
+    }
+}
+
+// SAFETY: both must be live tuples of the same shape.
+unsafe fn tuple_eq(a: *const Header, b: *const Header) -> bool {
+    // SAFETY: the caller passes live tuples of one shape.
+    unsafe {
+        let kinds = tuple_kinds(a);
+        let (xs, ys) = (tuple_slots(a), tuple_slots(b));
+        kinds
+            .iter()
+            .zip(xs.iter().zip(ys))
+            .all(|(&kind, (&x, &y))| {
+                x == y
+                    || match kind {
+                        ELEM_STRING => {
+                            let sym =
+                                |w: u64| (*(w as usize as *const Header)).class_id == CLASS_SYMBOL;
+                            !sym(x) && !sym(y) && string_eq(x, y)
+                        }
+                        ELEM_OBJECT => {
+                            tuple_eq(x as usize as *const Header, y as usize as *const Header)
+                        }
+                        _ => false,
+                    }
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +498,42 @@ mod tests {
 
     fn flags(key: u32) -> i64 {
         i64::from(key << KEY_SHIFT | ELEM_INT << ELEM_SHIFT)
+    }
+
+    // [Integer, String]: one pointer slot (1), then two kinds.
+    static PAIR: [u32; 5] = [1, 1, 2, ELEM_INT, crate::ELEM_STRING];
+
+    fn pair(n: u64, s: &[u8]) -> *mut Header {
+        let t = crate::pleon_rt_alloc(32, i64::from(crate::CLASS_TUPLE), PAIR.as_ptr());
+        // SAFETY: `t` is a fresh tuple with two slots.
+        unsafe {
+            let slots = t.add(1).cast::<u64>();
+            *slots = n;
+            *slots.add(1) = crate::RString::new(&[s], &[]) as usize as u64;
+        }
+        t
+    }
+
+    #[test]
+    fn tuple_keys_compare_by_value() {
+        let h = pleon_rt_hash_new(0, flags(crate::KEY_TUPLE));
+        // SAFETY: `h` and the tuples are live for the test.
+        unsafe {
+            assert_eq!(pleon_rt_hash_insert_obj(h, pair(1, b"a")), 0);
+            assert_eq!(pleon_rt_hash_insert_obj(h, pair(1, b"b")), 1);
+            assert_eq!(pleon_rt_hash_insert_obj(h, pair(1, b"a")), 0);
+            assert_eq!(pleon_rt_hash_find_obj(h, pair(1, b"b")), 1);
+            assert_eq!(pleon_rt_hash_find_obj(h, pair(2, b"a")), -1);
+            *(*h).entries.add(1) = 7;
+            *(*h).entries.add(3) = 8;
+            let s = crate::inspect::pleon_rt_inspect_obj(h.cast());
+            assert_eq!(
+                crate::RString::bytes(s),
+                b"{[1, \"a\"] => 7, [1, \"b\"] => 8}"
+            );
+            let s = crate::inspect::pleon_rt_inspect_obj(pair(3, b"x\n"));
+            assert_eq!(crate::RString::bytes(s), b"[3, \"x\\n\"]");
+        }
     }
 
     #[test]
