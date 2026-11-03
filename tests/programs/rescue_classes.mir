@@ -40,7 +40,7 @@ b9:
   jump b14
 b10:
   v12 = exc.class
-  v13 = const 109
+  v13 = const 112
   v14 = const 2
   v15 = isub.wrap v12, v13
   v16 = icmp.ult v15, v14
@@ -58,7 +58,7 @@ b14:
   jump b19
 b15:
   v18 = exc.class
-  v19 = const 106
+  v19 = const 109
   v20 = const 1
   v21 = isub.wrap v18, v19
   v22 = icmp.ult v21, v20
@@ -90,7 +90,7 @@ b21:
   jump b29
 b22:
   v32 = exc.class
-  v33 = const 105
+  v33 = const 108
   v34 = const 2
   v35 = isub.wrap v32, v33
   v36 = icmp.ult v35, v34
@@ -119,7 +119,7 @@ b29:
   jump b37
 b30:
   v41 = exc.class
-  v42 = const 95
+  v42 = const 98
   v43 = const 38
   v44 = isub.wrap v41, v42
   v45 = icmp.ult v44, v43
@@ -134,7 +134,7 @@ b33:
   call.runtime errinfo_set(v46)
   v48 = const "again "
   site.set s6
-  v49 = call.vtable [9](v46)
+  v49 = call.vtable [10](v46)
   v50 = exc.pending
   br v50, b34, b35
 b34:
@@ -155,7 +155,7 @@ b37:
   v54 = const "made"
   v55 = const 1
   v56 = const 40
-  v57 = const 105
+  v57 = const 108
   v58 = const class [0, 1, 2]
   v59 = call.runtime alloc(v56, v57, v58)
   site.set s7
@@ -174,7 +174,7 @@ b41:
   unreachable
 b42:
   v62 = exc.class
-  v63 = const 105
+  v63 = const 108
   v64 = const 2
   v65 = isub.wrap v62, v63
   v66 = icmp.ult v65, v64
@@ -214,7 +214,7 @@ b1:
   v6 = call.runtime strbuf_finish(v5)
   v7 = const 1
   v8 = const 40
-  v9 = const 106
+  v9 = const 109
   v10 = const class [0, 1, 2]
   v11 = call.runtime alloc(v8, v9, v10)
   ivar.set v11, 16, v6
@@ -238,7 +238,7 @@ b7:
   v16 = const "too small"
   v17 = const 1
   v18 = const 40
-  v19 = const 109
+  v19 = const 112
   v20 = const class [0, 1, 2]
   v21 = call.runtime alloc(v18, v19, v20)
   ivar.set v21, 16, v16
@@ -268,7 +268,7 @@ b2:
   jump b10(v1)
 b3:
   v3 = exc.class
-  v4 = const 105
+  v4 = const 108
   v5 = const 2
   v6 = isub.wrap v3, v4
   v7 = icmp.ult v6, v5
@@ -277,7 +277,7 @@ b4:
   v8 = call.runtime exc_take()
   jump b8
 b5:
-  v9 = const 109
+  v9 = const 112
   v10 = const 2
   v11 = isub.wrap v3, v9
   v12 = icmp.ult v11, v10

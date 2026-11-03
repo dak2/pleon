@@ -1,0 +1,25 @@
+class WhenShape
+  def area: () -> Integer
+end
+
+class WhenSquare < WhenShape
+  @side: Integer
+
+  def initialize: (Integer side) -> void
+  def area: () -> Integer
+end
+
+class WhenCircle < WhenShape
+  @r: Integer
+
+  def initialize: (Integer r) -> void
+  def radius: () -> Integer
+end
+
+class Object
+  def when_kind: (Integer | String | nil v) -> Integer
+  def when_total: (Integer | String | Symbol | nil v) -> Integer
+  def when_exhaustive: (Integer | String v) -> Integer
+  def when_shape: (WhenShape s) -> Integer
+  def when_maybe: (WhenSquare? s) -> Integer
+end

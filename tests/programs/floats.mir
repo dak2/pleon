@@ -328,7 +328,7 @@ b50:
   v186 = const 0.0
   v187 = const 1.5
   v188 = const 32
-  v189 = const 34
+  v189 = const 37
   v190 = const class []
   v191 = call.runtime alloc(v188, v189, v190)
   site.set s12

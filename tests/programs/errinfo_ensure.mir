@@ -10,7 +10,7 @@ b2:
   jump b8
 b3:
   v1 = exc.class
-  v2 = const 116
+  v2 = const 119
   v3 = const 4
   v4 = isub.wrap v1, v2
   v5 = icmp.ult v4, v3
@@ -61,7 +61,7 @@ b0:
   v0 = const "boom"
   v1 = const 1
   v2 = const 40
-  v3 = const 116
+  v3 = const 119
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -107,7 +107,7 @@ b1:
 b2:
   v3 = const "ensure: "
   site.set s0
-  v4 = call.vtable [9](v0)
+  v4 = call.vtable [10](v0)
   v5 = exc.pending
   br v5, b3, b4
 b3:

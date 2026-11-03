@@ -1,1 +1,0 @@
-tests/diagnostics/case_when_nil.rb:2:6: error: `when` cannot compare nil with nil yet

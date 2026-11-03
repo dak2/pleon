@@ -3,7 +3,7 @@ b0:
   v0 = const nil
   v1 = const 0
   v2 = const 40
-  v3 = const 100
+  v3 = const 103
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -24,7 +24,7 @@ b4:
   jump b13
 b5:
   v11 = exc.class
-  v12 = const 95
+  v12 = const 98
   v13 = const 38
   v14 = isub.wrap v11, v12
   v15 = icmp.ult v14, v13
@@ -42,7 +42,7 @@ b9:
   v18 = class.of v16
   call.runtime puts_class(v18)
   site.set s1
-  v19 = call.vtable [9](v16)
+  v19 = call.vtable [10](v16)
   v20 = exc.pending
   br v20, b10, b11
 b10:
@@ -64,7 +64,7 @@ b0(v0: Ptr):
   v1 = const "oops"
   v2 = const 1
   v3 = const 40
-  v4 = const 126
+  v4 = const 129
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v1

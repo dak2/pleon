@@ -3,7 +3,7 @@ b0:
   v0 = const "first"
   v1 = const 1
   v2 = const 40
-  v3 = const 109
+  v3 = const 112
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -16,7 +16,7 @@ b2:
   unreachable
 b3:
   v7 = exc.class
-  v8 = const 95
+  v8 = const 98
   v9 = const 38
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9
@@ -42,7 +42,7 @@ b9:
   unreachable
 b10:
   v17 = exc.class
-  v18 = const 95
+  v18 = const 98
   v19 = const 38
   v20 = isub.wrap v17, v18
   v21 = icmp.ult v20, v19
@@ -56,7 +56,7 @@ b13:
   v23 = call.runtime errinfo_get()
   call.runtime errinfo_set(v22)
   site.set s2
-  v24 = call.vtable [9](v22)
+  v24 = call.vtable [10](v22)
   v25 = exc.pending
   br v25, b14, b15
 b14:
@@ -68,7 +68,7 @@ b15:
   br v27, b16, b17
 b16:
   site.set s3
-  v28 = call.vtable [9](v26)
+  v28 = call.vtable [10](v26)
   v29 = exc.pending
   br v29, b18, b19
 b17:
