@@ -1,6 +1,7 @@
 use std::alloc::{Layout, alloc, handle_alloc_error};
 use std::io::{BufWriter, Stdout, Write};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 // Not the system allocator: the collector frees every dead object one by one.
 #[global_allocator]
@@ -19,6 +20,9 @@ pub mod hash;
 #[path = "runtime/exc.rs"]
 pub mod exc;
 
+#[path = "runtime/overflow.rs"]
+mod overflow;
+
 pub use exc::{EXC_KINDS, ExcKind};
 use exc::{
     KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_MATH_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION,
@@ -31,6 +35,14 @@ pub use hash::RHash;
 // would be a write syscall. The generated `main` never goes through Rust's
 // runtime, so nothing flushes this on exit except `pleon_rt_shutdown`.
 static STDOUT: Mutex<Option<BufWriter<Stdout>>> = Mutex::new(None);
+
+static STDOUT_WRITER: AtomicPtr<BufWriter<Stdout>> = AtomicPtr::new(std::ptr::null_mut());
+
+fn init_stdout() {
+    let mut guard = STDOUT.lock().unwrap_or_else(|e| e.into_inner());
+    let out = guard.insert(BufWriter::new(std::io::stdout()));
+    STDOUT_WRITER.store(out, Ordering::Relaxed);
+}
 
 fn with_stdout(f: impl FnOnce(&mut BufWriter<Stdout>)) {
     let mut guard = STDOUT.lock().unwrap_or_else(|e| e.into_inner());
@@ -418,6 +430,8 @@ fn capacity_overflow() -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_init() {
     gc::init();
+    init_stdout();
+    overflow::init();
 }
 
 /// A zeroed instance of a user class. `class` is the compiler's read-only
