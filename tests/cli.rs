@@ -262,6 +262,43 @@ fn build_writes_executable() {
 }
 
 #[test]
+fn pleon_time_reports_each_stage() {
+    let dir = std::env::temp_dir().join(format!("pleon-time-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.rb"), "puts 1\n").unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .env("PLEON_TIME", "1")
+        .args(["build", "t.rb"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    let stages = [
+        "load",
+        "env",
+        "collect",
+        "check_top",
+        "instantiate",
+        "finish",
+        "resolve",
+        "lower",
+        "codegen",
+        "glue",
+        "link",
+        "total",
+    ];
+    for stage in stages {
+        assert!(
+            err.lines().any(|l| l.ends_with(&format!("  {stage}"))),
+            "{stage}: {err}"
+        );
+    }
+    assert!(err.contains("  codegen t.rb"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn build_writes_one_object_per_file() {
     let dir = std::env::temp_dir().join(format!("pleon-multi-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("lib")).unwrap();

@@ -10,6 +10,7 @@ mod front;
 mod link;
 mod manifest;
 mod mir;
+mod timing;
 mod types;
 
 use std::io::{BufWriter, Write};
@@ -125,7 +126,7 @@ fn main() -> ExitCode {
             args,
         } => resolve(entry).and_then(|target| run(target, opt_level(release), &args)),
         Command::Check { entry } => resolve(entry)
-            .and_then(load)
+            .and_then(|t| timing::stage("load", || load(t)))
             .and_then(|program| check_program(&program))
             .and_then(|(units, _)| {
                 // Not left to codegen: `check` never reaches it.
@@ -445,15 +446,18 @@ fn method_symbol(class: Option<&str>, method: &str) -> String {
 fn check_program(
     program: &Program,
 ) -> Result<(Vec<Vec<mir::Function>>, codegen::Program), Failure> {
-    let env = load_env(program)?;
+    let env = timing::stage("env", || load_env(program))?;
     let mut diags = Vec::new();
-    let mut collected = Vec::with_capacity(program.units.len());
-    for s in &program.units {
-        match check::collect(&s.unit, &env) {
-            Ok(c) => collected.push(c),
-            Err(d) => diags.extend(d),
+    let collected = timing::stage("collect", || {
+        let mut collected = Vec::with_capacity(program.units.len());
+        for s in &program.units {
+            match check::collect(&s.unit, &env) {
+                Ok(c) => collected.push(c),
+                Err(d) => diags.extend(d),
+            }
         }
-    }
+        collected
+    });
     report(&diags)?;
     let defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
     let mut constants = FxHashMap::default();
@@ -462,22 +466,29 @@ fn check_program(
             constants.entry(name).or_insert(i);
         }
     }
-    let mut checking = Vec::with_capacity(collected.len());
-    for (i, c) in collected.into_iter().enumerate() {
-        match c.check_top(&defined, &constants, i) {
-            Ok(c) => checking.push(c),
-            Err(d) => diags.extend(d),
+    let mut checking = timing::stage("check_top", || {
+        let mut checking = Vec::with_capacity(collected.len());
+        for (i, c) in collected.into_iter().enumerate() {
+            match c.check_top(&defined, &constants, i) {
+                Ok(c) => checking.push(c),
+                Err(d) => diags.extend(d),
+            }
         }
-    }
+        checking
+    });
     report(&diags)?;
-    report(&check::instantiate(&mut checking).err().unwrap_or_default())?;
-    let mut checked = Vec::with_capacity(checking.len());
-    for c in checking {
-        match c.finish() {
-            Ok(c) => checked.push(c),
-            Err(d) => diags.extend(d),
+    let instantiated = timing::stage("instantiate", || check::instantiate(&mut checking));
+    report(&instantiated.err().unwrap_or_default())?;
+    let checked = timing::stage("finish", || {
+        let mut checked = Vec::with_capacity(checking.len());
+        for c in checking {
+            match c.finish() {
+                Ok(c) => checked.push(c),
+                Err(d) => diags.extend(d),
+            }
         }
-    }
+        checked
+    });
     report(&diags)?;
     let interfaces: Vec<_> = (program.units.iter().zip(&checked))
         .map(|(s, c)| (s.path.as_str(), &c.interface))
@@ -496,7 +507,9 @@ fn check_program(
             chain
         })
         .collect();
-    report(&link::resolve(&interfaces, &loaders))?;
+    report(&timing::stage("resolve", || {
+        link::resolve(&interfaces, &loaders)
+    }))?;
     let mut exported: FxHashSet<String> = (checked.iter())
         .flat_map(|c| &c.interface.imports)
         .filter_map(|i| match &i.key {
@@ -520,12 +533,14 @@ fn check_program(
         overrides_message(&env).then(|| method_symbol(Some("Exception"), "__pleon_report_message"));
     exported.extend(report_message.clone());
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
-    let units = (program.units.iter().zip(&checked))
-        .map(|(s, c)| {
-            let name = codegen::unit_symbol(&path_str(&s.rel));
-            mir::lower_unit(&s.unit, c, &name, &s.origin, rescue, method_symbol)
-        })
-        .collect();
+    let units = timing::stage("lower", || {
+        (program.units.iter().zip(&checked))
+            .map(|(s, c)| {
+                let name = codegen::unit_symbol(&path_str(&s.rel));
+                mir::lower_unit(&s.unit, c, &name, &s.origin, rescue, method_symbol)
+            })
+            .collect()
+    });
     let class_names = class_names(&env);
     let class_sizes = class_sizes(&env);
     let exc_kinds = exc_kinds(&env)?;
@@ -670,7 +685,7 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
 type Checked = (Program, Vec<Vec<mir::Function>>, codegen::Program);
 
 fn check_entry(target: Target, output: &Path) -> Result<Checked, Failure> {
-    let program = load(target)?;
+    let program = timing::stage("load", || load(target))?;
     // Not a plain path comparison: `-o` may name a source through a symlink.
     let out = output.canonicalize().ok();
     if program.units.iter().any(|s| out.as_ref() == Some(&s.abs)) {
@@ -705,6 +720,10 @@ fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(
 }
 
 fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
+    timing::stage("total", || build_stages(target, output, opt))
+}
+
+fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
     let (program, units, shared) = check_entry(target, output)?;
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
@@ -712,26 +731,38 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
         .collect();
     // Not skipping unchanged units yet: cache keys come with incremental builds.
     // Not one shared Codegen: each thread needs its own target machine.
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (units.iter().zip(&objects))
-            .map(|(funcs, obj)| {
-                let shared = &shared;
-                let obj_dir = &obj_dir;
-                scope.spawn(move || -> Result<(), Failure> {
-                    let dir = obj.parent().unwrap_or(obj_dir);
-                    std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
-                    Codegen::new(opt)
-                        .map_err(internal("LLVM"))?
-                        .emit_unit(funcs, shared, Artifact::Object, obj)
-                        .map_err(internal(obj.display()))
+    let unit_times = timing::stage("codegen", || {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (units.iter().zip(&objects))
+                .map(|(funcs, obj)| {
+                    let shared = &shared;
+                    let obj_dir = &obj_dir;
+                    scope.spawn(move || {
+                        timing::timed(|| -> Result<(), Failure> {
+                            let dir = obj.parent().unwrap_or(obj_dir);
+                            std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
+                            Codegen::new(opt)
+                                .map_err(internal("LLVM"))?
+                                .emit_unit(funcs, shared, Artifact::Object, obj)
+                                .map_err(internal(obj.display()))
+                        })
+                    })
                 })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .try_for_each(|h| h.join().expect("codegen thread panicked"))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| {
+                    let (result, took) = h.join().expect("codegen thread panicked");
+                    result.map(|()| took)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
     })?;
-    let cg = Codegen::new(opt).map_err(internal("LLVM"))?;
+    if timing::enabled() {
+        for (s, took) in program.units.iter().zip(unit_times) {
+            timing::print(&format!("  codegen {}", s.rel.display()), took);
+        }
+    }
     let entry_rel = &program.units.last().expect("the entry is loaded").rel;
     // Not one glue.o per cache: concurrent builds of different entries would share it.
     let glue = obj_dir.join(format!("{}.glue.o", entry_rel.display()));
@@ -740,17 +771,22 @@ fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
         .filter(|u| !u[0].only_returns())
         .map(|u| u[0].name.clone())
         .collect();
-    cg.emit_glue(&inits, &shared, &glue)
-        .map_err(internal(glue.display()))?;
+    timing::stage("glue", || {
+        Codegen::new(opt)
+            .map_err(internal("LLVM"))?
+            .emit_glue(&inits, &shared, &glue)
+            .map_err(internal(glue.display()))
+    })?;
     objects.push(glue);
-    SystemCcLinker
-        .link(&LinkJob {
+    let runtime = link::find_runtime().map_err(internal("runtime"))?;
+    timing::stage("link", || {
+        SystemCcLinker.link(&LinkJob {
             objects,
-            runtime: link::find_runtime().map_err(internal("runtime"))?,
+            runtime,
             output: output.to_path_buf(),
         })
-        .map_err(internal(output.display()))?;
-    Ok(())
+    })
+    .map_err(internal(output.display()))
 }
 
 fn opt_level(release: bool) -> OptLevel {
