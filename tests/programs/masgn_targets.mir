@@ -3,7 +3,7 @@ b0:
   v0 = const 1
   v1 = const 2
   v2 = const 32
-  v3 = const 50
+  v3 = const 53
   v4 = const class []
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -26,7 +26,7 @@ b0:
   v13 = const 0
   v14 = const 0
   v15 = const 32
-  v16 = const 50
+  v16 = const 53
   v17 = const class []
   v18 = call.runtime alloc(v15, v16, v17)
   site.set s4
@@ -41,7 +41,7 @@ b0:
   call.runtime puts_i64(v24)
   call.runtime puts_i64(v21)
   v25 = const 24
-  v26 = const 51
+  v26 = const 54
   v27 = const class [0]
   v28 = call.runtime alloc(v25, v26, v27)
   site.set s6

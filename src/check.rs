@@ -2365,14 +2365,23 @@ impl<'a, 'u> Checker<'a, 'u> {
                 ty.filter(|_| ok)?
             } else if let Some(n) = node.as_case_node() {
                 let subject = match n.predicate() {
-                    Some(p) => Some(self.expr(&p, true)?),
+                    Some(p) => {
+                        let ty = self.expr(&p, true)?;
+                        let local = (p.as_local_variable_read_node())
+                            .and_then(|r| self.locals.index.get(r.name().as_slice()).copied());
+                        Some(Subject {
+                            left: ty.members().iter().cloned().collect(),
+                            ty,
+                            local,
+                        })
+                    }
                     None => None,
                 };
                 let whens: SmallVec<[ruby_prism::WhenNode<'_>; 4]> = (n.conditions().iter())
                     .map(|w| w.as_when_node().expect("validated `when`"))
                     .collect();
                 let else_ = n.else_clause();
-                self.when_arms(node, subject.as_ref(), &whens, else_.as_ref(), used, want)?
+                self.when_arms(node, subject, &whens, else_.as_ref(), used, want)?
             } else if let Some(n) = node.as_unless_node() {
                 let facts = self.condition(&n.predicate(), false);
                 let ok = facts.is_some();
@@ -3587,14 +3596,29 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, "`is_a?` needs a receiver");
         };
         let class = String::from_utf8_lossy(class);
-        let env = self.env;
-        if env.class_named(&class).is_some_and(|c| env.class(c).module) {
-            return self.error(
-                node,
-                format!("`is_a?({class})` on a module is not supported yet"),
-            );
+        let test = match self.class_test(receiver, &class) {
+            Ok(test) => test,
+            Err(msg) => return self.error(node, msg),
+        };
+        if let Some(test) = test {
+            record(&mut self.checked.table.tests, node, test);
         }
-        let test = if let Some(c) = env.class_named(&class) {
+        let resolution = Resolution {
+            method: MethodId::IS_A,
+            overload: 0,
+            sig: self.sigs.get(None, &Ty::Bool),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(Ty::Bool)
+    }
+
+    fn class_test(&self, receiver: &Ty, class: &str) -> Result<Option<IsA>, String> {
+        let env = self.env;
+        if env.class_named(class).is_some_and(|c| env.class(c).module) {
+            return Err(format!("`is_a?({class})` on a module is not supported yet"));
+        }
+        let test = if let Some(c) = env.class_named(class) {
             let tested = Ty::Instance(c, Box::new([]));
             let mut may = false;
             let mut every = true;
@@ -3615,8 +3639,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else {
             let member = |m: &Ty| {
                 matches!(
-                    (&*class, m),
+                    (class, m),
                     ("Integer", Ty::Int)
+                        | ("Float", Ty::Float)
                         | ("String", Ty::String)
                         | ("Symbol", Ty::Symbol)
                         | ("NilClass", Ty::Nil)
@@ -3624,11 +3649,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                         | ("Hash", Ty::Hash(_))
                 )
             };
-            if !matches!(
-                &*class,
-                "Integer" | "String" | "Symbol" | "NilClass" | "Array" | "Hash"
-            ) {
-                return self.error(node, format!("`is_a?({class})` is not supported"));
+            if !CORE_CLASSES.contains(&class) {
+                return Err(format!("`is_a?({class})` is not supported"));
             }
             (receiver.members().iter().find(|m| member(m))).map(|m| IsA {
                 ty: m.clone(),
@@ -3636,17 +3658,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 class: None,
             })
         };
-        if let Some(test) = test {
-            record(&mut self.checked.table.tests, node, test);
-        }
-        let resolution = Resolution {
-            method: MethodId::IS_A,
-            overload: 0,
-            sig: self.sigs.get(None, &Ty::Bool),
-            arms: None,
-        };
-        record(&mut self.checked.table.calls, node, resolution);
-        Some(Ty::Bool)
+        Ok(test)
     }
 
     // Not a call that may outlive the block: every block is inlined where it
@@ -5298,7 +5310,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn when_arms<'pr>(
         &mut self,
         level: &Node<'_>,
-        subject: Option<&Ty>,
+        mut subject: Option<Subject>,
         whens: &[ruby_prism::WhenNode<'pr>],
         else_: Option<&ruby_prism::ElseNode<'pr>>,
         used: bool,
@@ -5310,7 +5322,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                 None => Some(Ty::Nil),
             };
         };
-        let facts = self.when_test(subject, w);
+        let facts = self.when_test(subject.as_mut(), w);
+        // Not reached when the classes so far cover every member.
+        let covered = subject.as_ref().is_some_and(|s| s.left.is_empty());
         let ok = facts.is_some();
         let next = rest.first().map(|n| n.as_node());
         let lasts = [
@@ -5322,6 +5336,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         ];
         let facts = facts.unwrap_or_default();
         let ty = self.branches(level, used, want, (facts, lasts), w.statements(), |cx| {
+            if covered {
+                cx.reachable = false;
+                return Some(Ty::Nil);
+            }
             let Some(next) = &next else {
                 return match else_ {
                     Some(e) => cx.statements(e.statements(), used, want),
@@ -5338,23 +5356,35 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not `===` in general: for the values `when` takes yet, it is `==`, or
     // `include?` for a range of integers. Only the first
     // value always runs, so locals the others assign stay unassigned.
-    fn when_test(&mut self, subject: Option<&Ty>, w: &ruby_prism::WhenNode<'_>) -> Option<Split> {
+    fn when_test(
+        &mut self,
+        mut subject: Option<&mut Subject>,
+        w: &ruby_prism::WhenNode<'_>,
+    ) -> Option<Split> {
         let conds = w.conditions();
         let single = conds.len() == 1;
         let mut ok = true;
         let mut facts = None;
         let mut saved = None;
+        let mut matched: SmallVec<[Ty; 4]> = SmallVec::new();
+        let mut all_classes = true;
         for (i, c) in conds.iter().enumerate() {
             let c = &c;
             if i == 1 {
                 saved = Some(self.snapshot());
             }
-            let Some(subject) = subject else {
+            let Some(subj) = subject.as_deref_mut() else {
                 let split = self.condition(c, false);
                 ok &= split.is_some();
                 facts = split.filter(|_| single);
                 continue;
             };
+            if let Some(class) = self.class_cond(c) {
+                ok &= self.when_class(c, subj, &class, &mut matched).is_some();
+                continue;
+            }
+            all_classes = false;
+            let subject = &subj.ty;
             let Some(ty) = self.expr(c, true) else {
                 ok = false;
                 continue;
@@ -5387,7 +5417,71 @@ impl<'a, 'u> Checker<'a, 'u> {
         if let Some(saved) = saved {
             self.restore(saved);
         }
+        if let Some(Subject {
+            local: Some(i),
+            left,
+            ..
+        }) = subject.as_deref()
+            && all_classes
+            && !matched.is_empty()
+        {
+            let then_: Facts = smallvec::smallvec![(*i, self.env.union(matched))];
+            let else_: Facts = match left.is_empty() {
+                true => Facts::new(),
+                false => smallvec::smallvec![(*i, self.env.union(left.iter().cloned()))],
+            };
+            facts = Some((then_, else_));
+        }
         ok.then(|| facts.unwrap_or_default())
+    }
+
+    // Not `==` for `nil`: `nil === x` is `x.nil?`, which narrows like `NilClass`.
+    fn class_cond<'n>(&self, c: &'n Node<'_>) -> Option<Cow<'n, str>> {
+        if c.as_nil_node().is_some() {
+            return Some(Cow::Borrowed("NilClass"));
+        }
+        let name = c.as_constant_read_node()?.name();
+        let name = String::from_utf8_lossy(name.as_slice());
+        if let Some(core) = CORE_CLASSES.iter().find(|core| **core == &*name) {
+            return Some(Cow::Borrowed(core));
+        }
+        let user = self.env.class_named(&name).is_some();
+        user.then(|| Cow::Owned(name.into_owned()))
+    }
+
+    fn when_class(
+        &mut self,
+        c: &Node<'_>,
+        subject: &mut Subject,
+        class: &str,
+        matched: &mut SmallVec<[Ty; 4]>,
+    ) -> Option<()> {
+        record(&mut self.checked.table.whens, c, (MethodId::IS_A, 0));
+        if subject.left.is_empty() {
+            return Some(());
+        }
+        let left = self.env.union(subject.left.iter().cloned());
+        let test = match self.class_test(&left, class) {
+            Ok(test) => test,
+            Err(_) => {
+                return self.error(
+                    c,
+                    format!("`when {class}` on a module is not supported yet"),
+                );
+            }
+        };
+        let Some(test) = test else {
+            return Some(());
+        };
+        let probe = Probe::Is(test.ty.clone());
+        let mut rest = SmallVec::new();
+        for m in &subject.left {
+            matched.extend(probe.narrowed(self.env, m, true));
+            rest.extend(probe.narrowed(self.env, m, false));
+        }
+        subject.left = rest;
+        record(&mut self.checked.table.tests, c, test);
+        Some(())
     }
 
     fn join_arms(
@@ -5899,6 +5993,16 @@ fn unify(want: &Ty, got: &Ty, map: &mut Vec<(TyVarId, Ty)>) {
         }
         _ => {}
     }
+}
+
+const CORE_CLASSES: [&str; 7] = [
+    "Integer", "Float", "String", "Symbol", "NilClass", "Array", "Hash",
+];
+
+struct Subject {
+    ty: Ty,
+    local: Option<usize>,
+    left: SmallVec<[Ty; 4]>,
 }
 
 #[derive(Clone)]

@@ -627,6 +627,9 @@ impl<'u> Validator<'_, 'u> {
                 for c in &w.conditions() {
                     if c.as_splat_node().is_some() {
                         self.error(&c, "splats in `when` are not supported yet");
+                    } else if c.as_constant_read_node().is_some() && n.predicate().is_some() {
+                        // Not a constant read: the checker takes a class name
+                        // here as a class test, wherever the `case` is.
                     } else {
                         self.expr(&c);
                     }

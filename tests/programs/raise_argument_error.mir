@@ -25,7 +25,7 @@ b1:
   v6 = call.runtime strbuf_finish(v5)
   v7 = const 1
   v8 = const 40
-  v9 = const 109
+  v9 = const 112
   v10 = const class [0, 1, 2]
   v11 = call.runtime alloc(v8, v9, v10)
   ivar.set v11, 16, v6

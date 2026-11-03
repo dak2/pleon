@@ -4275,7 +4275,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         if let Some(n) = node.as_case_node() {
-            let subject = n.predicate().map(|p| self.expr(&p));
+            let subject = n.predicate().map(|p| (self.expr(&p), self.ty(&p)));
             let whens: SmallVec<[WhenNode<'pr>; 4]> = (n.conditions().iter())
                 .map(|w| w.as_when_node().expect("validated `when`"))
                 .collect();
@@ -6094,13 +6094,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let call = node.as_call_node().expect("`is_a?` is a call");
         let recv_ty = self.ty(&call.receiver().expect("checked `is_a?` has a receiver"));
         let table = self.table;
-        let m = match table.tests.get(&NodeId::of(node)) {
-            None => return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
-            Some(t) if t.always => {
-                return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
-            }
-            Some(t) => t,
-        };
+        match table.tests.get(&NodeId::of(node)) {
+            None => self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+            Some(m) => self.type_test(recv_ty, recv, m),
+        }
+    }
+
+    fn type_test(&mut self, recv_ty: &Ty, recv: Option<Value>, m: &check::IsA) -> Value {
+        if m.always {
+            return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+        }
         let val = recv.expect("a union has a run-time value");
         let test = match (&m.ty, m.class) {
             (Ty::Nil, _) => return self.value(Repr::I8, |dst| Inst::IsNil { dst, val }),
@@ -7209,7 +7212,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn when_arms(
         &mut self,
         level: &Node<'pr>,
-        subject: Option<Option<Value>>,
+        subject: Option<(Option<Value>, &'a Ty)>,
         whens: &[WhenNode<'pr>],
         else_: Option<&ElseNode<'pr>>,
     ) -> Option<Value> {
@@ -7217,8 +7220,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return else_.and_then(|e| self.statements(e.statements()));
         };
         let mut matched: SmallVec<[Arm; 2]> = SmallVec::new();
+        let mut exhausted = false;
         for cond in w.conditions().iter() {
-            let v = self.when_test(subject, &cond);
+            let (v, covers) = self.when_test(subject, &cond);
             let (t, e) = self.split(v);
             matched.push(Arm {
                 block: t,
@@ -7227,8 +7231,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 live: self.live,
             });
             self.cur = e;
+            if covers {
+                exhausted = true;
+                break;
+            }
         }
-        let (unmatched, else_block, live) = (std::mem::take(&mut self.vars), self.cur, self.live);
+        let live = self.live && !exhausted;
+        let (unmatched, else_block) = (std::mem::take(&mut self.vars), self.cur);
         if matched.len() == 1 {
             let only = matched.pop().expect("a `when` has a value");
             (self.cur, self.vars) = (only.block, only.vars);
@@ -7241,6 +7250,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.cur = else_block;
         self.live = live;
         let v = match rest.first().map(|n| n.as_node()) {
+            _ if !self.live => None,
             None => else_.and_then(|e| self.statements(e.statements())),
             Some(next) => {
                 let v = self.when_arms(&next, subject, rest, else_);
@@ -7255,12 +7265,36 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.join([then_arm, else_arm], repr)
     }
 
-    fn when_test(&mut self, subject: Option<Option<Value>>, cond: &Node<'pr>) -> Value {
-        let Some(subject) = subject else {
-            return self.cond(cond);
+    // Not a test on what is left once `covers`: the classes so far covered the rest.
+    fn when_test(
+        &mut self,
+        subject: Option<(Option<Value>, &'a Ty)>,
+        cond: &Node<'pr>,
+    ) -> (Value, bool) {
+        let Some((subject, ty)) = subject else {
+            return (self.cond(cond), false);
         };
-        let a = subject.expect("checked subject has a value");
         let res = self.table.whens[&NodeId::of(cond)];
+        if res.0 == MethodId::IS_A {
+            let table = self.table;
+            return match table.tests.get(&NodeId::of(cond)) {
+                Some(test) => (self.type_test(ty, subject, test), test.always),
+                None => (
+                    self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+                    false,
+                ),
+            };
+        }
+        (self.when_value(subject, res, cond), false)
+    }
+
+    fn when_value(
+        &mut self,
+        subject: Option<Value>,
+        res: (MethodId, u32),
+        cond: &Node<'pr>,
+    ) -> Value {
+        let a = subject.expect("checked subject has a value");
         if res.0 == MethodId::RANGE_INCLUDE {
             let parts = self.range_parts(cond);
             return self.range_include(parts, a);
