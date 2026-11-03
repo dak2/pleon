@@ -975,9 +975,10 @@ impl<'u> Validator<'_, 'u> {
     fn body(&mut self, body: Option<Node<'_>>) {
         match body {
             None => {}
-            Some(b) => match b.as_statements_node() {
-                Some(s) => self.statements(Some(s)),
-                None => self.error(&b, format!("unsupported syntax: {}", kind(&b))),
+            Some(b) => match (b.as_statements_node(), b.as_begin_node()) {
+                (Some(s), _) => self.statements(Some(s)),
+                (_, Some(begin)) => self.begin(&begin),
+                _ => self.error(&b, format!("unsupported syntax: {}", kind(&b))),
             },
         }
     }
@@ -1306,8 +1307,9 @@ pub fn jump_value<'pr>(node: &Node<'pr>) -> Option<Node<'pr>> {
     args.and_then(|a| a.arguments().first())
 }
 
-pub fn block_body<'pr>(block: &BlockNode<'pr>) -> Option<StatementsNode<'pr>> {
-    block.body().and_then(|b| b.as_statements_node())
+// A `do ... rescue ... end` body is a `begin`.
+pub fn block_body<'pr>(block: &BlockNode<'pr>) -> Option<Node<'pr>> {
+    block.body()
 }
 
 pub fn inner<'pr>(paren: &ruby_prism::ParenthesesNode<'pr>) -> Option<Node<'pr>> {

@@ -5,12 +5,6 @@ b0:
   v2 = box.int v1
   v3 = const "a"
   v4 = const 1
-  v5 = const 40
-  v6 = const 119
-  v7 = const class [0, 1, 2]
-  v8 = call.runtime alloc(v5, v6, v7)
-  ivar.set v8, 16, v3
-  v9 = const s0
   jump b3
 b1:
   unreachable
@@ -20,56 +14,48 @@ b3:
   call.runtime puts_tagged(v2)
   jump b4
 b4:
-  v10 = const 1
-  site.set s1
-  v11 = call f1(v10)
-  v12 = exc.pending
-  br v12, b5, b6
+  v5 = const 1
+  site.set s0
+  v6 = call f1(v5)
+  v7 = exc.pending
+  br v7, b5, b6
 b5:
   jump b7
 b6:
-  v13 = const 2
-  site.set s2
-  v14 = call f1(v13)
-  v15 = exc.pending
-  br v15, b8, b9
+  v8 = const 2
+  site.set s1
+  v9 = call f1(v8)
+  v10 = exc.pending
+  br v10, b8, b9
 b7:
   ret
 b8:
   jump b7
 b9:
-  v16 = const nil
-  v17 = const "early"
-  v18 = const 1
-  v19 = const 40
-  v20 = const 119
-  v21 = const class [0, 1, 2]
-  v22 = call.runtime alloc(v19, v20, v21)
-  ivar.set v22, 16, v17
-  v23 = const s3
+  v11 = const nil
+  v12 = const "early"
+  v13 = const 1
   jump b12
 b10:
   unreachable
 b11:
   unreachable
 b12:
-  v24 = isnil v16
-  call.runtime puts_bool(v24)
+  v14 = isnil v11
+  call.runtime puts_bool(v14)
   jump b13
 b13:
-  v25 = const nil
-  v26 = const 3
-  v27 = box.int v26
-  v28 = unbox.int v27
-  call.runtime puts_i64(v28)
+  v15 = const nil
+  v16 = const 3
+  v17 = box.int v16
+  v18 = unbox.int v17
+  call.runtime puts_i64(v18)
   jump b14
 b14:
-  call.runtime puts_tagged(v27)
+  call.runtime puts_tagged(v17)
   ret
-s0: tests/programs/rescue_body_locals.rb:3 <main>
-s1: tests/programs/rescue_body_locals.rb:25 <main>
-s2: tests/programs/rescue_body_locals.rb:26 <main>
-s3: tests/programs/rescue_body_locals.rb:29 <main>
+s0: tests/programs/rescue_body_locals.rb:25 <main>
+s1: tests/programs/rescue_body_locals.rb:26 <main>
 }
 fn rx_partial {
 b0(v0: I64):

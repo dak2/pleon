@@ -2519,7 +2519,7 @@ fn lower_lambda<'pr>(
         let v = ty.value_repr().map(|r| cx.f.param(r));
         cx.set_var(p, v);
     }
-    let v = cx.statements(lambda.body().and_then(|b| b.as_statements_node()));
+    let v = cx.body(lambda.body());
     cx.finish(v);
     cx.f
 }
@@ -2772,7 +2772,7 @@ impl<'pr> Assigned<'pr> {
         match block {
             Blk::Node(b) => {
                 if let Some(b) = front::block_body(b) {
-                    assigned.visit(&b.as_node());
+                    assigned.visit(&b);
                 }
             }
             Blk::Outer => assigned.1 = true,
@@ -5503,6 +5503,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 // Not before the arguments: a call in one may raise first.
                 let mut operands = Args::new();
                 self.pass(node, new.init, &vals, &mut operands);
+                // Not allocated: the clause binds nothing, so no one sees the object.
+                if let (Some(_), true) = (message, self.rescue) {
+                    if let Route::Direct(h, c) = self.route(raise.exact.map(Known::Class)) {
+                        self.exc_touches += 1;
+                        self.direct(h, c);
+                        self.push(Inst::Unreachable);
+                        self.cur = self.f.new_block();
+                        self.live = false;
+                        return None;
+                    }
+                }
                 match message {
                     // Not a call: nothing may collect between the allocation and the raise.
                     Some(offset) => {
@@ -7051,13 +7062,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             value,
             sink,
         });
-        let v = self.statements(front::block_body(block));
+        let v = self.body(front::block_body(block));
         let v = self.close_body(v);
         for (name, prev) in shadowed.into_iter().rev() {
-            match prev {
+            let inner = match prev {
                 Some((key, i)) => self.index.insert(key, i),
                 None => self.index.remove(name),
             };
+            // Not left set: a later join would merge this slot with whatever
+            // another arm put there, and the two can differ in repr.
+            if let Some(slot) = inner.and_then(|i| self.vars.get_mut(i)) {
+                *slot = Var::Unset;
+            }
         }
         v
     }
