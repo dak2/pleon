@@ -3,8 +3,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-const CORE: &str = ".pleon-core/exception.rb";
-
 // Not relying on the runtime next to `pleon`: `cargo test` never copies the
 // staticlib into `target/<profile>/`.
 fn pleon(dir: &Path) -> Command {
@@ -99,7 +97,6 @@ impl Project {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|n| n.ends_with(".rb"))
             .collect();
-        units.push(CORE.into());
         units.sort();
         units
     }

@@ -275,7 +275,6 @@ fn load(target: Target) -> Result<Program, Failure> {
         units: Vec::new(),
         diags: Vec::new(),
     };
-    loader.prelude()?;
     let entry = path_str(&entry);
     let origin = mir::Origin::main(&entry);
     loader.visit(abs, entry, None, origin)?;
@@ -296,31 +295,7 @@ struct Loader {
     diags: Vec<Diagnostic>,
 }
 
-// Not read from `src/core/` at run time: the compiler ships alone.
-const CORE_PATH: &str = ".pleon-core/exception.rb";
-const CORE_SOURCE: &str = include_str!("core/exception.rb");
-
 impl Loader {
-    // The classes every program has, as a unit that loads before the rest.
-    fn prelude(&mut self) -> Result<(), Failure> {
-        let unit = front::parse(CORE_PATH, CORE_SOURCE.as_bytes())
-            .map_err(|d| Failure::Internal(format!("core library: {d:?}")))?;
-        self.unit_of.push(self.units.len());
-        self.units.push(Source {
-            path: CORE_PATH.into(),
-            abs: CORE_PATH.into(),
-            rel: CORE_PATH.into(),
-            parent: None,
-            origin: mir::Origin {
-                file: "<internal:core>".into(),
-                top: "<top (required)>".into(),
-                outer: std::sync::Arc::from([]),
-            },
-            unit,
-        });
-        Ok(())
-    }
-
     fn visit(
         &mut self,
         abs: PathBuf,
@@ -479,7 +454,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     });
     report(&diags)?;
     let mut defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
-    defined.extend(check::core_classes(&env));
+    defined.extend(check::core_defines(&env));
     let mut constants = FxHashMap::default();
     for (i, c) in collected.iter().enumerate() {
         for name in c.constants() {
@@ -550,9 +525,13 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             .iter()
             .flat_map(|v| v.entries.iter().flatten().cloned()),
     );
-    let report_message =
-        overrides_message(&env).then(|| method_symbol(Some("Exception"), "__pleon_report_message"));
-    exported.extend(report_message.clone());
+    let message_overrides = message_overrides(&env, &defined);
+    exported.extend(
+        (message_overrides.iter())
+            .flat_map(|o| o.to_s.iter().chain(&o.message))
+            .flatten()
+            .cloned(),
+    );
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
     let class_names = class_names(&env);
     let class_sizes = class_sizes(&env);
@@ -566,7 +545,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             exported,
             class_names,
             class_sizes,
-            report_message,
+            message_overrides,
             exc_kinds,
         },
     })
@@ -709,13 +688,44 @@ fn exc_kinds(env: &types::Env) -> Vec<codegen::ExcKind> {
         .collect()
 }
 
-fn overrides_message(env: &types::Env) -> bool {
+fn message_overrides(
+    env: &types::Env,
+    defined: &FxHashSet<check::Key>,
+) -> Option<codegen::MessageOverrides> {
+    use std::rc::Rc;
     let exception = env
         .class_named("Exception")
         .expect("the core library declares it");
-    (0..env.classes.len() as u32)
+    let exceptions: Vec<_> = (0..env.classes.len() as u32)
         .map(types::ClassId)
-        .any(|c| env.is_subclass(c, exception) && env.defines_message(c, exception))
+        .filter(|&c| !env.class(c).module && env.is_subclass(c, exception))
+        .collect();
+    if !exceptions
+        .iter()
+        .any(|&c| env.defines_message(c, exception))
+    {
+        return None;
+    }
+    let table = |name: &str| {
+        let name_rc: Rc<str> = Rc::from(name);
+        let mut entries = vec![None; env.preorder.len()];
+        for &c in &exceptions {
+            let Some((owner, _)) = env.lookup(c, name).filter(|&(o, _)| o != exception) else {
+                continue;
+            };
+            let owner = &env.class(owner).name;
+            let key = check::Key::Method(Some(Rc::clone(owner)), Rc::clone(&name_rc));
+            if defined.contains(&key) {
+                let at = env.class(c).runtime_id - pleon_runtime::FIRST_USER_CLASS;
+                entries[at as usize] = Some(method_symbol(Some(owner), name));
+            }
+        }
+        entries
+    };
+    Some(codegen::MessageOverrides {
+        to_s: table("to_s"),
+        message: table("message"),
+    })
 }
 
 fn class_sizes(env: &types::Env) -> Vec<u32> {

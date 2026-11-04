@@ -31,6 +31,12 @@ rescue SystemExit
   puts "caught"
 end
 
+s = SystemExit.new
+puts s.status
+puts s.success?
+puts s.message
+puts SystemExit.new("bye").message
+
 begin
   puts "leaving"
   exit 3

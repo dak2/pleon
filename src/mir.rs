@@ -4876,6 +4876,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
             }
         }
+        if let Some(&core) = self.table.core_supers.get(&NodeId::of(node)) {
+            let obj = operands[0];
+            self.core_init(core, obj, &operands[1..]);
+            return None;
+        }
         self.call(node, res, &operands)
     }
 
@@ -6399,7 +6404,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn new_(&mut self, new: check::NewInfo, args: Args) -> Value {
         let obj = self.alloc(&new);
-        if let Some(init) = new.init {
+        if let Some(core) = new.core_init {
+            self.core_init(core, obj, &args);
+        } else if let Some(init) = new.init {
             let mut operands = Args::with_capacity(args.len() + 1);
             operands.push(obj);
             operands.extend(args);
@@ -6410,6 +6417,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         obj
+    }
+
+    fn core_init(&mut self, core: check::CoreInit, obj: Value, args: &[Value]) {
+        let val = match args.first() {
+            Some(&v) => v,
+            None => self.value(Repr::Ptr, |dst| Inst::ConstNil { dst }),
+        };
+        self.push(Inst::IvarSet {
+            obj,
+            offset: core.message,
+            val,
+        });
+        if let Some(offset) = core.status {
+            let val = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            self.push(Inst::IvarSet { obj, offset, val });
+        }
     }
 
     fn alloc(&mut self, new: &check::NewInfo) -> Value {
@@ -6541,6 +6564,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     arr,
                     index,
                     site,
+                }));
+            }
+            MethodId::SYSTEM_EXIT_STATUS | MethodId::SYSTEM_EXIT_SUCCESS => {
+                let obj = operands[0];
+                let offset = pleon_runtime::exc::STATUS_OFFSET;
+                let status = self.value(Repr::I64, |dst| Inst::IvarGet { dst, obj, offset });
+                if method == MethodId::SYSTEM_EXIT_STATUS {
+                    return Some(status);
+                }
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                return Some(self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: status,
+                    b: zero,
                 }));
             }
             MethodId::EXCEPTION_MESSAGE => {
@@ -9460,6 +9498,8 @@ pub mod tests {
             (M::INTEGER_PRED, "1.pred"),
             (M::EXCEPTION_MESSAGE, "RuntimeError.new(\"x\").message"),
             (M::EXCEPTION_CAUSE, "RuntimeError.new(\"x\").cause"),
+            (M::SYSTEM_EXIT_STATUS, "SystemExit.new.status"),
+            (M::SYSTEM_EXIT_SUCCESS, "SystemExit.new.success?"),
         ];
         let (env, diags) = crate::types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
         assert!(diags.is_empty(), "{diags:?}");

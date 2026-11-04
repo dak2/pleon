@@ -158,37 +158,31 @@ b37:
   v57 = const 113
   v58 = const class [0, 1, 2]
   v59 = call.runtime alloc(v56, v57, v58)
-  site.set s7
-  call f3(v59, v54, v55)
-  v60 = exc.pending
-  br v60, b38, b39
+  ivar.set v59, 16, v54
+  v60 = const s7
+  call.runtime raise_object(v59, v60)
+  jump b40
 b38:
-  jump b3
+  unreachable
 b39:
-  v61 = const s8
-  call.runtime raise_object(v59, v61)
-  jump b42
+  unreachable
 b40:
-  unreachable
+  v61 = exc.class
+  v62 = const 113
+  v63 = const 2
+  v64 = isub.wrap v61, v62
+  v65 = icmp.ult v64, v63
+  br v65, b41, b42
 b41:
-  unreachable
+  v66 = call.runtime exc_take()
+  jump b43
 b42:
-  v62 = exc.class
-  v63 = const 113
-  v64 = const 2
-  v65 = isub.wrap v62, v63
-  v66 = icmp.ult v65, v64
-  br v66, b43, b44
-b43:
-  v67 = call.runtime exc_take()
-  jump b45
-b44:
   jump b3
-b45:
-  v68 = call.runtime exc_message(v67)
-  call.runtime puts_str(v68)
-  jump b46
-b46:
+b43:
+  v67 = call.runtime exc_message(v66)
+  call.runtime puts_str(v67)
+  jump b44
+b44:
   ret
 s0: tests/programs/rescue_classes.rb:25 <main>
 s1: tests/programs/rescue_classes.rb:26 <main>
@@ -197,8 +191,7 @@ s3: tests/programs/rescue_classes.rb:31 <main>
 s4: tests/programs/rescue_classes.rb:41 <main>
 s5: tests/programs/rescue_classes.rb:44 <main>
 s6: tests/programs/rescue_classes.rb:47 <main>
-s7: tests/programs/rescue_classes.rb:50 <main>
-s8: tests/programs/rescue_classes.rb:52 <main>
+s7: tests/programs/rescue_classes.rb:52 <main>
 }
 fn rs_connect {
 b0(v0: I64):

@@ -6,5 +6,9 @@ true
 1
 ensure ran
 caught
+0
+true
+SystemExit
+bye
 leaving
 last ensure

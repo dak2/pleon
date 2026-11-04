@@ -142,6 +142,8 @@ impl MethodId {
     pub const TUPLE_TO_A: MethodId = MethodId(106);
     pub const INTEGER_DIVMOD: MethodId = MethodId(107);
     pub const KERNEL_INTEGER: MethodId = MethodId(108);
+    pub const SYSTEM_EXIT_STATUS: MethodId = MethodId(109);
+    pub const SYSTEM_EXIT_SUCCESS: MethodId = MethodId(110);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -246,6 +248,8 @@ impl MethodId {
                 | M::INTEGER_PRED
                 | M::EXCEPTION_MESSAGE
                 | M::EXCEPTION_CAUSE
+                | M::SYSTEM_EXIT_STATUS
+                | M::SYSTEM_EXIT_SUCCESS
         )
     }
 
@@ -676,6 +680,14 @@ pub struct NewInfo {
     pub size: u32,
     pub pointers: std::sync::Arc<[u32]>,
     pub init: Option<MethodId>,
+    pub core_init: Option<CoreInit>,
+}
+
+// Not a call: the core `initialize` only stores, so lowering writes the slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoreInit {
+    pub message: u32,
+    pub status: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -770,6 +782,7 @@ pub struct TypeTable {
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
     pub ivars: FxHashMap<NodeId, u32>,
     pub news: FxHashMap<NodeId, NewInfo>,
+    pub core_supers: FxHashMap<NodeId, CoreInit>,
     pub raises: FxHashMap<NodeId, RaiseInfo>,
     // `rescue` clauses and `rescue` modifiers.
     pub rescues: FxHashMap<NodeId, RescueInfo>,
@@ -962,9 +975,7 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
 // Not `check_unit`: `raise` names classes the core library defines.
 #[cfg(test)]
 pub fn check_unit_with_core(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
-    let core = front::parse(crate::CORE_PATH, crate::CORE_SOURCE.as_bytes()).unwrap();
-    let mut program: FxHashSet<_> = collect(&core, env)?.defines().collect();
-    program.extend(core_classes(env));
+    let mut program: FxHashSet<_> = core_defines(env).collect();
     let collected = collect(unit, env)?;
     program.extend(collected.defines());
     let constants = collected.constants().map(|name| (name, 1)).collect();
@@ -972,10 +983,13 @@ pub fn check_unit_with_core(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked,
 }
 
 // Not defined by any unit: ruby/rbs declares them and the runtime has them.
-pub fn core_classes(env: &Env) -> impl Iterator<Item = Key> + '_ {
-    (env.classes.iter())
+pub fn core_defines(env: &Env) -> impl Iterator<Item = Key> + '_ {
+    let classes = (env.classes.iter())
         .filter(|c| c.core)
-        .map(|c| Key::Class(Rc::clone(&c.name)))
+        .map(|c| Key::Class(Rc::clone(&c.name)));
+    let methods = types::rbs_core::runtime_methods()
+        .map(|(class, method)| Key::Method(Some(Rc::from(class)), Rc::from(method)));
+    classes.chain(methods)
 }
 
 pub struct Collected<'a, 'u>(Checker<'a, 'u>);
@@ -1966,6 +1980,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         }
         let method = self.user_method(node, Some(owner), &name, decl, used)?;
+        if name == "initialize"
+            && let Some(core) = self.core_init(owner, decl)
+        {
+            record(&mut self.checked.table.core_supers, node, core);
+        }
         match front::super_args(node) {
             Some(args) => {
                 let arg_tys = self.arg_types(&args);
@@ -2262,6 +2281,43 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         self.reachable = false;
         Some(Ty::Nil)
+    }
+
+    fn core_init(&self, owner: ClassId, decl: &MethodDecl) -> Option<CoreInit> {
+        if !decl.site.starts_with(types::rbs_core::DIR) {
+            return None;
+        }
+        let ivar = |class: &str, name: &[u8]| {
+            let c = self.env.class_named(class)?;
+            self.env.class(c).ivar(name)?.offset
+        };
+        let status = match &*self.env.class(owner).name {
+            "Exception" => None,
+            "SystemExit" => Some(ivar("SystemExit", b"@status")?),
+            _ => return None,
+        };
+        Some(CoreInit {
+            message: ivar("Exception", b"@message")?,
+            status,
+        })
+    }
+
+    // Not a call when no class the receiver may be overrides it: the core
+    // `status` and `success?` read one slot.
+    fn core_exit(&self, site: &CallSite<'_, '_>) -> Option<(MethodId, Ty)> {
+        let (Some(Ty::Instance(c, _)), []) = (&site.receiver, site.args) else {
+            return None;
+        };
+        let (method, ret) = match site.name {
+            "status" => (MethodId::SYSTEM_EXIT_STATUS, Ty::Int),
+            "success?" => (MethodId::SYSTEM_EXIT_SUCCESS, Ty::Bool),
+            _ => return None,
+        };
+        let (owner, decl) = self.env.lookup(*c, site.name)?;
+        let core = self.env.class(owner).name.as_ref() == "SystemExit"
+            && decl.site.starts_with(types::rbs_core::DIR)
+            && self.env.dispatch(*c, site.name).is_none();
+        core.then_some((method, ret))
     }
 
     // Not for an `initialize` a program defines: only the core one is known to
@@ -2971,6 +3027,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.import(node, key, &decl.site);
             }
         }
+        let core_init = env
+            .lookup(c, "initialize")
+            .and_then(|(owner, m)| self.core_init(owner, m));
         let init = match env.lookup(c, "initialize") {
             Some((owner, m)) => {
                 let init = match self.def_entry(Some(owner), "initialize") {
@@ -2995,6 +3054,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             size: decl.size,
             pointers: decl.pointers.clone(),
             init,
+            core_init,
         };
         record(&mut self.checked.table.news, node, info);
         Some(Ty::Instance(c, Box::new([])))
@@ -3707,6 +3767,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 0,
                 self.sigs.get(None, &Ty::String),
             )
+        } else if let Some((method, ret)) = self.core_exit(&site) {
+            (method, 0, self.sigs.get(None, &ret))
         } else if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
             let generic = !decl.type_params.is_empty();
