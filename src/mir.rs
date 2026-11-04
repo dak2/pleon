@@ -4266,7 +4266,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(MethodId::ARRAY_SET) | None => Labels::None,
                 Some(m) if self.shared.decl_of(m).is_some() => Labels::None,
                 Some(_) => match call.receiver() {
-                    Some(r) => Labels::Op(self.ty(&r), call.name().as_slice()),
+                    Some(r) => Labels::Op(self.used_ty(&r), call.name().as_slice()),
                     None => Labels::None,
                 },
             }
@@ -4302,6 +4302,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.ty(&front::inner(&paren).expect("validated parentheses"));
         }
         &self.table.node_types[&NodeId::of(node)]
+    }
+
+    // Not `ty`: a `T?` checked for nil where it is used is a `T` there.
+    fn used_ty(&self, node: &Node<'pr>) -> &'a Ty {
+        match self.table.nil_checks.get(&NodeId::of(node)) {
+            Some((t, _)) => t,
+            None => self.ty(node),
+        }
     }
 
     fn var(&mut self, name: &[u8], ty: &Ty) -> Option<Value> {
@@ -4418,13 +4426,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(at) = self.at_of(node) {
             self.at = at;
         }
-        let v = self.expr_inner(node);
+        let mut v = self.expr_inner(node);
         self.at = outer;
         let table = self.table;
-        match table.coercions.get(&NodeId::of(node)) {
-            Some(to) => self.coerce(v, self.ty(node), to),
+        let id = NodeId::of(node);
+        if let Some((narrow, nil)) = table.nil_checks.get(&id) {
+            v = self.nil_checked(v, self.ty(node), narrow, nil);
+        }
+        match table.coercions.get(&id) {
+            Some(to) => self.coerce(v, self.used_ty(node), to),
             None => v,
         }
+    }
+
+    fn nil_checked(
+        &mut self,
+        v: Option<Value>,
+        wide: &Ty,
+        narrow: &Ty,
+        nil: &(usize, Cow<'static, str>),
+    ) -> Option<Value> {
+        let val = v.expect("a nilable value");
+        let is_nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val });
+        let (t, e) = self.split(is_nil);
+        self.f.cold.insert(t);
+        self.cur = t;
+        self.nil_error(nil);
+        self.push(Inst::Unreachable);
+        self.cur = e;
+        self.unbox(v, wide, narrow)
     }
 
     // Widens a value to a union that holds its type.
@@ -6422,7 +6452,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn exit_(&mut self, call: &ruby_prism::CallNode<'pr>, exit: front::Exit) -> Option<Value> {
         let arg = front::arg_values(call).next();
-        let arg = arg.map(|a| (self.expr(&a), self.ty(&a)));
+        let arg = arg.map(|a| (self.expr(&a), self.used_ty(&a)));
         let (func, val) = match (exit, arg) {
             (front::Exit::Abort, a) => {
                 let msg = a.and_then(|(v, _)| v);
@@ -6677,7 +6707,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::CLASS_NAME => return Some(self.class_name(operands[0])),
             MethodId::INSPECT => {
                 let recv = call_receiver(node);
-                let ty = self.ty(&recv);
+                let ty = self.used_ty(&recv);
                 return Some(self.inspect(operands.first().copied(), ty));
             }
             MethodId::KERNEL_P => {
@@ -6715,7 +6745,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::TUPLE_SIZE => {
                 let recv = call_receiver(node);
-                let Ty::Tuple(ts) = self.ty(&recv) else {
+                let Ty::Tuple(ts) = self.used_ty(&recv) else {
                     unreachable!("a tuple receiver")
                 };
                 let val = ts.len() as i64;
@@ -6723,7 +6753,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::TUPLE_EQ => {
                 let recv = call_receiver(node);
-                let Ty::Tuple(ts) = self.ty(&recv) else {
+                let Ty::Tuple(ts) = self.used_ty(&recv) else {
                     unreachable!("a tuple receiver")
                 };
                 let eq = self.tuple_eq(operands[0], operands[1], ts);
@@ -6734,7 +6764,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::TUPLE_TO_A => {
                 let recv = call_receiver(node);
-                let (Ty::Tuple(ts), Ty::Array(elem)) = (self.ty(&recv), self.ty(node)) else {
+                let (Ty::Tuple(ts), Ty::Array(elem)) = (self.used_ty(&recv), self.ty(node)) else {
                     unreachable!("a tuple receiver")
                 };
                 let parts = self.tuple_parts(operands[0], ts);
@@ -6837,7 +6867,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::NIL_P => {
                 let call = node.as_call_node().expect("`nil?` is a call");
                 let recv = call.receiver().expect("checked `nil?` has a receiver");
-                let v = match self.ty(&recv) {
+                let v = match self.used_ty(&recv) {
                     Ty::Nil => self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true }),
                     t if t.has_nil() => {
                         let val = operands[0];
@@ -6891,7 +6921,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let recv = front::arg_values(&node.as_call_node().expect("`puts` is a call"))
                     .next()
                     .expect("checked argument");
-                self.puts_tuple(operands[0], self.ty(&recv));
+                self.puts_tuple(operands[0], self.used_ty(&recv));
                 return None;
             }
             MethodId::KERNEL_PUTS if overload == check::PUTS_ARRAY => {
@@ -7507,7 +7537,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn array_set(&mut self, node: &Node<'pr>, operands: &[Value]) -> Value {
         let (arr, index, val) = (operands[0], operands[1], operands[2]);
         let recv = call_receiver(node);
-        let Ty::Array(elem) = self.ty(&recv) else {
+        let Ty::Array(elem) = self.used_ty(&recv) else {
             unreachable!("checked Array receiver")
         };
         let slot = self.slot_word(val, elem);
@@ -7609,7 +7639,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let index = (w.arguments().and_then(|a| a.arguments().first())).expect("checked index");
         let recv = self.expr(&recv_node).expect("checked container");
         let key = self.expr(&index).expect("checked index with a value");
-        let recv_ty = self.ty(&recv_node);
+        let recv_ty = self.used_ty(&recv_node);
         let operator = self.at.labels;
         // Not the operator's label: the read raises before the operator runs.
         self.at.labels = Labels::Op(recv_ty, b"[]");

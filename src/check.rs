@@ -832,6 +832,7 @@ pub struct TypeTable {
     pub pat_binds: FxHashMap<NodeId, Ty>,
     pub detailed: FxHashSet<NodeId>,
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
+    pub nil_checks: FxHashMap<NodeId, (Ty, (usize, Cow<'static, str>))>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub argv_reads: FxHashSet<NodeId>,
@@ -1018,6 +1019,7 @@ pub fn collect<'a, 'u>(
         reachable: true,
         fetch_read: None,
         method: None,
+        method_name: Cow::Borrowed(""),
         class: None,
         in_init: false,
         in_body: false,
@@ -1300,6 +1302,7 @@ struct Checker<'a, 'u> {
     reachable: bool,
     fetch_read: Option<NodeId>,
     method: Option<MethodDecl>,
+    method_name: Cow<'a, str>,
     class: Option<ClassId>,
     in_init: bool,
     in_body: bool,
@@ -1919,6 +1922,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
         }
         self.method = Some(decl.clone());
+        self.method_name = name.clone();
         self.block_param = def.block_param();
         let unblocked = self.block_param.filter(|_| decl.block.is_none());
         if let Some(b) = unblocked {
@@ -1949,7 +1953,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.assign(node, p.name, ty);
         }
         let want = (!decl.void).then_some(&decl.sig.ret);
-        let ty = self.body(def.body().filter(|_| unblocked.is_none()), !decl.void, want);
+        let body = || def.body().filter(|_| unblocked.is_none());
+        let mut ty = self.body(body(), !decl.void, want);
+        if let (Some(t), Some(last), false) = (ty.clone(), last_value(body()), decl.void) {
+            ty = Some(self.nil_return(&last, t, &decl));
+        }
         if let Some(ty) = ty
             .filter(|ty| unblocked.is_none() && self.reachable && !decl.void && ty != &decl.sig.ret)
         {
@@ -2308,7 +2316,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.error(node, msg)
             }
             Some(a) if decl.void => self.expr(a, true),
-            Some(a) => self.expr_want(a, &decl.sig.ret),
+            Some(a) => {
+                let ty = self.expr_want(a, &decl.sig.ret);
+                ty.map(|t| self.nil_return(a, t, &decl))
+            }
             None if decl.sig.ret.has_nil() => Some(decl.sig.ret.clone()),
             None => Some(Ty::Nil),
         };
@@ -5331,7 +5342,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         params: &[Ty],
     ) -> bool {
         let mut ok = true;
-        for ((arg, got), want) in args.iter().zip(arg_tys).zip(params) {
+        for (i, ((arg, got), want)) in args.iter().zip(arg_tys).zip(params).enumerate() {
             let got = match got {
                 None if needs_want(arg) => self.expr_want(arg, want),
                 Some(got) => Some(self.refit(arg, got, want)),
@@ -5341,6 +5352,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Some(got) if &got == want => {}
                 Some(got) if self.env.fits(&got, want) => self.coerce(arg, want.clone()),
                 Some(got) if self.element_operand(node, arg, &got, want, name) => {}
+                Some(got) if self.nil_operand(node, (i, arg), &got, want, name) => {}
                 Some(got) => {
                     if matches!(want, Ty::Array(_)) {
                         self.used_as_array(&got);
@@ -5410,7 +5422,47 @@ impl<'a, 'u> Checker<'a, 'u> {
                 (pleon_runtime::exc::KIND_NO_METHOD, Cow::Owned(msg))
             })
         };
-        self.element_as_t(recv, nil).unwrap_or(ty)
+        if let Some(t) = self.element_as_t(recv, nil) {
+            return t;
+        }
+        // Not checked for a method nil has: CRuby calls it on nil and goes on.
+        if nil_responds(name) {
+            return ty;
+        }
+        let msg = format!("undefined method '{name}' for nil");
+        self.nil_check(recv, &ty, (pleon_runtime::exc::KIND_NO_METHOD, msg.into()))
+    }
+
+    fn nil_narrows_to(&self, ty: &Ty, want: &Ty) -> bool {
+        ty.has_nil()
+            && !matches!(ty, Ty::Nil)
+            && !want.has_nil()
+            && self.env.fits(&without_nil(ty), want)
+    }
+
+    // Not CRuby's behavior: it returns the nil, but the RBS says it never does.
+    fn nil_return(&mut self, value: &Node<'_>, ty: Ty, decl: &MethodDecl) -> Ty {
+        let want = &decl.sig.ret;
+        if !self.nil_narrows_to(&ty, want) {
+            return ty;
+        }
+        let msg = format!(
+            "`{}` must return {}, got nil",
+            self.method_name,
+            self.env.ruby_name(want)
+        );
+        let t = self.nil_check(value, &ty, (pleon_runtime::exc::KIND_TYPE, msg.into()));
+        if &t != want {
+            self.coerce(value, want.clone());
+        }
+        want.clone()
+    }
+
+    fn nil_check(&mut self, node: &Node<'_>, ty: &Ty, nil: (usize, Cow<'static, str>)) -> Ty {
+        let t = without_nil(ty);
+        let table = &mut self.checked.table;
+        table.nil_checks.insert(NodeId::of(node), (t.clone(), nil));
+        t
     }
 
     fn element_operand(
@@ -5428,44 +5480,48 @@ impl<'a, 'u> Checker<'a, 'u> {
             .as_call_node()
             .and_then(|c| c.receiver())
             .and_then(|r| self.checked.table.node_types.get(&NodeId::of(&r)));
-        use pleon_runtime::exc::{KIND_ARGUMENT, KIND_TYPE};
         // Not CRuby's error for a user-defined operator or any other callee: it
         // passes or stores the nil and fails later, if at all, so the read
         // raises IndexError or KeyError like `fetch`.
-        let arith = matches!(
-            name,
-            "+" | "-"
-                | "*"
-                | "/"
-                | "%"
-                | "**"
-                | "&"
-                | "|"
-                | "^"
-                | "divmod"
-                | "fdiv"
-                | "div"
-                | "modulo"
-                | "pow"
-        );
-        let compare = matches!(name, "<" | "<=" | ">" | ">=");
-        let nil = match recv {
-            Some(Ty::Int) if arith => Some((KIND_TYPE, "nil can't be coerced into Integer")),
-            Some(Ty::Float) if arith => Some((KIND_TYPE, "nil can't be coerced into Float")),
-            Some(Ty::String) if name == "+" => {
-                Some((KIND_TYPE, "no implicit conversion of nil into String"))
-            }
-            Some(Ty::Int) if compare => {
-                Some((KIND_ARGUMENT, "comparison of Integer with nil failed"))
-            }
-            Some(Ty::Float) if compare => {
-                Some((KIND_ARGUMENT, "comparison of Float with nil failed"))
-            }
-            _ => None,
-        };
+        let nil = operand_nil_error(recv, name);
         let Some(t) = self.element_as_t(arg, || nil.map(|(k, m)| (k, Cow::Borrowed(m)))) else {
             return false;
         };
+        if &t != want {
+            self.coerce(arg, want.clone());
+        }
+        true
+    }
+
+    // Not CRuby's behavior for a callee other than a core operator: CRuby
+    // passes the nil on, but the callee's RBS says it never gets one.
+    fn nil_operand(
+        &mut self,
+        call: &Node<'_>,
+        (i, arg): (usize, &Node<'_>),
+        got: &Ty,
+        want: &Ty,
+        name: &str,
+    ) -> bool {
+        if !self.nil_narrows_to(got, want) {
+            return false;
+        }
+        let recv = call
+            .as_call_node()
+            .and_then(|c| c.receiver())
+            .and_then(|r| self.checked.table.node_types.get(&NodeId::of(&r)));
+        let index = i == 0 && matches!(recv, Some(Ty::Array(_))) && matches!(name, "[]" | "[]=");
+        let nil = if index {
+            let msg = Cow::Borrowed("no implicit conversion from nil to integer");
+            (pleon_runtime::exc::KIND_TYPE, msg)
+        } else if let Some((kind, msg)) = operand_nil_error(recv, name) {
+            (kind, Cow::Borrowed(msg))
+        } else {
+            let want = self.env.ruby_name(want);
+            let msg = format!("`{name}` expects {want}, got nil");
+            (pleon_runtime::exc::KIND_TYPE, Cow::Owned(msg))
+        };
+        let t = self.nil_check(arg, got, nil);
         if &t != want {
             self.coerce(arg, want.clone());
         }
@@ -8226,6 +8282,117 @@ fn literal_value(node: &Node<'_>, lits: &FxHashMap<Rc<[u8]>, Literal>) -> Option
 
 pub fn without_nil(ty: &Ty) -> Ty {
     Ty::union(ty.members().iter().filter(|t| **t != Ty::Nil).cloned())
+}
+
+fn last_value(body: Option<Node<'_>>) -> Option<Node<'_>> {
+    let stmts = body?.as_statements_node()?;
+    let last = stmts.body().iter().last()?;
+    let plain = last.as_if_node().is_none()
+        && last.as_unless_node().is_none()
+        && last.as_case_node().is_none()
+        && last.as_case_match_node().is_none()
+        && last.as_begin_node().is_none()
+        && last.as_return_node().is_none();
+    plain.then_some(last)
+}
+
+fn operand_nil_error(recv: Option<&Ty>, name: &str) -> Option<(usize, &'static str)> {
+    use pleon_runtime::exc::{KIND_ARGUMENT, KIND_TYPE};
+    let arith = matches!(
+        name,
+        "+" | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "**"
+            | "&"
+            | "|"
+            | "^"
+            | "divmod"
+            | "fdiv"
+            | "div"
+            | "modulo"
+            | "pow"
+    );
+    let compare = matches!(name, "<" | "<=" | ">" | ">=");
+    match recv? {
+        Ty::Int if arith => Some((KIND_TYPE, "nil can't be coerced into Integer")),
+        Ty::Float if arith => Some((KIND_TYPE, "nil can't be coerced into Float")),
+        Ty::Int if matches!(name, "<<" | ">>") => {
+            Some((KIND_TYPE, "no implicit conversion of nil into Integer"))
+        }
+        Ty::String if name == "+" => Some((KIND_TYPE, "no implicit conversion of nil into String")),
+        Ty::Int if compare => Some((KIND_ARGUMENT, "comparison of Integer with nil failed")),
+        Ty::Float if compare => Some((KIND_ARGUMENT, "comparison of Float with nil failed")),
+        _ => None,
+    }
+}
+
+fn nil_responds(name: &str) -> bool {
+    matches!(
+        name,
+        "!" | "!="
+            | "!~"
+            | "&"
+            | "<=>"
+            | "=="
+            | "==="
+            | "=~"
+            | "^"
+            | "|"
+            | "__id__"
+            | "__send__"
+            | "class"
+            | "clone"
+            | "define_singleton_method"
+            | "display"
+            | "dup"
+            | "enum_for"
+            | "eql?"
+            | "equal?"
+            | "extend"
+            | "freeze"
+            | "frozen?"
+            | "hash"
+            | "inspect"
+            | "instance_eval"
+            | "instance_exec"
+            | "instance_of?"
+            | "instance_variable_defined?"
+            | "instance_variable_get"
+            | "instance_variable_set"
+            | "instance_variables"
+            | "is_a?"
+            | "itself"
+            | "kind_of?"
+            | "method"
+            | "methods"
+            | "nil?"
+            | "object_id"
+            | "private_methods"
+            | "protected_methods"
+            | "public_method"
+            | "public_methods"
+            | "public_send"
+            | "rationalize"
+            | "remove_instance_variable"
+            | "respond_to?"
+            | "send"
+            | "singleton_class"
+            | "singleton_method"
+            | "singleton_methods"
+            | "tap"
+            | "then"
+            | "to_a"
+            | "to_c"
+            | "to_enum"
+            | "to_f"
+            | "to_h"
+            | "to_i"
+            | "to_r"
+            | "to_s"
+            | "yield_self"
+    )
 }
 
 // Not read like `fetch` for a call to these: CRuby's nil answers them.

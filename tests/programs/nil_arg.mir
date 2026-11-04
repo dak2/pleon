@@ -1,0 +1,65 @@
+fn main {
+b0:
+  v0 = const 2
+  site.set s0
+  v1 = call f1(v0)
+  v2 = isnil v1
+  br v2, b1, b2
+b1:
+  v3 = const 12
+  v4 = const "`arg_twice` expects Integer, got nil"
+  v5 = const s0
+  call.runtime nil_error(v3, v4, v5)
+  unreachable
+b2:
+  v6 = unbox.int v1
+  site.set s0
+  v7 = call f2(v6)
+  call.runtime puts_i64(v7)
+  v8 = const 0
+  site.set s1
+  v9 = call f1(v8)
+  v10 = isnil v9
+  br v10, b3, b4
+b3:
+  v11 = const 12
+  v12 = const "`arg_twice` expects Integer, got nil"
+  v13 = const s1
+  call.runtime nil_error(v11, v12, v13)
+  unreachable
+b4:
+  v14 = unbox.int v9
+  site.set s1
+  v15 = call f2(v14)
+  call.runtime puts_i64(v15)
+  v16 = const "after"
+  call.runtime puts_str(v16)
+  ret
+s0: tests/programs/nil_arg.rb:11 <main>
+s1: tests/programs/nil_arg.rb:12 <main>
+}
+fn arg_maybe {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.sgt v0, v1
+  br v2, b1, b2
+b1:
+  v3 = box.int v0
+  jump b3(v3)
+b2:
+  v5 = const nil
+  jump b3(v5)
+b3(v4: Tagged):
+  ret v4
+}
+fn arg_twice {
+b0(v0: I64):
+  v1 = const 2
+  v3 = imul.ovf v0, v1 else b1
+  ret v3
+b1:
+  v2 = const s0
+  call.runtime integer_overflow(v2)
+  unreachable
+s0: tests/programs/nil_arg.rb:8 Integer#* < tests/programs/nil_arg.rb:8 Object#arg_twice
+}

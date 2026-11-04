@@ -4,4 +4,3 @@ tests/diagnostics/lambdas.rb:3:5: error: the lambda must return Integer, got Str
 tests/diagnostics/lambdas.rb:4:10: error: annotate the lambda's type to use `return` in it, as in `f = -> { return 1 } #: ^() -> Integer`
 tests/diagnostics/lambdas.rb:6:9: error: type mismatch: `call` expects Integer, got String
 tests/diagnostics/lambdas.rb:7:1: error: wrong number of arguments to `call` (given 2, expected 1)
-tests/diagnostics/lambdas.rb:13:8: error: undefined method `+` for Integer?

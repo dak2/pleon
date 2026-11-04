@@ -1,0 +1,1 @@
+tests/programs/nil_arg.rb:12:in '<main>': `arg_twice` expects Integer, got nil (TypeError)

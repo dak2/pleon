@@ -1,0 +1,84 @@
+fn main {
+b0:
+  v0 = const 2
+  site.set s0
+  v1 = call f2(v0)
+  call.runtime puts_i64(v1)
+  v2 = const 3
+  site.set s1
+  v3 = call f3(v2)
+  call.runtime puts_i64(v3)
+  v4 = const 12
+  site.set s2
+  v5 = call f3(v4)
+  call.runtime puts_i64(v5)
+  v6 = const 0
+  site.set s3
+  v7 = call f2(v6)
+  call.runtime puts_i64(v7)
+  v8 = const "after"
+  call.runtime puts_str(v8)
+  ret
+s0: tests/programs/nil_return.rb:16 <main>
+s1: tests/programs/nil_return.rb:17 <main>
+s2: tests/programs/nil_return.rb:18 <main>
+s3: tests/programs/nil_return.rb:19 <main>
+}
+fn ret_maybe {
+b0(v0: I64):
+  v1 = const 0
+  v2 = icmp.sgt v0, v1
+  br v2, b1, b2
+b1:
+  v3 = box.int v0
+  jump b3(v3)
+b2:
+  v5 = const nil
+  jump b3(v5)
+b3(v4: Tagged):
+  ret v4
+}
+fn at_least_one {
+b0(v0: I64):
+  site.set s0
+  v1 = call f1(v0)
+  v2 = isnil v1
+  br v2, b1, b2
+b1:
+  v3 = const 12
+  v4 = const "`at_least_one` must return Integer, got nil"
+  v5 = const s0
+  call.runtime nil_error(v3, v4, v5)
+  unreachable
+b2:
+  v6 = unbox.int v1
+  ret v6
+s0: tests/programs/nil_return.rb:8 Object#at_least_one
+}
+fn explicit {
+b0(v0: I64):
+  v1 = const 10
+  v2 = icmp.slt v0, v1
+  br v2, b1, b2
+b1:
+  site.set s0
+  v3 = call f1(v0)
+  v4 = isnil v3
+  br v4, b3, b4
+b2:
+  jump b6
+b3:
+  v5 = const 12
+  v6 = const "`explicit` must return Integer, got nil"
+  v7 = const s0
+  call.runtime nil_error(v5, v6, v7)
+  unreachable
+b4:
+  v8 = unbox.int v3
+  ret v8
+b5:
+  unreachable
+b6:
+  ret v0
+s0: tests/programs/nil_return.rb:12 Object#explicit
+}
