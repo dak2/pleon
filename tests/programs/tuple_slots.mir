@@ -456,7 +456,7 @@ b54:
   v296 = const 8
   v297 = tuple (v295, v296)
   v298 = const 32
-  v299 = const 83
+  v299 = const 84
   v300 = const class [0, 1]
   v301 = call.runtime alloc(v298, v299, v300)
   site.set s6

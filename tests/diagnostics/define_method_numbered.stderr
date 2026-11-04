@@ -1,0 +1,1 @@
+tests/diagnostics/define_method_numbered.rb:1:19: error: numbered and `it` parameters are not supported in a `define_method` block yet

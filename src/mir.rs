@@ -2439,18 +2439,18 @@ pub fn lower_unit(
     };
     let mut nodes = Vec::new();
     for stmt in &unit.statements() {
-        if let Some(def) = stmt.as_def_node() {
+        if let Some(def) = front::Method::of(&stmt) {
             nodes.push(def);
         } else if let Some(definition) = front::Definition::of(&stmt) {
-            nodes.extend(definition.body().filter_map(|d| d.as_def_node()));
+            nodes.extend(definition.body().filter_map(|d| front::Method::of(&d)));
         }
     }
     let mut nodes = nodes.into_iter();
-    let defs: Vec<Option<DefNode<'_>>> = (checked.shared.defs.iter())
+    let defs: Vec<Option<front::Method<'_>>> = (checked.shared.defs.iter())
         .map(|info| {
             (info.kind == DefKind::Def).then(|| {
-                let def = nodes.next().expect("one DefNode per checked def");
-                debug_assert_eq!(info.node, NodeId::of(&def.as_node()));
+                let def = nodes.next().expect("one method node per checked def");
+                debug_assert_eq!(info.node, NodeId::of(&def.node()));
                 def
             })
         })
@@ -2476,7 +2476,7 @@ pub fn lower_unit(
                 }
             }
             cx.self_val = None;
-        } else if stmt.as_def_node().is_none()
+        } else if front::Method::of(&stmt).is_none()
             && !front::is_definition(&stmt)
             && front::require_path(&stmt).is_none()
         {
@@ -2673,6 +2673,19 @@ struct LambdaNodes<'pr> {
 }
 
 impl<'pr> LambdaNodes<'pr> {
+    fn method_scope(&self, name: &[u8]) -> Scope {
+        let name = String::from_utf8_lossy(name);
+        let label = match self.classes.is_empty() {
+            true => format!("Object#{name}"),
+            false => format!("{}#{name}", self.classes.join("::")),
+        };
+        Scope {
+            method: label.into(),
+            depth: 0,
+            outer: Arc::from([]),
+        }
+    }
+
     fn nested(&mut self, scope: Scope, visit: impl FnOnce(&mut Self)) {
         let outer = std::mem::replace(&mut self.scope, scope);
         visit(self);
@@ -2709,17 +2722,19 @@ impl<'pr> Visit<'pr> for LambdaNodes<'pr> {
         self.classes.pop();
     }
 
+    fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        let Some(m @ front::Method::Block(..)) = front::Method::of(&node.as_node()) else {
+            return ruby_prism::visit_call_node(self, node);
+        };
+        let scope = self.method_scope(m.name());
+        self.nested(scope, |v| {
+            m.parameters().inspect(|p| v.visit(p));
+            m.body().inspect(|b| v.visit(b));
+        });
+    }
+
     fn visit_def_node(&mut self, node: &DefNode<'pr>) {
-        let class = match self.classes.is_empty() {
-            true => "Object".to_owned(),
-            false => self.classes.join("::"),
-        };
-        let name = String::from_utf8_lossy(node.name().as_slice());
-        let scope = Scope {
-            method: format!("{class}#{name}").into(),
-            depth: 0,
-            outer: Arc::from([]),
-        };
+        let scope = self.method_scope(node.name().as_slice());
         self.nested(scope, |v| ruby_prism::visit_def_node(v, node));
     }
 }
@@ -2737,7 +2752,7 @@ fn method_label(class: Option<&str>, name: &str) -> Arc<str> {
 // What every function of a unit lowers against.
 struct UnitCx<'a, 'pr> {
     shared: &'a UnitTable,
-    defs: &'a [Option<DefNode<'pr>>],
+    defs: &'a [Option<front::Method<'pr>>],
     src: &'a Src<'a>,
     rescue: bool,
 }
@@ -2800,7 +2815,7 @@ fn lower_def<'pr>(
     label: Arc<str>,
     has_class: bool,
     decl: &MethodDecl,
-    def: &DefNode<'pr>,
+    def: &front::Method<'pr>,
     name: &str,
 ) -> Function {
     let mut f = Function::new(name);
@@ -2834,7 +2849,7 @@ fn lower_def<'pr>(
         let ret = (!yields.void)
             .then(|| yields.sig.ret.value_repr())
             .flatten();
-        cx.closure_block = Some((obj, yields.sig.params.len(), ret, front::block_param(def)));
+        cx.closure_block = Some((obj, yields.sig.params.len(), ret, def.block_param()));
     }
     cx.bind_params(def, shape, &given);
     let v = cx.body(def.body());
@@ -3361,7 +3376,7 @@ struct Lower<'a, 'pr> {
     table: &'a TypeTable,
     class_consts: FxHashMap<Value, &'a str>,
     shared: &'a UnitTable,
-    defs: &'a [Option<DefNode<'pr>>],
+    defs: &'a [Option<front::Method<'pr>>],
     frames: Vec<Frame<'pr>>,
     ctx: Option<usize>,
     jumps: Vec<Jumps>,
@@ -4979,10 +4994,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }))
     }
 
-    fn bind_params(&mut self, def: &DefNode<'pr>, shape: &Params, given: &[Given]) {
-        self.open_cells(NodeId::of(&def.as_node()));
+    fn bind_params(&mut self, def: &front::Method<'pr>, shape: &Params, given: &[Given]) {
+        self.open_cells(NodeId::of(&def.node()));
         let mut positional = 0;
-        for p in front::def_params(def) {
+        for p in def.params() {
             let i = match p.kind {
                 front::ParamKind::Keyword => shape.keyword(p.name).expect("checked keyword"),
                 _ => {
@@ -5039,7 +5054,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let frame = Frame {
             handlers: self.handlers.len(),
             block: Some(block),
-            blk: front::block_param(node),
+            blk: node.block_param(),
             outer_ctx: self.ctx,
             outer_index: std::mem::take(&mut self.index),
             outer_self: std::mem::replace(&mut self.self_val, callee_self),

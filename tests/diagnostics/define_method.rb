@@ -1,1 +1,1 @@
-define_method(:f) { 1 }
+define_method(:f, &->() { 1 })

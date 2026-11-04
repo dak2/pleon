@@ -212,7 +212,7 @@ b6(v13: Ptr):
   call.runtime puts_str(v141)
   v142 = const 250
   v143 = const 24
-  v144 = const 43
+  v144 = const 44
   v145 = const class []
   v146 = call.runtime alloc(v143, v144, v145)
   site.set s1
@@ -310,7 +310,7 @@ b23(v194: Tagged):
   call.runtime puts_str(v195)
   v196 = const 3
   v197 = const 24
-  v198 = const 43
+  v198 = const 44
   v199 = const class []
   v200 = call.runtime alloc(v197, v198, v199)
   site.set s3

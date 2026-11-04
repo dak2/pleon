@@ -1054,9 +1054,9 @@ pub fn collect<'a, 'u>(
         return Err(cx.diagnostics);
     }
     let own: FxHashSet<&[u8]> = (unit.statements().iter())
-        .filter_map(|s| s.as_def_node())
-        .filter(|d| d.receiver().is_none())
-        .map(|d| d.name().as_slice())
+        .filter_map(|s| front::Method::of(&s))
+        .filter(|m| !m.singleton())
+        .map(|m| m.name())
         .collect();
     let closure_names = (cx.env.object_methods.iter())
         .filter(|(n, d)| d.block.is_some() && !own.contains(n.as_bytes()))
@@ -1115,7 +1115,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             if front::require_path(&stmt).is_some() {
                 continue;
             }
-            if let Some(def) = stmt.as_def_node() {
+            if let Some(def) = front::Method::of(&stmt) {
                 cx.def(&stmt, &def, None);
             } else if let Some(definition) = front::Definition::of(&stmt) {
                 let Some(c) = cx.defined_class(&stmt, &definition.name) else {
@@ -1126,10 +1126,10 @@ impl<'a, 'u> Collected<'a, 'u> {
                 }
                 cx.includes(&stmt, &definition, c);
                 for d in definition.body() {
-                    if let Some(def) = d.as_def_node() {
-                        let owner = match def.receiver() {
-                            Some(_) => cx.env.class(c).meta,
-                            None => Some(c),
+                    if let Some(def) = front::Method::of(&d) {
+                        let owner = match def.singleton() {
+                            true => cx.env.class(c).meta,
+                            false => Some(c),
                         };
                         cx.def(&d, &def, owner);
                     }
@@ -1229,7 +1229,7 @@ impl Checking<'_, '_> {
             }
         }
         let node = found.expect("a generic def's node");
-        let def = node.as_def_node().expect("a def");
+        let def = front::Method::of(&node).expect("a def");
         let body = std::mem::take(&mut cx.checked.table);
         cx.subst = Some((i as u32, args.into()));
         cx.def(&node, &def, class);
@@ -1463,7 +1463,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn collect_defs(&mut self) {
         let mut called = Vec::new();
         for stmt in &self.unit.statements() {
-            if let Some(def) = stmt.as_def_node() {
+            if let Some(def) = front::Method::of(&stmt) {
                 self.collect_def(&stmt, &def, None, false, &mut called);
                 continue;
             }
@@ -1496,12 +1496,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let mut private = false;
             for d in definition.body() {
-                if let Some(def) = d.as_def_node().filter(|d| d.receiver().is_some()) {
-                    if let Some(meta) = self.meta_of(&d, c, def.name().as_slice()) {
+                if let Some(def) = front::Method::of(&d) {
+                    if !def.singleton() {
+                        self.collect_def(&d, &def, Some(c), private, &mut called);
+                    } else if let Some(meta) = self.meta_of(&d, c, def.name()) {
                         self.collect_def(&d, &def, Some(meta), false, &mut called);
                     }
-                } else if let Some(def) = d.as_def_node() {
-                    self.collect_def(&d, &def, Some(c), private, &mut called);
                 } else if let Some(attr) = front::attribute(&d) {
                     self.collect_attribute(&d, attr, c, private, &mut called);
                 } else if let Some(p) = front::visibility(&d) {
@@ -1702,12 +1702,12 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn collect_def<'pr>(
         &mut self,
         node: &Node<'pr>,
-        def: &ruby_prism::DefNode<'pr>,
+        def: &front::Method<'pr>,
         class: Option<ClassId>,
         private: bool,
         called: &mut Vec<Vec<Callee<'pr>>>,
     ) {
-        let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
+        let name = String::from_utf8_lossy(def.name()).into_owned();
         let Some(decl) = self.declared(node, class, &name, private) else {
             return;
         };
@@ -1717,14 +1717,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.push_def(node, class, name, decl, DefKind::Def);
         let mut callees = Callees::default();
         if let Some(p) = def.parameters() {
-            callees.visit(&p.as_node());
+            callees.visit(&p);
         }
         if let Some(body) = def.body() {
             callees.visit(&body);
         }
         for c in &mut callees.0 {
             if let Callee::Super = c {
-                *c = Callee::Inherited(def.name().as_slice());
+                *c = Callee::Inherited(def.name());
             }
         }
         called.push(callees.0);
@@ -1893,8 +1893,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
-    fn def(&mut self, node: &Node<'_>, def: &ruby_prism::DefNode<'a>, class: Option<ClassId>) {
-        let name = String::from_utf8_lossy(def.name().as_slice());
+    fn def(&mut self, node: &Node<'_>, def: &front::Method<'a>, class: Option<ClassId>) {
+        let name = String::from_utf8_lossy(def.name());
         let Some((index, start)) = self.def_entry(class, &name) else {
             return;
         };
@@ -1919,7 +1919,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
         }
         self.method = Some(decl.clone());
-        self.block_param = front::block_param(def);
+        self.block_param = def.block_param();
         let unblocked = self.block_param.filter(|_| decl.block.is_none());
         if let Some(b) = unblocked {
             let msg = format!(
@@ -1929,7 +1929,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             );
             self.error::<()>(node, msg);
         }
-        let def_params = front::def_params(def);
+        let def_params = def.params();
         self.params.clear();
         self.params
             .extend(def_params.iter().map(|p| Rc::from(p.name)));
@@ -7883,6 +7883,13 @@ impl<'pr> Visit<'pr> for Captures {
     }
 
     fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        // Not a block's scope: the method it defines has its own locals.
+        if let Some(m @ front::Method::Block(..)) = front::Method::of(&node.as_node()) {
+            return self.scoped(&node.as_node(), false, |c| {
+                m.parameters().inspect(|p| c.visit(p));
+                m.body().inspect(|b| c.visit(b));
+            });
+        }
         if node.receiver().is_none() {
             self.use_self();
         }
@@ -7973,8 +7980,8 @@ impl<'pr> Visit<'pr> for Writes<'pr> {
 
 // Not a match by position for keywords: callers name them, so only the
 // set and which have defaults must agree with the RBS.
-fn shape_mismatch(name: &str, decl: &MethodDecl, def: &ruby_prism::DefNode<'_>) -> Option<String> {
-    let params = front::def_params(def);
+fn shape_mismatch(name: &str, decl: &MethodDecl, def: &front::Method<'_>) -> Option<String> {
+    let params = def.params();
     let count = |kind| params.iter().filter(|p| p.kind == kind).count();
     let (required, optional) = (
         count(front::ParamKind::Required),
@@ -8162,7 +8169,7 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
 fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> FxHashMap<Rc<[u8]>, Literal> {
     let mut lits = FxHashMap::default();
     for stmt in stmts.iter() {
-        if stmt.as_def_node().is_some()
+        if front::Method::of(&stmt).is_some()
             || front::is_definition(&stmt)
             || front::require_path(&stmt).is_some()
         {
