@@ -136,6 +136,7 @@ impl Heap {
         }
         // SAFETY: the pending exception is live until it is rescued.
         crate::exc::roots(|p| unsafe { self.mark(p) });
+        crate::kernel::roots(|p| unsafe { self.mark(p) });
         while let Some(obj) = self.marks.pop() {
             // SAFETY: only live objects are pushed.
             unsafe { self.trace(obj) };

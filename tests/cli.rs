@@ -263,6 +263,25 @@ fn build_writes_executable() {
 }
 
 #[test]
+fn argv_holds_the_program_arguments() {
+    let dir = std::env::temp_dir().join(format!("pleon-argv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "puts ARGV.size\n\
+               puts Integer(ARGV[0] || 5) * 2\n\
+               puts ARGV[2] || \"none\"\n\
+               ARGV.each { |a| puts a }\n";
+    std::fs::write(dir.join("t.rb"), src).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["run", "t.rb", "--", " 0x10 ", "b"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "2\n32\nnone\n 0x10 \nb\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn pleon_time_reports_each_stage() {
     let dir = std::env::temp_dir().join(format!("pleon-time-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

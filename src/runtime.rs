@@ -26,6 +26,9 @@ mod overflow;
 #[path = "runtime/inspect.rs"]
 mod inspect;
 
+#[path = "runtime/kernel.rs"]
+pub mod kernel;
+
 pub use exc::{EXC_KINDS, ExcKind};
 use exc::{
     KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_MATH_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION,
@@ -437,6 +440,7 @@ fn capacity_overflow() -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_init() {
     gc::init();
+    kernel::init();
     init_stdout();
     overflow::init();
 }

@@ -114,10 +114,13 @@ pub enum RuntimeFn {
     NoMatch,
     InspectRest,
     NilError,
+    Argv,
+    IntegerOf,
+    IntegerOfStr,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 66;
+    pub const COUNT: usize = 69;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -187,6 +190,9 @@ impl RuntimeFn {
             RuntimeFn::NoMatch => "pleon_rt_no_match",
             RuntimeFn::InspectRest => "pleon_rt_inspect_rest",
             RuntimeFn::NilError => "pleon_rt_nil_error",
+            RuntimeFn::Argv => "pleon_rt_argv",
+            RuntimeFn::IntegerOf => "pleon_rt_integer_of",
+            RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
         }
     }
 
@@ -256,6 +262,9 @@ impl RuntimeFn {
             RuntimeFn::InspectTagged => sig(&[Tagged], Some(Ptr)),
             RuntimeFn::NoMatch => sig(&[Ptr, Ptr, I64], None).raises(),
             RuntimeFn::NilError => sig(&[I64, Ptr], None).raises(),
+            RuntimeFn::Argv => sig(&[], Some(Ptr)).effects(Effects::ReadOnly),
+            RuntimeFn::IntegerOf => sig(&[Tagged], Some(I64)).site(),
+            RuntimeFn::IntegerOfStr => sig(&[Ptr], Some(I64)).site(),
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
         }
     }
@@ -296,6 +305,9 @@ impl RuntimeFn {
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::NoMatch
                 | RuntimeFn::NilError
+                | RuntimeFn::IntegerOf
+                | RuntimeFn::IntegerOfStr
+                | RuntimeFn::Argv
                 | RuntimeFn::RaiseObject
                 | RuntimeFn::ExcRestore
                 | RuntimeFn::ErrinfoGet
@@ -339,7 +351,8 @@ impl RuntimeFn {
             | RuntimeFn::HashFindObj
             | RuntimeFn::ArraySlot
             | RuntimeFn::ExcBacktrace
-            | RuntimeFn::ExcFullMessage => &[0],
+            | RuntimeFn::ExcFullMessage
+            | RuntimeFn::IntegerOfStr => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch => &[0],
             RuntimeFn::NilError => &[1],
@@ -349,6 +362,10 @@ impl RuntimeFn {
 
     pub fn returns_slot(self) -> bool {
         matches!(self, RuntimeFn::ArraySlot)
+    }
+
+    pub fn returns_array(self) -> bool {
+        matches!(self, RuntimeFn::Argv)
     }
 
     pub fn params(self) -> &'static [Repr] {
@@ -577,6 +594,8 @@ impl FUn {
 pub enum Test {
     Truthy,
     Int,
+    // Not `Int`: a boxed Integer is not a tagged one.
+    Fixnum,
     Bool,
     // A class ID in `lo..hi`: a class and its subclasses.
     Class(u32, u32),
@@ -2215,6 +2234,7 @@ impl fmt::Display for Inst {
             Inst::Test { val, test, .. } => match test {
                 Test::Truthy => write!(f, "truthy {val}"),
                 Test::Int => write!(f, "is.int {val}"),
+                Test::Fixnum => write!(f, "is.fixnum {val}"),
                 Test::Bool => write!(f, "is.bool {val}"),
                 Test::Class(c, end) if *end == c + 1 => write!(f, "is.class {val}, {c}"),
                 Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
@@ -4376,6 +4396,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
         if node.as_constant_read_node().is_some()
+            && self.table.argv_reads.contains(&NodeId::of(node))
+        {
+            return Some(self.node_value(node, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::Argv,
+                args: smallvec![],
+            }));
+        }
+        if node.as_constant_read_node().is_some()
             && let Some(&lit) = self.table.literal_consts.get(&NodeId::of(node))
         {
             return Some(match lit {
@@ -4469,6 +4498,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if node.as_self_node().is_some() {
             return self.self_val;
+        }
+        if let Some(n) = node.as_or_node()
+            && let Some((wide, joined)) = self.table.or_values.get(&NodeId::of(node))
+        {
+            return self.or_value(&n, wide, joined);
         }
         if node.as_and_node().is_some() || node.as_or_node().is_some() {
             return Some(self.cond(node));
@@ -4620,6 +4654,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(block) => self.range_iterate(node, res.method, parts, &args, &block),
                 None => Some(self.range_call(res.method, parts, &args)),
             };
+        }
+        if res.method == MethodId::KERNEL_INTEGER
+            && receiver.is_none()
+            && let Some(arg) = front::arg_values(&call).next()
+            && let arg = unparenthesized(arg)
+            && let Some(or) = arg.as_or_node()
+            && let Some((wide, _)) = self.table.or_values.get(&NodeId::of(&arg))
+        {
+            return Some(self.integer_of_or(&or, wide));
         }
         let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
@@ -6612,6 +6655,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             | MethodId::HASH_DELETE
             | MethodId::HASH_KEYS
             | MethodId::HASH_VALUES => return self.hash_call(node, method, overload, operands),
+            MethodId::KERNEL_INTEGER if overload == check::INTEGER_OF_INT => {
+                return Some(operands[0]);
+            }
+            MethodId::KERNEL_INTEGER if overload == check::INTEGER_OF_STRING => {
+                let literal = node
+                    .as_call_node()
+                    .and_then(|call| front::arg_values(&call).next())
+                    .and_then(|arg| literal_integer(&arg));
+                return Some(match literal {
+                    Some(val) => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val }),
+                    None => self.integer_of_str(operands[0]),
+                });
+            }
+            MethodId::KERNEL_INTEGER => return Some(self.integer_of_tagged(operands[0])),
             MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
                 let mut val = operands[0];
                 if self.f.repr(val) == Repr::Ptr {
@@ -7829,6 +7886,123 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    fn integer_of_str(&mut self, val: Value) -> Value {
+        let args = self.sited(smallvec![val]);
+        self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::IntegerOfStr,
+            args,
+        })
+    }
+
+    fn integer_of_tagged(&mut self, val: Value) -> Value {
+        let fixnum = self.value(Repr::I8, |dst| Inst::Test {
+            dst,
+            val,
+            test: Test::Fixnum,
+        });
+        let (t, e) = self.split(fixnum);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.f.cold.insert(e);
+        self.cur = t;
+        let fast = self.value(Repr::I64, |dst| Inst::Unbox {
+            dst,
+            val,
+            to: Boxed::Int,
+        });
+        let fast = self.arm(Some(fast), before);
+        self.cur = e;
+        self.live = live;
+        let args = self.sited(smallvec![val]);
+        let slow = self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::IntegerOf,
+            args,
+        });
+        let slow = self.arm(Some(slow), Vec::new());
+        self.join([fast, slow], Some(Repr::I64))
+            .expect("Integer has a value")
+    }
+
+    // Not the join of the `||` first: that boxes each arm for the join to
+    // tag-test it again.
+    fn integer_of_or(&mut self, or: &ruby_prism::OrNode<'pr>, wide: &'a Ty) -> Value {
+        let l = self.expr(&or.left()).expect("a nilable value");
+        let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: l });
+        let (t, e) = self.split(nil);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.cur = t;
+        let right = or.right();
+        let r = self.integer_of_arm(&right);
+        let rhs = self.arm(Some(r), before);
+        self.cur = e;
+        self.live = live;
+        let inner = check::without_nil(wide);
+        let v = self.unbox(Some(l), wide, &inner).expect("a value type");
+        let v = match inner {
+            Ty::Int => v,
+            Ty::String => self.integer_of_str(v),
+            _ => self.integer_of_tagged(v),
+        };
+        let lhs = self.arm(Some(v), Vec::new());
+        self.join([rhs, lhs], Some(Repr::I64))
+            .expect("Integer has a value")
+    }
+
+    fn integer_of_arm(&mut self, node: &Node<'pr>) -> Value {
+        if let Some(val) = literal_integer(node) {
+            return self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+        }
+        let v = self.expr(node).expect("an Integer or a String");
+        match self.f.repr(v) {
+            Repr::I64 => v,
+            Repr::Ptr => self.integer_of_str(v),
+            _ => {
+                let f = &mut self.f;
+                let only_use = f.blocks.iter().flat_map(|b| &b.insts).all(|i| {
+                    matches!(i, Inst::Box { dst, .. } if *dst == v) || !i.uses().any(|u| u == v)
+                });
+                let insts = &mut f.block_mut(self.cur).insts;
+                let last_is_box = matches!(
+                    insts.last(),
+                    Some(Inst::Box { dst, from: Boxed::Int | Boxed::Ptr, .. }) if *dst == v
+                );
+                if !(only_use && last_is_box) {
+                    return self.integer_of_tagged(v);
+                }
+                let Some(Inst::Box { val, from, .. }) = insts.pop() else {
+                    unreachable!("checked as a `Box`")
+                };
+                match from {
+                    Boxed::Int => val,
+                    _ => self.integer_of_str(val),
+                }
+            }
+        }
+    }
+
+    fn or_value(
+        &mut self,
+        or: &ruby_prism::OrNode<'pr>,
+        wide: &'a Ty,
+        joined: &'a Ty,
+    ) -> Option<Value> {
+        let l = self.expr(&or.left()).expect("a nilable value");
+        let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: l });
+        let (t, e) = self.split(nil);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.cur = t;
+        let r = self.expr(&or.right());
+        let rhs = self.arm(r, before);
+        self.cur = e;
+        self.live = live;
+        let inner = check::without_nil(wide);
+        let v = self.unbox(Some(l), wide, &inner);
+        let v = self.coerce(v, &inner, joined);
+        let lhs = self.arm(v, Vec::new());
+        self.join([rhs, lhs], joined.value_repr())
+    }
+
     fn logical(&mut self, left: &Node<'pr>, right: &Node<'pr>, and: bool) -> Value {
         let l = self.cond(left);
         let (t, e) = self.split(l);
@@ -8995,6 +9169,18 @@ pub enum Pass {
     GeneralCleanup,
 }
 
+fn unparenthesized<'pr>(node: Node<'pr>) -> Node<'pr> {
+    match node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+        Some(inner) => unparenthesized(inner),
+        None => node,
+    }
+}
+
+fn literal_integer(node: &Node<'_>) -> Option<i64> {
+    let string = node.as_string_node()?;
+    pleon_runtime::kernel::parse(string.unescaped()).ok()
+}
+
 #[cfg(test)]
 pub mod tests {
     use std::path::Path;
@@ -9068,6 +9254,9 @@ pub mod tests {
         RuntimeFn::NoMatch,
         RuntimeFn::NilError,
         RuntimeFn::InspectRest,
+        RuntimeFn::Argv,
+        RuntimeFn::IntegerOf,
+        RuntimeFn::IntegerOfStr,
     ];
 
     #[test]

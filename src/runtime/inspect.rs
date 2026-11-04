@@ -187,7 +187,7 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
     }
 }
 
-fn string(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(b'"');
     let mut rest = bytes;
     while !rest.is_empty() {
