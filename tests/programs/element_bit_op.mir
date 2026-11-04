@@ -1,0 +1,40 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 2
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  array.init v4, 1, v1
+  v5 = const 0
+  v6 = array.fetch v4, v5 at s0
+  v7 = const 1
+  v8 = array.len v4
+  v9 = icmp.ult v7, v8
+  br v9, b1(v7), b2
+b1(v10: I64):
+  v18 = array.get v4, v10
+  v19 = ior v6, v18
+  call.runtime puts_i64(v19)
+  v20 = const 2
+  v21 = array.fetch v4, v20 at s1
+  v22 = const 1
+  v23 = ior v21, v22
+  call.runtime puts_i64(v23)
+  ret
+b2:
+  v11 = const 0
+  v12 = isub.wrap v11, v8
+  v13 = isub.wrap v7, v12
+  v14 = icmp.ult v13, v8
+  br v14, b1(v13), b3
+b3:
+  v15 = const 12
+  v16 = const "nil can't be coerced into Integer"
+  v17 = const s0
+  call.runtime nil_error(v15, v16, v17)
+  unreachable
+s0: tests/programs/element_bit_op.rb:2 Array#[] < tests/programs/element_bit_op.rb:2 <main>
+s1: tests/programs/element_bit_op.rb:3 Array#[] < tests/programs/element_bit_op.rb:3 <main>
+}

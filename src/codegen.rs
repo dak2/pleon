@@ -361,6 +361,7 @@ struct Unit<'ctx, 'm> {
     tbaa: Tbaa<'ctx>,
     nounwind: Attribute,
     invariant_load: (u32, MetadataValue<'ctx>),
+    len_range: (u32, MetadataValue<'ctx>),
 }
 
 #[derive(Clone, Copy)]
@@ -455,6 +456,13 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             tbaa: Tbaa::new(ctx),
             nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
+            len_range: (
+                ctx.get_kind_id("range"),
+                ctx.metadata_node(&[
+                    ctx.i64_type().const_zero().into(),
+                    ctx.i64_type().const_int(i64::MAX as u64, false).into(),
+                ]),
+            ),
         }
     }
 
@@ -2054,7 +2062,18 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             o if o == offset_of!(RArray, cap) => tbaa.cap,
             _ => return Err("untagged array field".into()),
         };
-        self.word_field(arr, offset, Some(tag))
+        let len = self.word_field(arr, offset, Some(tag))?;
+        if offset == offset_of!(RArray, len) {
+            self.non_negative(len);
+        }
+        Ok(len)
+    }
+
+    fn non_negative(&self, word: IntValue<'ctx>) {
+        let (kind, range) = self.unit.len_range;
+        if let Some(load) = word.as_instruction_value() {
+            let _ = load.set_metadata(range, kind);
+        }
     }
 
     fn word_field(

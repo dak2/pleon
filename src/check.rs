@@ -797,6 +797,7 @@ pub struct TypeTable {
     pub pats: FxHashMap<NodeId, (Pat, Ty)>,
     pub pat_binds: FxHashMap<NodeId, Ty>,
     pub detailed: FxHashSet<NodeId>,
+    pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -2586,7 +2587,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                         .as_ref()
                         .is_some_and(|r| r.as_self_node().is_some());
                     let receiver = match receiver {
-                        Some(r) => Some(self.expr(&r, true)?),
+                        Some(r) => {
+                            let ty = self.expr(&r, true)?;
+                            Some(self.element_receiver(&r, ty, &name))
+                        }
                         None => None,
                     };
                     let name = if name == "[]"
@@ -3876,6 +3880,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             let sig = self.sigs.get(Some(union), &Ty::Nil);
             (MethodId::KERNEL_PUTS, PUTS_UNION, sig)
         } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
+            // Not the first row for `1.5 + a[0]`: the element is read as `Integer`.
+            let b = match first.as_ref().filter(|t| t.has_nil()) {
+                Some(t) if b.param.as_ref() != Some(t) => {
+                    let bare = without_nil(t);
+                    builtin(site.receiver.as_ref(), name, Some(&bare))
+                        .filter(|b| b.param.as_ref() == Some(&bare))
+                        .unwrap_or(b)
+                }
+                _ => b,
+            };
             (
                 b.method,
                 b.overload,
@@ -4700,7 +4714,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             );
             return self.error::<()>(node, msg).is_some();
         }
-        self.arg_fit(name, args, arg_tys, params)
+        self.arg_fit(node, name, args, arg_tys, params)
     }
 
     fn user_args(
@@ -4729,7 +4743,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         arg_tys.truncate(positional.len());
         let n = if counted { positional.len() } else { 0 };
-        let mut ok = counted && self.arg_fit(name, positional, arg_tys, &params[..n]);
+        let mut ok = counted && self.arg_fit(node, name, positional, arg_tys, &params[..n]);
         let mut slots: SmallVec<[Option<u32>; 4]> = (0..n as u32).map(Some).collect();
         slots.resize(shape.len(), None);
         let pairs = kw.map(|kw| front::keyword_args(&kw)).unwrap_or_default();
@@ -4754,7 +4768,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 None => self.arg_types(std::slice::from_ref(value)),
             };
             let arg = std::slice::from_ref(value);
-            ok &= self.arg_fit(name, arg, got, std::slice::from_ref(&params[i]));
+            ok &= self.arg_fit(node, name, arg, got, std::slice::from_ref(&params[i]));
         }
         let base = shape.required + shape.optional;
         for (k, keyword) in shape.keywords.iter().enumerate() {
@@ -4779,6 +4793,7 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn arg_fit(
         &mut self,
+        node: &Node<'_>,
         name: &str,
         args: &[Node<'_>],
         arg_tys: SmallVec<[Option<Ty>; 1]>,
@@ -4794,6 +4809,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             match got {
                 Some(got) if &got == want => {}
                 Some(got) if self.env.fits(&got, want) => self.coerce(arg, want.clone()),
+                Some(got) if self.element_operand(node, arg, &got, want, name) => {}
                 Some(got) => {
                     if matches!(want, Ty::Array(_)) {
                         self.used_as_array(&got);
@@ -4810,6 +4826,119 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
         }
         ok
+    }
+
+    // Not `T?` for `a[i]` or `h[k]` where a `T` is needed: it reads like
+    // `fetch`, so a missing element raises instead of giving nil.
+    fn element_as_t(
+        &mut self,
+        node: &Node<'_>,
+        nil: impl FnOnce() -> Option<(usize, Cow<'static, str>)>,
+    ) -> Option<Ty> {
+        let id = NodeId::of(node);
+        let r = self.checked.table.calls.get(&id)?;
+        let fetch = match r.method {
+            MethodId::ARRAY_AT => MethodId::ARRAY_FETCH,
+            MethodId::HASH_AT => MethodId::HASH_FETCH,
+            _ => return None,
+        };
+        if !r.sig.ret.has_nil() {
+            return None;
+        }
+        let recv = node.as_call_node()?.receiver()?;
+        let elem_has_nil = match self.checked.table.node_types.get(&NodeId::of(&recv))? {
+            Ty::Array(elem) => elem.has_nil(),
+            Ty::Hash(kv) => kv.1.has_nil(),
+            _ => return None,
+        };
+        // Not stripped when the element holds nil itself: that nil is a value.
+        if elem_has_nil {
+            return None;
+        }
+        let old = Arc::clone(&r.sig);
+        let t = without_nil(&old.ret);
+        let sig = self.sigs.get_all(&old.params, &t);
+        let table = &mut self.checked.table;
+        let r = table.calls.get_mut(&id).expect("read above");
+        (r.method, r.overload, r.sig) = (fetch, 0, sig);
+        table.node_types.insert(id, t.clone());
+        if let Some((kind, msg)) = nil() {
+            table.nil_uses.insert(id, (kind, msg));
+        }
+        Some(t)
+    }
+
+    fn element_receiver(&mut self, recv: &Node<'_>, ty: Ty, name: &str) -> Ty {
+        if !ty.has_nil() || matches!(ty, Ty::Nil) || is_nil_method(name) {
+            return ty;
+        }
+        // Not CRuby's error for `& | ^`: NilClass has them, so CRuby gives a bool.
+        let nil = || {
+            (!matches!(name, "&" | "|" | "^")).then(|| {
+                let msg = format!("undefined method '{name}' for nil");
+                (pleon_runtime::exc::KIND_NO_METHOD, Cow::Owned(msg))
+            })
+        };
+        self.element_as_t(recv, nil).unwrap_or(ty)
+    }
+
+    fn element_operand(
+        &mut self,
+        call: &Node<'_>,
+        arg: &Node<'_>,
+        got: &Ty,
+        want: &Ty,
+        name: &str,
+    ) -> bool {
+        if !got.has_nil() || want.has_nil() || !self.env.fits(&without_nil(got), want) {
+            return false;
+        }
+        let recv = call
+            .as_call_node()
+            .and_then(|c| c.receiver())
+            .and_then(|r| self.checked.table.node_types.get(&NodeId::of(&r)));
+        use pleon_runtime::exc::{KIND_ARGUMENT, KIND_TYPE};
+        // Not CRuby's error for a user-defined operator or any other callee: it
+        // passes or stores the nil and fails later, if at all, so the read
+        // raises IndexError or KeyError like `fetch`.
+        let arith = matches!(
+            name,
+            "+" | "-"
+                | "*"
+                | "/"
+                | "%"
+                | "**"
+                | "&"
+                | "|"
+                | "^"
+                | "divmod"
+                | "fdiv"
+                | "div"
+                | "modulo"
+                | "pow"
+        );
+        let compare = matches!(name, "<" | "<=" | ">" | ">=");
+        let nil = match recv {
+            Some(Ty::Int) if arith => Some((KIND_TYPE, "nil can't be coerced into Integer")),
+            Some(Ty::Float) if arith => Some((KIND_TYPE, "nil can't be coerced into Float")),
+            Some(Ty::String) if name == "+" => {
+                Some((KIND_TYPE, "no implicit conversion of nil into String"))
+            }
+            Some(Ty::Int) if compare => {
+                Some((KIND_ARGUMENT, "comparison of Integer with nil failed"))
+            }
+            Some(Ty::Float) if compare => {
+                Some((KIND_ARGUMENT, "comparison of Float with nil failed"))
+            }
+            _ => None,
+        };
+        let Some(t) = self.element_as_t(arg, || nil.map(|(k, m)| (k, Cow::Borrowed(m)))) else {
+            return false;
+        };
+        if &t != want {
+            self.coerce(arg, want.clone());
+        }
+        true
     }
 
     // Not checked yet for an empty `[]` or a lambda: its type comes from the
@@ -7418,6 +7547,46 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
     }
     found.sort_unstable();
     found
+}
+
+fn without_nil(ty: &Ty) -> Ty {
+    Ty::union(ty.members().iter().filter(|t| **t != Ty::Nil).cloned())
+}
+
+// Not read like `fetch` for a call to these: CRuby's nil answers them.
+fn is_nil_method(name: &str) -> bool {
+    matches!(
+        name,
+        "nil?"
+            | "=="
+            | "!="
+            | "==="
+            | "=~"
+            | "!"
+            | "is_a?"
+            | "kind_of?"
+            | "instance_of?"
+            | "class"
+            | "inspect"
+            | "to_s"
+            | "to_a"
+            | "to_h"
+            | "to_i"
+            | "to_f"
+            | "itself"
+            | "frozen?"
+            | "hash"
+            | "eql?"
+            | "equal?"
+            | "object_id"
+            | "dup"
+            | "clone"
+            | "freeze"
+            | "tap"
+            | "then"
+            | "respond_to?"
+            | "instance_variables"
+    )
 }
 
 #[cfg(test)]
