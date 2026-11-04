@@ -1,5 +1,4 @@
 tests/diagnostics/core_methods.rb:1:5: error: `Array.new(n)` fills the array with nil; pass a value or a block, as in `Array.new(n, 0)`
-tests/diagnostics/core_methods.rb:2:5: error: cannot infer the element type of `Array.new`; annotate it, as in `a = Array.new #: Array[Integer]`
 tests/diagnostics/core_methods.rb:3:15: error: `Array.new` takes an Integer size, got String
 tests/diagnostics/core_methods.rb:4:5: error: `Array.new` takes a size and a value, or a size and a block
 tests/diagnostics/core_methods.rb:6:1: error: `[]` with an operator needs elements that cannot be nil, got Integer?
