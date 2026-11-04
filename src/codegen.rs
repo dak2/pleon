@@ -1009,7 +1009,12 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             self.add_value_attr(func, i, "noundef", 0);
             self.add_value_attr(func, i, "nonnull", 0);
             self.add_value_attr(func, i, "align", 8);
-            self.add_value_attr(func, i, "dereferenceable", u64::from(crate::mir::CLOSURE_FN) + 8);
+            self.add_value_attr(
+                func,
+                i,
+                "dereferenceable",
+                u64::from(crate::mir::CLOSURE_FN) + 8,
+            );
         }
         // Not external by default: calls are by FuncId within the unit, and
         // only the glue and units that call it reach in.
