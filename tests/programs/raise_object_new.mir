@@ -6,14 +6,12 @@ b0:
   v3 = const 117
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
-  site.set s0
-  call f1(v5, v0, v1)
-  v6 = const s1
+  ivar.set v5, 16, v0
+  v6 = const s0
   call.runtime raise_object(v5, v6)
   unreachable
 b1:
   unreachable
-s0: tests/programs/raise_object_new.rb:1 <main>
-s1: tests/programs/raise_object_new.rb:1 <main> (highlighted)
+s0: tests/programs/raise_object_new.rb:1 <main> (highlighted)
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

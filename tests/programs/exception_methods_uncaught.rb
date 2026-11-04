@@ -5,13 +5,13 @@ class EmNotFound < StandardError
   end
 
   def message
-    "no such key: #{@key}"
+    "no such key: #{@key} (#{super})"
   end
 end
 
 class EmLabel < StandardError
   def to_s
-    "label"
+    "label " + super
   end
 end
 

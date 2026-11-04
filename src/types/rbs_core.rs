@@ -70,7 +70,7 @@ const HIDDEN: &[(&str, &[(&str, &str)])] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Impl {
-    Prelude,
+    Runtime,
     // Not typed from `sig`: the checker types it, within `sig`.
     Special,
 }
@@ -90,10 +90,10 @@ pub const BINDINGS: &[Binding] = &[
     bind(
         "Exception#initialize",
         "(?String? message) -> void",
-        Impl::Prelude,
+        Impl::Runtime,
     ),
-    bind("Exception#to_s", "() -> String", Impl::Prelude),
-    bind("Exception#message", "() -> String", Impl::Prelude),
+    bind("Exception#to_s", "() -> String", Impl::Runtime),
+    bind("Exception#message", "() -> String", Impl::Runtime),
     bind("Exception#cause", "() -> Exception?", Impl::Special),
     bind("Exception#backtrace", "() -> Array[String]?", Impl::Special),
     bind(
@@ -105,14 +105,17 @@ pub const BINDINGS: &[Binding] = &[
     bind(
         "SystemExit#initialize",
         "(?String message) -> void",
-        Impl::Prelude,
+        Impl::Runtime,
     ),
-    bind("SystemExit#status", "() -> Integer", Impl::Prelude),
-    bind("SystemExit#success?", "() -> bool", Impl::Prelude),
+    bind("SystemExit#status", "() -> Integer", Impl::Runtime),
+    bind("SystemExit#success?", "() -> bool", Impl::Runtime),
 ];
 
-// Not in ruby/rbs: the runtime calls it to report an uncaught exception.
-const INTERNAL: &[(&str, &str)] = &[("Exception#__pleon_report_message", "() -> String")];
+pub fn runtime_methods() -> impl Iterator<Item = (&'static str, &'static str)> {
+    (BINDINGS.iter())
+        .filter(|b| b.imp == Impl::Runtime)
+        .map(|b| b.method.split_once('#').expect("Class#method"))
+}
 
 struct Decl {
     file: usize,
@@ -262,7 +265,7 @@ fn section<'a>(
     &mut by_class[at].1
 }
 
-// Not a declaration of its own: the hidden fields and `Prelude` bindings
+// Not a declaration of its own: the hidden fields and `Runtime` bindings
 // become RBS text, read like a user's.
 fn bindings(env: &mut Env, diags: &mut Vec<Diagnostic>) {
     let mut by_class: Vec<(&str, String)> = Vec::new();
@@ -271,17 +274,9 @@ fn bindings(env: &mut Env, diags: &mut Vec<Diagnostic>) {
             writeln!(section(&mut by_class, class), "  {name}: {ty}").unwrap();
         }
     }
-    for b in BINDINGS.iter().filter(|b| b.imp == Impl::Prelude) {
+    for b in BINDINGS.iter().filter(|b| b.imp == Impl::Runtime) {
         let (class, method) = b.method.split_once('#').expect("Class#method");
         writeln!(section(&mut by_class, class), "  def {method}: {}", b.sig).unwrap();
-    }
-    for (m, sig) in INTERNAL {
-        let (class, method) = m.split_once('#').expect("Class#method");
-        writeln!(
-            section(&mut by_class, class),
-            "  private def {method}: {sig}"
-        )
-        .unwrap();
     }
     let mut src = String::new();
     for (c, body) in &by_class {
@@ -301,7 +296,7 @@ fn bindings(env: &mut Env, diags: &mut Vec<Diagnostic>) {
     for decl in sig.declarations().iter() {
         cx.declaration(&decl, Pass::Members);
     }
-    for b in BINDINGS.iter().filter(|b| b.imp == Impl::Prelude) {
+    for b in BINDINGS.iter().filter(|b| b.imp == Impl::Runtime) {
         let (class, method) = b.method.split_once('#').expect("Class#method");
         let site = method_site(class, method).expect("vendor/rbs declares the binding");
         let c = env.class_named(class).expect("a core class");
@@ -378,6 +373,24 @@ mod tests {
             sites["message"]
                 .site
                 .starts_with("<rbs-core>/exception.rbs:")
+        );
+    }
+
+    #[test]
+    fn runtime_bindings_link_to_the_runtime_exports() {
+        let symbols: Vec<String> = runtime_methods()
+            .map(|(class, method)| crate::codegen::method_symbol(class, method, false))
+            .collect();
+        assert_eq!(
+            symbols,
+            [
+                "_PLEONException.I.initialize",
+                "_PLEONException.I.to_s",
+                "_PLEONException.I.message",
+                "_PLEONSystemExit.I.initialize",
+                "_PLEONSystemExit.I.status",
+                "_PLEONSystemExit.I.success$3f$",
+            ]
         );
     }
 

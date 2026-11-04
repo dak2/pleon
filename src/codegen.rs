@@ -79,6 +79,12 @@ fn escape(s: &str) -> String {
 }
 
 #[derive(Debug, Default)]
+pub struct MessageOverrides {
+    pub to_s: Vec<Option<String>>,
+    pub message: Vec<Option<String>>,
+}
+
+#[derive(Debug, Default)]
 pub struct Shared {
     pub rescue: bool,
     pub vtables: Vec<Vtable>,
@@ -92,7 +98,8 @@ pub struct Program {
     pub exported: FxHashSet<String>,
     pub class_names: Vec<std::sync::Arc<str>>,
     pub class_sizes: Vec<u32>,
-    pub report_message: Option<String>,
+    // Not built when no exception overrides `to_s` or `message`.
+    pub message_overrides: Option<MessageOverrides>,
     pub exc_kinds: Vec<ExcKind>,
 }
 
@@ -214,7 +221,7 @@ impl Codegen {
         unit.define_vtables(&program.shared.vtables);
         unit.define_class_names(&program.class_names, &program.class_sizes);
         unit.define_exc_kinds(program);
-        unit.define_report_message(program.report_message.as_deref());
+        unit.define_message_overrides(program.message_overrides.as_ref());
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -788,19 +795,44 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
-    fn define_report_message(&mut self, symbol: Option<&str>) {
+    fn define_message_overrides(&mut self, overrides: Option<&MessageOverrides>) {
         let ptr = self.ptr().into_pointer_type();
-        let init = match symbol {
-            Some(name) => {
-                let ty = ptr.fn_type(&[ptr.into()], false);
-                let f = self.module.add_function(name, ty, Some(Linkage::External));
-                f.as_global_value().as_pointer_value()
-            }
-            None => ptr.const_null(),
-        };
-        let g = self.module.add_global(ptr, None, "pleon_report_message");
-        g.set_initializer(&init);
-        g.set_constant(true);
+        let fn_ty = ptr.fn_type(&[ptr.into()], false);
+        let tables = [
+            ("pleon_exc_to_s", overrides.map(|o| &o.to_s)),
+            ("pleon_exc_message", overrides.map(|o| &o.message)),
+        ];
+        for (name, entries) in tables {
+            let init = match entries {
+                Some(entries) => {
+                    let entries: Vec<_> = (entries.iter())
+                        .map(|e| match e {
+                            Some(sym) => (self.module.get_function(sym))
+                                .unwrap_or_else(|| {
+                                    self.module
+                                        .add_function(sym, fn_ty, Some(Linkage::External))
+                                })
+                                .as_global_value()
+                                .as_pointer_value(),
+                            None => ptr.const_null(),
+                        })
+                        .collect();
+                    let table = self.module.add_global(
+                        ptr.array_type(entries.len() as u32),
+                        None,
+                        &format!("{name}.table"),
+                    );
+                    table.set_initializer(&ptr.const_array(&entries));
+                    table.set_constant(true);
+                    table.set_linkage(Linkage::Internal);
+                    table.as_pointer_value()
+                }
+                None => ptr.const_null(),
+            };
+            let g = self.module.add_global(ptr, None, name);
+            g.set_initializer(&init);
+            g.set_constant(true);
+        }
     }
 
     fn define_exc_kinds(&mut self, program: &Program) {

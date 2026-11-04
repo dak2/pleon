@@ -652,16 +652,104 @@ unsafe fn backtrace_of<'a>(obj: *mut Header) -> Option<(*const u8, &'a [&'a Site
 
 type MessageFn = unsafe extern "C" fn(*mut Header) -> *mut RString;
 
-// Not a direct call: `Exception#__pleon_report_message` is kept only in
-// programs that override `message` or `to_s`, so others link without it.
+#[repr(transparent)]
+struct Overrides(*const Option<MessageFn>);
+
+// SAFETY: the glue's tables are read-only.
+unsafe impl Sync for Overrides {}
+
+// Not one table: `message` falls back to `to_s`, which a class may override alone.
 #[cfg(not(test))]
 unsafe extern "C" {
-    static pleon_report_message: Option<MessageFn>;
+    static pleon_exc_to_s: Overrides;
+    static pleon_exc_message: Overrides;
 }
 
 #[cfg(test)]
 #[unsafe(no_mangle)]
-static pleon_report_message: Option<MessageFn> = None;
+static pleon_exc_to_s: Overrides = Overrides(std::ptr::null());
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_exc_message: Overrides = Overrides(std::ptr::null());
+
+#[cfg_attr(test, allow(unused_unsafe))]
+unsafe fn overridden(table: &Overrides, obj: *mut Header) -> Option<MessageFn> {
+    if table.0.is_null() {
+        return None;
+    }
+    // SAFETY: the glue sizes the table to every class from `FIRST_USER_CLASS`.
+    unsafe {
+        *table
+            .0
+            .add(((*obj).class_id - crate::FIRST_USER_CLASS) as usize)
+    }
+}
+
+/// # Safety
+/// `obj` must be a live exception.
+#[unsafe(export_name = "_PLEONException.I.initialize")]
+pub unsafe extern "C" fn exception_initialize(obj: *mut Header, message: *mut Header, passed: i64) {
+    // SAFETY: the caller passes a live exception.
+    unsafe {
+        *slot(obj, MESSAGE_OFFSET) = if passed > 0 {
+            message
+        } else {
+            std::ptr::null_mut()
+        };
+    }
+}
+
+/// # Safety
+/// `obj` must be a live exception.
+#[unsafe(export_name = "_PLEONException.I.to_s")]
+pub unsafe extern "C" fn exception_to_s(obj: *mut Header) -> *mut RString {
+    // SAFETY: the caller passes a live exception.
+    unsafe { pleon_rt_exc_message(obj) }
+}
+
+/// # Safety
+/// `obj` must be a live exception.
+#[unsafe(export_name = "_PLEONException.I.message")]
+pub unsafe extern "C" fn exception_message(obj: *mut Header) -> *mut RString {
+    // SAFETY: the caller passes a live exception; an override takes any.
+    unsafe {
+        match overridden(&pleon_exc_to_s, obj) {
+            Some(to_s) => to_s(obj),
+            None => pleon_rt_exc_message(obj),
+        }
+    }
+}
+
+/// # Safety
+/// `obj` must be a live `SystemExit`.
+#[unsafe(export_name = "_PLEONSystemExit.I.initialize")]
+pub unsafe extern "C" fn system_exit_initialize(
+    obj: *mut Header,
+    message: *mut Header,
+    passed: i64,
+) {
+    // SAFETY: the caller passes a live SystemExit.
+    unsafe {
+        exception_initialize(obj, message, passed);
+        *obj.cast::<u8>().add(STATUS_OFFSET as usize).cast::<i64>() = 0;
+    }
+}
+
+/// # Safety
+/// `obj` must be a live `SystemExit`.
+#[unsafe(export_name = "_PLEONSystemExit.I.status")]
+pub unsafe extern "C" fn system_exit_status(obj: *mut Header) -> i64 {
+    // SAFETY: the caller passes a live SystemExit.
+    unsafe { *obj.cast::<u8>().add(STATUS_OFFSET as usize).cast::<i64>() }
+}
+
+/// # Safety
+/// `obj` must be a live `SystemExit`.
+#[unsafe(export_name = "_PLEONSystemExit.I.success$3f$")]
+pub unsafe extern "C" fn system_exit_success(obj: *mut Header) -> u8 {
+    // SAFETY: the caller passes a live SystemExit.
+    u8::from(unsafe { system_exit_status(obj) } == 0)
+}
 
 /// The message CRuby prints for `obj`: its `message`, which a program may
 /// override, and whether it is blank.
@@ -692,8 +780,10 @@ pub unsafe fn report_message(obj: *mut Header) -> (Vec<u8>, bool) {
 /// `obj` must be a live exception.
 #[cfg_attr(test, allow(unused_unsafe))]
 unsafe fn message_of(obj: *mut Header) -> Result<(Vec<u8>, bool), u32> {
-    // SAFETY: the glue defines it once, before `main`.
-    let Some(method) = (unsafe { pleon_report_message }) else {
+    // SAFETY: the caller passes a live exception.
+    let overrides =
+        unsafe { overridden(&pleon_exc_message, obj).or_else(|| overridden(&pleon_exc_to_s, obj)) };
+    let Some(method) = overrides else {
         // SAFETY: the caller passes a live exception; a set `@message` is a String.
         unsafe {
             let msg = (*slot(obj, MESSAGE_OFFSET)).cast::<RString>();

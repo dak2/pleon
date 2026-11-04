@@ -28,9 +28,7 @@ b2:
   jump b3(v4)
 b3(v5: Ptr):
   v6 = const 1
-  site.set s0
-  call f2(v0, v5, v6)
+  ivar.set v0, 16, v5
   ret
-s0: tests/programs/raise_custom_message.rb:3 AppError#initialize
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
