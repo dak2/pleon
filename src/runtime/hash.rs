@@ -5,8 +5,8 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, reall
 use std::hash::Hasher;
 
 use crate::{
-    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Frame, Header, KEY_SHIFT,
-    KEY_STRING, KEY_SYMBOL, KEY_TUPLE, RArray, RString, Site, capacity_overflow, gc,
+    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_SHIFT, KEY_STRING,
+    KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RString, Site, capacity_overflow, gc,
 };
 
 #[repr(C)]
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn pleon_rt_key_error(
     h: *const RHash,
     key: u64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     // SAFETY: the caller passes a live hash and a key of its kind.
     let shown = unsafe {
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn pleon_rt_key_error_obj(
     h: *const RHash,
     key: *const Header,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     unsafe { pleon_rt_key_error(h, key as usize as u64, site, frame) }
 }

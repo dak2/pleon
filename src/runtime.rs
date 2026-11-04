@@ -23,6 +23,11 @@ pub mod exc;
 #[path = "runtime/overflow.rs"]
 mod overflow;
 
+#[path = "runtime/trace.rs"]
+mod trace;
+
+pub use trace::NativeFrame;
+
 #[path = "runtime/inspect.rs"]
 mod inspect;
 
@@ -223,26 +228,16 @@ pub(crate) unsafe fn site_frames<'a>(site: *const Site) -> &'a [SiteFrame] {
     unsafe { std::slice::from_raw_parts((*site).frames.as_ptr(), (*site).len as usize) }
 }
 
-/// The backtrace of a raise at `site` in the function owning `frame`:
-/// the site's frames, then those of each call still on the shadow stack.
-// Not `frame`'s own site: it names the function's last call, not the raise.
 // SAFETY: `site` and `frame` must be null or what the raising function passed.
 unsafe fn backtrace_into<'a>(
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
     out: &mut impl Extend<&'a SiteFrame>,
 ) {
-    // SAFETY: sites and the frames linked from `pleon_gc_top` are live.
+    // SAFETY: sites are compiler-emitted, and `frame` is the raiser's.
     unsafe {
         out.extend(site_frames(site));
-        let mut f = pleon_gc_top.load(std::sync::atomic::Ordering::Relaxed);
-        if !frame.is_null() && std::ptr::eq(f, frame) {
-            f = (*f).prev;
-        }
-        while !f.is_null() {
-            out.extend(site_frames((*f).site));
-            f = (*f).prev;
-        }
+        trace::walk(frame, |s| out.extend(site_frames(s)));
     }
 }
 
@@ -250,12 +245,12 @@ unsafe fn backtrace_into<'a>(
 ///
 /// # Safety
 /// `site` must be null or a compiler-emitted site, and `frame` null or the
-/// raising function's shadow-stack frame.
+/// raising function's frame pointer.
 #[cold]
 #[inline(never)]
 pub unsafe fn raise_at(
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
     class: &str,
     msg: std::fmt::Arguments<'_>,
 ) -> ! {
@@ -270,7 +265,7 @@ pub unsafe fn raise_at(
 #[inline(never)]
 unsafe fn raise_with(
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
     class: &str,
     mut message: Vec<u8>,
     blank: bool,
@@ -340,7 +335,7 @@ pub(crate) unsafe fn class_size(class_id: u32) -> usize {
 pub unsafe extern "C" fn pleon_rt_raise_object(
     exception: *mut Header,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     // SAFETY: the caller passes an exception whose message is nil or a String.
     unsafe {
@@ -588,7 +583,7 @@ pub unsafe extern "C" fn pleon_rt_array_slot(
     index: i64,
     pad: i64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) -> *mut u64 {
     // SAFETY: generated code passes a live array, its site and frame;
     // reserving keeps the array's address.
@@ -635,7 +630,7 @@ pub unsafe extern "C" fn pleon_rt_index_error(
     index: i64,
     len: i64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     let bounds = format_args!("index {index} outside of array bounds: {}...{len}", -len);
     // SAFETY: the caller passes its site and frame.
@@ -924,7 +919,7 @@ pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RStrin
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_zero_division(site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_zero_division(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes its site and frame.
     unsafe {
         raise_kind(
@@ -1073,7 +1068,7 @@ const I64_END: f64 = 9_223_372_036_854_775_808.0;
 pub unsafe extern "C" fn pleon_rt_float_to_i_error(
     value: f64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     // SAFETY: the caller passes its site and frame.
     unsafe {
@@ -1113,21 +1108,21 @@ pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_math_domain(site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_math_domain(site: *const Site, frame: *const NativeFrame) {
     let msg = format_args!("Numerical argument is out of domain - sqrt");
     // SAFETY: the caller passes its site and frame.
     unsafe { raise_kind(site, frame, KIND_MATH_DOMAIN, msg) }
 }
 
 // Not a value the caller may use: after a raise it only tests for one.
-fn overflow(site: *const Site, frame: *const Frame) -> i64 {
+fn overflow(site: *const Site, frame: *const NativeFrame) -> i64 {
     // SAFETY: callers pass the site and frame generated code gave them.
     unsafe { pleon_rt_integer_overflow(site, frame) };
     0
 }
 
 // Not a Ruby error: Pleon integers are 64-bit, and a larger count would not fit.
-fn range_len(first: i64, max: i64, site: *const Site, frame: *const Frame) -> i64 {
+fn range_len(first: i64, max: i64, site: *const Site, frame: *const NativeFrame) -> i64 {
     let len = (i128::from(max) - i128::from(first) + 1).max(0);
     i64::try_from(len).unwrap_or_else(|_| overflow(site, frame))
 }
@@ -1139,7 +1134,7 @@ pub unsafe extern "C" fn pleon_rt_range_to_a(
     first: i64,
     max: i64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) -> *mut RArray {
     let len = range_len(first, max, site, frame);
     let arr = array_with_capacity(len, i64::from(ELEM_INT));
@@ -1161,7 +1156,7 @@ pub unsafe extern "C" fn pleon_rt_range_sum(
     first: i64,
     max: i64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) -> i64 {
     let len = i128::from(range_len(first, max, site, frame));
     let sum = (i128::from(first) + i128::from(max)) * len / 2;
@@ -1171,7 +1166,11 @@ pub unsafe extern "C" fn pleon_rt_range_sum(
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_step_error(step: i64, site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_step_error(
+    step: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) {
     let why = if step == 0 { "0" } else { "negative" };
     // SAFETY: the caller passes its site and frame.
     unsafe {
@@ -1187,7 +1186,7 @@ pub unsafe extern "C" fn pleon_rt_step_error(step: i64, site: *const Site, frame
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes its site and frame.
     unsafe {
         raise_kind(
@@ -1201,9 +1200,9 @@ pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const
 
 /// # Safety
 /// `site` must be null or the raise's compiler-emitted site, and `frame`
-/// null or the raising function's shadow-stack frame.
+/// null or the raising function's frame pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_integer_overflow(site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_integer_overflow(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes its site and frame.
     unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow")) }
 }
@@ -1227,7 +1226,7 @@ mod tests {
     }
 
     const NO_SITE: *const Site = std::ptr::null();
-    const NO_FRAME: *const Frame = std::ptr::null();
+    const NO_FRAME: *const NativeFrame = std::ptr::null();
 
     fn range_sum(first: i64, max: i64) -> i64 {
         // SAFETY: no site and no frame are allowed.

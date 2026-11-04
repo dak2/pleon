@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::exc::{KIND_ARGUMENT, KIND_RANGE, raise_kind};
 use crate::{
-    CLASS_INTEGER, ELEM_STRING, Frame, Header, RArray, RInteger, RString, Site, TAG_INT,
+    CLASS_INTEGER, ELEM_STRING, Header, NativeFrame, RArray, RInteger, RString, Site, TAG_INT,
     array_with_capacity,
 };
 
@@ -47,7 +47,7 @@ pub extern "C" fn pleon_rt_argv() -> *mut RArray {
 pub unsafe extern "C" fn pleon_rt_integer_of(
     value: u64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) -> i64 {
     if value & TAG_INT != 0 {
         return value as i64 >> 1;
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn pleon_rt_integer_of(
 pub unsafe extern "C" fn pleon_rt_integer_of_str(
     s: *const RString,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) -> i64 {
     let bytes = unsafe { RString::bytes(s) };
     match parse(bytes) {
@@ -79,14 +79,14 @@ pub unsafe extern "C" fn pleon_rt_integer_of_str(
 
 #[cold]
 #[inline(never)]
-fn overflow_error(site: *const Site, frame: *const Frame) -> i64 {
+fn overflow_error(site: *const Site, frame: *const NativeFrame) -> i64 {
     unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow")) };
     0
 }
 
 #[cold]
 #[inline(never)]
-fn invalid_error(bytes: &[u8], site: *const Site, frame: *const Frame) -> i64 {
+fn invalid_error(bytes: &[u8], site: *const Site, frame: *const NativeFrame) -> i64 {
     let mut shown = Vec::new();
     crate::inspect::string(&mut shown, bytes);
     let shown = String::from_utf8_lossy(&shown);

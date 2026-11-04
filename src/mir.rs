@@ -909,8 +909,8 @@ pub enum Inst {
         func: RuntimeFn,
         args: Args,
     },
-    // Not stored per raise: a raise passes its site, and the frame keeps
-    // only the call the function is in, for the raises below it.
+    // Not stored at run time: the calls after it carry the site as their
+    // location, and a backtrace maps each return address back to its call.
     SetSite {
         site: SiteId,
     },
@@ -979,6 +979,7 @@ impl Inst {
                 | Inst::TupleGet { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstSite { .. }
+                | Inst::SetSite { .. }
                 | Inst::ExcPending { .. }
                 | Inst::ExcClass { .. }
                 | Inst::ExcClear
