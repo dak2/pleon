@@ -101,6 +101,19 @@ pub struct Program {
     // Not built when no exception overrides `to_s` or `message`.
     pub message_overrides: Option<MessageOverrides>,
     pub exc_kinds: Vec<ExcKind>,
+    pub metas: Vec<Meta>,
+}
+
+#[derive(Debug)]
+pub struct Meta {
+    pub class: std::sync::Arc<str>,
+    pub class_id: u32,
+    pub size: u32,
+    pub pointers: std::sync::Arc<[u32]>,
+}
+
+pub fn meta_symbol(class: &str) -> String {
+    format!("_PLEONmeta{}", escape(class))
 }
 
 // The class of one of the errors the runtime raises, by `EXC_KINDS` order.
@@ -221,6 +234,7 @@ impl Codegen {
         unit.define_vtables(&program.shared.vtables);
         unit.define_class_names(&program.class_names, &program.class_sizes);
         unit.define_exc_kinds(program);
+        unit.define_metas(&program.metas);
         unit.define_message_overrides(program.message_overrides.as_ref());
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
@@ -867,6 +881,55 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             .add_global(init.get_type(), None, "pleon_exc_kinds");
         table.set_initializer(&init);
         table.set_constant(true);
+    }
+
+    // Not allocated at startup: a static object needs no root of its own,
+    // and the collector traces each through `pleon_statics`.
+    fn define_metas(&mut self, metas: &[Meta]) {
+        let i32t = self.ctx.i32_type();
+        let i64t = self.ctx.i64_type();
+        let ptr = self.ptr().into_pointer_type();
+        let objects: Vec<_> = metas
+            .iter()
+            .map(|m| {
+                let slots = (m.size as usize - size_of::<pleon_runtime::Header>()) / 8;
+                let class = self.class(&m.pointers).as_pointer_value();
+                let fields: [BasicValueEnum; 4] = [
+                    i32t.const_int(u64::from(m.class_id), false).into(),
+                    i32t.const_int(u64::from(pleon_runtime::FLAG_STATIC), false)
+                        .into(),
+                    class.into(),
+                    i64t.array_type(slots as u32).const_zero().into(),
+                ];
+                let init = self.ctx.const_struct(&fields, false);
+                let g = self
+                    .module
+                    .add_global(init.get_type(), None, &meta_symbol(&m.class));
+                g.set_initializer(&init);
+                g.set_alignment(align_of::<u64>() as u32);
+                g.as_pointer_value()
+            })
+            .collect();
+        let init = ptr.const_array(&objects);
+        let table = self
+            .module
+            .add_global(init.get_type(), None, "pleon_statics");
+        table.set_initializer(&init);
+        table.set_constant(true);
+        let count = self.module.add_global(i64t, None, "pleon_static_count");
+        count.set_initializer(&i64t.const_int(metas.len() as u64, false));
+        count.set_constant(true);
+    }
+
+    fn meta(&mut self, class: &str, size: u32) -> PointerValue<'ctx> {
+        let name = meta_symbol(class);
+        let g = (self.module.get_global(&name)).unwrap_or_else(|| {
+            let bytes = self.ctx.i8_type().array_type(size);
+            let g = self.module.add_global(bytes, None, &name);
+            g.set_alignment(align_of::<u64>() as u32);
+            g
+        });
+        g.as_pointer_value()
     }
 
     fn gc_top(&mut self) -> GlobalValue<'ctx> {
@@ -1761,6 +1824,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ConstClass { dst, pointers } => {
                 let g = self.unit.class(pointers);
                 self.set(*dst, g.as_pointer_value());
+            }
+            Inst::ConstMeta { dst, class, size } => {
+                let p = self.unit.meta(class, *size);
+                self.set(*dst, p);
             }
             Inst::TupleMake { dst, vals } => {
                 let ty = (self.unit.ty(self.f.repr(*dst)))

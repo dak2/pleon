@@ -1,0 +1,1 @@
+tests/diagnostics/singleton_call.rb:3:15: error: only `new` and `Math.sqrt` are supported on a class yet

@@ -1,0 +1,123 @@
+fn main {
+b0:
+  v0 = const meta Registry
+  v1 = const 0
+  ivar.set v0, 16, v1
+  v2 = const 0
+  v3 = const 2
+  v4 = call.runtime array_new(v2, v3)
+  ivar.set v0, 24, v4
+  v5 = const meta Registry
+  site.set s0
+  v6 = call f4(v5)
+  v7 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v7)
+  v8 = const meta Registry
+  v9 = const "a"
+  site.set s1
+  v10 = call f1(v8, v9)
+  v11 = const meta Registry
+  v12 = const "bb"
+  site.set s2
+  v13 = call f1(v11, v12)
+  v14 = const meta Registry
+  site.set s3
+  v15 = call f2(v14)
+  call.runtime puts_i64(v15)
+  v16 = const meta Registry
+  site.set s4
+  v17 = call f3(v16)
+  v18 = call.runtime inspect_obj(v17)
+  call.runtime puts_str(v18)
+  v19 = const meta Registry
+  site.set s5
+  v20 = call f4(v19)
+  v21 = call.runtime inspect_obj(v20)
+  call.runtime puts_str(v21)
+  v22 = const meta Registry
+  site.set s6
+  v23 = call f5(v22)
+  call.runtime puts_i64(v23)
+  v24 = const 24
+  v25 = const 52
+  v26 = const class []
+  v27 = call.runtime alloc(v24, v25, v26)
+  site.set s7
+  call f6(v27)
+  v28 = call f7(v27)
+  call.runtime puts_i64(v28)
+  ret
+s0: tests/programs/singleton_methods.rb:42 <main>
+s1: tests/programs/singleton_methods.rb:43 <main>
+s2: tests/programs/singleton_methods.rb:44 <main>
+s3: tests/programs/singleton_methods.rb:45 <main>
+s4: tests/programs/singleton_methods.rb:46 <main>
+s5: tests/programs/singleton_methods.rb:47 <main>
+s6: tests/programs/singleton_methods.rb:48 <main>
+s7: tests/programs/singleton_methods.rb:49 <main>
+}
+fn #<Class:Registry>#add {
+b0(v0: Ptr, v1: Ptr):
+  v2 = ivar.get v0, 24
+  array.push v2, v1
+  ivar.set v0, 32, v1
+  v3 = ivar.get v0, 16
+  v4 = const 1
+  v6 = iadd.ovf v3, v4 else b1
+  ivar.set v0, 16, v6
+  ret v6
+b1:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+s0: tests/programs/singleton_methods.rb:8 Integer#+ < tests/programs/singleton_methods.rb:8 Registry.add
+}
+fn #<Class:Registry>#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn #<Class:Registry>#names {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn #<Class:Registry>#last {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 32
+  ret v1
+}
+fn #<Class:Registry>#size {
+b0(v0: Ptr):
+  site.set s0
+  v1 = call f2(v0)
+  v2 = call f3(v0)
+  v3 = array.len v2
+  v5 = iadd.ovf v1, v3 else b1
+  ret v5
+b1:
+  v4 = const s1
+  call.runtime integer_overflow(v4)
+  unreachable
+s0: tests/programs/singleton_methods.rb:24 Registry.size
+s1: tests/programs/singleton_methods.rb:24 Integer#+ < tests/programs/singleton_methods.rb:24 Registry.size
+}
+fn Tally#initialize {
+b0(v0: Ptr):
+  v1 = const meta Tally
+  site.set s0
+  v2 = call f8(v1)
+  ivar.set v0, 16, v2
+  ret
+s0: tests/programs/singleton_methods.rb:30 Tally#initialize
+}
+fn Tally#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn #<Class:Tally>#zero {
+b0(v0: Ptr):
+  v1 = const 0
+  ret v1
+}

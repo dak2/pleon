@@ -135,6 +135,11 @@ impl Heap {
         // SAFETY: the pending exception is live until it is rescued.
         crate::exc::roots(|p| unsafe { self.mark(p) });
         crate::kernel::roots(|p| unsafe { self.mark(p) });
+        // Not marked: static objects are never swept, but what they hold is.
+        for &obj in crate::statics() {
+            // SAFETY: the glue's static objects are live and have a class descriptor.
+            unsafe { self.trace(obj) };
+        }
         while let Some(obj) = self.marks.pop() {
             // SAFETY: only live objects are pushed.
             unsafe { self.trace(obj) };

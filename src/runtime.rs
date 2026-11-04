@@ -293,6 +293,8 @@ unsafe extern "C" {
     static pleon_class_names: [usize; 0];
     static pleon_class_count: u64;
     static pleon_class_sizes: [u32; 0];
+    static pleon_statics: [usize; 0];
+    static pleon_static_count: u64;
 }
 
 #[cfg(test)]
@@ -304,6 +306,22 @@ static pleon_class_count: u64 = 0;
 #[cfg(test)]
 #[unsafe(no_mangle)]
 static pleon_class_sizes: [u32; 0] = [];
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_statics: [usize; 0] = [];
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_static_count: u64 = 0;
+
+pub(crate) fn statics() -> &'static [*mut Header] {
+    // SAFETY: the glue emits `pleon_static_count` pointers.
+    unsafe {
+        std::slice::from_raw_parts(
+            std::ptr::addr_of!(pleon_statics).cast::<*mut Header>(),
+            pleon_static_count as usize,
+        )
+    }
+}
 
 // SAFETY: `class_id` must be that of a live object.
 unsafe fn class_name<'a>(class_id: u32) -> &'a str {

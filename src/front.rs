@@ -353,10 +353,12 @@ impl<'u> Validator<'_, 'u> {
                 if attribute_names(&stmt).is_none() {
                     self.error(&stmt, format!("`{name}` takes only Symbol literals"));
                 }
+            } else if let Some(w) = stmt.as_instance_variable_write_node() {
+                self.expr(&w.value());
             } else if include_name(&stmt).is_none() && visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `attr_*`, `include`, `private` and `public` are supported in a class body yet",
+                    "only `def`, `attr_*`, `include`, `private`, `public` and `@ivar =` are supported in a class body yet",
                 );
             }
         }
@@ -375,10 +377,12 @@ impl<'u> Validator<'_, 'u> {
         for stmt in def.body() {
             if let Some(d) = stmt.as_def_node() {
                 self.def(&stmt, &d);
+            } else if let Some(w) = stmt.as_instance_variable_write_node() {
+                self.expr(&w.value());
             } else if visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `private` and `public` are supported in a module body yet",
+                    "only `def`, `private`, `public` and `@ivar =` are supported in a module body yet",
                 );
             }
         }
@@ -388,8 +392,13 @@ impl<'u> Validator<'_, 'u> {
     // Not `def` in any position: one inside a branch or a method would
     // define methods at run time (C1).
     fn def(&mut self, node: &Node<'_>, def: &DefNode<'u>) {
-        if def.receiver().is_some() {
-            return self.error(node, "singleton methods are not supported yet");
+        if let Some(r) = def.receiver() {
+            if r.as_self_node().is_none() || !self.in_class {
+                return self.error(
+                    node,
+                    "only `def self.` in a class or module body is supported yet",
+                );
+            }
         }
         if let Some(p) = def.parameters() {
             let supported = p.rest().is_none()

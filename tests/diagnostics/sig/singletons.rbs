@@ -1,0 +1,7 @@
+module Conf
+  self.@level: Integer
+  self.@tag: String?
+
+  def self.level: () -> Integer
+  def self.bump: () -> Integer
+end

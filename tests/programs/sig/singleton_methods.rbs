@@ -1,0 +1,15 @@
+module Registry
+  self.@count: Integer
+  self.@names: Array[String]
+  self.@last: String?
+
+  def self.add: (String name) -> Integer
+  def self.count: () -> Integer
+  def self.names: () -> Array[String]
+  def self.last: () -> String?
+  def self.size: () -> Integer
+end
+
+class Tally
+  def self.zero: () -> Integer
+end
