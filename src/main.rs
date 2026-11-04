@@ -427,7 +427,11 @@ fn load_env(program: &Program) -> Result<(types::Env, cache::Key), Failure> {
 }
 
 fn method_symbol(class: Option<&str>, method: &str) -> String {
-    codegen::method_symbol(class.unwrap_or("Object"), method, false)
+    let class = class.unwrap_or("Object");
+    match types::singleton_owner(class) {
+        Some(owner) => codegen::method_symbol(owner, method, true),
+        None => codegen::method_symbol(class, method, false),
+    }
 }
 
 // Not lowered here: a unit's code depends only on its own `Checked` and the
@@ -536,6 +540,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     let class_names = class_names(&env);
     let class_sizes = class_sizes(&env);
     let exc_kinds = exc_kinds(&env);
+    let metas = metas(&env);
     Ok(Analysis {
         checked,
         env_hash,
@@ -547,6 +552,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             class_sizes,
             message_overrides,
             exc_kinds,
+            metas,
         },
     })
 }
@@ -726,6 +732,18 @@ fn message_overrides(
         to_s: table("to_s"),
         message: table("message"),
     })
+}
+
+fn metas(env: &types::Env) -> Vec<codegen::Meta> {
+    (env.classes.iter())
+        .filter_map(|c| c.singleton_of.map(|o| (c, o)))
+        .map(|(c, o)| codegen::Meta {
+            class: std::sync::Arc::from(&*env.class(o).name),
+            class_id: c.runtime_id,
+            size: c.size,
+            pointers: c.pointers.clone(),
+        })
+        .collect()
 }
 
 fn class_sizes(env: &types::Env) -> Vec<u32> {

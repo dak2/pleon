@@ -1,0 +1,1 @@
+tests/diagnostics/singleton_top.rb:1:1: error: only `def self.` in a class or module body is supported yet

@@ -236,6 +236,8 @@ pub struct ClassDecl {
     pub subtree_end: u32,
     // Not defined by a unit: it comes from ruby/rbs.
     pub core: bool,
+    pub meta: Option<ClassId>,
+    pub singleton_of: Option<ClassId>,
 }
 
 impl ClassDecl {
@@ -257,6 +259,8 @@ impl ClassDecl {
             runtime_id: 0,
             subtree_end: 0,
             core: false,
+            meta: None,
+            singleton_of: None,
         }
     }
 
@@ -544,6 +548,14 @@ pub const BUILTIN_CLASSES: &[&str] = &[
 pub const MESSAGE_METHODS: [&str; 2] = ["message", "to_s"];
 
 const IVAR_SLOT: u32 = 8;
+
+pub fn singleton_name(owner: &str) -> String {
+    format!("#<Class:{owner}>")
+}
+
+pub fn singleton_owner(name: &str) -> Option<&str> {
+    name.strip_prefix("#<Class:")?.strip_suffix('>')
+}
 
 pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
     Ok(load_env(&read_sig_dir(dir)?))
@@ -1050,6 +1062,29 @@ impl SigLoader<'_> {
         let interface = owner.is_some_and(|c| self.env.class(c).interface);
         for member in members.iter() {
             match member {
+                RbsNode::MethodDefinition(m)
+                    if m.kind() == MethodDefinitionKind::Singleton && !interface =>
+                {
+                    let Some(c) = owner else {
+                        self.error(
+                            m.location(),
+                            "singleton methods of `Object` are not supported",
+                        );
+                        continue;
+                    };
+                    let meta = self.meta(c);
+                    self.method(&m, Some(meta), private);
+                }
+                RbsNode::ClassInstanceVariable(v) if owner.is_some() && !interface => {
+                    let meta = self.meta(owner.expect("guarded"));
+                    let name: Rc<[u8]> = Rc::from(v.name().as_str().as_bytes());
+                    let Some(ty) = self.ty(&v.type_()) else {
+                        continue;
+                    };
+                    if let Err(msg) = self.declare_ivar(meta.0 as usize, name, ty) {
+                        self.error(v.location(), msg);
+                    }
+                }
                 RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
                 other if interface => {
                     let msg = "interfaces can only declare methods yet";
@@ -1107,6 +1142,23 @@ impl SigLoader<'_> {
                 }
             }
         }
+    }
+
+    // Not a subclass of the owner's singleton class: singleton methods are
+    // not inherited yet, so `self` in one is always the owner.
+    fn meta(&mut self, c: ClassId) -> ClassId {
+        if let Some(m) = self.env.class(c).meta {
+            return m;
+        }
+        let owner = self.env.class(c);
+        let name = singleton_name(&owner.name);
+        let mut class = ClassDecl::new(&name, Rc::clone(&owner.site));
+        class.singleton_of = Some(c);
+        let m = ClassId(self.env.classes.len() as u32);
+        self.env.class_index.insert(name, m);
+        self.env.classes.push(class);
+        self.env.classes[c.0 as usize].meta = Some(m);
+        m
     }
 
     fn include(&mut self, c: ClassId, i: &ruby_rbs::node::IncludeNode<'_>) {
@@ -1214,8 +1266,8 @@ impl SigLoader<'_> {
 
     fn method(&mut self, m: &MethodDefinitionNode<'_>, owner: Option<ClassId>, private: bool) {
         let name = m.name().as_str().to_string();
-        if m.kind() != MethodDefinitionKind::Instance {
-            self.error(m.location(), "singleton methods are not supported yet");
+        if m.kind() == MethodDefinitionKind::SingletonInstance {
+            self.error(m.location(), "`def self?.` is not supported yet");
             return;
         }
         let mut overloads = m.overloads().iter();

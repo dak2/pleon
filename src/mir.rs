@@ -631,6 +631,11 @@ pub enum Inst {
         dst: Value,
         pointers: Arc<[u32]>,
     },
+    ConstMeta {
+        dst: Value,
+        class: Arc<str>,
+        size: u32,
+    },
     // A tuple shape's class descriptor: its pointer slots, then the element
     // kind of each slot, for `inspect` and hashing.
     ConstShape {
@@ -973,6 +978,7 @@ impl Inst {
                 | Inst::ConstSym { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
+                | Inst::ConstMeta { .. }
                 | Inst::ConstShape { .. }
                 | Inst::ConstNil { .. }
                 | Inst::TupleMake { .. }
@@ -1044,6 +1050,7 @@ impl Inst {
             | Inst::ConstSym { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
+            | Inst::ConstMeta { dst, .. }
             | Inst::ConstShape { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. }
@@ -1128,6 +1135,7 @@ impl Inst {
                 | Inst::ConstSym { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
+                | Inst::ConstMeta { .. }
                 | Inst::ConstShape { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstNil { .. }
@@ -1465,9 +1473,9 @@ impl Function {
         match inst {
             Inst::ConstInt { dst, .. } => self.operand(*dst, Repr::I64),
             Inst::ConstBool { dst, .. } => self.operand(*dst, Repr::I8),
-            Inst::ConstStr { dst, .. } | Inst::ConstSym { dst, .. } => {
-                self.operand(*dst, Repr::Ptr)
-            }
+            Inst::ConstStr { dst, .. }
+            | Inst::ConstSym { dst, .. }
+            | Inst::ConstMeta { dst, .. } => self.operand(*dst, Repr::Ptr),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::ConstClass { dst, .. }
             | Inst::ConstShape { dst, .. }
@@ -1781,7 +1789,10 @@ impl Function {
         let mut statics = ValueSet::new(n);
         for block in &self.blocks {
             for inst in &block.insts {
-                if let Inst::ConstStr { dst, .. } | Inst::ConstSym { dst, .. } = inst {
+                if let Inst::ConstStr { dst, .. }
+                | Inst::ConstSym { dst, .. }
+                | Inst::ConstMeta { dst, .. } = inst
+                {
                     statics.insert(dst.0);
                 }
             }
@@ -2231,6 +2242,7 @@ impl fmt::Display for Inst {
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
+            Inst::ConstMeta { class, .. } => write!(f, "const meta {class}"),
             Inst::ConstShape { kinds, .. } => write!(f, "const shape {kinds:?}"),
             Inst::ConstFn { func, .. } => write!(f, "const f{}", func.0),
             Inst::CallIndirect { callee, args, .. } => {
@@ -2454,7 +2466,17 @@ pub fn lower_unit(
     let mut cx = Lower::new(&checked.table, &unit_cx, top.clone(), main);
     cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
-        if stmt.as_def_node().is_none()
+        if let Some((class, size)) = checked.table.singletons.get(&NodeId::of(&stmt)) {
+            let meta = cx.meta(class, *size);
+            cx.self_val = Some(meta);
+            let definition = front::Definition::of(&stmt).expect("a class body");
+            for w in definition.body() {
+                if w.as_instance_variable_write_node().is_some() {
+                    cx.expr(&w);
+                }
+            }
+            cx.self_val = None;
+        } else if stmt.as_def_node().is_none()
             && stmt.as_class_node().is_none()
             && stmt.as_module_node().is_none()
             && front::require_path(&stmt).is_none()
@@ -2698,7 +2720,11 @@ impl<'pr> Visit<'pr> for LambdaNodes<'pr> {
 }
 
 fn method_label(class: Option<&str>, name: &str) -> Arc<str> {
-    format!("{}#{name}", class.unwrap_or("Object")).into()
+    let class = class.unwrap_or("Object");
+    if let Some(owner) = crate::types::singleton_owner(class) {
+        return format!("{owner}.{name}").into();
+    }
+    format!("{class}#{name}").into()
 }
 
 // Not a body with the caller's locals: a lambda may run after its scope
@@ -4436,6 +4462,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn expr_inner(&mut self, node: &Node<'pr>) -> Option<Value> {
+        if let Some((class, size)) = self.table.singletons.get(&NodeId::of(node)) {
+            return Some(self.meta(class, *size));
+        }
         if let Some((id, name)) = self.table.class_values.get(&NodeId::of(node)) {
             let val = i64::from(*id);
             let v = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
@@ -6453,6 +6482,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::Alloc,
             args: smallvec![size, class, class_desc],
         })
+    }
+
+    fn meta(&mut self, class: &str, size: u32) -> Value {
+        let class = Arc::from(class);
+        self.value(Repr::Ptr, |dst| Inst::ConstMeta { dst, class, size })
     }
 
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {

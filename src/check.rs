@@ -833,6 +833,7 @@ pub struct TypeTable {
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub argv_reads: FxHashSet<NodeId>,
+    pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
 }
 
@@ -1017,6 +1018,7 @@ pub fn collect<'a, 'u>(
         method: None,
         class: None,
         in_init: false,
+        in_body: false,
         defs: FxHashMap::default(),
         classes: FxHashMap::default(),
         class_items: Vec::new(),
@@ -1120,9 +1122,14 @@ impl<'a, 'u> Collected<'a, 'u> {
                 cx.includes(&stmt, &definition, c);
                 for d in definition.body() {
                     if let Some(def) = d.as_def_node() {
-                        cx.def(&d, &def, Some(c));
+                        let owner = match def.receiver() {
+                            Some(_) => cx.env.class(c).meta,
+                            None => Some(c),
+                        };
+                        cx.def(&d, &def, owner);
                     }
                 }
+                cx.class_body(&stmt, &definition, c);
             } else {
                 cx.expr(&stmt, false);
             }
@@ -1290,6 +1297,7 @@ struct Checker<'a, 'u> {
     method: Option<MethodDecl>,
     class: Option<ClassId>,
     in_init: bool,
+    in_body: bool,
     defs: FxHashMap<Box<str>, SmallVec<[DefEntry; 1]>>,
     classes: FxHashMap<ClassId, (usize, u32)>,
     class_items: Vec<(ClassId, u32)>,
@@ -1475,7 +1483,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.class_items.push((c, NodeId::of(&stmt).start));
             let mut private = false;
             for d in definition.body() {
-                if let Some(def) = d.as_def_node() {
+                if let Some(def) = d.as_def_node().filter(|d| d.receiver().is_some()) {
+                    if let Some(meta) = self.meta_of(&d, c, def.name().as_slice()) {
+                        self.collect_def(&d, &def, Some(meta), false, &mut called);
+                    }
+                } else if let Some(def) = d.as_def_node() {
                     self.collect_def(&d, &def, Some(c), private, &mut called);
                 } else if let Some(attr) = front::attribute(&d) {
                     self.collect_attribute(&d, attr, c, private, &mut called);
@@ -1624,9 +1636,15 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some(c) => (&self.env.class(c).methods, &*self.env.class(c).name),
         };
         let Some(decl) = methods.get(name) else {
-            let msg = format!(
-                "`{name}` has no RBS declaration; declare it in `class {owner}` in an RBS file"
-            );
+            let msg = match class.and_then(|c| self.env.class(c).singleton_of) {
+                Some(o) => format!(
+                    "`self.{name}` has no RBS declaration; declare `def self.{name}` in `{}` in an RBS file",
+                    self.env.class(o).name
+                ),
+                None => format!(
+                    "`{name}` has no RBS declaration; declare it in `class {owner}` in an RBS file"
+                ),
+            };
             return self.error(node, msg);
         };
         // Not for `initialize`: Ruby makes it private wherever it is defined.
@@ -1900,6 +1918,68 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    fn meta_of(&mut self, node: &Node<'_>, c: ClassId, name: &[u8]) -> Option<ClassId> {
+        let meta = self.env.class(c).meta;
+        if meta.is_none() {
+            let msg = format!(
+                "`self.{}` has no RBS declaration; declare `def self.{0}` in `{}` in an RBS file",
+                String::from_utf8_lossy(name),
+                self.env.class(c).name
+            );
+            self.error::<()>(node, msg);
+        }
+        meta
+    }
+
+    // Not a method: the statements run once, where the class is defined, with
+    // the singleton object as `self`, like an `initialize` of it.
+    fn class_body(&mut self, node: &Node<'_>, definition: &front::Definition<'_>, c: ClassId) {
+        let writes: SmallVec<[Node<'_>; 2]> = (definition.body())
+            .filter(|d| d.as_instance_variable_write_node().is_some())
+            .collect();
+        let Some(meta) = self.env.class(c).meta else {
+            if let Some(w) = writes.first() {
+                let msg = format!(
+                    "`{}` is not declared; declare `self.@ivar: T` in `{}` in an RBS file",
+                    String::from_utf8_lossy(
+                        w.as_instance_variable_write_node()
+                            .expect("filtered")
+                            .name()
+                            .as_slice()
+                    ),
+                    self.env.class(c).name
+                );
+                self.error::<()>(w, msg);
+            }
+            return;
+        };
+        if writes.is_empty() && self.env.class(meta).ivars.iter().all(|i| i.ty.has_nil()) {
+            return;
+        }
+        let name = Rc::clone(&self.env.class(c).name);
+        let size = self.env.class(meta).size;
+        record(&mut self.checked.table.singletons, node, (name, size));
+        let outer = (std::mem::take(&mut self.locals), self.reachable);
+        self.scopes.push(NodeId::of(node));
+        self.class = Some(meta);
+        self.in_init = true;
+        self.in_body = true;
+        for ivar in &self.env.class(meta).ivars {
+            self.declare(&ivar.name, ivar.ty.clone(), ivar.ty.has_nil());
+        }
+        for w in &writes {
+            self.expr(w, false);
+        }
+        if self.reachable {
+            self.initialized(node, Use::Exit);
+        }
+        self.class = None;
+        self.in_init = false;
+        self.in_body = false;
+        self.scopes.pop();
+        (self.locals, self.reachable) = outer;
+    }
+
     fn used_at_definition(&mut self, node: &Node<'_>, c: ClassId) {
         let used = self.env.class(c);
         match self.classes.get(&c) {
@@ -2076,6 +2156,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         let ivar = String::from_utf8_lossy(&missing.name);
         let msg = match used {
+            Use::Exit if self.in_body => {
+                let owner = self.env.class(c).singleton_of.unwrap_or(c);
+                format!(
+                    "the body of `{}` must assign `{ivar}`",
+                    self.env.class(owner).name
+                )
+            }
             Use::Exit => format!("`initialize` must assign `{ivar}` on every path"),
             Use::SelfRef => format!("`self` is used before `{ivar}` is assigned on every path"),
             Use::Call(name) => {
@@ -2338,6 +2425,26 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some(Ty::Instance(c, _)) => Some(c),
             _ => None,
         }
+    }
+
+    fn singleton_receiver(&mut self, r: &Node<'_>, name: &str) -> Option<ClassId> {
+        let c = r.as_constant_read_node()?.name();
+        if self.locals.index.contains_key(c.as_slice()) {
+            return None;
+        }
+        let c = self
+            .env
+            .class_named(&String::from_utf8_lossy(c.as_slice()))?;
+        let meta = self.env.class(c).meta?;
+        self.env.class(meta).methods.get(name)?;
+        let ty = Ty::Instance(meta, Box::new([]));
+        record(&mut self.checked.table.node_types, r, ty);
+        let singleton = (
+            Rc::clone(&self.env.class(c).name),
+            self.env.class(meta).size,
+        );
+        record(&mut self.checked.table.singletons, r, singleton);
+        Some(meta)
     }
 
     fn class_value(&self, name: &[u8]) -> Option<ClassId> {
@@ -2733,6 +2840,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                         .as_ref()
                         .is_some_and(|r| r.as_self_node().is_some());
                     let receiver = match receiver {
+                        Some(r) if let Some(meta) = self.singleton_receiver(&r, &name) => {
+                            Some(Ty::Instance(meta, Box::new([])))
+                        }
                         Some(r) => {
                             let ty = self.expr(&r, true)?;
                             Some(self.element_receiver(&r, ty, &name))
@@ -3012,6 +3122,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         if decl.module {
             return self.error(node, format!("undefined method `new` for module `{name}`"));
         }
+        if self.in_body && env.lookup(c, "initialize").is_some() {
+            return self.error(node, "a class body cannot call methods yet");
+        }
         match self.classes.get(&c) {
             Some(&(item, _)) => {
                 self.ordered(node, item)?;
@@ -3152,6 +3265,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                 node,
                 format!("`{name}` returns void; its value cannot be used"),
             );
+        }
+        // Not allowed yet: a method it reaches could read an ivar of the class
+        // before the body assigns it.
+        if self.in_body {
+            return self.error(node, "a class body cannot call methods yet");
         }
         let Some((index, _)) = self.def_entry(class, name) else {
             return self.extern_method(node, class, name, decl);
