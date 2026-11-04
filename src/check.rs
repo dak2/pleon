@@ -799,6 +799,24 @@ pub struct TypeTable {
     pub detailed: FxHashSet<NodeId>,
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
+    pub literal_consts: FxHashMap<NodeId, Literal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Literal {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+}
+
+impl Literal {
+    fn ty(self) -> Ty {
+        match self {
+            Literal::Int(_) => Ty::Int,
+            Literal::Float(_) => Ty::Float,
+            Literal::Bool(_) => Ty::Bool,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -927,7 +945,8 @@ pub fn check_unit_with_core(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked,
     let mut program: FxHashSet<_> = collect(&core, env)?.defines().collect();
     let collected = collect(unit, env)?;
     program.extend(collected.defines());
-    collected.check(&program, &FxHashMap::default(), 1)
+    let constants = collected.constants().map(|name| (name, 1)).collect();
+    collected.check(&program, &constants, 1)
 }
 
 pub struct Collected<'a, 'u>(Checker<'a, 'u>);
@@ -981,6 +1000,7 @@ pub fn collect<'a, 'u>(
         inferred: Vec::new(),
         forced: FxHashSet::default(),
         requests: FxHashSet::default(),
+        literals: FxHashMap::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1031,6 +1051,7 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.index = index;
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
+        cx.literals = literal_constants(&unit.statements());
         for stmt in &unit.statements() {
             if front::require_path(&stmt).is_some() {
                 continue;
@@ -1254,6 +1275,7 @@ struct Checker<'a, 'u> {
     forced: FxHashSet<NodeId>,
     // Literals newly found to need that, for the next check of the unit.
     requests: FxHashSet<NodeId>,
+    literals: FxHashMap<Rc<[u8]>, Literal>,
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -2399,29 +2421,50 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Ty::Class(c)
             } else if let Some(r) = node.as_constant_read_node() {
                 let name = r.name().as_slice();
-                if !self.locals.index.contains_key(name) {
-                    let name = String::from_utf8_lossy(name);
-                    let msg = match self.env.class_named(&name) {
-                        Some(_) => {
-                            format!("`{name}` is a module; only calls on it are supported yet")
-                        }
-                        None if &*name == "Array" => {
-                            "only `Array.new` is supported on `Array` yet".to_string()
-                        }
-                        None if &*name == "Math" => {
-                            "only `Math.sqrt` is supported on `Math` yet".to_string()
-                        }
-                        None if self.assigned_elsewhere(name.as_bytes()) => format!(
-                            "constant `{name}` is assigned in another file; \
+                let inlined = if self.method.is_some() && !self.locals.index.contains_key(name) {
+                    self.literals.get(name).copied()
+                } else {
+                    None
+                };
+                if let Some(lit) = inlined {
+                    record(&mut self.checked.table.literal_consts, node, lit);
+                    lit.ty()
+                } else {
+                    if !self.locals.index.contains_key(name) {
+                        let name = String::from_utf8_lossy(name);
+                        let msg = match self.env.class_named(&name) {
+                            Some(_) => {
+                                format!("`{name}` is a module; only calls on it are supported yet")
+                            }
+                            None if &*name == "Array" => {
+                                "only `Array.new` is supported on `Array` yet".to_string()
+                            }
+                            None if &*name == "Math" => {
+                                "only `Math.sqrt` is supported on `Math` yet".to_string()
+                            }
+                            None if self.assigned_elsewhere(name.as_bytes()) => format!(
+                                "constant `{name}` is assigned in another file; \
                              constants are not shared between files yet"
-                        ),
-                        None => format!(
-                            "uninitialized constant `{name}`; assign it in top-level code above"
-                        ),
-                    };
-                    return self.error(node, msg);
+                            ),
+                            None if self.method.is_some()
+                                && self
+                                    .constants
+                                    .is_none_or(|c| c.contains_key(name.as_bytes())) =>
+                            {
+                                "constants can only be read in \
+                                                          top-level code yet, unless assigned \
+                                                          an Integer, Float or bool literal \
+                                                          before any other top-level code"
+                                    .to_string()
+                            }
+                            None => format!(
+                                "uninitialized constant `{name}`; assign it in top-level code above"
+                            ),
+                        };
+                        return self.error(node, msg);
+                    }
+                    self.read(node, name)?
                 }
-                self.read(node, name)?
             } else if let Some(w) = node.as_local_variable_operator_write_node() {
                 self.operator_write(
                     node,
@@ -7573,6 +7616,66 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
     }
     found.sort_unstable();
     found
+}
+
+// Not past the first other statement: code from there on may call a method
+// before a later constant is assigned, where Ruby raises NameError.
+fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> FxHashMap<Rc<[u8]>, Literal> {
+    let mut lits = FxHashMap::default();
+    for stmt in stmts.iter() {
+        if stmt.as_def_node().is_some()
+            || front::Definition::of(&stmt).is_some()
+            || front::require_path(&stmt).is_some()
+        {
+            continue;
+        }
+        let Some(w) = stmt.as_constant_write_node() else {
+            break;
+        };
+        let Some(lit) = literal_value(&w.value(), &lits) else {
+            break;
+        };
+        lits.insert(Rc::from(w.name().as_slice()), lit);
+    }
+    lits
+}
+
+fn literal_value(node: &Node<'_>, lits: &FxHashMap<Rc<[u8]>, Literal>) -> Option<Literal> {
+    if let Some(int) = node.as_integer_node() {
+        return front::integer_value(&int).map(Literal::Int);
+    }
+    if let Some(float) = node.as_float_node() {
+        return Some(Literal::Float(float.value()));
+    }
+    if node.as_true_node().is_some() || node.as_false_node().is_some() {
+        return Some(Literal::Bool(node.as_true_node().is_some()));
+    }
+    if let Some(r) = node.as_constant_read_node() {
+        return lits.get(r.name().as_slice()).copied();
+    }
+    if let Some(p) = node.as_parentheses_node() {
+        return literal_value(&front::inner(&p)?, lits);
+    }
+    let call = node.as_call_node()?;
+    let (Some(recv), Some(args)) = (call.receiver(), call.arguments()) else {
+        return None;
+    };
+    let [arg] = &args.arguments().iter().collect::<SmallVec<[_; 1]>>()[..] else {
+        return None;
+    };
+    let (Literal::Int(a), Literal::Int(b)) =
+        (literal_value(&recv, lits)?, literal_value(arg, lits)?)
+    else {
+        return None;
+    };
+    // Not folded on overflow: the program raises RangeError when it runs.
+    match call.name().as_slice() {
+        b"+" => a.checked_add(b),
+        b"-" => a.checked_sub(b),
+        b"*" => a.checked_mul(b),
+        _ => None,
+    }
+    .map(Literal::Int)
 }
 
 fn without_nil(ty: &Ty) -> Ty {

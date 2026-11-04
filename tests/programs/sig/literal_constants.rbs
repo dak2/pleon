@@ -1,0 +1,5 @@
+class Object
+  def lit_total: (Integer x) -> Integer
+  def lit_scaled: (Float x) -> Float
+  def lit_cells: () -> Integer
+end
