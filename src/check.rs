@@ -798,6 +798,7 @@ pub struct TypeTable {
     pub pat_binds: FxHashMap<NodeId, Ty>,
     pub detailed: FxHashSet<NodeId>,
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
+    pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
 }
 
 #[derive(Debug, Clone)]
@@ -3552,6 +3553,31 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn call(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        receiver: Option<Ty>,
+        explicit_self: bool,
+        args: &[Node<'_>],
+        used: bool,
+    ) -> Option<Ty> {
+        // Not rejected on `T?`: nil equals no `T`, so the comparison runs on `T`
+        // once the receiver is not nil.
+        if let (Some(r), "==" | "!=", [arg]) = (&receiver, name, args)
+            && r.has_nil()
+            && arg.as_nil_node().is_none()
+            && let inner = without_nil(r)
+            && matches!(inner, Ty::Int | Ty::String)
+        {
+            let wide = r.clone();
+            let ty = self.call_on(node, name, Some(inner.clone()), explicit_self, args, used)?;
+            record(&mut self.checked.table.nil_guards, node, (wide, inner));
+            return Some(ty);
+        }
+        self.call_on(node, name, receiver, explicit_self, args, used)
+    }
+
+    fn call_on(
         &mut self,
         node: &Node<'_>,
         name: &str,

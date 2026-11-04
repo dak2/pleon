@@ -4642,6 +4642,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     ) -> Option<Value> {
         let res = self.resolved(node);
         self.pass(node, Some(res.method), vals, &mut operands);
+        if let Some((wide, inner)) = self.table.nil_guards.get(&NodeId::of(node)) {
+            let recv = operands[0];
+            let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: recv });
+            let (t, e) = self.split(nil);
+            let before = self.vars.clone();
+            self.cur = t;
+            let val = node
+                .as_call_node()
+                .is_some_and(|c| c.name().as_slice() == b"!=");
+            let v = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val });
+            let hit = self.arm(Some(v), before);
+            self.cur = e;
+            operands[0] = self.unbox(Some(recv), wide, inner).expect("a value type");
+            let v = self.call(node, (res.method, res.overload), &operands);
+            let miss = self.arm(v, Vec::new());
+            return self.join([hit, miss], Some(Repr::I8));
+        }
         if let Some(arms) = res.arms.as_deref() {
             return self.union_call(node, &arms.0, &operands);
         }

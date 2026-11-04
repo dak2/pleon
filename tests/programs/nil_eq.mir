@@ -1,0 +1,224 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 2
+  v3 = const 0
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  array.init v4, 1, v1
+  v5 = const 1
+  v6 = const 131584
+  v7 = call.runtime hash_new(v5, v6)
+  v8 = const "k"
+  v9 = const "v"
+  v10 = call.runtime hash_insert_obj(v7, v8)
+  v11 = hash.entry v7, v10
+  entry.setvalue v11, v9
+  v12 = const 1
+  v13 = const 66048
+  v14 = call.runtime hash_new(v12, v13)
+  v15 = const :"a"
+  v16 = const :"b"
+  v17 = call.runtime hash_insert_obj(v14, v15)
+  v18 = hash.entry v14, v17
+  entry.setvalue v18, v16
+  v19 = const 0
+  v20 = array.len v4
+  v21 = const 0
+  v22 = icmp.slt v19, v21
+  br v22, b1, b2
+b1:
+  v23 = iadd.nsw v19, v20
+  jump b3(v23)
+b2:
+  jump b3(v19)
+b3(v24: I64):
+  v25 = icmp.ult v24, v20
+  br v25, b4, b5
+b4:
+  v26 = array.get v4, v24
+  v27 = box.int v26
+  jump b6(v27)
+b5:
+  v28 = const nil
+  jump b6(v28)
+b6(v29: Tagged):
+  v30 = const 1
+  v31 = isnil v29
+  br v31, b7, b8
+b7:
+  v32 = const false
+  jump b9(v32)
+b8:
+  v33 = unbox.int v29
+  v34 = icmp.eq v33, v30
+  jump b9(v34)
+b9(v35: I8):
+  call.runtime puts_bool(v35)
+  v36 = const 5
+  v37 = array.len v4
+  v38 = const 0
+  v39 = icmp.slt v36, v38
+  br v39, b10, b11
+b10:
+  v40 = iadd.nsw v36, v37
+  jump b12(v40)
+b11:
+  jump b12(v36)
+b12(v41: I64):
+  v42 = icmp.ult v41, v37
+  br v42, b13, b14
+b13:
+  v43 = array.get v4, v41
+  v44 = box.int v43
+  jump b15(v44)
+b14:
+  v45 = const nil
+  jump b15(v45)
+b15(v46: Tagged):
+  v47 = const 1
+  v48 = isnil v46
+  br v48, b16, b17
+b16:
+  v49 = const false
+  jump b18(v49)
+b17:
+  v50 = unbox.int v46
+  v51 = icmp.eq v50, v47
+  jump b18(v51)
+b18(v52: I8):
+  call.runtime puts_bool(v52)
+  v53 = const 5
+  v54 = array.len v4
+  v55 = const 0
+  v56 = icmp.slt v53, v55
+  br v56, b19, b20
+b19:
+  v57 = iadd.nsw v53, v54
+  jump b21(v57)
+b20:
+  jump b21(v53)
+b21(v58: I64):
+  v59 = icmp.ult v58, v54
+  br v59, b22, b23
+b22:
+  v60 = array.get v4, v58
+  v61 = box.int v60
+  jump b24(v61)
+b23:
+  v62 = const nil
+  jump b24(v62)
+b24(v63: Tagged):
+  v64 = const 1
+  v65 = isnil v63
+  br v65, b25, b26
+b25:
+  v66 = const true
+  jump b27(v66)
+b26:
+  v67 = unbox.int v63
+  v68 = icmp.ne v67, v64
+  jump b27(v68)
+b27(v69: I8):
+  call.runtime puts_bool(v69)
+  v70 = const "k"
+  v71 = call.runtime hash_find_obj(v7, v70)
+  v72 = const 0
+  v73 = icmp.sge v71, v72
+  br v73, b28, b29
+b28:
+  v74 = hash.entry v7, v71
+  v75 = entry.value v74
+  jump b30(v75)
+b29:
+  v76 = const nil
+  jump b30(v76)
+b30(v77: Ptr):
+  v78 = const "v"
+  v79 = isnil v77
+  br v79, b31, b32
+b31:
+  v80 = const false
+  jump b33(v80)
+b32:
+  v81 = call.runtime str_eq(v77, v78)
+  jump b33(v81)
+b33(v82: I8):
+  call.runtime puts_bool(v82)
+  v83 = const "z"
+  v84 = call.runtime hash_find_obj(v7, v83)
+  v85 = const 0
+  v86 = icmp.sge v84, v85
+  br v86, b34, b35
+b34:
+  v87 = hash.entry v7, v84
+  v88 = entry.value v87
+  jump b36(v88)
+b35:
+  v89 = const nil
+  jump b36(v89)
+b36(v90: Ptr):
+  v91 = const "v"
+  v92 = isnil v90
+  br v92, b37, b38
+b37:
+  v93 = const true
+  jump b39(v93)
+b38:
+  v94 = call.runtime str_eq(v90, v91)
+  v95 = bnot v94
+  jump b39(v95)
+b39(v96: I8):
+  call.runtime puts_bool(v96)
+  v97 = const :"a"
+  v98 = call.runtime hash_find_obj(v14, v97)
+  v99 = const 0
+  v100 = icmp.sge v98, v99
+  br v100, b40, b41
+b40:
+  v101 = hash.entry v14, v98
+  v102 = entry.value v101
+  jump b42(v102)
+b41:
+  v103 = const nil
+  jump b42(v103)
+b42(v104: Ptr):
+  v105 = const :"b"
+  v106 = icmp.eq v104, v105
+  call.runtime puts_bool(v106)
+  v107 = const 1
+  v108 = array.len v4
+  v109 = const 0
+  v110 = icmp.slt v107, v109
+  br v110, b43, b44
+b43:
+  v111 = iadd.nsw v107, v108
+  jump b45(v111)
+b44:
+  jump b45(v107)
+b45(v112: I64):
+  v113 = icmp.ult v112, v108
+  br v113, b46, b47
+b46:
+  v114 = array.get v4, v112
+  v115 = box.int v114
+  jump b48(v115)
+b47:
+  v116 = const nil
+  jump b48(v116)
+b48(v117: Tagged):
+  v118 = const 2
+  v119 = isnil v117
+  br v119, b49, b50
+b49:
+  v120 = const false
+  jump b51(v120)
+b50:
+  v121 = unbox.int v117
+  v122 = icmp.eq v121, v118
+  jump b51(v122)
+b51(v123: I8):
+  call.runtime puts_bool(v123)
+  ret
+}
