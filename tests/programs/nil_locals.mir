@@ -1,0 +1,175 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 5
+  v2 = const 3
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  site.set s0
+  v6 = call f1(v5)
+  v7 = call.runtime inspect_tagged(v6)
+  call.runtime puts_str(v7)
+  v8 = const 1
+  v9 = const 2
+  v10 = const 2
+  v11 = const 0
+  v12 = call.runtime array_new(v10, v11)
+  array.init v12, 0, v8
+  array.init v12, 1, v9
+  site.set s1
+  v13 = call f1(v12)
+  v14 = call.runtime inspect_tagged(v13)
+  call.runtime puts_str(v14)
+  v15 = const 4
+  v16 = const 5
+  v17 = const 6
+  v18 = const 3
+  v19 = const 0
+  v20 = call.runtime array_new(v18, v19)
+  array.init v20, 0, v15
+  array.init v20, 1, v16
+  array.init v20, 2, v17
+  site.set s2
+  v21 = call f2(v20)
+  v22 = call.runtime inspect_tagged(v21)
+  call.runtime puts_str(v22)
+  v23 = const 4
+  v24 = const 1
+  v25 = const 0
+  v26 = call.runtime array_new(v24, v25)
+  array.init v26, 0, v23
+  site.set s3
+  v27 = call f2(v26)
+  v28 = call.runtime inspect_tagged(v27)
+  call.runtime puts_str(v28)
+  v29 = const 7
+  v30 = box.int v29
+  v31 = const 0
+  v32 = const 1
+  v33 = const 0
+  v34 = call.runtime array_new(v32, v33)
+  array.init v34, 0, v31
+  site.set s4
+  v35 = call f1(v34)
+  v36 = call.runtime inspect_tagged(v35)
+  call.runtime puts_str(v36)
+  ret
+s0: tests/programs/nil_locals.rb:21 <main>
+s1: tests/programs/nil_locals.rb:22 <main>
+s2: tests/programs/nil_locals.rb:23 <main>
+s3: tests/programs/nil_locals.rb:24 <main>
+s4: tests/programs/nil_locals.rb:26 <main>
+}
+fn local_first {
+b0(v0: Ptr):
+  v1 = const nil
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: Tagged, v4: I64):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.len v0
+  v8 = icmp.ult v4, v7
+  br v8, b4(v4), b5
+b3:
+  ret v3
+b4(v9: I64):
+  v17 = array.get v0, v9
+  v18 = const 2
+  v19 = icmp.sgt v17, v18
+  br v19, b7, b8
+b5:
+  v10 = const 0
+  v11 = isub.wrap v10, v7
+  v12 = isub.wrap v4, v11
+  v13 = icmp.ult v12, v7
+  br v13, b4(v12), b6
+b6:
+  v14 = const 11
+  v15 = const "undefined method '>' for nil"
+  v16 = const s0
+  call.runtime nil_error(v14, v15, v16)
+  unreachable
+b7:
+  v20 = array.len v0
+  v21 = const 0
+  v22 = icmp.slt v4, v21
+  br v22, b9, b10
+b8:
+  jump b15(v3)
+b9:
+  v23 = iadd.nsw v4, v20
+  jump b11(v23)
+b10:
+  jump b11(v4)
+b11(v24: I64):
+  v25 = icmp.ult v24, v20
+  br v25, b12, b13
+b12:
+  v26 = array.get v0, v24
+  v27 = box.int v26
+  jump b14(v27)
+b13:
+  v28 = const nil
+  jump b14(v28)
+b14(v29: Tagged):
+  jump b15(v29)
+b15(v30: Tagged):
+  v31 = const 1
+  v33 = iadd.nsw v4, v31
+  jump b1(v30, v33)
+b16:
+  v32 = const s1
+  call.runtime integer_overflow(v32)
+  unreachable
+s0: tests/programs/nil_locals.rb:5 Array#[] < tests/programs/nil_locals.rb:5 Object#local_first
+s1: tests/programs/nil_locals.rb:6 Integer#+ < tests/programs/nil_locals.rb:6 Object#local_first
+}
+fn local_last {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = box.int v1
+  v3 = const 0
+  jump b1(v2, v3)
+b1(v4: Tagged, v5: I64):
+  v6 = const 3
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.len v0
+  v9 = const 0
+  v10 = icmp.slt v5, v9
+  br v10, b4, b5
+b3:
+  ret v4
+b4:
+  v11 = iadd.nsw v5, v8
+  jump b6(v11)
+b5:
+  jump b6(v5)
+b6(v12: I64):
+  v13 = icmp.ult v12, v8
+  br v13, b7, b8
+b7:
+  v14 = array.get v0, v12
+  v15 = box.int v14
+  jump b9(v15)
+b8:
+  v16 = const nil
+  jump b9(v16)
+b9(v17: Tagged):
+  v18 = const 1
+  v20 = iadd.nsw v5, v18
+  jump b1(v17, v20)
+b10:
+  v19 = const s0
+  call.runtime integer_overflow(v19)
+  unreachable
+s0: tests/programs/nil_locals.rb:16 Integer#+ < tests/programs/nil_locals.rb:16 Object#local_last
+}
