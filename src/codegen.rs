@@ -52,6 +52,9 @@ const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
 const INACCESSIBLE_MEM_SHIFT: u64 = 2;
 const MOD_REF: u64 = 0b11;
 const INACCESSIBLE_MEM_READWRITE: u64 = MOD_REF << INACCESSIBLE_MEM_SHIFT;
+const ALLOC_KIND_ALLOC: u64 = 1;
+const ALLOC_SIZE_ARG0_ONLY: u64 = 0xFFFF_FFFF;
+const ALLOC_ALIGN: u64 = 8;
 
 pub fn unit_symbol(path: &str) -> String {
     format!("{UNIT_PREFIX}{}", escape(path))
@@ -941,6 +944,15 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if rf.fresh() {
             self.add_value_attr(f, AttributeLoc::Return, "noalias", 0);
             self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
+        }
+        // Not `uninitialized` or `zeroed`: the runtime writes the header,
+        // which LLVM must not assume.
+        if rf.allocates() {
+            self.add_value_attr(f, AttributeLoc::Function, "allockind", ALLOC_KIND_ALLOC);
+            let family = self.ctx.create_string_attribute("alloc-family", "pleon_gc");
+            f.add_attribute(AttributeLoc::Function, family);
+            self.add_value_attr(f, AttributeLoc::Function, "allocsize", ALLOC_SIZE_ARG0_ONLY);
+            self.add_value_attr(f, AttributeLoc::Return, "align", ALLOC_ALIGN);
         }
         self.runtime_fns[rf as usize] = Some(f);
         f
@@ -2909,10 +2921,16 @@ mod tests {
         );
         let (alloc, alloc_attrs) = attrs("@pleon_rt_alloc");
         assert!(
-            alloc.contains("noalias noundef nonnull ptr @pleon_rt_alloc"),
+            alloc.contains("noalias noundef nonnull align 8 ptr @pleon_rt_alloc"),
             "{alloc}"
         );
         assert!(!alloc_attrs.contains("memory("), "{alloc_attrs}");
+        assert!(
+            alloc_attrs.contains("allockind(\"alloc\")")
+                && alloc_attrs.contains("allocsize(0)")
+                && alloc_attrs.contains("\"alloc-family\"=\"pleon_gc\""),
+            "{alloc_attrs}"
+        );
         let (_, puts) = attrs("@pleon_rt_puts_i64");
         assert!(
             puts.contains("nounwind") && !puts.contains("willreturn"),

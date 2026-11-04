@@ -674,3 +674,32 @@ fn same_unit_generic_instances_are_internal() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn release_drops_objects_nothing_reads() {
+    let dir = std::env::temp_dir().join(format!("pleon-dead-alloc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rb = dir.join("dead.rb");
+    std::fs::write(
+        &rb,
+        "class Foo\n  def initialize(n)\n    @n = n\n  end\nend\n\ni = 0\nwhile i < 10\n  Foo.new(i)\n  i += 1\nend\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(
+        dir.join("sig/dead.rbs"),
+        "class Foo\n  @n: Integer\n  def initialize: (Integer n) -> void\nend\n",
+    )
+    .unwrap();
+    let ll = dir.join("dead.ll");
+    let out = pleon()
+        .args(["build", "--release", "--emit", "llvm-ir", "-o"])
+        .arg(&ll)
+        .arg(&rb)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ir = read(ll);
+    assert!(!ir.contains("call ptr @pleon_rt_alloc"), "{ir}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

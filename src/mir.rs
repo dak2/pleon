@@ -360,6 +360,10 @@ impl RuntimeFn {
         }
     }
 
+    pub fn allocates(self) -> bool {
+        matches!(self, RuntimeFn::Alloc | RuntimeFn::BoxInt)
+    }
+
     pub fn returns_slot(self) -> bool {
         matches!(self, RuntimeFn::ArraySlot)
     }
