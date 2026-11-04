@@ -420,6 +420,37 @@ fn require_outside_the_project_root_is_a_user_error() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn symlinked_entry_uses_the_project_it_is_linked_into() {
+    let dir = std::env::temp_dir().join(format!("pleon-symlink-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("proj/sig")).unwrap();
+    std::fs::create_dir_all(dir.join("vendor")).unwrap();
+    std::fs::write(
+        dir.join("proj/pleon.toml"),
+        "[package]\nentry = \"main.rb\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("proj/sig/main.rbs"),
+        "class Object\n  def twice: (Integer) -> Integer\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("vendor/bm.rb"),
+        "def twice(n) = n * 2\nputs twice(21)\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("../vendor/bm.rb", dir.join("proj/main.rb")).unwrap();
+    let out = pleon()
+        .current_dir(dir.join("proj"))
+        .args(["check"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn manifest_names_entry_sig_and_executable() {
     let dir = std::env::temp_dir().join(format!("pleon-manifest-{}", std::process::id()));

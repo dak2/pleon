@@ -801,9 +801,24 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
 }
 
 // Not the path as typed: the cache location and the unit symbol must not
-// depend on the cwd.
+// depend on the cwd. Not the file's own target either: a symlinked entry
+// belongs to the project it is linked into, beside its manifest and sig/.
 fn locate(entry: &Path) -> Result<(PathBuf, PathBuf, PathBuf), Failure> {
-    let abs = entry.canonicalize().map_err(user(entry.display()))?;
+    let real = entry.canonicalize().map_err(user(entry.display()))?;
+    let abs = match (entry.parent(), entry.file_name()) {
+        (Some(parent), Some(name)) => {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            parent
+                .canonicalize()
+                .map_err(user(entry.display()))?
+                .join(name)
+        }
+        _ => real,
+    };
     let dir = abs.parent().unwrap_or(Path::new("/"));
     let root = manifest::find_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let rel = abs.strip_prefix(&root).unwrap_or(&abs).to_path_buf();
@@ -822,7 +837,11 @@ fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Fai
     let program = timing::stage("load", || load(target))?;
     // Not a plain path comparison: `-o` may name a source through a symlink.
     let out = output.canonicalize().ok();
-    if program.units.iter().any(|s| out.as_ref() == Some(&s.abs)) {
+    if program
+        .units
+        .iter()
+        .any(|s| out.is_some() && out == s.abs.canonicalize().ok())
+    {
         return Err(Failure::User(format!(
             "{}: output would overwrite the source",
             output.display()
