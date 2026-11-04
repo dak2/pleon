@@ -1,0 +1,6 @@
+class Object
+  def blk_upto: (Integer n) { (Integer) -> void } -> void
+  def blk_fold: (Array[Integer] xs, Integer init) { (Integer, Integer) -> Integer } -> Integer
+  def blk_twice: () { () -> void } -> void
+  def blk_relay: (Integer n) { (Integer) -> void } -> void
+end

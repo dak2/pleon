@@ -39,6 +39,16 @@ s0: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block 
 s1: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:3 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
 }
 fn bt_twice {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  v3 = const 0
+  v4 = closure.get v0, 16
+  site.set s1
+  call.indirect v4(v0, v3)
+  ret
+s0: tests/programs/bt_yield.rb:2 Object#bt_twice
+s1: tests/programs/bt_yield.rb:3 Object#bt_twice
 }

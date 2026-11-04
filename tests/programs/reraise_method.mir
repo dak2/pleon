@@ -159,8 +159,56 @@ b3:
 s0: tests/programs/reraise_method.rb:2 Object#rm_again
 }
 fn rm_wrap {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = closure.get v0, 16
+  site.set s0
+  call.indirect v1(v0)
+  v2 = exc.pending
+  br v2, b1, b2
+b1:
+  jump b3
+b2:
+  jump b11
+b3:
+  v3 = exc.class
+  v4 = const 103
+  v5 = const 38
+  v6 = isub.wrap v3, v4
+  v7 = icmp.ult v6, v5
+  br v7, b4, b5
+b4:
+  v8 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v9 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v8)
+  v10 = const "wrapped "
+  site.set s1
+  v11 = call.vtable [11](v8)
+  v12 = exc.pending
+  br v12, b8, b9
+b8:
+  jump b10
+b9:
+  v13 = const 8
+  v14 = call.runtime strbuf_new(v13)
+  call.runtime strbuf_push_str(v14, v10)
+  call.runtime strbuf_push_str(v14, v11)
+  v15 = call.runtime strbuf_finish(v14)
+  call.runtime puts_str(v15)
+  call.runtime errinfo_set(v9)
+  jump b11
+b10:
+  call.runtime errinfo_set(v9)
+  jump b6
+b11:
+  ret
+s0: tests/programs/reraise_method.rb:6 Object#rm_wrap
+s1: tests/programs/reraise_method.rb:8 Object#rm_wrap
 }
 extern fn Exception#message(Ptr) -> Ptr
 extern fn Exception#initialize(Ptr, Ptr, I64)

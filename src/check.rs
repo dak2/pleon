@@ -1027,7 +1027,16 @@ pub fn collect<'a, 'u>(
     if !cx.diagnostics.is_empty() {
         return Err(cx.diagnostics);
     }
-    cx.captures = Captures::of(unit);
+    let own: FxHashSet<&[u8]> = (unit.statements().iter())
+        .filter_map(|s| s.as_def_node())
+        .filter(|d| d.receiver().is_none())
+        .map(|d| d.name().as_slice())
+        .collect();
+    let closure_names = (cx.env.object_methods.iter())
+        .filter(|(n, d)| d.block.is_some() && !own.contains(n.as_bytes()))
+        .map(|(n, _)| Box::from(n.as_bytes()))
+        .collect();
+    cx.captures = Captures::of(unit, closure_names);
     cx.collect_defs();
     cx.define_keys = cx.define_keys();
     Ok(Collected(cx))
@@ -3493,11 +3502,6 @@ impl<'a, 'u> Checker<'a, 'u> {
         name: &str,
         decl: &MethodDecl,
     ) -> Option<MethodId> {
-        if decl.block.is_some() {
-            let msg =
-                format!("`{name}` takes a block, so it must be defined in the file that calls it");
-            return self.error(node, msg);
-        }
         let interface = class.is_some_and(|c| self.env.class(c).interface);
         if let Some(&index) = self.extern_methods.get(&class).and_then(|m| m.get(name)) {
             if !interface {
@@ -4291,6 +4295,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         if !self.user_args(node, name, args, arg_tys, decl) {
             return None;
         }
+        if method.extern_index().is_some() {
+            self.extern_block(node, name, block, &yields)?;
+            let resolution = Resolution {
+                method,
+                overload: 0,
+                sig: Arc::clone(&decl.sig),
+                arms: None,
+            };
+            record(&mut self.checked.table.calls, node, resolution);
+            return Some(if used { decl.sig.ret.clone() } else { Ty::Nil });
+        }
         let want = (!yields.void).then_some(&yields.sig.ret);
         let (value, breaks) =
             self.pass_block(node, name, block, &yields.sig.params, !yields.void, want)?;
@@ -4315,6 +4330,65 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ty)
+    }
+
+    // Not inlined: another file's method takes the block as a closure, so
+    // `break` and `return`, which leave the caller's method, cannot run in it.
+    fn extern_block(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        block: &front::BlockPass<'_>,
+        yields: &types::BlockSig,
+    ) -> Option<()> {
+        let sig = FnSig {
+            params: yields.sig.params.clone(),
+            ret: if yields.void {
+                Ty::Nil
+            } else {
+                yields.sig.ret.clone()
+            },
+        };
+        match block {
+            front::BlockPass::Literal(b)
+                if self
+                    .captures
+                    .closure_blocks
+                    .contains(&NodeId::of(&b.as_node())) =>
+            {
+                if let Some(at) = b.body().and_then(|body| front::leaves_block(&body)) {
+                    let msg = format!(
+                        "`{name}` is defined in another file and runs its block as a \
+                         closure, so the block cannot `break` or `return` yet"
+                    );
+                    return self.error(&at, msg);
+                }
+                let params = front::block_params(b);
+                let want = Ty::Proc(Arc::new(sig));
+                let at = b.as_node();
+                self.closure_literal(&at, &params, b.body(), b.locals(), Some(&want), true)?;
+                Some(())
+            }
+            front::BlockPass::Proc(e) => {
+                let got = self.expr(e, true)?;
+                if !matches!(&got, Ty::Proc(p) if **p == sig) {
+                    let msg = format!(
+                        "`&` needs {}, got {}",
+                        self.env.ruby_name(&Ty::Proc(Arc::new(sig))),
+                        self.env.ruby_name(&got)
+                    );
+                    return self.error(e, msg);
+                }
+                Some(())
+            }
+            _ => {
+                let msg = format!(
+                    "`{name}` is defined in another file, so its block must be \
+                     `{{ ... }}` outside a class or module, or `&` and a lambda, yet"
+                );
+                self.error(node, msg)
+            }
+        }
     }
 
     fn yield_(
@@ -4638,6 +4712,18 @@ impl<'a, 'u> Checker<'a, 'u> {
         want: Option<&Ty>,
     ) -> Option<Ty> {
         let params = front::lambda_params(lambda);
+        self.closure_literal(node, &params, lambda.body(), lambda.locals(), want, false)
+    }
+
+    fn closure_literal(
+        &mut self,
+        node: &Node<'_>,
+        params: &[&[u8]],
+        body: Option<Node<'_>>,
+        locals: ruby_prism::ConstantList<'_>,
+        want: Option<&Ty>,
+        block: bool,
+    ) -> Option<Ty> {
         let wanted = want.and_then(|w| {
             (w.members().iter()).find_map(|m| match m {
                 Ty::Proc(sig) => Some((**sig).clone()),
@@ -4667,12 +4753,11 @@ impl<'a, 'u> Checker<'a, 'u> {
         if uses_self {
             self.initialized(node, Use::SelfRef)?;
         }
-        let body = lambda.body();
         if let Some(b) = &body {
             self.forget_writes(b);
         }
         let narrow = std::mem::take(&mut self.locals.narrow);
-        let shadowed = self.enter_scope(node, lambda.locals());
+        let shadowed = self.enter_scope(node, locals);
         let (entry, reachable) = (self.snapshot(), self.reachable);
         self.reachable = true;
         let param_tys = sig.as_ref().map_or_else(Vec::new, |s| s.params.clone());
@@ -4707,7 +4792,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else {
             None
         };
+        if block {
+            self.jumps.push(Jumps {
+                block: true,
+                ..Jumps::default()
+            });
+        }
         let ty = self.body(body, !void, want_ret);
+        let nexts = match block {
+            true => self.jumps.pop().expect("pushed above").nexts,
+            false => Vec::new(),
+        };
         if shadows {
             self.block_param = blk;
         }
@@ -4720,6 +4815,18 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.leave_block(shadowed);
         self.locals.narrow = narrow;
         let ty = ty?;
+        for JumpOut { at, ty: t, .. } in nexts.iter().filter(|_| !void) {
+            let want = &sig.as_ref().expect("a block has its signature").ret;
+            if t != want {
+                let msg = format!(
+                    "`next` gives {}, but the block must give {}",
+                    self.env.ruby_name(t),
+                    self.env.ruby_name(want)
+                );
+                self.diagnostics.push(self.unit.error_offset(*at, msg));
+                return None;
+            }
+        }
         let sig = match sig {
             Some(sig) if void || !reached || ty == sig.ret => sig,
             Some(sig) => {
@@ -7335,6 +7442,9 @@ type Reached = (Rc<[u8]>, NodeId);
 // block and lambda scopes between a use and the scope that owns the local.
 #[derive(Default)]
 struct Captures {
+    closure_names: FxHashSet<Box<[u8]>>,
+    closure_blocks: FxHashSet<NodeId>,
+    classes: u32,
     scopes: Vec<(NodeId, bool)>,
     // Per lambda: the outer locals it reaches, with the scope owning each.
     lambdas: FxHashMap<NodeId, Vec<Reached>>,
@@ -7343,8 +7453,11 @@ struct Captures {
 }
 
 impl Captures {
-    fn of(unit: &SourceUnit<'_>) -> Self {
-        let mut c = Captures::default();
+    fn of(unit: &SourceUnit<'_>, closure_names: FxHashSet<Box<[u8]>>) -> Self {
+        let mut c = Captures {
+            closure_names,
+            ..Captures::default()
+        };
         let program = unit.ast.node();
         c.scopes.push((NodeId::of(&program), false));
         c.visit(&program);
@@ -7399,9 +7512,26 @@ impl<'pr> Visit<'pr> for Captures {
     }
 
     fn visit_block_node(&mut self, node: &ruby_prism::BlockNode<'pr>) {
-        self.scoped(&node.as_node(), false, |c| {
+        let id = NodeId::of(&node.as_node());
+        let closure = self.closure_blocks.contains(&id);
+        if closure {
+            self.lambdas.entry(id).or_default();
+        }
+        self.scoped(&node.as_node(), closure, |c| {
             ruby_prism::visit_block_node(c, node)
         });
+    }
+
+    fn visit_class_node(&mut self, node: &ruby_prism::ClassNode<'pr>) {
+        self.classes += 1;
+        ruby_prism::visit_class_node(self, node);
+        self.classes -= 1;
+    }
+
+    fn visit_module_node(&mut self, node: &ruby_prism::ModuleNode<'pr>) {
+        self.classes += 1;
+        ruby_prism::visit_module_node(self, node);
+        self.classes -= 1;
     }
 
     fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
@@ -7439,6 +7569,13 @@ impl<'pr> Visit<'pr> for Captures {
     fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
         if node.receiver().is_none() {
             self.use_self();
+        }
+        if let Some(b) = node.block().and_then(|b| b.as_block_node())
+            && node.receiver().is_none()
+            && self.classes == 0
+            && self.closure_names.contains(node.name().as_slice())
+        {
+            self.closure_blocks.insert(NodeId::of(&b.as_node()));
         }
         ruby_prism::visit_call_node(self, node);
     }

@@ -183,8 +183,18 @@ b8:
 s0: tests/programs/tagged.rb:10 Integer#+ < tests/programs/tagged.rb:10 Object#bare_in_loop
 }
 fn each_maybe {
-b0:
-  unreachable
+b0(v0: I64, v1: Ptr):
+  v2 = const nil
+  v3 = closure.get v1, 16
+  site.set s0
+  call.indirect v3(v1, v2)
+  v4 = box.int v0
+  v5 = closure.get v1, 16
+  site.set s1
+  call.indirect v5(v1, v4)
+  ret
+s0: tests/programs/tagged.rb:16 Object#each_maybe
+s1: tests/programs/tagged.rb:17 Object#each_maybe
 }
 fn classify {
 b0(v0: I64):

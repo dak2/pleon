@@ -1737,6 +1737,50 @@ impl<'pr> Visit<'pr> for LocalWrite<'pr> {
     }
 }
 
+pub fn leaves_block<'pr>(body: &Node<'pr>) -> Option<Node<'pr>> {
+    struct Find<'pr> {
+        found: Option<Node<'pr>>,
+        inner: u32,
+    }
+    impl<'pr> Find<'pr> {
+        fn within(&mut self, visit: impl FnOnce(&mut Self)) {
+            self.inner += 1;
+            visit(self);
+            self.inner -= 1;
+        }
+    }
+    impl<'pr> Visit<'pr> for Find<'pr> {
+        fn visit_break_node(&mut self, node: &ruby_prism::BreakNode<'pr>) {
+            if self.inner == 0 {
+                self.found.get_or_insert(node.as_node());
+            }
+        }
+        fn visit_return_node(&mut self, node: &ruby_prism::ReturnNode<'pr>) {
+            self.found.get_or_insert(node.as_node());
+        }
+        fn visit_block_node(&mut self, node: &BlockNode<'pr>) {
+            self.within(|f| ruby_prism::visit_block_node(f, node));
+        }
+        fn visit_while_node(&mut self, node: &ruby_prism::WhileNode<'pr>) {
+            self.within(|f| ruby_prism::visit_while_node(f, node));
+        }
+        fn visit_until_node(&mut self, node: &ruby_prism::UntilNode<'pr>) {
+            self.within(|f| ruby_prism::visit_until_node(f, node));
+        }
+        fn visit_for_node(&mut self, node: &ruby_prism::ForNode<'pr>) {
+            self.within(|f| ruby_prism::visit_for_node(f, node));
+        }
+        fn visit_lambda_node(&mut self, _: &ruby_prism::LambdaNode<'pr>) {}
+        fn visit_def_node(&mut self, _: &DefNode<'pr>) {}
+    }
+    let mut find = Find {
+        found: None,
+        inner: 0,
+    };
+    find.visit(body);
+    find.found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

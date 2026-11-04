@@ -24,10 +24,22 @@ b5:
 s0: tests/programs/bt_block_pass.rb:9 Integer#/ < tests/programs/bt_block_pass.rb:9 block in <main> < tests/programs/bt_block_pass.rb:2 Object#bt_inner < tests/programs/bt_block_pass.rb:6 Object#bt_outer < tests/programs/bt_block_pass.rb:9 <main>
 }
 fn bt_inner {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  ret
+s0: tests/programs/bt_block_pass.rb:2 Object#bt_inner
 }
 fn bt_outer {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  jump b1
+b1:
+  ret
+s0: tests/programs/bt_block_pass.rb:2 Object#bt_inner < tests/programs/bt_block_pass.rb:6 Object#bt_outer
 }

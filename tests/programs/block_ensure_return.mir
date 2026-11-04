@@ -14,8 +14,61 @@ b3:
 s0: tests/programs/block_ensure_return.rb:17 <main>
 }
 fn guarded {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  v3 = exc.pending
+  br v3, b1, b2
+b1:
+  jump b5
+b2:
+  v4 = const 2
+  v5 = closure.get v0, 16
+  site.set s1
+  call.indirect v5(v0, v4)
+  v6 = exc.pending
+  br v6, b3, b4
+b3:
+  jump b5
+b4:
+  jump b13
+b5:
+  v7 = exc.class
+  v8 = const 103
+  v9 = const 38
+  v10 = isub.wrap v7, v8
+  v11 = icmp.ult v10, v9
+  br v11, b6, b7
+b6:
+  v12 = call.runtime exc_take()
+  jump b9
+b7:
+  jump b8
+b8:
+  ret
+b9:
+  v13 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v12)
+  site.set s2
+  v14 = call.vtable [11](v12)
+  v15 = exc.pending
+  br v15, b10, b11
+b10:
+  jump b12
+b11:
+  call.runtime puts_str(v14)
+  call.runtime errinfo_set(v13)
+  jump b13
+b12:
+  call.runtime errinfo_set(v13)
+  jump b8
+b13:
+  ret
+s0: tests/programs/block_ensure_return.rb:2 Object#guarded
+s1: tests/programs/block_ensure_return.rb:3 Object#guarded
+s2: tests/programs/block_ensure_return.rb:5 Object#guarded
 }
 fn ret_find {
 b0:

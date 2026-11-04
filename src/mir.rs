@@ -1262,6 +1262,7 @@ pub struct Function {
     pub ret: Option<Repr>,
     pub external: bool,
     pub closure_bytes: Option<u32>,
+    pub block_arg: Option<usize>,
     pub sites: Vec<Site>,
     // Whether raises return to look for a `rescue`, rather than exit.
     pub rescue: bool,
@@ -1281,6 +1282,9 @@ impl Function {
         }
         if decl.params.flags() > 0 {
             f.param(Repr::I64);
+        }
+        if decl.block.is_some() {
+            f.param(Repr::Ptr);
         }
         f
     }
@@ -2449,14 +2453,8 @@ pub fn lower_unit(
     for (info, def) in checked.shared.defs.iter().zip(&defs) {
         let name = method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name);
         funcs.push(match (info.kind, def) {
-            // Not lowered on its own: every call inlines it with its block.
             // Not lowered as declared: each instance lowers with its types.
             _ if !info.decl.type_params.is_empty() => Function::placeholder(name),
-            (DefKind::Def, Some(_)) if info.decl.block.is_some() => {
-                let mut f = Function::new(name);
-                f.blocks[0].insts.push(Inst::Unreachable);
-                f
-            }
             (DefKind::Def, Some(def)) => lower_def(
                 &checked.table,
                 &unit_cx,
@@ -2492,15 +2490,21 @@ pub fn lower_unit(
     }
     for (i, info) in checked.shared.lambdas.iter().enumerate() {
         let (node, scope) = &lambdas.nodes[&info.node];
-        let lambda = node.as_lambda_node().expect("a lambda node");
+        let lambda = match node.as_lambda_node() {
+            Some(l) => (front::lambda_params(&l), l.body(), false),
+            None => {
+                let b = node.as_block_node().expect("a lambda or block node");
+                (front::block_params(&b), b.body(), true)
+            }
+        };
         let name = format!("_PLEONlambda{i}${name}");
         let scope = scope.clone();
         funcs.push(match info.owner {
             LambdaOwner::Generic => Function::placeholder(name),
-            LambdaOwner::Main => lower_lambda(&checked.table, &unit_cx, scope, info, &lambda, name),
+            LambdaOwner::Main => lower_lambda(&checked.table, &unit_cx, scope, info, lambda, name),
             LambdaOwner::Instance(k) => {
                 let (_, table) = shared.instances[k as usize].body.as_ref().expect("a body");
-                lower_lambda(table, &unit_cx, scope, info, &lambda, name)
+                lower_lambda(table, &unit_cx, scope, info, lambda, name)
             }
         });
     }
@@ -2609,6 +2613,7 @@ impl<'pr> Visit<'pr> for LambdaNodes<'pr> {
 
     fn visit_block_node(&mut self, node: &BlockNode<'pr>) {
         let scope = self.scope.block(Arc::from([]));
+        (self.nodes).insert(NodeId::of(&node.as_node()), (node.as_node(), scope.clone()));
         self.nested(scope, |v| ruby_prism::visit_block_node(v, node));
     }
 
@@ -2662,7 +2667,7 @@ fn lower_lambda<'pr>(
     unit: &UnitCx<'_, 'pr>,
     scope: Scope,
     info: &check::LambdaInfo,
-    lambda: &ruby_prism::LambdaNode<'pr>,
+    (params, body, block): (Names<'pr>, Option<Node<'pr>>, bool),
     name: String,
 ) -> Function {
     let mut f = Function::new(name);
@@ -2689,12 +2694,22 @@ fn lower_lambda<'pr>(
         cx.index.insert(name[..].into(), cx.vars.len());
         cx.vars.push(Var::Cell(cell));
     }
-    cx.open_cells(NodeId::of(&lambda.as_node()));
-    for (p, ty) in front::lambda_params(lambda).iter().zip(&info.sig.params) {
+    cx.open_cells(info.node);
+    for (p, ty) in params.iter().zip(&info.sig.params) {
         let v = ty.value_repr().map(|r| cx.f.param(r));
         cx.set_var(p, v);
     }
-    let v = cx.body(lambda.body());
+    // Not a lambda's `next`, which Prism rejects: a block's ends its run.
+    if block {
+        cx.jumps.push(Jumps {
+            handlers: 0,
+            nexts: Vec::new(),
+            value: cx.f.ret,
+            sink: 0,
+        });
+    }
+    let v = cx.body(body);
+    let v = if block { cx.close_body(v) } else { v };
     cx.finish(v);
     cx.f
 }
@@ -2733,6 +2748,14 @@ fn lower_def<'pr>(
             _ => Given::Arg(v),
         })
         .collect();
+    if let Some(yields) = &decl.block {
+        cx.f.block_arg = Some(cx.f.params().len());
+        let obj = cx.f.param(Repr::Ptr);
+        let ret = (!yields.void)
+            .then(|| yields.sig.ret.value_repr())
+            .flatten();
+        cx.closure_block = Some((obj, yields.sig.params.len(), ret, front::block_param(def)));
+    }
     cx.bind_params(def, shape, &given);
     let v = cx.body(def.body());
     cx.finish(v);
@@ -2880,7 +2903,9 @@ fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
 
 type Names<'pr> = SmallVec<[&'pr [u8]; 2]>;
 
-const CLOSURE_FN: u32 = 16;
+type ClosureBlock<'pr> = (Value, usize, Option<Repr>, Option<&'pr [u8]>);
+
+pub const CLOSURE_FN: u32 = 16;
 const CLOSURE_SLOTS: u32 = 24;
 const RANGE_FIRST: u32 = 16;
 const RANGE_LAST: u32 = 24;
@@ -3272,6 +3297,7 @@ struct Lower<'a, 'pr> {
     raises: FxHashMap<(RuntimeFn, SiteId), BlockId>,
     last_site: Option<(BlockId, SiteId)>,
     called_from: Option<Arc<[SiteFrame]>>,
+    closure_block: Option<ClosureBlock<'pr>>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
     live: bool,
@@ -3312,6 +3338,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             raises: FxHashMap::default(),
             last_site: None,
             called_from: None,
+            closure_block: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
             live: true,
@@ -4682,6 +4709,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             if let Some(i) = res.method.def_index() {
                 return self.inline(node, i, recv, &vals, block);
             }
+            if res.method.extern_index().is_some() {
+                let obj = match block {
+                    Blk::Node(b) => self.closure(&b.as_node()),
+                    Blk::Proc(obj, ..) => obj,
+                    _ => unreachable!("checked block of another file's method"),
+                };
+                operands.extend(recv);
+                self.pass(node, Some(res.method), &vals, &mut operands);
+                operands.push(obj);
+                return self.call(node, (res.method, res.overload), &operands);
+            }
             operands.extend(recv);
             operands.extend(vals.iter().flatten().copied());
             return self.iterate(node, res.method, &operands, &block);
@@ -5055,6 +5093,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn yield_(&mut self, args: &[Option<Value>], value: Option<Repr>) -> Option<Value> {
+        if self.ctx.is_none() {
+            let (obj, arity, ret, _) = self.closure_block.expect("checked `yield` in a method");
+            let args = std::iter::once(obj).chain(args[..arity].iter().flatten().copied());
+            let v = self.call_closure(obj, args, ret);
+            return v.filter(|_| value.is_some());
+        }
         let callee_ctx = self.ctx;
         let i = callee_ctx.expect("checked `yield` in an inlined method");
         let frame = &mut self.frames[i];
@@ -9015,7 +9059,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn blk(&self) -> Option<&'pr [u8]> {
-        self.ctx.and_then(|i| self.frames[i].blk)
+        match self.ctx {
+            Some(i) => self.frames[i].blk,
+            None => self.closure_block.and_then(|c| c.3),
+        }
     }
 
     // Not every yielded value for a closure or a method: like Ruby, a block

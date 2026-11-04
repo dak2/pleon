@@ -17,7 +17,11 @@ b2:
 s0: tests/programs/rescue_inline_dead_uncaught.rb:5 block in <main> < tests/programs/rescue_inline_dead_uncaught.rb:2 Object#rx_wrap < tests/programs/rescue_inline_dead_uncaught.rb:5 <main>
 }
 fn rx_wrap {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = closure.get v0, 16
+  site.set s0
+  call.indirect v1(v0)
+  ret
+s0: tests/programs/rescue_inline_dead_uncaught.rb:2 Object#rx_wrap
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

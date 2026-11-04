@@ -351,8 +351,34 @@ s0: tests/programs/params.rb:28 Object#choose
 s1: tests/programs/params.rb:29 Integer#+ < tests/programs/params.rb:29 Object#choose
 }
 fn each_step {
-b0:
+b0(v0: I64, v1: I64, v2: I64, v3: Ptr):
+  v4 = hasbit v2, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 1
+  jump b3(v5)
+b3(v6: I64):
+  v7 = const 0
+  jump b4(v0, v6, v7)
+b4(v8: I64, v9: I64, v10: I64):
+  v11 = icmp.slt v10, v8
+  br v11, b5, b6
+b5:
+  v12 = closure.get v3, 16
+  site.set s0
+  call.indirect v12(v3, v10)
+  v14 = iadd.ovf v10, v9 else b7
+  jump b4(v8, v9, v14)
+b6:
+  ret
+b7:
+  v13 = const s1
+  call.runtime integer_overflow(v13)
   unreachable
+s0: tests/programs/params.rb:35 Object#each_step
+s1: tests/programs/params.rb:36 Integer#+ < tests/programs/params.rb:36 Object#each_step
 }
 fn Spot#initialize {
 b0(v0: Ptr, v1: I64, v2: I64, v3: I64):
