@@ -77,7 +77,7 @@ b3:
   v9 = const "stop"
   v10 = const 1
   v11 = const 40
-  v12 = const 133
+  v12 = const 134
   v13 = const class [0, 1, 2]
   v14 = call.runtime alloc(v11, v12, v13)
   ivar.set v14, 16, v9
@@ -104,7 +104,7 @@ b9:
   unreachable
 b10(v21: Tagged):
   v22 = exc.class
-  v23 = const 102
+  v23 = const 103
   v24 = const 38
   v25 = isub.wrap v22, v23
   v26 = icmp.ult v25, v24

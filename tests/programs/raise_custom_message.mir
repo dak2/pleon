@@ -5,7 +5,7 @@ b0:
   v1 = const "explicit"
   v2 = const 1
   v3 = const 40
-  v4 = const 108
+  v4 = const 109
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   site.set s0

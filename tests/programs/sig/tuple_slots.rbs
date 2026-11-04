@@ -1,0 +1,6 @@
+class TupleBox
+  attr_accessor pair: [Integer, Integer]
+  @seen: Array[[Integer, Integer]]
+  def initialize: ([Integer, Integer] pair) -> void
+  def swap: () -> [Integer, Integer]
+end

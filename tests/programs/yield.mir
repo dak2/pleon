@@ -194,7 +194,7 @@ b36:
   array.init v103, 1, v99
   array.init v103, 2, v100
   v104 = const 24
-  v105 = const 90
+  v105 = const 91
   v106 = const class [0]
   v107 = call.runtime alloc(v104, v105, v106)
   site.set s10

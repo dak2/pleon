@@ -140,16 +140,11 @@ b30(v66: Ptr):
   call.runtime puts_bool(v67)
   v68 = const 1
   v69 = const "one"
-  v70 = const 32
-  v71 = const 9
-  v72 = const shape [0, 2]
-  v73 = call.runtime alloc(v70, v71, v72)
-  ivar.set v73, 16, v68
-  ivar.set v73, 24, v69
-  v74 = ivar.get v73, 16
-  v75 = ivar.get v73, 24
-  call.runtime puts_i64(v74)
-  call.runtime puts_str(v75)
+  v70 = tuple (v68, v69)
+  v71 = v70.0
+  v72 = v70.1
+  call.runtime puts_i64(v71)
+  call.runtime puts_str(v72)
   ret
 s0: tests/programs/tuple_fallback.rb:8 <main>
 s1: tests/programs/tuple_fallback.rb:14 <main>
