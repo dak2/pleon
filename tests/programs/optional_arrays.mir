@@ -842,8 +842,24 @@ b3(v5: I64):
 s0: tests/programs/optional_arrays.rb:51 Object#show_even
 }
 fn each_number {
-b0:
-  unreachable
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  call.indirect v8(v1, v7)
+  v9 = const 1
+  v10 = iadd.nsw v4, v9
+  jump b1(v10, v3)
+b3:
+  ret
+s0: tests/programs/optional_arrays.rb:63 block in Object#each_number < tests/programs/optional_arrays.rb:63 Array#each < tests/programs/optional_arrays.rb:63 Object#each_number
 }
 fn find_over {
 b0(v0: Ptr, v1: I64):
@@ -875,8 +891,25 @@ b8(v15: Tagged):
   ret v15
 }
 fn visit {
-b0:
-  unreachable
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  v9 = call.indirect v8(v1, v7)
+  call.runtime puts_tagged(v9)
+  v10 = const 1
+  v11 = iadd.nsw v4, v10
+  jump b1(v11, v3)
+b3:
+  ret
+s0: tests/programs/optional_arrays.rb:74 block in Object#visit < tests/programs/optional_arrays.rb:74 Array#each < tests/programs/optional_arrays.rb:74 Object#visit
 }
 fn labels {
 b0(v0: Ptr):

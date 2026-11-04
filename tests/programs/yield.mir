@@ -247,24 +247,123 @@ s10: tests/programs/yield.rb:65 <main>
 s11: tests/programs/yield.rb:66 <main>
 }
 fn each_item {
-b0:
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v0, v2)
+b1(v3: Ptr, v4: I64):
+  v5 = array.len v3
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.fetch v3, v4 at s0
+  v8 = closure.get v1, 16
+  site.set s1
+  call.indirect v8(v1, v7)
+  v9 = const 1
+  v11 = iadd.nsw v4, v9
+  jump b1(v3, v11)
+b3:
+  ret
+b4:
+  v10 = const s2
+  call.runtime integer_overflow(v10)
   unreachable
+s0: tests/programs/yield.rb:4 Array#fetch < tests/programs/yield.rb:4 Object#each_item
+s1: tests/programs/yield.rb:4 Object#each_item
+s2: tests/programs/yield.rb:5 Integer#+ < tests/programs/yield.rb:5 Object#each_item
 }
 fn twice {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  v3 = const 2
+  v4 = closure.get v0, 16
+  site.set s1
+  call.indirect v4(v0, v3)
+  ret
+s0: tests/programs/yield.rb:10 Object#twice
+s1: tests/programs/yield.rb:11 Object#twice
 }
 fn transform {
-b0:
+b0(v0: I64, v1: Ptr):
+  v2 = closure.get v1, 16
+  site.set s0
+  v3 = call.indirect v2(v1, v0)
+  v4 = const 2
+  v6 = imul.ovf v3, v4 else b1
+  ret v6
+b1:
+  v5 = const s1
+  call.runtime integer_overflow(v5)
   unreachable
+s0: tests/programs/yield.rb:15 Object#transform
+s1: tests/programs/yield.rb:15 Integer#* < tests/programs/yield.rb:15 Object#transform
 }
 fn find_first {
-b0:
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  v9 = call.indirect v8(v1, v7)
+  br v9, b4, b5
+b3:
+  v12 = const -1
+  ret v12
+b4:
+  ret v7
+b5:
+  jump b7
+b6:
   unreachable
+b7:
+  v10 = const 1
+  v11 = iadd.nsw v4, v10
+  jump b1(v11, v3)
+s0: tests/programs/yield.rb:19 block in Object#find_first < tests/programs/yield.rb:19 Array#each < tests/programs/yield.rb:19 Object#find_first
 }
 fn shifted {
-b0:
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v0, v0, v2)
+b1(v3: Ptr, v4: Ptr, v5: I64):
+  v6 = array.len v4
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.fetch v4, v5 at s0
+  v9 = const 100
+  v11 = iadd.ovf v8, v9 else b4
+  v12 = closure.get v1, 16
+  site.set s2
+  call.indirect v12(v1, v11)
+  v13 = const 1
+  v15 = iadd.nsw v5, v13
+  jump b1(v3, v4, v15)
+b3:
+  jump b6
+b4:
+  v10 = const s1
+  call.runtime integer_overflow(v10)
   unreachable
+b5:
+  v14 = const s3
+  call.runtime integer_overflow(v14)
+  unreachable
+b6:
+  ret
+s0: tests/programs/yield.rb:4 Array#fetch < tests/programs/yield.rb:4 Object#each_item < tests/programs/yield.rb:25 Object#shifted
+s1: tests/programs/yield.rb:25 Integer#+ < tests/programs/yield.rb:25 block in Object#shifted < tests/programs/yield.rb:4 Object#each_item < tests/programs/yield.rb:25 Object#shifted
+s2: tests/programs/yield.rb:25 block in Object#shifted < tests/programs/yield.rb:4 Object#each_item < tests/programs/yield.rb:25 Object#shifted
+s3: tests/programs/yield.rb:5 Integer#+ < tests/programs/yield.rb:5 Object#each_item < tests/programs/yield.rb:25 Object#shifted
 }
 fn stop_early {
 b0(v0: Ptr):
@@ -309,8 +408,13 @@ s1: tests/programs/yield.rb:30 Integer#* < tests/programs/yield.rb:30 block in O
 s2: tests/programs/yield.rb:5 Integer#+ < tests/programs/yield.rb:5 Object#each_item < tests/programs/yield.rb:30 Object#stop_early
 }
 fn ends_nil {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 9
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  ret
+s0: tests/programs/yield.rb:35 Object#ends_nil
 }
 fn Bag#initialize {
 b0(v0: Ptr, v1: Ptr):
@@ -318,8 +422,25 @@ b0(v0: Ptr, v1: Ptr):
   ret
 }
 fn Bag#each_item {
-b0:
-  unreachable
+b0(v0: Ptr, v1: Ptr):
+  v2 = ivar.get v0, 16
+  v3 = const 0
+  jump b1(v3)
+b1(v4: I64):
+  v5 = array.len v2
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v2, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  call.indirect v8(v1, v7)
+  v9 = const 1
+  v10 = iadd.nsw v4, v9
+  jump b1(v10)
+b3:
+  ret v0
+s0: tests/programs/yield.rb:54 block in Bag#each_item < tests/programs/yield.rb:54 Array#each < tests/programs/yield.rb:54 Bag#each_item
 }
 fn Bag#total {
 b0(v0: Ptr):

@@ -507,32 +507,148 @@ s16: tests/programs/block_pass.rb:31 Object#shadowed < tests/programs/block_pass
 s17: tests/programs/block_pass.rb:88 Integer#* < tests/programs/block_pass.rb:88 block in <main> < tests/programs/block_pass.rb:31 Object#shadowed < tests/programs/block_pass.rb:88 <main>
 }
 fn call_both {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  site.set s0
+  call.indirect v2(v0, v1)
+  v3 = const 2
+  v4 = closure.get v0, 16
+  site.set s1
+  call.indirect v4(v0, v3)
+  v5 = const 3
+  v6 = closure.get v0, 16
+  site.set s2
+  call.indirect v6(v0, v5)
+  ret
+s0: tests/programs/block_pass.rb:2 Object#call_both
+s1: tests/programs/block_pass.rb:3 Object#call_both
+s2: tests/programs/block_pass.rb:4 Object#call_both
 }
 fn map_all {
-b0:
-  unreachable
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 0
+  v4 = call.runtime array_with_capacity(v2, v3)
+  v5 = const 0
+  jump b1(v5, v0)
+b1(v7: I64, v6: Ptr):
+  v8 = array.len v0
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v0, v7
+  v11 = closure.get v1, 16
+  site.set s0
+  v12 = call.indirect v11(v1, v10)
+  array.push v4, v12
+  v13 = const 1
+  v14 = iadd.nsw v7, v13
+  jump b1(v14, v6)
+b3:
+  ret v4
+s0: tests/programs/block_pass.rb:8 Object#map_all
 }
 fn yield_pairs {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = const 2
+  v3 = closure.get v0, 16
+  site.set s0
+  call.indirect v3(v0, v1, v2)
+  v4 = const 3
+  v5 = const 4
+  v6 = closure.get v0, 16
+  site.set s1
+  call.indirect v6(v0, v4, v5)
+  ret
+s0: tests/programs/block_pass.rb:12 Object#yield_pairs
+s1: tests/programs/block_pass.rb:13 Object#yield_pairs
 }
 fn pass_pairs {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = const 2
+  v3 = closure.get v0, 16
+  site.set s0
+  call.indirect v3(v0, v1, v2)
+  v4 = const 3
+  v5 = const 4
+  v6 = closure.get v0, 16
+  site.set s1
+  call.indirect v6(v0, v4, v5)
+  jump b1
+b1:
+  ret
+s0: tests/programs/block_pass.rb:12 Object#yield_pairs < tests/programs/block_pass.rb:17 Object#pass_pairs
+s1: tests/programs/block_pass.rb:13 Object#yield_pairs < tests/programs/block_pass.rb:17 Object#pass_pairs
 }
 fn nest_value {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  site.set s0
+  v3 = call.indirect v2(v0, v1)
+  v4 = closure.get v0, 16
+  v5 = call.indirect v4(v0, v3)
+  ret v5
+s0: tests/programs/block_pass.rb:21 Object#nest_value
 }
 fn first_over {
-b0:
+b0(v0: I64, v1: Ptr):
+  v2 = const 5
+  v3 = const 10
+  v4 = const 15
+  v5 = const 3
+  v6 = const 0
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v2
+  array.init v7, 1, v3
+  array.init v7, 2, v4
+  v8 = const 0
+  jump b1(v8, v0)
+b1(v10: I64, v9: I64):
+  v11 = array.len v7
+  v12 = icmp.slt v10, v11
+  br v12, b2, b3
+b2:
+  v13 = array.get v7, v10
+  v14 = closure.get v1, 16
+  site.set s0
+  v15 = call.indirect v14(v1, v13)
+  v16 = icmp.sgt v15, v9
+  br v16, b4, b5
+b3:
+  v19 = const 0
+  ret v19
+b4:
+  ret v13
+b5:
+  jump b7
+b6:
   unreachable
+b7:
+  v17 = const 1
+  v18 = iadd.nsw v10, v17
+  jump b1(v18, v9)
+s0: tests/programs/block_pass.rb:25 block in Object#first_over < tests/programs/block_pass.rb:25 Array#each < tests/programs/block_pass.rb:25 Object#first_over
 }
 fn shadowed {
-b0:
-  unreachable
+b0(v0: Ptr):
+  v1 = const 24
+  v2 = const 7
+  v3 = const class []
+  v4 = call.runtime alloc(v1, v2, v3)
+  v5 = const f13
+  closure.set v4, 16, v5
+  v6 = const 1
+  v7 = closure.get v4, 16
+  site.set s0
+  v8 = call.indirect v7(v4, v6)
+  v9 = closure.get v0, 16
+  v10 = call.indirect v9(v0, v8)
+  ret v10
+s0: tests/programs/block_pass.rb:31 Object#shadowed
 }
 fn Coin#value {
 b0(v0: Ptr):
@@ -566,8 +682,25 @@ b0(v0: Ptr):
   ret
 }
 fn Basket#each {
-b0:
-  unreachable
+b0(v0: Ptr, v1: Ptr):
+  v2 = ivar.get v0, 16
+  v3 = const 0
+  jump b1(v3)
+b1(v4: I64):
+  v5 = array.len v2
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v2, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  call.indirect v8(v1, v7)
+  v9 = const 1
+  v10 = iadd.nsw v4, v9
+  jump b1(v10)
+b3:
+  ret
+s0: tests/programs/block_pass.rb:52 Basket#each
 }
 fn _PLEONlambda0$main {
 b0(v0: Ptr, v1: I64):

@@ -1,1 +1,4 @@
-tests/diagnostics/require_block.rb:3:1: error: `twice` takes a block, so it must be defined in the file that calls it
+tests/diagnostics/require_block.rb:4:3: error: `twice` is defined in another file and runs its block as a closure, so the block cannot `break` or `return` yet
+tests/diagnostics/require_block.rb:8:11: error: `twice` is defined in another file and runs its block as a closure, so the block cannot `break` or `return` yet
+tests/diagnostics/require_block.rb:12:22: error: `twice` is defined in another file and runs its block as a closure, so the block cannot `break` or `return` yet
+tests/diagnostics/require_block.rb:17:5: error: `twice` is defined in another file, so its block must be `{ ... }` outside a class or module, or `&` and a lambda, yet
