@@ -17,8 +17,8 @@ use inkwell::targets::{
 };
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
-    BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue,
-    InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
+    AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue,
+    FunctionValue, GlobalValue, InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
@@ -609,6 +609,13 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             Repr::I8 => self.ctx.i8_type().into(),
             Repr::Ptr | Repr::Raw => self.ptr(),
             Repr::None => return None,
+            // Not a named type: literal structs of the same fields are one type,
+            // so units agree without sharing declarations.
+            Repr::Tuple(t) => {
+                let fields: SmallVec<[BasicTypeEnum<'ctx>; 4]> =
+                    t.fields().iter().filter_map(|&r| self.ty(r)).collect();
+                self.ctx.struct_type(&fields, false).into()
+            }
         })
     }
 
@@ -1141,12 +1148,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn push_frame(&mut self, order: &[u32]) -> Result<(), String> {
         let roots = self.f.gc_roots();
         let mut n = 0;
-        self.slots = roots
-            .iter()
-            .map(|&r| {
+        self.slots = (roots.iter().enumerate())
+            .map(|(v, &r)| {
                 r.then(|| {
-                    n += 1;
-                    n - 1
+                    let pointers = self.f.value_reprs[v].pointers() as u32;
+                    n += pointers;
+                    n - pointers
                 })
             })
             .collect();
@@ -1180,7 +1187,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let ctx = self.unit.ctx;
         let ptr = self.unit.ptr();
         let i64t = ctx.i64_type();
-        let n = self.slots.iter().flatten().count() as u32;
+        let n: u32 = (self.slots.iter().enumerate())
+            .filter(|(_, s)| s.is_some())
+            .map(|(v, _)| self.f.value_reprs[v].pointers() as u32)
+            .sum();
         let top = self.unit.gc_top().as_pointer_value();
         let bd = self.b();
         let field = |i| bd.build_struct_gep(ty, frame, i, "").map_err(err);
@@ -1266,15 +1276,44 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         else {
             return Ok(());
         };
+        let mut words = SmallVec::<[BasicValueEnum<'ctx>; 4]>::new();
+        self.pointer_words(self.get(v)?, self.f.repr(v), &mut words)?;
         let i32t = self.unit.ctx.i32_type();
-        let at = [
-            i32t.const_zero(),
-            i32t.const_int(3, false),
-            i32t.const_int(u64::from(slot), false),
-        ];
-        // SAFETY: the slot index is below the frame's slot count.
-        let p = unsafe { self.b().build_in_bounds_gep(ty, frame, &at, "") }.map_err(err)?;
-        self.b().build_store(p, self.get(v)?).map_err(err)?;
+        for (i, w) in (slot..).zip(words) {
+            let at = [
+                i32t.const_zero(),
+                i32t.const_int(3, false),
+                i32t.const_int(u64::from(i), false),
+            ];
+            let p = unsafe { self.b().build_in_bounds_gep(ty, frame, &at, "") }.map_err(err)?;
+            self.b().build_store(p, w).map_err(err)?;
+        }
+        Ok(())
+    }
+
+    // Not the tuple itself: each pointer field takes a root slot of its own.
+    fn pointer_words(
+        &self,
+        v: BasicValueEnum<'ctx>,
+        repr: Repr,
+        out: &mut SmallVec<[BasicValueEnum<'ctx>; 4]>,
+    ) -> Result<(), String> {
+        match repr {
+            Repr::Ptr | Repr::Tagged => out.push(v),
+            Repr::Tuple(t) => {
+                for (i, &r) in t.fields().iter().enumerate() {
+                    if r.pointers() == 0 {
+                        continue;
+                    }
+                    let x = (self
+                        .b()
+                        .build_extract_value(v.into_struct_value(), i as u32, ""))
+                    .map_err(err)?;
+                    self.pointer_words(x, r, out)?;
+                }
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -1294,6 +1333,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ConstClass { dst, pointers } => {
                 let g = self.unit.class(pointers);
                 self.set(*dst, g.as_pointer_value());
+            }
+            Inst::TupleMake { dst, vals } => {
+                let ty = (self.unit.ty(self.f.repr(*dst)))
+                    .ok_or("a tuple without fields")?
+                    .into_struct_type();
+                let mut agg: AggregateValueEnum = ty.get_poison().into();
+                for (i, &v) in vals.iter().enumerate() {
+                    agg = (self.b().build_insert_value(agg, self.get(v)?, i as u32, ""))
+                        .map_err(err)?;
+                }
+                self.set(*dst, agg.as_basic_value_enum());
+            }
+            Inst::TupleGet { dst, tuple, index } => {
+                let agg = self.get(*tuple)?.into_struct_value();
+                let v = self.b().build_extract_value(agg, *index, "").map_err(err)?;
+                self.set(*dst, v);
             }
             Inst::ConstShape { dst, kinds } => {
                 let g = self.unit.shape(kinds);

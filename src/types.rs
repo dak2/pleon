@@ -576,7 +576,7 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
         let mut slot = 0;
         let mut pointers = Vec::new();
         for ivar in &mut class.ivars {
-            let Some(repr) = ivar.ty.value_repr() else {
+            let Some(repr) = ivar.ty.slot_repr() else {
                 continue;
             };
             if matches!(repr, Repr::Ptr | Repr::Tagged) {
@@ -1547,7 +1547,7 @@ fn union(
     if let Ty::Union(m) = &ty {
         // Not a member without a boxed form: the union could not hold it.
         if m.iter()
-            .any(|t| t.value_repr().is_some_and(|r| Boxed::of(r).is_none()))
+            .any(|t| t.slot_repr().is_some_and(|r| Boxed::of(r).is_none()))
         {
             let msg = format!("`{}` is not supported", env.ruby_name(&ty));
             return Err((location(node), msg));
@@ -1617,7 +1617,7 @@ fn location(node: &RbsNode<'_>) -> RBSLocationRange {
     )
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Repr {
     I64,
     F64,
@@ -1626,6 +1626,70 @@ pub enum Repr {
     Raw,
     Tagged,
     None,
+    // Not a pointer: a tuple in a local, param or return is one register per
+    // element. The id names its field reprs in `TupleRepr::fields`.
+    Tuple(TupleRepr),
+}
+
+#[derive(Clone, Copy)]
+pub struct TupleRepr(&'static Fields);
+
+// Not a bare slice: a reference to it is one word, which keeps `Repr` small.
+pub struct Fields(Box<[Repr]>);
+
+// Not derived: interned fields are equal exactly when they share an address.
+impl PartialEq for TupleRepr {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for TupleRepr {}
+
+impl std::hash::Hash for TupleRepr {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::ptr::from_ref(self.0).hash(state);
+    }
+}
+
+impl std::fmt::Debug for TupleRepr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.0.0.iter()).finish()
+    }
+}
+
+// Not per function: reprs compare by address, so equal fields must share one slice.
+static TUPLE_REPRS: std::sync::Mutex<Option<FxHashMap<&'static [Repr], &'static Fields>>> =
+    std::sync::Mutex::new(None);
+
+impl TupleRepr {
+    pub fn of(fields: &[Repr]) -> TupleRepr {
+        let mut guard = TUPLE_REPRS.lock().expect("tuple reprs");
+        let all = guard.get_or_insert_with(Default::default);
+        if let Some(&interned) = all.get(fields) {
+            return TupleRepr(interned);
+        }
+        let leaked: &'static Fields = Box::leak(Box::new(Fields(fields.into())));
+        all.insert(&leaked.0, leaked);
+        TupleRepr(leaked)
+    }
+
+    pub fn fields(self) -> &'static [Repr] {
+        &self.0.0
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<Repr>() <= 16);
+
+impl Repr {
+    // Not 1 for a tuple: each of its pointer fields takes a root slot.
+    pub fn pointers(self) -> usize {
+        match self {
+            Repr::Ptr | Repr::Tagged => 1,
+            Repr::Tuple(t) => t.fields().iter().map(|r| r.pointers()).sum(),
+            _ => 0,
+        }
+    }
 }
 
 const _: () = assert!(std::mem::size_of::<Ty>() <= 24);
@@ -1778,8 +1842,22 @@ impl Ty {
         }
     }
 
-    pub fn value_repr(&self) -> Option<Repr> {
+    // Not `repr` for nil: nil takes no slot at all.
+    pub fn slot_repr(&self) -> Option<Repr> {
         Some(self.repr()).filter(|&r| r != Repr::None)
+    }
+
+    // Not `repr`: that is the one word an array, hash, ivar or union slot
+    // holds, and a tuple there is a heap object.
+    pub fn value_repr(&self) -> Option<Repr> {
+        match self {
+            Ty::Tuple(elems) => {
+                let fields: SmallVec<[Repr; 4]> =
+                    elems.iter().map(Ty::value_repr).collect::<Option<_>>()?;
+                Some(Repr::Tuple(TupleRepr::of(&fields)))
+            }
+            _ => Some(self.repr()).filter(|&r| r != Repr::None),
+        }
     }
 
     // Not in written order: sorted and deduplicated, so equal unions compare equal.
@@ -1849,7 +1927,7 @@ impl Ty {
                 || matches!(t, Ty::Class(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || procs > 1
                 || tuples > 1
-                || t.value_repr().is_some_and(|r| Boxed::of(r).is_none())
+                || t.slot_repr().is_some_and(|r| Boxed::of(r).is_none())
             {
                 return true;
             }

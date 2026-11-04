@@ -609,6 +609,16 @@ pub enum Inst {
         dst: Value,
         kinds: Arc<[u32]>,
     },
+    // Not a heap object: a tuple value is its elements, one register each.
+    TupleMake {
+        dst: Value,
+        vals: Args,
+    },
+    TupleGet {
+        dst: Value,
+        tuple: Value,
+        index: u32,
+    },
     // nil of a union: a null `Ptr` or a `Tagged` 0.
     ConstNil {
         dst: Value,
@@ -937,6 +947,8 @@ impl Inst {
                 | Inst::ConstClass { .. }
                 | Inst::ConstShape { .. }
                 | Inst::ConstNil { .. }
+                | Inst::TupleMake { .. }
+                | Inst::TupleGet { .. }
                 | Inst::ConstFn { .. }
                 | Inst::ConstSite { .. }
                 | Inst::ExcPending { .. }
@@ -1009,6 +1021,8 @@ impl Inst {
             | Inst::ExcPending { dst }
             | Inst::ExcClass { dst }
             | Inst::ConstNil { dst }
+            | Inst::TupleMake { dst, .. }
+            | Inst::TupleGet { dst, .. }
             | Inst::Box { dst, .. }
             | Inst::IsNil { dst, .. }
             | Inst::ClassOf { dst, .. }
@@ -1095,7 +1109,9 @@ impl Inst {
                 | Inst::ExcClear
                 | Inst::Unreachable => (None, None, &[], &[]),
                 Inst::CallIndirect { callee, args, .. } => (Some(*callee), None, args, &[]),
+                Inst::TupleMake { vals, .. } => (None, None, vals, &[]),
                 Inst::BNot { a, .. }
+                | Inst::TupleGet { tuple: a, .. }
                 | Inst::HasBit { mask: a, .. }
                 | Inst::Box { val: a, .. }
                 | Inst::IsNil { val: a, .. }
@@ -1383,7 +1399,8 @@ impl Function {
                         return Err(format!("{b} branches to {} with different args", then_.0));
                     }
                 }
-                self.validate_types(inst)?;
+                self.validate_types(inst)
+                    .map_err(|e| format!("{b}: `{inst}`: {e}"))?;
                 if let Some(site) = inst.site() {
                     if site.0 as usize >= self.sites.len() {
                         return Err(format!("{b} names missing s{}", site.0));
@@ -1432,6 +1449,26 @@ impl Function {
                 }
             }
             Inst::ConstNil { dst } => self.nilable(*dst),
+            Inst::TupleMake { dst, vals } => {
+                let fields = self.tuple(*dst)?;
+                if fields.len() != vals.len() {
+                    return Err(format!(
+                        "{dst} has {} fields, made of {}",
+                        fields.len(),
+                        vals.len()
+                    ));
+                }
+                vals.iter()
+                    .zip(fields.iter())
+                    .try_for_each(|(&v, &r)| self.operand(v, r))
+            }
+            Inst::TupleGet { dst, tuple, index } => {
+                let fields = self.tuple(*tuple)?;
+                match fields.get(*index as usize) {
+                    Some(&r) => self.operand(*dst, r),
+                    None => Err(format!("{tuple} has no field {index}")),
+                }
+            }
             Inst::Box { dst, val, from } => {
                 self.operand(*val, from.repr())?;
                 self.operand(*dst, Repr::Tagged)
@@ -1510,10 +1547,18 @@ impl Function {
                 self.operand(*a, Repr::F64)?;
                 self.operand(*dst, Repr::I64)
             }
-            Inst::IvarGet { obj, .. }
-            | Inst::IvarSet { obj, .. }
-            | Inst::ClosureGet { obj, .. }
-            | Inst::ClosureSet { obj, .. } => self.operand(*obj, Repr::Ptr),
+            Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
+                if let Repr::Tuple(_) = self.known(*val)? {
+                    return Err(format!("{val} is a tuple value, which no slot holds"));
+                }
+                self.operand(*obj, Repr::Ptr)
+            }
+            Inst::IvarGet { dst, obj, .. } | Inst::ClosureGet { dst, obj, .. } => {
+                if let Repr::Tuple(_) = self.known(*dst)? {
+                    return Err(format!("{dst} is a tuple value, which no slot holds"));
+                }
+                self.operand(*obj, Repr::Ptr)
+            }
             Inst::ArrayFetch {
                 dst, arr, index, ..
             }
@@ -1625,6 +1670,13 @@ impl Function {
         }
     }
 
+    fn tuple(&self, v: Value) -> Result<&'static [Repr], String> {
+        match self.known(v)? {
+            Repr::Tuple(t) => Ok(t.fields()),
+            r => Err(format!("{v} is {r:?}, expected a tuple")),
+        }
+    }
+
     fn nilable(&self, v: Value) -> Result<(), String> {
         match self.known(v)? {
             Repr::Ptr | Repr::Tagged => Ok(()),
@@ -1711,7 +1763,7 @@ impl Function {
                     if statics.contains(v) {
                         continue;
                     }
-                    if matches!(self.value_reprs[v as usize], Repr::Ptr | Repr::Tagged) {
+                    if self.value_reprs[v as usize].pointers() > 0 {
                         roots[v as usize] = true;
                     }
                 }
@@ -2145,6 +2197,12 @@ impl fmt::Display for Inst {
                 f.write_str(")")
             }
             Inst::ConstNil { .. } => write!(f, "const nil"),
+            Inst::TupleMake { vals, .. } => {
+                f.write_str("tuple (")?;
+                list(f, vals)?;
+                f.write_str(")")
+            }
+            Inst::TupleGet { tuple, index, .. } => write!(f, "{tuple}.{index}"),
             Inst::Box { val, from, .. } => write!(f, "box.{} {val}", from.name()),
             Inst::Unbox { val, to, .. } => write!(f, "unbox.{} {val}", to.name()),
             Inst::IsNil { val, .. } => write!(f, "isnil {val}"),
@@ -2383,8 +2441,12 @@ pub fn lower_unit(
                 def,
                 &name,
             ),
-            (DefKind::Reader(offset), _) => accessor(info, &name, offset, false),
-            (DefKind::Writer(offset), _) => accessor(info, &name, offset, true),
+            (DefKind::Reader(offset) | DefKind::Writer(offset), _) => {
+                let writer = matches!(info.kind, DefKind::Writer(_));
+                let f = Function::new(name);
+                let cx = Lower::new(&checked.table, &unit_cx, top.clone(), f);
+                cx.accessor(info, offset, writer)
+            }
             (DefKind::Def, None) => unreachable!("a def has its node"),
         });
     }
@@ -2612,33 +2674,6 @@ fn lower_lambda<'pr>(
     cx.f
 }
 
-fn accessor(info: &DefInfo, name: &str, offset: Option<u32>, writer: bool) -> Function {
-    let mut f = Function::new(name);
-    let ty = &info.decl.sig.ret;
-    f.ret = ty.value_repr();
-    let obj = f.new_value(Repr::Ptr);
-    f.blocks[0].params.push(obj);
-    let value = match (writer, f.ret) {
-        (_, None) => None,
-        (true, Some(r)) => {
-            let val = f.new_value(r);
-            f.blocks[0].params.push(val);
-            if let Some(offset) = offset {
-                f.blocks[0].insts.push(Inst::IvarSet { obj, offset, val });
-            }
-            Some(val)
-        }
-        (false, Some(r)) => {
-            let dst = f.new_value(r);
-            let offset = offset.expect("an ivar with a value has a slot");
-            f.blocks[0].insts.push(Inst::IvarGet { dst, obj, offset });
-            Some(dst)
-        }
-    };
-    f.blocks[0].insts.push(Inst::Return { value });
-    f
-}
-
 fn lower_def<'pr>(
     table: &TypeTable,
     unit: &UnitCx<'_, 'pr>,
@@ -2826,6 +2861,21 @@ const RANGE_FIRST: u32 = 16;
 const RANGE_LAST: u32 = 24;
 const RANGE_MAX: u32 = 32;
 const TUPLE_BASE: u32 = 16;
+
+// Not one word for a tuple: laid out flat, each element takes its own.
+fn flat_len(repr: Repr) -> u32 {
+    match repr {
+        Repr::Tuple(t) => t.fields().iter().map(|&r| flat_len(r)).sum(),
+        _ => 1,
+    }
+}
+
+fn flat_words(repr: Repr) -> SmallVec<[Repr; 4]> {
+    match repr {
+        Repr::Tuple(t) => t.fields().iter().flat_map(|&r| flat_words(r)).collect(),
+        r => smallvec![r],
+    }
+}
 
 fn tuple_offset(i: usize) -> u32 {
     TUPLE_BASE + 8 * i as u32
@@ -3209,6 +3259,9 @@ struct Lower<'a, 'pr> {
     // The class a raise being pushed is known to have.
     raising: Option<Known>,
     preset: FxHashMap<NodeId, Option<Value>>,
+    // Not boxed again: a tuple read from a slot keeps its box, which a
+    // store reuses, since tuples have no identity.
+    boxes: FxHashMap<Value, Value>,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
@@ -3245,7 +3298,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             propagate: None,
             raising: None,
             preset: FxHashMap::default(),
+            boxes: FxHashMap::default(),
         }
+    }
+
+    fn accessor(mut self, info: &DefInfo, offset: Option<u32>, writer: bool) -> Function {
+        let ty = &info.decl.sig.ret;
+        self.f.ret = ty.value_repr();
+        let obj = self.f.param(Repr::Ptr);
+        let v = match (writer, self.f.ret) {
+            (_, None) => None,
+            (true, Some(repr)) => {
+                let val = self.f.param(repr);
+                if let Some(offset) = offset {
+                    let word = self.slot_word(val, ty);
+                    self.push(Inst::IvarSet {
+                        obj,
+                        offset,
+                        val: word,
+                    });
+                }
+                Some(val)
+            }
+            (false, Some(_)) => {
+                let offset = offset.expect("an ivar with a value has a slot");
+                Some(self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset }))
+            }
+        };
+        self.finish(v);
+        self.f
     }
 
     fn finish(&mut self, value: Option<Value>) {
@@ -4043,6 +4124,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.value(repr, inst)
     }
 
+    // Not `value`: a slot holds a tuple boxed, and the value is its registers.
+    fn slot_value(&mut self, ty: &Ty, inst: impl FnOnce(Value) -> Inst) -> Value {
+        let v = self.value(ty.repr(), inst);
+        self.slot_read(v, ty)
+    }
+
     fn ty(&self, node: &Node<'pr>) -> &'a Ty {
         if let Some(paren) = node.as_parentheses_node() {
             return self.ty(&front::inner(&paren).expect("validated parentheses"));
@@ -4056,10 +4143,43 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Some(Var::Nil) => None,
             Some(Var::Cell(obj)) => {
                 let repr = ty.value_repr()?;
-                let offset = CELL_SLOT;
-                Some(self.value(repr, |dst| Inst::IvarGet { dst, obj, offset }))
+                Some(self.load_flat(obj, CELL_SLOT, repr))
             }
             _ => unreachable!("checked local is assigned"),
+        }
+    }
+
+    // Not boxed: a tuple in a cell takes one word per element.
+    fn load_flat(&mut self, obj: Value, offset: u32, repr: Repr) -> Value {
+        let Repr::Tuple(t) = repr else {
+            return self.value(repr, |dst| Inst::IvarGet { dst, obj, offset });
+        };
+        let mut at = offset;
+        let vals: Args = (t.fields().iter())
+            .map(|&r| {
+                let v = self.load_flat(obj, at, r);
+                at += 8 * flat_len(r);
+                v
+            })
+            .collect();
+        self.value(repr, |dst| Inst::TupleMake { dst, vals })
+    }
+
+    fn store_flat(&mut self, obj: Value, offset: u32, val: Value) {
+        let repr = self.f.repr(val);
+        let Repr::Tuple(t) = repr else {
+            self.push(Inst::IvarSet { obj, offset, val });
+            return;
+        };
+        let mut at = offset;
+        for (i, &r) in t.fields().iter().enumerate() {
+            let x = self.value(r, |dst| Inst::TupleGet {
+                dst,
+                tuple: val,
+                index: i as u32,
+            });
+            self.store_flat(obj, at, x);
+            at += 8 * flat_len(r);
         }
     }
 
@@ -4072,11 +4192,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let traced: Arc<[u32]> = Arc::from([0]);
         let untraced: Arc<[u32]> = Arc::from([]);
         for (name, ty) in cells {
-            let pointers = match ty.value_repr() {
-                Some(Repr::Ptr | Repr::Tagged) => Arc::clone(&traced),
-                _ => Arc::clone(&untraced),
+            let (pointers, words) = match ty.value_repr() {
+                Some(Repr::Ptr | Repr::Tagged) => (Arc::clone(&traced), 1),
+                // Not boxed: a tuple's elements sit in the cell, one word each.
+                Some(r @ Repr::Tuple(_)) => {
+                    let words = flat_words(r);
+                    let pointers = (0..).zip(&words).filter(|(_, w)| w.pointers() > 0);
+                    (pointers.map(|(i, _)| i).collect(), words.len() as i64)
+                }
+                _ => (Arc::clone(&untraced), 1),
             };
-            let size = i64::from(CELL_SLOT) + 8;
+            let size = i64::from(CELL_SLOT) + 8 * words;
             let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
             let class = i64::from(pleon_runtime::CLASS_CELL);
             let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
@@ -4095,8 +4221,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn set_var(&mut self, name: &[u8], v: Option<Value>) {
         if let Some(&Var::Cell(obj)) = self.index.get(name).and_then(|&i| self.vars.get(i)) {
             if let Some(val) = v {
-                let offset = CELL_SLOT;
-                self.push(Inst::IvarSet { obj, offset, val });
+                self.store_flat(obj, CELL_SLOT, val);
             }
             return;
         }
@@ -4137,8 +4262,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     // Widens a value to a union that holds its type.
     fn coerce(&mut self, v: Option<Value>, from: &Ty, to: &Ty) -> Option<Value> {
+        let from_repr = from.value_repr();
+        if from_repr.is_some() && from_repr == to.value_repr() {
+            return v;
+        }
+        let v = v.map(|v| self.slot_word(v, from));
+        self.coerce_slot(v, from, to)
+    }
+
+    // Not `coerce`: the value is a slot's word, where a tuple is already boxed.
+    fn coerce_slot(&mut self, v: Option<Value>, from: &Ty, to: &Ty) -> Option<Value> {
+        let from_repr = from.value_repr();
+        if from_repr.is_some() && from_repr == to.value_repr() {
+            return v.map(|v| self.slot_read(v, from));
+        }
         let repr = to.repr();
-        let from = match (v, from.value_repr()) {
+        let from = match (v, from_repr.map(|_| from.repr())) {
             (Some(v), Some(r)) if r == repr => return Some(v),
             (Some(v), Some(r)) => (v, r),
             _ => return Some(self.value(repr, |dst| Inst::ConstNil { dst })),
@@ -4150,17 +4289,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     // Narrows a value to a member, or a smaller union, that it is known to hold.
     fn unbox(&mut self, v: Option<Value>, wide: &Ty, narrow: &Ty) -> Option<Value> {
-        let to = narrow.value_repr()?;
+        let value = narrow.value_repr()?;
         let v = v.expect("a union has a run-time value");
-        if wide.repr() == to {
+        if wide.value_repr() == Some(value) {
             return Some(v);
         }
+        let to = narrow.repr();
+        if wide.repr() == to {
+            return Some(self.slot_read(v, narrow));
+        }
         let boxed = Boxed::of(to).expect("`types::union` admits only boxable members");
-        Some(self.value(to, |dst| Inst::Unbox {
+        let v = self.value(to, |dst| Inst::Unbox {
             dst,
             val: v,
             to: boxed,
-        }))
+        });
+        Some(self.slot_read(v, narrow))
     }
 
     // A condition as bool: nil and false are false.
@@ -4290,7 +4434,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(w) = node.as_instance_variable_write_node() {
             let v = self.expr(&w.value());
-            self.ivar_set(node, v);
+            self.ivar_set(node, v, self.ty(&w.value()));
             return v;
         }
         if let Some(w) = node.as_index_operator_write_node() {
@@ -4300,7 +4444,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let recv = self.ivar_get(node).expect("checked Integer ivar");
             let arg = self.expr(&w.value());
             let v = self.call_resolved(node, smallvec![recv], &[arg]);
-            self.ivar_set(node, v);
+            self.ivar_set(node, v, &Ty::Int);
             return v;
         }
         if node.as_self_node().is_some() {
@@ -4870,7 +5014,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let repr = self.ty(node).value_repr();
         let ret = &table.calls[&NodeId::of(node)].sig.ret;
         let out_elem = match ret {
-            Ty::Array(e) => Some((e.repr(), e.array_elem_kind())),
+            Ty::Array(e) => Some((e.value_repr().unwrap_or(Repr::None), e.array_elem_kind())),
+            _ => None,
+        };
+        let out_ty = match ret {
+            Ty::Array(e) => Some(&**e),
             _ => None,
         };
         let sink = self.push_sink(node);
@@ -4906,7 +5054,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .and_then(|c| c.receiver())
             .expect("an iterator has a receiver"))
         {
-            let (key_repr, value_repr) = (kv.0.repr(), kv.1.repr());
+            let (key_ty, value_ty) = (&kv.0, &kv.1);
             let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
             self.counted_loop(
                 &Assigned::of(block, self.blk()),
@@ -4927,15 +5075,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         hash: recv,
                         index: i,
                     });
-                    let word = |cx: &mut Self, word, repr| {
-                        cx.value(repr, |dst| Inst::EntryGet { dst, entry, word })
+                    let word = |cx: &mut Self, word, ty: &Ty| {
+                        cx.slot_value(ty, |dst| Inst::EntryGet { dst, entry, word })
                     };
                     let yielded: SmallVec<[Option<Value>; 2]> = match method {
                         MethodId::HASH_EACH => {
-                            smallvec![Some(word(cx, 0, key_repr)), Some(word(cx, 1, value_repr))]
+                            smallvec![Some(word(cx, 0, key_ty)), Some(word(cx, 1, value_ty))]
                         }
-                        MethodId::HASH_EACH_KEY => smallvec![Some(word(cx, 0, key_repr))],
-                        _ => smallvec![Some(word(cx, 1, value_repr))],
+                        MethodId::HASH_EACH_KEY => smallvec![Some(word(cx, 0, key_ty))],
+                        _ => smallvec![Some(word(cx, 1, value_ty))],
                     };
                     cx.run_block(block, &yielded, None, sink, &scope);
                 },
@@ -4966,6 +5114,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             unreachable!("checked Array receiver")
         };
         let elem_repr = elem.repr();
+        let elem_ty = &**elem;
         let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
         // Not the length on entry: like Ruby, the block may grow the array,
         // and the loop runs to its current end.
@@ -4983,11 +5132,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 })
             },
             |cx, i| {
-                let x = cx.value(elem_repr, |dst| Inst::ArrayGet {
+                let raw = cx.value(elem_repr, |dst| Inst::ArrayGet {
                     dst,
                     arr: recv,
                     index: i,
                 });
+                let x = cx.slot_read(raw, elem_ty);
                 let value = match method {
                     MethodId::ARRAY_MAP => out_elem.map(|(r, _)| r),
                     MethodId::ARRAY_SELECT => Some(Repr::I8),
@@ -5000,12 +5150,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 match (method, result) {
                     (MethodId::ARRAY_MAP, Some(arr)) => {
                         let val = v.expect("checked storable block value");
+                        let val = cx.slot_word(val, out_ty.expect("checked map returns an Array"));
                         cx.push(Inst::ArrayPush { arr, val });
                     }
                     (MethodId::ARRAY_SELECT, Some(arr)) => {
                         let (keep, cont) = cx.split(v.expect("checked bool block value"));
                         cx.cur = keep;
-                        cx.push(Inst::ArrayPush { arr, val: x });
+                        cx.push(Inst::ArrayPush { arr, val: raw });
                         cx.push(Inst::Jump {
                             target: cont,
                             args: smallvec![],
@@ -5314,7 +5465,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 |cx, i| {
                     let value = match method {
                         MethodId::ARRAY_MAP => match ret {
-                            Ty::Array(e) => Some(e.repr()),
+                            Ty::Array(e) => e.value_repr(),
                             _ => None,
                         },
                         MethodId::ARRAY_SELECT => Some(Repr::I8),
@@ -5327,6 +5478,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     match (method, result) {
                         (MethodId::ARRAY_MAP, Some(arr)) => {
                             let val = v.expect("checked storable block value");
+                            let val = match ret {
+                                Ty::Array(e) => cx.slot_word(val, e),
+                                _ => val,
+                            };
                             cx.push(Inst::ArrayPush { arr, val });
                         }
                         (MethodId::ARRAY_SELECT, Some(arr)) => {
@@ -5375,12 +5530,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let assoc = e.as_assoc_node().expect("validated hash element");
             let key = self.expr(&assoc.key()).expect("a key has a value");
             let val = self.expr(&assoc.value()).expect("a value has a value");
-            self.hash_store(h, k, key, val);
+            self.hash_store(h, (k, v), key, val);
         }
         h
     }
 
-    fn hash_store(&mut self, hash: Value, key_ty: &Ty, key: Value, val: Value) {
+    fn hash_store(&mut self, hash: Value, (key_ty, val_ty): (&Ty, &Ty), key: Value, val: Value) {
+        let key = self.slot_word(key, key_ty);
+        let val = self.slot_word(val, val_ty);
         let func = match key_ty.repr() {
             Repr::Ptr => RuntimeFn::HashInsertObj,
             _ => RuntimeFn::HashInsert,
@@ -5451,12 +5608,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::HASH_SET => {
                 let (key, val) = (operands[1], operands[2]);
-                self.hash_store(hash, k, key, val);
+                self.hash_store(hash, (k, v), key, val);
                 return Some(val);
             }
             _ => {}
         }
-        let key = operands[1];
+        let key = self.slot_word(operands[1], k);
         let (find, error) = match k.repr() {
             Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
             _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
@@ -5492,7 +5649,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 args: smallvec![hash, index],
             });
         }
-        let x = self.coerce(Some(x), v, out);
+        let x = self.coerce_slot(Some(x), v, out);
         let hit = self.arm(x, before);
         self.cur = e;
         let miss = match (method, overload) {
@@ -5568,7 +5725,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Some(b) => Assigned::of(b, self.blk()),
             None => Assigned(FxHashSet::default(), false, None),
         };
-        let fill = args.get(1).copied().flatten();
+        let fill = (args.get(1).copied().flatten()).map(|v| self.slot_word(v, elem));
         let elem_repr = elem.value_repr();
         let data = block
             .is_none()
@@ -5590,6 +5747,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     let val = cx.run_block(b, &[Some(i)], elem_repr, sink, &scope);
                     if cx.live {
                         let val = val.expect("checked element with a value");
+                        let val = cx.slot_word(val, elem);
                         cx.push(Inst::ArraySet { arr, index: i, val });
                         let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
                         let len = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: one });
@@ -5635,7 +5793,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let elements = array.elements();
         let vals: SmallVec<[Value; 8]> = elements
             .iter()
-            .map(|e| self.expr(&e).expect("checked element with a value"))
+            .map(|e| {
+                let v = self.expr(&e).expect("checked element with a value");
+                self.slot_word(v, elem)
+            })
             .collect();
         let len = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
@@ -5741,13 +5902,33 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         None
     }
 
-    // Not an Array: a tuple's shape is static, so it needs no length or capacity.
+    // Not a heap object: a tuple value is its elements, one register each.
     fn tuple_new(&mut self, ty: &Ty, vals: &[Value]) -> Value {
+        let repr = ty.value_repr().expect("a tuple has a value");
+        self.value(repr, |dst| Inst::TupleMake {
+            dst,
+            vals: vals.iter().copied().collect(),
+        })
+    }
+
+    // Not an Array: a tuple's shape is static, so it needs no length or
+    // capacity. Only a slot that holds one word gets one: an element, a
+    // hash entry, an ivar, a union or a runtime argument.
+    fn box_tuple(&mut self, t: Value, ty: &Ty) -> Value {
+        if let Some(&obj) = self.boxes.get(&t) {
+            return obj;
+        }
         let Ty::Tuple(ts) = ty else {
             unreachable!("a tuple type")
         };
         let kinds: Arc<[u32]> = (ts.iter())
             .map(|t| t.array_elem_kind().expect("checked storable"))
+            .collect();
+        let parts: SmallVec<[Value; 4]> = (ts.iter().enumerate())
+            .map(|(i, e)| {
+                let x = self.tuple_get(t, i, e).expect("checked storable");
+                self.slot_word(x, e)
+            })
             .collect();
         let size = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
@@ -5763,11 +5944,43 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::Alloc,
             args: smallvec![size, class, shape],
         });
-        for (i, &val) in vals.iter().enumerate() {
+        for (i, val) in parts.into_iter().enumerate() {
             let offset = tuple_offset(i);
             self.push(Inst::IvarSet { obj, offset, val });
         }
         obj
+    }
+
+    fn unbox_tuple(&mut self, obj: Value, ty: &Ty) -> Value {
+        let Ty::Tuple(ts) = ty else {
+            unreachable!("a tuple type")
+        };
+        let vals: SmallVec<[Value; 4]> = (ts.iter().enumerate())
+            .map(|(i, e)| {
+                let offset = tuple_offset(i);
+                let x = self.value(e.repr(), |dst| Inst::IvarGet { dst, obj, offset });
+                self.slot_read(x, e)
+            })
+            .collect();
+        let t = self.tuple_new(ty, &vals);
+        self.boxes.insert(t, obj);
+        t
+    }
+
+    // Not boxed twice: a value that is already a slot's word stays as it is.
+    fn slot_word(&mut self, v: Value, ty: &Ty) -> Value {
+        match (ty, self.f.repr(v)) {
+            (Ty::Tuple(_), Repr::Tuple(_)) => self.box_tuple(v, ty),
+            _ => v,
+        }
+    }
+
+    // Not loaded twice: a value that is already a tuple stays as it is.
+    fn slot_read(&mut self, v: Value, ty: &Ty) -> Value {
+        match (ty, self.f.repr(v)) {
+            (Ty::Tuple(_), Repr::Ptr) => self.unbox_tuple(v, ty),
+            _ => v,
+        }
     }
 
     // Not one runtime call: like CRuby, `puts` flattens the tuple into a line per slot.
@@ -5803,10 +6016,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .collect()
     }
 
-    fn tuple_get(&mut self, obj: Value, i: usize, ty: &Ty) -> Option<Value> {
-        let offset = tuple_offset(i);
+    fn tuple_get(&mut self, tuple: Value, i: usize, ty: &Ty) -> Option<Value> {
         let repr = ty.value_repr()?;
-        Some(self.value(repr, |dst| Inst::IvarGet { dst, obj, offset }))
+        Some(self.value(repr, |dst| Inst::TupleGet {
+            dst,
+            tuple,
+            index: i as u32,
+        }))
     }
 
     // Not `==` through the runtime: the shape is static, so each slot
@@ -5902,6 +6118,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     .expect("both arms are live")
             }
             t if t.repr() == Repr::Tagged => call(self, RuntimeFn::InspectTagged, v),
+            Ty::Tuple(_) => {
+                let obj = self.box_tuple(v, ty);
+                call(self, RuntimeFn::InspectObj, obj)
+            }
             _ => call(self, RuntimeFn::InspectObj, v),
         }
     }
@@ -6036,15 +6256,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
         let offset = *self.table.ivars.get(&NodeId::of(node))?;
         let obj = self.self_val.expect("checked ivar inside a class");
-        Some(self.node_value(node, |dst| Inst::IvarGet { dst, obj, offset }))
+        Some(self.slot_value(self.ty(node), |dst| Inst::IvarGet { dst, obj, offset }))
     }
 
-    fn ivar_set(&mut self, node: &Node<'pr>, val: Option<Value>) {
+    // Not the ivar's type: `ty` is the value's, so a tuple value is boxed.
+    fn ivar_set(&mut self, node: &Node<'pr>, val: Option<Value>, ty: &Ty) {
         let Some(&offset) = self.table.ivars.get(&NodeId::of(node)) else {
             return;
         };
         let obj = self.self_val.expect("checked ivar inside a class");
-        let val = val.expect("checked ivar value");
+        let mut val = val.expect("checked ivar value");
+        if let Repr::Tuple(_) = self.f.repr(val) {
+            val = self.slot_word(val, ty);
+        }
         self.push(Inst::IvarSet { obj, offset, val });
     }
 
@@ -6126,13 +6350,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let site = self.raise_site(None);
                 if self.rescue {
                     let at = self.checked_index(arr, index, site);
-                    return Some(self.node_value(node, |dst| Inst::ArrayGet {
+                    return Some(self.slot_value(self.ty(node), |dst| Inst::ArrayGet {
                         dst,
                         arr,
                         index: at,
                     }));
                 }
-                return Some(self.node_value(node, |dst| Inst::ArrayFetch {
+                return Some(self.slot_value(self.ty(node), |dst| Inst::ArrayFetch {
                     dst,
                     arr,
                     index,
@@ -6223,7 +6447,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 };
                 let parts = self.tuple_parts(operands[0], ts);
                 let vals: SmallVec<[Value; 4]> = (parts.into_iter().zip(ts))
-                    .map(|(v, t)| self.coerce(v, t, elem).expect("an element has a value"))
+                    .map(|(v, t)| {
+                        let v = self.coerce(v, t, elem).expect("an element has a value");
+                        self.slot_word(v, elem)
+                    })
                     .collect();
                 let kind = elem.array_elem_kind().expect("checked storable");
                 let len = self.value(Repr::I64, |dst| Inst::ConstInt {
@@ -6285,6 +6512,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::ARRAY_PUSH => {
                 let (arr, val) = (operands[0], operands[1]);
+                let Ty::Array(elem) = self.ty(&call_receiver(node)) else {
+                    unreachable!("checked Array receiver")
+                };
+                let val = self.slot_word(val, elem);
                 self.push(Inst::ArrayPush { arr, val });
                 return Some(arr);
             }
@@ -6940,8 +7171,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn array_set(&mut self, node: &Node<'pr>, operands: &[Value]) -> Value {
         let (arr, index, val) = (operands[0], operands[1], operands[2]);
         let recv = call_receiver(node);
-        let pad = matches!(self.ty(&recv), Ty::Array(e) if e.has_nil());
-        self.array_store(arr, index, val, pad);
+        let Ty::Array(elem) = self.ty(&recv) else {
+            unreachable!("checked Array receiver")
+        };
+        let slot = self.slot_word(val, elem);
+        self.array_store(arr, index, slot, elem.has_nil());
         val
     }
 
@@ -7069,7 +7303,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         site,
                     }),
                 };
-                let cur = self.value(elem.repr(), |dst| Inst::ArrayGet {
+                let cur = self.slot_value(elem, |dst| Inst::ArrayGet {
                     dst,
                     arr: recv,
                     index: at,
@@ -7080,14 +7314,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let v = self
                     .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked element with a value");
+                let val = self.slot_word(v, elem);
                 if self.clobbers == before {
                     self.push(Inst::ArraySet {
                         arr: recv,
                         index: at,
-                        val: v,
+                        val,
                     });
                 } else {
-                    self.array_store(recv, key, v, false);
+                    self.array_store(recv, key, val, false);
                 }
                 Some(v)
             }
@@ -7097,6 +7332,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
                     _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
                 };
+                let key = self.slot_word(key, k);
                 let index = self.value(Repr::I64, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func: find,
@@ -7124,7 +7360,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     hash: recv,
                     index,
                 });
-                let cur = self.value(v_ty.repr(), |dst| Inst::EntryGet {
+                let cur = self.slot_value(v_ty, |dst| Inst::EntryGet {
                     dst,
                     entry,
                     word: 1,
@@ -7136,13 +7372,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked value with a value");
                 if self.clobbers == before {
+                    let val = self.slot_word(v, v_ty);
                     self.push(Inst::EntrySet {
                         entry,
                         word: 1,
-                        val: v,
+                        val,
                     });
                 } else {
-                    self.hash_store(recv, k, key, v);
+                    self.hash_store(recv, (k, v_ty), key, v);
                 }
                 Some(v)
             }
@@ -7222,7 +7459,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if pop {
             self.push(Inst::ArraySetLen { arr, len: index });
         }
-        let x = self.coerce(Some(x), elem, opt);
+        let x = self.coerce_slot(Some(x), elem, opt);
         let hit = self.arm(x, before);
         self.cur = e;
         let nil = match opt.has_nil() {
@@ -7441,7 +7678,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             unreachable!("checked rest")
         };
         let vals: SmallVec<[Value; 4]> = (items.iter())
-            .map(|(v, ty)| self.coerce(*v, ty, elem).expect("checked storable"))
+            .map(|(v, ty)| {
+                let v = self.coerce(*v, ty, elem).expect("checked storable");
+                self.slot_word(v, elem)
+            })
             .collect();
         let kind = elem.array_elem_kind().expect("checked storable");
         let len = vals.len() as i64;
@@ -7482,7 +7722,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(to) => self.coerce(v, &ty, to),
                 None => v,
             };
-            self.ivar_set(target, v);
+            self.ivar_set(target, v, &ty);
         } else {
             let (recv, index) = places[&id];
             self.preset.insert(id, v);
@@ -8156,8 +8396,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn array_get(&mut self, arr: Value, index: Value, elem: &Ty) -> Option<Value> {
-        let repr = elem.value_repr()?;
-        Some(self.value(repr, |dst| Inst::ArrayGet { dst, arr, index }))
+        elem.value_repr()?;
+        Some(self.slot_value(elem, |dst| Inst::ArrayGet { dst, arr, index }))
     }
 
     fn tuple_pat_parts(
@@ -8192,9 +8432,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn hash_value(&mut self, hash: Value, index: Value, v: &Ty) -> Option<Value> {
-        let repr = v.value_repr()?;
+        v.value_repr()?;
         let entry = self.value(Repr::Raw, |dst| Inst::HashEntry { dst, hash, index });
-        Some(self.value(repr, |dst| Inst::EntryGet {
+        Some(self.slot_value(v, |dst| Inst::EntryGet {
             dst,
             entry,
             word: 1,

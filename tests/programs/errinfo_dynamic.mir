@@ -11,7 +11,7 @@ b2:
   v2 = const "outer"
   v3 = const 1
   v4 = const 40
-  v5 = const 133
+  v5 = const 134
   v6 = const class [0, 1, 2]
   v7 = call.runtime alloc(v4, v5, v6)
   ivar.set v7, 16, v2
@@ -26,7 +26,7 @@ b5:
   unreachable
 b6:
   v9 = exc.class
-  v10 = const 102
+  v10 = const 103
   v11 = const 38
   v12 = isub.wrap v9, v10
   v13 = icmp.ult v12, v11
@@ -69,7 +69,7 @@ b14:
   v31 = const "inner"
   v32 = const 1
   v33 = const 40
-  v34 = const 124
+  v34 = const 125
   v35 = const class [0, 1, 2]
   v36 = call.runtime alloc(v33, v34, v35)
   ivar.set v36, 16, v31
@@ -88,7 +88,7 @@ b18:
   unreachable
 b19:
   v38 = exc.class
-  v39 = const 102
+  v39 = const 103
   v40 = const 38
   v41 = isub.wrap v38, v39
   v42 = icmp.ult v41, v40
@@ -147,7 +147,7 @@ b34:
   jump b45
 b35:
   v53 = exc.class
-  v54 = const 116
+  v54 = const 117
   v55 = const 2
   v56 = isub.wrap v53, v54
   v57 = icmp.ult v56, v55
@@ -208,7 +208,7 @@ b49:
   unreachable
 b50:
   v74 = exc.class
-  v75 = const 102
+  v75 = const 103
   v76 = const 38
   v77 = isub.wrap v74, v75
   v78 = icmp.ult v77, v76
@@ -238,7 +238,7 @@ b57:
   v83 = const "modifier"
   v84 = const 1
   v85 = const 40
-  v86 = const 133
+  v86 = const 134
   v87 = const class [0, 1, 2]
   v88 = call.runtime alloc(v85, v86, v87)
   ivar.set v88, 16, v83
@@ -251,7 +251,7 @@ b59:
   unreachable
 b60:
   v90 = exc.class
-  v91 = const 102
+  v91 = const 103
   v92 = const 38
   v93 = isub.wrap v90, v91
   v94 = icmp.ult v93, v92
@@ -344,7 +344,7 @@ b0:
   v0 = const "x"
   v1 = const 1
   v2 = const 40
-  v3 = const 133
+  v3 = const 134
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -357,7 +357,7 @@ b2:
   unreachable
 b3:
   v7 = exc.class
-  v8 = const 102
+  v8 = const 103
   v9 = const 38
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9
@@ -375,7 +375,7 @@ b7:
   v14 = const "y"
   v15 = const 1
   v16 = const 40
-  v17 = const 116
+  v17 = const 117
   v18 = const class [0, 1, 2]
   v19 = call.runtime alloc(v16, v17, v18)
   ivar.set v19, 16, v14

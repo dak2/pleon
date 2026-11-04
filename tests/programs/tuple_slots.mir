@@ -1,0 +1,909 @@
+fn main {
+b0:
+  v0 = const 32
+  v1 = const 8
+  v2 = const class [1]
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 0
+  v5 = const ""
+  v6 = tuple (v4, v5)
+  v7 = const 5
+  v8 = const 0
+  jump b1(v8, v6)
+b1(v10: I64, v9: Tuple([I64, Ptr])):
+  v11 = icmp.slt v10, v7
+  br v11, b2, b3
+b2:
+  v12 = v9.0
+  v13 = v9.1
+  v15 = iadd.ovf v12, v10 else b4
+  v16 = call.runtime int_to_s(v10)
+  v17 = call.runtime str_concat(v13, v16)
+  v18 = tuple (v15, v17)
+  v19 = const 1
+  v20 = iadd.nsw v10, v19
+  jump b1(v20, v18)
+b3:
+  v21 = v9.0
+  v22 = v9.1
+  v23 = const 32
+  v24 = const 9
+  v25 = const shape [0, 2]
+  v26 = call.runtime alloc(v23, v24, v25)
+  ivar.set v26, 16, v21
+  ivar.set v26, 24, v22
+  v27 = call.runtime inspect_obj(v26)
+  call.runtime puts_str(v27)
+  v28 = const 1
+  v29 = const "kept"
+  v30 = tuple (v28, v29)
+  v31 = const 0
+  v32 = const 2
+  v33 = call.runtime array_new(v31, v32)
+  v34 = const 2000
+  v35 = const 0
+  jump b5(v35)
+b4:
+  v14 = const s0
+  call.runtime integer_overflow(v14)
+  unreachable
+b5(v36: I64):
+  v37 = icmp.slt v36, v34
+  br v37, b6, b7
+b6:
+  v38 = const "s"
+  v39 = const 1
+  v40 = call.runtime strbuf_new(v39)
+  call.runtime strbuf_push_str(v40, v38)
+  call.runtime strbuf_push_int(v40, v36)
+  v41 = call.runtime strbuf_finish(v40)
+  array.push v33, v41
+  v42 = const 1
+  v43 = iadd.nsw v36, v42
+  jump b5(v43)
+b7:
+  v44 = v30.0
+  v45 = v30.1
+  v46 = const 32
+  v47 = const 9
+  v48 = const shape [0, 2]
+  v49 = call.runtime alloc(v46, v47, v48)
+  ivar.set v49, 16, v44
+  ivar.set v49, 24, v45
+  v50 = call.runtime inspect_obj(v49)
+  call.runtime puts_str(v50)
+  v51 = array.len v33
+  call.runtime puts_i64(v51)
+  v52 = const 0
+  v53 = const 4
+  v54 = call.runtime array_new(v52, v53)
+  v55 = const "b"
+  v56 = const 2
+  v57 = tuple (v55, v56)
+  v58 = v57.0
+  v59 = v57.1
+  v60 = const 32
+  v61 = const 9
+  v62 = const shape [2, 0]
+  v63 = call.runtime alloc(v60, v61, v62)
+  ivar.set v63, 16, v58
+  ivar.set v63, 24, v59
+  array.push v54, v63
+  v64 = const "a"
+  v65 = const 1
+  v66 = tuple (v64, v65)
+  v67 = v66.0
+  v68 = v66.1
+  v69 = const 32
+  v70 = const 9
+  v71 = const shape [2, 0]
+  v72 = call.runtime alloc(v69, v70, v71)
+  ivar.set v72, 16, v67
+  ivar.set v72, 24, v68
+  array.push v54, v72
+  v73 = const 2
+  v74 = const "c"
+  v75 = const 3
+  v76 = tuple (v74, v75)
+  v77 = v76.0
+  v78 = v76.1
+  v79 = const 32
+  v80 = const 9
+  v81 = const shape [2, 0]
+  v82 = call.runtime alloc(v79, v80, v81)
+  ivar.set v82, 16, v77
+  ivar.set v82, 24, v78
+  v83 = array.len v54
+  v84 = icmp.ult v73, v83
+  br v84, b8, b9
+b8:
+  array.set v54, v73, v82
+  jump b16
+b9:
+  v85 = icmp.eq v73, v83
+  br v85, b10, b11
+b10:
+  array.push v54, v82
+  jump b15
+b11:
+  v86 = const 0
+  v87 = icmp.slt v73, v86
+  br v87, b12, b13
+b12:
+  v88 = iadd.nsw v73, v83
+  v89 = icmp.ult v88, v83
+  br v89, b14, b13
+b13:
+  v90 = const 0
+  v91 = const s1
+  v92 = call.runtime array_slot(v54, v73, v90, v91)
+  slot.set v92, v82
+  jump b15
+b14:
+  array.set v54, v88, v82
+  jump b15
+b15:
+  jump b16
+b16:
+  v93 = call.runtime inspect_obj(v54)
+  call.runtime puts_str(v93)
+  v94 = array.len v54
+  v95 = const 0
+  v96 = icmp.ult v95, v94
+  br v96, b17, b18
+b17:
+  v97 = array.get v54, v95
+  jump b19(v97)
+b18:
+  v98 = const nil
+  jump b19(v98)
+b19(v99: Ptr):
+  v100 = call.runtime inspect_obj(v99)
+  call.runtime puts_str(v100)
+  v101 = array.len v54
+  v102 = const -1
+  v103 = iadd.nsw v101, v102
+  v104 = icmp.ult v103, v101
+  br v104, b20, b21
+b20:
+  v105 = array.get v54, v103
+  jump b22(v105)
+b21:
+  v106 = const nil
+  jump b22(v106)
+b22(v107: Ptr):
+  v108 = call.runtime inspect_obj(v107)
+  call.runtime puts_str(v108)
+  v109 = array.len v54
+  v110 = const 4
+  v111 = call.runtime array_with_capacity(v109, v110)
+  v112 = const 0
+  jump b23(v112)
+b23(v113: I64):
+  v114 = array.len v54
+  v115 = icmp.slt v113, v114
+  br v115, b24, b25
+b24:
+  v116 = array.get v54, v113
+  v117 = ivar.get v116, 16
+  v118 = ivar.get v116, 24
+  v119 = tuple (v117, v118)
+  v120 = v119.0
+  v121 = v119.1
+  v122 = tuple (v121, v120)
+  v123 = v122.0
+  v124 = v122.1
+  v125 = const 32
+  v126 = const 9
+  v127 = const shape [0, 2]
+  v128 = call.runtime alloc(v125, v126, v127)
+  ivar.set v128, 16, v123
+  ivar.set v128, 24, v124
+  array.push v111, v128
+  v129 = const 1
+  v130 = iadd.nsw v113, v129
+  jump b23(v130)
+b25:
+  v131 = call.runtime inspect_obj(v111)
+  call.runtime puts_str(v131)
+  v132 = const 0
+  v133 = const 4
+  v134 = call.runtime array_new(v132, v133)
+  v135 = const 0
+  jump b26(v135)
+b26(v136: I64):
+  v137 = array.len v54
+  v138 = icmp.slt v136, v137
+  br v138, b27, b28
+b27:
+  v139 = array.get v54, v136
+  v140 = ivar.get v139, 16
+  v141 = ivar.get v139, 24
+  v142 = tuple (v140, v141)
+  v143 = v142.0
+  v144 = v142.1
+  v145 = const 1
+  v146 = icmp.sgt v144, v145
+  br v146, b29, b30
+b28:
+  v149 = call.runtime inspect_obj(v134)
+  call.runtime puts_str(v149)
+  v150 = array.len v54
+  v151 = const -1
+  v152 = iadd.nsw v150, v151
+  v153 = icmp.ult v152, v150
+  br v153, b31, b32
+b29:
+  array.push v134, v139
+  jump b30
+b30:
+  v147 = const 1
+  v148 = iadd.nsw v136, v147
+  jump b26(v148)
+b31:
+  v154 = array.get v54, v152
+  array.setlen v54, v152
+  jump b33(v154)
+b32:
+  v155 = const nil
+  jump b33(v155)
+b33(v156: Ptr):
+  v157 = call.runtime inspect_obj(v156)
+  call.runtime puts_str(v157)
+  v158 = const 0
+  v159 = const 4
+  v160 = call.runtime array_new(v158, v159)
+  v161 = array.len v160
+  v162 = const 0
+  v163 = icmp.ult v162, v161
+  br v163, b34, b35
+b34:
+  v164 = array.get v160, v162
+  jump b36(v164)
+b35:
+  v165 = const nil
+  jump b36(v165)
+b36(v166: Ptr):
+  v167 = isnil v166
+  call.runtime puts_bool(v167)
+  v168 = array.len v54
+  v169 = const 0
+  v170 = icmp.ult v169, v168
+  br v170, b37, b38
+b37:
+  v171 = array.get v54, v169
+  jump b39(v171)
+b38:
+  v172 = const nil
+  jump b39(v172)
+b39(v173: Ptr):
+  v174 = truthy v173
+  br v174, b40, b41
+b40:
+  v175 = ivar.get v173, 16
+  v176 = ivar.get v173, 24
+  v177 = tuple (v175, v176)
+  v178 = const 0
+  v179 = v177.0
+  call.runtime puts_str(v179)
+  jump b42
+b41:
+  jump b42
+b42:
+  v180 = const 0
+  v181 = const 132096
+  v182 = call.runtime hash_new(v180, v181)
+  v183 = const "x"
+  v184 = const 1
+  v185 = const 2.5
+  v186 = tuple (v184, v185)
+  v187 = v186.0
+  v188 = v186.1
+  v189 = const 32
+  v190 = const 9
+  v191 = const shape [0, 6]
+  v192 = call.runtime alloc(v189, v190, v191)
+  ivar.set v192, 16, v187
+  ivar.set v192, 24, v188
+  v193 = call.runtime hash_insert_obj(v182, v183)
+  v194 = hash.entry v182, v193
+  entry.setvalue v194, v192
+  v195 = const "y"
+  v196 = const 3
+  v197 = const 4.5
+  v198 = tuple (v196, v197)
+  v199 = v198.0
+  v200 = v198.1
+  v201 = const 32
+  v202 = const 9
+  v203 = const shape [0, 6]
+  v204 = call.runtime alloc(v201, v202, v203)
+  ivar.set v204, 16, v199
+  ivar.set v204, 24, v200
+  v205 = call.runtime hash_insert_obj(v182, v195)
+  v206 = hash.entry v182, v205
+  entry.setvalue v206, v204
+  v207 = const "x"
+  v208 = call.runtime hash_find_obj(v182, v207)
+  v209 = const 0
+  v210 = icmp.sge v208, v209
+  br v210, b43, b44
+b43:
+  v211 = hash.entry v182, v208
+  v212 = entry.value v211
+  jump b45(v212)
+b44:
+  v213 = const nil
+  jump b45(v213)
+b45(v214: Ptr):
+  v215 = call.runtime inspect_obj(v214)
+  call.runtime puts_str(v215)
+  v216 = const "y"
+  v217 = call.runtime hash_find_obj(v182, v216)
+  v218 = const 0
+  v219 = icmp.sge v217, v218
+  br v219, b46, b47
+b46:
+  v220 = hash.entry v182, v217
+  v221 = entry.value v220
+  v222 = ivar.get v221, 16
+  v223 = ivar.get v221, 24
+  v224 = tuple (v222, v223)
+  jump b48(v224)
+b47:
+  v225 = const s2
+  call.runtime key_error_obj(v182, v216, v225)
+  unreachable
+b48(v226: Tuple([I64, F64])):
+  v227 = v226.0
+  v228 = v226.1
+  v229 = const 32
+  v230 = const 9
+  v231 = const shape [0, 6]
+  v232 = call.runtime alloc(v229, v230, v231)
+  ivar.set v232, 16, v227
+  ivar.set v232, 24, v228
+  v233 = call.runtime inspect_obj(v232)
+  call.runtime puts_str(v233)
+  v234 = const "z"
+  v235 = call.runtime hash_find_obj(v182, v234)
+  v236 = const 0
+  v237 = icmp.sge v235, v236
+  br v237, b49, b50
+b49:
+  v238 = hash.entry v182, v235
+  v239 = entry.value v238
+  jump b51(v239)
+b50:
+  v240 = const nil
+  jump b51(v240)
+b51(v241: Ptr):
+  v242 = isnil v241
+  call.runtime puts_bool(v242)
+  v243 = const 0
+  jump b52(v243)
+b52(v244: I64):
+  v245 = hash.len v182
+  v246 = icmp.slt v244, v245
+  br v246, b53, b54
+b53:
+  v247 = hash.entry v182, v244
+  v248 = entry.key v247
+  v249 = entry.value v247
+  v250 = ivar.get v249, 16
+  v251 = ivar.get v249, 24
+  v252 = tuple (v250, v251)
+  v253 = call.runtime inspect_obj(v249)
+  call.runtime puts_str(v253)
+  v254 = const 1
+  v255 = iadd.nsw v244, v254
+  jump b52(v255)
+b54:
+  v256 = const 1
+  v257 = const "one"
+  v258 = tuple (v256, v257)
+  v259 = v258.0
+  ivar.set v3, 16, v259
+  v260 = v258.1
+  ivar.set v3, 24, v260
+  v261 = const 32
+  v262 = const 7
+  v263 = const class [1]
+  v264 = call.runtime alloc(v261, v262, v263)
+  v265 = const f5
+  closure.set v264, 16, v265
+  closure.set v264, 24, v3
+  v266 = closure.get v264, 16
+  site.set s3
+  v267 = call.indirect v266(v264)
+  v268 = closure.get v264, 16
+  site.set s4
+  v269 = call.indirect v268(v264)
+  v270 = ivar.get v3, 16
+  v271 = ivar.get v3, 24
+  v272 = tuple (v270, v271)
+  v273 = v272.0
+  v274 = v272.1
+  v275 = const 32
+  v276 = const 9
+  v277 = const shape [0, 2]
+  v278 = call.runtime alloc(v275, v276, v277)
+  ivar.set v278, 16, v273
+  ivar.set v278, 24, v274
+  v279 = call.runtime inspect_obj(v278)
+  call.runtime puts_str(v279)
+  v280 = const 24
+  v281 = const 7
+  v282 = const class []
+  v283 = call.runtime alloc(v280, v281, v282)
+  v284 = const f6
+  closure.set v283, 16, v284
+  v285 = const 4
+  v286 = closure.get v283, 16
+  site.set s5
+  v287 = call.indirect v286(v283, v285)
+  v288 = v287.0
+  v289 = v287.1
+  v290 = const 32
+  v291 = const 9
+  v292 = const shape [0, 0]
+  v293 = call.runtime alloc(v290, v291, v292)
+  ivar.set v293, 16, v288
+  ivar.set v293, 24, v289
+  v294 = call.runtime inspect_obj(v293)
+  call.runtime puts_str(v294)
+  v295 = const 7
+  v296 = const 8
+  v297 = tuple (v295, v296)
+  v298 = const 32
+  v299 = const 83
+  v300 = const class [0, 1]
+  v301 = call.runtime alloc(v298, v299, v300)
+  site.set s6
+  call f3(v301, v297)
+  v302 = call f1(v301)
+  v303 = v302.0
+  v304 = v302.1
+  v305 = const 32
+  v306 = const 9
+  v307 = const shape [0, 0]
+  v308 = call.runtime alloc(v305, v306, v307)
+  ivar.set v308, 16, v303
+  ivar.set v308, 24, v304
+  v309 = call.runtime inspect_obj(v308)
+  call.runtime puts_str(v309)
+  v310 = const 9
+  v311 = const 10
+  v312 = tuple (v310, v311)
+  v313 = call f2(v301, v312)
+  site.set s7
+  v314 = call f4(v301)
+  v315 = call f1(v301)
+  v316 = v315.0
+  v317 = v315.1
+  v318 = const 32
+  v319 = const 9
+  v320 = const shape [0, 0]
+  v321 = call.runtime alloc(v318, v319, v320)
+  ivar.set v321, 16, v316
+  ivar.set v321, 24, v317
+  v322 = call.runtime inspect_obj(v321)
+  call.runtime puts_str(v322)
+  v323 = const 1
+  v324 = const "a"
+  v325 = tuple (v323, v324)
+  v326 = const 2.5
+  v327 = tuple (v325, v326)
+  v328 = v327.0
+  v329 = v327.1
+  v330 = v328.0
+  v331 = v328.1
+  v332 = const 32
+  v333 = const 9
+  v334 = const shape [0, 2]
+  v335 = call.runtime alloc(v332, v333, v334)
+  ivar.set v335, 16, v330
+  ivar.set v335, 24, v331
+  v336 = call.runtime inspect_obj(v335)
+  call.runtime puts_str(v336)
+  v337 = call.runtime float_to_s(v329)
+  call.runtime puts_str(v337)
+  v338 = const 1
+  v339 = const "a"
+  v340 = tuple (v338, v339)
+  v341 = const 2.5
+  v342 = tuple (v340, v341)
+  v343 = v327.0
+  v344 = v342.0
+  v345 = v343.0
+  v346 = v344.0
+  v347 = icmp.eq v345, v346
+  br v347, b55, b56
+b55:
+  v349 = v343.1
+  v350 = v344.1
+  v351 = call.runtime str_eq(v349, v350)
+  jump b57(v351)
+b56:
+  v348 = const false
+  jump b57(v348)
+b57(v352: I8):
+  br v352, b58, b59
+b58:
+  v354 = v327.1
+  v355 = v342.1
+  v356 = fcmp.oeq v354, v355
+  jump b60(v356)
+b59:
+  v353 = const false
+  jump b60(v353)
+b60(v357: I8):
+  br v357, b61, b62
+b61:
+  v358 = const "true"
+  jump b63(v358)
+b62:
+  v359 = const "false"
+  jump b63(v359)
+b63(v360: Ptr):
+  call.runtime puts_str(v360)
+  v361 = array.len v54
+  v362 = const 0
+  v363 = icmp.ult v362, v361
+  br v363, b64, b65
+b64:
+  v364 = array.get v54, v362
+  jump b66(v364)
+b65:
+  v365 = const nil
+  jump b66(v365)
+b66(v366: Ptr):
+  v367 = array.len v160
+  v368 = const 0
+  v369 = icmp.ult v368, v367
+  br v369, b67, b68
+b67:
+  v370 = array.get v160, v368
+  jump b69(v370)
+b68:
+  v371 = const nil
+  jump b69(v371)
+b69(v372: Ptr):
+  v373 = const 2
+  v374 = const 5
+  v375 = call.runtime array_new(v373, v374)
+  array.init v375, 0, v366
+  array.init v375, 1, v372
+  v376 = const 0
+  jump b70(v376)
+b70(v377: I64):
+  v378 = array.len v375
+  v379 = icmp.slt v377, v378
+  br v379, b71, b72
+b71:
+  v380 = array.get v375, v377
+  v381 = truthy v380
+  br v381, b73, b74
+b72:
+  v404 = const 1
+  v405 = const "x"
+  v406 = tuple (v404, v405)
+  v407 = v406.0
+  v408 = v406.1
+  v409 = const 32
+  v410 = const 9
+  v411 = const shape [0, 2]
+  v412 = call.runtime alloc(v409, v410, v411)
+  ivar.set v412, 16, v407
+  ivar.set v412, 24, v408
+  v413 = box.ptr v412
+  v414 = unbox.ptr v413
+  v415 = ivar.get v414, 16
+  v416 = ivar.get v414, 24
+  v417 = tuple (v415, v416)
+  v418 = box.ptr v414
+  v419 = const 5
+  v420 = box.int v419
+  v421 = const 2
+  v422 = const 5
+  v423 = call.runtime array_new(v421, v422)
+  array.init v423, 0, v418
+  array.init v423, 1, v420
+  v424 = const 0
+  jump b82(v424)
+b73:
+  v382 = ivar.get v380, 16
+  v383 = ivar.get v380, 24
+  v384 = tuple (v382, v383)
+  v385 = v384.0
+  v386 = v384.1
+  v387 = ivar.get v380, 16
+  v388 = ivar.get v380, 24
+  v389 = tuple (v387, v388)
+  v390 = v389.0
+  v391 = v389.1
+  v392 = const ":"
+  v393 = const 1
+  v394 = call.runtime strbuf_new(v393)
+  call.runtime strbuf_push_str(v394, v390)
+  call.runtime strbuf_push_str(v394, v392)
+  call.runtime strbuf_push_int(v394, v391)
+  v395 = call.runtime strbuf_finish(v394)
+  call.runtime puts_str(v395)
+  jump b81
+b74:
+  jump b75
+b75:
+  v396 = isnil v380
+  br v396, b76, b77
+b76:
+  v397 = const "none"
+  call.runtime puts_str(v397)
+  jump b80
+b77:
+  jump b78
+b78:
+  v398 = call.runtime inspect_obj(v380)
+  v399 = const nil
+  v400 = const 0
+  v401 = const s8
+  call.runtime no_match(v398, v399, v400, v401)
+  unreachable
+b79:
+  unreachable
+b80:
+  jump b81
+b81:
+  v402 = const 1
+  v403 = iadd.nsw v377, v402
+  jump b70(v403)
+b82(v425: I64):
+  v426 = array.len v423
+  v427 = icmp.slt v425, v426
+  br v427, b83, b84
+b83:
+  v428 = array.get v423, v425
+  v429 = is.class v428, 9
+  br v429, b85, b86
+b84:
+  v458 = const "p"
+  v459 = const 1
+  v460 = tuple (v458, v459)
+  v461 = v460.0
+  v462 = v460.1
+  v463 = const 32
+  v464 = const 9
+  v465 = const shape [2, 0]
+  v466 = call.runtime alloc(v463, v464, v465)
+  ivar.set v466, 16, v461
+  ivar.set v466, 24, v462
+  v467 = const "q"
+  v468 = const 2
+  v469 = tuple (v467, v468)
+  v470 = v469.0
+  v471 = v469.1
+  v472 = const 32
+  v473 = const 9
+  v474 = const shape [2, 0]
+  v475 = call.runtime alloc(v472, v473, v474)
+  ivar.set v475, 16, v470
+  ivar.set v475, 24, v471
+  v476 = const 2
+  v477 = const 4
+  v478 = call.runtime array_new(v476, v477)
+  array.init v478, 0, v466
+  array.init v478, 1, v475
+  v479 = const 0
+  v480 = const 1
+  v481 = array.fetch v478, v480 at s10
+  v482 = ivar.get v481, 16
+  v483 = ivar.get v481, 24
+  v484 = tuple (v482, v483)
+  v485 = array.len v478
+  v486 = icmp.ult v479, v485
+  br v486, b94, b95
+b85:
+  v430 = unbox.ptr v428
+  v431 = ivar.get v430, 16
+  v432 = ivar.get v430, 24
+  v433 = tuple (v431, v432)
+  v434 = v433.0
+  v435 = v433.1
+  v436 = unbox.ptr v428
+  v437 = ivar.get v436, 16
+  v438 = ivar.get v436, 24
+  v439 = tuple (v437, v438)
+  v440 = v439.0
+  v441 = v439.1
+  v442 = const ":"
+  v443 = const 1
+  v444 = call.runtime strbuf_new(v443)
+  call.runtime strbuf_push_int(v444, v440)
+  call.runtime strbuf_push_str(v444, v442)
+  call.runtime strbuf_push_str(v444, v441)
+  v445 = call.runtime strbuf_finish(v444)
+  call.runtime puts_str(v445)
+  jump b93
+b86:
+  jump b87
+b87:
+  v446 = is.int v428
+  br v446, b88, b89
+b88:
+  v447 = const "int "
+  v448 = unbox.int v428
+  v449 = const 4
+  v450 = call.runtime strbuf_new(v449)
+  call.runtime strbuf_push_str(v450, v447)
+  call.runtime strbuf_push_int(v450, v448)
+  v451 = call.runtime strbuf_finish(v450)
+  call.runtime puts_str(v451)
+  jump b92
+b89:
+  jump b90
+b90:
+  v452 = call.runtime inspect_tagged(v428)
+  v453 = const nil
+  v454 = const 0
+  v455 = const s9
+  call.runtime no_match(v452, v453, v454, v455)
+  unreachable
+b91:
+  unreachable
+b92:
+  jump b93
+b93:
+  v456 = const 1
+  v457 = iadd.nsw v425, v456
+  jump b82(v457)
+b94:
+  array.set v478, v479, v481
+  jump b102
+b95:
+  v487 = icmp.eq v479, v485
+  br v487, b96, b97
+b96:
+  array.push v478, v481
+  jump b101
+b97:
+  v488 = const 0
+  v489 = icmp.slt v479, v488
+  br v489, b98, b99
+b98:
+  v490 = iadd.nsw v479, v485
+  v491 = icmp.ult v490, v485
+  br v491, b100, b99
+b99:
+  v492 = const 0
+  v493 = const s11
+  v494 = call.runtime array_slot(v478, v479, v492, v493)
+  slot.set v494, v481
+  jump b101
+b100:
+  array.set v478, v490, v481
+  jump b101
+b101:
+  jump b102
+b102:
+  v495 = call.runtime inspect_obj(v478)
+  call.runtime puts_str(v495)
+  ret
+s0: tests/programs/tuple_slots.rb:4 Integer#+ < tests/programs/tuple_slots.rb:4 block in <main> < tests/programs/tuple_slots.rb:2 Integer#times < tests/programs/tuple_slots.rb:2 <main>
+s1: tests/programs/tuple_slots.rb:17 <main>
+s2: tests/programs/tuple_slots.rb:36 Hash#fetch < tests/programs/tuple_slots.rb:36 <main>
+s3: tests/programs/tuple_slots.rb:42 <main>
+s4: tests/programs/tuple_slots.rb:43 <main>
+s5: tests/programs/tuple_slots.rb:46 <main>
+s6: tests/programs/tuple_slots.rb:62 <main>
+s7: tests/programs/tuple_slots.rb:65 <main>
+s8: tests/programs/tuple_slots.rb:75 block in <main> < tests/programs/tuple_slots.rb:74 Array#each < tests/programs/tuple_slots.rb:74 <main>
+s9: tests/programs/tuple_slots.rb:86 block in <main> < tests/programs/tuple_slots.rb:85 Array#each < tests/programs/tuple_slots.rb:85 <main>
+s10: tests/programs/tuple_slots.rb:95 Array#fetch < tests/programs/tuple_slots.rb:95 <main>
+s11: tests/programs/tuple_slots.rb:95 <main>
+}
+fn TupleBox#pair {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = ivar.get v1, 16
+  v3 = ivar.get v1, 24
+  v4 = tuple (v2, v3)
+  ret v4
+}
+fn TupleBox#pair= {
+b0(v0: Ptr, v1: Tuple([I64, I64])):
+  v2 = v1.0
+  v3 = v1.1
+  v4 = const 32
+  v5 = const 9
+  v6 = const shape [0, 0]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v2
+  ivar.set v7, 24, v3
+  ivar.set v0, 16, v7
+  ret v1
+}
+fn TupleBox#initialize {
+b0(v0: Ptr, v1: Tuple([I64, I64])):
+  v2 = v1.0
+  v3 = v1.1
+  v4 = const 32
+  v5 = const 9
+  v6 = const shape [0, 0]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v2
+  ivar.set v7, 24, v3
+  ivar.set v0, 16, v7
+  v8 = v1.0
+  v9 = v1.1
+  v10 = const 32
+  v11 = const 9
+  v12 = const shape [0, 0]
+  v13 = call.runtime alloc(v10, v11, v12)
+  ivar.set v13, 16, v8
+  ivar.set v13, 24, v9
+  v14 = const 1
+  v15 = const 4
+  v16 = call.runtime array_new(v14, v15)
+  array.init v16, 0, v13
+  ivar.set v0, 24, v16
+  ret
+}
+fn TupleBox#swap {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = ivar.get v1, 16
+  v3 = ivar.get v1, 24
+  v4 = tuple (v2, v3)
+  v5 = v4.0
+  v6 = v4.1
+  v7 = tuple (v6, v5)
+  v8 = v7.0
+  v9 = v7.1
+  v10 = const 32
+  v11 = const 9
+  v12 = const shape [0, 0]
+  v13 = call.runtime alloc(v10, v11, v12)
+  ivar.set v13, 16, v8
+  ivar.set v13, 24, v9
+  ivar.set v0, 16, v13
+  ret v7
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  v3 = ivar.get v1, 24
+  v4 = tuple (v2, v3)
+  v5 = const 0
+  v6 = v4.0
+  v7 = const 1
+  v9 = iadd.ovf v6, v7 else b1
+  v10 = ivar.get v1, 16
+  v11 = ivar.get v1, 24
+  v12 = tuple (v10, v11)
+  v13 = const 1
+  v14 = v12.1
+  v15 = tuple (v9, v14)
+  v16 = v15.0
+  ivar.set v1, 16, v16
+  v17 = v15.1
+  ivar.set v1, 24, v17
+  ret v15
+b1:
+  v8 = const s0
+  call.runtime integer_overflow(v8)
+  unreachable
+s0: tests/programs/tuple_slots.rb:41 Integer#+ < tests/programs/tuple_slots.rb:41 block in <main>
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v1: I64):
+  v2 = const 2
+  v4 = imul.ovf v1, v2 else b1
+  v5 = tuple (v1, v4)
+  ret v5
+b1:
+  v3 = const s0
+  call.runtime integer_overflow(v3)
+  unreachable
+s0: tests/programs/tuple_slots.rb:45 Integer#* < tests/programs/tuple_slots.rb:45 block in <main>
+}

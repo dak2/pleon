@@ -10,7 +10,7 @@ b2:
   jump b11
 b3:
   v2 = exc.class
-  v3 = const 102
+  v3 = const 103
   v4 = const 38
   v5 = isub.wrap v2, v3
   v6 = icmp.ult v5, v4
@@ -48,7 +48,7 @@ b11:
   v15 = const "one"
   v16 = const 1
   v17 = const 40
-  v18 = const 133
+  v18 = const 134
   v19 = const class [0, 1, 2]
   v20 = call.runtime alloc(v17, v18, v19)
   ivar.set v20, 16, v15
@@ -68,7 +68,7 @@ b15:
   v24 = const "two"
   v25 = const 1
   v26 = const 40
-  v27 = const 133
+  v27 = const 134
   v28 = const class [0, 1, 2]
   v29 = call.runtime alloc(v26, v27, v28)
   ivar.set v29, 16, v24
@@ -84,7 +84,7 @@ b18:
   jump b19
 b19:
   v31 = exc.class
-  v32 = const 102
+  v32 = const 103
   v33 = const 38
   v34 = isub.wrap v31, v32
   v35 = icmp.ult v34, v33
@@ -143,7 +143,7 @@ b30:
   v56 = const "lost"
   v57 = const 1
   v58 = const 40
-  v59 = const 133
+  v59 = const 134
   v60 = const class [0, 1, 2]
   v61 = call.runtime alloc(v58, v59, v60)
   ivar.set v61, 16, v56
@@ -196,7 +196,7 @@ b39:
   v82 = const "lost"
   v83 = const 1
   v84 = const 40
-  v85 = const 133
+  v85 = const 134
   v86 = const class [0, 1, 2]
   v87 = call.runtime alloc(v84, v85, v86)
   ivar.set v87, 16, v82
@@ -238,7 +238,7 @@ b0:
   v0 = const "lost"
   v1 = const 1
   v2 = const 40
-  v3 = const 133
+  v3 = const 134
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -267,7 +267,7 @@ b0:
   v0 = const "one"
   v1 = const 1
   v2 = const 40
-  v3 = const 133
+  v3 = const 134
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -287,7 +287,7 @@ b4:
   v9 = const "two"
   v10 = const 1
   v11 = const 40
-  v12 = const 133
+  v12 = const 134
   v13 = const class [0, 1, 2]
   v14 = call.runtime alloc(v11, v12, v13)
   ivar.set v14, 16, v9
