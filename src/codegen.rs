@@ -1510,11 +1510,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let r = bd.build_int_signed_rem(a, b, "").map_err(err)?;
                 let adjust = self.floor_adjust(r, b)?;
                 let bd = self.b();
-                let add = bd
-                    .build_select(adjust, b, i64t.const_zero(), "")
-                    .map_err(err)?
-                    .into_int_value();
-                let v = bd.build_int_add(r, add, "").map_err(err)?;
+                // Not `r + select(adjust, b, 0)`: with a constant `b`, arm64 lowers that
+                // to a shifted `and` feeding the add, one cycle longer on a loop-carried
+                // chain. A variable `b` is canonicalized back to it by InstCombine.
+                let sum = bd.build_int_nsw_add(r, b, "").map_err(err)?;
+                let v = bd.build_select(adjust, sum, r, "").map_err(err)?;
                 self.set(*dst, v);
             }
             Inst::IBit { dst, op, a, b } => {
