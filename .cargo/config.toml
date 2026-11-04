@@ -2,3 +2,8 @@
 # Not left unset: `cc` then builds mimalloc for the SDK version, newer than
 # the macOS that `pleon` links for, and ld warns on every compile.
 MACOSX_DEPLOYMENT_TARGET = "11.0"
+
+# Not left to the target: x86-64 omits frame pointers by default, and a
+# backtrace walks the frame records of the runtime's frames too.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "force-frame-pointers=yes"]

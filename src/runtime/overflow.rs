@@ -7,7 +7,7 @@
 use std::io::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::gc::{Frame, pleon_gc_top};
+use crate::trace::{self, NativeFrame, STACK_END};
 use crate::{SiteFrame, c_str, site_frames};
 
 const ALT_STACK: usize = 64 * 1024;
@@ -19,13 +19,9 @@ const RING: usize = MAX - HEAD;
 
 static STACK_TOP: AtomicUsize = AtomicUsize::new(0);
 static STACK_LIMIT: AtomicUsize = AtomicUsize::new(0);
-static STACK_END: AtomicUsize = AtomicUsize::new(0);
 static PAGE: AtomicUsize = AtomicUsize::new(4096);
 // How far above the fault the caller's frame may sit.
 const SCAN: usize = 64 * 1024;
-// Not the exact base: `STACK_TOP` is a local of `pleon_rt_init`, and the
-// outermost frame sits near it, above or below.
-const BASE_SLACK: usize = 1 << 20;
 
 pub fn init() {
     let probe = 0u8;
@@ -154,64 +150,21 @@ impl Buf {
     }
 }
 
-// One frame's own fields: above the fault, below the stack base, linked to
-// an older (higher) frame or none, with a sane slot count and site.
-// SAFETY: `f` must lie between `floor` and `hi`, which are mapped.
-unsafe fn sane(f: *const Frame, floor: usize, hi: usize) -> bool {
-    let at = f as usize;
-    if at <= floor || at >= hi || at % align_of::<Frame>() != 0 {
-        return false;
-    }
-    // SAFETY: `f` is mapped, between the fault and the stack base.
-    let (prev, len, site) = unsafe { ((*f).prev, (*f).len, (*f).site) };
-    let site = site as usize;
-    let site_ok = site == 0 || (site % align_of::<usize>() == 0 && !(floor..hi).contains(&site));
-    let prev_ok = prev.is_null() || (prev as usize > at && (prev as usize) < hi);
-    len <= 1 << 16 && site_ok && prev_ok
-}
-
-// Whether every frame from `f` is sane and the last is the outermost one,
-// which sits near where the runtime started.
-// SAFETY: as for `sane`.
-unsafe fn reaches_base(f: *const Frame, floor: usize, hi: usize) -> bool {
-    let base = STACK_TOP.load(Ordering::Relaxed).saturating_sub(BASE_SLACK);
-    let mut f = f;
-    // SAFETY: each frame is checked before its link is followed.
-    unsafe {
-        while sane(f, floor, hi) {
-            let prev = (*f).prev;
-            if prev.is_null() {
-                return f as usize >= base;
-            }
-            f = prev;
-        }
-    }
-    false
-}
-
-// Not `backtrace_into`: the backend may publish a frame before writing it, so
-// the newest one can sit in the faulting page with no link yet. The walk then
-// starts from its caller's frame, the first full chain found above the fault.
+// Not the faulting context's frame pointer: the fault can hit in runtime code
+// built without one. The walk starts at the first frame record above the
+// faulting page that returns to a generated call.
 // SAFETY: `floor` must be the last byte of the faulting page.
 unsafe fn walk(floor: usize, sink: &mut Sink) {
     let hi = STACK_END.load(Ordering::Relaxed);
-    let mut f: *const Frame = pleon_gc_top.load(Ordering::Relaxed);
-    // SAFETY: frames are read only once `sane` placed them in the stack.
+    let start = (floor + 1).next_multiple_of(align_of::<usize>());
+    // SAFETY: every candidate lies between the fault and the stack base.
     unsafe {
-        if !reaches_base(f, floor, hi) {
-            let start = (floor + 1).next_multiple_of(align_of::<Frame>());
-            f = (start..hi.min(start + SCAN))
-                .step_by(align_of::<Frame>())
-                .map(|at| at as *const Frame)
-                .filter(|&c| {
-                    sane(c, floor, hi) && ((*c).prev.is_null() || sane((*c).prev, floor, hi))
-                })
-                .find(|&c| reaches_base(c, floor, hi))
-                .unwrap_or(std::ptr::null());
-        }
-        while !f.is_null() {
-            sink.extend(site_frames((*f).site));
-            f = (*f).prev;
+        let first = (start..hi.min(start + SCAN))
+            .step_by(align_of::<usize>())
+            .map(|at| at as *const NativeFrame)
+            .find(|&f| trace::is_frame(f));
+        if let Some(f) = first {
+            trace::walk(f, |s| sink.extend(site_frames(s)));
         }
     }
 }

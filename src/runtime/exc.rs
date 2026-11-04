@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use smallvec::SmallVec;
 
 use crate::{
-    ELEM_INT, ELEM_STRING, Frame, Header, RArray, RString, Site, SiteFrame, array_pinned, c_str,
-    class_name, gc,
+    ELEM_INT, ELEM_STRING, Header, NativeFrame, RArray, RString, Site, SiteFrame, array_pinned,
+    c_str, class_name, gc,
 };
 
 // The errors the runtime raises itself, by kind: the glue lists each one's
@@ -228,7 +228,7 @@ impl<'a, 'b> Extend<&'a SiteFrame> for FrameSink<'b> {
 }
 
 // SAFETY: `site` and `frame` as for `crate::raise_at`.
-unsafe fn capture(site: *const Site, frame: *const Frame) {
+unsafe fn capture(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: single-threaded, and capturing never collects.
     let p = unsafe { &mut *pending() };
     p.frames.clear();
@@ -252,7 +252,7 @@ unsafe fn capture(site: *const Site, frame: *const Frame) {
 #[inline(never)]
 pub unsafe fn raise_kind(
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
     kind: usize,
     msg: std::fmt::Arguments<'_>,
 ) {
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn pleon_rt_no_match(
     reason: *const crate::RString,
     key: i64,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     let kind = if key != 0 {
         KIND_NO_MATCH_KEY
@@ -314,7 +314,7 @@ unsafe fn slot(obj: *mut Header, offset: u32) -> *mut *mut Header {
 /// `crate::raise_at`.
 // Not a fresh backtrace for an object raised before: like CRuby, it keeps
 // where it was first raised.
-pub unsafe fn raise_object(obj: *mut Header, site: *const Site, frame: *const Frame) {
+pub unsafe fn raise_object(obj: *mut Header, site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes a live exception.
     unsafe {
         let errinfo = (*pending()).errinfo;
@@ -435,7 +435,7 @@ fn exit_now(status: i64) -> ! {
 /// # Safety
 /// `site` and `frame` as for `crate::raise_at`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_exit(status: i64, site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_exit(status: i64, site: *const Site, frame: *const NativeFrame) {
     if !rescuing() || kind_class(KIND_SYSTEM_EXIT) == 0 {
         exit_now(status);
     }
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn pleon_rt_exit(status: i64, site: *const Site, frame: *c
 pub unsafe extern "C" fn pleon_rt_abort(
     msg: *const RString,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     let text: std::borrow::Cow<'_, str> = if msg.is_null() {
         // SAFETY: `$!` is null or a live exception.
@@ -495,7 +495,7 @@ pub extern "C" fn pleon_rt_exit_now(status: i64) -> ! {
 /// # Safety
 /// `site` and `frame` as for `crate::raise_at`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_reraise(site: *const Site, frame: *const Frame) {
+pub unsafe extern "C" fn pleon_rt_reraise(site: *const Site, frame: *const NativeFrame) {
     let errinfo = pleon_rt_errinfo_get();
     // SAFETY: `$!` is a raised exception, and the caller passes its site and frame.
     unsafe {
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn pleon_rt_exc_full_message(
     obj: *mut Header,
     highlight: i64,
     site: *const Site,
-    _frame: *const Frame,
+    _frame: *const NativeFrame,
 ) -> *mut RString {
     let highlight = match highlight {
         // SAFETY: a plain query of fd 2.
@@ -807,7 +807,7 @@ pub unsafe extern "C" fn pleon_rt_nil_error(
     kind: i64,
     msg: *const crate::RString,
     site: *const Site,
-    frame: *const Frame,
+    frame: *const NativeFrame,
 ) {
     unsafe {
         let msg = String::from_utf8_lossy(crate::RString::bytes(msg));

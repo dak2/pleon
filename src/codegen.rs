@@ -7,9 +7,14 @@ use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
+use inkwell::debug_info::{
+    AsDIScope, DICompileUnit, DIFlags, DIFlagsConstants, DISubprogram, DISubroutineType,
+    DWARFEmissionKind, DWARFSourceLanguage, DebugInfoBuilder,
+};
 use inkwell::intrinsics::Intrinsic;
+use inkwell::llvm_sys;
 use inkwell::memory_buffer::MemoryBuffer;
-use inkwell::module::{Linkage, Module};
+use inkwell::module::{FlagBehavior, Linkage, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
     ByteOrdering, CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
@@ -17,8 +22,9 @@ use inkwell::targets::{
 };
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
-    AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue,
-    FunctionValue, GlobalValue, InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
+    AggregateValueEnum, AsValueRef, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
+    CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionOpcode, InstructionValue,
+    IntValue, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
 use pleon_runtime::{
@@ -129,8 +135,9 @@ impl Codegen {
         out: &Path,
     ) -> Result<(), String> {
         let ctx = Context::create();
-        let unit = self.build_unit(&ctx, funcs, shared, exported)?;
-        unit.finish(self.opt == OptLevel::Release, kind, out)
+        let mut unit = self.build_unit(&ctx, funcs, shared, exported)?;
+        unit.optimize(self.opt == OptLevel::Release, Some(funcs))?;
+        unit.write(kind, out)
     }
 
     pub fn emit_unit_object(
@@ -140,8 +147,8 @@ impl Codegen {
         exported: &FxHashSet<String>,
     ) -> Result<MemoryBuffer<'_>, String> {
         let ctx = Context::create();
-        let unit = self.build_unit(&ctx, funcs, shared, exported)?;
-        unit.optimize(self.opt == OptLevel::Release)?;
+        let mut unit = self.build_unit(&ctx, funcs, shared, exported)?;
+        unit.optimize(self.opt == OptLevel::Release, Some(funcs))?;
         (unit.machine)
             .write_to_memory_buffer(&unit.module, FileType::Object)
             .map_err(err)
@@ -164,7 +171,10 @@ impl Codegen {
             first.module.link_in_module(unit?.module).map_err(err)?;
         }
         first.define_vtables(&program.shared.vtables);
-        first.finish(self.opt == OptLevel::Release, Artifact::Ir, out)
+        // Not labeled: each unit's sites are known only to its own build, and
+        // linking merges the units first.
+        first.optimize(self.opt == OptLevel::Release, None)?;
+        first.write(Artifact::Ir, out)
     }
 
     fn build_unit<'ctx>(
@@ -177,12 +187,18 @@ impl Codegen {
         mir::validate_unit(funcs)?;
         let mut unit = Unit::new(ctx, "unit", &self.machine, &shared.vtables);
         unit.rescue = shared.rescue;
+        unit.enable_debug_lines();
         let fns = funcs
             .iter()
             .map(|f| unit.declare(f, exported))
             .collect::<Result<Vec<_>, _>>()?;
-        for (f, &func) in funcs.iter().zip(&fns).filter(|(f, _)| !f.external) {
-            FnCx::new(&mut unit, f, func, &fns).translate()?;
+        for (i, (f, &func)) in funcs.iter().zip(&fns).enumerate() {
+            if !f.external {
+                FnCx::new(&mut unit, i, f, func, &fns).translate()?;
+            }
+        }
+        if let Some(di) = &unit.di {
+            di.builder.finalize();
         }
         Ok(unit)
     }
@@ -202,6 +218,7 @@ impl Codegen {
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
+        unit.keep_frame_pointer(main);
         let mut callees = Vec::with_capacity(unit_inits.len() + 2);
         callees.push(unit.runtime(RuntimeFn::Init));
         let mut seen = FxHashSet::default();
@@ -254,8 +271,60 @@ impl Codegen {
         }
         b.build_return(Some(&i32t.const_zero())).map_err(err)?;
         // Not optimized: the body is a straight line of calls.
-        unit.finish(false, Artifact::Object, out)
+        unit.optimize(false, None)?;
+        unit.write(Artifact::Object, out)
     }
+}
+
+fn call_entry(symbol: &str) -> String {
+    let (section, symbol) = match cfg!(target_os = "macos") {
+        true => (
+            "__DATA,__pleon_bt,regular,no_dead_strip",
+            format!("_{symbol}"),
+        ),
+        false => ("pleon_bt,\"aw\"", symbol.to_string()),
+    };
+    format!(
+        "92:\n.pushsection {section}\n.p2align 3\n.quad 91b\n.quad 92b\n.quad {symbol}\n.popsection"
+    )
+}
+
+// SAFETY: `v` must be a live value.
+unsafe fn value_name<'a>(v: llvm_sys::prelude::LLVMValueRef) -> &'a [u8] {
+    let mut len = 0;
+    // SAFETY: the name lives as long as the value.
+    unsafe {
+        let p = llvm_sys::core::LLVMGetValueName2(v, &mut len);
+        std::slice::from_raw_parts(p.cast(), len)
+    }
+}
+
+type Levels = SmallVec<[(usize, u32); 4]>;
+
+// SAFETY: `loc` must be null or a location of the unit `di` describes.
+unsafe fn levels(di: &Di<'_>, mut loc: llvm_sys::prelude::LLVMMetadataRef) -> Levels {
+    let mut out = Levels::new();
+    // SAFETY: each link of the chain is a location.
+    unsafe {
+        while !loc.is_null() {
+            let line = llvm_sys::debuginfo::LLVMDILocationGetLine(loc);
+            let scope = llvm_sys::debuginfo::LLVMDILocationGetScope(loc) as usize;
+            if let (Some(site), Some(&f)) = (line.checked_sub(1), di.scopes.get(&scope)) {
+                out.push((f, site));
+            }
+            loc = llvm_sys::debuginfo::LLVMDILocationGetInlinedAt(loc);
+        }
+    }
+    out
+}
+
+fn frames_of<'s>(
+    funcs: &'s [Function],
+    levels: &'s [(usize, u32)],
+) -> impl Iterator<Item = &'s mir::SiteFrame> {
+    (levels.iter())
+        .filter_map(|&(f, s)| funcs.get(f)?.sites.get(s as usize))
+        .flat_map(|site| site.frames.iter())
 }
 
 fn is_reserved(symbol: &str) -> bool {
@@ -363,9 +432,23 @@ struct Unit<'ctx, 'm> {
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
     tbaa: Tbaa<'ctx>,
     nounwind: Attribute,
+    nomerge: Attribute,
     invariant_load: (u32, MetadataValue<'ctx>),
     argv: Option<ArgvLoad<'ctx>>,
     len_range: (u32, MetadataValue<'ctx>),
+    frame_address: Option<FunctionValue<'ctx>>,
+    di: Option<Di<'ctx>>,
+}
+
+// Not for debuggers: a call's line is its site's index plus one, so that
+// after inlining, a call's location chain names the site of each frame it
+// was inlined through. Stripped before the object is written.
+struct Di<'ctx> {
+    builder: DebugInfoBuilder<'ctx>,
+    unit: DICompileUnit<'ctx>,
+    ty: DISubroutineType<'ctx>,
+    scopes: FxHashMap<usize, usize>,
+    sites: FxHashMap<usize, (usize, u32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -467,6 +550,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             vtable_globals: FxHashMap::default(),
             tbaa: Tbaa::new(ctx),
             nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
+            nomerge: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nomerge"), 0),
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
             argv: None,
             len_range: (
@@ -476,7 +560,175 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                     ctx.i64_type().const_int(i64::MAX as u64, false).into(),
                 ]),
             ),
+            frame_address: None,
+            di: None,
         }
+    }
+
+    fn enable_debug_lines(&mut self) {
+        let i32t = self.ctx.i32_type();
+        self.module.add_basic_value_flag(
+            "Debug Info Version",
+            FlagBehavior::Warning,
+            i32t.const_int(3, false),
+        );
+        let (builder, unit) = self.module.create_debug_info_builder(
+            true,
+            DWARFSourceLanguage::C,
+            "unit",
+            "",
+            "pleon",
+            false,
+            "",
+            0,
+            "",
+            DWARFEmissionKind::LineTablesOnly,
+            0,
+            false,
+            false,
+            "",
+            "",
+        );
+        let ty = builder.create_subroutine_type(unit.get_file(), None, &[], DIFlags::PUBLIC);
+        self.di = Some(Di {
+            builder,
+            unit,
+            ty,
+            scopes: FxHashMap::default(),
+            sites: FxHashMap::default(),
+        });
+    }
+
+    fn frame_address(&mut self) -> Result<FunctionValue<'ctx>, String> {
+        if let Some(f) = self.frame_address {
+            return Ok(f);
+        }
+        let f = Intrinsic::find("llvm.frameaddress")
+            .and_then(|i| i.get_declaration(&self.module, &[self.ptr().as_basic_type_enum()]))
+            .ok_or("no llvm.frameaddress")?;
+        self.frame_address = Some(f);
+        Ok(f)
+    }
+
+    fn label_calls(&mut self, funcs: &[Function]) -> Result<(), String> {
+        let Some(di) = self.di.take() else {
+            return Ok(());
+        };
+        let asm_ty = self.ctx.void_type().fn_type(&[], false);
+        let asm = |text: String| {
+            (self.ctx).create_inline_asm(asm_ty, text, String::new(), true, false, None, false)
+        };
+        let start = asm("91:".into());
+        let mut calls = Vec::new();
+        for func in self.module.get_functions() {
+            for bb in func.get_basic_blocks() {
+                let mut at = bb.get_first_instruction();
+                while let Some(i) = at {
+                    at = i.get_next_instruction();
+                    if i.get_opcode() == InstructionOpcode::Call {
+                        calls.push(i);
+                    }
+                }
+            }
+        }
+        let mut chains: FxHashMap<Levels, PointerValue<'ctx>> = FxHashMap::default();
+        let mut widened: FxHashMap<(usize, u32, Levels), GlobalValue<'ctx>> = FxHashMap::default();
+        for call in calls {
+            let raw = call.as_value_ref();
+            // SAFETY: `raw` is a call instruction of this module, and its
+            // callee a value of it.
+            let (loc, name) = unsafe {
+                let callee = llvm_sys::core::LLVMGetCalledValue(raw);
+                if !llvm_sys::core::LLVMIsAInlineAsm(callee).is_null() {
+                    continue;
+                }
+                let name = (!llvm_sys::core::LLVMIsAFunction(callee).is_null())
+                    .then(|| value_name(callee));
+                (llvm_sys::debuginfo::LLVMInstructionGetDebugLoc(raw), name)
+            };
+            match name {
+                Some(n) if n.starts_with(b"llvm.") => {}
+                Some(n) if n.starts_with(b"pleon_rt_") => {
+                    // SAFETY: as above.
+                    let (n, outer) = unsafe {
+                        let outer = match loc.is_null() {
+                            true => Levels::new(),
+                            false => {
+                                levels(&di, llvm_sys::debuginfo::LLVMDILocationGetInlinedAt(loc))
+                            }
+                        };
+                        (llvm_sys::core::LLVMGetNumArgOperands(raw), outer)
+                    };
+                    if n < 2 || outer.is_empty() {
+                        continue;
+                    }
+                    // SAFETY: the call has `n` arguments.
+                    let arg = unsafe { llvm_sys::core::LLVMGetOperand(raw, n - 2) };
+                    let Some(&(f, site)) = di.sites.get(&(arg as usize)) else {
+                        continue;
+                    };
+                    let key = (f, site, outer);
+                    let g = match widened.get(&key) {
+                        Some(&g) => g,
+                        None => {
+                            let own = &funcs[f].sites[site as usize];
+                            let frames = own.frames.iter().chain(frames_of(funcs, &key.2));
+                            let init = self.site_init(frames, own.note.as_deref());
+                            let g = self.module.add_global(init.get_type(), None, "");
+                            g.set_initializer(&init);
+                            self.read_only(g, align_of::<u64>() as u32);
+                            widened.insert(key, g);
+                            g
+                        }
+                    };
+                    // SAFETY: operand `n - 2` is the site, a pointer like `g`.
+                    unsafe {
+                        llvm_sys::core::LLVMSetOperand(
+                            raw,
+                            n - 2,
+                            g.as_pointer_value().as_value_ref(),
+                        )
+                    };
+                }
+                _ => {
+                    // SAFETY: `loc` is the call's location, if any.
+                    let chain = match loc.is_null() {
+                        true => continue,
+                        false => unsafe { levels(&di, loc) },
+                    };
+                    if chain.is_empty() {
+                        continue;
+                    }
+                    let n = chains.len();
+                    let end = match chains.get(&chain) {
+                        Some(&end) => end,
+                        None => {
+                            let symbol = format!("pleon_bt_{n}");
+                            let init = self.site_init(frames_of(funcs, &chain), None);
+                            let g = self.module.add_global(init.get_type(), None, &symbol);
+                            g.set_initializer(&init);
+                            g.set_constant(true);
+                            g.set_linkage(Linkage::Internal);
+                            g.set_alignment(align_of::<u64>() as u32);
+                            if g.get_name().to_bytes() != symbol.as_bytes() {
+                                return Err(format!("symbol {symbol} is taken"));
+                            }
+                            let end = asm(call_entry(&symbol));
+                            chains.insert(chain, end);
+                            end
+                        }
+                    };
+                    let next = call.get_next_instruction().ok_or("a call ends its block")?;
+                    let b = &self.builder;
+                    b.position_before(&call);
+                    b.build_indirect_call(asm_ty, start, &[], "").map_err(err)?;
+                    b.position_before(&next);
+                    b.build_indirect_call(asm_ty, end, &[], "").map_err(err)?;
+                }
+            }
+        }
+        self.builder.clear_insertion_position();
+        Ok(())
     }
 
     fn vtable(&mut self, slot: u32) -> Result<(GlobalValue<'ctx>, u32), String> {
@@ -757,14 +1009,25 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.as_pointer_value()
     }
 
-    // Laid out as the runtime's `Site`: length, note, then the frames.
     fn site(&mut self, site: &Site) -> GlobalValue<'ctx> {
+        let init = self.site_init(site.frames.iter(), site.note.as_deref());
+        let g = self.module.add_global(init.get_type(), None, "");
+        g.set_initializer(&init);
+        self.read_only(g, align_of::<u64>() as u32);
+        g
+    }
+
+    fn site_init<'s>(
+        &mut self,
+        frames: impl Iterator<Item = &'s mir::SiteFrame>,
+        note: Option<&str>,
+    ) -> inkwell::values::StructValue<'ctx> {
         let ptr = self.ptr().into_pointer_type();
         let i64t = self.ctx.i64_type();
         let frame_ty = self
             .ctx
             .struct_type(&[ptr.into(), ptr.into(), i64t.into()], false);
-        let frames: Vec<_> = (site.frames.iter())
+        let frames: Vec<_> = frames
             .map(|f| {
                 let fields: [BasicValueEnum; 3] = [
                     self.c_string(&f.file).into(),
@@ -774,8 +1037,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                 frame_ty.const_named_struct(&fields)
             })
             .collect();
-        let note = match &site.note {
-            Some(n) => self.c_string(&std::sync::Arc::from(&**n)),
+        let note = match note {
+            Some(n) => self.c_string(&std::sync::Arc::from(n)),
             None => ptr.const_null(),
         };
         let fields: [BasicValueEnum; 3] = [
@@ -783,11 +1046,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             note.into(),
             frame_ty.const_array(&frames).into(),
         ];
-        let init = self.ctx.const_struct(&fields, false);
-        let g = self.module.add_global(init.get_type(), None, "");
-        g.set_initializer(&init);
-        self.read_only(g, align_of::<u64>() as u32);
-        g
+        self.ctx.const_struct(&fields, false)
     }
 
     fn define_class_names(&mut self, names: &[std::sync::Arc<str>], sizes: &[u32]) {
@@ -971,6 +1230,16 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         );
     }
 
+    // Not left to the target: x86-64 omits frame pointers by default, and
+    // backtraces walk them.
+    fn keep_frame_pointer(&self, f: FunctionValue<'ctx>) {
+        f.add_attribute(
+            AttributeLoc::Function,
+            self.ctx
+                .create_string_attribute("frame-pointer", "non-leaf"),
+        );
+    }
+
     fn add_attr(&self, f: FunctionValue<'ctx>, name: &str) {
         let kind = Attribute::get_named_enum_kind_id(name);
         f.add_attribute(
@@ -1033,6 +1302,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if !f.name.starts_with(UNIT_PREFIX) && !exported.contains(&f.name) {
             func.set_linkage(Linkage::Internal);
         }
+        self.keep_frame_pointer(func);
         // Not one shared .text on ELF: `--gc-sections` can only drop whole
         // sections. Mach-O dead-strips per symbol already.
         if !cfg!(target_os = "macos") {
@@ -1041,18 +1311,26 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         Ok(func)
     }
 
-    fn optimize(&self, optimize: bool) -> Result<(), String> {
+    fn optimize(&mut self, optimize: bool, funcs: Option<&[Function]>) -> Result<(), String> {
         self.module.verify().map_err(err)?;
         if optimize {
             self.module
                 .run_passes("default<O3>", self.machine, PassBuilderOptions::create())
                 .map_err(err)?;
+            // Not reused after O3: GlobalDCE erases strings nothing reads,
+            // and the sites built below would point at freed globals.
+            self.c_strings.clear();
         }
+        if let Some(funcs) = funcs {
+            self.label_calls(funcs)?;
+        }
+        // SAFETY: the module is owned and no builder is positioned in it.
+        unsafe { llvm_sys::debuginfo::LLVMStripModuleDebugInfo(self.module.as_mut_ptr()) };
+        self.di = None;
         Ok(())
     }
 
-    fn finish(self, optimize: bool, kind: Artifact, out: &Path) -> Result<(), String> {
-        self.optimize(optimize)?;
+    fn write(self, kind: Artifact, out: &Path) -> Result<(), String> {
         match kind {
             Artifact::Object => self
                 .machine
@@ -1068,9 +1346,11 @@ const EXC_WEIGHT: u64 = 2000;
 
 struct FnCx<'u, 'ctx, 'm> {
     unit: &'u mut Unit<'ctx, 'm>,
+    index: usize,
     f: &'u Function,
     func: FunctionValue<'ctx>,
     fns: &'u [FunctionValue<'ctx>],
+    scope: Option<DISubprogram<'ctx>>,
     blocks: Vec<Option<(BasicBlock<'ctx>, SmallVec<[PhiValue<'ctx>; 2]>)>>,
     values: Vec<Option<BasicValueEnum<'ctx>>>,
     slots: Vec<Option<u32>>,
@@ -1086,15 +1366,18 @@ struct FnCx<'u, 'ctx, 'm> {
 impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn new(
         unit: &'u mut Unit<'ctx, 'm>,
+        index: usize,
         f: &'u Function,
         func: FunctionValue<'ctx>,
         fns: &'u [FunctionValue<'ctx>],
     ) -> Self {
         FnCx {
             unit,
+            index,
             f,
             func,
             fns,
+            scope: None,
             blocks: vec![None; f.blocks.len()],
             values: vec![None; f.value_reprs.len()],
             slots: Vec::new(),
@@ -1191,6 +1474,25 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     // Not every block: unreachable ones are skipped, since only reachable code
     // is checked for dominance.
     fn translate(mut self) -> Result<(), String> {
+        if let Some(di) = &mut self.unit.di {
+            let sp = di.builder.create_function(
+                di.unit.as_debug_info_scope(),
+                &self.f.name,
+                None,
+                di.unit.get_file(),
+                0,
+                di.ty,
+                true,
+                true,
+                0,
+                DIFlags::PUBLIC,
+                false,
+            );
+            self.func.set_subprogram(sp);
+            di.scopes.insert(sp.as_mut_ptr() as usize, self.index);
+            self.scope = Some(sp);
+        }
+        self.locate(0);
         let order = self.f.reverse_postorder();
         let entry = self.unit.ctx.append_basic_block(self.func, "b0");
         self.blocks[0] = Some((entry, SmallVec::new()));
@@ -1220,7 +1522,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 }
             }
         }
+        self.b().unset_current_debug_location();
         Ok(())
+    }
+
+    fn locate(&self, line: u32) {
+        let (Some(di), Some(sp)) = (&self.unit.di, self.scope) else {
+            return;
+        };
+        let at = (di.builder).create_debug_location(
+            self.unit.ctx,
+            line,
+            0,
+            sp.as_debug_info_scope(),
+            None,
+        );
+        self.b().set_current_debug_location(at);
     }
 
     // Not a frame per call site: one per function, zeroed at entry, links
@@ -1237,15 +1554,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 })
             })
             .collect();
-        let calls = (self.f.blocks.iter())
-            .any(|b| b.insts.iter().any(|i| matches!(i, Inst::SetSite { .. })));
-        if n == 0 && !calls {
+        if n == 0 {
             return Ok(());
         }
         let ctx = self.unit.ctx;
         let ptr = self.unit.ptr();
         let ty = ctx.struct_type(
-            &[ptr, ctx.i64_type().into(), ptr, ptr.array_type(n).into()],
+            &[ptr, ctx.i64_type().into(), ptr.array_type(n).into()],
             false,
         );
         let top = self.unit.gc_top().as_pointer_value();
@@ -1265,7 +1580,6 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let (frame, ty) = self.frame.ok_or("linking a missing frame")?;
         let prev = self.prev_top.ok_or("linking without the previous top")?;
         let ctx = self.unit.ctx;
-        let ptr = self.unit.ptr();
         let i64t = ctx.i64_type();
         let n: u32 = (self.slots.iter().enumerate())
             .filter(|(_, s)| s.is_some())
@@ -1277,14 +1591,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         bd.build_store(field(0)?, prev).map_err(err)?;
         bd.build_store(field(1)?, i64t.const_int(u64::from(n), false))
             .map_err(err)?;
-        let null = ptr.into_pointer_type().const_null();
-        bd.build_store(field(2)?, null).map_err(err)?;
-        if n > 0 {
-            let bytes = i64t.const_int(u64::from(n) * size_of::<usize>() as u64, false);
-            let zero = ctx.i8_type().const_zero();
-            bd.build_memset(field(3)?, align_of::<usize>() as u32, zero, bytes)
-                .map_err(err)?;
-        }
+        let bytes = i64t.const_int(u64::from(n) * size_of::<usize>() as u64, false);
+        let zero = ctx.i8_type().const_zero();
+        bd.build_memset(field(2)?, align_of::<usize>() as u32, zero, bytes)
+            .map_err(err)?;
         bd.build_store(top, frame).map_err(err)?;
         Ok(())
     }
@@ -1339,16 +1649,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         }
         let g = self.unit.site(&self.f.sites[i]);
         self.sites[i] = Some(g);
+        if let Some(di) = &mut self.unit.di {
+            let key = g.as_pointer_value().as_value_ref() as usize;
+            di.sites.insert(key, (self.index, site.0));
+        }
         Ok(g.as_pointer_value())
     }
 
-    // What a raising runtime call passes after its site: null when the
-    // function has no frame, so the backtrace keeps the caller's.
-    fn frame_ptr(&self) -> PointerValue<'ctx> {
-        match self.frame {
-            Some((frame, _)) => frame,
-            None => self.unit.ptr().into_pointer_type().const_null(),
-        }
+    fn frame_ptr(&mut self) -> Result<PointerValue<'ctx>, String> {
+        let f = self.unit.frame_address()?;
+        let zero = self.unit.ctx.i32_type().const_zero();
+        let call = self.b().build_call(f, &[zero.into()], "").map_err(err)?;
+        Ok(call
+            .try_as_basic_value()
+            .basic()
+            .ok_or("llvm.frameaddress returned void")?
+            .into_pointer_value())
     }
 
     fn root(&self, v: Value) -> Result<(), String> {
@@ -1362,7 +1678,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         for (i, w) in (slot..).zip(words) {
             let at = [
                 i32t.const_zero(),
-                i32t.const_int(3, false),
+                i32t.const_int(2, false),
                 i32t.const_int(u64::from(i), false),
             ];
             let p = unsafe { self.b().build_in_bounds_gep(ty, frame, &at, "") }.map_err(err)?;
@@ -1935,7 +2251,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .fns
                     .get(func.0 as usize)
                     .ok_or_else(|| format!("call to missing function f{}", func.0))?;
-                self.call(f, *dst, args)?;
+                let call = self.call(f, *dst, args)?;
+                // Not merged with an equal call: each keeps its own site.
+                call.add_attribute(AttributeLoc::Function, self.unit.nomerge);
             }
             Inst::CallVtable { dst, slot, args } => self.call_vtable(*dst, *slot, args)?,
             Inst::CallRuntime {
@@ -1948,22 +2266,19 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 match func.takes_site() {
                     true => {
                         let mut vals = self.args(args)?;
-                        vals.push(self.frame_ptr().into());
+                        vals.push(self.frame_ptr()?.into());
                         let call = self.b().build_call(f, &vals, "").map_err(err)?;
                         if let Some(d) = dst {
                             let v = call.try_as_basic_value().basic();
                             self.set(*d, v.ok_or("void raising call")?);
                         }
                     }
-                    false => self.call(f, *dst, args)?,
+                    false => {
+                        self.call(f, *dst, args)?;
+                    }
                 }
             }
-            Inst::SetSite { site } => {
-                let (frame, ty) = self.frame.ok_or("a site without a frame")?;
-                let p = self.site(*site)?;
-                let at = self.b().build_struct_gep(ty, frame, 2, "").map_err(err)?;
-                self.b().build_store(at, p).map_err(err)?;
-            }
+            Inst::SetSite { site } => self.locate(site.0 + 1),
             Inst::ConstSite { dst, site } => {
                 let p = self.site(*site)?;
                 self.set(*dst, p);
@@ -2246,7 +2561,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         bd.position_at_end(outside);
         let raise = self.unit.runtime(RuntimeFn::IndexError);
         let site = self.site(site)?;
-        let frame = self.frame_ptr();
+        let frame = self.frame_ptr()?;
         let bd = self.b();
         let args = [index_v.into(), len.into(), site.into(), frame.into()];
         bd.build_call(raise, &args, "").map_err(err)?;
@@ -2547,6 +2862,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .build_indirect_call(fn_ty, callee, &vals, "")
             .map_err(err)?;
         call.add_attribute(AttributeLoc::Function, self.unit.nounwind);
+        call.add_attribute(AttributeLoc::Function, self.unit.nomerge);
         if let Some(d) = dst {
             let v = call
                 .try_as_basic_value()
@@ -2562,7 +2878,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         f: FunctionValue<'ctx>,
         dst: Option<Value>,
         args: &[Value],
-    ) -> Result<(), String> {
+    ) -> Result<CallSiteValue<'ctx>, String> {
         let vals = self.args(args)?;
         let call = self.b().build_call(f, &vals, "").map_err(err)?;
         if let Some(d) = dst {
@@ -2572,7 +2888,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 .ok_or_else(|| format!("{d} is the result of a void call"))?;
             self.set(d, v);
         }
-        Ok(())
+        Ok(call)
     }
 
     fn int_ovf(
@@ -2761,6 +3077,38 @@ mod tests {
         let mut f = Function::new(name);
         f.blocks[0].insts = vec![Inst::Return { value: None }];
         f
+    }
+
+    #[test]
+    fn calls_are_recorded_for_backtraces() {
+        use object::{Object, ObjectSection};
+        let mut caller = Function::new("caller");
+        caller.sites.push(crate::mir::Site {
+            frames: Box::new([crate::mir::SiteFrame {
+                file: "a.rb".into(),
+                line: 3,
+                label: "Object#caller".into(),
+            }]),
+            note: None,
+        });
+        caller.blocks[0].insts = vec![
+            Inst::SetSite { site: SiteId(0) },
+            Inst::CallStatic {
+                dst: None,
+                func: FuncId(0),
+                args: smallvec![],
+            },
+            Inst::Return { value: None },
+        ];
+        let funcs = [returning_nothing("callee"), caller];
+        let bytes = emit_unit(&funcs, OptLevel::Debug).unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        let name = match file.format() {
+            object::BinaryFormat::MachO => "__pleon_bt",
+            _ => "pleon_bt",
+        };
+        let entry = 3 * size_of::<usize>() as u64;
+        assert_eq!(file.section_by_name(name).map(|s| s.size()), Some(entry));
     }
 
     #[test]
