@@ -964,10 +964,18 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
 pub fn check_unit_with_core(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
     let core = front::parse(crate::CORE_PATH, crate::CORE_SOURCE.as_bytes()).unwrap();
     let mut program: FxHashSet<_> = collect(&core, env)?.defines().collect();
+    program.extend(core_classes(env));
     let collected = collect(unit, env)?;
     program.extend(collected.defines());
     let constants = collected.constants().map(|name| (name, 1)).collect();
     collected.check(&program, &constants, 1)
+}
+
+// Not defined by any unit: ruby/rbs declares them and the runtime has them.
+pub fn core_classes(env: &Env) -> impl Iterator<Item = Key> + '_ {
+    (env.classes.iter())
+        .filter(|c| c.core)
+        .map(|c| Key::Class(Rc::clone(&c.name)))
 }
 
 pub struct Collected<'a, 'u>(Checker<'a, 'u>);
@@ -2262,7 +2270,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let exception = self.env.class_named("Exception")?;
         let (owner, decl) = self.env.lookup(c, "initialize")?;
         let init = self.checked.table.news.get(&NodeId::of(node))?.init?;
-        let core = owner == exception && decl.site.starts_with(".pleon-core/");
+        let core = owner == exception && decl.site.starts_with(types::rbs_core::DIR);
         if !core || init.extern_index().is_none() {
             return None;
         }
@@ -3426,7 +3434,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             };
             let class = env.class(*c);
             let Some((owner, decl)) = env.lookup(*c, name) else {
-                let msg = format!("undefined method `{name}` for {} in {}", class.name, recv());
+                let msg = (env.unbound(*c, name)).unwrap_or_else(|| {
+                    format!("undefined method `{name}` for {} in {}", class.name, recv())
+                });
                 return self.error(node, msg);
             };
             if decl.private && !site.explicit_self {
@@ -3821,7 +3831,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             record(&mut self.checked.table.calls, node, resolution);
             return Some(Ty::String);
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
-            let msg = format!("undefined method `{name}` for {}", env.class(*c).name);
+            let msg = (env.unbound(*c, name))
+                .unwrap_or_else(|| format!("undefined method `{name}` for {}", env.class(*c).name));
             return self.error(node, msg);
         } else if let Some(Ty::Hash(kv)) = &site.receiver {
             let (k, v) = (&kv.0, &kv.1);
@@ -8044,6 +8055,24 @@ mod tests {
         assert_eq!(
             messages("1.foo"),
             ["a.rb:1:1: error: undefined method `foo` for Integer"]
+        );
+    }
+
+    #[test]
+    fn a_core_method_pleon_lacks_is_named_with_its_rbs_signature() {
+        let (env, diags) = crate::types::load_env(&[]);
+        assert!(diags.is_empty(), "{diags:?}");
+        let src = "e = KeyError.new(\"x\")\nputs e.detailed_message\nputs e.no_such\n";
+        let unit = front::parse("a.rb", src.as_bytes()).unwrap();
+        let diags = check_unit_with_core(&unit, &env).expect_err("expected diagnostics");
+        let messages: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+        assert_eq!(
+            messages,
+            [
+                "a.rb:2:6: error: `Exception#detailed_message` is not supported by Pleon yet: \
+                 (?highlight: bool?, **untyped ignored) -> String",
+                "a.rb:3:6: error: undefined method `no_such` for KeyError",
+            ]
         );
     }
 

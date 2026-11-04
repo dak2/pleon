@@ -14,6 +14,8 @@ use smallvec::SmallVec;
 use crate::diag::Diagnostic;
 use crate::front;
 
+pub mod rbs_core;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassId(pub u32);
 
@@ -232,9 +234,45 @@ pub struct ClassDecl {
     // `runtime_id..subtree_end`.
     pub runtime_id: u32,
     pub subtree_end: u32,
+    // Not defined by a unit: it comes from ruby/rbs.
+    pub core: bool,
 }
 
 impl ClassDecl {
+    fn new(name: &str, site: Rc<str>) -> Self {
+        ClassDecl {
+            name: Rc::from(name),
+            site,
+            module: false,
+            interface: false,
+            implementers: Vec::new(),
+            superclass: None,
+            includes: Vec::new(),
+            includers: Vec::new(),
+            ivars: Vec::new(),
+            own_ivars: 0,
+            methods: FxHashMap::default(),
+            size: 0,
+            pointers: std::sync::Arc::from([]),
+            runtime_id: 0,
+            subtree_end: 0,
+            core: false,
+        }
+    }
+
+    pub(crate) fn inherit(&mut self, parent: Option<ClassId>) -> Result<(), String> {
+        match (self.superclass, parent) {
+            (Some(had), Some(p)) if had != p => Err(format!(
+                "`{}` is declared with another superclass",
+                self.name
+            )),
+            _ => {
+                self.superclass = self.superclass.or(parent);
+                Ok(())
+            }
+        }
+    }
+
     pub fn ivar(&self, name: &[u8]) -> Option<&IvarDecl> {
         self.ivars.iter().find(|i| &*i.name == name)
     }
@@ -347,6 +385,16 @@ impl Env {
     pub fn lookup(&self, c: ClassId, name: &str) -> Option<(ClassId, &MethodDecl)> {
         self.mro(c)
             .find_map(|a| self.class(a).methods.get(name).map(|m| (a, m)))
+    }
+
+    pub fn unbound(&self, c: ClassId, name: &str) -> Option<String> {
+        let (owner, sig) = (self.ancestors(c))
+            .filter(|&a| self.class(a).core)
+            .find_map(|a| rbs_core::unbound(&self.class(a).name, name).map(|s| (a, s)))?;
+        Some(format!(
+            "`{}#{name}` is not supported by Pleon yet: {sig}",
+            self.class(owner).name
+        ))
     }
 
     // Whether a message of `c` (an exception) may come from user code: it, or
@@ -497,11 +545,6 @@ pub const MESSAGE_METHODS: [&str; 2] = ["message", "to_s"];
 
 const IVAR_SLOT: u32 = 8;
 
-const CORE_RBS: (&str, &str) = (
-    ".pleon-core/exception.rbs",
-    include_str!("../core/exception.rbs"),
-);
-
 pub fn load_sig_dir(dir: &Path) -> io::Result<(Env, Vec<Diagnostic>)> {
     Ok(load_env(&read_sig_dir(dir)?))
 }
@@ -510,13 +553,11 @@ pub fn read_sig_dir(dir: &Path) -> io::Result<Vec<(String, String)>> {
     let mut files = Vec::new();
     collect_rbs(dir, &mut files)?;
     files.sort();
-    let mut sources = Vec::with_capacity(files.len() + 1);
+    let mut sources = Vec::with_capacity(files.len());
     for f in files {
         let src = std::fs::read_to_string(&f)?;
         sources.push((f.display().to_string(), src));
     }
-    // Not found in `dir`: every program has these classes.
-    sources.push((CORE_RBS.0.into(), CORE_RBS.1.into()));
     Ok(sources)
 }
 
@@ -556,6 +597,10 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
     }
     // Not one pass: a signature may name a class declared later or in another file.
     for pass in [Pass::Names, Pass::Members] {
+        // Not before the program's names: core classes take the IDs after them.
+        if pass == Pass::Members {
+            rbs_core::load(&mut env, &mut diags);
+        }
         for (path, src, sig, line_starts) in &parsed {
             let mut cx = SigLoader {
                 path,
@@ -953,23 +998,10 @@ impl SigLoader<'_> {
                 }
                 let id = ClassId(self.env.classes.len() as u32);
                 self.env.class_index.insert(name.clone(), id);
-                self.env.classes.push(ClassDecl {
-                    name: Rc::from(name.as_str()),
-                    site: self.site(at.start() as usize),
-                    module,
-                    interface,
-                    implementers: Vec::new(),
-                    superclass: None,
-                    includes: Vec::new(),
-                    includers: Vec::new(),
-                    ivars: Vec::new(),
-                    own_ivars: 0,
-                    methods: FxHashMap::default(),
-                    size: 0,
-                    pointers: std::sync::Arc::from([]),
-                    runtime_id: 0,
-                    subtree_end: 0,
-                });
+                let mut class = ClassDecl::new(&name, self.site(at.start() as usize));
+                class.module = module;
+                class.interface = interface;
+                self.env.classes.push(class);
                 return;
             }
             _ => match self.env.class_named(&name) {
@@ -1007,13 +1039,8 @@ impl SigLoader<'_> {
             },
             None => return self.error(sup.location(), "namespaced classes are not supported yet"),
         };
-        let class = &mut self.env.classes[c.0 as usize];
-        match (class.superclass, parent) {
-            (Some(had), Some(p)) if had != p => {
-                let msg = format!("`{}` is declared with another superclass", class.name);
-                self.error(sup.location(), msg);
-            }
-            _ => class.superclass = class.superclass.or(parent),
+        if let Err(msg) = self.env.classes[c.0 as usize].inherit(parent) {
+            self.error(sup.location(), msg);
         }
     }
 
@@ -2107,7 +2134,7 @@ mod tests {
         let id = |n: &str| env.class_named(n).unwrap();
         let (a, b, c, d) = (id("A"), id("B"), id("C"), id("D"));
         let names: Vec<_> = env.preorder.iter().map(|&k| &*env.class(k).name).collect();
-        assert_eq!(names, ["A", "B", "D", "C"]);
+        assert_eq!(names[..4], ["A", "B", "D", "C"]);
         assert!(env.is_subclass(d, a) && env.is_subclass(b, b) && !env.is_subclass(c, b));
         let offsets: Vec<_> = env
             .class(d)
