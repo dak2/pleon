@@ -1135,7 +1135,7 @@ impl<'u> Validator<'_, 'u> {
                 ),
             );
         }
-        let class_receiver = class_call(call) || is_math_sqrt(call);
+        let class_receiver = class_call(call) || math_fn(call).is_some();
         let constant_receiver = receiver
             .as_ref()
             .is_some_and(|r| r.as_constant_read_node().is_some());
@@ -1974,12 +1974,44 @@ pub fn class_ref(node: &Node<'_>) -> Option<String> {
     Some(String::from_utf8_lossy(node.location().as_slice()).into_owned())
 }
 
-pub fn is_math_sqrt(call: &CallNode<'_>) -> bool {
+pub static MATH_FNS: [&str; 20] = [
+    "sqrt", "cbrt", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
+    "acosh", "atanh", "exp", "log", "log2", "log10", "atan2", "hypot",
+];
+pub const MATH_UNARY: usize = 18;
+
+pub static MATH_LABELS: [&str; 20] = [
+    "Math.sqrt",
+    "Math.cbrt",
+    "Math.sin",
+    "Math.cos",
+    "Math.tan",
+    "Math.asin",
+    "Math.acos",
+    "Math.atan",
+    "Math.sinh",
+    "Math.cosh",
+    "Math.tanh",
+    "Math.asinh",
+    "Math.acosh",
+    "Math.atanh",
+    "Math.exp",
+    "Math.log",
+    "Math.log2",
+    "Math.log10",
+    "Math.atan2",
+    "Math.hypot",
+];
+
+pub fn math_fn(call: &CallNode<'_>) -> Option<usize> {
     let math = call
         .receiver()
         .and_then(|r| r.as_constant_read_node())
         .is_some_and(|c| c.name().as_slice() == b"Math");
-    math && call.name().as_slice() == b"sqrt"
+    let name = call.name();
+    let name = name.as_slice();
+    math.then(|| MATH_FNS.iter().position(|f| f.as_bytes() == name))
+        .flatten()
 }
 
 fn receiver_less(call: &CallNode<'_>) -> bool {

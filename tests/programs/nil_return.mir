@@ -48,7 +48,7 @@ b1:
   v3 = const 12
   v4 = const "`at_least_one` must return Integer, got nil"
   v5 = const s0
-  call.runtime nil_error(v3, v4, v5)
+  call.runtime raise_kind(v3, v4, v5)
   unreachable
 b2:
   v6 = unbox.int v1
@@ -71,7 +71,7 @@ b3:
   v5 = const 12
   v6 = const "`explicit` must return Integer, got nil"
   v7 = const s0
-  call.runtime nil_error(v5, v6, v7)
+  call.runtime raise_kind(v5, v6, v7)
   unreachable
 b4:
   v8 = unbox.int v3

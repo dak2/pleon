@@ -5,11 +5,15 @@ b0:
   v2 = fcmp.olt v0, v1
   br v2, b1, b2
 b1:
-  v3 = const s0
-  call.runtime math_domain(v3)
+  v3 = const 6
+  v4 = const "Numerical argument is out of domain - sqrt"
+  v5 = const s0
+  call.runtime raise_kind(v3, v4, v5)
   unreachable
 b2:
-  v4 = fsqrt v0
+  v6 = const 0.0
+  v7 = fadd v0, v6
+  v8 = fsqrt v7
   ret
 s0: tests/programs/bt_sqrt.rb:1 Math.sqrt < tests/programs/bt_sqrt.rb:1 <main>
 }

@@ -48,7 +48,7 @@ b3:
   v26 = const 11
   v27 = const "undefined method '+' for nil"
   v28 = const s0
-  call.runtime nil_error(v26, v27, v28)
+  call.runtime raise_kind(v26, v27, v28)
   jump b4
 b4:
   ret
@@ -79,7 +79,7 @@ b10:
   v42 = const 12
   v43 = const "nil can't be coerced into Integer"
   v44 = const s2
-  call.runtime nil_error(v42, v43, v44)
+  call.runtime raise_kind(v42, v43, v44)
   jump b4
 b11:
   unreachable
@@ -97,7 +97,7 @@ b15:
   v54 = const 11
   v55 = const "undefined method '*' for nil"
   v56 = const s4
-  call.runtime nil_error(v54, v55, v56)
+  call.runtime raise_kind(v54, v55, v56)
   jump b4
 b16:
   unreachable
@@ -134,7 +134,7 @@ b22:
   v69 = const 11
   v70 = const "undefined method '+' for nil"
   v71 = const s6
-  call.runtime nil_error(v69, v70, v71)
+  call.runtime raise_kind(v69, v70, v71)
   jump b4
 b23:
   unreachable
@@ -154,7 +154,7 @@ b26:
   v83 = const 11
   v84 = const "undefined method '<' for nil"
   v85 = const s7
-  call.runtime nil_error(v83, v84, v85)
+  call.runtime raise_kind(v83, v84, v85)
   jump b4
 b27:
   unreachable
@@ -176,7 +176,7 @@ b30:
   v95 = const 4
   v96 = const "comparison of Integer with nil failed"
   v97 = const s7
-  call.runtime nil_error(v95, v96, v97)
+  call.runtime raise_kind(v95, v96, v97)
   jump b4
 b31:
   unreachable
@@ -196,7 +196,7 @@ b34:
   v108 = const 11
   v109 = const "undefined method '+' for nil"
   v110 = const s8
-  call.runtime nil_error(v108, v109, v110)
+  call.runtime raise_kind(v108, v109, v110)
   jump b38
 b35:
   unreachable
@@ -243,7 +243,7 @@ b45:
   v131 = const 12
   v132 = const "nil can't be coerced into Integer"
   v133 = const s10
-  call.runtime nil_error(v131, v132, v133)
+  call.runtime raise_kind(v131, v132, v133)
   jump b49
 b46:
   unreachable
@@ -302,7 +302,7 @@ b59:
   v155 = const 4
   v156 = const "comparison of Integer with nil failed"
   v157 = const s13
-  call.runtime nil_error(v155, v156, v157)
+  call.runtime raise_kind(v155, v156, v157)
   jump b61
 b60:
   unreachable
@@ -348,7 +348,7 @@ b70:
   v175 = const 11
   v176 = const "undefined method '-' for nil"
   v177 = const s15
-  call.runtime nil_error(v175, v176, v177)
+  call.runtime raise_kind(v175, v176, v177)
   jump b75
 b71:
   unreachable
@@ -406,7 +406,7 @@ b84:
   v198 = const 12
   v199 = const "nil can't be coerced into Integer"
   v200 = const s18
-  call.runtime nil_error(v198, v199, v200)
+  call.runtime raise_kind(v198, v199, v200)
   jump b89
 b85:
   unreachable
@@ -469,7 +469,7 @@ b99:
   v221 = const 11
   v222 = const "undefined method '+' for nil"
   v223 = const s21
-  call.runtime nil_error(v221, v222, v223)
+  call.runtime raise_kind(v221, v222, v223)
   jump b101
 b100:
   unreachable
@@ -527,7 +527,7 @@ b111:
   v245 = const 12
   v246 = const "nil can't be coerced into Float"
   v247 = const s23
-  call.runtime nil_error(v245, v246, v247)
+  call.runtime raise_kind(v245, v246, v247)
   jump b4
 b112:
   unreachable
@@ -546,7 +546,7 @@ b115:
   v260 = const 12
   v261 = const "no implicit conversion of nil into String"
   v262 = const s24
-  call.runtime nil_error(v260, v261, v262)
+  call.runtime raise_kind(v260, v261, v262)
   jump b117
 b116:
   unreachable

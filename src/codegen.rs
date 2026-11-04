@@ -441,6 +441,7 @@ struct Unit<'ctx, 'm> {
     runtime_fns: [Option<FunctionValue<'ctx>>; RuntimeFn::COUNT],
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
     float_fns: [Option<FunctionValue<'ctx>>; FUn::COUNT],
+    float_bin_fns: [Option<FunctionValue<'ctx>>; 3],
     strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     c_strings: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
     symbols: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
@@ -559,6 +560,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             runtime_fns: [None; RuntimeFn::COUNT],
             overflow_fns: [None; 3],
             float_fns: [None; FUn::COUNT],
+            float_bin_fns: [None; 3],
             strings: FxHashMap::default(),
             c_strings: FxHashMap::default(),
             symbols: FxHashMap::default(),
@@ -958,11 +960,50 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if let Some(f) = self.float_fns[op as usize] {
             return Ok(f);
         }
-        let f64t = self.ctx.f64_type();
-        let f = Intrinsic::find(name)
-            .and_then(|i| i.get_declaration(&self.module, &[f64t.into()]))
-            .ok_or_else(|| format!("missing intrinsic {name}"))?;
+        let f = self.float_decl(name, 1)?;
         self.float_fns[op as usize] = Some(f);
+        Ok(f)
+    }
+
+    fn float_bin_fn(&mut self, op: FOp, name: &str) -> Result<FunctionValue<'ctx>, String> {
+        let slot = op as usize - FOp::Pow as usize;
+        if let Some(f) = self.float_bin_fns[slot] {
+            return Ok(f);
+        }
+        let f = self.float_decl(name, 2)?;
+        self.float_bin_fns[slot] = Some(f);
+        Ok(f)
+    }
+
+    // Not only intrinsics: libm has functions LLVM has none for, such as `cbrt`.
+    fn float_decl(&self, name: &str, arity: usize) -> Result<FunctionValue<'ctx>, String> {
+        let f64t = self.ctx.f64_type();
+        if name.starts_with("llvm.") {
+            return Intrinsic::find(name)
+                .and_then(|i| i.get_declaration(&self.module, &[f64t.into()]))
+                .ok_or_else(|| format!("missing intrinsic {name}"));
+        }
+        if let Some(f) = self.module.get_function(name) {
+            return Ok(f);
+        }
+        let params = [f64t.into(); 2];
+        let f = self
+            .module
+            .add_function(name, f64t.fn_type(&params[..arity], false), None);
+        // Not `errnomem: write`, which LLVM infers for libm: nothing reads
+        // errno, and it would keep the call from hoisting or merging.
+        for attr in ["nounwind", "willreturn", "nofree", "nosync", "speculatable"] {
+            let kind = Attribute::get_named_enum_kind_id(attr);
+            f.add_attribute(
+                AttributeLoc::Function,
+                self.ctx.create_enum_attribute(kind, 0),
+            );
+        }
+        let memory = Attribute::get_named_enum_kind_id("memory");
+        f.add_attribute(
+            AttributeLoc::Function,
+            self.ctx.create_enum_attribute(memory, MEMORY_NONE),
+        );
         Ok(f)
     }
 
@@ -2151,6 +2192,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     FOp::Mul => bd.build_float_mul(a, b, ""),
                     FOp::Div => bd.build_float_div(a, b, ""),
                     FOp::Mod => return self.float_mod(*dst, a, b),
+                    FOp::Pow => return self.float_binary_fn(*dst, FOp::Pow, "llvm.pow", a, b),
+                    FOp::Atan2 => {
+                        return self.float_binary_fn(*dst, FOp::Atan2, "llvm.atan2", a, b);
+                    }
+                    FOp::Hypot => return self.float_binary_fn(*dst, FOp::Hypot, "hypot", a, b),
                 }
                 .map_err(err)?;
                 self.set(*dst, v);
@@ -2176,11 +2222,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let a = self.float(*a)?;
                 let v = match op {
                     FUn::Neg => self.b().build_float_neg(a, "").map_err(err)?,
-                    FUn::Abs => self.float_intrinsic(FUn::Abs, "llvm.fabs", a)?,
-                    FUn::Floor => self.float_intrinsic(FUn::Floor, "llvm.floor", a)?,
-                    FUn::Ceil => self.float_intrinsic(FUn::Ceil, "llvm.ceil", a)?,
-                    FUn::Round => self.float_intrinsic(FUn::Round, "llvm.round", a)?,
-                    FUn::Sqrt => self.float_intrinsic(FUn::Sqrt, "llvm.sqrt", a)?,
+                    op => self.float_intrinsic(*op, op.symbol(), a)?,
                 };
                 self.set(*dst, v);
             }
@@ -2471,6 +2513,27 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .basic()
             .map(|v| v.into_float_value())
             .ok_or_else(|| format!("{name} returned nothing"))
+    }
+
+    fn float_binary_fn(
+        &mut self,
+        dst: Value,
+        op: FOp,
+        name: &str,
+        a: FloatValue<'ctx>,
+        b: FloatValue<'ctx>,
+    ) -> Result<(), String> {
+        let decl = self.unit.float_bin_fn(op, name)?;
+        let call = self
+            .b()
+            .build_call(decl, &[a.into(), b.into()], "")
+            .map_err(err)?;
+        let v = call
+            .try_as_basic_value()
+            .basic()
+            .ok_or_else(|| format!("{name} returned nothing"))?;
+        self.set(dst, v);
+        Ok(())
     }
 
     // Not `frem` alone: Ruby's result takes the divisor's sign, like `IMod`.

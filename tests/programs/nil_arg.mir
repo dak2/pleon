@@ -9,7 +9,7 @@ b1:
   v3 = const 12
   v4 = const "`arg_twice` expects Integer, got nil"
   v5 = const s0
-  call.runtime nil_error(v3, v4, v5)
+  call.runtime raise_kind(v3, v4, v5)
   unreachable
 b2:
   v6 = unbox.int v1
@@ -25,7 +25,7 @@ b3:
   v11 = const 12
   v12 = const "`arg_twice` expects Integer, got nil"
   v13 = const s1
-  call.runtime nil_error(v11, v12, v13)
+  call.runtime raise_kind(v11, v12, v13)
   unreachable
 b4:
   v14 = unbox.int v9

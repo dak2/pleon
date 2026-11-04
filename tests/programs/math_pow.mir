@@ -1,0 +1,903 @@
+fn main {
+b0:
+  v0 = const 27.0
+  v1 = fcbrt v0
+  call.runtime puts_f64(v1)
+  v2 = const 0.0
+  v3 = fsin v2
+  call.runtime puts_f64(v3)
+  v4 = const 0
+  v5 = itof v4
+  v6 = fcos v5
+  call.runtime puts_f64(v6)
+  v7 = const 0
+  v8 = itof v7
+  v9 = fexp v8
+  call.runtime puts_f64(v9)
+  v10 = const 1.0
+  v11 = const 0.0
+  v12 = fcmp.olt v10, v11
+  br v12, b1, b4
+b1:
+  v13 = const 6
+  v14 = const "Numerical argument is out of domain - log"
+  v15 = const s0
+  call.runtime raise_kind(v13, v14, v15)
+  jump b2
+b2:
+  ret
+b3:
+  unreachable
+b4:
+  v16 = flog v10
+  call.runtime puts_f64(v16)
+  v17 = const 8
+  v18 = itof v17
+  v19 = const 0.0
+  v20 = fcmp.olt v18, v19
+  br v20, b5, b7
+b5:
+  v21 = const 6
+  v22 = const "Numerical argument is out of domain - log2"
+  v23 = const s1
+  call.runtime raise_kind(v21, v22, v23)
+  jump b2
+b6:
+  unreachable
+b7:
+  v24 = flog2 v18
+  call.runtime puts_f64(v24)
+  v25 = const 1000.0
+  v26 = const 0.0
+  v27 = fcmp.olt v25, v26
+  br v27, b8, b10
+b8:
+  v28 = const 6
+  v29 = const "Numerical argument is out of domain - log10"
+  v30 = const s2
+  call.runtime raise_kind(v28, v29, v30)
+  jump b2
+b9:
+  unreachable
+b10:
+  v31 = flog10 v25
+  call.runtime puts_f64(v31)
+  v32 = const 0.0
+  v33 = const 1
+  v34 = itof v33
+  v35 = fatan2 v32, v34
+  call.runtime puts_f64(v35)
+  v36 = const 3
+  v37 = const 4.0
+  v38 = itof v36
+  v39 = fhypot v38, v37
+  call.runtime puts_f64(v39)
+  v40 = const 0.0
+  v41 = ftanh v40
+  call.runtime puts_f64(v41)
+  v42 = const 1.0
+  v43 = fsin v42
+  v44 = const 0.8414709848078965
+  v45 = fsub v43, v44
+  v46 = fabs v45
+  v47 = const 1e-12
+  v48 = fcmp.olt v46, v47
+  call.runtime puts_bool(v48)
+  v49 = const 1.0
+  v50 = fatan v49
+  v51 = const 4
+  v52 = itof v51
+  v53 = fmul v50, v52
+  v54 = const 3.141592653589793
+  v55 = fsub v53, v54
+  v56 = fabs v55
+  v57 = const 1e-12
+  v58 = fcmp.olt v56, v57
+  call.runtime puts_bool(v58)
+  v59 = const -1.0
+  v60 = const 0.0
+  v61 = fcmp.olt v59, v60
+  br v61, b11, b13
+b11:
+  v62 = const 6
+  v63 = const "Numerical argument is out of domain - log"
+  v64 = const s3
+  call.runtime raise_kind(v62, v63, v64)
+  jump b14
+b12:
+  unreachable
+b13:
+  v65 = flog v59
+  jump b18
+b14:
+  v66 = exc.class
+  v67 = const 120
+  v68 = const 1
+  v69 = isub.wrap v66, v67
+  v70 = icmp.ult v69, v68
+  br v70, b15, b16
+b15:
+  v71 = call.runtime exc_take()
+  jump b17
+b16:
+  jump b2
+b17:
+  v72 = call.runtime exc_message(v71)
+  call.runtime puts_str(v72)
+  jump b18
+b18:
+  v73 = const 2
+  v74 = itof v73
+  v75 = const -1.0
+  v76 = fcmp.olt v74, v75
+  br v76, b19, b21
+b19:
+  v77 = const 6
+  v78 = const "Numerical argument is out of domain - acos"
+  v79 = const s4
+  call.runtime raise_kind(v77, v78, v79)
+  jump b23
+b20:
+  unreachable
+b21:
+  v80 = const 1.0
+  v81 = fcmp.ogt v74, v80
+  br v81, b19, b22
+b22:
+  v82 = facos v74
+  jump b27
+b23:
+  v83 = exc.class
+  v84 = const 120
+  v85 = const 1
+  v86 = isub.wrap v83, v84
+  v87 = icmp.ult v86, v85
+  br v87, b24, b25
+b24:
+  v88 = call.runtime exc_take()
+  jump b26
+b25:
+  jump b2
+b26:
+  v89 = call.runtime exc_message(v88)
+  call.runtime puts_str(v89)
+  jump b27
+b27:
+  v90 = const 2
+  v91 = const 10
+  v92 = const 0
+  v93 = icmp.slt v91, v92
+  v95 = const 1
+  br v93, b28, b29(v95, v90, v91)
+b28:
+  v96 = icmp.eq v90, v92
+  br v96, b31, b33
+b29(v107: I64, v108: I64, v109: I64):
+  v110 = const 0
+  v111 = icmp.eq v109, v110
+  br v111, b30(v107), b39
+b30(v94: I64):
+  call.runtime puts_i64(v94)
+  v124 = const -3
+  v125 = const 3
+  v126 = const 0
+  v127 = icmp.slt v125, v126
+  v129 = const 1
+  br v127, b45, b46(v129, v124, v125)
+b31:
+  v97 = const s5
+  call.runtime zero_division(v97)
+  jump b2
+b32:
+  unreachable
+b33:
+  v98 = icmp.eq v90, v95
+  br v98, b34, b35
+b34:
+  jump b30(v95)
+b35:
+  v99 = const -1
+  v100 = icmp.eq v90, v99
+  br v100, b36, b37
+b36:
+  v101 = iand v91, v95
+  v102 = icmp.ne v101, v92
+  v103 = select v102, v99, v95
+  jump b30(v103)
+b37:
+  v104 = const 0
+  v105 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v106 = const s5
+  call.runtime raise_kind(v104, v105, v106)
+  jump b2
+b38:
+  unreachable
+b39:
+  v112 = const 1
+  v113 = iand v109, v112
+  v114 = const 0
+  v115 = icmp.ne v113, v114
+  br v115, b40, b41(v107)
+b40:
+  v118 = imul.ovf v107, v108 else b42
+  jump b41(v118)
+b41(v116: I64):
+  v119 = const 1
+  v120 = ishr.ovf v109, v119 else b42
+  v121 = const 0
+  v122 = icmp.eq v120, v121
+  br v122, b30(v116), b44
+b42:
+  v117 = const s5
+  call.runtime integer_overflow(v117)
+  jump b2
+b43:
+  unreachable
+b44:
+  v123 = imul.ovf v108, v108 else b42
+  jump b29(v116, v123, v120)
+b45:
+  v130 = icmp.eq v124, v126
+  br v130, b48, b50
+b46(v141: I64, v142: I64, v143: I64):
+  v144 = const 0
+  v145 = icmp.eq v143, v144
+  br v145, b47(v141), b56
+b47(v128: I64):
+  call.runtime puts_i64(v128)
+  v158 = const 7
+  v159 = const 0
+  v160 = const 0
+  v161 = icmp.slt v159, v160
+  v163 = const 1
+  br v161, b62, b63(v163, v158, v159)
+b48:
+  v131 = const s6
+  call.runtime zero_division(v131)
+  jump b2
+b49:
+  unreachable
+b50:
+  v132 = icmp.eq v124, v129
+  br v132, b51, b52
+b51:
+  jump b47(v129)
+b52:
+  v133 = const -1
+  v134 = icmp.eq v124, v133
+  br v134, b53, b54
+b53:
+  v135 = iand v125, v129
+  v136 = icmp.ne v135, v126
+  v137 = select v136, v133, v129
+  jump b47(v137)
+b54:
+  v138 = const 0
+  v139 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v140 = const s6
+  call.runtime raise_kind(v138, v139, v140)
+  jump b2
+b55:
+  unreachable
+b56:
+  v146 = const 1
+  v147 = iand v143, v146
+  v148 = const 0
+  v149 = icmp.ne v147, v148
+  br v149, b57, b58(v141)
+b57:
+  v152 = imul.ovf v141, v142 else b59
+  jump b58(v152)
+b58(v150: I64):
+  v153 = const 1
+  v154 = ishr.ovf v143, v153 else b59
+  v155 = const 0
+  v156 = icmp.eq v154, v155
+  br v156, b47(v150), b61
+b59:
+  v151 = const s6
+  call.runtime integer_overflow(v151)
+  jump b2
+b60:
+  unreachable
+b61:
+  v157 = imul.ovf v142, v142 else b59
+  jump b46(v150, v157, v154)
+b62:
+  v164 = icmp.eq v158, v160
+  br v164, b65, b67
+b63(v175: I64, v176: I64, v177: I64):
+  v178 = const 0
+  v179 = icmp.eq v177, v178
+  br v179, b64(v175), b73
+b64(v162: I64):
+  call.runtime puts_i64(v162)
+  v192 = const 2
+  v193 = const 62
+  v194 = const 0
+  v195 = icmp.slt v193, v194
+  v197 = const 1
+  br v195, b79, b80(v197, v192, v193)
+b65:
+  v165 = const s7
+  call.runtime zero_division(v165)
+  jump b2
+b66:
+  unreachable
+b67:
+  v166 = icmp.eq v158, v163
+  br v166, b68, b69
+b68:
+  jump b64(v163)
+b69:
+  v167 = const -1
+  v168 = icmp.eq v158, v167
+  br v168, b70, b71
+b70:
+  v169 = iand v159, v163
+  v170 = icmp.ne v169, v160
+  v171 = select v170, v167, v163
+  jump b64(v171)
+b71:
+  v172 = const 0
+  v173 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v174 = const s7
+  call.runtime raise_kind(v172, v173, v174)
+  jump b2
+b72:
+  unreachable
+b73:
+  v180 = const 1
+  v181 = iand v177, v180
+  v182 = const 0
+  v183 = icmp.ne v181, v182
+  br v183, b74, b75(v175)
+b74:
+  v186 = imul.ovf v175, v176 else b76
+  jump b75(v186)
+b75(v184: I64):
+  v187 = const 1
+  v188 = ishr.ovf v177, v187 else b76
+  v189 = const 0
+  v190 = icmp.eq v188, v189
+  br v190, b64(v184), b78
+b76:
+  v185 = const s7
+  call.runtime integer_overflow(v185)
+  jump b2
+b77:
+  unreachable
+b78:
+  v191 = imul.ovf v176, v176 else b76
+  jump b63(v184, v191, v188)
+b79:
+  v198 = icmp.eq v192, v194
+  br v198, b82, b84
+b80(v209: I64, v210: I64, v211: I64):
+  v212 = const 0
+  v213 = icmp.eq v211, v212
+  br v213, b81(v209), b90
+b81(v196: I64):
+  call.runtime puts_i64(v196)
+  v226 = const 2.0
+  v227 = const 0.5
+  v228 = const 0.0
+  v229 = fcmp.olt v226, v228
+  v230 = ffloor v227
+  v231 = fcmp.une v227, v230
+  br v229, b96, b97
+b82:
+  v199 = const s8
+  call.runtime zero_division(v199)
+  jump b2
+b83:
+  unreachable
+b84:
+  v200 = icmp.eq v192, v197
+  br v200, b85, b86
+b85:
+  jump b81(v197)
+b86:
+  v201 = const -1
+  v202 = icmp.eq v192, v201
+  br v202, b87, b88
+b87:
+  v203 = iand v193, v197
+  v204 = icmp.ne v203, v194
+  v205 = select v204, v201, v197
+  jump b81(v205)
+b88:
+  v206 = const 0
+  v207 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v208 = const s8
+  call.runtime raise_kind(v206, v207, v208)
+  jump b2
+b89:
+  unreachable
+b90:
+  v214 = const 1
+  v215 = iand v211, v214
+  v216 = const 0
+  v217 = icmp.ne v215, v216
+  br v217, b91, b92(v209)
+b91:
+  v220 = imul.ovf v209, v210 else b93
+  jump b92(v220)
+b92(v218: I64):
+  v221 = const 1
+  v222 = ishr.ovf v211, v221 else b93
+  v223 = const 0
+  v224 = icmp.eq v222, v223
+  br v224, b81(v218), b95
+b93:
+  v219 = const s8
+  call.runtime integer_overflow(v219)
+  jump b2
+b94:
+  unreachable
+b95:
+  v225 = imul.ovf v210, v210 else b93
+  jump b80(v218, v225, v222)
+b96:
+  br v231, b98, b100
+b97:
+  v235 = fpow v226, v227
+  call.runtime puts_f64(v235)
+  v236 = const 2
+  v237 = const 0.5
+  v238 = itof v236
+  v239 = const 0.0
+  v240 = fcmp.olt v238, v239
+  v241 = ffloor v237
+  v242 = fcmp.une v237, v241
+  br v240, b101, b102
+b98:
+  v232 = const 0
+  v233 = const "a negative Float ** a fractional Float is a Complex, which is not supported yet"
+  v234 = const s9
+  call.runtime raise_kind(v232, v233, v234)
+  jump b2
+b99:
+  unreachable
+b100:
+  jump b97
+b101:
+  br v242, b103, b105
+b102:
+  v246 = fpow v238, v237
+  call.runtime puts_f64(v246)
+  v247 = const 1.5
+  v248 = const 2
+  v249 = itof v248
+  v250 = fpow v247, v249
+  call.runtime puts_f64(v250)
+  v251 = const -8.0
+  v252 = const 3
+  v253 = itof v252
+  v254 = fpow v251, v253
+  call.runtime puts_f64(v254)
+  v255 = const 3
+  v256 = const 2
+  v257 = const 0
+  v258 = icmp.slt v256, v257
+  v260 = const 1
+  br v258, b106, b107(v260, v255, v256)
+b103:
+  v243 = const 0
+  v244 = const "a negative Float ** a fractional Float is a Complex, which is not supported yet"
+  v245 = const s10
+  call.runtime raise_kind(v243, v244, v245)
+  jump b2
+b104:
+  unreachable
+b105:
+  jump b102
+b106:
+  v261 = icmp.eq v255, v257
+  br v261, b109, b111
+b107(v272: I64, v273: I64, v274: I64):
+  v275 = const 0
+  v276 = icmp.eq v274, v275
+  br v276, b108(v272), b117
+b108(v259: I64):
+  call.runtime puts_i64(v259)
+  v289 = const 0
+  v290 = const -1
+  v291 = const 0
+  v292 = icmp.slt v290, v291
+  v294 = const 1
+  br v292, b123, b124(v294, v289, v290)
+b109:
+  v262 = const s11
+  call.runtime zero_division(v262)
+  jump b2
+b110:
+  unreachable
+b111:
+  v263 = icmp.eq v255, v260
+  br v263, b112, b113
+b112:
+  jump b108(v260)
+b113:
+  v264 = const -1
+  v265 = icmp.eq v255, v264
+  br v265, b114, b115
+b114:
+  v266 = iand v256, v260
+  v267 = icmp.ne v266, v257
+  v268 = select v267, v264, v260
+  jump b108(v268)
+b115:
+  v269 = const 0
+  v270 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v271 = const s11
+  call.runtime raise_kind(v269, v270, v271)
+  jump b2
+b116:
+  unreachable
+b117:
+  v277 = const 1
+  v278 = iand v274, v277
+  v279 = const 0
+  v280 = icmp.ne v278, v279
+  br v280, b118, b119(v272)
+b118:
+  v283 = imul.ovf v272, v273 else b120
+  jump b119(v283)
+b119(v281: I64):
+  v284 = const 1
+  v285 = ishr.ovf v274, v284 else b120
+  v286 = const 0
+  v287 = icmp.eq v285, v286
+  br v287, b108(v281), b122
+b120:
+  v282 = const s11
+  call.runtime integer_overflow(v282)
+  jump b2
+b121:
+  unreachable
+b122:
+  v288 = imul.ovf v273, v273 else b120
+  jump b107(v281, v288, v285)
+b123:
+  v295 = icmp.eq v289, v291
+  br v295, b126, b128
+b124(v306: I64, v307: I64, v308: I64):
+  v309 = const 0
+  v310 = icmp.eq v308, v309
+  br v310, b125(v306), b134
+b125(v293: I64):
+  call.runtime puts_i64(v293)
+  jump b151
+b126:
+  v296 = const s12
+  call.runtime zero_division(v296)
+  jump b144
+b127:
+  unreachable
+b128:
+  v297 = icmp.eq v289, v294
+  br v297, b129, b130
+b129:
+  jump b125(v294)
+b130:
+  v298 = const -1
+  v299 = icmp.eq v289, v298
+  br v299, b131, b132
+b131:
+  v300 = iand v290, v294
+  v301 = icmp.ne v300, v291
+  v302 = select v301, v298, v294
+  jump b125(v302)
+b132:
+  v303 = const 0
+  v304 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v305 = const s12
+  call.runtime raise_kind(v303, v304, v305)
+  jump b144
+b133:
+  unreachable
+b134:
+  v311 = const 1
+  v312 = iand v308, v311
+  v313 = const 0
+  v314 = icmp.ne v312, v313
+  br v314, b135, b136(v306)
+b135:
+  v317 = imul.ovf v306, v307 else b137
+  jump b136(v317)
+b136(v315: I64):
+  v318 = const 1
+  v320 = ishr.ovf v308, v318 else b139
+  v321 = const 0
+  v322 = icmp.eq v320, v321
+  br v322, b125(v315), b141
+b137:
+  v316 = const s12
+  call.runtime integer_overflow(v316)
+  jump b2
+b138:
+  unreachable
+b139:
+  v319 = const s12
+  call.runtime integer_overflow(v319)
+  jump b2
+b140:
+  unreachable
+b141:
+  v324 = imul.ovf v307, v307 else b142
+  jump b124(v315, v324, v320)
+b142:
+  v323 = const s12
+  call.runtime integer_overflow(v323)
+  jump b2
+b143:
+  unreachable
+b144:
+  v325 = exc.class
+  v326 = const 139
+  v327 = const 1
+  v328 = isub.wrap v325, v326
+  v329 = icmp.ult v328, v327
+  br v329, b145, b146
+b145:
+  v330 = call.runtime exc_take()
+  jump b147
+b146:
+  jump b2
+b147:
+  v331 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v330)
+  site.set s13
+  v332 = call.vtable [11](v330)
+  v333 = exc.pending
+  br v333, b148, b149
+b148:
+  jump b150
+b149:
+  call.runtime puts_str(v332)
+  call.runtime errinfo_set(v331)
+  jump b151
+b150:
+  call.runtime errinfo_set(v331)
+  jump b2
+b151:
+  v334 = const -0.0
+  v335 = const 0.0
+  v336 = fcmp.olt v334, v335
+  br v336, b152, b154
+b152:
+  v337 = const 6
+  v338 = const "Numerical argument is out of domain - sqrt"
+  v339 = const s14
+  call.runtime raise_kind(v337, v338, v339)
+  jump b2
+b153:
+  unreachable
+b154:
+  v340 = const 0.0
+  v341 = fadd v334, v340
+  v342 = fsqrt v341
+  call.runtime puts_f64(v342)
+  v343 = const 1
+  v344 = const -5
+  v345 = const 0
+  v346 = icmp.slt v344, v345
+  v348 = const 1
+  br v346, b155, b156(v348, v343, v344)
+b155:
+  v349 = icmp.eq v343, v345
+  br v349, b158, b160
+b156(v360: I64, v361: I64, v362: I64):
+  v363 = const 0
+  v364 = icmp.eq v362, v363
+  br v364, b157(v360), b166
+b157(v347: I64):
+  call.runtime puts_i64(v347)
+  v377 = const -1
+  v378 = const -3
+  v379 = const 0
+  v380 = icmp.slt v378, v379
+  v382 = const 1
+  br v380, b172, b173(v382, v377, v378)
+b158:
+  v350 = const s15
+  call.runtime zero_division(v350)
+  jump b2
+b159:
+  unreachable
+b160:
+  v351 = icmp.eq v343, v348
+  br v351, b161, b162
+b161:
+  jump b157(v348)
+b162:
+  v352 = const -1
+  v353 = icmp.eq v343, v352
+  br v353, b163, b164
+b163:
+  v354 = iand v344, v348
+  v355 = icmp.ne v354, v345
+  v356 = select v355, v352, v348
+  jump b157(v356)
+b164:
+  v357 = const 0
+  v358 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v359 = const s15
+  call.runtime raise_kind(v357, v358, v359)
+  jump b2
+b165:
+  unreachable
+b166:
+  v365 = const 1
+  v366 = iand v362, v365
+  v367 = const 0
+  v368 = icmp.ne v366, v367
+  br v368, b167, b168(v360)
+b167:
+  v371 = imul.ovf v360, v361 else b169
+  jump b168(v371)
+b168(v369: I64):
+  v372 = const 1
+  v373 = ishr.ovf v362, v372 else b169
+  v374 = const 0
+  v375 = icmp.eq v373, v374
+  br v375, b157(v369), b171
+b169:
+  v370 = const s15
+  call.runtime integer_overflow(v370)
+  jump b2
+b170:
+  unreachable
+b171:
+  v376 = imul.ovf v361, v361 else b169
+  jump b156(v369, v376, v373)
+b172:
+  v383 = icmp.eq v377, v379
+  br v383, b175, b177
+b173(v394: I64, v395: I64, v396: I64):
+  v397 = const 0
+  v398 = icmp.eq v396, v397
+  br v398, b174(v394), b183
+b174(v381: I64):
+  call.runtime puts_i64(v381)
+  v411 = const -1
+  v412 = const -2
+  v413 = const 0
+  v414 = icmp.slt v412, v413
+  v416 = const 1
+  br v414, b189, b190(v416, v411, v412)
+b175:
+  v384 = const s16
+  call.runtime zero_division(v384)
+  jump b2
+b176:
+  unreachable
+b177:
+  v385 = icmp.eq v377, v382
+  br v385, b178, b179
+b178:
+  jump b174(v382)
+b179:
+  v386 = const -1
+  v387 = icmp.eq v377, v386
+  br v387, b180, b181
+b180:
+  v388 = iand v378, v382
+  v389 = icmp.ne v388, v379
+  v390 = select v389, v386, v382
+  jump b174(v390)
+b181:
+  v391 = const 0
+  v392 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v393 = const s16
+  call.runtime raise_kind(v391, v392, v393)
+  jump b2
+b182:
+  unreachable
+b183:
+  v399 = const 1
+  v400 = iand v396, v399
+  v401 = const 0
+  v402 = icmp.ne v400, v401
+  br v402, b184, b185(v394)
+b184:
+  v405 = imul.ovf v394, v395 else b186
+  jump b185(v405)
+b185(v403: I64):
+  v406 = const 1
+  v407 = ishr.ovf v396, v406 else b186
+  v408 = const 0
+  v409 = icmp.eq v407, v408
+  br v409, b174(v403), b188
+b186:
+  v404 = const s16
+  call.runtime integer_overflow(v404)
+  jump b2
+b187:
+  unreachable
+b188:
+  v410 = imul.ovf v395, v395 else b186
+  jump b173(v403, v410, v407)
+b189:
+  v417 = icmp.eq v411, v413
+  br v417, b192, b194
+b190(v428: I64, v429: I64, v430: I64):
+  v431 = const 0
+  v432 = icmp.eq v430, v431
+  br v432, b191(v428), b200
+b191(v415: I64):
+  call.runtime puts_i64(v415)
+  ret
+b192:
+  v418 = const s17
+  call.runtime zero_division(v418)
+  jump b2
+b193:
+  unreachable
+b194:
+  v419 = icmp.eq v411, v416
+  br v419, b195, b196
+b195:
+  jump b191(v416)
+b196:
+  v420 = const -1
+  v421 = icmp.eq v411, v420
+  br v421, b197, b198
+b197:
+  v422 = iand v412, v416
+  v423 = icmp.ne v422, v413
+  v424 = select v423, v420, v416
+  jump b191(v424)
+b198:
+  v425 = const 0
+  v426 = const "Integer ** a negative Integer is a Rational, which is not supported yet"
+  v427 = const s17
+  call.runtime raise_kind(v425, v426, v427)
+  jump b2
+b199:
+  unreachable
+b200:
+  v433 = const 1
+  v434 = iand v430, v433
+  v435 = const 0
+  v436 = icmp.ne v434, v435
+  br v436, b201, b202(v428)
+b201:
+  v439 = imul.ovf v428, v429 else b203
+  jump b202(v439)
+b202(v437: I64):
+  v440 = const 1
+  v441 = ishr.ovf v430, v440 else b203
+  v442 = const 0
+  v443 = icmp.eq v441, v442
+  br v443, b191(v437), b205
+b203:
+  v438 = const s17
+  call.runtime integer_overflow(v438)
+  jump b2
+b204:
+  unreachable
+b205:
+  v444 = imul.ovf v429, v429 else b203
+  jump b190(v437, v444, v441)
+s0: tests/programs/math_pow.rb:5 Math.log < tests/programs/math_pow.rb:5 <main>
+s1: tests/programs/math_pow.rb:6 Math.log2 < tests/programs/math_pow.rb:6 <main>
+s2: tests/programs/math_pow.rb:7 Math.log10 < tests/programs/math_pow.rb:7 <main>
+s3: tests/programs/math_pow.rb:14 Math.log < tests/programs/math_pow.rb:14 <main>
+s4: tests/programs/math_pow.rb:19 Math.acos < tests/programs/math_pow.rb:19 <main>
+s5: tests/programs/math_pow.rb:23 Integer#** < tests/programs/math_pow.rb:23 <main>
+s6: tests/programs/math_pow.rb:24 Integer#** < tests/programs/math_pow.rb:24 <main>
+s7: tests/programs/math_pow.rb:25 Integer#** < tests/programs/math_pow.rb:25 <main>
+s8: tests/programs/math_pow.rb:26 Integer#** < tests/programs/math_pow.rb:26 <main>
+s9: tests/programs/math_pow.rb:27 Float#** < tests/programs/math_pow.rb:27 <main>
+s10: tests/programs/math_pow.rb:28 Integer#** < tests/programs/math_pow.rb:28 <main>
+s11: tests/programs/math_pow.rb:32 Integer#** < tests/programs/math_pow.rb:32 <main>
+s12: tests/programs/math_pow.rb:35 Integer#** < tests/programs/math_pow.rb:35 <main>
+s13: tests/programs/math_pow.rb:37 <main>
+s14: tests/programs/math_pow.rb:39 Math.sqrt < tests/programs/math_pow.rb:39 <main>
+s15: tests/programs/math_pow.rb:40 Integer#** < tests/programs/math_pow.rb:40 <main>
+s16: tests/programs/math_pow.rb:41 Integer#** < tests/programs/math_pow.rb:41 <main>
+s17: tests/programs/math_pow.rb:42 Integer#** < tests/programs/math_pow.rb:42 <main>
+}
+extern fn Exception#message(Ptr) -> Ptr

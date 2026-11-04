@@ -19,7 +19,7 @@ def offsets
 end
 
 def calls
-  Math.cos(1.0)
+  Math.gamma(1.0)
 end
 
 def class_call

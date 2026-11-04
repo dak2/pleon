@@ -31,7 +31,7 @@ b6:
   v13 = const 11
   v14 = const "undefined method '+' for nil"
   v15 = const s2
-  call.runtime nil_error(v13, v14, v15)
+  call.runtime raise_kind(v13, v14, v15)
   jump b3
 b7:
   v16 = unbox.int v1
@@ -52,7 +52,7 @@ b11:
   v21 = const 11
   v22 = const "undefined method 'abs' for nil"
   v23 = const s3
-  call.runtime nil_error(v21, v22, v23)
+  call.runtime raise_kind(v21, v22, v23)
   jump b3
 b12:
   v24 = unbox.int v1
@@ -80,7 +80,7 @@ b17:
   v34 = const 11
   v35 = const "undefined method '-' for nil"
   v36 = const s4
-  call.runtime nil_error(v34, v35, v36)
+  call.runtime raise_kind(v34, v35, v36)
   jump b3
 b18:
   v37 = unbox.int v1
@@ -121,7 +121,7 @@ b28:
   v52 = const 11
   v53 = const "undefined method '+' for nil"
   v54 = const s5
-  call.runtime nil_error(v52, v53, v54)
+  call.runtime raise_kind(v52, v53, v54)
   jump b33
 b29:
   v55 = unbox.int v4
@@ -160,7 +160,7 @@ b38:
   v67 = const 11
   v68 = const "undefined method 'abs' for nil"
   v69 = const s6
-  call.runtime nil_error(v67, v68, v69)
+  call.runtime raise_kind(v67, v68, v69)
   jump b44
 b39:
   v70 = unbox.int v4
@@ -207,7 +207,7 @@ b49:
   v88 = const 12
   v89 = const "nil can't be coerced into Integer"
   v90 = const s7
-  call.runtime nil_error(v88, v89, v90)
+  call.runtime raise_kind(v88, v89, v90)
   jump b54
 b50:
   v91 = unbox.int v4
@@ -257,7 +257,7 @@ b62:
   v104 = const 12
   v105 = const "no implicit conversion from nil to integer"
   v106 = const s9
-  call.runtime nil_error(v104, v105, v106)
+  call.runtime raise_kind(v104, v105, v106)
   jump b71
 b63:
   v107 = unbox.int v4
@@ -320,7 +320,7 @@ b79:
   v128 = const 12
   v129 = const "no implicit conversion from nil to integer"
   v130 = const s11
-  call.runtime nil_error(v128, v129, v130)
+  call.runtime raise_kind(v128, v129, v130)
   jump b93
 b80:
   v131 = unbox.int v4
@@ -401,7 +401,7 @@ b101:
   v155 = const 4
   v156 = const "comparison of Integer with nil failed"
   v157 = const s13
-  call.runtime nil_error(v155, v156, v157)
+  call.runtime raise_kind(v155, v156, v157)
   jump b104
 b102:
   v158 = unbox.int v4

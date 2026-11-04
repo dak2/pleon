@@ -94,7 +94,7 @@ b6:
   v14 = const 11
   v15 = const "undefined method '>' for nil"
   v16 = const s0
-  call.runtime nil_error(v14, v15, v16)
+  call.runtime raise_kind(v14, v15, v16)
   unreachable
 b7:
   v20 = array.len v0

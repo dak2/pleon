@@ -87,7 +87,7 @@ impl MethodId {
     pub const FLOAT_ROUND: MethodId = MethodId(51);
     pub const FLOAT_ABS: MethodId = MethodId(52);
     pub const INTEGER_TO_F: MethodId = MethodId(53);
-    pub const MATH_SQRT: MethodId = MethodId(54);
+    pub const MATH: MethodId = MethodId(54);
     pub const SYMBOL_EQ: MethodId = MethodId(55);
     pub const SYMBOL_NE: MethodId = MethodId(56);
     pub const SYMBOL_TO_S: MethodId = MethodId(57);
@@ -144,6 +144,8 @@ impl MethodId {
     pub const KERNEL_INTEGER: MethodId = MethodId(108);
     pub const SYSTEM_EXIT_STATUS: MethodId = MethodId(109);
     pub const SYSTEM_EXIT_SUCCESS: MethodId = MethodId(110);
+    pub const INTEGER_POW: MethodId = MethodId(111);
+    pub const FLOAT_POW: MethodId = MethodId(112);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -342,8 +344,9 @@ macro_rules! float_ops {
     };
 }
 
-static FLOAT_OPS: [Builtin; 33] = float_ops! {
+static FLOAT_OPS: [Builtin; 36] = float_ops! {
     "+" => INTEGER_ADD, FLOAT_ADD, Ty::Float;
+    "**" => INTEGER_POW, FLOAT_POW, Ty::Float;
     "-" => INTEGER_SUB, FLOAT_SUB, Ty::Float;
     "*" => INTEGER_MUL, FLOAT_MUL, Ty::Float;
     "/" => INTEGER_DIV, FLOAT_DIV, Ty::Float;
@@ -417,6 +420,7 @@ const BUILTINS: &[Builtin] = &[
     int_op("&", MethodId::INTEGER_AND, Ty::Int),
     int_op("|", MethodId::INTEGER_OR, Ty::Int),
     int_op("^", MethodId::INTEGER_XOR, Ty::Int),
+    int_op("**", MethodId::INTEGER_POW, Ty::Int),
     int_op("<<", MethodId::INTEGER_SHL, Ty::Int),
     int_op(">>", MethodId::INTEGER_SHR, Ty::Int),
     unary(Ty::Int, "~", MethodId::INTEGER_INVERT, Ty::Int, None),
@@ -2788,7 +2792,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                                 "only `Array.new` is supported on `Array` yet".to_string()
                             }
                             None if &*name == "Math" => {
-                                "only `Math.sqrt` is supported on `Math` yet".to_string()
+                                "this `Math` function is not supported yet".to_string()
                             }
                             None if self.assigned_elsewhere(name.as_bytes()) => format!(
                                 "constant `{name}` is assigned in another file; \
@@ -2943,11 +2947,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .map(|a| a.arguments().iter().collect())
                     .unwrap_or_default();
                 let receiver = call.receiver();
-                if front::is_math_sqrt(&call) {
+                if let Some(f) = front::math_fn(&call) {
                     if call.block().is_some() {
-                        return self.error(node, "`Math.sqrt` does not take a block");
+                        let msg = format!("`Math.{}` does not take a block", front::MATH_FNS[f]);
+                        return self.error(node, msg);
                     }
-                    self.math_sqrt(node, &args)?
+                    self.math(node, f, &args)?
                 } else if front::is_raise(&call) {
                     self.raise_(node, &args)?
                 } else if let Some(exit) = front::exit_call(&call) {
@@ -3322,27 +3327,37 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(Ty::Instance(c, Box::new([])))
     }
 
-    fn math_sqrt(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
+    fn math(&mut self, node: &Node<'_>, f: usize, args: &[Node<'_>]) -> Option<Ty> {
+        let name = front::MATH_FNS[f];
         if let (_, Some(kw)) = front::split_args(args) {
-            return self.error(&kw.as_node(), "`Math.sqrt` does not take keyword arguments");
+            let msg = format!("`Math.{name}` does not take keyword arguments");
+            return self.error(&kw.as_node(), msg);
         }
-        let [arg] = args else {
-            return self.error(node, "`Math.sqrt` takes exactly one argument");
-        };
-        let overload = match self.expr(arg, true)? {
-            Ty::Float => WITH_SAME,
-            Ty::Int => WITH_OTHER,
-            t => {
-                let msg = format!(
-                    "`Math.sqrt` expects Float or Integer, got {}",
-                    self.env.ruby_name(&t)
-                );
-                return self.error(arg, msg);
+        let arity = if f < front::MATH_UNARY { 1 } else { 2 };
+        if args.len() != arity {
+            let msg = format!(
+                "`Math.{name}` takes {arity} argument{}",
+                if arity == 1 { "" } else { "s" }
+            );
+            return self.error(node, msg);
+        }
+        let mut overload = (f as u32) << 2;
+        for (i, arg) in args.iter().enumerate() {
+            match self.expr(arg, true)? {
+                Ty::Float => {}
+                Ty::Int => overload |= 1 << i,
+                t => {
+                    let msg = format!(
+                        "`Math.{name}` expects Float or Integer, got {}",
+                        self.env.ruby_name(&t)
+                    );
+                    return self.error(arg, msg);
+                }
             }
-        };
+        }
         let sig = self.sigs.get(Some(&Ty::Float), &Ty::Float);
         let resolution = Resolution {
-            method: MethodId::MATH_SQRT,
+            method: MethodId::MATH,
             overload,
             sig,
             arms: None,
