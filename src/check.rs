@@ -839,6 +839,7 @@ pub struct TypeTable {
     pub nil_checks: FxHashMap<NodeId, (Ty, (usize, Cow<'static, str>))>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
+    pub global_consts: FxHashSet<NodeId>,
     pub argv_reads: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
@@ -1059,6 +1060,7 @@ pub fn collect<'a, 'u>(
         hinted: false,
         requests: FxHashSet::default(),
         literals: FxHashMap::default(),
+        arrays: FxHashMap::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1121,7 +1123,7 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.index = index;
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
-        cx.literals = literal_constants(&unit.statements());
+        (cx.literals, cx.arrays) = literal_constants(&unit.statements());
         for stmt in &unit.statements() {
             if front::require_path(&stmt).is_some() {
                 continue;
@@ -1364,6 +1366,7 @@ struct Checker<'a, 'u> {
     // Literals newly found to need that, for the next check of the unit.
     requests: FxHashSet<NodeId>,
     literals: FxHashMap<Rc<[u8]>, Literal>,
+    arrays: FxHashMap<Rc<[u8]>, Ty>,
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -2757,6 +2760,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                     );
                     return self.error(node, msg);
                 }
+                if self.arrays.contains_key(name) && self.method.is_none() {
+                    self.checked.table.global_consts.insert(NodeId::of(node));
+                }
                 self.local_write(node, name, w.value())?
             } else if let Some(r) = node.as_constant_read_node()
                 && r.name().as_slice() == b"ARGV"
@@ -2773,14 +2779,19 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Ty::Class(c)
             } else if let Some(r) = node.as_constant_read_node() {
                 let name = r.name().as_slice();
-                let inlined = if self.method.is_some() && !self.locals.index.contains_key(name) {
-                    self.literals.get(name).copied()
-                } else {
-                    None
-                };
+                let from_method = self.method.is_some() && !self.locals.index.contains_key(name);
+                let inlined = from_method
+                    .then(|| self.literals.get(name).copied())
+                    .flatten();
+                let global = from_method
+                    .then(|| self.arrays.get(name).cloned())
+                    .flatten();
                 if let Some(lit) = inlined {
                     record(&mut self.checked.table.literal_consts, node, lit);
                     lit.ty()
+                } else if let Some(ty) = global {
+                    self.checked.table.global_consts.insert(NodeId::of(node));
+                    ty
                 } else {
                     if !self.locals.index.contains_key(name) {
                         let name = String::from_utf8_lossy(name);
@@ -2805,8 +2816,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                             {
                                 "constants can only be read in \
                                                           top-level code yet, unless assigned \
-                                                          an Integer, Float or bool literal \
-                                                          before any other top-level code"
+                                                          an Integer, Float or bool literal, or \
+                                                          an Array of them, before any other \
+                                                          top-level code"
                                     .to_string()
                             }
                             None => format!(
@@ -8364,8 +8376,9 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
 
 // Not past the first other statement: code from there on may call a method
 // before a later constant is assigned, where Ruby raises NameError.
-fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> FxHashMap<Rc<[u8]>, Literal> {
+fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> (Named<Literal>, Named<Ty>) {
     let mut lits = FxHashMap::default();
+    let mut arrays = FxHashMap::default();
     for stmt in stmts.iter() {
         if front::Method::of(&stmt).is_some()
             || front::is_definition(&stmt)
@@ -8376,15 +8389,43 @@ fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> FxHashMap<Rc<[u8]>, Li
         let Some(w) = stmt.as_constant_write_node() else {
             break;
         };
-        let Some(lit) = literal_value(&w.value(), &lits) else {
+        let name = Rc::from(w.name().as_slice());
+        if let Some(lit) = literal_value(&w.value(), &lits) {
+            lits.insert(name, lit);
+        } else if let Some(ty) = literal_array(&w.value(), &lits) {
+            arrays.insert(name, ty);
+        } else if !calls_nothing(&w.value(), &lits) {
             break;
-        };
-        lits.insert(Rc::from(w.name().as_slice()), lit);
+        }
     }
-    lits
+    (lits, arrays)
 }
 
-fn literal_value(node: &Node<'_>, lits: &FxHashMap<Rc<[u8]>, Literal>) -> Option<Literal> {
+type Named<T> = FxHashMap<Rc<[u8]>, T>;
+
+// Not a break: an Array of literals runs no method, so a later constant is
+// still assigned before any method can be called.
+fn calls_nothing(node: &Node<'_>, lits: &Named<Literal>) -> bool {
+    node.as_array_node().is_some_and(|a| {
+        a.elements()
+            .iter()
+            .all(|e| literal_value(&e, lits).is_some())
+    })
+}
+
+fn literal_array(node: &Node<'_>, lits: &Named<Literal>) -> Option<Ty> {
+    let array = node.as_array_node()?;
+    let mut ty = None;
+    for e in &array.elements() {
+        let t = literal_value(&e, lits)?.ty();
+        if ty.get_or_insert_with(|| t.clone()) != &t {
+            return None;
+        }
+    }
+    Some(Ty::Array(Box::new(ty?)))
+}
+
+fn literal_value(node: &Node<'_>, lits: &Named<Literal>) -> Option<Literal> {
     if let Some(int) = node.as_integer_node() {
         return front::integer_value(&int).map(Literal::Int);
     }

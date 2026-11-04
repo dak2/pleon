@@ -1,0 +1,138 @@
+fn main {
+b0:
+  v0 = const -1
+  v1 = const 0
+  v2 = const 1
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  v6 = const.addr STEPS
+  slot.set v6, v5
+  call.runtime gc_root(v6)
+  v7 = const 0.5
+  v8 = const 2.0
+  v9 = const 2
+  v10 = const 6
+  v11 = call.runtime array_new(v9, v10)
+  array.init v11, 0, v7
+  array.init v11, 1, v8
+  v12 = const.addr SCALE
+  slot.set v12, v11
+  call.runtime gc_root(v12)
+  v13 = const 3
+  v14 = const 10
+  site.set s0
+  v15 = call f1(v14)
+  call.runtime puts_i64(v15)
+  v16 = const 4.0
+  site.set s1
+  v17 = call f2(v16)
+  call.runtime puts_f64(v17)
+  site.set s2
+  v18 = call f3()
+  call.runtime puts_i64(v18)
+  v19 = array.len v5
+  call.runtime puts_i64(v19)
+  v20 = const 1
+  site.set s3
+  v21 = call f1(v20)
+  call.runtime puts_i64(v21)
+  ret
+s0: tests/programs/array_constants.rb:20 <main>
+s1: tests/programs/array_constants.rb:21 <main>
+s2: tests/programs/array_constants.rb:22 <main>
+s3: tests/programs/array_constants.rb:24 <main>
+}
+fn ac_spread {
+b0(v0: I64):
+  v2 = const.get STEPS
+  v1 = const 0
+  v3 = const 0
+  jump b1(v3, v1)
+b1(v5: I64, v4: I64):
+  v6 = array.len v2
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v2, v5
+  v10 = iadd.ovf v4, v0 else b4
+  v11 = iadd.ovf v10, v8 else b4
+  v12 = const 1
+  v13 = iadd.nsw v5, v12
+  jump b1(v13, v11)
+b3:
+  v14 = const 3
+  v16 = imul.ovf v4, v14 else b5
+  ret v16
+b4:
+  v9 = const s0
+  call.runtime integer_overflow(v9)
+  unreachable
+b5:
+  v15 = const s1
+  call.runtime integer_overflow(v15)
+  unreachable
+s0: tests/programs/array_constants.rb:7 Integer#+ < tests/programs/array_constants.rb:7 block in Object#ac_spread < tests/programs/array_constants.rb:7 Array#each < tests/programs/array_constants.rb:7 Object#ac_spread
+s1: tests/programs/array_constants.rb:8 Integer#* < tests/programs/array_constants.rb:8 Object#ac_spread
+}
+fn ac_scaled {
+b0(v0: F64):
+  v1 = const.get SCALE
+  v2 = const 0
+  v3 = array.len v1
+  v4 = const 0
+  v5 = icmp.slt v2, v4
+  br v5, b1, b2
+b1:
+  v6 = iadd.nsw v2, v3
+  jump b3(v6)
+b2:
+  jump b3(v2)
+b3(v7: I64):
+  v8 = icmp.ult v7, v3
+  br v8, b4, b5
+b4:
+  v9 = array.get v1, v7
+  jump b6(v9)
+b5:
+  v10 = const s0
+  call.runtime index_error(v2, v3, v10)
+  unreachable
+b6(v11: F64):
+  v12 = fmul v11, v0
+  v13 = const 1
+  v14 = array.len v1
+  v15 = const 0
+  v16 = icmp.slt v13, v15
+  br v16, b7, b8
+b7:
+  v17 = iadd.nsw v13, v14
+  jump b9(v17)
+b8:
+  jump b9(v13)
+b9(v18: I64):
+  v19 = icmp.ult v18, v14
+  br v19, b10, b11
+b10:
+  v20 = array.get v1, v18
+  jump b12(v20)
+b11:
+  v21 = const s0
+  call.runtime index_error(v13, v14, v21)
+  unreachable
+b12(v22: F64):
+  v23 = fadd v12, v22
+  ret v23
+s0: tests/programs/array_constants.rb:12 Array#[] < tests/programs/array_constants.rb:12 Object#ac_scaled
+}
+fn ac_grow {
+b0:
+  v0 = const.get STEPS
+  v1 = array.len v0
+  array.push v0, v1
+  v2 = array.len v0
+  ret v2
+}
