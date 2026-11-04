@@ -141,6 +141,7 @@ impl MethodId {
     pub const TUPLE_EQ: MethodId = MethodId(105);
     pub const TUPLE_TO_A: MethodId = MethodId(106);
     pub const INTEGER_DIVMOD: MethodId = MethodId(107);
+    pub const KERNEL_INTEGER: MethodId = MethodId(108);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -263,6 +264,10 @@ pub const PUTS_SYMBOL: u32 = 6;
 pub const PUTS_CLASS: u32 = 7;
 pub const PUTS_TUPLE: u32 = 8;
 
+pub const INTEGER_OF_INT: u32 = 0;
+pub const INTEGER_OF_STRING: u32 = 1;
+pub const INTEGER_OF_UNION: u32 = 2;
+
 pub const WITH_SAME: u32 = 0;
 pub const WITH_OTHER: u32 = 1;
 
@@ -380,6 +385,18 @@ const fn puts(param: Ty, overload: u32, runtime: RuntimeFn) -> Builtin {
     }
 }
 
+const fn integer_of(param: Ty, overload: u32) -> Builtin {
+    Builtin {
+        receiver: None,
+        name: "Integer",
+        param: Some(param),
+        ret: Ty::Int,
+        method: MethodId::KERNEL_INTEGER,
+        overload,
+        runtime: None,
+    }
+}
+
 const BUILTINS: &[Builtin] = &[
     int_op("+", MethodId::INTEGER_ADD, Ty::Int),
     int_op("-", MethodId::INTEGER_SUB, Ty::Int),
@@ -436,6 +453,8 @@ const BUILTINS: &[Builtin] = &[
         Ty::Int,
         Some(RuntimeFn::StrLength),
     ),
+    integer_of(Ty::Int, INTEGER_OF_INT),
+    integer_of(Ty::String, INTEGER_OF_STRING),
     puts(Ty::Int, PUTS_INT, RuntimeFn::PutsI64),
     puts(Ty::Bool, PUTS_BOOL, RuntimeFn::PutsBool),
     puts(Ty::String, PUTS_STRING, RuntimeFn::PutsStr),
@@ -800,6 +819,8 @@ pub struct TypeTable {
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
+    pub argv_reads: FxHashSet<NodeId>,
+    pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2412,6 +2433,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                     return self.error(node, msg);
                 }
                 self.local_write(node, name, w.value())?
+            } else if let Some(r) = node.as_constant_read_node()
+                && r.name().as_slice() == b"ARGV"
+                && !self.locals.index.contains_key(&b"ARGV"[..])
+            {
+                self.checked.table.argv_reads.insert(NodeId::of(node));
+                Ty::Array(Box::new(Ty::String))
             } else if let Some(c) =
                 (node.as_constant_read_node()).and_then(|r| self.class_value(r.name().as_slice()))
             {
@@ -2495,6 +2522,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.initialized(node, Use::SelfRef)?;
                 let c = self.class.expect("validated `self` is in a class");
                 Ty::Instance(c, Box::new([]))
+            } else if let Some(n) = node.as_or_node() {
+                self.or_value(node, &n, used, want)?
             } else if node.as_and_node().is_some() || node.as_or_node().is_some() {
                 self.logical(node, true)?;
                 Ty::Bool
@@ -3948,6 +3977,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let sig = self.sigs.get(Some(union), &Ty::Nil);
             (MethodId::KERNEL_PUTS, PUTS_UNION, sig)
+        } else if let Some(union @ Ty::Union(m)) = first
+            .as_ref()
+            .filter(|u| site.receiver.is_none() && name == "Integer" && !u.has_nil())
+        {
+            if !m.iter().all(|t| matches!(t, Ty::Int | Ty::String)) {
+                let msg = format!("cannot `Integer` {} yet", env.ruby_name(union));
+                return self.error(node, msg);
+            }
+            let sig = self.sigs.get(Some(union), &Ty::Int);
+            (MethodId::KERNEL_INTEGER, INTEGER_OF_UNION, sig)
         } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
             // Not the first row for `1.5 + a[0]`: the element is read as `Integer`.
             let b = match first.as_ref().filter(|t| t.has_nil()) {
@@ -5878,14 +5917,24 @@ impl<'a, 'u> Checker<'a, 'u> {
             _ => unreachable!("an `&&` or `||`"),
         };
         let l = self.condition(&left, strict);
+        self.logical_rest(l, &right, and, strict)
+    }
+
+    fn logical_rest(
+        &mut self,
+        l: Option<Split>,
+        right: &Node<'_>,
+        and: bool,
+        strict: bool,
+    ) -> Option<Split> {
         let (before, reachable) = (self.snapshot(), self.reachable);
         let narrow = self.locals.narrow.clone();
         if let Some((t, e)) = &l {
             self.apply(if and { t } else { e });
         }
-        let r = self.condition(&right, strict);
+        let r = self.condition(right, strict);
         self.locals.narrow = narrow;
-        self.forget_writes(&right);
+        self.forget_writes(right);
         self.restore(before);
         self.reachable = reachable;
         let ((lt, le), (rt, re)) = (l?, r?);
@@ -5898,6 +5947,43 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else {
             (Facts::new(), joined(le, re))
         })
+    }
+
+    fn or_value(
+        &mut self,
+        node: &Node<'_>,
+        or: &ruby_prism::OrNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let (left, right) = (&or.left(), &or.right());
+        let lt = self.expr(left, true)?;
+        if lt == Ty::Bool {
+            self.logical_rest(Some(self.facts(left)), right, false, true)?;
+            return Some(Ty::Bool);
+        }
+        // Not with a bool member: `false || r` is `r` too, which the tagged
+        // nil test would miss.
+        if lt == Ty::Nil || !lt.has_nil() || lt.members().contains(&Ty::Bool) {
+            let msg = format!(
+                "the left of `||` must be bool, or nilable and not bool, got {}",
+                self.env.ruby_name(&lt)
+            );
+            return self.error(left, msg);
+        }
+        let inner = without_nil(&lt);
+        let facts = self.facts(left);
+        let lasts = [None, Some(or.right())];
+        let ty = self.branches_by(
+            node,
+            true,
+            want,
+            (facts, lasts),
+            |_| Some(inner),
+            |cx| cx.expr_as(right, true, want),
+        )?;
+        record(&mut self.checked.table.or_values, node, (lt, ty.clone()));
+        Some(if used { ty } else { Ty::Nil })
     }
 
     fn assigned_elsewhere(&self, name: &[u8]) -> bool {
@@ -7678,7 +7764,7 @@ fn literal_value(node: &Node<'_>, lits: &FxHashMap<Rc<[u8]>, Literal>) -> Option
     .map(Literal::Int)
 }
 
-fn without_nil(ty: &Ty) -> Ty {
+pub fn without_nil(ty: &Ty) -> Ty {
     Ty::union(ty.members().iter().filter(|t| **t != Ty::Nil).cloned())
 }
 

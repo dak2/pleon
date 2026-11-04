@@ -361,7 +361,16 @@ struct Unit<'ctx, 'm> {
     tbaa: Tbaa<'ctx>,
     nounwind: Attribute,
     invariant_load: (u32, MetadataValue<'ctx>),
+    argv: Option<ArgvLoad<'ctx>>,
     len_range: (u32, MetadataValue<'ctx>),
+}
+
+#[derive(Clone, Copy)]
+struct ArgvLoad<'ctx> {
+    global: GlobalValue<'ctx>,
+    nonnull: u32,
+    align: (u32, MetadataValue<'ctx>),
+    deref: (u32, MetadataValue<'ctx>),
 }
 
 #[derive(Clone, Copy)]
@@ -456,6 +465,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             tbaa: Tbaa::new(ctx),
             nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
+            argv: None,
             len_range: (
                 ctx.get_kind_id("range"),
                 ctx.metadata_node(&[
@@ -604,6 +614,32 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             .ok_or_else(|| format!("missing intrinsic {name}"))?;
         self.float_fns[op as usize] = Some(f);
         Ok(f)
+    }
+
+    fn argv_load(&mut self) -> ArgvLoad<'ctx> {
+        if let Some(a) = self.argv {
+            return a;
+        }
+        let ctx = self.ctx;
+        let i64t = ctx.i64_type();
+        let global = (self.module)
+            .get_global("pleon_argv")
+            .unwrap_or_else(|| self.module.add_global(self.ptr(), None, "pleon_argv"));
+        let size = size_of::<RArray>() as u64;
+        let a = ArgvLoad {
+            global,
+            nonnull: ctx.get_kind_id("nonnull"),
+            align: (
+                ctx.get_kind_id("align"),
+                ctx.metadata_node(&[i64t.const_int(8, false).into()]),
+            ),
+            deref: (
+                ctx.get_kind_id("dereferenceable"),
+                ctx.metadata_node(&[i64t.const_int(size, false).into()]),
+            ),
+        };
+        self.argv = Some(a);
+        a
     }
 
     fn ptr(&self) -> BasicTypeEnum<'ctx> {
@@ -882,6 +918,18 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         for &i in rf.nonnull_params() {
             self.add_value_attr(f, AttributeLoc::Param(i), "noundef", 0);
             self.add_value_attr(f, AttributeLoc::Param(i), "nonnull", 0);
+        }
+        if rf.takes_site() {
+            let site = rf.params().len() as u32;
+            self.add_value_attr(f, AttributeLoc::Param(site), "noundef", 0);
+            self.add_value_attr(f, AttributeLoc::Param(site), "nonnull", 0);
+            self.add_value_attr(f, AttributeLoc::Param(site + 1), "noundef", 0);
+        }
+        if rf.returns_array() {
+            self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
+            self.add_value_attr(f, AttributeLoc::Return, "align", 8);
+            let size = size_of::<RArray>() as u64;
+            self.add_value_attr(f, AttributeLoc::Return, "dereferenceable", size);
         }
         if rf.returns_slot() {
             self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
@@ -1866,6 +1914,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.call(f, *dst, args)?;
             }
             Inst::CallVtable { dst, slot, args } => self.call_vtable(*dst, *slot, args)?,
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::Argv,
+                ..
+            } => self.load_argv(*dst)?,
             Inst::CallRuntime { dst, func, args } => {
                 let f = self.unit.runtime(*func);
                 match func.takes_site() {
@@ -2286,6 +2339,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let (f, t) = (is(TAG_FALSE).map_err(err)?, is(TAG_TRUE).map_err(err)?);
                 bd.build_or(f, t, "").map_err(err)
             }
+            Test::Fixnum => {
+                let low = bd
+                    .build_and(v, i64t.const_int(TAG_INT, false), "")
+                    .map_err(err)?;
+                bd.build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
+                    .map_err(err)
+            }
             Test::Int => {
                 let low = bd
                     .build_and(v, i64t.const_int(TAG_INT, false), "")
@@ -2419,6 +2479,24 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?
             .into_pointer_value();
         self.call_ptr(dst, callee, args)
+    }
+
+    // Not a call: `ARGV` is built before the program runs and never replaced.
+    fn load_argv(&mut self, dst: Value) -> Result<(), String> {
+        let ptr = self.unit.ptr();
+        let argv = self.unit.argv_load();
+        let v = self
+            .b()
+            .build_load(ptr, argv.global.as_pointer_value(), "")
+            .map_err(err)?;
+        let load = v.as_instruction_value().ok_or("argv is not a load")?;
+        let (kind, empty) = self.unit.invariant_load;
+        load.set_metadata(empty, kind).map_err(err)?;
+        load.set_metadata(empty, argv.nonnull).map_err(err)?;
+        load.set_metadata(argv.align.1, argv.align.0).map_err(err)?;
+        load.set_metadata(argv.deref.1, argv.deref.0).map_err(err)?;
+        self.set(dst, v);
+        Ok(())
     }
 
     fn load_class_id(&self, at: PointerValue<'ctx>) -> Result<IntValue<'ctx>, String> {
