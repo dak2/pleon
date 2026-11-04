@@ -296,9 +296,9 @@ struct Loader {
     diags: Vec<Diagnostic>,
 }
 
-// Not read from `core/` at run time: the compiler ships alone.
+// Not read from `src/core/` at run time: the compiler ships alone.
 const CORE_PATH: &str = ".pleon-core/exception.rb";
-const CORE_SOURCE: &str = include_str!("../core/exception.rb");
+const CORE_SOURCE: &str = include_str!("core/exception.rb");
 
 impl Loader {
     // The classes every program has, as a unit that loads before the rest.
@@ -478,7 +478,8 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
         collected
     });
     report(&diags)?;
-    let defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
+    let mut defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
+    defined.extend(check::core_classes(&env));
     let mut constants = FxHashMap::default();
     for (i, c) in collected.iter().enumerate() {
         for name in c.constants() {
@@ -555,7 +556,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
     let class_names = class_names(&env);
     let class_sizes = class_sizes(&env);
-    let exc_kinds = exc_kinds(&env)?;
+    let exc_kinds = exc_kinds(&env);
     Ok(Analysis {
         checked,
         env_hash,
@@ -695,35 +696,8 @@ fn key_exports(checked: &check::Checked, exported: &FxHashSet<String>) -> FxHash
 }
 
 // What the runtime needs to build each error it raises itself.
-fn exc_kinds(env: &types::Env) -> Result<Vec<codegen::ExcKind>, Failure> {
-    use pleon_runtime::exc::{BACKTRACE_OFFSET, CAUSE_OFFSET, MESSAGE_OFFSET, STATUS_OFFSET};
-    let exception = env
-        .class_named("Exception")
-        .expect("the core library declares it");
-    let e = env.class(exception);
-    let at = |name: &[u8]| e.ivar(name).and_then(|i| i.offset);
-    if at(b"@message") != Some(MESSAGE_OFFSET)
-        || at(b"@__backtrace") != Some(BACKTRACE_OFFSET)
-        || at(b"@__cause") != Some(CAUSE_OFFSET)
-    {
-        return Err(Failure::Internal(
-            "core library: Exception's layout moved".into(),
-        ));
-    }
-    let system_exit = env
-        .class_named("SystemExit")
-        .expect("the core library declares it");
-    if env
-        .class(system_exit)
-        .ivar(b"@status")
-        .and_then(|i| i.offset)
-        != Some(STATUS_OFFSET)
-    {
-        return Err(Failure::Internal(
-            "core library: SystemExit's layout moved".into(),
-        ));
-    }
-    Ok((pleon_runtime::EXC_KINDS.iter())
+fn exc_kinds(env: &types::Env) -> Vec<codegen::ExcKind> {
+    (pleon_runtime::EXC_KINDS.iter())
         .map(|name| {
             let c = env.class(env.class_named(name).expect("the core library declares it"));
             codegen::ExcKind {
@@ -732,7 +706,7 @@ fn exc_kinds(env: &types::Env) -> Result<Vec<codegen::ExcKind>, Failure> {
                 pointers: c.pointers.clone(),
             }
         })
-        .collect())
+        .collect()
 }
 
 fn overrides_message(env: &types::Env) -> bool {

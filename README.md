@@ -39,7 +39,7 @@ What exists today:
 | Linking | Runs `cc` (or `$CC`) on object files and the runtime. Tested the same way as code generation |
 | Runtime | Object header, growable `Array` (one 8-byte slot per element) and immutable UTF-8 `String` (literals are static read-only objects). Objects, arrays and strings are reclaimed by a precise, non-moving mark-sweep GC: each generated function that holds pointers across a call that may collect keeps them in one shadow-stack frame, and runtime functions pin what they still read. `PLEON_GC_STRESS=1` collects on every allocation. C-ABI functions for startup, shutdown (flushes buffered stdout), `puts`, String operations, and raising on overflow, division by zero and `fetch` outside the array. An uncaught error prints CRuby's report to stderr and exits 1: `file:line:in 'Class#method': message (Class)` and the `from` lines of every call still running, with CRuby's labels for blocks, core iterators and required files. Each generated call is recorded with its static site table, and a raise walks the frame pointers above it and maps each return address to its call |
 | Tests | `tests/programs` snapshots checked against CRuby 4.0 for stdout, stderr and exit status (except deliberate divergences such as overflow, where only stdout up to the raise must agree) and run through `pleon run` in debug, `--release`, and `--release` under `PLEON_GC_STRESS=1`; diagnostic tests; MIR snapshots. CI on macOS arm64 and Linux x86_64 |
-| Exceptions | The core library (`core/exception.rb`, `core/exception.rbs`) is a unit every program loads first. It declares `Exception` and CRuby's common subclasses; user classes may inherit them. `raise "msg"`, `raise Klass`, `raise Klass, "msg"`, `raise obj` and `raise obj, "msg"` raise; bare `raise` re-raises `$!`. `begin`/`rescue`/`else`/`ensure`/`retry`, rescue modifiers and rescue in `def`, do-block and lambda bodies work as in Ruby, and runtime errors such as ZeroDivisionError are rescuable. `$!` is the exception being handled (`Exception?`), and a raise inside a handler records it as `cause`. `e.class` gives a class value with `name` and `==`. `message`, `to_s`, `backtrace` and `full_message(highlight:)` follow CRuby; a subclass may override `message` or `to_s`, and the uncaught report uses the override. `exit`, `exit!` and `abort` end the program as in Ruby. An uncaught error prints CRuby's report with its cause chain. A stack overflow prints CRuby's `stack level too deep (SystemStackError)` report and exits 1; it cannot be rescued yet |
+| Exceptions | `Exception` and CRuby's common subclasses come from ruby/rbs's core RBS (`vendor/rbs`, a submodule); user classes may inherit them. A core method Pleon does not implement yet is an error that shows its RBS signature. `raise "msg"`, `raise Klass`, `raise Klass, "msg"`, `raise obj` and `raise obj, "msg"` raise; bare `raise` re-raises `$!`. `begin`/`rescue`/`else`/`ensure`/`retry`, rescue modifiers and rescue in `def`, do-block and lambda bodies work as in Ruby, and runtime errors such as ZeroDivisionError are rescuable. `$!` is the exception being handled (`Exception?`), and a raise inside a handler records it as `cause`. `e.class` gives a class value with `name` and `==`. `message`, `to_s`, `backtrace` and `full_message(highlight:)` follow CRuby; a subclass may override `message` or `to_s`, and the uncaught report uses the override. `exit`, `exit!` and `abort` end the program as in Ruby. An uncaught error prints CRuby's report with its cause chain. A stack overflow prints CRuby's `stack level too deep (SystemStackError)` report and exits 1; it cannot be rescued yet |
 | Incremental builds, packages | Not started |
 
 Dependencies are `clap`, `inkwell` (LLVM), `ruby-prism` and `ruby-rbs`.
@@ -176,6 +176,7 @@ $ export LLVM_SYS_231_PREFIX=$(brew --prefix llvm@23)
 `MACOSX_DEPLOYMENT_TARGET` must be a numeric version (`11.0`) if set.
 
 ```console
+$ git submodule update --init
 $ cargo build
 $ cargo test
 $ cargo clippy --all-targets -- -D warnings
@@ -202,4 +203,4 @@ Differential tests compare against `ruby` on PATH; without it they are skipped l
 
 ## License
 
-MIT
+MIT. `vendor/rbs` is [ruby/rbs](https://github.com/ruby/rbs), under BSD-2-Clause (`vendor/rbs/BSDL`).
