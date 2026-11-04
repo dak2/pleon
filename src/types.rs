@@ -238,6 +238,7 @@ pub struct ClassDecl {
     pub core: bool,
     pub meta: Option<ClassId>,
     pub singleton_of: Option<ClassId>,
+    pub record: Option<front::Record>,
 }
 
 impl ClassDecl {
@@ -261,6 +262,7 @@ impl ClassDecl {
             core: false,
             meta: None,
             singleton_of: None,
+            record: None,
         }
     }
 
@@ -627,6 +629,9 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
             }
         }
     }
+    for class in &mut env.classes {
+        record_init(class);
+    }
     hierarchy(&mut env, &mut diags);
     for class in &mut env.classes {
         let mut next = size_of::<pleon_runtime::Header>() as u32;
@@ -647,6 +652,23 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
         class.pointers = pointers.into();
     }
     (env, diags)
+}
+
+// Not required in RBS: `new` of a `Struct` or `Data` class takes each field
+// in order, as its attributes declare them.
+fn record_init(class: &mut ClassDecl) {
+    if class.record.is_none() || class.methods.contains_key("initialize") {
+        return;
+    }
+    let params: Vec<Ty> = class.ivars.iter().map(|i| i.ty.clone()).collect();
+    let shape = Params::positional(params.len());
+    let sig = FnSig {
+        params,
+        ret: Ty::Nil,
+    };
+    let site = Rc::clone(&class.site);
+    let decl = MethodDecl::new(sig, shape, true, None, true, site);
+    class.methods.insert("initialize".into(), decl);
 }
 
 // Not checked while loading: a superclass may be declared after its subclass.
@@ -1037,10 +1059,23 @@ impl SigLoader<'_> {
     }
 
     fn superclass(&mut self, c: ClassId, sup: &ruby_rbs::node::ClassSuperNode<'_>) {
-        if sup.args().iter().next().is_some() {
+        // Not a class in the hierarchy: the fields are the class's own
+        // attributes, and `Struct`'s own methods are not supported yet.
+        let generic = sup.args().iter().next().is_some();
+        let sup_name = top_level(&sup.name());
+        let record = match sup_name.as_deref() {
+            Some("Struct") => Some(front::Record::Struct),
+            Some("Data") if !generic => Some(front::Record::Data),
+            _ => None,
+        };
+        if record.is_some() {
+            self.env.classes[c.0 as usize].record = record;
+            return;
+        }
+        if generic {
             return self.error(sup.location(), "generic superclasses are not supported yet");
         }
-        let parent = match top_level(&sup.name()).as_deref() {
+        let parent = match sup_name.as_deref() {
             Some("Object") => None,
             Some(name) => match self.env.class_named(name) {
                 Some(p) => Some(p),
@@ -1213,6 +1248,17 @@ impl SigLoader<'_> {
         }
         if !front::is_attribute_name(name.as_bytes()) {
             let msg = format!("`{name}` is not a valid attribute name");
+            self.error_at(attr.at, msg);
+            return;
+        }
+        let record = self.env.class(c).record;
+        let wrong = match record {
+            Some(front::Record::Data) if attr.writer => Some(("Data", "attr_reader")),
+            Some(front::Record::Struct) if !attr.writer => Some(("Struct", "attr_accessor")),
+            _ => None,
+        };
+        if let Some((sup, want)) = wrong {
+            let msg = format!("`{name}`: a `{sup}` field must be declared as `{want}`");
             self.error_at(attr.at, msg);
             return;
         }

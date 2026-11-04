@@ -2477,8 +2477,7 @@ pub fn lower_unit(
             }
             cx.self_val = None;
         } else if stmt.as_def_node().is_none()
-            && stmt.as_class_node().is_none()
-            && stmt.as_module_node().is_none()
+            && !front::is_definition(&stmt)
             && front::require_path(&stmt).is_none()
         {
             cx.expr(&stmt);
@@ -2505,6 +2504,12 @@ pub fn lower_unit(
                 let f = Function::new(name);
                 let cx = Lower::new(&checked.table, &unit_cx, top.clone(), f);
                 cx.accessor(info, offset, writer)
+            }
+            (DefKind::Fields(i), _) => {
+                let offsets = &checked.shared.fields[i as usize];
+                let f = Function::new(name);
+                let cx = Lower::new(&checked.table, &unit_cx, top.clone(), f);
+                cx.fields(info, offsets)
             }
             (DefKind::Def, None) => unreachable!("a def has its node"),
         });
@@ -3427,6 +3432,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             preset: FxHashMap::default(),
             boxes: FxHashMap::default(),
         }
+    }
+
+    fn fields(mut self, info: &DefInfo, offsets: &[Option<u32>]) -> Function {
+        let obj = self.f.param(Repr::Ptr);
+        for (ty, &offset) in info.decl.sig.params.iter().zip(offsets) {
+            let Some(repr) = ty.value_repr() else {
+                continue;
+            };
+            let val = self.f.param(repr);
+            if let Some(offset) = offset {
+                let word = self.slot_word(val, ty);
+                self.push(Inst::IvarSet {
+                    obj,
+                    offset,
+                    val: word,
+                });
+            }
+        }
+        self.finish(None);
+        self.f
     }
 
     fn accessor(mut self, info: &DefInfo, offset: Option<u32>, writer: bool) -> Function {

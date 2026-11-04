@@ -158,6 +158,10 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
             v.class(&stmt, &class);
         } else if let Some(module) = stmt.as_module_node() {
             v.module(&stmt, &module);
+        } else if let Some((record, call)) =
+            (stmt.as_constant_write_node()).and_then(|w| record_call(&w.value()))
+        {
+            v.record(&stmt, record, &call);
         } else if let Some(w) = stmt.as_constant_write_node() {
             v.expr(&w.value());
         } else {
@@ -202,10 +206,55 @@ pub struct Definition<'pr> {
     pub name: Cow<'pr, str>,
     pub module: bool,
     body: Option<Node<'pr>>,
+    pub record: Option<(Record, CallNode<'pr>)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Record {
+    Struct,
+    Data,
+}
+
+impl Record {
+    pub fn call(self) -> &'static str {
+        match self {
+            Record::Struct => "Struct.new",
+            Record::Data => "Data.define",
+        }
+    }
+}
+
+pub fn record_call<'pr>(value: &Node<'pr>) -> Option<(Record, CallNode<'pr>)> {
+    let call = value.as_call_node()?;
+    let receiver = call.receiver()?;
+    let record = match (
+        receiver.as_constant_read_node()?.name().as_slice(),
+        call.name().as_slice(),
+    ) {
+        (b"Struct", b"new") => Record::Struct,
+        (b"Data", b"define") => Record::Data,
+        _ => return None,
+    };
+    Some((record, call))
+}
+
+pub fn is_definition(stmt: &Node<'_>) -> bool {
+    stmt.as_class_node().is_some()
+        || stmt.as_module_node().is_some()
+        || (stmt.as_constant_write_node()).is_some_and(|w| record_call(&w.value()).is_some())
 }
 
 impl<'pr> Definition<'pr> {
     pub fn of(stmt: &Node<'pr>) -> Option<Self> {
+        if let Some(w) = stmt.as_constant_write_node() {
+            let (record, call) = record_call(&w.value())?;
+            return Some(Definition {
+                name: String::from_utf8_lossy(w.name().as_slice()),
+                module: false,
+                body: None,
+                record: Some((record, call)),
+            });
+        }
         let (name, module, body) = match (stmt.as_class_node(), stmt.as_module_node()) {
             (Some(c), _) => (c.name(), false, c.body()),
             (_, Some(m)) => (m.name(), true, m.body()),
@@ -215,7 +264,15 @@ impl<'pr> Definition<'pr> {
             name: String::from_utf8_lossy(name.as_slice()),
             module,
             body,
+            record: None,
         })
+    }
+
+    pub fn fields(&self) -> SmallVec<[Node<'pr>; 4]> {
+        let call = self.record.as_ref().map(|(_, call)| call);
+        let args = call.and_then(|c| c.arguments());
+        args.map(|a| a.arguments().iter().collect())
+            .unwrap_or_default()
     }
 
     pub fn body(&self) -> impl Iterator<Item = Node<'pr>> + '_ {
@@ -363,6 +420,22 @@ impl<'u> Validator<'_, 'u> {
             }
         }
         self.in_class = false;
+    }
+
+    fn record(&mut self, node: &Node<'_>, record: Record, call: &CallNode<'_>) {
+        let what = record.call();
+        if call.block().is_some() {
+            return self.error(node, format!("a block for `{what}` is not supported yet"));
+        }
+        let args = call.arguments().map(|a| a.arguments());
+        for arg in args.iter().flat_map(|a| a.iter()) {
+            if !arg
+                .as_symbol_node()
+                .is_some_and(|s| is_attribute_name(s.unescaped()))
+            {
+                return self.error(&arg, format!("`{what}` takes only Symbol literals yet"));
+            }
+        }
     }
 
     fn module(&mut self, node: &Node<'u>, module: &ruby_prism::ModuleNode<'_>) {

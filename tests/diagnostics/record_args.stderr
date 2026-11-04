@@ -1,0 +1,2 @@
+tests/diagnostics/record_args.rb:1:26: error: `Struct.new` takes only Symbol literals yet
+tests/diagnostics/record_args.rb:2:1: error: a block for `Data.define` is not supported yet
