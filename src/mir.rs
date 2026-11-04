@@ -4375,6 +4375,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(paren) = node.as_parentheses_node() {
             return self.expr(&front::inner(&paren).expect("validated parentheses"));
         }
+        if node.as_constant_read_node().is_some()
+            && let Some(&lit) = self.table.literal_consts.get(&NodeId::of(node))
+        {
+            return Some(match lit {
+                check::Literal::Int(val) => {
+                    self.node_value(node, |dst| Inst::ConstInt { dst, val })
+                }
+                check::Literal::Float(val) => {
+                    self.node_value(node, |dst| Inst::ConstFloat { dst, val })
+                }
+                check::Literal::Bool(val) => {
+                    self.node_value(node, |dst| Inst::ConstBool { dst, val })
+                }
+            });
+        }
         let read = (node.as_local_variable_read_node().map(|r| r.name()))
             .or_else(|| node.as_constant_read_node().map(|r| r.name()));
         if let Some(name) = read {

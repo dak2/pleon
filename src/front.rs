@@ -788,9 +788,9 @@ impl<'u> Validator<'_, 'u> {
         } else if node.as_module_node().is_some() {
             self.error(node, "`module` is only supported at the top level");
         } else if node.as_constant_read_node().is_some() {
-            // Not in a method or lambda: a constant lives with the top-level
-            // locals, which only top-level code and its blocks share.
-            if self.outside_top_level() {
+            // Not in a lambda or class body: a constant lives with the top-level
+            // locals, and a method reads only a literal one, as an immediate.
+            if self.lambdas > 0 || self.in_class && !self.in_def {
                 self.error(node, "constants can only be read in top-level code yet");
             }
         } else if node.as_constant_write_node().is_some() {
@@ -1000,7 +1000,11 @@ impl<'u> Validator<'_, 'u> {
         let constant_receiver = receiver
             .as_ref()
             .is_some_and(|r| r.as_constant_read_node().is_some());
-        if constant_receiver && !class_receiver && self.outside_top_level() {
+        // Not in a method: the checker tells a class from a literal constant.
+        if constant_receiver
+            && !class_receiver
+            && (self.lambdas > 0 || self.in_class && !self.in_def)
+        {
             return self.error_at(
                 &at,
                 "only `new` and `Math.sqrt` are supported on a class yet",
