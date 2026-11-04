@@ -1,0 +1,1 @@
+tests/diagnostics/reject_element_of_nilable.rb:2:6: error: undefined method `+` for Integer?

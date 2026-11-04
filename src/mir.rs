@@ -113,10 +113,11 @@ pub enum RuntimeFn {
     InspectTagged,
     NoMatch,
     InspectRest,
+    NilError,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 65;
+    pub const COUNT: usize = 66;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -185,6 +186,7 @@ impl RuntimeFn {
             RuntimeFn::InspectTagged => "pleon_rt_inspect_tagged",
             RuntimeFn::NoMatch => "pleon_rt_no_match",
             RuntimeFn::InspectRest => "pleon_rt_inspect_rest",
+            RuntimeFn::NilError => "pleon_rt_nil_error",
         }
     }
 
@@ -253,6 +255,7 @@ impl RuntimeFn {
             RuntimeFn::InspectObj => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::InspectTagged => sig(&[Tagged], Some(Ptr)),
             RuntimeFn::NoMatch => sig(&[Ptr, Ptr, I64], None).raises(),
+            RuntimeFn::NilError => sig(&[I64, Ptr], None).raises(),
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
         }
     }
@@ -292,6 +295,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::NoMatch
+                | RuntimeFn::NilError
                 | RuntimeFn::RaiseObject
                 | RuntimeFn::ExcRestore
                 | RuntimeFn::ErrinfoGet
@@ -338,6 +342,7 @@ impl RuntimeFn {
             | RuntimeFn::ExcFullMessage => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch => &[0],
+            RuntimeFn::NilError => &[1],
             _ => &[],
         }
     }
@@ -5566,17 +5571,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             unreachable!("checked Hash receiver")
         };
         let out = self.ty(node);
-        self.hash_op(&kv.0, &kv.1, out, method, overload, operands)
+        let nil = self.table.nil_uses.get(&NodeId::of(node));
+        self.hash_op(kv, out, method, overload, operands, nil)
     }
 
     fn hash_op(
         &mut self,
-        k: &Ty,
-        v: &Ty,
+        (k, v): &(Ty, Ty),
         out: &Ty,
         method: MethodId,
         overload: u32,
         operands: &[Value],
+        nil: Option<&'a (usize, Cow<'static, str>)>,
     ) -> Option<Value> {
         let hash = operands[0];
         match method {
@@ -5654,6 +5660,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.cur = e;
         let miss = match (method, overload) {
             (MethodId::HASH_FETCH, 1) => Some(operands[2]),
+            (MethodId::HASH_FETCH, _) if let Some(nil) = nil => {
+                self.nil_error(nil);
+                self.live = false;
+                None
+            }
             (MethodId::HASH_FETCH, _) => {
                 let args = self.sited(smallvec![hash, key]);
                 self.push(Inst::CallRuntime {
@@ -6348,8 +6359,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_FETCH => {
                 let (arr, index) = (operands[0], operands[1]);
                 let site = self.raise_site(None);
-                if self.rescue {
-                    let at = self.checked_index(arr, index, site);
+                let nil = table.nil_uses.get(&NodeId::of(node));
+                if self.rescue || nil.is_some() {
+                    let at = self.checked_index_or(arr, index, site, nil);
                     return Some(self.slot_value(self.ty(node), |dst| Inst::ArrayGet {
                         dst,
                         arr,
@@ -7069,6 +7081,31 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not `ArrayIndex`: its out-of-bounds raise is codegen's, which cannot
     // reach a handler, so programs with `rescue` test the bounds here.
     fn checked_index(&mut self, arr: Value, index: Value, site: SiteId) -> Value {
+        self.checked_index_or(arr, index, site, None)
+    }
+
+    fn nil_error(&mut self, &(kind, ref msg): &(usize, Cow<'static, str>)) {
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: kind as i64,
+        });
+        let val = msg.as_bytes().into();
+        let msg = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+        let args = self.sited(smallvec![kind, msg]);
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::NilError,
+            args,
+        });
+    }
+
+    fn checked_index_or(
+        &mut self,
+        arr: Value,
+        index: Value,
+        site: SiteId,
+        nil: Option<&(usize, Cow<'static, str>)>,
+    ) -> Value {
         let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -7108,12 +7145,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             else_: Box::new((outside, smallvec![])),
         });
         self.cur = outside;
-        let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
-        self.push(Inst::CallRuntime {
-            dst: None,
-            func: RuntimeFn::IndexError,
-            args: smallvec![index, len, site],
-        });
+        match nil {
+            Some(nil) => self.nil_error(nil),
+            None => {
+                let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::IndexError,
+                    args: smallvec![index, len, site],
+                });
+            }
+        }
         self.push(Inst::Unreachable);
         self.cur = hit;
         at
@@ -8992,6 +9034,7 @@ pub mod tests {
         RuntimeFn::InspectObj,
         RuntimeFn::InspectTagged,
         RuntimeFn::NoMatch,
+        RuntimeFn::NilError,
         RuntimeFn::InspectRest,
     ];
 

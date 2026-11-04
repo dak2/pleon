@@ -19,7 +19,7 @@ use crate::{
 
 // The errors the runtime raises itself, by kind: the glue lists each one's
 // class, which the program numbers.
-pub const EXC_KINDS: [&str; 11] = [
+pub const EXC_KINDS: [&str; 13] = [
     "RangeError",
     "ZeroDivisionError",
     "IndexError",
@@ -31,6 +31,8 @@ pub const EXC_KINDS: [&str; 11] = [
     "SystemExit",
     "NoMatchingPatternError",
     "NoMatchingPatternKeyError",
+    "NoMethodError",
+    "TypeError",
 ];
 pub const KIND_RANGE: usize = 0;
 pub const KIND_ZERO_DIVISION: usize = 1;
@@ -43,6 +45,8 @@ pub const KIND_RUNTIME: usize = 7;
 pub const KIND_SYSTEM_EXIT: usize = 8;
 pub const KIND_NO_MATCH: usize = 9;
 pub const KIND_NO_MATCH_KEY: usize = 10;
+pub const KIND_NO_METHOD: usize = 11;
+pub const KIND_TYPE: usize = 12;
 
 // Byte offsets of `Exception`'s `@message`, `@__backtrace` and `@__cause`.
 pub const MESSAGE_OFFSET: u32 = 16;
@@ -794,4 +798,19 @@ pub unsafe extern "C" fn pleon_rt_exc_with_message(
         *slot(copy, MESSAGE_OFFSET) = msg.cast();
     }
     copy
+}
+
+/// # Safety
+/// `msg` must be a live string; `site` and `frame` as for `crate::raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_nil_error(
+    kind: i64,
+    msg: *const crate::RString,
+    site: *const Site,
+    frame: *const Frame,
+) {
+    unsafe {
+        let msg = String::from_utf8_lossy(crate::RString::bytes(msg));
+        raise_kind(site, frame, kind as usize, format_args!("{msg}"));
+    }
 }
