@@ -1271,6 +1271,7 @@ pub struct Function {
     // Whether raises return to look for a `rescue`, rather than exit.
     pub rescue: bool,
     pub cold: FxHashSet<BlockId>,
+    pub quiet_callees: Arc<[bool]>,
 }
 
 impl Function {
@@ -1787,7 +1788,15 @@ impl Function {
         let mut roots = vec![false; n];
         for &b in &order {
             self.live_through(b, &live_in, |inst, live| {
-                if !may_collect(inst) {
+                let quiet = match inst {
+                    Inst::CallStatic { func, .. } => self
+                        .quiet_callees
+                        .get(func.0 as usize)
+                        .copied()
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                if quiet || !may_collect(inst) {
                     return;
                 }
                 for v in live.iter() {
@@ -2534,7 +2543,42 @@ pub fn lower_unit(
     if rescue {
         drop_exc_checks(&mut funcs);
     }
+    mark_quiet_callees(&mut funcs);
     funcs
+}
+
+// Not a root across a call that never collects: after LLVM inlines it, the
+// root store is all that keeps a dead object, such as one only read by an
+// `attr_reader`, from being dropped.
+fn mark_quiet_callees(funcs: &mut [Function]) {
+    let mut collects: Vec<bool> = funcs.iter().map(|f| f.external).collect();
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); funcs.len()];
+    for (i, f) in funcs.iter().enumerate() {
+        for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+            match inst {
+                Inst::CallStatic { func, .. } => match callers.get_mut(func.0 as usize) {
+                    Some(c) if c.last() == Some(&i) => {}
+                    Some(c) => c.push(i),
+                    None => collects[i] = true,
+                },
+                inst if may_collect(inst) => collects[i] = true,
+                _ => {}
+            }
+        }
+    }
+    let mut work: Vec<usize> = (0..funcs.len()).filter(|&i| collects[i]).collect();
+    while let Some(i) = work.pop() {
+        for &c in &callers[i] {
+            if !collects[c] {
+                collects[c] = true;
+                work.push(c);
+            }
+        }
+    }
+    let quiet: Arc<[bool]> = collects.iter().map(|&c| !c).collect();
+    for f in funcs.iter_mut() {
+        f.quiet_callees = Arc::clone(&quiet);
+    }
 }
 
 // Not a check after a call that cannot raise: a function raises only if it
@@ -9840,6 +9884,60 @@ pub mod tests {
         ];
         f.block_mut(t).insts = vec![Inst::Return { value: None }];
         assert!(f.validate().unwrap_err().contains("expected I64"));
+    }
+
+    #[test]
+    fn a_function_collects_if_anything_it_reaches_does() {
+        let call = |func| Inst::CallStatic {
+            dst: None,
+            func: FuncId(func),
+            args: smallvec![],
+        };
+        let mut funcs: Vec<Function> = (0..6).map(|_| Function::new("f")).collect();
+        funcs[0].blocks[0].insts = vec![Inst::Return { value: None }];
+        funcs[1].blocks[0].insts = vec![call(1), call(0)];
+        funcs[2].blocks[0].insts = vec![call(3)];
+        funcs[3].blocks[0].insts = vec![Inst::CallVtable {
+            dst: None,
+            slot: 0,
+            args: smallvec![],
+        }];
+        funcs[4].external = true;
+        funcs[5].blocks[0].insts = vec![call(9)];
+        mark_quiet_callees(&mut funcs);
+        assert_eq!(
+            &*funcs[0].quiet_callees,
+            &[true, true, false, false, false, false]
+        );
+    }
+
+    #[test]
+    fn roots_no_pointer_across_a_call_that_never_collects() {
+        let mut f = Function::new("f");
+        let (obj, n) = (f.new_value(Repr::Ptr), f.new_value(Repr::I64));
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: n, val: 1 },
+            Inst::CallRuntime {
+                dst: Some(obj),
+                func: RuntimeFn::IntToS,
+                args: smallvec![n],
+            },
+            Inst::CallStatic {
+                dst: None,
+                func: FuncId(0),
+                args: smallvec![],
+            },
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::PutsStr,
+                args: smallvec![obj],
+            },
+            Inst::Return { value: None },
+        ];
+        f.quiet_callees = Arc::from([true]);
+        assert!(!f.gc_roots()[obj.0 as usize]);
+        f.quiet_callees = Arc::from([false]);
+        assert!(f.gc_roots()[obj.0 as usize]);
     }
 
     #[test]
