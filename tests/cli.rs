@@ -703,3 +703,67 @@ fn release_drops_objects_nothing_reads() {
     assert!(!ir.contains("call ptr @pleon_rt_alloc"), "{ir}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// Not in tests/programs: a new class in its shared sig/ renumbers the core
+// classes in every snapshot.
+#[test]
+fn record_fields_must_match_their_kind() {
+    let dir = std::env::temp_dir().join(format!("pleon-record-sig-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    let rb = dir.join("kinds.rb");
+    std::fs::write(&rb, "Pair = Struct.new(:a)\nCoord = Data.define(:x)\n").unwrap();
+    std::fs::write(
+        dir.join("sig/kinds.rbs"),
+        "class Pair < Struct[Integer]\n  attr_reader a: Integer\nend\n\n\
+         class Coord < Data\n  attr_accessor x: Integer\nend\n",
+    )
+    .unwrap();
+    let out = pleon().arg("check").arg(&rb).output().unwrap();
+    let err = text(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        err.contains("`a`: a `Struct` field must be declared as `attr_accessor`"),
+        "{err}"
+    );
+    assert!(
+        err.contains("`x`: a `Data` field must be declared as `attr_reader`"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn struct_and_data_classes() {
+    let dir = std::env::temp_dir().join(format!("pleon-records-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    let rb = dir.join("records.rb");
+    std::fs::write(
+        &rb,
+        "Pair = Struct.new(:left, :right)\nCoord = Data.define(:name, :x)\n\n\
+         def total(pair)\n  pair.left + pair.right\nend\n\n\
+         pair = Pair.new(1, 2)\npair.right = 40\nputs total(pair)\n\
+         c = Coord.new(\"origin\", 1.5)\nputs c.name\nputs c.x * 2\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/records.rbs"),
+        "class Pair < Struct[Integer]\n  attr_accessor left: Integer\n  attr_accessor right: Integer\nend\n\n\
+         class Coord < Data\n  attr_reader name: String\n  attr_reader x: Float\n\n  \
+         def initialize: (String name, Float x) -> void\nend\n\n\
+         class Object\n  def total: (Pair pair) -> Integer\nend\n",
+    )
+    .unwrap();
+    for release in [false, true] {
+        let mut cmd = pleon();
+        cmd.arg("run");
+        if release {
+            cmd.arg("--release");
+        }
+        let out = cmd.arg(&rb).output().unwrap();
+        assert_eq!(
+            (text(&out.stdout), text(&out.stderr)),
+            ("41\norigin\n3.0\n".to_string(), String::new())
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

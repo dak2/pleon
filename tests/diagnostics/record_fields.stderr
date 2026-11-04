@@ -1,0 +1,3 @@
+tests/diagnostics/record_fields.rb:1:1: error: `RecPair` declares the fields :a, :b at tests/diagnostics/sig/records.rbs:1:1, but `Struct.new` makes :b, :a
+tests/diagnostics/record_fields.rb:2:1: error: `RecPoint#initialize` takes each field in order, so it must be declared as `(Integer x, Integer y) -> void` at tests/diagnostics/sig/records.rbs:10:3
+tests/diagnostics/record_fields.rb:3:1: error: `RecPlain` must be declared as `class RecPlain < Struct[...]` at tests/diagnostics/sig/records.rbs:13:1

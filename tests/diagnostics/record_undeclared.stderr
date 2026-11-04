@@ -1,0 +1,2 @@
+tests/diagnostics/record_undeclared.rb:1:1: error: `RecMissing` has no RBS declaration; declare `class RecMissing < Struct[...]` in an RBS file
+tests/diagnostics/record_undeclared.rb:2:1: error: `RecGone` has no RBS declaration; declare `class RecGone < Data` in an RBS file

@@ -1,0 +1,1 @@
+tests/diagnostics/record_keywords.rb:2:13: error: `RecPair.new` takes its fields positionally; keyword arguments are not supported yet

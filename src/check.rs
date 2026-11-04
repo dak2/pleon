@@ -642,6 +642,7 @@ pub enum DefKind {
     Def,
     Reader(Option<u32>),
     Writer(Option<u32>),
+    Fields(u32),
 }
 
 #[derive(Debug, Clone)]
@@ -771,6 +772,7 @@ pub struct UnitTable {
     pub lambdas: Vec<LambdaInfo>,
     // Generic methods' instantiations this unit calls or defines.
     pub instances: Vec<Instance>,
+    pub fields: Vec<Box<[Option<u32>]>>,
 }
 
 pub type Lifted = (Rc<[u8]>, Ty);
@@ -1074,6 +1076,9 @@ impl<'a, 'u> Collected<'a, 'u> {
     pub fn constants(&self) -> impl Iterator<Item = Rc<[u8]>> + '_ {
         self.0.unit.statements().into_iter().filter_map(|s| {
             let w = s.as_constant_write_node()?;
+            if front::is_definition(&s) {
+                return None;
+            }
             Some(Rc::from(w.name().as_slice()))
         })
     }
@@ -1469,9 +1474,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             let kind = if definition.module { "module" } else { "class" };
             let found = self.env.class_named(name);
             let Some(c) = found.filter(|&c| self.env.class(c).module == definition.module) else {
-                let msg = format!(
-                    "`{name}` has no RBS declaration; declare `{kind} {name}` in an RBS file"
-                );
+                let declare = match &definition.record {
+                    Some((front::Record::Struct, _)) => format!("class {name} < Struct[...]"),
+                    Some((front::Record::Data, _)) => format!("class {name} < Data"),
+                    None => format!("{kind} {name}"),
+                };
+                let msg =
+                    format!("`{name}` has no RBS declaration; declare `{declare}` in an RBS file");
                 self.error::<()>(&stmt, msg);
                 continue;
             };
@@ -1481,6 +1490,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 continue;
             }
             self.class_items.push((c, NodeId::of(&stmt).start));
+            if let Some((record, _)) = &definition.record {
+                self.collect_record(&stmt, *record, &definition.fields(), c, &mut called);
+                continue;
+            }
             let mut private = false;
             for d in definition.body() {
                 if let Some(def) = d.as_def_node().filter(|d| d.receiver().is_some()) {
@@ -1717,6 +1730,96 @@ impl<'a, 'u> Checker<'a, 'u> {
         called.push(callees.0);
     }
 
+    // Not a class body: `Struct.new` defines an accessor per field, and an
+    // `initialize` that assigns them in order.
+    fn collect_record<'pr>(
+        &mut self,
+        stmt: &Node<'pr>,
+        record: front::Record,
+        fields: &[Node<'pr>],
+        c: ClassId,
+        called: &mut Vec<Vec<Callee<'pr>>>,
+    ) {
+        let env = self.env;
+        let class = env.class(c);
+        let (attr, writer) = match record {
+            front::Record::Struct => ("attr_accessor", true),
+            front::Record::Data => ("attr_reader", false),
+        };
+        if class.record != Some(record) {
+            let sup = match record {
+                front::Record::Struct => "Struct[...]",
+                front::Record::Data => "Data",
+            };
+            let msg = format!(
+                "`{}` must be declared as `class {0} < {sup}` at {}",
+                class.name, class.site
+            );
+            self.error::<()>(stmt, msg);
+            return;
+        }
+        let symbols: SmallVec<[ruby_prism::SymbolNode<'pr>; 4]> = (fields.iter())
+            .map(|f| f.as_symbol_node().expect("validated"))
+            .collect();
+        let names: SmallVec<[&[u8]; 4]> = symbols.iter().map(|s| s.unescaped()).collect();
+        let declared: SmallVec<[&[u8]; 4]> = class.ivars.iter().map(|i| &i.name[1..]).collect();
+        if names != declared {
+            let list = |ns: &[&[u8]]| {
+                (ns.iter())
+                    .map(|n| format!(":{}", String::from_utf8_lossy(n)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let msg = format!(
+                "`{}` declares the fields {} at {}, but `{}` makes {}",
+                class.name,
+                list(&declared),
+                class.site,
+                record.call(),
+                list(&names)
+            );
+            self.error::<()>(stmt, msg);
+            return;
+        }
+        let accessors = front::Accessors {
+            reader: true,
+            writer,
+        };
+        self.collect_fields((attr, accessors), fields, c, false, called);
+        let Some(decl) = self.declared(stmt, Some(c), "initialize", true) else {
+            return;
+        };
+        let types: SmallVec<[&Ty; 4]> = class.ivars.iter().map(|i| &i.ty).collect();
+        if !decl.void
+            || !decl.params.is_positional()
+            || decl.block.is_some()
+            || !decl.sig.params.iter().eq(types.iter().copied())
+        {
+            let want = (types.iter())
+                .zip(&names)
+                .map(|(t, n)| format!("{} {}", env.ruby_name(t), String::from_utf8_lossy(n)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let msg = format!(
+                "`{}#initialize` takes each field in order, so it must be declared as `({want}) -> void` at {}",
+                class.name, decl.site
+            );
+            self.error::<()>(stmt, msg);
+            return;
+        }
+        let offsets = class.ivars.iter().map(|i| i.offset).collect();
+        let index = self.checked.shared.fields.len() as u32;
+        self.checked.shared.fields.push(offsets);
+        self.push_def(
+            stmt,
+            Some(c),
+            "initialize".into(),
+            decl,
+            DefKind::Fields(index),
+        );
+        called.push(Vec::new());
+    }
+
     fn collect_attribute<'pr>(
         &mut self,
         stmt: &Node<'pr>,
@@ -1726,7 +1829,18 @@ impl<'a, 'u> Checker<'a, 'u> {
         called: &mut Vec<Vec<Callee<'pr>>>,
     ) {
         let names = front::attribute_names(stmt).expect("validated attribute");
-        for symbol in &names {
+        self.collect_fields((attr, accessors), &names, class, private, called);
+    }
+
+    fn collect_fields<'pr>(
+        &mut self,
+        (attr, accessors): (&'static str, front::Accessors),
+        names: &[Node<'pr>],
+        class: ClassId,
+        private: bool,
+        called: &mut Vec<Vec<Callee<'pr>>>,
+    ) {
+        for symbol in names {
             let field =
                 String::from_utf8_lossy(symbol.as_symbol_node().expect("validated").unescaped())
                     .into_owned();
@@ -3140,6 +3254,14 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.import(node, key, &decl.site);
             }
         }
+        if let (_, Some(kw)) = front::split_args(args) {
+            if decl.record.is_some() {
+                let msg = format!(
+                    "`{name}.new` takes its fields positionally; keyword arguments are not supported yet"
+                );
+                return self.error(&kw.as_node(), msg);
+            }
+        }
         let core_init = env
             .lookup(c, "initialize")
             .and_then(|(owner, m)| self.core_init(owner, m));
@@ -4409,11 +4531,14 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not an exception either: CRuby prints its message, the runtime its address.
     fn hides_user_inspect(&self, ty: &Ty, allow_instance: bool) -> bool {
         if allow_instance && let Ty::Instance(c, _) = ty {
-            return self.is_exception(*c) && self.user_decl(Some(ty), "inspect").is_none();
+            return self.env.class(*c).record.is_some()
+                || (self.is_exception(*c) && self.user_decl(Some(ty), "inspect").is_none());
         }
         ty.members().iter().any(|m| match m {
             Ty::Instance(c, _) => {
-                self.is_exception(*c) || self.user_decl(Some(m), "inspect").is_some()
+                self.env.class(*c).record.is_some()
+                    || self.is_exception(*c)
+                    || self.user_decl(Some(m), "inspect").is_some()
             }
             Ty::Array(e) => self.hides_user_inspect(e, false),
             Ty::Hash(kv) => self.hides_user_inspect(&kv.1, false),
@@ -8038,7 +8163,7 @@ fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> FxHashMap<Rc<[u8]>, Li
     let mut lits = FxHashMap::default();
     for stmt in stmts.iter() {
         if stmt.as_def_node().is_some()
-            || front::Definition::of(&stmt).is_some()
+            || front::is_definition(&stmt)
             || front::require_path(&stmt).is_some()
         {
             continue;
