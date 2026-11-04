@@ -1,0 +1,102 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 2
+  v2 = const 3
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  v6 = const 0
+  jump b1(v6)
+b1(v7: I64):
+  v8 = array.len v5
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v5, v7
+  v11 = const 2
+  v13 = imul.ovf v10, v11 else b4
+  call.runtime puts_i64(v13)
+  v14 = const 1
+  v15 = iadd.nsw v7, v14
+  jump b1(v15)
+b3:
+  v16 = array.len v5
+  v17 = const 0
+  v18 = call.runtime array_with_capacity(v16, v17)
+  v19 = const 0
+  jump b5(v19)
+b4:
+  v12 = const s0
+  call.runtime integer_overflow(v12)
+  unreachable
+b5(v20: I64):
+  v21 = array.len v5
+  v22 = icmp.slt v20, v21
+  br v22, b6, b7
+b6:
+  v23 = array.get v5, v20
+  v24 = const 1
+  v26 = iadd.ovf v23, v24 else b8
+  array.push v18, v26
+  v27 = const 1
+  v28 = iadd.nsw v20, v27
+  jump b5(v28)
+b7:
+  call.runtime puts_array(v18)
+  v29 = const 0
+  jump b9(v29)
+b8:
+  v25 = const s1
+  call.runtime integer_overflow(v25)
+  unreachable
+b9(v30: I64):
+  v31 = array.len v5
+  v32 = icmp.slt v30, v31
+  br v32, b10, b11
+b10:
+  v33 = array.get v5, v30
+  v35 = iadd.ovf v33, v30 else b12
+  call.runtime puts_i64(v35)
+  v36 = const 1
+  v37 = iadd.nsw v30, v36
+  jump b9(v37)
+b11:
+  v38 = const 0
+  v39 = const 0
+  v40 = call.runtime array_new(v38, v39)
+  v41 = const 0
+  jump b13(v41)
+b12:
+  v34 = const s2
+  call.runtime integer_overflow(v34)
+  unreachable
+b13(v42: I64):
+  v43 = array.len v5
+  v44 = icmp.slt v42, v43
+  br v44, b14, b15
+b14:
+  v45 = array.get v5, v42
+  v46 = const 1
+  v47 = iand v45, v46
+  v48 = const 0
+  v49 = icmp.ne v47, v48
+  br v49, b16, b17
+b15:
+  v52 = array.len v40
+  call.runtime puts_i64(v52)
+  ret
+b16:
+  array.push v40, v45
+  jump b17
+b17:
+  v50 = const 1
+  v51 = iadd.nsw v42, v50
+  jump b13(v51)
+s0: tests/programs/numbered_params.rb:2 Integer#* < tests/programs/numbered_params.rb:2 block in <main> < tests/programs/numbered_params.rb:2 Array#each < tests/programs/numbered_params.rb:2 <main>
+s1: tests/programs/numbered_params.rb:3 Integer#+ < tests/programs/numbered_params.rb:3 block in <main> < tests/programs/numbered_params.rb:3 Array#map < tests/programs/numbered_params.rb:3 <main>
+s2: tests/programs/numbered_params.rb:4 Integer#+ < tests/programs/numbered_params.rb:4 block in <main> < tests/programs/numbered_params.rb:4 Array#each < tests/programs/numbered_params.rb:4 Enumerable#each_with_index < tests/programs/numbered_params.rb:4 <main>
+}
