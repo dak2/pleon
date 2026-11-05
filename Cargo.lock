@@ -405,15 +405,31 @@ dependencies = [
  "clap",
  "inkwell",
  "itoa",
- "libc",
  "mimalloc",
  "object",
+ "pleon-abi",
  "ruby-prism",
  "ruby-rbs",
  "rustc-hash",
  "serde",
  "smallvec",
  "toml",
+]
+
+[[package]]
+name = "pleon-abi"
+version = "0.0.1"
+
+[[package]]
+name = "pleon-runtime"
+version = "0.0.1"
+dependencies = [
+ "itoa",
+ "libc",
+ "mimalloc",
+ "pleon-abi",
+ "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]

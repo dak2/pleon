@@ -372,7 +372,7 @@ impl Env {
         if class.module {
             return &class.includers;
         }
-        let first = (class.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize;
+        let first = (class.runtime_id - pleon_abi::FIRST_USER_CLASS) as usize;
         &self.preorder[first..first + (class.subtree_end - class.runtime_id) as usize]
     }
 
@@ -383,7 +383,7 @@ impl Env {
         if class.module {
             return &self.preorder;
         }
-        let first = (class.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize;
+        let first = (class.runtime_id - pleon_abi::FIRST_USER_CLASS) as usize;
         &self.preorder[first..first + (class.subtree_end - class.runtime_id) as usize]
     }
 
@@ -647,7 +647,7 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
     }
     hierarchy(&mut env, &mut diags);
     for class in &mut env.classes {
-        let mut next = size_of::<pleon_runtime::Header>() as u32;
+        let mut next = size_of::<pleon_abi::Header>() as u32;
         let mut slot = 0;
         let mut pointers = Vec::new();
         for ivar in &mut class.ivars {
@@ -715,7 +715,7 @@ fn hierarchy(env: &mut Env, diags: &mut Vec<Diagnostic>) {
         .collect();
     while let Some(c) = stack.pop() {
         env.classes[c.0 as usize].runtime_id =
-            pleon_runtime::FIRST_USER_CLASS + env.preorder.len() as u32;
+            pleon_abi::FIRST_USER_CLASS + env.preorder.len() as u32;
         env.preorder.push(c);
         stack.extend(children[c.0 as usize].iter().rev().copied());
     }
@@ -1922,7 +1922,7 @@ impl Ty {
     }
 
     pub fn array_elem_kind(&self) -> Option<u32> {
-        use pleon_runtime::{
+        use pleon_abi::{
             ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED,
         };
         match self {
@@ -1963,10 +1963,10 @@ impl Ty {
 
     pub fn key_kind(&self) -> u32 {
         match self {
-            Ty::Symbol => pleon_runtime::KEY_SYMBOL,
-            Ty::String => pleon_runtime::KEY_STRING,
-            Ty::Tuple(_) => pleon_runtime::KEY_TUPLE,
-            _ => pleon_runtime::KEY_INT,
+            Ty::Symbol => pleon_abi::KEY_SYMBOL,
+            Ty::String => pleon_abi::KEY_STRING,
+            Ty::Tuple(_) => pleon_abi::KEY_TUPLE,
+            _ => pleon_abi::KEY_INT,
         }
     }
 

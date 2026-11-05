@@ -1,0 +1,264 @@
+#![cfg_attr(not(test), no_std)]
+
+#[repr(C)]
+pub struct Header {
+    pub class_id: u32,
+    pub flags: u32,
+    pub class: *const u32,
+}
+
+// Not assigned by the glue unit: core classes have fixed IDs.
+pub const CLASS_STRING: u32 = 1;
+pub const CLASS_ARRAY: u32 = 2;
+pub const CLASS_INTEGER: u32 = 3;
+// Not a table index: a symbol is a static `RString` with this class ID, one
+// per name across units, so equal symbols are the same address.
+pub const CLASS_SYMBOL: u32 = 4;
+pub const CLASS_HASH: u32 = 5;
+// Not a struct of its own: a range is an object of three i64 slots, `first`,
+// `last` and the last value it holds, which is `last - 1` when it excludes `last`.
+pub const CLASS_RANGE: u32 = 6;
+pub const RANGE_SIZE: u32 = 40;
+// Not structs of their own either: a closure is an object of its function
+// pointer, then `self` when it uses it, then its captured cells; a cell is an
+// object of one slot that holds a local the closure shares with its scope.
+pub const CLASS_PROC: u32 = 7;
+pub const CLASS_CELL: u32 = 8;
+// Not an Array: one word per element after the header, and the class
+// descriptor lists, after the pointer slots, each element's kind.
+pub const CLASS_TUPLE: u32 = 9;
+pub const FIRST_USER_CLASS: u32 = 16;
+
+pub const FLAG_STATIC: u32 = 1;
+pub const FLAG_ASCII: u32 = 2;
+
+// Not a type descriptor per array: element types are monomorphized, so the
+// kind is all `puts` and the collector need to walk the slots.
+pub const ELEM_SHIFT: u32 = 8;
+pub const ELEM_INT: u32 = 0;
+pub const ELEM_BOOL: u32 = 1;
+pub const ELEM_STRING: u32 = 2;
+pub const ELEM_ARRAY: u32 = 3;
+pub const ELEM_OBJECT: u32 = 4;
+// Not a kind per union: GC and `puts` read the tag, and a nilable object's
+// null is the tagged nil.
+pub const ELEM_TAGGED: u32 = 5;
+pub const ELEM_FLOAT: u32 = 6;
+
+#[inline]
+pub fn holds_objects(elem: u32) -> bool {
+    matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED)
+}
+
+pub const KEY_SHIFT: u32 = 16;
+pub const KEY_INT: u32 = 0;
+pub const KEY_SYMBOL: u32 = 1;
+pub const KEY_STRING: u32 = 2;
+pub const KEY_TUPLE: u32 = 3;
+
+// Not packed by element size: one 8-byte slot per element keeps the layout
+// independent of the element type, and each slot holds its value at its start.
+pub const ELEM_SLOT: usize = 8;
+
+// Not CRuby's `Qnil`: nil is 0, so zeroed memory and a nil nullable
+// pointer read as nil.
+pub const TAG_NIL: u64 = 0;
+pub const TAG_FALSE: u64 = 0x04;
+pub const TAG_TRUE: u64 = 0x14;
+pub const TAG_INT: u64 = 1;
+
+#[inline]
+pub fn is_object(tagged: u64) -> bool {
+    tagged & 7 == 0 && tagged != TAG_NIL
+}
+
+#[repr(C)]
+pub struct RInteger {
+    pub header: Header,
+    pub value: i64,
+}
+
+// Not elements inline: `<<` grows the buffer, and the array must keep its address.
+#[repr(C)]
+pub struct RArray {
+    pub header: Header,
+    pub len: i64,
+    pub cap: i64,
+    pub ptr: *mut u64,
+}
+
+#[repr(C)]
+pub struct RString {
+    pub header: Header,
+    pub len: usize,
+    pub ptr: *const u8,
+}
+
+#[repr(C)]
+pub struct RHash {
+    pub header: Header,
+    pub len: i64,
+    pub cap: i64,
+    pub entries: *mut u64,
+    pub index: *mut u32,
+    pub slots: u64,
+}
+
+const _: () = {
+    use core::mem::size_of;
+    assert!(size_of::<Header>() == 16);
+    assert!(size_of::<RString>() == 32);
+    assert!(size_of::<RArray>() == 40);
+    assert!(size_of::<RHash>() == 56);
+    assert!(size_of::<exc::ExcKind>() == 24);
+    assert!(RANGE_SIZE as usize == size_of::<Header>() + 3 * 8);
+};
+
+pub use exc::{EXC_KINDS, ExcKind};
+
+pub mod exc {
+    pub const EXC_KINDS: [&str; 13] = [
+        "RangeError",
+        "ZeroDivisionError",
+        "IndexError",
+        "KeyError",
+        "ArgumentError",
+        "FloatDomainError",
+        "Math::DomainError",
+        "RuntimeError",
+        "SystemExit",
+        "NoMatchingPatternError",
+        "NoMatchingPatternKeyError",
+        "NoMethodError",
+        "TypeError",
+    ];
+    pub const KIND_RANGE: usize = 0;
+    pub const KIND_ZERO_DIVISION: usize = 1;
+    pub const KIND_INDEX: usize = 2;
+    pub const KIND_KEY: usize = 3;
+    pub const KIND_ARGUMENT: usize = 4;
+    pub const KIND_FLOAT_DOMAIN: usize = 5;
+    pub const KIND_MATH_DOMAIN: usize = 6;
+    pub const KIND_RUNTIME: usize = 7;
+    pub const KIND_SYSTEM_EXIT: usize = 8;
+    pub const KIND_NO_MATCH: usize = 9;
+    pub const KIND_NO_MATCH_KEY: usize = 10;
+    pub const KIND_NO_METHOD: usize = 11;
+    pub const KIND_TYPE: usize = 12;
+
+    pub const MESSAGE_OFFSET: u32 = 16;
+    pub const BACKTRACE_OFFSET: u32 = 24;
+    pub const CAUSE_OFFSET: u32 = 32;
+    pub const STATUS_OFFSET: u32 = 40;
+
+    #[repr(C)]
+    pub struct ExcKind {
+        pub class_id: u64,
+        pub size: u64,
+        pub class: *const u32,
+    }
+
+    unsafe impl Sync for ExcKind {}
+}
+
+pub mod kernel {
+    pub enum Bad {
+        Invalid,
+        Overflow,
+    }
+    use Bad::{Invalid, Overflow};
+
+    pub fn parse(s: &[u8]) -> Result<i64, Bad> {
+        let s = s.trim_ascii();
+        let (neg, s) = match s.split_first() {
+            Some((b'-', rest)) => (true, rest),
+            Some((b'+', rest)) => (false, rest),
+            _ => (false, s),
+        };
+        let (radix, digits) = match s {
+            [b'0', b'b' | b'B', rest @ ..] => (2, rest),
+            [b'0', b'o' | b'O', rest @ ..] => (8, rest),
+            [b'0', b'd' | b'D', rest @ ..] => (10, rest),
+            [b'0', b'x' | b'X', rest @ ..] => (16, rest),
+            [b'0', b'_', ..] | [b'0', b'0'..=b'9', ..] => (8, &s[1..]),
+            _ => (10, s),
+        };
+        let leading_underscore = radix == 8 && s.get(1) == Some(&b'_');
+        let digits = if leading_underscore {
+            &digits[1..]
+        } else {
+            digits
+        };
+        if digits.is_empty() || digits[0] == b'_' || digits[digits.len() - 1] == b'_' {
+            return Err(Invalid);
+        }
+        let mut n: i64 = 0;
+        let mut last_underscore = false;
+        let mut overflow = false;
+        for &b in digits {
+            if b == b'_' {
+                if last_underscore {
+                    return Err(Invalid);
+                }
+                last_underscore = true;
+                continue;
+            }
+            last_underscore = false;
+            let d = match (b as char).to_digit(radix) {
+                Some(d) => i64::from(d),
+                None => return Err(Invalid),
+            };
+            // Not negated at the end: `i64::MIN` has no positive twin.
+            let step = n.checked_mul(i64::from(radix));
+            let next = step.and_then(|m| {
+                if neg {
+                    m.checked_sub(d)
+                } else {
+                    m.checked_add(d)
+                }
+            });
+            match next {
+                Some(v) => n = v,
+                None => overflow = true,
+            }
+        }
+        if overflow { Err(Overflow) } else { Ok(n) }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn ok(s: &str) -> i64 {
+            match parse(s.as_bytes()) {
+                Ok(n) => n,
+                Err(_) => panic!("{s:?} should parse"),
+            }
+        }
+
+        fn invalid(s: &str) -> bool {
+            matches!(parse(s.as_bytes()), Err(Invalid))
+        }
+
+        #[test]
+        fn integer_parses_what_cruby_accepts() {
+            assert_eq!(ok("12"), 12);
+            assert_eq!(ok("  -12\n"), -12);
+            assert_eq!(ok("+1_000"), 1000);
+            assert_eq!(ok("0x1f"), 31);
+            assert_eq!(ok("0b101"), 5);
+            assert_eq!(ok("0o17"), 15);
+            assert_eq!(ok("017"), 15);
+            assert_eq!(ok("0_17"), 15);
+            assert_eq!(ok("0d19"), 19);
+            assert_eq!(ok("0"), 0);
+            assert_eq!(ok("-9223372036854775808"), i64::MIN);
+            assert!(matches!(parse(b"9223372036854775808"), Err(Overflow)));
+            for bad in [
+                "", " ", "abc", "1__0", "_1", "1_", "12a", "0x", "09", "1 2", "--1", "1\0",
+            ] {
+                assert!(invalid(bad), "{bad:?} should be invalid");
+            }
+        }
+    }
+}

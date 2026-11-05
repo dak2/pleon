@@ -14,6 +14,8 @@ fn main() {
     for path in [
         "build.rs",
         "src",
+        "abi",
+        "runtime",
         "vendor/rbs/core",
         "Cargo.toml",
         "Cargo.lock",

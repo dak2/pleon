@@ -44,7 +44,7 @@ end
 
 ## Overall structure
 
-One Cargo package, split into modules by responsibility. Dependencies flow one way, top to bottom: the type checker does not know about LLVM, and code generation does not know Ruby syntax.
+A Cargo workspace: the compiler package, split into modules by responsibility, plus `abi/` and `runtime/`. Dependencies flow one way, top to bottom: the type checker does not know about LLVM, and code generation does not know Ruby syntax.
 
 | Module | Responsibility | Main dependencies |
 | --- | --- | --- |
@@ -55,7 +55,8 @@ One Cargo package, split into modules by responsibility. Dependencies flow one w
 | `src/mir.rs` | Builds HIR from the AST and the type table, lowers it to MIR. MIR definitions and optimization passes | `types` |
 | `src/codegen.rs` | MIR → LLVM IR, optimization pipeline, object file emission | `inkwell` |
 | `src/link.rs` | Glue unit generation, linker invocation, signing. Always uses the target's system linker through `cc` (or `$CC`) | `codegen` |
-| `src/runtime.rs` | GC, core data structures, exceptions, I/O. The package's library target, built as a `staticlib` per target and shipped with the compiler | `std` only |
+| `abi/` (`pleon-abi`) | Object layouts, class IDs, element and key kinds, tags and runtime error kinds that generated code and the runtime must agree on | `core` only |
+| `runtime/` (`pleon-runtime`) | GC, core data structures, exceptions, I/O. Built as a `staticlib` per target and shipped with the compiler; the compiler does not link it | `pleon-abi`, `std` |
 
 The build cache (M3) and package management (M4) get their own modules when work on them starts.
 
@@ -308,7 +309,7 @@ Code generation translates each unit's MIR functions into an LLVM module and emi
 
 The runtime is a Rust `staticlib`, prebuilt per target and shipped with the compiler. Only the GC and data structure foundations are written in Rust; core libraries such as `Enumerable` and `Comparable` are written in RBS-typed Ruby and compiled by Pleon itself.
 
-- **GC (v1):** Non-moving mark-sweep (`src/runtime/gc.rs`). Objects come from the system allocator and carry their mark bit in the header; slabs per size class with mark bitmaps come once allocation shows up in profiles. Roots are the shadow stack and objects the runtime pins while it allocates, traced precisely; a class's pointer slots are a 64-bit mask passed at allocation. A collection runs when the bytes allocated since the last one reach the live size (at least 1 MiB). v1 is single-threaded.
+- **GC (v1):** Non-moving mark-sweep (`runtime/src/gc.rs`). Objects come from the system allocator and carry their mark bit in the header; slabs per size class with mark bitmaps come once allocation shows up in profiles. Roots are the shadow stack and objects the runtime pins while it allocates, traced precisely; a class's pointer slots are a 64-bit mask passed at allocation. A collection runs when the bytes allocated since the last one reach the live size (at least 1 MiB). v1 is single-threaded.
 - **GC (v2 and later):** Generational. Write barriers are inserted at MIR `ivar.set` and array writes. Moving objects is considered once stack map precision is confirmed.
 - **String:** UTF-8 bytes with length, capacity and a frozen flag. Literals live in read-only memory and are copied only when mutated.
 - **Symbol:** A static string object with its own class ID, one global per name (`linkonce_odr`), so the linker keeps one per program and `==` compares addresses. Not an immediate ID: a symbol then prints and interpolates like a string, and units need no shared ID table.

@@ -714,7 +714,7 @@ pub struct RaiseInfo {
 }
 
 // The classes one `rescue` clause catches, as run-time ID ranges, and which
-// of the runtime's own errors (`pleon_runtime::EXC_KINDS`) are among them.
+// of the runtime's own errors (`pleon_abi::EXC_KINDS`) are among them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RescueInfo {
     pub ranges: SmallVec<[(u32, u32); 2]>,
@@ -5613,7 +5613,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let nil = || {
             (!matches!(name, "&" | "|" | "^")).then(|| {
                 let msg = format!("undefined method '{name}' for nil");
-                (pleon_runtime::exc::KIND_NO_METHOD, Cow::Owned(msg))
+                (pleon_abi::exc::KIND_NO_METHOD, Cow::Owned(msg))
             })
         };
         if let Some(t) = self.element_as_t(recv, nil) {
@@ -5624,7 +5624,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             return ty;
         }
         let msg = format!("undefined method '{name}' for nil");
-        self.nil_check(recv, &ty, (pleon_runtime::exc::KIND_NO_METHOD, msg.into()))
+        self.nil_check(recv, &ty, (pleon_abi::exc::KIND_NO_METHOD, msg.into()))
     }
 
     fn nil_narrows_to(&self, ty: &Ty, want: &Ty) -> bool {
@@ -5680,7 +5680,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.method_name,
             self.env.ruby_name(want)
         );
-        let nil = (pleon_runtime::exc::KIND_TYPE, Cow::Owned(msg));
+        let nil = (pleon_abi::exc::KIND_TYPE, Cow::Owned(msg));
         // Not a nil check on the read's `T?`: the element goes out as is, so
         // no box is made for a check that only unboxes it again.
         let t = match self.element_as_t(value, || Some(nil.clone())) {
@@ -5748,13 +5748,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         let index = i == 0 && matches!(recv, Some(Ty::Array(_))) && matches!(name, "[]" | "[]=");
         let nil = if index {
             let msg = Cow::Borrowed("no implicit conversion from nil to integer");
-            (pleon_runtime::exc::KIND_TYPE, msg)
+            (pleon_abi::exc::KIND_TYPE, msg)
         } else if let Some((kind, msg)) = operand_nil_error(recv, name) {
             (kind, Cow::Borrowed(msg))
         } else {
             let want = self.env.ruby_name(want);
             let msg = format!("`{name}` expects {want}, got nil");
-            (pleon_runtime::exc::KIND_TYPE, Cow::Owned(msg))
+            (pleon_abi::exc::KIND_TYPE, Cow::Owned(msg))
         };
         let t = self.nil_check(arg, got, nil);
         if &t != want {
@@ -7749,7 +7749,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             .map(|&c| (env.class(c).runtime_id, env.class(c).subtree_end))
             .collect();
         let mut info = RescueInfo { ranges, kinds: 0 };
-        for (k, name) in pleon_runtime::EXC_KINDS.iter().enumerate() {
+        for (k, name) in pleon_abi::EXC_KINDS.iter().enumerate() {
             if env
                 .class_named(name)
                 .is_some_and(|c| info.catches(env.class(c).runtime_id))
@@ -8633,7 +8633,7 @@ fn last_value(body: Option<Node<'_>>) -> Option<Node<'_>> {
 }
 
 fn operand_nil_error(recv: Option<&Ty>, name: &str) -> Option<(usize, &'static str)> {
-    use pleon_runtime::exc::{KIND_ARGUMENT, KIND_TYPE};
+    use pleon_abi::exc::{KIND_ARGUMENT, KIND_TYPE};
     let arith = matches!(
         name,
         "+" | "-"

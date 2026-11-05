@@ -1,0 +1,24 @@
+[package]
+name = "pleon-runtime"
+description = "The runtime library Pleon links into every executable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pleon_runtime"
+crate-type = ["staticlib"]
+doctest = false
+
+[dependencies]
+itoa.workspace = true
+libc = "0.2"
+mimalloc.workspace = true
+pleon-abi.workspace = true
+rustc-hash.workspace = true
+smallvec.workspace = true
+
+[lints]
+workspace = true

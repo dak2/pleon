@@ -23,9 +23,13 @@ use clap::{Parser, Subcommand, ValueEnum};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::codegen::{Codegen, OptLevel};
+
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
 use crate::manifest::Manifest;
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[derive(Parser)]
 #[command(
@@ -682,7 +686,7 @@ fn key_exports(checked: &check::Checked, exported: &FxHashSet<String>) -> FxHash
 
 // What the runtime needs to build each error it raises itself.
 fn exc_kinds(env: &types::Env) -> Vec<codegen::ExcKind> {
-    (pleon_runtime::EXC_KINDS.iter())
+    (pleon_abi::EXC_KINDS.iter())
         .map(|name| {
             let c = env.class(env.class_named(name).expect("the core library declares it"));
             codegen::ExcKind {
@@ -722,7 +726,7 @@ fn message_overrides(
             let owner = &env.class(owner).name;
             let key = check::Key::Method(Some(Rc::clone(owner)), Rc::clone(&name_rc));
             if defined.contains(&key) {
-                let at = env.class(c).runtime_id - pleon_runtime::FIRST_USER_CLASS;
+                let at = env.class(c).runtime_id - pleon_abi::FIRST_USER_CLASS;
                 entries[at as usize] = Some(method_symbol(Some(owner), name));
             }
         }
@@ -749,7 +753,7 @@ fn metas(env: &types::Env) -> Vec<codegen::Meta> {
 fn class_sizes(env: &types::Env) -> Vec<u32> {
     let mut sizes = vec![0; env.preorder.len()];
     for class in env.classes.iter().filter(|c| !c.module) {
-        sizes[(class.runtime_id - pleon_runtime::FIRST_USER_CLASS) as usize] = class.size;
+        sizes[(class.runtime_id - pleon_abi::FIRST_USER_CLASS) as usize] = class.size;
     }
     sizes
 }
@@ -757,7 +761,7 @@ fn class_sizes(env: &types::Env) -> Vec<u32> {
 fn class_names(env: &types::Env) -> Vec<std::sync::Arc<str>> {
     let mut names = vec![std::sync::Arc::<str>::from(""); env.preorder.len()];
     for class in env.classes.iter().filter(|c| !c.module) {
-        let at = class.runtime_id - pleon_runtime::FIRST_USER_CLASS;
+        let at = class.runtime_id - pleon_abi::FIRST_USER_CLASS;
         names[at as usize] = std::sync::Arc::from(&*class.name);
     }
     names
@@ -782,9 +786,8 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
                 }
                 // Not only defined classes: runtime errors build instances of
                 // core classes the core Ruby never defines.
-                (defined.contains(&class)
-                    || pleon_runtime::EXC_KINDS.contains(&&*env.class(d).name))
-                .then(|| method_symbol(Some(owner), &vt.method))
+                (defined.contains(&class) || pleon_abi::EXC_KINDS.contains(&&*env.class(d).name))
+                    .then(|| method_symbol(Some(owner), &vt.method))
             })
             .collect();
         let class = env.class(vt.class);
@@ -792,7 +795,7 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
             symbol: codegen::vtable_symbol(&class.name, &vt.method),
             // Not `runtime_id`: a module has none, and its table covers every class.
             base: if class.module {
-                pleon_runtime::FIRST_USER_CLASS
+                pleon_abi::FIRST_USER_CLASS
             } else {
                 class.runtime_id
             },
