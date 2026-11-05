@@ -53,9 +53,60 @@ impl core::fmt::Write for PanicBuf {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
-// Not the system allocator: the collector frees every dead object one by one.
+// Not mimalloc: its static heap tables cost ~440 dyld fixups and its init
+// runs at every startup, while objects now come from the collector's pages
+// and only array and hash buffers reach this allocator.
+struct Malloc;
+
+const MALLOC_ALIGN: usize = 16;
+
+unsafe impl alloc::alloc::GlobalAlloc for Malloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe {
+            if layout.align() <= MALLOC_ALIGN {
+                return libc::malloc(layout.size()).cast();
+            }
+            let mut p = core::ptr::null_mut();
+            let align = layout.align().max(size_of::<usize>());
+            if libc::posix_memalign(&mut p, align, layout.size()) != 0 {
+                return core::ptr::null_mut();
+            }
+            p.cast()
+        }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if layout.align() <= MALLOC_ALIGN {
+            return unsafe { libc::calloc(1, layout.size()) }.cast();
+        }
+        let p = unsafe { self.alloc(layout) };
+        if !p.is_null() {
+            unsafe { p.write_bytes(0, layout.size()) };
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, _: Layout) {
+        unsafe { libc::free(p.cast()) }
+    }
+
+    unsafe fn realloc(&self, p: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if layout.align() <= MALLOC_ALIGN {
+            return unsafe { libc::realloc(p.cast(), new_size) }.cast();
+        }
+        unsafe {
+            let new = self.alloc(Layout::from_size_align_unchecked(new_size, layout.align()));
+            if !new.is_null() {
+                new.copy_from_nonoverlapping(p, layout.size().min(new_size));
+                self.dealloc(p, layout);
+            }
+            new
+        }
+    }
+}
+
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: Malloc = Malloc;
 
 mod gc;
 

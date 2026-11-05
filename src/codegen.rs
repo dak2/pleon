@@ -1390,7 +1390,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             self.add_value_attr(f, AttributeLoc::Function, "allockind", ALLOC_KIND_ALLOC);
             let family = self.ctx.create_string_attribute("alloc-family", "pleon_gc");
             f.add_attribute(AttributeLoc::Function, family);
-            self.add_value_attr(f, AttributeLoc::Function, "allocsize", ALLOC_SIZE_ARG0_ONLY);
+            if rf == RuntimeFn::Alloc {
+                self.add_value_attr(f, AttributeLoc::Function, "allocsize", ALLOC_SIZE_ARG0_ONLY);
+            }
             self.add_value_attr(f, AttributeLoc::Return, "align", ALLOC_ALIGN);
         }
         self.runtime_fns[rf as usize] = Some(f);
