@@ -428,7 +428,6 @@ dependencies = [
  "libc",
  "mimalloc",
  "pleon-abi",
- "rustc-hash",
  "smallvec",
 ]
 

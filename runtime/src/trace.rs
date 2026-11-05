@@ -1,7 +1,7 @@
 // Not a shadow-stack frame per call: that costs every call five memory
 // operations, while this costs nothing until a raise.
 
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use crate::Site;
 
@@ -26,11 +26,11 @@ struct Call {
 static mut NO_CALL: Call = Call {
     start: 0,
     end: 0,
-    site: std::ptr::null(),
+    site: core::ptr::null(),
 };
 
 static SORTED: AtomicBool = AtomicBool::new(false);
-static CALLS: AtomicPtr<Call> = AtomicPtr::new(std::ptr::null_mut());
+static CALLS: AtomicPtr<Call> = AtomicPtr::new(core::ptr::null_mut());
 static CALLS_LEN: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) static STACK_END: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -81,14 +81,14 @@ fn calls() -> &'static [Call] {
         }
         // SAFETY: the section is writable, holds `n` entries, and the program
         // is single-threaded.
-        unsafe { std::slice::from_raw_parts_mut(at, n) }.sort_unstable_by_key(|c| c.start);
+        unsafe { core::slice::from_raw_parts_mut(at, n) }.sort_unstable_by_key(|c| c.start);
         CALLS_LEN.store(n, Ordering::Relaxed);
         CALLS.store(at, Ordering::Relaxed);
         SORTED.store(true, Ordering::Release);
     }
     // SAFETY: `CALLS` and `CALLS_LEN` describe the sorted section.
     unsafe {
-        std::slice::from_raw_parts(
+        core::slice::from_raw_parts(
             CALLS.load(Ordering::Relaxed),
             CALLS_LEN.load(Ordering::Relaxed),
         )

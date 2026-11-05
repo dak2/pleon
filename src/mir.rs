@@ -200,7 +200,8 @@ impl RuntimeFn {
         use Repr::{F64, I8, I64, Ptr, Raw, Tagged};
         let sig = Sig::new;
         match self {
-            RuntimeFn::Init | RuntimeFn::Shutdown => sig(&[], None),
+            RuntimeFn::Init => sig(&[I64, Raw], None),
+            RuntimeFn::Shutdown => sig(&[], None),
             RuntimeFn::GcRoot => sig(&[Raw], None),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()

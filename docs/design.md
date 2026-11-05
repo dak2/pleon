@@ -56,7 +56,7 @@ A Cargo workspace: the compiler package, split into modules by responsibility, p
 | `src/codegen.rs` | MIR → LLVM IR, optimization pipeline, object file emission | `inkwell` |
 | `src/link.rs` | Glue unit generation, linker invocation, signing. Always uses the target's system linker through `cc` (or `$CC`) | `codegen` |
 | `abi/` (`pleon-abi`) | Object layouts, class IDs, element and key kinds, tags and runtime error kinds that generated code and the runtime must agree on | `core` only |
-| `runtime/` (`pleon-runtime`) | GC, core data structures, exceptions, I/O. Built as a `staticlib` per target and shipped with the compiler; the compiler does not link it | `pleon-abi`, `std` |
+| `runtime/` (`pleon-runtime`) | GC, core data structures, exceptions, I/O. Built as a `staticlib` per target and shipped with the compiler; the compiler does not link it | `pleon-abi`, `alloc`, `libc` (`no_std`) |
 
 The build cache (M3) and package management (M4) get their own modules when work on them starts.
 

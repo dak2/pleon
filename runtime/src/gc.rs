@@ -4,11 +4,11 @@
 // (one slot per pointer live across a call that may collect), plus the
 // objects runtime functions pin while they allocate.
 
-use std::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
-use std::cell::RefCell;
-use std::ptr::{NonNull, null_mut};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
+use core::ptr::{NonNull, null_mut};
+use core::sync::atomic::{AtomicPtr, Ordering};
 
+use crate::prelude::*;
 use crate::{
     CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_SHIFT, FLAG_STATIC, Header, RArray,
 };
@@ -41,31 +41,60 @@ struct Heap {
     collections: u64,
 }
 
-// Not a global `Mutex`: generated programs are single-threaded, and Rust's
-// test threads must not see each other's objects.
-thread_local! {
-    static HEAP: RefCell<Heap> = const {
-        RefCell::new(Heap {
-            objects: Vec::new(),
-            globals: Vec::new(),
-            marks: Vec::new(),
-            allocated: 0,
-            threshold: MIN_THRESHOLD,
-            stress: false,
-            collections: 0,
-        })
-    };
+const EMPTY_HEAP: Heap = Heap {
+    objects: Vec::new(),
+    globals: Vec::new(),
+    marks: Vec::new(),
+    allocated: 0,
+    threshold: MIN_THRESHOLD,
+    stress: false,
+    collections: 0,
+};
+
+#[cfg(not(test))]
+struct HeapCell(core::cell::UnsafeCell<Heap>);
+
+// Not a `Mutex` or thread-local: generated programs are single-threaded, and
+// thread-locals cost a TLV lookup per allocation.
+#[cfg(not(test))]
+unsafe impl Sync for HeapCell {}
+
+#[cfg(not(test))]
+static HEAP: HeapCell = HeapCell(core::cell::UnsafeCell::new(EMPTY_HEAP));
+
+#[cfg(not(test))]
+fn with_heap<R>(f: impl FnOnce(&mut Heap) -> R) -> R {
+    // SAFETY: the program is single-threaded and no caller re-enters.
+    f(unsafe { &mut *HEAP.0.get() })
+}
+
+// Not the static: Rust's test threads must not see each other's objects.
+#[cfg(test)]
+std::thread_local! {
+    static HEAP: core::cell::RefCell<Heap> = const { core::cell::RefCell::new(EMPTY_HEAP) };
+}
+
+#[cfg(test)]
+fn with_heap<R>(f: impl FnOnce(&mut Heap) -> R) -> R {
+    HEAP.with_borrow_mut(f)
 }
 
 pub fn init() {
-    let stress = std::env::var_os("PLEON_GC_STRESS").is_some_and(|v| !v.is_empty() && v != "0");
-    HEAP.with_borrow_mut(|h| h.stress = stress);
+    // SAFETY: the name is a C string literal.
+    let var = unsafe { libc::getenv(c"PLEON_GC_STRESS".as_ptr()) };
+    // SAFETY: `getenv` returns null or a C string.
+    let stress = !var.is_null()
+        && !matches!(
+            unsafe { core::ffi::CStr::from_ptr(var) }.to_bytes(),
+            b"" | b"0"
+        );
+    with_heap(|h| h.stress = stress);
 }
 
 /// An object of `layout`, owned by the collector, zeroed if asked. May collect
 /// first, keeping `pins` and what they reach alive.
 pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<Header> {
-    HEAP.with_borrow_mut(|h| {
+    with_heap(|h| {
         if h.stress || h.allocated >= h.threshold {
             // SAFETY: every root generated code holds is in a pushed frame,
             // and `pins` are the objects the caller still reads.
@@ -76,7 +105,7 @@ pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<He
             if zeroed {
                 alloc_zeroed(layout)
             } else {
-                std::alloc::alloc(layout)
+                alloc::alloc::alloc(layout)
             }
         };
         let Some(p) = NonNull::new(raw.cast::<Header>()) else {
@@ -92,23 +121,23 @@ pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<He
 /// `slot` must stay valid for the rest of the program, like a global.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_gc_root(slot: *const *mut Header) {
-    HEAP.with_borrow_mut(|h| h.globals.push(slot));
+    with_heap(|h| h.globals.push(slot));
 }
 
 /// Counts memory an object owns outside its own allocation, such as an
 /// array's buffer, toward the next collection. Never collects.
 pub fn account(bytes: usize) {
-    HEAP.with_borrow_mut(|h| h.allocated += bytes);
+    with_heap(|h| h.allocated += bytes);
 }
 
 #[cfg(test)]
 pub fn collections() -> u64 {
-    HEAP.with_borrow(|h| h.collections)
+    with_heap(|h| h.collections)
 }
 
 #[cfg(test)]
 pub fn live_objects() -> usize {
-    HEAP.with_borrow(|h| h.objects.len())
+    with_heap(|h| h.objects.len())
 }
 
 #[cfg(test)]
@@ -119,7 +148,7 @@ pub fn collect_now() {
 #[cfg(test)]
 pub fn collect_with_pins(pins: &[*const Header]) {
     // SAFETY: tests root what they keep through `pins`.
-    HEAP.with_borrow_mut(|h| unsafe { h.collect(pins) });
+    with_heap(|h| unsafe { h.collect(pins) });
 }
 
 impl Heap {
@@ -130,7 +159,7 @@ impl Heap {
         while !frame.is_null() {
             // SAFETY: generated code links only live frames, each with `len` slots.
             unsafe {
-                let slots = std::slice::from_raw_parts((*frame).slots.as_ptr(), (*frame).len);
+                let slots = core::slice::from_raw_parts((*frame).slots.as_ptr(), (*frame).len);
                 for &p in slots {
                     self.mark(p);
                 }
@@ -141,7 +170,7 @@ impl Heap {
             // SAFETY: pinned objects are live.
             unsafe { self.mark(p.cast_mut()) };
         }
-        let globals = std::mem::take(&mut self.globals);
+        let globals = core::mem::take(&mut self.globals);
         for &slot in &globals {
             // SAFETY: a rooted global outlives the program's collections.
             unsafe { self.mark(*slot) };

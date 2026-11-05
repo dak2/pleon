@@ -1,10 +1,11 @@
-use std::io::Write;
+use core::fmt::Write as _;
 
+use crate::prelude::*;
 use crate::{
-    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE, CLASS_STRING, CLASS_SYMBOL,
-    CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING,
-    ELEM_TAGGED, Header, KEY_INT, KEY_SHIFT, KEY_TUPLE, RArray, RHash, RInteger, RString,
-    StringObj, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE, format_float,
+    ByteSink, CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE, CLASS_STRING,
+    CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT,
+    ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, Header, KEY_INT, KEY_SHIFT, KEY_TUPLE, RArray, RHash,
+    RInteger, RString, StringObj, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE, format_float,
 };
 
 const INITIAL_CAPACITY: usize = 64;
@@ -96,10 +97,15 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
                 out.push(b']');
             }
             CLASS_PROC => {
-                let _ = write!(out, "#<Proc:0x{:016x} (lambda)>", obj as usize);
+                let _ = write!(ByteSink(out), "#<Proc:0x{:016x} (lambda)>", obj as usize);
             }
             c => {
-                let _ = write!(out, "#<{}:0x{:016x}>", crate::class_name(c), obj as usize);
+                let _ = write!(
+                    ByteSink(out),
+                    "#<{}:0x{:016x}>",
+                    crate::class_name(c),
+                    obj as usize
+                );
             }
         }
     }
@@ -110,7 +116,7 @@ unsafe fn array(out: &mut Vec<u8>, arr: *const RArray) {
     // SAFETY: the caller passes a live array, whose `ptr` covers `len` slots.
     unsafe {
         let elem = (*arr).header.flags >> ELEM_SHIFT;
-        let slots = std::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
+        let slots = core::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
         out.push(b'[');
         for (i, &slot) in slots.iter().enumerate() {
             if i > 0 {
@@ -132,7 +138,7 @@ pub unsafe extern "C" fn pleon_rt_inspect_rest(
     let mut out = Vec::new();
     // SAFETY: the caller passes a live array of symbols.
     unsafe {
-        let skip = std::slice::from_raw_parts((*keys).ptr.cast::<u64>(), (*keys).len as usize);
+        let skip = core::slice::from_raw_parts((*keys).ptr.cast::<u64>(), (*keys).len as usize);
         hash_without(&mut out, h, skip);
     }
     RString::new(&[&out], &[])
@@ -150,7 +156,7 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
     unsafe {
         let flags = (*h).header.flags;
         let (key, elem) = ((flags >> KEY_SHIFT) & 0xff, (flags >> ELEM_SHIFT) & 0xff);
-        let entries = std::slice::from_raw_parts((*h).entries, 2 * (*h).len as usize);
+        let entries = core::slice::from_raw_parts((*h).entries, 2 * (*h).len as usize);
         out.push(b'{');
         let pairs = entries.chunks_exact(2).filter(|p| !skip.contains(&p[0]));
         for (i, pair) in pairs.enumerate() {
@@ -191,13 +197,13 @@ pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(b'"');
     let mut rest = bytes;
     while !rest.is_empty() {
-        let (valid, bad) = match std::str::from_utf8(rest) {
+        let (valid, bad) = match core::str::from_utf8(rest) {
             Ok(s) => (s, &[][..]),
             Err(e) => {
                 let (ok, tail) = rest.split_at(e.valid_up_to());
                 let n = e.error_len().unwrap_or(tail.len());
                 // SAFETY: `valid_up_to` bytes are valid UTF-8.
-                (unsafe { std::str::from_utf8_unchecked(ok) }, &tail[..n])
+                (unsafe { core::str::from_utf8_unchecked(ok) }, &tail[..n])
             }
         };
         let mut run = 0;
@@ -217,7 +223,7 @@ pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
                 '#' if matches!(chars.peek(), Some((_, '{' | '$' | '@'))) => b"\\#",
                 c if c.is_control() => {
                     out.extend_from_slice(&valid.as_bytes()[run..at]);
-                    let _ = write!(out, "\\u{:04X}", c as u32);
+                    let _ = write!(ByteSink(out), "\\u{:04X}", c as u32);
                     run = at + c.len_utf8();
                     continue;
                 }
@@ -229,7 +235,7 @@ pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
         }
         out.extend_from_slice(&valid.as_bytes()[run..]);
         for b in bad {
-            let _ = write!(out, "\\x{b:02X}");
+            let _ = write!(ByteSink(out), "\\x{b:02X}");
         }
         rest = &rest[valid.len() + bad.len()..];
     }

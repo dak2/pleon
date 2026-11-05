@@ -4,8 +4,9 @@
 // Not rescuable: pending exceptions have no landing point in a signal
 // handler, and adding one (setjmp per `begin`) costs every program.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::prelude::*;
 use crate::trace::{self, NativeFrame, STACK_END};
 use crate::{SiteFrame, c_str, site_frames};
 
@@ -24,11 +25,11 @@ const SCAN: usize = 64 * 1024;
 
 pub fn init() {
     let probe = 0u8;
-    STACK_TOP.store(std::ptr::from_ref(&probe) as usize, Ordering::Relaxed);
+    STACK_TOP.store(core::ptr::from_ref(&probe) as usize, Ordering::Relaxed);
     // SAFETY: plain libc calls on locals; the alternate stack is leaked so it
     // outlives every signal.
     unsafe {
-        let mut lim: libc::rlimit = std::mem::zeroed();
+        let mut lim: libc::rlimit = core::mem::zeroed();
         let limit = if libc::getrlimit(libc::RLIMIT_STACK, &mut lim) == 0
             && lim.rlim_cur != libc::RLIM_INFINITY
         {
@@ -37,7 +38,7 @@ pub fn init() {
             8 << 20
         };
         STACK_LIMIT.store(limit, Ordering::Relaxed);
-        let end = stack_end().unwrap_or(std::ptr::from_ref(&probe) as usize);
+        let end = stack_end().unwrap_or(core::ptr::from_ref(&probe) as usize);
         STACK_END.store(end, Ordering::Relaxed);
         let page = libc::sysconf(libc::_SC_PAGESIZE);
         if page > 0 {
@@ -49,15 +50,15 @@ pub fn init() {
             ss_flags: 0,
             ss_size: ALT_STACK,
         };
-        if libc::sigaltstack(&ss, std::ptr::null_mut()) != 0 {
+        if libc::sigaltstack(&ss, core::ptr::null_mut()) != 0 {
             return;
         }
-        let mut act: libc::sigaction = std::mem::zeroed();
+        let mut act: libc::sigaction = core::mem::zeroed();
         act.sa_sigaction = on_fault as *const () as usize;
         act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
         libc::sigemptyset(&mut act.sa_mask);
-        libc::sigaction(libc::SIGSEGV, &act, std::ptr::null_mut());
-        libc::sigaction(libc::SIGBUS, &act, std::ptr::null_mut());
+        libc::sigaction(libc::SIGSEGV, &act, core::ptr::null_mut());
+        libc::sigaction(libc::SIGBUS, &act, core::ptr::null_mut());
     }
 }
 
@@ -74,11 +75,11 @@ fn stack_end() -> Option<usize> {
     // SAFETY: the attribute object is initialized by the first call and
     // destroyed after it is read.
     unsafe {
-        let mut attr: libc::pthread_attr_t = std::mem::zeroed();
+        let mut attr: libc::pthread_attr_t = core::mem::zeroed();
         if libc::pthread_getattr_np(libc::pthread_self(), &mut attr) != 0 {
             return None;
         }
-        let (mut low, mut size) = (std::ptr::null_mut(), 0);
+        let (mut low, mut size) = (core::ptr::null_mut(), 0);
         let ok = libc::pthread_attr_getstack(&attr, &mut low, &mut size) == 0;
         libc::pthread_attr_destroy(&mut attr);
         ok.then(|| low as usize + size)
@@ -179,8 +180,8 @@ extern "C" fn on_fault(sig: libc::c_int, info: *mut libc::siginfo_t, _: *mut lib
     // SAFETY: this handler exits right after.
     unsafe { crate::flush_stdout_from_signal() };
     let mut sink = Sink {
-        first: [std::ptr::null(); HEAD],
-        last: [std::ptr::null(); RING],
+        first: [core::ptr::null(); HEAD],
+        last: [core::ptr::null(); RING],
         n: 0,
     };
     // SAFETY: `walk` reads only frames above the faulting page.
