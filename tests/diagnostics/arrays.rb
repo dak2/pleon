@@ -12,7 +12,7 @@ puts xs["0"]
 xs[0] = 3
 xs.fetch("0")
 xs << "s"
-xs.shift
+xs.rotate
 d = [1] #: Array[String]
 e = [] #: Array[nil]
 f = [] #: Array[Shelf]

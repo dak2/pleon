@@ -55,6 +55,7 @@ const UNIT_PREFIX: &str = "_PLEONunit$";
 
 const MEMORY_NONE: u64 = 0;
 const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
+const MEMORY_ARG_WRITE: u64 = 0b11;
 const MEMORY_OUTPUT: u64 = 0b11_00;
 const MEMORY_OUTPUT_STR: u64 = 0b11_01;
 const INACCESSIBLE_MEM_SHIFT: u64 = 2;
@@ -1345,6 +1346,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let (memory, returns, speculatable) = match rf.effects() {
             Effects::Pure => (Some(MEMORY_NONE), true, true),
             Effects::ReadOnly => (Some(MEMORY_READ), true, false),
+            Effects::ArgWrite => (Some(MEMORY_ARG_WRITE), true, false),
             Effects::Output => (Some(MEMORY_OUTPUT), false, false),
             Effects::OutputStr => (Some(MEMORY_OUTPUT_STR), false, false),
             Effects::Any => (None, false, false),

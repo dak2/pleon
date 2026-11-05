@@ -50,6 +50,17 @@ pub fn holds_objects(elem: u32) -> bool {
     matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED)
 }
 
+// Not a field of `RArray`: compiled code reads its fields by offset. The
+// slots `shift` dropped from the buffer's start, so `ptr - gap` is what the
+// allocator returned.
+pub const ARRAY_GAP_SHIFT: u32 = 16;
+pub const ARRAY_GAP_MAX: u32 = 0xffff;
+
+#[inline]
+pub fn array_gap(flags: u32) -> usize {
+    (flags >> ARRAY_GAP_SHIFT) as usize
+}
+
 pub const KEY_SHIFT: u32 = 16;
 pub const KEY_INT: u32 = 0;
 pub const KEY_SYMBOL: u32 = 1;
