@@ -1,4 +1,4 @@
-tests/diagnostics/literal_constants.rb:14:7: error: constants can only be read in top-level code yet, unless assigned an Integer, Float or bool literal, or an Array of them, before any other top-level code
+tests/diagnostics/literal_constants.rb:14:7: error: constants can only be read in top-level code yet, unless assigned `C.new(...)`, or an Integer, Float or bool literal or an Array of them before any top-level code that calls a method
 tests/diagnostics/literal_constants.rb:22:3: error: this `Math` function is not supported yet
 tests/diagnostics/literal_constants.rb:26:3: error: undefined method `sz` for singleton(Pair)
 tests/diagnostics/literal_constants.rb:30:3: error: uninitialized constant `MISSING`; assign it in top-level code above

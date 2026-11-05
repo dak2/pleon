@@ -1,0 +1,1 @@
+tests/diagnostics/constants_after_new.rb:11:3: error: constants can only be read in top-level code yet, unless assigned `C.new(...)`, or an Integer, Float or bool literal or an Array of them before any top-level code that calls a method

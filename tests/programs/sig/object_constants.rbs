@@ -1,0 +1,5 @@
+class Object
+  def late_dot: () -> Integer
+  def limit: () -> Integer
+  def origin_dot: () -> Integer
+end
