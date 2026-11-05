@@ -1,9 +1,9 @@
 // Insertion-ordered open addressing: entries hold key then value words in
 // insertion order, and the index maps a key's hash to its entry.
 
-use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, realloc};
-use std::hash::Hasher;
+use alloc::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, realloc};
 
+use crate::prelude::*;
 use crate::{
     CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_SHIFT, KEY_STRING,
     KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site, StringObj, capacity_overflow,
@@ -242,12 +242,12 @@ pub extern "C" fn pleon_rt_hash_new(cap: i64, flags: i64) -> *mut RHash {
             header: Header {
                 class_id: CLASS_HASH,
                 flags: flags as u32,
-                class: std::ptr::null(),
+                class: core::ptr::null(),
             },
             len: 0,
             cap: 0,
-            entries: std::ptr::null_mut(),
-            index: std::ptr::null_mut(),
+            entries: core::ptr::null_mut(),
+            index: core::ptr::null_mut(),
             slots: 0,
         });
         (*h).reserve(cap.max(0) as usize);
@@ -316,11 +316,11 @@ pub unsafe extern "C" fn pleon_rt_hash_remove_at(h: *mut RHash, at: i64) {
         let at = at as usize;
         let tail = h.len as usize - at - 1;
         h.unplace(at);
-        std::ptr::copy(h.entries.add(2 * at + 2), h.entries.add(2 * at), 2 * tail);
+        core::ptr::copy(h.entries.add(2 * at + 2), h.entries.add(2 * at), 2 * tail);
         h.len -= 1;
         if tail > 0 {
             let removed = at as u32 + 1;
-            for e in std::slice::from_raw_parts_mut(h.index, h.slots as usize) {
+            for e in core::slice::from_raw_parts_mut(h.index, h.slots as usize) {
                 *e -= u32::from(*e > removed);
             }
         }
@@ -414,12 +414,53 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
+fn multiply_mix(x: u64, y: u64) -> u64 {
+    let full = u128::from(x) * u128::from(y);
+    (full as u64) ^ ((full >> 64) as u64)
+}
+
+fn le64(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes[..8].try_into().unwrap())
+}
+
+fn le32(bytes: &[u8]) -> u64 {
+    u64::from(u32::from_le_bytes(bytes[..4].try_into().unwrap()))
+}
+
 // SAFETY: `key` must be a live string.
+// Not rustc-hash's `FxHasher`: its default `std` feature, unified with the
+// compiler's, would link std into the runtime.
 unsafe fn string_hash(key: u64) -> u64 {
-    let mut h = rustc_hash::FxHasher::default();
+    const SEED1: u64 = 0x243f_6a88_85a3_08d3;
+    const SEED2: u64 = 0x1319_8a2e_0370_7344;
+    const NONZERO: u64 = 0xa409_3822_299f_31d0;
     // SAFETY: the caller passes a live string.
-    h.write(unsafe { RString::bytes(key as usize as *const RString) });
-    h.finish()
+    let bytes = unsafe { RString::bytes(key as usize as *const RString) };
+    let len = bytes.len();
+    let (mut s0, mut s1) = (SEED1, SEED2);
+    if len > 16 {
+        let mut bulk = &bytes[..len - 1];
+        while let Some((chunk, rest)) = bulk.split_first_chunk::<16>() {
+            let t = multiply_mix(s0 ^ le64(chunk), NONZERO ^ le64(&chunk[8..]));
+            s0 = s1;
+            s1 = t;
+            bulk = rest;
+        }
+        s0 ^= le64(&bytes[len - 16..]);
+        s1 ^= le64(&bytes[len - 8..]);
+    } else if len >= 8 {
+        s0 ^= le64(bytes);
+        s1 ^= le64(&bytes[len - 8..]);
+    } else if len >= 4 {
+        s0 ^= le32(bytes);
+        s1 ^= le32(&bytes[len - 4..]);
+    } else if len > 0 {
+        s0 ^= u64::from(bytes[0]);
+        s1 ^= (u64::from(bytes[len - 1]) << 8) | u64::from(bytes[len / 2]);
+    }
+    // Not `mix`: the multiply already folds high bits down, the rotate moves
+    // the rest into the low bits the index uses.
+    (multiply_mix(s0, s1) ^ len as u64).rotate_left(26)
 }
 
 // SAFETY: both must be live strings.
@@ -437,14 +478,14 @@ pub(crate) unsafe fn tuple_kinds<'a>(t: *const Header) -> &'a [u32] {
     unsafe {
         let d = (*t).class;
         let at = 1 + *d as usize;
-        std::slice::from_raw_parts(d.add(at + 1), *d.add(at) as usize)
+        core::slice::from_raw_parts(d.add(at + 1), *d.add(at) as usize)
     }
 }
 
 // SAFETY: `t` must be a live tuple.
 unsafe fn tuple_slots<'a>(t: *const Header) -> &'a [u64] {
     // SAFETY: the slots follow the header, one per kind.
-    unsafe { std::slice::from_raw_parts(t.add(1).cast::<u64>(), tuple_kinds(t).len()) }
+    unsafe { core::slice::from_raw_parts(t.add(1).cast::<u64>(), tuple_kinds(t).len()) }
 }
 
 // Not one hash for a symbol and a string of the same name: `eql?` tells

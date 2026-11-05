@@ -1,10 +1,10 @@
-use std::os::unix::ffi::OsStrExt;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, Ordering};
 
 use pleon_abi::kernel::Bad::{Invalid, Overflow};
 use pleon_abi::kernel::parse;
 
 use crate::exc::{KIND_ARGUMENT, KIND_RANGE, raise_kind};
+use crate::prelude::*;
 use crate::{
     CLASS_INTEGER, ELEM_STRING, Header, NativeFrame, RArray, RInteger, RString, Site, StringObj,
     TAG_INT, array_with_capacity,
@@ -13,7 +13,7 @@ use crate::{
 // Not rebuilt per read: `ARGV` is one array, and `ARGV.shift` must stick.
 // Not mangled: compiled code loads it, since its address never changes.
 #[unsafe(export_name = "pleon_argv")]
-pub static ARGV: AtomicPtr<RArray> = AtomicPtr::new(std::ptr::null_mut());
+pub static ARGV: AtomicPtr<RArray> = AtomicPtr::new(core::ptr::null_mut());
 
 pub fn roots(mut mark: impl FnMut(*mut Header)) {
     let argv = ARGV.load(Ordering::Relaxed);
@@ -22,15 +22,17 @@ pub fn roots(mut mark: impl FnMut(*mut Header)) {
     }
 }
 
-// Not from `main`'s arguments: std reads them on both glibc and macOS even
-// when the program's `main` is not Rust's.
-pub fn init() {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let arr = array_with_capacity(args.len() as i64, i64::from(ELEM_STRING));
+/// # Safety
+/// `argv` must hold `argc` C strings.
+pub unsafe fn init(argc: i64, argv: *const *const core::ffi::c_char) {
+    let n = argc.max(1) as usize - 1;
+    let arr = array_with_capacity(n as i64, i64::from(ELEM_STRING));
     // Not stored last: `RString::new` can collect, and `arr` must be reachable.
     ARGV.store(arr, Ordering::Relaxed);
-    for (i, arg) in args.iter().enumerate() {
-        let s = RString::new(&[arg.as_bytes()], &[]);
+    for i in 0..n {
+        // SAFETY: the caller passes `argc` C strings.
+        let arg = unsafe { core::ffi::CStr::from_ptr(*argv.add(i + 1)) };
+        let s = RString::new(&[arg.to_bytes()], &[]);
         unsafe {
             *(*arr).ptr.add(i) = s as u64;
             (*arr).len = i as i64 + 1;

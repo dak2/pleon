@@ -1,6 +1,57 @@
-use std::alloc::{Layout, alloc, handle_alloc_error};
-use std::cell::UnsafeCell;
-use std::io::Write;
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+use alloc::alloc::{Layout, alloc, handle_alloc_error};
+use core::cell::UnsafeCell;
+use core::ffi::c_char;
+use core::fmt::Write as _;
+
+use crate::prelude::*;
+
+// Not std's prelude: the runtime is `no_std` outside tests.
+mod prelude {
+    pub use alloc::boxed::Box;
+    pub use alloc::string::{String, ToString};
+    pub use alloc::vec::Vec;
+    pub use alloc::{format, vec};
+}
+
+// Not std's handler: it pulls std's backtrace printer into every program.
+#[cfg(not(test))]
+#[panic_handler]
+fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    // Not the heap: the panic may come from a failed allocation.
+    let mut msg = PanicBuf {
+        buf: [0; 256],
+        len: 0,
+    };
+    let _ = writeln!(msg, "pleon: internal runtime error: {info}");
+    write_fd(2, &msg.buf[..msg.len]);
+    // SAFETY: aborting needs no state.
+    unsafe { libc::abort() }
+}
+
+#[cfg(not(test))]
+struct PanicBuf {
+    buf: [u8; 256],
+    len: usize,
+}
+
+#[cfg(not(test))]
+impl core::fmt::Write for PanicBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let n = s.len().min(self.buf.len() - self.len);
+        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+// Not a lang item: the precompiled `alloc` still references it under `panic = "abort"`.
+#[cfg(not(test))]
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_eh_personality() {}
 
 // Not the system allocator: the collector frees every dead object one by one.
 #[global_allocator]
@@ -46,7 +97,7 @@ impl Stdout {
         if bytes.len() > STDOUT_CAP - self.len {
             self.flush();
             if bytes.len() >= STDOUT_CAP {
-                write_fd1(bytes);
+                write_fd(1, bytes);
                 return;
             }
         }
@@ -73,24 +124,37 @@ impl Stdout {
 
     fn flush(&mut self) {
         if self.len > 0 {
-            write_fd1(&self.buf[..self.len]);
+            write_fd(1, &self.buf[..self.len]);
             self.len = 0;
         }
     }
 }
 
-fn write_fd1(mut bytes: &[u8]) {
+fn write_fd(fd: libc::c_int, mut bytes: &[u8]) {
     while !bytes.is_empty() {
         // SAFETY: `bytes` is valid for its length.
-        let n = unsafe { libc::write(1, bytes.as_ptr().cast(), bytes.len()) };
+        let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n > 0 {
             bytes = &bytes[n as usize..];
-        } else if n == 0
-            || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
-        {
+        } else if n == 0 || errno() != libc::EINTR {
             return;
         }
     }
+}
+
+fn errno() -> libc::c_int {
+    // SAFETY: the thread's errno location is always valid.
+    unsafe {
+        #[cfg(target_vendor = "apple")]
+        return *libc::__error();
+        #[cfg(not(target_vendor = "apple"))]
+        return *libc::__errno_location();
+    }
+}
+
+fn exit(status: libc::c_int) -> ! {
+    // SAFETY: plain libc call.
+    unsafe { libc::exit(status) }
 }
 
 struct StdoutCell(UnsafeCell<Stdout>);
@@ -126,7 +190,7 @@ pub(crate) trait StringObj {
 impl StringObj for RString {
     unsafe fn bytes<'a>(s: *const RString) -> &'a [u8] {
         // SAFETY: the caller passes a live string, whose `ptr` covers `len` bytes.
-        unsafe { std::slice::from_raw_parts((*s).ptr, (*s).len) }
+        unsafe { core::slice::from_raw_parts((*s).ptr, (*s).len) }
     }
 
     // Not borrowed from live strings by callers that allocate first: a
@@ -141,15 +205,15 @@ impl StringObj for RString {
             let data = obj.add(1).cast::<u8>();
             let mut at = data;
             for p in parts {
-                std::ptr::copy_nonoverlapping(p.as_ptr(), at, p.len());
+                core::ptr::copy_nonoverlapping(p.as_ptr(), at, p.len());
                 at = at.add(p.len());
             }
-            let bytes_are_ascii = std::slice::from_raw_parts(data, len).is_ascii();
+            let bytes_are_ascii = core::slice::from_raw_parts(data, len).is_ascii();
             obj.write(RString {
                 header: Header {
                     class_id: CLASS_STRING,
                     flags: if bytes_are_ascii { FLAG_ASCII } else { 0 },
-                    class: std::ptr::null(),
+                    class: core::ptr::null(),
                 },
                 len,
                 ptr: data,
@@ -184,7 +248,7 @@ unsafe fn c_str<'a>(p: *const u8) -> &'a [u8] {
         return b"";
     }
     // SAFETY: the caller passes a NUL-terminated string.
-    unsafe { std::ffi::CStr::from_ptr(p.cast()).to_bytes() }
+    unsafe { core::ffi::CStr::from_ptr(p.cast()).to_bytes() }
 }
 
 // SAFETY: `site` must be null or a site the compiler emitted.
@@ -193,7 +257,7 @@ pub(crate) unsafe fn site_frames<'a>(site: *const Site) -> &'a [SiteFrame] {
         return &[];
     }
     // SAFETY: a site holds `len` frames after its header.
-    unsafe { std::slice::from_raw_parts((*site).frames.as_ptr(), (*site).len as usize) }
+    unsafe { core::slice::from_raw_parts((*site).frames.as_ptr(), (*site).len as usize) }
 }
 
 // SAFETY: `site` and `frame` must be null or what the raising function passed.
@@ -220,7 +284,7 @@ pub unsafe fn raise_at(
     site: *const Site,
     frame: *const NativeFrame,
     class: &str,
-    msg: std::fmt::Arguments<'_>,
+    msg: core::fmt::Arguments<'_>,
 ) -> ! {
     let message = msg.to_string().into_bytes();
     let blank = message.is_empty();
@@ -250,8 +314,8 @@ unsafe fn raise_with(
         frames
     };
     let out = report(&frames, class, &message, blank);
-    let _ = std::io::stderr().write_all(&out);
-    std::process::exit(1);
+    write_fd(2, &out);
+    exit(1);
 }
 
 // Not in a table the runtime owns: classes are the program's, so the glue
@@ -284,8 +348,8 @@ static pleon_static_count: u64 = 0;
 pub(crate) fn statics() -> &'static [*mut Header] {
     // SAFETY: the glue emits `pleon_static_count` pointers.
     unsafe {
-        std::slice::from_raw_parts(
-            std::ptr::addr_of!(pleon_statics).cast::<*mut Header>(),
+        core::slice::from_raw_parts(
+            core::ptr::addr_of!(pleon_statics).cast::<*mut Header>(),
             pleon_static_count as usize,
         )
     }
@@ -302,7 +366,7 @@ unsafe fn class_name<'a>(class_id: u32) -> &'a str {
             b""
         }
     };
-    std::str::from_utf8(name).unwrap_or("Object")
+    core::str::from_utf8(name).unwrap_or("Object")
 }
 
 // SAFETY: `class_id` must be that of a live user-class object.
@@ -409,19 +473,22 @@ fn report_into(
     }
 }
 
-fn raise(class: &str, msg: std::fmt::Arguments<'_>) -> ! {
+fn raise(class: &str, msg: core::fmt::Arguments<'_>) -> ! {
     // SAFETY: a null site and frame stand for "wherever the stack says".
-    unsafe { raise_at(std::ptr::null(), std::ptr::null(), class, msg) }
+    unsafe { raise_at(core::ptr::null(), core::ptr::null(), class, msg) }
 }
 
 fn capacity_overflow() -> ! {
     raise("NoMemoryError", format_args!("failed to allocate memory"))
 }
 
+/// # Safety
+/// `argv` must hold `argc` C strings, as `main` receives them.
 #[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_init() {
+pub unsafe extern "C" fn pleon_rt_init(argc: i64, argv: *const *const c_char) {
     gc::init();
-    kernel::init();
+    // SAFETY: the caller passes `main`'s arguments.
+    unsafe { kernel::init(argc, argv) };
     overflow::init();
 }
 
@@ -480,7 +547,7 @@ pub unsafe extern "C" fn pleon_rt_array_slice(
     unsafe {
         if count > 0 {
             let from = (*arr).ptr.add(start as usize);
-            std::ptr::copy_nonoverlapping(from, (*out).ptr, count as usize);
+            core::ptr::copy_nonoverlapping(from, (*out).ptr, count as usize);
         }
         (*out).len = count;
     }
@@ -502,11 +569,11 @@ fn array_pinned(cap: i64, elem: i64, pins: &[*const Header]) -> *mut RArray {
             header: Header {
                 class_id: CLASS_ARRAY,
                 flags: (elem as u32) << ELEM_SHIFT,
-                class: std::ptr::null(),
+                class: core::ptr::null(),
             },
             len: 0,
             cap: 0,
-            ptr: std::ptr::NonNull::dangling().as_ptr(),
+            ptr: core::ptr::NonNull::dangling().as_ptr(),
         });
         reserve(arr, cap.max(0) as usize);
     }
@@ -529,7 +596,7 @@ unsafe fn reserve(arr: *mut RArray, need: usize) {
             alloc(layout)
         } else {
             let old = Layout::array::<u64>(a.cap as usize).unwrap_or_else(|_| capacity_overflow());
-            std::alloc::realloc(a.ptr.cast(), old, layout.size())
+            alloc::alloc::realloc(a.ptr.cast(), old, layout.size())
         }
     };
     if ptr.is_null() {
@@ -600,7 +667,7 @@ pub unsafe extern "C" fn pleon_rt_array_slot(
             let need = (at.checked_add(1).and_then(|n| usize::try_from(n).ok()))
                 .unwrap_or_else(|| capacity_overflow());
             reserve(arr, need);
-            std::slice::from_raw_parts_mut((*arr).ptr.add(len as usize), (at - len) as usize)
+            core::slice::from_raw_parts_mut((*arr).ptr.add(len as usize), (at - len) as usize)
                 .fill(TAG_NIL);
             (*arr).len = need as i64;
         }
@@ -637,7 +704,7 @@ unsafe fn puts_array(out: &mut Stdout, arr: *const RArray) {
     // SAFETY: the caller passes a live array.
     let (a, elem) = unsafe { (&*arr, (*arr).header.flags >> ELEM_SHIFT) };
     // SAFETY: `ptr` is valid for `len` slots, or dangling and non-null when `len` is 0.
-    let slots = unsafe { std::slice::from_raw_parts(a.ptr, a.len as usize) };
+    let slots = unsafe { core::slice::from_raw_parts(a.ptr, a.len as usize) };
     match elem {
         ELEM_INT => {
             let mut buf = itoa::Buffer::new();
@@ -698,7 +765,7 @@ pub extern "C" fn pleon_rt_box_int(value: i64) -> *mut RInteger {
             header: Header {
                 class_id: CLASS_INTEGER,
                 flags: 0,
-                class: std::ptr::null(),
+                class: core::ptr::null(),
             },
             value,
         });
@@ -924,6 +991,26 @@ impl FloatBuf {
     }
 }
 
+impl core::fmt::Write for FloatBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        if s.len() > self.bytes.len() - self.len {
+            return Err(core::fmt::Error);
+        }
+        self.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+}
+
+// Not std's `io::Write` for `Vec<u8>`: the runtime is `no_std`.
+pub(crate) struct ByteSink<'a>(pub &'a mut Vec<u8>);
+
+impl core::fmt::Write for ByteSink<'_> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.0.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+}
+
 // Not Rust's `Display`: Ruby switches to exponent form outside 1e-4..1e16
 // and always keeps a fractional digit.
 pub fn format_float(x: f64) -> FloatBuf {
@@ -949,13 +1036,13 @@ fn write_float(x: f64, out: &mut FloatBuf) {
         return out.extend_from_slice(b"0.0");
     }
     // Not a String: `{:e}` gives the shortest round-trip digits without one.
-    let mut sci = [0u8; 32];
-    let len = {
-        let mut cursor = &mut sci[..];
-        let _ = write!(cursor, "{:e}", x.abs());
-        32 - cursor.len()
+    let mut sci = FloatBuf {
+        bytes: [0; 32],
+        len: 0,
     };
-    let sci = &sci[..len];
+    let _ = write!(sci, "{:e}", x.abs());
+    let len = sci.len;
+    let sci = sci.as_bytes();
     let e_at = sci.iter().position(|&b| b == b'e').unwrap_or(len);
     let exp_text = sci.get(e_at + 1..).unwrap_or(&[]);
     let (exp_negative, exp_digits) = match exp_text.split_first() {
@@ -1060,14 +1147,15 @@ pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
     if f < -I64_END {
         return 1;
     }
-    let t = f.trunc();
-    let ti = t as i64;
+    // Not `f.trunc()`: it is std-only, and the cast truncates exactly in this range.
+    let ti = f as i64;
+    let t = ti as f64;
     match i.cmp(&ti) {
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Greater => 1,
-        std::cmp::Ordering::Equal if f > t => -1,
-        std::cmp::Ordering::Equal if f < t => 1,
-        std::cmp::Ordering::Equal => 0,
+        core::cmp::Ordering::Less => -1,
+        core::cmp::Ordering::Greater => 1,
+        core::cmp::Ordering::Equal if f > t => -1,
+        core::cmp::Ordering::Equal if f < t => 1,
+        core::cmp::Ordering::Equal => 0,
     }
 }
 
@@ -1097,7 +1185,7 @@ pub unsafe extern "C" fn pleon_rt_range_to_a(
     let arr = array_with_capacity(len, i64::from(ELEM_INT));
     // SAFETY: `arr` is a fresh array with room for `len` slots.
     unsafe {
-        let slots = std::slice::from_raw_parts_mut((*arr).ptr, len as usize);
+        let slots = core::slice::from_raw_parts_mut((*arr).ptr, len as usize);
         for (slot, at) in slots.iter_mut().zip(0..) {
             *slot = (first + at) as u64;
         }
@@ -1177,13 +1265,13 @@ mod tests {
             *pleon_rt_array_slot(arr, 2, 0, NO_SITE, NO_FRAME) = 9;
             *pleon_rt_array_slot(arr, 5, 1, NO_SITE, NO_FRAME) = 11;
             let a = &*arr;
-            let slots = std::slice::from_raw_parts(a.ptr, a.len as usize);
+            let slots = core::slice::from_raw_parts(a.ptr, a.len as usize);
             assert_eq!(slots[1..], [7, 9, TAG_NIL, TAG_NIL, 11]);
         }
     }
 
-    const NO_SITE: *const Site = std::ptr::null();
-    const NO_FRAME: *const NativeFrame = std::ptr::null();
+    const NO_SITE: *const Site = core::ptr::null();
+    const NO_FRAME: *const NativeFrame = core::ptr::null();
 
     fn range_sum(first: i64, max: i64) -> i64 {
         // SAFETY: no site and no frame are allowed.
@@ -1204,7 +1292,7 @@ mod tests {
     fn range_to_a_stops_at_the_i64_bound() {
         let arr = unsafe { pleon_rt_range_to_a(i64::MAX - 1, i64::MAX, NO_SITE, NO_FRAME) };
         // SAFETY: `arr` is a live array returned above.
-        let (len, slots) = unsafe { ((*arr).len, std::slice::from_raw_parts((*arr).ptr, 2)) };
+        let (len, slots) = unsafe { ((*arr).len, core::slice::from_raw_parts((*arr).ptr, 2)) };
         assert_eq!(len, 2);
         assert_eq!(slots, [(i64::MAX - 1) as u64, i64::MAX as u64]);
     }
@@ -1235,7 +1323,7 @@ mod tests {
         ];
         for (x, want) in cases {
             let out = format_float(x);
-            assert_eq!(std::str::from_utf8(out.as_bytes()).unwrap(), want, "{x:?}");
+            assert_eq!(core::str::from_utf8(out.as_bytes()).unwrap(), want, "{x:?}");
         }
     }
 
@@ -1275,8 +1363,8 @@ mod tests {
         let (a, e) = (RString::new(&[b"ab"], &[]), RString::new(&[b""], &[]));
         // SAFETY: both strings are live.
         unsafe {
-            assert!(std::ptr::eq(pleon_rt_str_concat(a, e), a));
-            assert!(std::ptr::eq(pleon_rt_str_concat(e, a), a));
+            assert!(core::ptr::eq(pleon_rt_str_concat(a, e), a));
+            assert!(core::ptr::eq(pleon_rt_str_concat(e, a), a));
         }
     }
 
@@ -1328,7 +1416,7 @@ mod tests {
             }
             assert_eq!((*arr).len, 100);
             assert!((*arr).cap >= 100);
-            let elems = std::slice::from_raw_parts((*arr).ptr, 100);
+            let elems = core::slice::from_raw_parts((*arr).ptr, 100);
             assert!(elems.iter().enumerate().all(|(i, &v)| v == i as u64 * 3));
         }
     }

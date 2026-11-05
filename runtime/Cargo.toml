@@ -17,7 +17,6 @@ itoa.workspace = true
 libc = "0.2"
 mimalloc.workspace = true
 pleon-abi.workspace = true
-rustc-hash.workspace = true
 smallvec.workspace = true
 
 [lints]

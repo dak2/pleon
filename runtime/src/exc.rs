@@ -4,15 +4,15 @@
 // code tests `pleon_rt_exc_class` after each call that may raise, so locals
 // stay in registers and frames unlink as functions return.
 
-use std::alloc::Layout;
-use std::cell::UnsafeCell;
-use std::fmt::Write as _;
-use std::io::Write as _;
-use std::sync::atomic::{AtomicU32, Ordering};
+use alloc::alloc::Layout;
+use core::cell::UnsafeCell;
+use core::fmt::Write as _;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 pub use pleon_abi::exc::*;
 use smallvec::SmallVec;
 
+use crate::prelude::*;
 use crate::{
     ELEM_INT, ELEM_STRING, Header, NativeFrame, RArray, RString, Site, SiteFrame, StringObj,
     array_pinned, c_str, class_name, gc,
@@ -33,7 +33,7 @@ static pleon_exc_kinds: [ExcKind; EXC_KINDS.len()] = [const {
     ExcKind {
         class_id: 0,
         size: 0,
-        class: std::ptr::null(),
+        class: core::ptr::null(),
     }
 }; EXC_KINDS.len()];
 
@@ -66,13 +66,13 @@ struct Global(UnsafeCell<Pending>);
 unsafe impl Sync for Global {}
 
 static PENDING: Global = Global(UnsafeCell::new(Pending {
-    obj: std::ptr::null_mut(),
-    errinfo: std::ptr::null_mut(),
-    cause: std::ptr::null_mut(),
+    obj: core::ptr::null_mut(),
+    errinfo: core::ptr::null_mut(),
+    cause: core::ptr::null_mut(),
     kind: 0,
     status: 0,
     message: String::new(),
-    note: std::ptr::null(),
+    note: core::ptr::null(),
     frames: Vec::new(),
 }));
 
@@ -104,8 +104,8 @@ struct ReportGlobal(UnsafeCell<Report>);
 unsafe impl Sync for ReportGlobal {}
 
 static REPORT: ReportGlobal = ReportGlobal(UnsafeCell::new(Report {
-    root: std::ptr::null_mut(),
-    cur: std::ptr::null_mut(),
+    root: core::ptr::null_mut(),
+    cur: core::ptr::null_mut(),
     failed: Vec::new(),
 }));
 
@@ -150,7 +150,7 @@ pub fn roots(mut mark: impl FnMut(*mut Header)) {
     }
     // SAFETY: as above.
     let r = unsafe { &*report() };
-    for &obj in std::iter::once(&r.root).chain(&r.failed) {
+    for &obj in core::iter::once(&r.root).chain(&r.failed) {
         if !obj.is_null() {
             mark(obj);
         }
@@ -175,7 +175,7 @@ struct FrameSink<'a>(&'a mut Vec<*const SiteFrame>);
 
 impl<'a, 'b> Extend<&'a SiteFrame> for FrameSink<'b> {
     fn extend<I: IntoIterator<Item = &'a SiteFrame>>(&mut self, iter: I) {
-        self.0.extend(iter.into_iter().map(std::ptr::from_ref));
+        self.0.extend(iter.into_iter().map(core::ptr::from_ref));
     }
 }
 
@@ -187,7 +187,7 @@ unsafe fn capture(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes its site and frame.
     unsafe {
         p.note = if site.is_null() {
-            std::ptr::null()
+            core::ptr::null()
         } else {
             (*site).note
         };
@@ -206,7 +206,7 @@ pub unsafe fn raise_kind(
     site: *const Site,
     frame: *const NativeFrame,
     kind: usize,
-    msg: std::fmt::Arguments<'_>,
+    msg: core::fmt::Arguments<'_>,
 ) {
     let class_id = kind_class(kind);
     if !rescuing() || class_id == 0 {
@@ -216,7 +216,7 @@ pub unsafe fn raise_kind(
     // SAFETY: single-threaded, and formatting never collects.
     unsafe {
         let p = &mut *pending();
-        p.obj = std::ptr::null_mut();
+        p.obj = core::ptr::null_mut();
         p.cause = p.errinfo;
         p.kind = kind;
         p.message.clear();
@@ -301,11 +301,11 @@ unsafe fn materialize() -> *mut Header {
                 class: k.class,
             });
             (*p).obj = obj;
-            let message = std::mem::take(&mut (*p).message);
+            let message = core::mem::take(&mut (*p).message);
             let msg = RString::new(&[message.as_bytes()], &[obj]);
             (*p).message = message;
             *slot(obj, MESSAGE_OFFSET) = msg.cast();
-            *slot(obj, CAUSE_OFFSET) = std::mem::replace(&mut (*p).cause, std::ptr::null_mut());
+            *slot(obj, CAUSE_OFFSET) = core::mem::replace(&mut (*p).cause, core::ptr::null_mut());
             if (*p).kind == KIND_SYSTEM_EXIT {
                 *obj.cast::<u8>().add(STATUS_OFFSET as usize).cast::<i64>() = (*p).status;
             }
@@ -314,7 +314,7 @@ unsafe fn materialize() -> *mut Header {
         if (*slot(obj, BACKTRACE_OFFSET)).is_null() {
             let n = (*p).frames.len() + 1;
             let arr = array_pinned(n as i64, i64::from(ELEM_INT), &[obj]);
-            let words = std::slice::from_raw_parts_mut((*arr).ptr, n);
+            let words = core::slice::from_raw_parts_mut((*arr).ptr, n);
             words[0] = (*p).note as u64;
             for (w, &f) in words[1..].iter_mut().zip(&(*p).frames) {
                 *w = f as u64;
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn pleon_rt_exc_restore(obj: *mut Header) {
         p.obj = obj;
         p.frames.clear();
         let arr = (*slot(obj, BACKTRACE_OFFSET)).cast::<RArray>();
-        let words = std::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
+        let words = core::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
         p.note = words[0] as usize as *const u8;
         p.frames
             .extend(words[1..].iter().map(|&w| w as usize as *const SiteFrame));
@@ -378,7 +378,7 @@ pub unsafe fn exit_status(obj: *mut Header) -> Option<i64> {
 
 fn exit_now(status: i64) -> ! {
     crate::pleon_rt_shutdown();
-    std::process::exit(status as i32)
+    crate::exit(status as i32)
 }
 
 /// `exit(status)`: raises SystemExit so `ensure` runs and `rescue
@@ -408,21 +408,22 @@ pub unsafe extern "C" fn pleon_rt_abort(
     site: *const Site,
     frame: *const NativeFrame,
 ) {
-    let text: std::borrow::Cow<'_, str> = if msg.is_null() {
+    let text: alloc::borrow::Cow<'_, str> = if msg.is_null() {
         // SAFETY: `$!` is null or a live exception.
         let errinfo = unsafe { (*pending()).errinfo };
         if !errinfo.is_null() {
             // SAFETY: `errinfo` is a live exception.
             let out = unsafe { render(errinfo) };
-            let _ = std::io::stderr().write_all(&out);
+            crate::write_fd(2, &out);
         }
         "exit".into()
     } else {
         // SAFETY: the caller passes a String.
         let bytes = unsafe { RString::bytes(msg) };
-        let mut err = std::io::stderr().lock();
-        let _ = err.write_all(bytes);
-        let _ = err.write_all(b"\n");
+        let mut line = Vec::with_capacity(bytes.len() + 1);
+        line.extend_from_slice(bytes);
+        line.push(b'\n');
+        crate::write_fd(2, &line);
         String::from_utf8_lossy(bytes)
     };
     if !rescuing() || kind_class(KIND_SYSTEM_EXIT) == 0 {
@@ -496,9 +497,9 @@ pub extern "C" fn pleon_rt_uncaught() -> ! {
 }
 
 fn exit_reported(out: Vec<u8>) -> ! {
-    let _ = std::io::stderr().write_all(&out);
+    crate::write_fd(2, &out);
     crate::pleon_rt_shutdown();
-    std::process::exit(1);
+    crate::exit(1);
 }
 
 // SAFETY: `root` must be a live exception with its backtrace.
@@ -508,7 +509,7 @@ unsafe fn render(root: *mut Header) -> Vec<u8> {
     unsafe {
         (*report()).root = root;
         write_report(root, &mut out, false, None);
-        (*report()).root = std::ptr::null_mut();
+        (*report()).root = core::ptr::null_mut();
     }
     out
 }
@@ -524,7 +525,7 @@ pub fn fail_report() {
             return;
         }
         r.failed
-            .push(std::mem::replace(&mut r.cur, std::ptr::null_mut()));
+            .push(core::mem::replace(&mut r.cur, core::ptr::null_mut()));
         r.root
     };
     // SAFETY: `root` is the live exception being reported.
@@ -570,7 +571,7 @@ unsafe fn write_report(
             } else {
                 report_message(cur)
             };
-            let (note, frames) = backtrace_of(cur).unwrap_or((std::ptr::null(), &[]));
+            let (note, frames) = backtrace_of(cur).unwrap_or((core::ptr::null(), &[]));
             let origin_ref = origin.as_ref();
             let origin_frame = origin_ref.as_slice();
             let frames = if frames.is_empty() {
@@ -594,10 +595,10 @@ unsafe fn backtrace_of<'a>(obj: *mut Header) -> Option<(*const u8, &'a [&'a Site
         if arr.is_null() {
             return None;
         }
-        let words = std::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
+        let words = core::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
         // A `u64` word holds a frame address, which is what a reference is.
         let frames =
-            std::slice::from_raw_parts(words[1..].as_ptr().cast::<&SiteFrame>(), words.len() - 1);
+            core::slice::from_raw_parts(words[1..].as_ptr().cast::<&SiteFrame>(), words.len() - 1);
         Some((words[0] as usize as *const u8, frames))
     }
 }
@@ -619,10 +620,10 @@ unsafe extern "C" {
 
 #[cfg(test)]
 #[unsafe(no_mangle)]
-static pleon_exc_to_s: Overrides = Overrides(std::ptr::null());
+static pleon_exc_to_s: Overrides = Overrides(core::ptr::null());
 #[cfg(test)]
 #[unsafe(no_mangle)]
-static pleon_exc_message: Overrides = Overrides(std::ptr::null());
+static pleon_exc_message: Overrides = Overrides(core::ptr::null());
 
 #[cfg_attr(test, allow(unused_unsafe))]
 unsafe fn overridden(table: &Overrides, obj: *mut Header) -> Option<MessageFn> {
@@ -646,7 +647,7 @@ pub unsafe extern "C" fn exception_initialize(obj: *mut Header, message: *mut He
         *slot(obj, MESSAGE_OFFSET) = if passed > 0 {
             message
         } else {
-            std::ptr::null_mut()
+            core::ptr::null_mut()
         };
     }
 }
@@ -722,7 +723,7 @@ pub unsafe fn report_message(obj: *mut Header) -> (Vec<u8>, bool) {
     let message = unsafe { message_of(obj) };
     pleon_rt_exc_class.store(saved, Ordering::Relaxed);
     // SAFETY: single-threaded.
-    unsafe { (*report()).cur = std::ptr::null_mut() };
+    unsafe { (*report()).cur = core::ptr::null_mut() };
     message.unwrap_or((Vec::new(), true))
 }
 
@@ -786,7 +787,7 @@ pub unsafe extern "C" fn pleon_rt_exc_full_message(
     if unsafe { write_report(obj, &mut out, highlight, Some(site)) } {
         RString::new(&[&out], &[obj])
     } else {
-        std::ptr::null_mut()
+        core::ptr::null_mut()
     }
 }
 
@@ -799,7 +800,7 @@ pub unsafe extern "C" fn pleon_rt_exc_full_message(
 pub unsafe extern "C" fn pleon_rt_exc_backtrace(obj: *mut Header) -> *mut RArray {
     // SAFETY: the caller passes a live exception.
     let Some((_, frames)) = (unsafe { backtrace_of(obj) }) else {
-        return std::ptr::null_mut();
+        return core::ptr::null_mut();
     };
     let n = frames.len();
     let arr = array_pinned(n as i64, i64::from(ELEM_STRING), &[obj]);
@@ -835,7 +836,7 @@ pub unsafe extern "C" fn pleon_rt_exc_with_message(
     let copy = gc::alloc(layout, false, &[obj, msg.cast()]).as_ptr();
     // SAFETY: both are `size` bytes, and the copy is fresh.
     unsafe {
-        std::ptr::copy_nonoverlapping(obj.cast::<u8>(), copy.cast::<u8>(), size);
+        core::ptr::copy_nonoverlapping(obj.cast::<u8>(), copy.cast::<u8>(), size);
         (*copy).flags = 0;
         *slot(copy, MESSAGE_OFFSET) = msg.cast();
     }

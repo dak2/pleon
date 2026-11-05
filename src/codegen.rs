@@ -262,9 +262,19 @@ impl Codegen {
         let class = uncaught.map(|_| unit.exc_class());
         let b = &unit.builder;
         b.position_at_end(ctx.append_basic_block(main, "entry"));
+        let argc = main.get_nth_param(0).ok_or("main has no argc")?;
+        let argc = b
+            .build_int_s_extend(argc.into_int_value(), ctx.i64_type(), "")
+            .map_err(err)?;
+        let argv = main.get_nth_param(1).ok_or("main has no argv")?;
         let inits = callees.len() - 1;
         for (i, f) in callees.into_iter().enumerate() {
-            b.build_call(f, &[], "").map_err(err)?;
+            let args: &[_] = if i == 0 {
+                &[argc.into(), argv.into()]
+            } else {
+                &[]
+            };
+            b.build_call(f, args, "").map_err(err)?;
             // Not after `pleon_rt_init` or the last: nothing raises there.
             let (Some(report), Some(class)) = (uncaught, class) else {
                 continue;
