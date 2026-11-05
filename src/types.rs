@@ -604,11 +604,14 @@ fn collect_rbs(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+const PRELUDE_RBS: &str = include_str!("core/prelude.rbs");
+
 pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
     let mut env = Env::default();
     let mut diags = Vec::new();
-    let mut parsed = Vec::with_capacity(sources.len());
-    for (path, src) in sources {
+    let prelude = ("<prelude>".to_string(), PRELUDE_RBS.to_string());
+    let mut parsed = Vec::with_capacity(sources.len() + 1);
+    for (path, src) in sources.iter().chain([&prelude]) {
         let path: Rc<str> = Rc::from(path.as_str());
         match ruby_rbs::node::parse(src) {
             Ok(sig) => {
@@ -2132,7 +2135,7 @@ mod tests {
     fn rejects_untyped_and_unsupported_types() {
         let (env, diags) =
             load("class Object\n  def f: (untyped) -> Integer\n  def g: () -> Regexp\nend\n");
-        assert!(env.object_methods.is_empty());
+        assert!(!env.object_methods.contains_key("f") && !env.object_methods.contains_key("g"));
         assert_eq!(
             diags,
             [

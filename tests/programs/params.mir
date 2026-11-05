@@ -455,3 +455,4 @@ b7:
 s0: tests/programs/params.rb:51 Integer#+ < tests/programs/params.rb:51 Spot#shift
 s1: tests/programs/params.rb:51 Spot#shift
 }
+extern fn __array_count_of()

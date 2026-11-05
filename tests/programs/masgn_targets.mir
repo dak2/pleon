@@ -159,3 +159,26 @@ b3(v8: Tagged):
   ivar.set v0, 16, v8
   ret
 }
+fn __array_sum {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v2, v1)
+b1(v4: I64, v3: I64):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v9 = iadd.ovf v3, v7 else b4
+  v10 = const 1
+  v11 = iadd.nsw v4, v10
+  jump b1(v11, v9)
+b3:
+  ret v3
+b4:
+  v8 = const s0
+  call.runtime integer_overflow(v8)
+  unreachable
+s0: tests/programs/masgn_targets.rb:53 Array#sum
+}

@@ -1,0 +1,3 @@
+tests/diagnostics/array_prelude.rb:2:6: error: `sum` without a block is supported only on Array[Integer] yet, not Array[Float]
+tests/diagnostics/array_prelude.rb:3:6: error: the block of `sum` must return Integer, got Float
+tests/diagnostics/array_prelude.rb:4:6: error: the block of `count` must return bool, got Integer

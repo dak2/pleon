@@ -811,6 +811,7 @@ pub struct TypeTable {
     // `is_a?` calls whose receiver may hold what they test.
     pub tests: FxHashMap<NodeId, IsA>,
     pub p_inspects: FxHashSet<NodeId>,
+    pub prelude_calls: FxHashSet<NodeId>,
     // The element a `t[i]`, `first` or `last` on a tuple reads.
     pub tuple_slots: FxHashMap<NodeId, u32>,
     // Argument lists that build a tuple: `return a, b` and `p a, b`.
@@ -1193,35 +1194,33 @@ pub struct Checking<'a, 'u>(Checker<'a, 'u>);
 // Not one pass: an instance's body may call other generic methods, in its
 // unit or another, with its own type arguments.
 pub fn instantiate(checking: &mut [Checking<'_, '_>]) -> Result<(), Vec<Diagnostic>> {
-    type Key = (Option<ClassId>, Rc<str>, Box<[Ty]>);
+    type Key = (usize, Option<ClassId>, Rc<str>, Box<[Ty]>);
     let mut done: FxHashSet<Key> = FxHashSet::default();
     let mut seen = vec![0; checking.len()];
     loop {
         let mut todo: Vec<Key> = Vec::new();
-        for (c, seen) in checking.iter().zip(&mut seen) {
+        for (u, c) in checking.iter().enumerate() {
             let instances = &c.0.checked.shared.instances;
-            for i in &instances[*seen..] {
-                let key = (
-                    i.class.as_ref().map(|c| c.0),
-                    Rc::clone(&i.method),
-                    i.args.clone(),
-                );
+            for i in &instances[seen[u]..] {
+                let class = i.class.as_ref().map(|c| c.0);
+                // Not the first unit that defines it: every unit that calls
+                // a prelude def has its own copy, to inline its instances.
+                let owner = (std::iter::once(u).chain(0..checking.len()))
+                    .find(|&o| checking[o].0.def_entry(class, &i.method).is_some())
+                    .unwrap_or(u);
+                let key = (owner, class, Rc::clone(&i.method), i.args.clone());
                 if !done.contains(&key) {
                     done.insert(key.clone());
                     todo.push(key);
                 }
             }
-            *seen = instances.len();
+            seen[u] = instances.len();
         }
         if todo.is_empty() {
             return Ok(());
         }
-        for (class, method, args) in todo {
-            for c in checking.iter_mut() {
-                if c.instantiate(class, &method, &args)? {
-                    break;
-                }
-            }
+        for (owner, class, method, args) in todo {
+            checking[owner].instantiate(class, &method, &args)?;
         }
     }
 }
@@ -1580,7 +1579,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             let init = self.init_entry(c);
             edges.push(init.map(|(i, _)| i).into_iter().collect());
         }
-        let starts: Vec<u32> = (self.checked.shared.defs.iter().map(|d| d.node.start))
+        let starts: Vec<u32> = (0..self.checked.shared.defs.len())
+            .map(|i| self.item_start(i))
             .chain(self.class_items.iter().map(|&(_, s)| s))
             .collect();
         let mut seen = vec![false; starts.len()];
@@ -1944,6 +1944,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some((i, _)) => self.checked.shared.instances[*i as usize].decl.clone(),
             None => self.checked.shared.defs[index].decl.clone(),
         };
+        // Not checked with its type parameters left open: a prelude def is a
+        // template, like `x == v` on any element, and each instance is checked.
+        let template = self.subst.is_none() && !decl.type_params.is_empty();
+        if template && start >= self.unit.prelude {
+            return;
+        }
         self.current = Some(index);
         let outer = (std::mem::take(&mut self.locals), self.reachable);
         self.scopes.push(NodeId::of(node));
@@ -2689,7 +2695,12 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn expr_as(&mut self, node: &Node<'_>, used: bool, want: Option<&Ty>) -> Option<Ty> {
         let ty =
-            if node.as_integer_node().is_some() {
+            if let Some(ty) = (!self.preset.is_empty())
+                .then(|| self.preset.get(&NodeId::of(node)))
+                .flatten()
+            {
+                ty.clone()
+            } else if node.as_integer_node().is_some() {
                 Ty::Int
             } else if node.as_float_node().is_some() {
                 Ty::Float
@@ -2758,11 +2769,6 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.local_write(node, w.name().as_slice(), w.value())?
             } else if let Some(w) = node.as_multi_write_node() {
                 self.multi_write(node, &w, used)?
-            } else if let Some(ty) = (!self.preset.is_empty())
-                .then(|| self.preset.get(&NodeId::of(node)))
-                .flatten()
-            {
-                ty.clone()
             } else if let Some(w) = node.as_constant_write_node() {
                 let name = w.name().as_slice();
                 let taken = self.assigned_elsewhere(name);
@@ -3028,8 +3034,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                     } else {
                         name
                     };
-                    match front::block_pass(&call, self.block_param) {
-                        Some(block) => {
+                    let block = front::block_pass(&call, self.block_param);
+                    let prelude = (receiver.as_ref())
+                        .filter(|r| matches!(r, Ty::Array(_)))
+                        .and_then(|_| front::prelude_method(&name, block.is_some(), args.len()))
+                        .filter(|def| self.def_entry(None, def).is_some());
+                    match (prelude, block) {
+                        (Some(def), block) => {
+                            let recv = call.receiver().expect("an Array receiver");
+                            let to = (def, &*name);
+                            self.prelude_call(node, to, recv, receiver, args, block, used)?
+                        }
+                        (None, Some(block)) => {
                             let site = CallSite {
                                 node,
                                 name: &name,
@@ -3040,7 +3056,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                             };
                             self.block_call(site, &block)?
                         }
-                        None => self.call(node, &name, receiver, explicit_self, &args, used)?,
+                        (None, None) => {
+                            self.call(node, &name, receiver, explicit_self, &args, used)?
+                        }
                     }
                 }
             } else {
@@ -3419,8 +3437,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.error(node, msg)
     }
 
+    // Not where a prelude def is written: it is defined before the program runs.
     fn item_start(&self, item: usize) -> u32 {
         match self.checked.shared.defs.get(item) {
+            Some(d) if d.node.start >= self.unit.prelude => 0,
             Some(d) => d.node.start,
             None => self.class_items[item - self.checked.shared.defs.len()].1,
         }
@@ -4340,7 +4360,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     std::slice::from_ref(&**elem),
                     site.receiver.as_ref().expect("matched"),
                 ),
-                "size" | "length" => (MethodId::ARRAY_SIZE, &[][..], &Ty::Int),
+                "size" | "length" | "count" => (MethodId::ARRAY_SIZE, &[][..], &Ty::Int),
                 "empty?" => (MethodId::ARRAY_EMPTY, &[][..], &Ty::Bool),
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
@@ -4515,6 +4535,61 @@ impl<'a, 'u> Checker<'a, 'u> {
             })
         };
         Ok(test)
+    }
+
+    // Not a method of Array: the prelude def takes the receiver as its first
+    // argument, so a call with a block inlines like any user method's.
+    #[allow(clippy::too_many_arguments)]
+    fn prelude_call<'n>(
+        &mut self,
+        node: &Node<'n>,
+        (def, name): (&str, &str),
+        recv: Node<'n>,
+        recv_ty: Option<Ty>,
+        args: SmallVec<[Node<'n>; 1]>,
+        block: Option<front::BlockPass<'_>>,
+        used: bool,
+    ) -> Option<Ty> {
+        if def == "__array_sum" && recv_ty != Some(Ty::Array(Box::new(Ty::Int))) {
+            let on = self
+                .env
+                .ruby_name(recv_ty.as_ref().expect("an Array receiver"));
+            let msg =
+                format!("`sum` without a block is supported only on Array[Integer] yet, not {on}");
+            return self.error(node, msg);
+        }
+        let id = NodeId::of(&recv);
+        // Not checked again as an argument: it was checked as the receiver,
+        // and its type is recorded again as the argument's.
+        self.preset.insert(id, recv_ty.expect("an Array receiver"));
+        self.checked.table.node_types.remove(&id);
+        let errors = self.diagnostics.len();
+        let mut all: SmallVec<[Node<'n>; 2]> = smallvec::smallvec![recv];
+        all.extend(args);
+        self.checked.table.prelude_calls.insert(NodeId::of(node));
+        let ty = match block {
+            Some(block) => {
+                let site = CallSite {
+                    node,
+                    name: def,
+                    receiver: None,
+                    explicit_self: false,
+                    args: &all,
+                    used,
+                };
+                self.block_call(site, &block)
+            }
+            None => self.call(node, def, None, false, &all, used),
+        };
+        self.preset.remove(&id);
+        // Not the prelude def's name: the program called the Array method.
+        if self.diagnostics.len() > errors {
+            let (from, to) = (format!("`{def}`"), format!("`{name}`"));
+            for d in &mut self.diagnostics[errors..] {
+                d.message = d.message.replace(&from, &to);
+            }
+        }
+        ty
     }
 
     // Not a call that may outlive the block: every block is inlined where it
