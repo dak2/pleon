@@ -1,0 +1,97 @@
+fn main {
+b0:
+  v0 = const "ab"
+  call.runtime print_str(v0)
+  v1 = const 12
+  call.runtime print_i64(v1)
+  v2 = const 1.5
+  call.runtime print_f64(v2)
+  v3 = const 10
+  call.runtime putc_i64(v3)
+  v4 = const "qr"
+  call.runtime putc_str(v4)
+  call.runtime puts_str(v4)
+  v5 = const 65
+  v6 = const 256
+  v7 = icmp.ult v5, v6
+  br v7, b1, b2
+b1:
+  v9 = call.runtime int_chr(v5)
+  call.runtime putc_i64(v5)
+  v10 = const 10
+  v11 = const 256
+  v12 = icmp.ult v10, v11
+  br v12, b5, b6
+b2:
+  v8 = const s0
+  call.runtime chr_error(v5, v8)
+  jump b3
+b3:
+  ret
+b4:
+  unreachable
+b5:
+  v14 = call.runtime int_chr(v10)
+  call.runtime putc_i64(v10)
+  v15 = const 255
+  v16 = const 256
+  v17 = icmp.ult v15, v16
+  br v17, b8, b9
+b6:
+  v13 = const s1
+  call.runtime chr_error(v10, v13)
+  jump b3
+b7:
+  unreachable
+b8:
+  v19 = call.runtime int_chr(v15)
+  v20 = call.runtime str_length(v19)
+  call.runtime puts_i64(v20)
+  v21 = const 256
+  v22 = const 256
+  v23 = icmp.ult v21, v22
+  br v23, b11, b12
+b9:
+  v18 = const s2
+  call.runtime chr_error(v15, v18)
+  jump b3
+b10:
+  unreachable
+b11:
+  v25 = call.runtime int_chr(v21)
+  jump b18
+b12:
+  v24 = const s3
+  call.runtime chr_error(v21, v24)
+  jump b14
+b13:
+  unreachable
+b14:
+  v26 = exc.class
+  v27 = const 132
+  v28 = const 2
+  v29 = isub.wrap v26, v27
+  v30 = icmp.ult v29, v28
+  br v30, b15, b16
+b15:
+  v31 = call.runtime exc_take()
+  jump b17
+b16:
+  jump b3
+b17:
+  v32 = call.runtime exc_message(v31)
+  call.runtime puts_str(v32)
+  jump b18
+b18:
+  v33 = const true
+  call.runtime print_bool(v33)
+  v34 = const false
+  call.runtime print_bool(v34)
+  v35 = const "\n"
+  call.runtime print_str(v35)
+  ret
+s0: tests/programs/kernel_print.rb:6 Integer#chr < tests/programs/kernel_print.rb:6 <main>
+s1: tests/programs/kernel_print.rb:7 Integer#chr < tests/programs/kernel_print.rb:7 <main>
+s2: tests/programs/kernel_print.rb:8 Integer#chr < tests/programs/kernel_print.rb:8 <main>
+s3: tests/programs/kernel_print.rb:10 Integer#chr < tests/programs/kernel_print.rb:10 <main>
+}

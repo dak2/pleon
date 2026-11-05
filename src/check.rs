@@ -146,6 +146,9 @@ impl MethodId {
     pub const SYSTEM_EXIT_SUCCESS: MethodId = MethodId(110);
     pub const INTEGER_POW: MethodId = MethodId(111);
     pub const FLOAT_POW: MethodId = MethodId(112);
+    pub const INTEGER_CHR: MethodId = MethodId(113);
+    pub const KERNEL_PRINT: MethodId = MethodId(114);
+    pub const KERNEL_PUTC: MethodId = MethodId(115);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -176,6 +179,8 @@ impl MethodId {
                 | M::INTEGER_SUB
                 | M::INTEGER_MUL
                 | M::KERNEL_PUTS
+                | M::KERNEL_PRINT
+                | M::KERNEL_PUTC
                 | M::INTEGER_LT
                 | M::INTEGER_LE
                 | M::INTEGER_GT
@@ -269,6 +274,9 @@ pub const PUTS_FLOAT: u32 = 5;
 pub const PUTS_SYMBOL: u32 = 6;
 pub const PUTS_CLASS: u32 = 7;
 pub const PUTS_TUPLE: u32 = 8;
+
+pub const PUTC_INT: u32 = 0;
+pub const PUTC_STRING: u32 = 1;
 
 pub const INTEGER_OF_INT: u32 = 0;
 pub const INTEGER_OF_STRING: u32 = 1;
@@ -392,6 +400,31 @@ const fn puts(param: Ty, overload: u32, runtime: RuntimeFn) -> Builtin {
     }
 }
 
+const fn print(param: Ty, overload: u32, runtime: RuntimeFn) -> Builtin {
+    Builtin {
+        receiver: None,
+        name: "print",
+        param: Some(param),
+        ret: Ty::Nil,
+        method: MethodId::KERNEL_PRINT,
+        overload,
+        runtime: Some(runtime),
+    }
+}
+
+// Not `ret: Nil`: `putc` returns its argument.
+const fn putc(param: Ty, ret: Ty, overload: u32) -> Builtin {
+    Builtin {
+        receiver: None,
+        name: "putc",
+        ret,
+        param: Some(param),
+        method: MethodId::KERNEL_PUTC,
+        overload,
+        runtime: None,
+    }
+}
+
 const fn integer_of(param: Ty, overload: u32) -> Builtin {
     Builtin {
         receiver: None,
@@ -467,6 +500,13 @@ const BUILTINS: &[Builtin] = &[
     puts(Ty::Bool, PUTS_BOOL, RuntimeFn::PutsBool),
     puts(Ty::String, PUTS_STRING, RuntimeFn::PutsStr),
     puts(Ty::Float, PUTS_FLOAT, RuntimeFn::PutsF64),
+    print(Ty::Int, 0, RuntimeFn::PrintI64),
+    print(Ty::String, 1, RuntimeFn::PrintStr),
+    print(Ty::Float, 2, RuntimeFn::PrintF64),
+    print(Ty::Bool, 3, RuntimeFn::PrintBool),
+    putc(Ty::Int, Ty::Int, PUTC_INT),
+    putc(Ty::String, Ty::String, PUTC_STRING),
+    unary(Ty::Int, "chr", MethodId::INTEGER_CHR, Ty::String, None),
     unary(Ty::Float, "-@", MethodId::FLOAT_NEG, Ty::Float, None),
     unary(
         Ty::Float,

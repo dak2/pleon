@@ -156,6 +156,15 @@ impl Stdout {
         self.len += bytes.len();
     }
 
+    #[inline]
+    fn write_byte(&mut self, byte: u8) {
+        if self.len == STDOUT_CAP {
+            self.flush();
+        }
+        self.buf[self.len] = byte;
+        self.len += 1;
+    }
+
     fn write_line(&mut self, bytes: &[u8]) {
         let needs_newline = bytes.last() != Some(&b'\n');
         if bytes.len() < STDOUT_CAP - self.len {
