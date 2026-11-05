@@ -344,11 +344,13 @@ impl RuntimeFn {
 
     pub fn nonnull_params(self) -> &'static [u32] {
         match self {
-            RuntimeFn::StrEq | RuntimeFn::ExcWithMessage => &[0, 1],
+            RuntimeFn::StrEq | RuntimeFn::ExcWithMessage | RuntimeFn::StrConcat => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
             | RuntimeFn::ArraySlot
+            | RuntimeFn::ArrayGrow
+            | RuntimeFn::PutsStr
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage
             | RuntimeFn::IntegerOfStr => &[0],
@@ -364,7 +366,11 @@ impl RuntimeFn {
     }
 
     pub fn returns_slot(self) -> bool {
-        matches!(self, RuntimeFn::ArraySlot)
+        matches!(self, RuntimeFn::ArraySlot | RuntimeFn::ArrayGrow)
+    }
+
+    pub fn returns_nonnull(self) -> bool {
+        matches!(self, RuntimeFn::StrConcat)
     }
 
     pub fn returns_array(self) -> bool {
@@ -3251,8 +3257,9 @@ enum Blk<'pr> {
 
 // An inlined method with a block: its `return`s become arms of a join, and
 // its `yield`s run `block` in the caller's scope.
-struct Frame<'pr> {
+struct Frame<'a, 'pr> {
     block: Option<Blk<'pr>>,
+    outer_table: &'a TypeTable,
     // The method's `&blk` parameter.
     blk: Option<&'pr [u8]>,
     outer_ctx: Option<usize>,
@@ -3482,7 +3489,7 @@ struct Lower<'a, 'pr> {
     class_consts: FxHashMap<Value, &'a str>,
     shared: &'a UnitTable,
     defs: &'a [Option<front::Method<'pr>>],
-    frames: Vec<Frame<'pr>>,
+    frames: Vec<Frame<'a, 'pr>>,
     ctx: Option<usize>,
     jumps: Vec<Jumps>,
     sinks: Vec<Sink>,
@@ -5220,6 +5227,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .as_ref()
             .expect("a def with a block has its node");
         let info = &self.shared.defs[def];
+        // Not the def's own types: a generic method's body is typed per instance.
+        let (decl, table) = match self.table.instance_calls.get(&NodeId::of(call)) {
+            Some(&k) => {
+                let inst = &self.shared.instances[k as usize];
+                let (_, table) = inst.body.as_ref().expect("an instance's body is checked");
+                (&inst.decl, &**table)
+            }
+            None => (&info.decl, self.table),
+        };
         let callee_self = if info.class.is_some() { recv } else { None };
         let sink = self.push_sink(call);
         let callee_scope = Scope {
@@ -5231,13 +5247,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let frame = Frame {
             handlers: self.handlers.len(),
             block: Some(block),
+            outer_table: self.table,
             blk: node.block_param(),
             outer_ctx: self.ctx,
             outer_index: std::mem::take(&mut self.index),
             outer_self: std::mem::replace(&mut self.self_val, callee_self),
             outer_scope,
             base: self.vars.len(),
-            ret: info.decl.sig.ret.value_repr(),
+            ret: decl.sig.ret.value_repr(),
             sink,
             arms: Vec::new(),
         };
@@ -5250,11 +5267,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 .collect(),
             None => args.iter().map(|&v| Given::Arg(v)).collect(),
         };
-        self.bind_params(node, &info.decl.params, &given);
+        self.table = table;
+        self.bind_params(node, &decl.params, &given);
         self.ctx = Some(self.frames.len());
         self.frames.push(frame);
         let v = self.body(node.body());
         let mut frame = self.frames.pop().expect("pushed above");
+        self.table = frame.outer_table;
         self.ctx = frame.outer_ctx;
         if self.live {
             frame.arms.push(Arm {
@@ -5275,7 +5294,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.self_val = frame.outer_self;
         self.scope = frame.outer_scope;
         let sink = self.sinks.pop().expect("pushed above");
-        let (decl, ty) = (&self.shared.defs[def].decl.sig.ret, self.ty(call));
+        let (decl, ty) = (&decl.sig.ret, self.ty(call));
         let mut ret = frame.ret.filter(|_| sink.arms.is_empty() || sink.valued);
         if sink.valued && decl != ty {
             for arm in frame.arms.iter_mut().filter(|a| a.live) {
@@ -5413,9 +5432,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let outer_self = frame.outer_self;
         let callee_index = std::mem::replace(&mut self.index, outer_index);
         let callee_self = std::mem::replace(&mut self.self_val, outer_self);
+        let callee_table = std::mem::replace(&mut self.table, frame.outer_table);
         self.ctx = outer_ctx;
         let scope = base.block(self.frames(self.src.line(self.at.offset)).into());
         let v = self.run_block(&block, args, value, sink, &scope);
+        self.table = callee_table;
         let frame = &mut self.frames[i];
         frame.block = Some(block);
         frame.outer_index = std::mem::replace(&mut self.index, callee_index);

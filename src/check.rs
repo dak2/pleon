@@ -3637,8 +3637,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(ty)
     }
 
-    // Not inferred from the return type or a block: only arguments bind
-    // type parameters, so a call's types never depend on where it is used.
+    // Not inferred from the return type: only arguments, and the value of
+    // a block, bind type parameters, so a call's types never depend on
+    // where it is used.
     fn generic_call(
         &mut self,
         node: &Node<'_>,
@@ -3648,6 +3649,16 @@ impl<'a, 'u> Checker<'a, 'u> {
         args: &[Node<'_>],
         arg_tys: &[Option<Ty>],
     ) -> Option<MethodDecl> {
+        let map = self.bind_args(decl, args, arg_tys);
+        self.generic_instance(node, name, class, decl, &map)
+    }
+
+    fn bind_args(
+        &mut self,
+        decl: &MethodDecl,
+        args: &[Node<'_>],
+        arg_tys: &[Option<Ty>],
+    ) -> Vec<(TyVarId, Ty)> {
         let mut map: Vec<(TyVarId, Ty)> = Vec::new();
         for (want, got) in decl.sig.params.iter().zip(arg_tys) {
             if let Some(got) = got {
@@ -3667,13 +3678,29 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             self.keyword_tys.insert(NodeId::of(&value), got);
         }
+        map
+    }
+
+    fn generic_instance(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        class: Option<ClassId>,
+        decl: &MethodDecl,
+        map: &[(TyVarId, Ty)],
+    ) -> Option<MethodDecl> {
         let mut args = Vec::with_capacity(decl.type_params.len());
         for &v in decl.type_params.iter() {
             match map.iter().find(|(k, _)| *k == v) {
                 Some((_, t)) => args.push(t.clone()),
                 None => {
                     let var = &self.env.ty_vars[v.0 as usize];
-                    let msg = format!("cannot infer `{var}` of `{name}` from its arguments");
+                    let what = if decl.block.is_some() {
+                        "arguments or block"
+                    } else {
+                        "arguments"
+                    };
+                    let msg = format!("cannot infer `{var}` of `{name}` from its {what}");
                     return self.error(node, msg);
                 }
             }
@@ -4671,10 +4698,39 @@ impl<'a, 'u> Checker<'a, 'u> {
         } = site;
         let used = *used;
         let arg_tys = self.arg_types(args);
-        let Some(yields) = decl.block.clone() else {
+        if decl.block.is_none() {
             return self.error(node, format!("`{name}` does not take a block"));
-        };
+        }
         let method = self.user_method(node, class, name, decl, used)?;
+        let instance;
+        let mut bound = None;
+        let decl = if decl.type_params.is_empty() {
+            decl
+        } else if method.extern_index().is_some() {
+            let msg = format!(
+                "`{name}` is generic, takes a block and is defined in another file, which is not supported yet"
+            );
+            return self.error(node, msg);
+        } else {
+            let map = self.bind_args(decl, args, &arg_tys);
+            let yields = decl.block.as_ref().expect("checked above");
+            let params: Vec<Ty> = yields.sig.params.iter().map(|t| t.subst(&map)).collect();
+            if params.iter().any(Ty::has_var) || !yields.sig.ret.subst(&map).has_var() {
+                instance = self.generic_instance(node, name, class, decl, &map)?;
+            } else {
+                // Not checked against a type yet: the block's value binds
+                // the parameters only its result names.
+                let (value, breaks) = self.pass_block(node, name, block, &params, true, None)?;
+                let mut map = map;
+                if let Some(value) = &value {
+                    unify(&yields.sig.ret, value, &mut map);
+                }
+                instance = self.generic_instance(node, name, class, decl, &map)?;
+                bound = Some((value, breaks));
+            }
+            &instance
+        };
+        let yields = decl.block.clone().expect("checked above");
         if !self.user_args(node, name, args, arg_tys, decl) {
             return None;
         }
@@ -4690,8 +4746,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             return Some(if used { decl.sig.ret.clone() } else { Ty::Nil });
         }
         let want = (!yields.void).then_some(&yields.sig.ret);
-        let (value, breaks) =
-            self.pass_block(node, name, block, &yields.sig.params, !yields.void, want)?;
+        let (value, breaks) = match bound {
+            Some(b) => b,
+            None => self.pass_block(node, name, block, &yields.sig.params, !yields.void, want)?,
+        };
         // Not nil when the block never ends normally, as in `{ return 1 }`:
         // it gives no value to the method.
         if !yields.void

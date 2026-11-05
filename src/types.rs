@@ -192,9 +192,19 @@ impl MethodDecl {
             params: self.sig.params.iter().map(|t| t.subst(&map)).collect(),
             ret: self.sig.ret.subst(&map),
         };
+        let block = self.block.as_ref().map(|b| {
+            Rc::new(BlockSig {
+                sig: FnSig {
+                    params: b.sig.params.iter().map(|t| t.subst(&map)).collect(),
+                    ret: b.sig.ret.subst(&map),
+                },
+                void: b.void,
+            })
+        });
         MethodDecl {
             sig: Arc::new(sig),
             type_params: Rc::new([]),
+            block,
             ..self.clone()
         }
     }
@@ -1348,8 +1358,7 @@ impl SigLoader<'_> {
             self.vars.push((name, id));
             type_params.push(id);
         }
-        let generic = !type_params.is_empty();
-        let decl = self.method_type(&mt, generic);
+        let decl = self.method_type(&mt);
         self.vars.clear();
         let Some((sig, params, void, block)) = decl else {
             return;
@@ -1372,18 +1381,9 @@ impl SigLoader<'_> {
     fn method_type(
         &mut self,
         mt: &ruby_rbs::node::MethodTypeNode<'_>,
-        generic: bool,
     ) -> Option<(FnSig, Params, bool, Option<Rc<BlockSig>>)> {
         let block = match mt.block() {
             None => None,
-            // Not inlined per instantiation yet: a block method's body lowers at each call.
-            Some(b) if generic => {
-                self.error(
-                    b.location(),
-                    "generic methods that take a block are not supported yet",
-                );
-                return None;
-            }
             // Not `?{ ... }`: an optional block needs `block_given?`.
             Some(b) if !b.required() => {
                 self.error(b.location(), "optional blocks are not supported yet");
@@ -2426,10 +2426,10 @@ end
         let (env, diags) = load(
             "class Object\n  def id: [T] (T x) -> T\n  def wrap: [T] (Array[T] xs) -> Array[T]\n  def opt: [T] (T x) -> T?\n  def bound: [T < Integer] (T x) -> T\n  def blk: [T] (T x) { (T) -> void } -> T\nend\n",
         );
-        assert_eq!(diags.len(), 3, "{diags:?}");
+        assert_eq!(diags.len(), 2, "{diags:?}");
         assert!(diags[0].contains("`T?` is not supported yet"), "{diags:?}");
         assert!(diags[1].contains("bounds and defaults"), "{diags:?}");
-        assert!(diags[2].contains("take a block"), "{diags:?}");
+        assert!(env.object_methods["blk"].block.is_some());
         let id = &env.object_methods["id"];
         let t = Ty::Var(id.type_params[0]);
         assert_eq!(id.sig.params, vec![t.clone()]);
