@@ -306,6 +306,9 @@ impl Heap {
             unsafe { self.mark(*slot) };
         }
         self.globals = globals;
+        for &slot in crate::gvars() {
+            unsafe { self.mark(*slot) };
+        }
         // SAFETY: the pending exception is live until it is rescued.
         crate::exc::roots(|p| unsafe { self.mark(p) });
         crate::kernel::roots(|p| unsafe { self.mark(p) });

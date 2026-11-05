@@ -387,6 +387,8 @@ unsafe extern "C" {
     static pleon_class_sizes: [u32; 0];
     static pleon_statics: [usize; 0];
     static pleon_static_count: u64;
+    static pleon_gvars: [usize; 0];
+    static pleon_gvar_count: u64;
 }
 
 #[cfg(test)]
@@ -404,6 +406,21 @@ static pleon_statics: [usize; 0] = [];
 #[cfg(test)]
 #[unsafe(no_mangle)]
 static pleon_static_count: u64 = 0;
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_gvars: [usize; 0] = [];
+#[cfg(test)]
+#[unsafe(no_mangle)]
+static pleon_gvar_count: u64 = 0;
+
+pub(crate) fn gvars() -> &'static [*const *mut Header] {
+    unsafe {
+        core::slice::from_raw_parts(
+            core::ptr::addr_of!(pleon_gvars).cast::<*const *mut Header>(),
+            pleon_gvar_count as usize,
+        )
+    }
+}
 
 pub(crate) fn statics() -> &'static [*mut Header] {
     // SAFETY: the glue emits `pleon_static_count` pointers.

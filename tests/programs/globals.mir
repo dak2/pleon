@@ -1,0 +1,106 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = box.int v0
+  gvar.set $count, v1
+  site.set s0
+  v2 = call f1()
+  site.set s1
+  v3 = call f1()
+  v4 = gvar.get $count
+  call.runtime puts_tagged(v4)
+  site.set s2
+  v5 = call f2()
+  call.runtime puts_bool(v5)
+  v6 = const "na"
+  v7 = const "me"
+  v8 = call.runtime str_concat(v6, v7)
+  gvar.set $name, v8
+  v9 = const 0
+  jump b1(v9)
+b1(v10: I64):
+  v11 = const 200000
+  v12 = icmp.slt v10, v11
+  br v12, b2, b3
+b2:
+  v13 = call.runtime int_to_s(v10)
+  v14 = const 1
+  v16 = iadd.nsw v10, v14
+  jump b1(v16)
+b3:
+  v17 = gvar.get $name
+  v18 = box.ptr v17
+  call.runtime puts_tagged(v18)
+  v19 = const 4611686018427387904
+  v20 = box.int v19
+  gvar.set $big, v20
+  v21 = gvar.get $big
+  v22 = isnil v21
+  br v22, b5, b6
+b4:
+  v15 = const s3
+  call.runtime integer_overflow(v15)
+  unreachable
+b5:
+  v23 = const 11
+  v24 = const "undefined method '+' for nil"
+  v25 = const s4
+  call.runtime raise_kind(v23, v24, v25)
+  unreachable
+b6:
+  v26 = unbox.int v21
+  v27 = const 1
+  v29 = iadd.ovf v26, v27 else b7
+  call.runtime puts_i64(v29)
+  v30 = const 7
+  v31 = box.int v30
+  gvar.set $count, v31
+  call.runtime puts_i64(v30)
+  ret
+b7:
+  v28 = const s4
+  call.runtime integer_overflow(v28)
+  unreachable
+s0: tests/programs/globals.rb:10 <main>
+s1: tests/programs/globals.rb:11 <main>
+s2: tests/programs/globals.rb:13 <main>
+s3: tests/programs/globals.rb:18 Integer#+ < tests/programs/globals.rb:18 <main>
+s4: tests/programs/globals.rb:22 Integer#+ < tests/programs/globals.rb:22 <main>
+}
+fn bump {
+b0:
+  v0 = gvar.get $count
+  v1 = isnil v0
+  br v1, b1, b2
+b1:
+  v2 = const 11
+  v3 = const "undefined method '*' for nil"
+  v4 = const s0
+  call.runtime raise_kind(v2, v3, v4)
+  unreachable
+b2:
+  v5 = unbox.int v0
+  v6 = const 2
+  v8 = imul.ovf v5, v6 else b3
+  v9 = const 1
+  v11 = iadd.ovf v8, v9 else b4
+  v12 = box.int v11
+  gvar.set $count, v12
+  ret v11
+b3:
+  v7 = const s0
+  call.runtime integer_overflow(v7)
+  unreachable
+b4:
+  v10 = const s1
+  call.runtime integer_overflow(v10)
+  unreachable
+s0: tests/programs/globals.rb:2 Integer#* < tests/programs/globals.rb:2 Object#bump
+s1: tests/programs/globals.rb:2 Integer#+ < tests/programs/globals.rb:2 Object#bump
+}
+fn peek {
+b0:
+  v0 = gvar.get $unset
+  v1 = isnil v0
+  ret v1
+}

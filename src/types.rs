@@ -312,6 +312,7 @@ pub struct Env {
     vtable_slots: FxHashMap<ClassId, FxHashMap<Rc<str>, u32>>,
     // The names of generic methods' type parameters, by `TyVarId`.
     pub ty_vars: Vec<Rc<str>>,
+    pub globals: FxHashMap<Rc<str>, (Ty, Ty)>,
 }
 
 impl Env {
@@ -975,6 +976,26 @@ impl SigLoader<'_> {
         format!("{}:{line}:{column}", self.path).into()
     }
 
+    fn global(&mut self, g: &ruby_rbs::node::GlobalNode<'_>) {
+        let name: Rc<str> = Rc::from(g.name().as_str());
+        let Some(ty) = self.ty(&g.type_()) else {
+            return;
+        };
+        // Not `T` alone: Ruby starts every global as nil.
+        let held = Ty::union([ty.clone(), Ty::Nil]);
+        if held.untaggable() {
+            let msg = format!(
+                "`{name}`: {} globals are not supported yet",
+                self.env.ruby_name(&ty)
+            );
+            self.error(g.location(), msg);
+            return;
+        }
+        if self.env.globals.insert(Rc::clone(&name), (ty, held)).is_some() {
+            self.error(g.location(), format!("`{name}` is declared twice"));
+        }
+    }
+
     fn error(&mut self, at: RBSLocationRange, message: impl Into<String>) {
         self.error_at(at.start() as usize, message);
     }
@@ -987,6 +1008,12 @@ impl SigLoader<'_> {
     // Not an error on other declarations: nothing can refer to them yet.
     // Not an error on other declarations: nothing can refer to them yet.
     fn declaration(&mut self, decl: &RbsNode<'_>, pass: Pass) {
+        if let RbsNode::Global(g) = decl {
+            if pass == Pass::Members {
+                self.global(g);
+            }
+            return;
+        }
         let (kind, name, at, generic, members) = match decl {
             RbsNode::Class(c) => (
                 "class",

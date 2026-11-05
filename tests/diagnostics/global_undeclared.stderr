@@ -1,0 +1,1 @@
+tests/diagnostics/global_undeclared.rb:1:1: error: `$nope` is not declared; declare it in RBS, as in `$nope: Integer`

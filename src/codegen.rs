@@ -26,7 +26,7 @@ use inkwell::values::{
     CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionOpcode, InstructionValue,
     IntValue, MetadataValue, PhiValue, PointerValue,
 };
-use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
+use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
     CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray,
     RHash, RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
@@ -105,6 +105,7 @@ pub struct Program {
     pub message_overrides: Option<MessageOverrides>,
     pub exc_kinds: Vec<ExcKind>,
     pub metas: Vec<Meta>,
+    pub gvars: Vec<std::sync::Arc<str>>,
 }
 
 #[derive(Debug)]
@@ -113,6 +114,10 @@ pub struct Meta {
     pub class_id: u32,
     pub size: u32,
     pub pointers: std::sync::Arc<[u32]>,
+}
+
+pub fn gvar_symbol(name: &str) -> String {
+    format!("_PLEONgvar.{}", escape(name))
 }
 
 pub fn meta_symbol(class: &str) -> String {
@@ -238,6 +243,7 @@ impl Codegen {
         unit.define_class_names(&program.class_names, &program.class_sizes);
         unit.define_exc_kinds(program);
         unit.define_metas(&program.metas);
+        unit.define_gvars(&program.gvars);
         unit.define_message_overrides(program.message_overrides.as_ref());
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
@@ -472,6 +478,7 @@ struct Unit<'ctx, 'm> {
     argv: Option<ArgvLoad<'ctx>>,
     array_ptr: ArrayPtr<'ctx>,
     const_slots: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
+    gvar_slots: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
     len_range: (u32, MetadataValue<'ctx>),
     frame_address: Option<FunctionValue<'ctx>>,
     di: Option<Di<'ctx>>,
@@ -507,6 +514,7 @@ struct Tbaa<'ctx> {
     cap: MetadataValue<'ctx>,
     ptr: MetadataValue<'ctx>,
     slot: MetadataValue<'ctx>,
+    gvar: MetadataValue<'ctx>,
 }
 
 impl<'ctx> Tbaa<'ctx> {
@@ -536,11 +544,13 @@ impl<'ctx> Tbaa<'ctx> {
         ]);
         let field = |at: usize| node(&[link(array), link(word), off(at)]);
         let slot = node(&[name("slot"), link(root), off(0)]);
+        let gvar = node(&[name("gvar"), link(root), off(0)]);
         Tbaa {
             len: field(len),
             cap: field(cap),
             ptr: field(ptr),
             slot: node(&[link(slot), link(slot), off(0)]),
+            gvar: node(&[link(gvar), link(gvar), off(0)]),
         }
     }
 }
@@ -597,6 +607,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
             array_ptr: Self::array_ptr_meta(ctx),
             const_slots: FxHashMap::default(),
+            gvar_slots: FxHashMap::default(),
             argv: None,
             len_range: (
                 ctx.get_kind_id("range"),
@@ -1141,6 +1152,42 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_linkage(Linkage::Internal);
         self.const_slots.insert(name.clone(), g);
         g
+    }
+
+    // Not defined here: the glue defines every global once and lists it for
+    // the collector, so units only refer to it.
+    fn gvar_slot(&mut self, name: &std::sync::Arc<str>) -> GlobalValue<'ctx> {
+        if let Some(&g) = self.gvar_slots.get(name) {
+            return g;
+        }
+        let g = self
+            .module
+            .add_global(self.ctx.i64_type(), None, &gvar_symbol(name));
+        g.set_visibility(GlobalVisibility::Hidden);
+        g.set_alignment(align_of::<u64>() as u32);
+        self.gvar_slots.insert(name.clone(), g);
+        g
+    }
+
+    fn define_gvars(&mut self, names: &[std::sync::Arc<str>]) {
+        let i64t = self.ctx.i64_type();
+        let slots: Vec<_> = (names.iter())
+            .map(|n| {
+                let g = self.gvar_slot(n);
+                g.set_initializer(&i64t.const_zero());
+                g.as_pointer_value()
+            })
+            .collect();
+        let init = self
+            .ctx
+            .ptr_type(AddressSpace::default())
+            .const_array(&slots);
+        let table = self.module.add_global(init.get_type(), None, "pleon_gvars");
+        table.set_initializer(&init);
+        table.set_constant(true);
+        let count = self.module.add_global(i64t, None, "pleon_gvar_count");
+        count.set_initializer(&i64t.const_int(names.len() as u64, false));
+        count.set_constant(true);
     }
 
     fn static_string(&mut self, val: &[u8], class_id: u32, name: &str) -> GlobalValue<'ctx> {
@@ -1939,6 +1986,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let load = v.as_instruction_value().ok_or("constant is not a load")?;
                 self.array_ptr_metadata(load, self.unit.array_ptr)?;
                 self.set(*dst, v);
+            }
+            Inst::GvarGet { dst, name } => {
+                let g = self.unit.gvar_slot(name);
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("a global has a value")?;
+                let v = (self.b().build_load(ty, g.as_pointer_value(), "")).map_err(err)?;
+                self.tag(v.as_instruction_value(), self.unit.tbaa.gvar)?;
+                self.set(*dst, v);
+            }
+            Inst::GvarSet { name, val } => {
+                let g = self.unit.gvar_slot(name);
+                let v = self.get(*val)?;
+                let store = self.b().build_store(g.as_pointer_value(), v).map_err(err)?;
+                self.tag(Some(store), self.unit.tbaa.gvar)?;
             }
             Inst::ConstClass { dst, pointers } => {
                 let g = self.unit.class(pointers);
