@@ -117,10 +117,16 @@ pub enum RuntimeFn {
     IntegerOf,
     IntegerOfStr,
     GcRoot,
+    PrintI64,
+    PrintStr,
+    PrintF64,
+    PutcI64,
+    PutcStr,
+    IntChr,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 69;
+    pub const COUNT: usize = 75;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -193,6 +199,12 @@ impl RuntimeFn {
             RuntimeFn::IntegerOf => "pleon_rt_integer_of",
             RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
             RuntimeFn::GcRoot => "pleon_rt_gc_root",
+            RuntimeFn::PrintI64 => "pleon_rt_print_i64",
+            RuntimeFn::PrintStr => "pleon_rt_print_str",
+            RuntimeFn::PrintF64 => "pleon_rt_print_f64",
+            RuntimeFn::PutcI64 => "pleon_rt_putc_i64",
+            RuntimeFn::PutcStr => "pleon_rt_putc_str",
+            RuntimeFn::IntChr => "pleon_rt_int_chr",
         }
     }
 
@@ -206,7 +218,10 @@ impl RuntimeFn {
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
-            RuntimeFn::PutsF64 => sig(&[F64], None),
+            RuntimeFn::PutsF64 | RuntimeFn::PrintF64 => sig(&[F64], None),
+            RuntimeFn::PrintI64 | RuntimeFn::PutcI64 => sig(&[I64], None),
+            RuntimeFn::PrintStr | RuntimeFn::PutcStr => sig(&[Ptr], None),
+            RuntimeFn::IntChr => sig(&[I64], Some(Ptr)).site(),
             RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
             RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
             RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
@@ -282,6 +297,12 @@ impl RuntimeFn {
                 | RuntimeFn::PutsStr
                 | RuntimeFn::PutsArray
                 | RuntimeFn::PutsTagged
+                | RuntimeFn::PrintI64
+                | RuntimeFn::PrintStr
+                | RuntimeFn::PrintF64
+                | RuntimeFn::PutcI64
+                | RuntimeFn::PutcStr
+                | RuntimeFn::IntChr
                 | RuntimeFn::StrEq
                 | RuntimeFn::StrLength
                 | RuntimeFn::StrBufNew
@@ -352,6 +373,8 @@ impl RuntimeFn {
             | RuntimeFn::ArraySlot
             | RuntimeFn::ArrayGrow
             | RuntimeFn::PutsStr
+            | RuntimeFn::PrintStr
+            | RuntimeFn::PutcStr
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage
             | RuntimeFn::IntegerOfStr => &[0],
@@ -7401,6 +7424,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
             }
             MethodId::KERNEL_INTEGER => return Some(self.integer_of_tagged(operands[0])),
+            MethodId::KERNEL_PUTC => {
+                let func = match overload {
+                    check::PUTC_INT => RuntimeFn::PutcI64,
+                    _ => RuntimeFn::PutcStr,
+                };
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func,
+                    args: smallvec![operands[0]],
+                });
+                return Some(operands[0]);
+            }
+            MethodId::INTEGER_CHR => {
+                let args = self.sited(smallvec![operands[0]]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::IntChr,
+                    args,
+                }));
+            }
             MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
                 let mut val = operands[0];
                 if self.f.repr(val) == Repr::Ptr {
@@ -10278,6 +10321,12 @@ pub mod tests {
         RuntimeFn::Argv,
         RuntimeFn::IntegerOf,
         RuntimeFn::IntegerOfStr,
+        RuntimeFn::PrintI64,
+        RuntimeFn::PrintStr,
+        RuntimeFn::PrintF64,
+        RuntimeFn::PutcI64,
+        RuntimeFn::PutcStr,
+        RuntimeFn::IntChr,
     ];
 
     #[test]
@@ -10308,6 +10357,8 @@ pub mod tests {
             (M::INTEGER_SUB, "1 - 2"),
             (M::INTEGER_MUL, "2 * 3"),
             (M::KERNEL_PUTS, "puts 1"),
+            (M::KERNEL_PRINT, "print 1"),
+            (M::KERNEL_PUTC, "putc 65"),
             (M::INTEGER_LT, "1 < 2"),
             (M::INTEGER_LE, "1 <= 2"),
             (M::INTEGER_GT, "1 > 2"),

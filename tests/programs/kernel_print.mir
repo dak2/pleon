@@ -1,0 +1,75 @@
+fn main {
+b0:
+  v0 = const "ab"
+  call.runtime print_str(v0)
+  v1 = const 12
+  call.runtime print_i64(v1)
+  v2 = const 1.5
+  call.runtime print_f64(v2)
+  v3 = const 10
+  call.runtime putc_i64(v3)
+  v4 = const "qr"
+  call.runtime putc_str(v4)
+  call.runtime puts_str(v4)
+  v5 = const 65
+  v6 = const s0
+  v7 = call.runtime int_chr(v5, v6)
+  v8 = exc.pending
+  br v8, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime print_str(v7)
+  v9 = const 10
+  v10 = const s1
+  v11 = call.runtime int_chr(v9, v10)
+  v12 = exc.pending
+  br v12, b4, b5
+b3:
+  ret
+b4:
+  jump b3
+b5:
+  call.runtime print_str(v11)
+  v13 = const 255
+  v14 = const s2
+  v15 = call.runtime int_chr(v13, v14)
+  v16 = exc.pending
+  br v16, b6, b7
+b6:
+  jump b3
+b7:
+  v17 = call.runtime str_length(v15)
+  call.runtime puts_i64(v17)
+  v18 = const 256
+  v19 = const s3
+  v20 = call.runtime int_chr(v18, v19)
+  v21 = exc.pending
+  br v21, b8, b9
+b8:
+  jump b10
+b9:
+  jump b14
+b10:
+  v22 = exc.class
+  v23 = const 132
+  v24 = const 2
+  v25 = isub.wrap v22, v23
+  v26 = icmp.ult v25, v24
+  br v26, b11, b12
+b11:
+  v27 = call.runtime exc_take()
+  jump b13
+b12:
+  jump b3
+b13:
+  v28 = call.runtime exc_message(v27)
+  call.runtime puts_str(v28)
+  jump b14
+b14:
+  ret
+s0: tests/programs/kernel_print.rb:6 Integer#chr < tests/programs/kernel_print.rb:6 <main>
+s1: tests/programs/kernel_print.rb:7 Integer#chr < tests/programs/kernel_print.rb:7 <main>
+s2: tests/programs/kernel_print.rb:8 Integer#chr < tests/programs/kernel_print.rb:8 <main>
+s3: tests/programs/kernel_print.rb:10 Integer#chr < tests/programs/kernel_print.rb:10 <main>
+}
