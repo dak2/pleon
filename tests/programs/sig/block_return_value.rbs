@@ -1,0 +1,5 @@
+class Object
+  def brv_each_value: () { (Integer) -> Integer } -> Integer
+  def brv_first_even: () -> Integer
+  def brv_always: () -> Integer
+end

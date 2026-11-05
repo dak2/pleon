@@ -1,0 +1,75 @@
+fn main {
+b0:
+  site.set s0
+  v0 = call f2()
+  call.runtime puts_i64(v0)
+  site.set s1
+  v1 = call f3()
+  call.runtime puts_i64(v1)
+  ret
+s0: tests/programs/block_return_value.rb:15 <main>
+s1: tests/programs/block_return_value.rb:16 <main>
+}
+fn brv_each_value {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = closure.get v0, 16
+  site.set s0
+  v3 = call.indirect v2(v0, v1)
+  v4 = const 2
+  v5 = closure.get v0, 16
+  site.set s1
+  v6 = call.indirect v5(v0, v4)
+  ret v6
+s0: tests/programs/block_return_value.rb:2 Object#brv_each_value
+s1: tests/programs/block_return_value.rb:3 Object#brv_each_value
+}
+fn brv_first_even {
+b0:
+  v0 = const 1
+  v1 = const 1
+  v2 = iand v0, v1
+  v3 = const 0
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  ret v0
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v5 = const 2
+  v6 = const 1
+  v7 = iand v5, v6
+  v8 = const 0
+  v9 = icmp.eq v7, v8
+  br v9, b5, b6
+b5:
+  ret v5
+b6:
+  jump b8
+b7:
+  unreachable
+b8:
+  jump b9(v5)
+b9(v10: I64):
+  v11 = const 0
+  ret v11
+}
+fn brv_always {
+b0:
+  v0 = const 1
+  v1 = const 10
+  v3 = imul.ovf v0, v1 else b1
+  ret v3
+b1:
+  v2 = const s0
+  call.runtime integer_overflow(v2)
+  unreachable
+b2:
+  unreachable
+b3:
+  unreachable
+s0: tests/programs/block_return_value.rb:12 Integer#* < tests/programs/block_return_value.rb:12 block in Object#brv_always < tests/programs/block_return_value.rb:2 Object#brv_each_value < tests/programs/block_return_value.rb:12 Object#brv_always
+}

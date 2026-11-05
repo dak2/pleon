@@ -4652,8 +4652,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         let want = (!yields.void).then_some(&yields.sig.ret);
         let (value, breaks) =
             self.pass_block(node, name, block, &yields.sig.params, !yields.void, want)?;
-        let value = value.unwrap_or(Ty::Nil);
-        if !yields.void && !self.env.fits(&value, &yields.sig.ret) {
+        // Not nil when the block never ends normally, as in `{ return 1 }`:
+        // it gives no value to the method.
+        if !yields.void
+            && let Some(value) = value
+            && !self.env.fits(&value, &yields.sig.ret)
+        {
             let msg = format!(
                 "the block of `{name}` must return {}, got {}",
                 self.env.ruby_name(&yields.sig.ret),
