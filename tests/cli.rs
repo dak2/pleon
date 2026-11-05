@@ -12,11 +12,14 @@ fn pleon() -> Command {
     static RUNTIME: OnceLock<()> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         let mut cmd = Command::new(env!("CARGO"));
-        cmd.args(["build", "--lib", "--quiet"]);
+        cmd.args(["build", "-p", "pleon-runtime", "--quiet"]);
         if !cfg!(debug_assertions) {
             cmd.arg("--release");
         }
-        assert!(cmd.status().unwrap().success(), "cargo build --lib failed");
+        assert!(
+            cmd.status().unwrap().success(),
+            "cargo build -p pleon-runtime failed"
+        );
     });
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_pleon"));
     cmd.current_dir(root());

@@ -1,19 +1,19 @@
 [package]
 name = "pleon"
 description = "An ahead-of-time compiler for RBS-typed Ruby"
-version = "0.0.1"
-edition = "2024"
-rust-version = "1.85"
-license = "MIT"
-repository = "https://github.com/dak2/pleon"
-authors = ["dak2"]
-publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
 
-# Lib target so generated executables can link the runtime as a static library.
-[lib]
-name = "pleon_runtime"
-path = "src/runtime.rs"
-crate-type = ["staticlib", "rlib"]
+[workspace]
+members = ["abi", "runtime"]
+# Not the compiler alone: `cargo build` must also produce the runtime staticlib
+# that `pleon` looks for next to itself.
+default-members = [".", "abi", "runtime"]
 
 [[bin]]
 name = "pleon"
@@ -23,23 +23,42 @@ path = "src/main.rs"
 blake3 = { version = "1", default-features = false, features = ["std"] }
 clap = { version = "4", features = ["derive"] }
 inkwell = { version = "0.11", features = ["llvm23-1"] }
-itoa = "1.0.18"
-libc = "0.2"
-mimalloc = "0.1.52"
+itoa.workspace = true
+mimalloc.workspace = true
+pleon-abi.workspace = true
 ruby-prism = "2.1"
 ruby-rbs = "0.3"
-rustc-hash = "2.1.3"
+rustc-hash.workspace = true
 serde = { version = "1.0.229", features = ["derive"] }
-smallvec = { version = "1.16.4", features = ["union"] }
+smallvec.workspace = true
 toml = { version = "1.1.8", default-features = false, features = ["parse", "serde", "std"] }
 
 [dev-dependencies]
 object = { version = "0.36", default-features = false, features = ["read_core", "elf", "macho"] }
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/dak2/pleon"
+authors = ["dak2"]
+publish = false
+
+[workspace.dependencies]
+itoa = "1.0.18"
+mimalloc = "0.1.52"
+pleon-abi = { path = "abi" }
+rustc-hash = "2.1.3"
+smallvec = { version = "1.16.4", features = ["union"] }
+
+[workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
 [profile.release]

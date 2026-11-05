@@ -249,7 +249,8 @@ mod tests {
                 let mut cmd = Command::new(env!("CARGO"));
                 cmd.args([
                     "build",
-                    "--lib",
+                    "-p",
+                    "pleon-runtime",
                     "--quiet",
                     "--message-format=json-render-diagnostics",
                     "--target-dir",
@@ -260,7 +261,7 @@ mod tests {
                     cmd.arg("--release");
                 }
                 let out = cmd.output().unwrap();
-                assert!(out.status.success(), "cargo build --lib failed");
+                assert!(out.status.success(), "cargo build -p pleon-runtime failed");
                 String::from_utf8(out.stdout)
                     .unwrap()
                     .lines()

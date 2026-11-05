@@ -407,7 +407,7 @@ impl RuntimeFn {
 
     // The runtime error this raises, when that is known before it runs.
     fn raised(self) -> Option<usize> {
-        use pleon_runtime::exc::*;
+        use pleon_abi::exc::*;
         Some(match self {
             RuntimeFn::IntegerOverflow => KIND_RANGE,
             RuntimeFn::ZeroDivision => KIND_ZERO_DIVISION,
@@ -4837,7 +4837,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             };
             let size = i64::from(CELL_SLOT) + 8 * words;
             let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
-            let class = i64::from(pleon_runtime::CLASS_CELL);
+            let class = i64::from(pleon_abi::CLASS_CELL);
             let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
             let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
             let cell = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -5998,7 +5998,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let size = i64::from(CLOSURE_SLOTS) + 8 * slots.len() as i64;
         let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
-        let class = i64::from(pleon_runtime::CLASS_PROC);
+        let class = i64::from(pleon_abi::CLASS_PROC);
         let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
         let pointers: Arc<[u32]> = (1..=slots.len() as u32).collect();
         let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
@@ -6022,9 +6022,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(obj) = parts.obj {
             return obj;
         }
-        let size = i64::from(pleon_runtime::RANGE_SIZE);
+        let size = i64::from(pleon_abi::RANGE_SIZE);
         let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
-        let class = i64::from(pleon_runtime::CLASS_RANGE);
+        let class = i64::from(pleon_abi::CLASS_RANGE);
         let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
         let pointers = self.no_pointers.clone();
         let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
@@ -6290,8 +6290,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let (k, v) = (&kv.0, &kv.1);
         let elem = v.array_elem_kind().expect("checked storable value");
-        let flags =
-            i64::from(k.key_kind() << pleon_runtime::KEY_SHIFT | elem << pleon_runtime::ELEM_SHIFT);
+        let flags = i64::from(k.key_kind() << pleon_abi::KEY_SHIFT | elem << pleon_abi::ELEM_SHIFT);
         let n = hash.elements().len() as i64;
         let cap = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: n });
         let flags = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: flags });
@@ -6716,7 +6715,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         let class = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
-            val: i64::from(pleon_runtime::CLASS_TUPLE),
+            val: i64::from(pleon_abi::CLASS_TUPLE),
         });
         let shape = self.value(Repr::Raw, |dst| Inst::ConstShape { dst, kinds });
         let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -7169,7 +7168,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::SYSTEM_EXIT_STATUS | MethodId::SYSTEM_EXIT_SUCCESS => {
                 let obj = operands[0];
-                let offset = pleon_runtime::exc::STATUS_OFFSET;
+                let offset = pleon_abi::exc::STATUS_OFFSET;
                 let status = self.value(Repr::I64, |dst| Inst::IvarGet { dst, obj, offset });
                 if method == MethodId::SYSTEM_EXIT_STATUS {
                     return Some(status);
@@ -7326,7 +7325,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }));
             }
             MethodId::EXCEPTION_CAUSE => {
-                let (obj, offset) = (operands[0], pleon_runtime::exc::CAUSE_OFFSET);
+                let (obj, offset) = (operands[0], pleon_abi::exc::CAUSE_OFFSET);
                 return Some(self.value(Repr::Ptr, |dst| Inst::IvarGet { dst, obj, offset }));
             }
             MethodId::ARRAY_PUSH => {
@@ -7518,21 +7517,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (_, Some((lo, hi, _))) => Test::Class(lo, hi),
             (Ty::Int, _) => Test::Int,
             (Ty::Bool, _) => Test::Bool,
-            (Ty::String, _) => {
-                Test::Class(pleon_runtime::CLASS_STRING, pleon_runtime::CLASS_STRING + 1)
-            }
-            (Ty::Symbol, _) => {
-                Test::Class(pleon_runtime::CLASS_SYMBOL, pleon_runtime::CLASS_SYMBOL + 1)
-            }
-            (Ty::Array(_), _) => {
-                Test::Class(pleon_runtime::CLASS_ARRAY, pleon_runtime::CLASS_ARRAY + 1)
-            }
-            (Ty::Hash(_), _) => {
-                Test::Class(pleon_runtime::CLASS_HASH, pleon_runtime::CLASS_HASH + 1)
-            }
-            (Ty::Tuple(_), _) => {
-                Test::Class(pleon_runtime::CLASS_TUPLE, pleon_runtime::CLASS_TUPLE + 1)
-            }
+            (Ty::String, _) => Test::Class(pleon_abi::CLASS_STRING, pleon_abi::CLASS_STRING + 1),
+            (Ty::Symbol, _) => Test::Class(pleon_abi::CLASS_SYMBOL, pleon_abi::CLASS_SYMBOL + 1),
+            (Ty::Array(_), _) => Test::Class(pleon_abi::CLASS_ARRAY, pleon_abi::CLASS_ARRAY + 1),
+            (Ty::Hash(_), _) => Test::Class(pleon_abi::CLASS_HASH, pleon_abi::CLASS_HASH + 1),
+            (Ty::Tuple(_), _) => Test::Class(pleon_abi::CLASS_TUPLE, pleon_abi::CLASS_TUPLE + 1),
             (t, _) => unreachable!("no test for {t:?}"),
         };
         self.value(Repr::I8, |dst| Inst::Test { dst, val, test })
@@ -7830,8 +7819,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     });
                     self.cur = check;
                     let msg = "a negative Float ** a fractional Float is a Complex, which is not supported yet";
-                    let raise =
-                        self.raise_message_block(pleon_runtime::exc::KIND_RANGE, msg.into());
+                    let raise = self.raise_message_block(pleon_abi::exc::KIND_RANGE, msg.into());
                     self.branch_to(fraction, raise);
                     self.push(Inst::Jump {
                         target: join,
@@ -7901,7 +7889,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         front::MATH_FNS[f]
                     );
                     let block =
-                        self.raise_message_block(pleon_runtime::exc::KIND_MATH_DOMAIN, msg.into());
+                        self.raise_message_block(pleon_abi::exc::KIND_MATH_DOMAIN, msg.into());
                     raise = Some(block);
                     block
                 }
@@ -8019,7 +8007,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         self.cur = rational;
         let msg = "Integer ** a negative Integer is a Rational, which is not supported yet";
-        self.raise_message(&(pleon_runtime::exc::KIND_RANGE, Cow::Borrowed(msg)));
+        self.raise_message(&(pleon_abi::exc::KIND_RANGE, Cow::Borrowed(msg)));
         self.push(Inst::Unreachable);
         let (r, x, e) = (
             self.f.new_value(Repr::I64),
@@ -9487,7 +9475,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         }
                         let kind = cx.value(Repr::I64, |dst| Inst::ConstInt {
                             dst,
-                            val: i64::from(pleon_runtime::ELEM_STRING),
+                            val: i64::from(pleon_abi::ELEM_STRING),
                         });
                         let n = cx.value(Repr::I64, |dst| Inst::ConstInt {
                             dst,
@@ -10201,7 +10189,7 @@ fn unparenthesized<'pr>(node: Node<'pr>) -> Node<'pr> {
 
 fn literal_integer(node: &Node<'_>) -> Option<i64> {
     let string = node.as_string_node()?;
-    pleon_runtime::kernel::parse(string.unescaped()).ok()
+    pleon_abi::kernel::parse(string.unescaped()).ok()
 }
 
 #[cfg(test)]

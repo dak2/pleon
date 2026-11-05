@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn hidden_fields_sit_where_the_runtime_reads_them() {
-        use pleon_runtime::exc::{BACKTRACE_OFFSET, CAUSE_OFFSET, MESSAGE_OFFSET, STATUS_OFFSET};
+        use pleon_abi::exc::{BACKTRACE_OFFSET, CAUSE_OFFSET, MESSAGE_OFFSET, STATUS_OFFSET};
         let env = env();
         let at = |class: &str, ivar: &[u8]| {
             let c = env.class(env.class_named(class).unwrap());
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn every_exception_and_its_ancestors_are_loaded() {
         let env = env();
-        for name in EXCEPTIONS.iter().chain(&pleon_runtime::EXC_KINDS) {
+        for name in EXCEPTIONS.iter().chain(&pleon_abi::EXC_KINDS) {
             let c = env.class_named(name).unwrap_or_else(|| panic!("{name}"));
             assert!(env.class(c).core, "{name}");
             if *name != "Exception" {

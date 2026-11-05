@@ -6,22 +6,26 @@ use std::hash::Hasher;
 
 use crate::{
     CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_SHIFT, KEY_STRING,
-    KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RString, Site, capacity_overflow, gc,
+    KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site, StringObj, capacity_overflow,
+    gc,
 };
 
-#[repr(C)]
-pub struct RHash {
-    pub header: Header,
-    pub len: i64,
-    pub cap: i64,
-    // `2 * cap` words: each entry's key, then its value.
-    pub entries: *mut u64,
-    // `slots` entries of entry index + 1, 0 when empty; a power of two.
-    pub index: *mut u32,
-    pub slots: u64,
+// Not inherent: `RHash` is defined in pleon-abi.
+trait Table {
+    fn key_kind(&self) -> u32;
+    unsafe fn hash(&self, key: u64) -> u64;
+    unsafe fn same(&self, a: u64, b: u64) -> bool;
+    unsafe fn key_at(&self, at: usize) -> u64;
+    unsafe fn probe(&self, key: u64) -> Result<usize, usize>;
+    unsafe fn find(&self, key: u64) -> Option<usize>;
+    unsafe fn place(&mut self, at: usize);
+    unsafe fn unplace(&mut self, at: usize);
+    unsafe fn rebuild(&mut self);
+    unsafe fn reserve(&mut self, need: usize);
+    unsafe fn grow(&mut self, need: usize);
 }
 
-impl RHash {
+impl Table for RHash {
     fn key_kind(&self) -> u32 {
         (self.header.flags >> KEY_SHIFT) & 0xff
     }

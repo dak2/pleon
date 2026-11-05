@@ -259,7 +259,9 @@ unsafe fn free(obj: *mut Header, layout: Layout, poison: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ELEM_STRING, RString, pleon_rt_alloc, pleon_rt_array_grow, pleon_rt_array_new};
+    use crate::{
+        ELEM_STRING, RString, StringObj, pleon_rt_alloc, pleon_rt_array_grow, pleon_rt_array_new,
+    };
 
     // Not parallel: `pleon_gc_top` is one global, and a frame pushed by one
     // test must not be walked by another thread's collection.

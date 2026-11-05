@@ -10,61 +10,13 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+pub use pleon_abi::exc::*;
 use smallvec::SmallVec;
 
 use crate::{
-    ELEM_INT, ELEM_STRING, Header, NativeFrame, RArray, RString, Site, SiteFrame, array_pinned,
-    c_str, class_name, gc,
+    ELEM_INT, ELEM_STRING, Header, NativeFrame, RArray, RString, Site, SiteFrame, StringObj,
+    array_pinned, c_str, class_name, gc,
 };
-
-// The errors the runtime raises itself, by kind: the glue lists each one's
-// class, which the program numbers.
-pub const EXC_KINDS: [&str; 13] = [
-    "RangeError",
-    "ZeroDivisionError",
-    "IndexError",
-    "KeyError",
-    "ArgumentError",
-    "FloatDomainError",
-    "Math::DomainError",
-    "RuntimeError",
-    "SystemExit",
-    "NoMatchingPatternError",
-    "NoMatchingPatternKeyError",
-    "NoMethodError",
-    "TypeError",
-];
-pub const KIND_RANGE: usize = 0;
-pub const KIND_ZERO_DIVISION: usize = 1;
-pub const KIND_INDEX: usize = 2;
-pub const KIND_KEY: usize = 3;
-pub const KIND_ARGUMENT: usize = 4;
-pub const KIND_FLOAT_DOMAIN: usize = 5;
-pub const KIND_MATH_DOMAIN: usize = 6;
-pub const KIND_RUNTIME: usize = 7;
-pub const KIND_SYSTEM_EXIT: usize = 8;
-pub const KIND_NO_MATCH: usize = 9;
-pub const KIND_NO_MATCH_KEY: usize = 10;
-pub const KIND_NO_METHOD: usize = 11;
-pub const KIND_TYPE: usize = 12;
-
-// Byte offsets of `Exception`'s `@message`, `@__backtrace` and `@__cause`.
-pub const MESSAGE_OFFSET: u32 = 16;
-pub const BACKTRACE_OFFSET: u32 = 24;
-pub const CAUSE_OFFSET: u32 = 32;
-// `SystemExit`'s `@status`, its first ivar after `Exception`'s.
-pub const STATUS_OFFSET: u32 = 40;
-
-/// What the runtime needs to build an exception of one kind.
-#[repr(C)]
-pub struct ExcKind {
-    pub class_id: u64,
-    pub size: u64,
-    pub class: *const u32,
-}
-
-// SAFETY: the glue's table is read-only.
-unsafe impl Sync for ExcKind {}
 
 #[cfg(not(test))]
 unsafe extern "C" {

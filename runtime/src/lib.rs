@@ -6,39 +6,29 @@ use std::io::Write;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-// Not `src/gc.rs`: the compiler binary shares `src/`, and the collector is
-// part of the runtime library only.
-#[path = "runtime/gc.rs"]
 mod gc;
 
 pub use gc::{FLAG_MARK, Frame, pleon_gc_top, pleon_rt_gc_root};
 
-#[path = "runtime/hash.rs"]
 pub mod hash;
 
-#[path = "runtime/exc.rs"]
 pub mod exc;
 
-#[path = "runtime/overflow.rs"]
 mod overflow;
 
-#[path = "runtime/trace.rs"]
 mod trace;
 
 pub use trace::NativeFrame;
 
-#[path = "runtime/inspect.rs"]
 mod inspect;
 
-#[path = "runtime/kernel.rs"]
 pub mod kernel;
 
-pub use exc::{EXC_KINDS, ExcKind};
 use exc::{
     KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_RANGE, KIND_ZERO_DIVISION, raise_kind,
 };
 
-pub use hash::RHash;
+pub use pleon_abi::*;
 
 // Not std's stdout: it is line-buffered even when piped, and a `BufWriter`
 // over it pays a lock and an `io::Result` per `puts`. The generated `main`
@@ -125,102 +115,15 @@ pub(crate) unsafe fn flush_stdout_from_signal() {
     unsafe { (*STDOUT.0.get()).flush() };
 }
 
-#[repr(C)]
-pub struct Header {
-    pub class_id: u32,
-    pub flags: u32,
-    pub class: *const u32,
+// Not inherent: `RString` is defined in pleon-abi.
+pub(crate) trait StringObj {
+    unsafe fn bytes<'a>(s: *const RString) -> &'a [u8];
+    // Not `Self`: a string lives in the collector's heap, not by value.
+    #[allow(clippy::new_ret_no_self)]
+    fn new(parts: &[&[u8]], pins: &[*const Header]) -> *mut RString;
 }
 
-// Not assigned by the glue unit: core classes have fixed IDs.
-pub const CLASS_STRING: u32 = 1;
-pub const CLASS_ARRAY: u32 = 2;
-pub const CLASS_INTEGER: u32 = 3;
-// Not a table index: a symbol is a static `RString` with this class ID, one
-// per name across units, so equal symbols are the same address.
-pub const CLASS_SYMBOL: u32 = 4;
-pub const CLASS_HASH: u32 = 5;
-// Not a struct of its own: a range is an object of three i64 slots, `first`,
-// `last` and the last value it holds, which is `last - 1` when it excludes `last`.
-pub const CLASS_RANGE: u32 = 6;
-pub const RANGE_SIZE: u32 = 40;
-// Not structs of their own either: a closure is an object of its function
-// pointer, then `self` when it uses it, then its captured cells; a cell is an
-// object of one slot that holds a local the closure shares with its scope.
-pub const CLASS_PROC: u32 = 7;
-pub const CLASS_CELL: u32 = 8;
-// Not an Array: one word per element after the header, and the class
-// descriptor lists, after the pointer slots, each element's kind.
-pub const CLASS_TUPLE: u32 = 9;
-pub const FIRST_USER_CLASS: u32 = 16;
-
-pub const FLAG_STATIC: u32 = 1;
-pub const FLAG_ASCII: u32 = 2;
-
-// Not a type descriptor per array: element types are monomorphized, so the
-// kind is all `puts` and the collector need to walk the slots.
-pub const ELEM_SHIFT: u32 = 8;
-pub const ELEM_INT: u32 = 0;
-pub const ELEM_BOOL: u32 = 1;
-pub const ELEM_STRING: u32 = 2;
-pub const ELEM_ARRAY: u32 = 3;
-pub const ELEM_OBJECT: u32 = 4;
-// Not a kind per union: GC and `puts` read the tag, and a nilable object's
-// null is the tagged nil.
-pub const ELEM_TAGGED: u32 = 5;
-pub const ELEM_FLOAT: u32 = 6;
-
-pub fn holds_objects(elem: u32) -> bool {
-    matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED)
-}
-
-// A hash's key kind, above its value's element kind: keys are compared and
-// hashed by value for Integer, by address for Symbol, by bytes for String.
-pub const KEY_SHIFT: u32 = 16;
-pub const KEY_INT: u32 = 0;
-pub const KEY_SYMBOL: u32 = 1;
-pub const KEY_STRING: u32 = 2;
-pub const KEY_TUPLE: u32 = 3;
-
-// Not packed by element size: one 8-byte slot per element keeps the layout
-// independent of the element type, and each slot holds its value at its start.
-pub const ELEM_SLOT: usize = 8;
-
-// Tagged values hold a union's member in one word. Not CRuby's `Qnil`:
-// nil is 0, so zeroed memory and a nil nullable pointer read as nil.
-pub const TAG_NIL: u64 = 0;
-pub const TAG_FALSE: u64 = 0x04;
-pub const TAG_TRUE: u64 = 0x14;
-// An Integer is `n << 1 | 1` when it fits in 63 bits, else a boxed `RInteger`.
-pub const TAG_INT: u64 = 1;
-
-pub fn is_object(tagged: u64) -> bool {
-    tagged & 7 == 0 && tagged != TAG_NIL
-}
-
-#[repr(C)]
-pub struct RInteger {
-    pub header: Header,
-    pub value: i64,
-}
-
-// Not elements inline: `<<` grows the buffer, and the array must keep its address.
-#[repr(C)]
-pub struct RArray {
-    pub header: Header,
-    pub len: i64,
-    pub cap: i64,
-    pub ptr: *mut u64,
-}
-
-#[repr(C)]
-pub struct RString {
-    pub header: Header,
-    pub len: usize,
-    pub ptr: *const u8,
-}
-
-impl RString {
+impl StringObj for RString {
     unsafe fn bytes<'a>(s: *const RString) -> &'a [u8] {
         // SAFETY: the caller passes a live string, whose `ptr` covers `len` bytes.
         unsafe { std::slice::from_raw_parts((*s).ptr, (*s).len) }

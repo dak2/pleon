@@ -27,7 +27,7 @@ use inkwell::values::{
     IntValue, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel};
-use pleon_runtime::{
+use pleon_abi::{
     CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray,
     RHash, RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
 };
@@ -871,7 +871,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             .ctx
             .struct_type(&[i64t.into(), i64t.into(), ptr], false);
         let null = ptr.into_pointer_type().const_null();
-        let entries: Vec<_> = (0..pleon_runtime::EXC_KINDS.len())
+        let entries: Vec<_> = (0..pleon_abi::EXC_KINDS.len())
             .map(|k| match program.exc_kinds.get(k) {
                 Some(e) => {
                     let class = self.class(&e.pointers).as_pointer_value();
@@ -903,11 +903,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let objects: Vec<_> = metas
             .iter()
             .map(|m| {
-                let slots = (m.size as usize - size_of::<pleon_runtime::Header>()) / 8;
+                let slots = (m.size as usize - size_of::<pleon_abi::Header>()) / 8;
                 let class = self.class(&m.pointers).as_pointer_value();
                 let fields: [BasicValueEnum; 4] = [
                     i32t.const_int(u64::from(m.class_id), false).into(),
-                    i32t.const_int(u64::from(pleon_runtime::FLAG_STATIC), false)
+                    i32t.const_int(u64::from(pleon_abi::FLAG_STATIC), false)
                         .into(),
                     class.into(),
                     i64t.array_type(slots as u32).const_zero().into(),
@@ -1265,7 +1265,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         }
         let i32t = self.ctx.i32_type();
         let pointers: Vec<u32> = (0..kinds.len() as u32)
-            .filter(|&i| pleon_runtime::holds_objects(kinds[i as usize]))
+            .filter(|&i| pleon_abi::holds_objects(kinds[i as usize]))
             .collect();
         let words: Vec<_> = std::iter::once(pointers.len() as u32)
             .chain(pointers)
@@ -1341,8 +1341,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if rf.ret().is_some() {
             self.add_value_attr(f, AttributeLoc::Return, "noundef", 0);
         }
-        for &i in rf.nonnull_params() {
+        for i in 0..rf.params().len() as u32 {
             self.add_value_attr(f, AttributeLoc::Param(i), "noundef", 0);
+        }
+        for &i in rf.nonnull_params() {
             self.add_value_attr(f, AttributeLoc::Param(i), "nonnull", 0);
         }
         if rf.takes_site() {
