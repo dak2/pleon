@@ -1048,6 +1048,8 @@ pub fn collect<'a, 'u>(
         preset: FxHashMap::default(),
         inferred: Vec::new(),
         forced: FxHashSet::default(),
+        widened: FxHashMap::default(),
+        widenings: 0,
         requests: FxHashSet::default(),
         literals: FxHashMap::default(),
     };
@@ -1144,10 +1146,11 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.recursive_blocks();
         // Not a rollback of one method: checking the unit again with those
         // literals as Arrays is simpler, and happens once per such literal.
-        if !cx.requests.is_empty() {
+        if !cx.requests.is_empty() || cx.widenings > 0 {
             let mut again = collect(cx.unit, cx.env)?.0;
             again.forced = std::mem::take(&mut cx.forced);
             again.forced.extend(cx.requests.drain());
+            again.widened = std::mem::take(&mut cx.widened);
             return Collected(again).check_top(program, constants, index);
         }
         if cx.diagnostics.is_empty() {
@@ -1341,6 +1344,8 @@ struct Checker<'a, 'u> {
     inferred: Vec<(NodeId, Option<usize>, Ty)>,
     // Mixed literals to type as Arrays: their tuple reached an Array-only use.
     forced: FxHashSet<NodeId>,
+    widened: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
+    widenings: usize,
     // Literals newly found to need that, for the next check of the unit.
     requests: FxHashSet<NodeId>,
     literals: FxHashMap<Rc<[u8]>, Literal>,
@@ -5829,11 +5834,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             },
             None => None,
         };
-        let held = self
-            .locals
-            .index
-            .get(name)
-            .and_then(|&i| self.locals.types[i].clone());
+        let held = match self.locals.index.get(name) {
+            Some(&i) => self.locals.types[i].clone(),
+            None if self.widened.is_empty() => None,
+            None => self.widened.get(&(self.scope(), Rc::from(name))).cloned(),
+        };
         let lift = (held.is_none() && annotated.is_none())
             .then(|| self.lifting_position(name))
             .flatten();
@@ -6319,6 +6324,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         let ty = ty?;
         match &self.locals.types[i] {
             Some(old) if old != &ty => {
+                if let Some(u) = self.nil_join(old, &ty) {
+                    let key = (self.locals.owners[i], Rc::from(name));
+                    if self.widened.get(&key) != Some(&u) {
+                        self.widened.insert(key, u);
+                        self.widenings += 1;
+                        return Some(ty);
+                    }
+                }
                 let msg = format!(
                     "`{}` holds {}; cannot assign {}",
                     String::from_utf8_lossy(name),
@@ -6329,6 +6342,22 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             _ => Some(ty),
         }
+    }
+
+    // Not any union: a local that holds nil now and a `T` later, or a `T`
+    // and then a `T?`, is the nil-flow Ruby code writes without annotations.
+    fn nil_join(&self, old: &Ty, new: &Ty) -> Option<Ty> {
+        if !old.has_nil() && !new.has_nil() {
+            return None;
+        }
+        let same = matches!(old, Ty::Nil)
+            || matches!(new, Ty::Nil)
+            || without_nil(old) == without_nil(new);
+        if !same {
+            return None;
+        }
+        let u = self.env.union([old.clone(), new.clone()]);
+        (!u.untaggable()).then_some(u)
     }
 
     // A def, block or lambda body: statements, or a `begin` when it has
