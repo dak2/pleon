@@ -1241,12 +1241,12 @@ impl<'u> Validator<'_, 'u> {
     }
 
     fn block(&mut self, node: &Node<'_>, block: &BlockNode<'_>) {
-        if let Some(p) = block.parameters() {
+        if let Some(p) = block
+            .parameters()
+            .filter(|p| p.as_numbered_parameters_node().is_none())
+        {
             let Some(p) = p.as_block_parameters_node() else {
-                return self.error(
-                    &p,
-                    "numbered block parameters and `it` are not supported yet",
-                );
+                return self.error(&p, "`it` is not supported yet");
             };
             if p.locals().iter().next().is_some() {
                 return self.error(node, "block-local variables are not supported yet");
@@ -1777,7 +1777,20 @@ pub fn lambda_params<'pr>(lambda: &ruby_prism::LambdaNode<'pr>) -> SmallVec<[&'p
     required_params(lambda.parameters())
 }
 
+static NUMBERED: [&[u8]; 9] = [
+    b"_1", b"_2", b"_3", b"_4", b"_5", b"_6", b"_7", b"_8", b"_9",
+];
+
 fn required_params<'pr>(params: Option<Node<'pr>>) -> SmallVec<[&'pr [u8]; 2]> {
+    if let Some(n) = params
+        .as_ref()
+        .and_then(|p| p.as_numbered_parameters_node())
+    {
+        return NUMBERED[..usize::from(n.maximum())]
+            .iter()
+            .copied()
+            .collect();
+    }
     let params = params.and_then(|p| p.as_block_parameters_node());
     let params = params.and_then(|p| p.parameters());
     params
