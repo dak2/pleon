@@ -47,7 +47,7 @@ b2:
 b3:
   v26 = const 11
   v27 = const "undefined method '+' for nil"
-  v28 = const s0
+  v28 = const s1
   call.runtime raise_kind(v26, v27, v28)
   jump b4
 b4:
@@ -55,7 +55,7 @@ b4:
 b5:
   unreachable
 b6:
-  v31 = const s1
+  v31 = const s2
   call.runtime integer_overflow(v31)
   jump b4
 b7:
@@ -78,13 +78,13 @@ b9:
 b10:
   v42 = const 12
   v43 = const "nil can't be coerced into Integer"
-  v44 = const s2
+  v44 = const s4
   call.runtime raise_kind(v42, v43, v44)
   jump b4
 b11:
   unreachable
 b12:
-  v46 = const s3
+  v46 = const s5
   call.runtime integer_overflow(v46)
   jump b4
 b13:
@@ -96,7 +96,7 @@ b14:
 b15:
   v54 = const 11
   v55 = const "undefined method '*' for nil"
-  v56 = const s4
+  v56 = const s6
   call.runtime raise_kind(v54, v55, v56)
   jump b4
 b16:
@@ -110,7 +110,7 @@ b17(v57: I64):
   v63 = icmp.ult v61, v62
   br v63, b20(v61), b21
 b18:
-  v59 = const s5
+  v59 = const s7
   call.runtime integer_overflow(v59)
   jump b4
 b19:
@@ -133,7 +133,7 @@ b21:
 b22:
   v69 = const 11
   v70 = const "undefined method '+' for nil"
-  v71 = const s6
+  v71 = const s9
   call.runtime raise_kind(v69, v70, v71)
   jump b4
 b23:
@@ -153,7 +153,7 @@ b25:
 b26:
   v83 = const 11
   v84 = const "undefined method '<' for nil"
-  v85 = const s7
+  v85 = const s11
   call.runtime raise_kind(v83, v84, v85)
   jump b4
 b27:
@@ -175,7 +175,7 @@ b29:
 b30:
   v95 = const 4
   v96 = const "comparison of Integer with nil failed"
-  v97 = const s7
+  v97 = const s11
   call.runtime raise_kind(v95, v96, v97)
   jump b4
 b31:
@@ -195,13 +195,13 @@ b33:
 b34:
   v108 = const 11
   v109 = const "undefined method '+' for nil"
-  v110 = const s8
+  v110 = const s13
   call.runtime raise_kind(v108, v109, v110)
   jump b38
 b35:
   unreachable
 b36:
-  v113 = const s9
+  v113 = const s14
   call.runtime integer_overflow(v113)
   jump b4
 b37:
@@ -242,13 +242,13 @@ b44:
 b45:
   v131 = const 12
   v132 = const "nil can't be coerced into Integer"
-  v133 = const s10
+  v133 = const s16
   call.runtime raise_kind(v131, v132, v133)
   jump b49
 b46:
   unreachable
 b47:
-  v135 = const s11
+  v135 = const s17
   call.runtime integer_overflow(v135)
   jump b4
 b48:
@@ -268,7 +268,7 @@ b51:
 b52:
   v143 = call.runtime errinfo_get()
   call.runtime errinfo_set(v142)
-  site.set s12
+  site.set s18
   v144 = call.vtable [11](v142)
   v145 = exc.pending
   br v145, b53, b54
@@ -301,7 +301,7 @@ b58:
 b59:
   v155 = const 4
   v156 = const "comparison of Integer with nil failed"
-  v157 = const s13
+  v157 = const s20
   call.runtime raise_kind(v155, v156, v157)
   jump b61
 b60:
@@ -321,7 +321,7 @@ b63:
 b64:
   v166 = call.runtime errinfo_get()
   call.runtime errinfo_set(v165)
-  site.set s14
+  site.set s21
   v167 = call.vtable [11](v165)
   v168 = exc.pending
   br v168, b65, b66
@@ -347,7 +347,7 @@ b69:
 b70:
   v175 = const 11
   v176 = const "undefined method '-' for nil"
-  v177 = const s15
+  v177 = const s22
   call.runtime raise_kind(v175, v176, v177)
   jump b75
 b71:
@@ -358,7 +358,7 @@ b72(v178: I64):
   call.runtime puts_i64(v181)
   jump b82
 b73:
-  v180 = const s16
+  v180 = const s23
   call.runtime integer_overflow(v180)
   jump b4
 b74:
@@ -378,7 +378,7 @@ b77:
 b78:
   v188 = call.runtime errinfo_get()
   call.runtime errinfo_set(v187)
-  site.set s17
+  site.set s24
   v189 = call.vtable [11](v187)
   v190 = exc.pending
   br v190, b79, b80
@@ -405,7 +405,7 @@ b83:
 b84:
   v198 = const 12
   v199 = const "nil can't be coerced into Integer"
-  v200 = const s18
+  v200 = const s25
   call.runtime raise_kind(v198, v199, v200)
   jump b89
 b85:
@@ -415,7 +415,7 @@ b86(v201: I64):
   call.runtime puts_i64(v203)
   jump b96
 b87:
-  v202 = const s19
+  v202 = const s26
   call.runtime integer_overflow(v202)
   jump b4
 b88:
@@ -435,7 +435,7 @@ b91:
 b92:
   v210 = call.runtime errinfo_get()
   call.runtime errinfo_set(v209)
-  site.set s20
+  site.set s27
   v211 = call.vtable [11](v209)
   v212 = exc.pending
   br v212, b93, b94
@@ -468,7 +468,7 @@ b98:
 b99:
   v221 = const 11
   v222 = const "undefined method '+' for nil"
-  v223 = const s21
+  v223 = const s29
   call.runtime raise_kind(v221, v222, v223)
   jump b101
 b100:
@@ -488,7 +488,7 @@ b103:
 b104:
   v233 = call.runtime errinfo_get()
   call.runtime errinfo_set(v232)
-  site.set s22
+  site.set s30
   v234 = call.vtable [11](v232)
   v235 = exc.pending
   br v235, b105, b106
@@ -526,7 +526,7 @@ b110:
 b111:
   v245 = const 12
   v246 = const "nil can't be coerced into Float"
-  v247 = const s23
+  v247 = const s32
   call.runtime raise_kind(v245, v246, v247)
   jump b4
 b112:
@@ -545,7 +545,7 @@ b114:
 b115:
   v260 = const 12
   v261 = const "no implicit conversion of nil into String"
-  v262 = const s24
+  v262 = const s34
   call.runtime raise_kind(v260, v261, v262)
   jump b117
 b116:
@@ -565,7 +565,7 @@ b119:
 b120:
   v271 = call.runtime errinfo_get()
   call.runtime errinfo_set(v270)
-  site.set s25
+  site.set s35
   v272 = call.vtable [11](v270)
   v273 = exc.pending
   br v273, b121, b122
@@ -581,30 +581,40 @@ b123:
 b124:
   ret
 s0: tests/programs/element_as_value.rb:4 Array#[] < tests/programs/element_as_value.rb:4 <main>
-s1: tests/programs/element_as_value.rb:4 Integer#+ < tests/programs/element_as_value.rb:4 <main>
-s2: tests/programs/element_as_value.rb:5 Array#[] < tests/programs/element_as_value.rb:5 <main>
-s3: tests/programs/element_as_value.rb:5 Integer#+ < tests/programs/element_as_value.rb:5 <main>
-s4: tests/programs/element_as_value.rb:6 Hash#[] < tests/programs/element_as_value.rb:6 <main>
-s5: tests/programs/element_as_value.rb:6 Integer#* < tests/programs/element_as_value.rb:6 <main>
-s6: tests/programs/element_as_value.rb:7 Array#[] < tests/programs/element_as_value.rb:7 <main>
-s7: tests/programs/element_as_value.rb:8 Array#[] < tests/programs/element_as_value.rb:8 <main>
-s8: tests/programs/element_as_value.rb:10 Array#[] < tests/programs/element_as_value.rb:10 <main>
-s9: tests/programs/element_as_value.rb:10 Integer#+ < tests/programs/element_as_value.rb:10 <main>
-s10: tests/programs/element_as_value.rb:15 Array#[] < tests/programs/element_as_value.rb:15 <main>
-s11: tests/programs/element_as_value.rb:15 Integer#+ < tests/programs/element_as_value.rb:15 <main>
-s12: tests/programs/element_as_value.rb:17 <main>
-s13: tests/programs/element_as_value.rb:20 Array#[] < tests/programs/element_as_value.rb:20 <main>
-s14: tests/programs/element_as_value.rb:22 <main>
-s15: tests/programs/element_as_value.rb:25 Hash#[] < tests/programs/element_as_value.rb:25 <main>
-s16: tests/programs/element_as_value.rb:25 Integer#- < tests/programs/element_as_value.rb:25 <main>
-s17: tests/programs/element_as_value.rb:27 <main>
-s18: tests/programs/element_as_value.rb:30 Hash#[] < tests/programs/element_as_value.rb:30 <main>
-s19: tests/programs/element_as_value.rb:30 Integer#* < tests/programs/element_as_value.rb:30 <main>
-s20: tests/programs/element_as_value.rb:32 <main>
-s21: tests/programs/element_as_value.rb:35 Array#[] < tests/programs/element_as_value.rb:35 <main>
-s22: tests/programs/element_as_value.rb:37 <main>
-s23: tests/programs/element_as_value.rb:39 Array#[] < tests/programs/element_as_value.rb:39 <main>
-s24: tests/programs/element_as_value.rb:41 Array#[] < tests/programs/element_as_value.rb:41 <main>
-s25: tests/programs/element_as_value.rb:43 <main>
+s1: tests/programs/element_as_value.rb:4 <main>
+s2: tests/programs/element_as_value.rb:4 Integer#+ < tests/programs/element_as_value.rb:4 <main>
+s3: tests/programs/element_as_value.rb:5 Array#[] < tests/programs/element_as_value.rb:5 <main>
+s4: tests/programs/element_as_value.rb:5 <main>
+s5: tests/programs/element_as_value.rb:5 Integer#+ < tests/programs/element_as_value.rb:5 <main>
+s6: tests/programs/element_as_value.rb:6 Hash#[] < tests/programs/element_as_value.rb:6 <main>
+s7: tests/programs/element_as_value.rb:6 Integer#* < tests/programs/element_as_value.rb:6 <main>
+s8: tests/programs/element_as_value.rb:7 Array#[] < tests/programs/element_as_value.rb:7 <main>
+s9: tests/programs/element_as_value.rb:7 <main>
+s10: tests/programs/element_as_value.rb:8 Array#[] < tests/programs/element_as_value.rb:8 <main>
+s11: tests/programs/element_as_value.rb:8 <main>
+s12: tests/programs/element_as_value.rb:10 Array#[] < tests/programs/element_as_value.rb:10 <main>
+s13: tests/programs/element_as_value.rb:10 <main>
+s14: tests/programs/element_as_value.rb:10 Integer#+ < tests/programs/element_as_value.rb:10 <main>
+s15: tests/programs/element_as_value.rb:15 Array#[] < tests/programs/element_as_value.rb:15 <main>
+s16: tests/programs/element_as_value.rb:15 <main>
+s17: tests/programs/element_as_value.rb:15 Integer#+ < tests/programs/element_as_value.rb:15 <main>
+s18: tests/programs/element_as_value.rb:17 <main>
+s19: tests/programs/element_as_value.rb:20 Array#[] < tests/programs/element_as_value.rb:20 <main>
+s20: tests/programs/element_as_value.rb:20 <main>
+s21: tests/programs/element_as_value.rb:22 <main>
+s22: tests/programs/element_as_value.rb:25 Hash#[] < tests/programs/element_as_value.rb:25 <main>
+s23: tests/programs/element_as_value.rb:25 Integer#- < tests/programs/element_as_value.rb:25 <main>
+s24: tests/programs/element_as_value.rb:27 <main>
+s25: tests/programs/element_as_value.rb:30 Hash#[] < tests/programs/element_as_value.rb:30 <main>
+s26: tests/programs/element_as_value.rb:30 Integer#* < tests/programs/element_as_value.rb:30 <main>
+s27: tests/programs/element_as_value.rb:32 <main>
+s28: tests/programs/element_as_value.rb:35 Array#[] < tests/programs/element_as_value.rb:35 <main>
+s29: tests/programs/element_as_value.rb:35 <main>
+s30: tests/programs/element_as_value.rb:37 <main>
+s31: tests/programs/element_as_value.rb:39 Array#[] < tests/programs/element_as_value.rb:39 <main>
+s32: tests/programs/element_as_value.rb:39 <main>
+s33: tests/programs/element_as_value.rb:41 Array#[] < tests/programs/element_as_value.rb:41 <main>
+s34: tests/programs/element_as_value.rb:41 <main>
+s35: tests/programs/element_as_value.rb:43 <main>
 }
 extern fn Exception#message(Ptr) -> Ptr

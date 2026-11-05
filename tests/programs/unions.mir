@@ -123,14 +123,14 @@ b3(v66: Ptr):
   br v71, b4, b5
 b4:
   v72 = const 10
-  v73 = box.int v72
-  jump b6(v73)
+  v86 = const false
+  jump b6(v72, v86)
 b5:
-  v74 = const nil
-  jump b6(v74)
-b6(v75: Tagged):
-  v76 = isnil v75
-  call.runtime puts_bool(v76)
+  v87 = const 0
+  v88 = const true
+  jump b6(v87, v88)
+b6(v84: I64, v85: I8):
+  call.runtime puts_bool(v85)
   v77 = const 1
   v78 = const 2
   v79 = const 2

@@ -41,14 +41,14 @@ b3(v23: Tagged):
 b4:
   v28 = hash.entry v2, v25
   v29 = entry.value v28
-  v30 = box.int v29
-  jump b6(v30)
+  v213 = const false
+  jump b6(v29, v213)
 b5:
-  v31 = const nil
-  jump b6(v31)
-b6(v32: Tagged):
-  v33 = isnil v32
-  call.runtime puts_bool(v33)
+  v214 = const 0
+  v215 = const true
+  jump b6(v214, v215)
+b6(v209: I64, v210: I8):
+  call.runtime puts_bool(v210)
   v34 = hash.len v2
   call.runtime puts_i64(v34)
   v35 = const :"bob"
@@ -118,14 +118,14 @@ b16:
   v73 = hash.entry v2, v70
   v74 = entry.value v73
   call.runtime hash_remove_at(v2, v70)
-  v75 = box.int v74
-  jump b18(v75)
+  v216 = const false
+  jump b18(v74, v216)
 b17:
-  v76 = const nil
-  jump b18(v76)
-b18(v77: Tagged):
-  v78 = isnil v77
-  call.runtime puts_bool(v78)
+  v217 = const 0
+  v218 = const true
+  jump b18(v217, v218)
+b18(v211: I64, v212: I8):
+  call.runtime puts_bool(v212)
   v79 = const 2
   v80 = call.runtime hash_keys(v2, v79)
   call.runtime puts_array(v80)

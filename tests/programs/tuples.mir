@@ -695,14 +695,14 @@ b65(v448: Tagged):
 b66:
   v461 = hash.entry v407, v458
   v462 = entry.value v461
-  v463 = box.int v462
-  jump b68(v463)
+  v599 = const false
+  jump b68(v462, v599)
 b67:
-  v464 = const nil
-  jump b68(v464)
-b68(v465: Tagged):
-  v466 = isnil v465
-  call.runtime puts_bool(v466)
+  v600 = const 0
+  v601 = const true
+  jump b68(v600, v601)
+b68(v595: I64, v596: I8):
+  call.runtime puts_bool(v596)
   v467 = const 0
   v468 = const 196608
   v469 = call.runtime hash_new(v467, v468)
@@ -794,14 +794,14 @@ b71(v514: Tagged):
 b72:
   v535 = hash.entry v469, v532
   v536 = entry.value v535
-  v537 = box.int v536
-  jump b74(v537)
+  v602 = const false
+  jump b74(v536, v602)
 b73:
-  v538 = const nil
-  jump b74(v538)
-b74(v539: Tagged):
-  v540 = isnil v539
-  call.runtime puts_bool(v540)
+  v603 = const 0
+  v604 = const true
+  jump b74(v603, v604)
+b74(v597: I64, v598: I8):
+  call.runtime puts_bool(v598)
   v541 = const 0
   v542 = const 4
   v543 = call.runtime array_new(v541, v542)

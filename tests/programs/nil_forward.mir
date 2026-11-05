@@ -1,0 +1,102 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 0
+  v2 = const 1
+  v3 = const 3
+  v4 = const 0
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v0
+  array.init v5, 1, v1
+  array.init v5, 2, v2
+  v6 = const 0
+  v7 = const 1
+  v8 = const true
+  site.set s0
+  v9 = call f1(v5, v6, v7, v8)
+  call.runtime puts_bool(v9)
+  v10 = const 0
+  v11 = const 1
+  v12 = const false
+  site.set s1
+  v13 = call f1(v5, v10, v11, v12)
+  call.runtime puts_bool(v13)
+  v14 = const 5
+  v15 = const 1
+  v16 = const true
+  site.set s2
+  v17 = call f1(v5, v14, v15, v16)
+  call.runtime puts_bool(v17)
+  v18 = const 0
+  v19 = const 7
+  v20 = const false
+  site.set s3
+  v21 = call f1(v5, v18, v19, v20)
+  call.runtime puts_bool(v21)
+  ret
+s0: tests/programs/nil_forward.rb:7 <main>
+s1: tests/programs/nil_forward.rb:8 <main>
+s2: tests/programs/nil_forward.rb:9 <main>
+s3: tests/programs/nil_forward.rb:10 <main>
+}
+fn either_is_one {
+b0(v0: Ptr, v1: I64, v2: I64, v3: I8):
+  br v3, b1, b2
+b1:
+  v4 = array.len v0
+  v5 = const 0
+  v6 = icmp.slt v1, v5
+  br v6, b3, b4
+b2:
+  v14 = array.len v0
+  v15 = const 0
+  v16 = icmp.slt v2, v15
+  br v16, b9, b10
+b3:
+  v7 = iadd.nsw v1, v4
+  jump b5(v7)
+b4:
+  jump b5(v1)
+b5(v8: I64):
+  v9 = icmp.ult v8, v4
+  br v9, b6, b7
+b6:
+  v10 = array.get v0, v8
+  v37 = const false
+  jump b8(v10, v37)
+b7:
+  v38 = const 0
+  v39 = const true
+  jump b8(v38, v39)
+b8(v31: I64, v32: I8):
+  jump b15(v31, v32)
+b9:
+  v17 = iadd.nsw v2, v14
+  jump b11(v17)
+b10:
+  jump b11(v2)
+b11(v18: I64):
+  v19 = icmp.ult v18, v14
+  br v19, b12, b13
+b12:
+  v20 = array.get v0, v18
+  v40 = const false
+  jump b14(v20, v40)
+b13:
+  v41 = const 0
+  v42 = const true
+  jump b14(v41, v42)
+b14(v33: I64, v34: I8):
+  jump b15(v33, v34)
+b15(v35: I64, v36: I8):
+  v25 = const 1
+  br v36, b16, b17
+b16:
+  v27 = const false
+  jump b18(v27)
+b17:
+  v29 = icmp.eq v35, v25
+  jump b18(v29)
+b18(v30: I8):
+  ret v30
+}

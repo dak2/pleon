@@ -93,7 +93,7 @@ b5:
 b6:
   v14 = const 11
   v15 = const "undefined method '>' for nil"
-  v16 = const s0
+  v16 = const s1
   call.runtime raise_kind(v14, v15, v16)
   unreachable
 b7:
@@ -125,11 +125,12 @@ b15(v30: Tagged):
   v33 = iadd.nsw v4, v31
   jump b1(v30, v33)
 b16:
-  v32 = const s1
+  v32 = const s2
   call.runtime integer_overflow(v32)
   unreachable
 s0: tests/programs/nil_locals.rb:5 Array#[] < tests/programs/nil_locals.rb:5 Object#local_first
-s1: tests/programs/nil_locals.rb:6 Integer#+ < tests/programs/nil_locals.rb:6 Object#local_first
+s1: tests/programs/nil_locals.rb:5 Object#local_first
+s2: tests/programs/nil_locals.rb:6 Integer#+ < tests/programs/nil_locals.rb:6 Object#local_first
 }
 fn local_last {
 b0(v0: Ptr):

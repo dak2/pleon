@@ -94,8 +94,8 @@ b7:
   v16 = unbox.int v6
   v17 = const 1
   v19 = iadd.ovf v16, v17 else b8
-  v20 = box.int v19
-  jump b17(v6, v20)
+  v42 = const false
+  jump b17(v6, v19, v42)
 b8:
   v18 = const s2
   call.runtime integer_overflow(v18)
@@ -132,13 +132,14 @@ b15:
   call.runtime puts_tagged(v2)
   call.runtime puts_tagged(v21)
   call.runtime errinfo_set(v28)
-  jump b17(v21, v2)
+  v43 = const 0
+  v44 = const true
+  jump b17(v21, v43, v44)
 b16:
   call.runtime errinfo_set(v28)
   jump b18
-b17(v33: Tagged, v34: Tagged):
-  v35 = isnil v34
-  call.runtime puts_bool(v35)
+b17(v33: Tagged, v40: I64, v41: I8):
+  call.runtime puts_bool(v41)
   ret v0
 b18:
   v38 = isnil v2

@@ -38,21 +38,20 @@ b3(v24: I64):
   br v25, b4, b5
 b4:
   v26 = array.get v4, v24
-  v27 = box.int v26
-  jump b6(v27)
+  v132 = const false
+  jump b6(v26, v132)
 b5:
-  v28 = const nil
-  jump b6(v28)
-b6(v29: Tagged):
+  v133 = const 0
+  v134 = const true
+  jump b6(v133, v134)
+b6(v124: I64, v125: I8):
   v30 = const 1
-  v31 = isnil v29
-  br v31, b7, b8
+  br v125, b7, b8
 b7:
   v32 = const false
   jump b9(v32)
 b8:
-  v33 = unbox.int v29
-  v34 = icmp.eq v33, v30
+  v34 = icmp.eq v124, v30
   jump b9(v34)
 b9(v35: I8):
   call.runtime puts_bool(v35)
@@ -71,21 +70,20 @@ b12(v41: I64):
   br v42, b13, b14
 b13:
   v43 = array.get v4, v41
-  v44 = box.int v43
-  jump b15(v44)
+  v135 = const false
+  jump b15(v43, v135)
 b14:
-  v45 = const nil
-  jump b15(v45)
-b15(v46: Tagged):
+  v136 = const 0
+  v137 = const true
+  jump b15(v136, v137)
+b15(v126: I64, v127: I8):
   v47 = const 1
-  v48 = isnil v46
-  br v48, b16, b17
+  br v127, b16, b17
 b16:
   v49 = const false
   jump b18(v49)
 b17:
-  v50 = unbox.int v46
-  v51 = icmp.eq v50, v47
+  v51 = icmp.eq v126, v47
   jump b18(v51)
 b18(v52: I8):
   call.runtime puts_bool(v52)
@@ -104,21 +102,20 @@ b21(v58: I64):
   br v59, b22, b23
 b22:
   v60 = array.get v4, v58
-  v61 = box.int v60
-  jump b24(v61)
+  v138 = const false
+  jump b24(v60, v138)
 b23:
-  v62 = const nil
-  jump b24(v62)
-b24(v63: Tagged):
+  v139 = const 0
+  v140 = const true
+  jump b24(v139, v140)
+b24(v128: I64, v129: I8):
   v64 = const 1
-  v65 = isnil v63
-  br v65, b25, b26
+  br v129, b25, b26
 b25:
   v66 = const true
   jump b27(v66)
 b26:
-  v67 = unbox.int v63
-  v68 = icmp.ne v67, v64
+  v68 = icmp.ne v128, v64
   jump b27(v68)
 b27(v69: I8):
   call.runtime puts_bool(v69)
@@ -202,21 +199,20 @@ b45(v112: I64):
   br v113, b46, b47
 b46:
   v114 = array.get v4, v112
-  v115 = box.int v114
-  jump b48(v115)
+  v141 = const false
+  jump b48(v114, v141)
 b47:
-  v116 = const nil
-  jump b48(v116)
-b48(v117: Tagged):
+  v142 = const 0
+  v143 = const true
+  jump b48(v142, v143)
+b48(v130: I64, v131: I8):
   v118 = const 2
-  v119 = isnil v117
-  br v119, b49, b50
+  br v131, b49, b50
 b49:
   v120 = const false
   jump b51(v120)
 b50:
-  v121 = unbox.int v117
-  v122 = icmp.eq v121, v118
+  v122 = icmp.eq v130, v118
   jump b51(v122)
 b51(v123: I8):
   call.runtime puts_bool(v123)

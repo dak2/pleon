@@ -497,11 +497,12 @@ b105:
   v260 = icmp.eq v257, v259
   br v260, b107, b108
 b106:
-  v263 = box.int v255
-  jump b111(v263)
+  v375 = const false
+  jump b111(v255, v375)
 b107:
-  v265 = const nil
-  jump b111(v265)
+  v376 = const 0
+  v377 = const true
+  jump b111(v376, v377)
 b108:
   jump b110
 b109:
@@ -510,9 +511,8 @@ b110:
   v261 = const 1
   v262 = iadd.nsw v257, v261
   jump b104(v262)
-b111(v264: Tagged):
-  v266 = isnil v264
-  call.runtime puts_bool(v266)
+b111(v373: I64, v374: I8):
+  call.runtime puts_bool(v374)
   v267 = const 1
   v268 = const 8
   v269 = const 3
@@ -761,14 +761,14 @@ b3(v6: I64):
   br v7, b4, b5
 b4:
   v8 = array.get v0, v6
-  v9 = box.int v8
-  jump b6(v9)
+  v17 = const false
+  jump b6(v8, v17)
 b5:
-  v10 = const nil
-  jump b6(v10)
-b6(v11: Tagged):
-  v12 = isnil v11
-  br v12, b7, b8
+  v18 = const 0
+  v19 = const true
+  jump b6(v18, v19)
+b6(v15: I64, v16: I8):
+  br v16, b7, b8
 b7:
   v13 = const 0
   ret v13
@@ -777,8 +777,7 @@ b8:
 b9:
   unreachable
 b10:
-  v14 = unbox.int v11
-  ret v14
+  ret v15
 }
 fn even_or_all {
 b0(v0: Ptr):

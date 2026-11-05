@@ -5680,7 +5680,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.method_name,
             self.env.ruby_name(want)
         );
-        let t = self.nil_check(value, &ty, (pleon_runtime::exc::KIND_TYPE, msg.into()));
+        let nil = (pleon_runtime::exc::KIND_TYPE, Cow::Owned(msg));
+        // Not a nil check on the read's `T?`: the element goes out as is, so
+        // no box is made for a check that only unboxes it again.
+        let t = match self.element_as_t(value, || Some(nil.clone())) {
+            Some(t) => t,
+            None => self.nil_check(value, &ty, nil),
+        };
         if &t != want {
             self.coerce(value, want.clone());
         }
