@@ -464,3 +464,4 @@ b2:
 b3:
   ret v3
 }
+extern fn __array_count_of()

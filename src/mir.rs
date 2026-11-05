@@ -2542,6 +2542,10 @@ pub fn lower_unit(
         file: Arc::clone(&origin.file),
         source: unit.source(),
         starts: unit.line_starts(),
+        prelude: match unit.prelude as usize == unit.source().len() {
+            true => u32::MAX,
+            false => unit.line_of(unit.prelude),
+        },
     };
     let top = Scope {
         method: Arc::clone(&origin.top),
@@ -3378,6 +3382,7 @@ struct Src<'s> {
     file: Arc<str>,
     source: &'s [u8],
     starts: &'s [u32],
+    prelude: u32,
 }
 
 impl Src<'_> {
@@ -4270,7 +4275,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         args
     }
 
-    fn intern(&mut self, site: Site) -> SiteId {
+    fn intern(&mut self, mut site: Site) -> SiteId {
+        if site.frames.iter().any(|f| self.in_prelude(f)) {
+            site.frames = self.prelude_frames(&site.frames).into();
+        }
         if let Some(&id) = self.site_ids.get(&site) {
             return id;
         }
@@ -4282,6 +4290,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn line_of(&self, node: &Node<'pr>) -> u32 {
         self.src.line(message_start(node))
+    }
+
+    fn in_prelude(&self, frame: &SiteFrame) -> bool {
+        frame.line >= self.src.prelude && *frame.file == *self.src.file
+    }
+
+    // Not the prelude's own frames: CRuby runs these Array methods in C, so
+    // a backtrace shows one frame for the method, at its caller's line.
+    fn prelude_frames(&self, frames: &[SiteFrame]) -> Vec<SiteFrame> {
+        let mut out = Vec::with_capacity(frames.len());
+        let mut i = 0;
+        while i < frames.len() {
+            if !self.in_prelude(&frames[i]) {
+                out.push(frames[i].clone());
+                i += 1;
+                continue;
+            }
+            let end = (i..frames.len())
+                .find(|&j| !self.in_prelude(&frames[j]))
+                .unwrap_or(frames.len());
+            let label = (frames[i..end].iter().rev())
+                .find_map(|f| front::prelude_label(&f.label))
+                .map_or_else(|| Arc::clone(&frames[end - 1].label), Arc::from);
+            let line = frames.get(end).unwrap_or(&frames[end - 1]).line;
+            out.push(SiteFrame {
+                file: Arc::clone(&self.src.file),
+                line,
+                label,
+            });
+            i = end;
+        }
+        out
     }
 
     fn frames(&self, line: u32) -> Vec<SiteFrame> {
@@ -5003,10 +5043,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         // Not an error on `None`: nil arguments have no run-time value.
         // Not the class of `is_a?`: it is a name, not a value.
         let class_arg = front::is_a_class(&call).is_some();
-        let vals: SmallVec<[Option<Value>; 4]> = front::arg_values(&call)
+        let mut vals: SmallVec<[Option<Value>; 4]> = front::arg_values(&call)
             .filter(|_| !class_arg)
             .map(|n| self.expr(&n))
             .collect();
+        // Not a receiver: a prelude def takes the Array as its first argument.
+        let recv = match self.table.prelude_calls.contains(&id) {
+            true => {
+                vals.insert(0, recv);
+                None
+            }
+            false => recv,
+        };
         if let Some(block) = self.block_of(&call) {
             if let Some(i) = res.method.def_index() {
                 return self.inline(node, i, recv, &vals, block);

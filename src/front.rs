@@ -21,6 +21,7 @@ pub struct SourceUnit<'a> {
     lines: OnceCell<LineIndex>,
     annotations: OnceCell<Vec<(u32, u32)>>,
     pub ast: ruby_prism::ParseResult<'a>,
+    pub prelude: u32,
 }
 
 impl SourceUnit<'_> {
@@ -109,6 +110,32 @@ fn line_column(source: &[u8], lines: &LineIndex, at: u32) -> (u32, u32) {
 }
 
 pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
+    let unit = parse_only(path, source)?;
+    let Some(prelude) = prelude_for(&unit) else {
+        return Ok(unit);
+    };
+    // Not before the program: a def keeps the lines and offsets of the
+    // program's own nodes as written. Not after `__END__`: that is data.
+    let at = unit
+        .ast
+        .data_loc()
+        .map_or(source.len(), |l| l.start() as usize);
+    let mut joined = Vec::with_capacity(source.len() + prelude.len() + 1);
+    joined.extend_from_slice(&source[..at]);
+    if !joined.ends_with(b"\n") {
+        joined.push(b'\n');
+    }
+    let start = joined.len() as u32;
+    joined.extend_from_slice(prelude.as_bytes());
+    joined.extend_from_slice(&source[at..]);
+    // Not freed: the AST borrows the source until the process exits.
+    let joined: &'static [u8] = Box::leak(joined.into_boxed_slice());
+    let mut unit = parse_only(path, joined)?;
+    unit.prelude = start;
+    Ok(unit)
+}
+
+fn parse_only<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
     let path: Rc<str> = Rc::from(path);
     let lines = OnceCell::new();
     let ast = ruby_prism::parse(source);
@@ -131,7 +158,61 @@ pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Dia
         lines,
         annotations: OnceCell::new(),
         ast,
+        prelude: source.len() as u32,
     })
+}
+
+const PRELUDE: &str = include_str!("core/prelude.rb");
+
+const PRELUDE_METHODS: [(&str, bool, usize, &str); 8] = [
+    ("count", false, 1, "__array_count_of"),
+    ("count", true, 0, "__array_count_by"),
+    ("sum", false, 0, "__array_sum"),
+    ("sum", true, 0, "__array_sum_by"),
+    ("any?", true, 0, "__array_any?"),
+    ("all?", true, 0, "__array_all?"),
+    ("none?", true, 0, "__array_none?"),
+    ("find_index", true, 0, "__array_find_index"),
+];
+
+pub fn prelude_method(name: &str, block: bool, args: usize) -> Option<&'static str> {
+    (PRELUDE_METHODS.iter())
+        .find(|m| (m.0, m.1, m.2) == (name, block, args))
+        .map(|m| m.3)
+}
+
+pub fn prelude_label(label: &str) -> Option<String> {
+    let def = label.strip_prefix("Object#")?;
+    let def = def.split('[').next().unwrap_or(def);
+    let name = PRELUDE_METHODS.iter().find(|m| m.3 == def)?.0;
+    Some(format!("Array#{name}"))
+}
+
+// Not the whole prelude: only the defs of methods the unit calls by name,
+// so a unit that calls none parses and lowers as before.
+fn prelude_for(unit: &SourceUnit<'_>) -> Option<String> {
+    struct Calls<'pr>(rustc_hash::FxHashSet<(&'pr [u8], bool, usize)>);
+    impl<'pr> Visit<'pr> for Calls<'pr> {
+        fn visit_call_node(&mut self, node: &CallNode<'pr>) {
+            let args = node.arguments().map_or(0, |a| a.arguments().len());
+            let name = node.name().as_slice();
+            self.0.insert((name, node.block().is_some(), args));
+            ruby_prism::visit_call_node(self, node);
+        }
+    }
+    let mut calls = Calls(Default::default());
+    calls.visit(&unit.ast.node());
+    let mut out = String::new();
+    for def in PRELUDE.split_inclusive("\nend\n").map(str::trim_start) {
+        let name = def.strip_prefix("def ").and_then(|d| d.split('(').next());
+        let called = (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
+            Some(d) == name && calls.0.contains(&(m.as_bytes(), block, args))
+        });
+        if called {
+            out.push_str(def);
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {

@@ -1,0 +1,12 @@
+class Object
+  private
+
+  def __array_count_of: [E] (Array[E] a, E v) -> Integer
+  def __array_count_by: [E] (Array[E] a) { (E) -> bool } -> Integer
+  def __array_sum: (Array[Integer] a) -> Integer
+  def __array_sum_by: [E] (Array[E] a) { (E) -> Integer } -> Integer
+  def __array_any?: [E] (Array[E] a) { (E) -> bool } -> bool
+  def __array_all?: [E] (Array[E] a) { (E) -> bool } -> bool
+  def __array_none?: [E] (Array[E] a) { (E) -> bool } -> bool
+  def __array_find_index: [E] (Array[E] a) { (E) -> bool } -> Integer?
+end

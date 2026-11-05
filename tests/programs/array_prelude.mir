@@ -1,0 +1,727 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 0
+  v2 = const 1
+  v3 = const 5
+  v4 = const 4
+  v5 = const 0
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v0
+  array.init v6, 1, v1
+  array.init v6, 2, v2
+  array.init v6, 3, v3
+  v7 = const 1.5
+  v8 = const 2.5
+  v9 = const 2
+  v10 = const 6
+  v11 = call.runtime array_new(v9, v10)
+  array.init v11, 0, v7
+  array.init v11, 1, v8
+  v12 = const "a"
+  v13 = const "b"
+  v14 = const "a"
+  v15 = const 3
+  v16 = const 2
+  v17 = call.runtime array_new(v15, v16)
+  array.init v17, 0, v12
+  array.init v17, 1, v13
+  array.init v17, 2, v14
+  v18 = array.len v6
+  call.runtime puts_i64(v18)
+  v19 = const 1
+  site.set s0
+  v20 = call f10(v6, v19)
+  call.runtime puts_i64(v20)
+  v21 = const "a"
+  site.set s1
+  v22 = call f11(v17, v21)
+  call.runtime puts_i64(v22)
+  v23 = const 0
+  v24 = const 0
+  jump b1(v24, v6, v11, v17, v6, v23)
+b1(v30: I64, v25: Ptr, v26: Ptr, v27: Ptr, v28: Ptr, v29: I64):
+  v31 = array.len v6
+  v32 = icmp.slt v30, v31
+  br v32, b2, b3
+b2:
+  v33 = array.get v6, v30
+  v34 = const 1
+  v35 = icmp.eq v33, v34
+  br v35, b4, b5
+b3:
+  jump b8(v29)
+b4:
+  v36 = const 1
+  v38 = iadd.ovf v29, v36 else b6
+  jump b7(v38)
+b5:
+  jump b7(v29)
+b6:
+  v37 = const s2
+  call.runtime integer_overflow(v37)
+  unreachable
+b7(v39: I64):
+  v40 = const 1
+  v41 = iadd.nsw v30, v40
+  jump b1(v41, v25, v26, v27, v28, v39)
+b8(v42: I64):
+  call.runtime puts_i64(v42)
+  v43 = const 0
+  v44 = const 0
+  jump b9(v44, v25, v26, v27, v26, v43)
+b9(v50: I64, v45: Ptr, v46: Ptr, v47: Ptr, v48: Ptr, v49: I64):
+  v51 = array.len v26
+  v52 = icmp.slt v50, v51
+  br v52, b10, b11
+b10:
+  v53 = array.get v26, v50
+  v54 = const 2.0
+  v55 = fcmp.ogt v53, v54
+  br v55, b12, b13
+b11:
+  jump b16(v49)
+b12:
+  v56 = const 1
+  v58 = iadd.ovf v49, v56 else b14
+  jump b15(v58)
+b13:
+  jump b15(v49)
+b14:
+  v57 = const s3
+  call.runtime integer_overflow(v57)
+  unreachable
+b15(v59: I64):
+  v60 = const 1
+  v61 = iadd.nsw v50, v60
+  jump b9(v61, v45, v46, v47, v48, v59)
+b16(v62: I64):
+  call.runtime puts_i64(v62)
+  site.set s4
+  v63 = call f4(v45)
+  call.runtime puts_i64(v63)
+  v64 = const 0
+  v65 = const 0
+  jump b17(v65, v45, v46, v47, v45, v64)
+b17(v71: I64, v66: Ptr, v67: Ptr, v68: Ptr, v69: Ptr, v70: I64):
+  v72 = array.len v45
+  v73 = icmp.slt v71, v72
+  br v73, b18, b19
+b18:
+  v74 = array.get v45, v71
+  v75 = const 2
+  v77 = imul.ovf v74, v75 else b20
+  v79 = iadd.ovf v70, v77 else b21
+  v80 = const 1
+  v81 = iadd.nsw v71, v80
+  jump b17(v81, v66, v67, v68, v69, v79)
+b19:
+  jump b22(v70)
+b20:
+  v76 = const s5
+  call.runtime integer_overflow(v76)
+  unreachable
+b21:
+  v78 = const s6
+  call.runtime integer_overflow(v78)
+  unreachable
+b22(v82: I64):
+  call.runtime puts_i64(v82)
+  v83 = const 0
+  v84 = const 0
+  jump b23(v84, v66, v67, v68, v68, v83)
+b23(v90: I64, v85: Ptr, v86: Ptr, v87: Ptr, v88: Ptr, v89: I64):
+  v91 = array.len v68
+  v92 = icmp.slt v90, v91
+  br v92, b24, b25
+b24:
+  v93 = array.get v68, v90
+  v94 = call.runtime str_length(v93)
+  v96 = iadd.ovf v89, v94 else b26
+  v97 = const 1
+  v98 = iadd.nsw v90, v97
+  jump b23(v98, v85, v86, v87, v88, v96)
+b25:
+  jump b27(v89)
+b26:
+  v95 = const s7
+  call.runtime integer_overflow(v95)
+  unreachable
+b27(v99: I64):
+  call.runtime puts_i64(v99)
+  v100 = const 0
+  jump b28(v100, v85, v86, v87, v85)
+b28(v105: I64, v101: Ptr, v102: Ptr, v103: Ptr, v104: Ptr):
+  v106 = array.len v85
+  v107 = icmp.slt v105, v106
+  br v107, b29, b30
+b29:
+  v108 = array.get v85, v105
+  v109 = const 4
+  v110 = icmp.sgt v108, v109
+  br v110, b31, b32
+b30:
+  v114 = const false
+  jump b35(v114)
+b31:
+  v111 = const true
+  jump b35(v111)
+b32:
+  jump b34
+b33:
+  unreachable
+b34:
+  v112 = const 1
+  v113 = iadd.nsw v105, v112
+  jump b28(v113, v101, v102, v103, v104)
+b35(v115: I8):
+  call.runtime puts_bool(v115)
+  v116 = const 0
+  jump b36(v116, v101, v102, v103, v101)
+b36(v121: I64, v117: Ptr, v118: Ptr, v119: Ptr, v120: Ptr):
+  v122 = array.len v101
+  v123 = icmp.slt v121, v122
+  br v123, b37, b38
+b37:
+  v124 = array.get v101, v121
+  v125 = const 0
+  v126 = icmp.sgt v124, v125
+  br v126, b39, b40
+b38:
+  v130 = const true
+  jump b43(v130)
+b39:
+  jump b42
+b40:
+  v127 = const false
+  jump b43(v127)
+b41:
+  unreachable
+b42:
+  v128 = const 1
+  v129 = iadd.nsw v121, v128
+  jump b36(v129, v117, v118, v119, v120)
+b43(v131: I8):
+  call.runtime puts_bool(v131)
+  v132 = const 0
+  jump b44(v132, v117, v118, v119, v117)
+b44(v137: I64, v133: Ptr, v134: Ptr, v135: Ptr, v136: Ptr):
+  v138 = array.len v117
+  v139 = icmp.slt v137, v138
+  br v139, b45, b46
+b45:
+  v140 = array.get v117, v137
+  v141 = const 9
+  v142 = icmp.sgt v140, v141
+  br v142, b47, b48
+b46:
+  v146 = const true
+  jump b51(v146)
+b47:
+  v143 = const false
+  jump b51(v143)
+b48:
+  jump b50
+b49:
+  unreachable
+b50:
+  v144 = const 1
+  v145 = iadd.nsw v137, v144
+  jump b44(v145, v133, v134, v135, v136)
+b51(v147: I8):
+  call.runtime puts_bool(v147)
+  v148 = const 0
+  v149 = const 0
+  jump b52(v149, v133, v134, v135, v133, v148)
+b52(v155: I64, v150: Ptr, v151: Ptr, v152: Ptr, v153: Ptr, v154: I64):
+  v156 = array.len v133
+  v157 = icmp.slt v155, v156
+  br v157, b53, b54
+b53:
+  v158 = array.get v133, v155
+  v159 = const 5
+  v160 = icmp.eq v158, v159
+  br v160, b55, b56
+b54:
+  v167 = const nil
+  jump b60(v167)
+b55:
+  v161 = box.int v154
+  jump b60(v161)
+b56:
+  jump b58
+b57:
+  unreachable
+b58:
+  v162 = const 1
+  v164 = iadd.ovf v154, v162 else b59
+  v165 = const 1
+  v166 = iadd.nsw v155, v165
+  jump b52(v166, v150, v151, v152, v153, v164)
+b59:
+  v163 = const s8
+  call.runtime integer_overflow(v163)
+  unreachable
+b60(v168: Tagged):
+  v169 = call.runtime inspect_tagged(v168)
+  call.runtime puts_str(v169)
+  v170 = const 0
+  v171 = const 0
+  jump b61(v171, v150, v151, v152, v150, v170)
+b61(v177: I64, v172: Ptr, v173: Ptr, v174: Ptr, v175: Ptr, v176: I64):
+  v178 = array.len v150
+  v179 = icmp.slt v177, v178
+  br v179, b62, b63
+b62:
+  v180 = array.get v150, v177
+  v181 = const 7
+  v182 = icmp.eq v180, v181
+  br v182, b64, b65
+b63:
+  v189 = const nil
+  jump b69(v189)
+b64:
+  v183 = box.int v176
+  jump b69(v183)
+b65:
+  jump b67
+b66:
+  unreachable
+b67:
+  v184 = const 1
+  v186 = iadd.ovf v176, v184 else b68
+  v187 = const 1
+  v188 = iadd.nsw v177, v187
+  jump b61(v188, v172, v173, v174, v175, v186)
+b68:
+  v185 = const s9
+  call.runtime integer_overflow(v185)
+  unreachable
+b69(v190: Tagged):
+  v191 = call.runtime inspect_tagged(v190)
+  call.runtime puts_str(v191)
+  v192 = const -1
+  v193 = const 0
+  v194 = const 1
+  v195 = const 3
+  v196 = const 0
+  v197 = call.runtime array_new(v195, v196)
+  array.init v197, 0, v192
+  array.init v197, 1, v193
+  array.init v197, 2, v194
+  v198 = const 0
+  site.set s10
+  v199 = call f1(v197, v198)
+  call.runtime puts_i64(v199)
+  ret
+s0: tests/programs/array_prelude.rb:5 <main>
+s1: tests/programs/array_prelude.rb:6 <main>
+s2: tests/programs/array_prelude.rb:7 Array#count < tests/programs/array_prelude.rb:7 <main>
+s3: tests/programs/array_prelude.rb:8 Array#count < tests/programs/array_prelude.rb:8 <main>
+s4: tests/programs/array_prelude.rb:9 <main>
+s5: tests/programs/array_prelude.rb:10 Integer#* < tests/programs/array_prelude.rb:10 block in <main> < tests/programs/array_prelude.rb:10 Array#sum < tests/programs/array_prelude.rb:10 <main>
+s6: tests/programs/array_prelude.rb:10 Array#sum < tests/programs/array_prelude.rb:10 <main>
+s7: tests/programs/array_prelude.rb:11 Array#sum < tests/programs/array_prelude.rb:11 <main>
+s8: tests/programs/array_prelude.rb:15 Array#find_index < tests/programs/array_prelude.rb:15 <main>
+s9: tests/programs/array_prelude.rb:16 Array#find_index < tests/programs/array_prelude.rb:16 <main>
+s10: tests/programs/array_prelude.rb:21 <main>
+}
+fn prelude_around {
+b0(v0: Ptr, v1: I64):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v0, v1, v0, v2)
+b1(v8: I64, v4: Ptr, v5: I64, v6: Ptr, v7: I64):
+  v9 = array.len v0
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
+b2:
+  v11 = array.get v0, v8
+  v12 = const 0
+  v13 = const 0
+  jump b4(v13, v4, v5, v6, v7, v11, v11, v4, v12)
+b3:
+  jump b14(v7)
+b4(v22: I64, v14: Ptr, v15: I64, v16: Ptr, v17: I64, v18: I64, v19: I64, v20: Ptr, v21: I64):
+  v23 = array.len v4
+  v24 = icmp.slt v22, v23
+  br v24, b5, b6
+b5:
+  v25 = array.get v4, v22
+  v27 = iadd.ovf v25, v19 else b7
+  v28 = iadd.ovf v27, v15 else b7
+  v29 = const 0
+  v30 = icmp.eq v28, v29
+  br v30, b8, b9
+b6:
+  jump b12(v21)
+b7:
+  v26 = const s0
+  call.runtime integer_overflow(v26)
+  unreachable
+b8:
+  v31 = const 1
+  v33 = iadd.ovf v21, v31 else b10
+  jump b11(v33)
+b9:
+  jump b11(v21)
+b10:
+  v32 = const s1
+  call.runtime integer_overflow(v32)
+  unreachable
+b11(v34: I64):
+  v35 = const 1
+  v36 = iadd.nsw v22, v35
+  jump b4(v36, v14, v15, v16, v17, v18, v19, v20, v34)
+b12(v37: I64):
+  v39 = iadd.ovf v7, v37 else b13
+  v40 = const 1
+  v41 = iadd.nsw v8, v40
+  jump b1(v41, v14, v15, v16, v39)
+b13:
+  v38 = const s2
+  call.runtime integer_overflow(v38)
+  unreachable
+b14(v42: I64):
+  ret v42
+s0: tests/programs/array_prelude.rb:19 Integer#+ < tests/programs/array_prelude.rb:19 block (2 levels) in Object#prelude_around < tests/programs/array_prelude.rb:19 Array#count < tests/programs/array_prelude.rb:19 block in Object#prelude_around < tests/programs/array_prelude.rb:19 Array#sum < tests/programs/array_prelude.rb:19 Object#prelude_around
+s1: tests/programs/array_prelude.rb:19 Array#count < tests/programs/array_prelude.rb:19 block in Object#prelude_around < tests/programs/array_prelude.rb:19 Array#sum < tests/programs/array_prelude.rb:19 Object#prelude_around
+s2: tests/programs/array_prelude.rb:19 Array#sum < tests/programs/array_prelude.rb:19 Object#prelude_around
+}
+extern fn __array_count_of()
+extern fn __array_count_by()
+fn __array_sum {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v2, v1)
+b1(v4: I64, v3: I64):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v9 = iadd.ovf v3, v7 else b4
+  v10 = const 1
+  v11 = iadd.nsw v4, v10
+  jump b1(v11, v9)
+b3:
+  ret v3
+b4:
+  v8 = const s0
+  call.runtime integer_overflow(v8)
+  unreachable
+s0: tests/programs/array_prelude.rb:34 Array#sum
+}
+extern fn __array_sum_by()
+extern fn __array_any?()
+extern fn __array_all?()
+extern fn __array_none?()
+extern fn __array_find_index()
+fn __array_count_of[Integer] {
+b0(v0: Ptr, v1: I64):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v2)
+b1(v5: I64, v4: I64):
+  v6 = array.len v0
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v0, v5
+  v9 = icmp.eq v8, v1
+  br v9, b4, b5
+b3:
+  ret v4
+b4:
+  v10 = const 1
+  v12 = iadd.ovf v4, v10 else b6
+  jump b7(v12)
+b5:
+  jump b7(v4)
+b6:
+  v11 = const s0
+  call.runtime integer_overflow(v11)
+  unreachable
+b7(v13: I64):
+  v14 = const 1
+  v15 = iadd.nsw v5, v14
+  jump b1(v15, v13)
+s0: tests/programs/array_prelude.rb:24 Array#count
+}
+fn __array_count_of[String] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v2)
+b1(v5: I64, v4: I64):
+  v6 = array.len v0
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v0, v5
+  v9 = call.runtime str_eq(v8, v1)
+  br v9, b4, b5
+b3:
+  ret v4
+b4:
+  v10 = const 1
+  v12 = iadd.ovf v4, v10 else b6
+  jump b7(v12)
+b5:
+  jump b7(v4)
+b6:
+  v11 = const s0
+  call.runtime integer_overflow(v11)
+  unreachable
+b7(v13: I64):
+  v14 = const 1
+  v15 = iadd.nsw v5, v14
+  jump b1(v15, v13)
+s0: tests/programs/array_prelude.rb:24 Array#count
+}
+fn __array_count_by[Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v0, v2)
+b1(v6: I64, v4: Ptr, v5: I64):
+  v7 = array.len v0
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
+b2:
+  v9 = array.get v0, v6
+  v10 = closure.get v1, 16
+  site.set s0
+  v11 = call.indirect v10(v1, v9)
+  br v11, b4, b5
+b3:
+  ret v5
+b4:
+  v12 = const 1
+  v14 = iadd.ovf v5, v12 else b6
+  jump b7(v14)
+b5:
+  jump b7(v5)
+b6:
+  v13 = const s0
+  call.runtime integer_overflow(v13)
+  unreachable
+b7(v15: I64):
+  v16 = const 1
+  v17 = iadd.nsw v6, v16
+  jump b1(v17, v4, v15)
+s0: tests/programs/array_prelude.rb:29 Array#count
+}
+fn __array_count_by[Float] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v0, v2)
+b1(v6: I64, v4: Ptr, v5: I64):
+  v7 = array.len v0
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
+b2:
+  v9 = array.get v0, v6
+  v10 = closure.get v1, 16
+  site.set s0
+  v11 = call.indirect v10(v1, v9)
+  br v11, b4, b5
+b3:
+  ret v5
+b4:
+  v12 = const 1
+  v14 = iadd.ovf v5, v12 else b6
+  jump b7(v14)
+b5:
+  jump b7(v5)
+b6:
+  v13 = const s0
+  call.runtime integer_overflow(v13)
+  unreachable
+b7(v15: I64):
+  v16 = const 1
+  v17 = iadd.nsw v6, v16
+  jump b1(v17, v4, v15)
+s0: tests/programs/array_prelude.rb:29 Array#count
+}
+fn __array_sum_by[Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v0, v2)
+b1(v6: I64, v4: Ptr, v5: I64):
+  v7 = array.len v0
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
+b2:
+  v9 = array.get v0, v6
+  v10 = closure.get v1, 16
+  site.set s0
+  v11 = call.indirect v10(v1, v9)
+  v13 = iadd.ovf v5, v11 else b4
+  v14 = const 1
+  v15 = iadd.nsw v6, v14
+  jump b1(v15, v4, v13)
+b3:
+  ret v5
+b4:
+  v12 = const s0
+  call.runtime integer_overflow(v12)
+  unreachable
+s0: tests/programs/array_prelude.rb:39 Array#sum
+}
+fn __array_sum_by[String] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v0, v2)
+b1(v6: I64, v4: Ptr, v5: I64):
+  v7 = array.len v0
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
+b2:
+  v9 = array.get v0, v6
+  v10 = closure.get v1, 16
+  site.set s0
+  v11 = call.indirect v10(v1, v9)
+  v13 = iadd.ovf v5, v11 else b4
+  v14 = const 1
+  v15 = iadd.nsw v6, v14
+  jump b1(v15, v4, v13)
+b3:
+  ret v5
+b4:
+  v12 = const s0
+  call.runtime integer_overflow(v12)
+  unreachable
+s0: tests/programs/array_prelude.rb:39 Array#sum
+}
+fn __array_any?[Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  v9 = call.indirect v8(v1, v7)
+  br v9, b4, b5
+b3:
+  v13 = const false
+  ret v13
+b4:
+  v10 = const true
+  ret v10
+b5:
+  jump b7
+b6:
+  unreachable
+b7:
+  v11 = const 1
+  v12 = iadd.nsw v4, v11
+  jump b1(v12, v3)
+s0: tests/programs/array_prelude.rb:43 Array#any?
+}
+fn __array_all?[Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  v9 = call.indirect v8(v1, v7)
+  br v9, b4, b5
+b3:
+  v13 = const true
+  ret v13
+b4:
+  jump b7
+b5:
+  v10 = const false
+  ret v10
+b6:
+  unreachable
+b7:
+  v11 = const 1
+  v12 = iadd.nsw v4, v11
+  jump b1(v12, v3)
+s0: tests/programs/array_prelude.rb:47 Array#all?
+}
+fn __array_none?[Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  jump b1(v2, v0)
+b1(v4: I64, v3: Ptr):
+  v5 = array.len v0
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = array.get v0, v4
+  v8 = closure.get v1, 16
+  site.set s0
+  v9 = call.indirect v8(v1, v7)
+  br v9, b4, b5
+b3:
+  v13 = const true
+  ret v13
+b4:
+  v10 = const false
+  ret v10
+b5:
+  jump b7
+b6:
+  unreachable
+b7:
+  v11 = const 1
+  v12 = iadd.nsw v4, v11
+  jump b1(v12, v3)
+s0: tests/programs/array_prelude.rb:51 Array#none?
+}
+fn __array_find_index[Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = const 0
+  v3 = const 0
+  jump b1(v3, v0, v2)
+b1(v6: I64, v4: Ptr, v5: I64):
+  v7 = array.len v0
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
+b2:
+  v9 = array.get v0, v6
+  v10 = closure.get v1, 16
+  site.set s0
+  v11 = call.indirect v10(v1, v9)
+  br v11, b4, b5
+b3:
+  v18 = const nil
+  ret v18
+b4:
+  v12 = box.int v5
+  ret v12
+b5:
+  jump b7
+b6:
+  unreachable
+b7:
+  v13 = const 1
+  v15 = iadd.ovf v5, v13 else b8
+  v16 = const 1
+  v17 = iadd.nsw v6, v16
+  jump b1(v17, v4, v15)
+b8:
+  v14 = const s0
+  call.runtime integer_overflow(v14)
+  unreachable
+s0: tests/programs/array_prelude.rb:56 Array#find_index
+}

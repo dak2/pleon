@@ -1,0 +1,3 @@
+class Object
+  def prelude_around: (Array[Integer] offsets, Integer x) -> Integer
+end
