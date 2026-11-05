@@ -893,7 +893,7 @@ pub unsafe extern "C" fn pleon_rt_exc_with_message(
 /// # Safety
 /// `msg` must be a live string; `site` and `frame` as for `crate::raise_at`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_nil_error(
+pub unsafe extern "C" fn pleon_rt_raise_kind(
     kind: i64,
     msg: *const crate::RString,
     site: *const Site,

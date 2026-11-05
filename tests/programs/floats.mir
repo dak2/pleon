@@ -290,180 +290,188 @@ b46(v154: I64):
   v166 = fcmp.olt v164, v165
   br v166, b47, b48
 b47:
-  v167 = const s10
-  call.runtime math_domain(v167)
+  v167 = const 6
+  v168 = const "Numerical argument is out of domain - sqrt"
+  v169 = const s10
+  call.runtime raise_kind(v167, v168, v169)
   unreachable
 b48:
-  v168 = fsqrt v164
-  call.runtime puts_f64(v168)
-  v169 = const 16
-  v170 = itof v169
-  v171 = const 0.0
-  v172 = fcmp.olt v170, v171
-  br v172, b49, b50
+  v170 = const 0.0
+  v171 = fadd v164, v170
+  v172 = fsqrt v171
+  call.runtime puts_f64(v172)
+  v173 = const 16
+  v174 = itof v173
+  v175 = const 0.0
+  v176 = fcmp.olt v174, v175
+  br v176, b49, b50
 b49:
-  v173 = const s11
-  call.runtime math_domain(v173)
+  v177 = const 6
+  v178 = const "Numerical argument is out of domain - sqrt"
+  v179 = const s11
+  call.runtime raise_kind(v177, v178, v179)
   unreachable
 b50:
-  v174 = fsqrt v170
-  call.runtime puts_f64(v174)
-  v175 = const "v="
-  v176 = const 0.5
-  v177 = const " n="
-  v178 = const 2
-  v179 = const 5
-  v180 = call.runtime strbuf_new(v179)
-  call.runtime strbuf_push_str(v180, v175)
-  call.runtime strbuf_push_float(v180, v176)
-  call.runtime strbuf_push_str(v180, v177)
-  call.runtime strbuf_push_int(v180, v178)
-  v181 = call.runtime strbuf_finish(v180)
-  call.runtime puts_str(v181)
-  v182 = const 2.25
-  v183 = call.runtime float_to_s(v182)
-  v184 = const "!"
-  v185 = call.runtime str_concat(v183, v184)
-  call.runtime puts_str(v185)
-  v186 = const 0.0
-  v187 = const 1.5
-  v188 = const 32
-  v189 = const 38
-  v190 = const class []
-  v191 = call.runtime alloc(v188, v189, v190)
+  v180 = const 0.0
+  v181 = fadd v174, v180
+  v182 = fsqrt v181
+  call.runtime puts_f64(v182)
+  v183 = const "v="
+  v184 = const 0.5
+  v185 = const " n="
+  v186 = const 2
+  v187 = const 5
+  v188 = call.runtime strbuf_new(v187)
+  call.runtime strbuf_push_str(v188, v183)
+  call.runtime strbuf_push_float(v188, v184)
+  call.runtime strbuf_push_str(v188, v185)
+  call.runtime strbuf_push_int(v188, v186)
+  v189 = call.runtime strbuf_finish(v188)
+  call.runtime puts_str(v189)
+  v190 = const 2.25
+  v191 = call.runtime float_to_s(v190)
+  v192 = const "!"
+  v193 = call.runtime str_concat(v191, v192)
+  call.runtime puts_str(v193)
+  v194 = const 0.0
+  v195 = const 1.5
+  v196 = const 32
+  v197 = const 38
+  v198 = const class []
+  v199 = call.runtime alloc(v196, v197, v198)
   site.set s12
-  call f1(v191, v186, v187)
-  v192 = const 3
-  v193 = const 0
-  jump b51(v193)
-b51(v194: I64):
-  v195 = icmp.slt v194, v192
-  br v195, b52, b53
+  call f1(v199, v194, v195)
+  v200 = const 3
+  v201 = const 0
+  jump b51(v201)
+b51(v202: I64):
+  v203 = icmp.slt v202, v200
+  br v203, b52, b53
 b52:
-  v196 = const 0.5
+  v204 = const 0.5
   site.set s13
-  v197 = call f2(v191, v196)
-  v198 = const 1
-  v199 = iadd.nsw v194, v198
-  jump b51(v199)
+  v205 = call f2(v199, v204)
+  v206 = const 1
+  v207 = iadd.nsw v202, v206
+  jump b51(v207)
 b53:
   site.set s14
-  v200 = call f3(v191)
-  call.runtime puts_f64(v200)
-  v201 = const 0.1
-  v202 = const 0.0
-  jump b54(v201, v202)
-b54(v203: F64, v204: F64):
-  v205 = const 1.0
-  v206 = fcmp.olt v203, v205
-  br v206, b55, b56
+  v208 = call f3(v199)
+  call.runtime puts_f64(v208)
+  v209 = const 0.1
+  v210 = const 0.0
+  jump b54(v209, v210)
+b54(v211: F64, v212: F64):
+  v213 = const 1.0
+  v214 = fcmp.olt v211, v213
+  br v214, b55, b56
 b55:
-  v207 = fadd v204, v203
-  v208 = const 0.1
-  v209 = fadd v203, v208
-  jump b54(v209, v207)
+  v215 = fadd v212, v211
+  v216 = const 0.1
+  v217 = fadd v211, v216
+  jump b54(v217, v215)
 b56:
-  call.runtime puts_f64(v204)
-  v210 = const 9007199254740993
-  v211 = const 9007199254740992.0
-  v212 = const -9007199254740992
-  v213 = const 9007199254740992
-  v215 = icmp.sge v210, v212
-  br v215, b57, b59
+  call.runtime puts_f64(v212)
+  v218 = const 9007199254740993
+  v219 = const 9007199254740992.0
+  v220 = const -9007199254740992
+  v221 = const 9007199254740992
+  v223 = icmp.sge v218, v220
+  br v223, b57, b59
 b57:
-  v216 = icmp.sle v210, v213
-  br v216, b58, b59
+  v224 = icmp.sle v218, v221
+  br v224, b58, b59
 b58:
-  v217 = itof v210
-  v218 = fcmp.ogt v217, v211
-  jump b60(v218)
+  v225 = itof v218
+  v226 = fcmp.ogt v225, v219
+  jump b60(v226)
 b59:
-  v219 = call.runtime int_float_cmp(v210, v211)
-  v220 = const 1
-  v221 = icmp.eq v219, v220
-  jump b60(v221)
-b60(v214: I8):
-  call.runtime puts_bool(v214)
-  v222 = const 9007199254740993
-  v223 = const 9007199254740992.0
-  v224 = const -9007199254740992
-  v225 = const 9007199254740992
-  v227 = icmp.sge v222, v224
-  br v227, b61, b63
+  v227 = call.runtime int_float_cmp(v218, v219)
+  v228 = const 1
+  v229 = icmp.eq v227, v228
+  jump b60(v229)
+b60(v222: I8):
+  call.runtime puts_bool(v222)
+  v230 = const 9007199254740993
+  v231 = const 9007199254740992.0
+  v232 = const -9007199254740992
+  v233 = const 9007199254740992
+  v235 = icmp.sge v230, v232
+  br v235, b61, b63
 b61:
-  v228 = icmp.sle v222, v225
-  br v228, b62, b63
+  v236 = icmp.sle v230, v233
+  br v236, b62, b63
 b62:
-  v229 = itof v222
-  v230 = fcmp.olt v229, v223
-  jump b64(v230)
+  v237 = itof v230
+  v238 = fcmp.olt v237, v231
+  jump b64(v238)
 b63:
-  v231 = call.runtime int_float_cmp(v222, v223)
-  v232 = const -1
-  v233 = icmp.eq v231, v232
-  jump b64(v233)
-b64(v226: I8):
-  call.runtime puts_bool(v226)
-  v234 = const 9223372036854775807
-  v235 = const 9.3e18
-  v236 = const -9007199254740992
-  v237 = const 9007199254740992
-  v239 = icmp.sge v234, v236
-  br v239, b65, b67
+  v239 = call.runtime int_float_cmp(v230, v231)
+  v240 = const -1
+  v241 = icmp.eq v239, v240
+  jump b64(v241)
+b64(v234: I8):
+  call.runtime puts_bool(v234)
+  v242 = const 9223372036854775807
+  v243 = const 9.3e18
+  v244 = const -9007199254740992
+  v245 = const 9007199254740992
+  v247 = icmp.sge v242, v244
+  br v247, b65, b67
 b65:
-  v240 = icmp.sle v234, v237
-  br v240, b66, b67
+  v248 = icmp.sle v242, v245
+  br v248, b66, b67
 b66:
-  v241 = itof v234
-  v242 = fcmp.olt v241, v235
-  jump b68(v242)
+  v249 = itof v242
+  v250 = fcmp.olt v249, v243
+  jump b68(v250)
 b67:
-  v243 = call.runtime int_float_cmp(v234, v235)
-  v244 = const -1
-  v245 = icmp.eq v243, v244
-  jump b68(v245)
-b68(v238: I8):
-  call.runtime puts_bool(v238)
-  v246 = const -9223372036854775807
-  v247 = const -9.3e18
-  v248 = const -9007199254740992
-  v249 = const 9007199254740992
-  v251 = icmp.sge v246, v248
-  br v251, b69, b71
+  v251 = call.runtime int_float_cmp(v242, v243)
+  v252 = const -1
+  v253 = icmp.eq v251, v252
+  jump b68(v253)
+b68(v246: I8):
+  call.runtime puts_bool(v246)
+  v254 = const -9223372036854775807
+  v255 = const -9.3e18
+  v256 = const -9007199254740992
+  v257 = const 9007199254740992
+  v259 = icmp.sge v254, v256
+  br v259, b69, b71
 b69:
-  v252 = icmp.sle v246, v249
-  br v252, b70, b71
+  v260 = icmp.sle v254, v257
+  br v260, b70, b71
 b70:
-  v253 = itof v246
-  v254 = fcmp.ogt v253, v247
-  jump b72(v254)
+  v261 = itof v254
+  v262 = fcmp.ogt v261, v255
+  jump b72(v262)
 b71:
-  v255 = call.runtime int_float_cmp(v246, v247)
-  v256 = const 1
-  v257 = icmp.eq v255, v256
-  jump b72(v257)
-b72(v250: I8):
-  call.runtime puts_bool(v250)
-  v258 = const 9007199254740992.0
-  v259 = const 9007199254740993
-  v260 = const -9007199254740992
-  v261 = const 9007199254740992
-  v263 = icmp.sge v259, v260
-  br v263, b73, b75
+  v263 = call.runtime int_float_cmp(v254, v255)
+  v264 = const 1
+  v265 = icmp.eq v263, v264
+  jump b72(v265)
+b72(v258: I8):
+  call.runtime puts_bool(v258)
+  v266 = const 9007199254740992.0
+  v267 = const 9007199254740993
+  v268 = const -9007199254740992
+  v269 = const 9007199254740992
+  v271 = icmp.sge v267, v268
+  br v271, b73, b75
 b73:
-  v264 = icmp.sle v259, v261
-  br v264, b74, b75
+  v272 = icmp.sle v267, v269
+  br v272, b74, b75
 b74:
-  v265 = itof v259
-  v266 = fcmp.ogt v265, v258
-  jump b76(v266)
+  v273 = itof v267
+  v274 = fcmp.ogt v273, v266
+  jump b76(v274)
 b75:
-  v267 = call.runtime int_float_cmp(v259, v258)
-  v268 = const 1
-  v269 = icmp.eq v267, v268
-  jump b76(v269)
-b76(v262: I8):
-  call.runtime puts_bool(v262)
+  v275 = call.runtime int_float_cmp(v267, v266)
+  v276 = const 1
+  v277 = icmp.eq v275, v276
+  jump b76(v277)
+b76(v270: I8):
+  call.runtime puts_bool(v270)
   ret
 s0: tests/programs/floats.rb:25 Float#% < tests/programs/floats.rb:25 <main>
 s1: tests/programs/floats.rb:26 Float#% < tests/programs/floats.rb:26 <main>

@@ -33,7 +33,7 @@ b3:
   v15 = const 12
   v16 = const "nil can't be coerced into Integer"
   v17 = const s0
-  call.runtime nil_error(v15, v16, v17)
+  call.runtime raise_kind(v15, v16, v17)
   unreachable
 s0: tests/programs/element_bit_op.rb:2 Array#[] < tests/programs/element_bit_op.rb:2 <main>
 s1: tests/programs/element_bit_op.rb:3 Array#[] < tests/programs/element_bit_op.rb:3 <main>

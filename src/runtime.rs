@@ -36,8 +36,7 @@ pub mod kernel;
 
 pub use exc::{EXC_KINDS, ExcKind};
 use exc::{
-    KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_MATH_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION,
-    raise_kind,
+    KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_RANGE, KIND_ZERO_DIVISION, raise_kind,
 };
 
 pub use hash::RHash;
@@ -1121,15 +1120,6 @@ pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
         std::cmp::Ordering::Equal if f < t => 1,
         std::cmp::Ordering::Equal => 0,
     }
-}
-
-/// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_math_domain(site: *const Site, frame: *const NativeFrame) {
-    let msg = format_args!("Numerical argument is out of domain - sqrt");
-    // SAFETY: the caller passes its site and frame.
-    unsafe { raise_kind(site, frame, KIND_MATH_DOMAIN, msg) }
 }
 
 // Not a value the caller may use: after a raise it only tests for one.

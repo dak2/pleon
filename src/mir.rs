@@ -76,7 +76,6 @@ pub enum RuntimeFn {
     FloatToIError,
     IntFloatCmp,
     StrBufPushFloat,
-    MathDomain,
     SymToS,
     HashNew,
     HashFind,
@@ -113,14 +112,14 @@ pub enum RuntimeFn {
     InspectTagged,
     NoMatch,
     InspectRest,
-    NilError,
+    RaiseKind,
     Argv,
     IntegerOf,
     IntegerOfStr,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 69;
+    pub const COUNT: usize = 68;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -152,7 +151,6 @@ impl RuntimeFn {
             RuntimeFn::FloatToIError => "pleon_rt_float_to_i_error",
             RuntimeFn::IntFloatCmp => "pleon_rt_int_float_cmp",
             RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
-            RuntimeFn::MathDomain => "pleon_rt_math_domain",
             RuntimeFn::SymToS => "pleon_rt_sym_to_s",
             RuntimeFn::HashNew => "pleon_rt_hash_new",
             RuntimeFn::HashFind => "pleon_rt_hash_find",
@@ -189,7 +187,7 @@ impl RuntimeFn {
             RuntimeFn::InspectTagged => "pleon_rt_inspect_tagged",
             RuntimeFn::NoMatch => "pleon_rt_no_match",
             RuntimeFn::InspectRest => "pleon_rt_inspect_rest",
-            RuntimeFn::NilError => "pleon_rt_nil_error",
+            RuntimeFn::RaiseKind => "pleon_rt_raise_kind",
             RuntimeFn::Argv => "pleon_rt_argv",
             RuntimeFn::IntegerOf => "pleon_rt_integer_of",
             RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
@@ -201,10 +199,9 @@ impl RuntimeFn {
         let sig = Sig::new;
         match self {
             RuntimeFn::Init | RuntimeFn::Shutdown => sig(&[], None),
-            RuntimeFn::IntegerOverflow
-            | RuntimeFn::ZeroDivision
-            | RuntimeFn::NegativeSize
-            | RuntimeFn::MathDomain => sig(&[], None).raises(),
+            RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
+                sig(&[], None).raises()
+            }
             RuntimeFn::PutsF64 => sig(&[F64], None),
             RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
             RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
@@ -261,7 +258,7 @@ impl RuntimeFn {
             RuntimeFn::InspectObj => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::InspectTagged => sig(&[Tagged], Some(Ptr)),
             RuntimeFn::NoMatch => sig(&[Ptr, Ptr, I64], None).raises(),
-            RuntimeFn::NilError => sig(&[I64, Ptr], None).raises(),
+            RuntimeFn::RaiseKind => sig(&[I64, Ptr], None).raises(),
             RuntimeFn::Argv => sig(&[], Some(Ptr)).effects(Effects::ReadOnly),
             RuntimeFn::IntegerOf => sig(&[Tagged], Some(I64)).site(),
             RuntimeFn::IntegerOfStr => sig(&[Ptr], Some(I64)).site(),
@@ -295,7 +292,6 @@ impl RuntimeFn {
                 | RuntimeFn::FloatToIError
                 | RuntimeFn::IntFloatCmp
                 | RuntimeFn::StrBufPushFloat
-                | RuntimeFn::MathDomain
                 | RuntimeFn::HashFind
                 | RuntimeFn::HashFindObj
                 | RuntimeFn::HashInsert
@@ -304,7 +300,7 @@ impl RuntimeFn {
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::NoMatch
-                | RuntimeFn::NilError
+                | RuntimeFn::RaiseKind
                 | RuntimeFn::IntegerOf
                 | RuntimeFn::IntegerOfStr
                 | RuntimeFn::Argv
@@ -355,7 +351,7 @@ impl RuntimeFn {
             | RuntimeFn::IntegerOfStr => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch => &[0],
-            RuntimeFn::NilError => &[1],
+            RuntimeFn::RaiseKind => &[1],
             _ => &[],
         }
     }
@@ -409,7 +405,6 @@ impl RuntimeFn {
             RuntimeFn::IndexError => KIND_INDEX,
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
             RuntimeFn::StepError | RuntimeFn::NegativeSize => KIND_ARGUMENT,
-            RuntimeFn::MathDomain => KIND_MATH_DOMAIN,
             RuntimeFn::Exit | RuntimeFn::Abort => KIND_SYSTEM_EXIT,
             _ => return None,
         })
@@ -553,6 +548,9 @@ pub enum FOp {
     Div,
     // Not IEEE `frem`: floored, like Ruby's `Float#%`.
     Mod,
+    Pow,
+    Atan2,
+    Hypot,
 }
 
 impl FOp {
@@ -563,6 +561,9 @@ impl FOp {
             FOp::Mul => "fmul",
             FOp::Div => "fdiv",
             FOp::Mod => "fmod.floor",
+            FOp::Pow => "fpow",
+            FOp::Atan2 => "fatan2",
+            FOp::Hypot => "fhypot",
         }
     }
 }
@@ -576,10 +577,76 @@ pub enum FUn {
     // Not to even: half away from zero, like Ruby's `Float#round`.
     Round,
     Sqrt,
+    Cbrt,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asinh,
+    Acosh,
+    Atanh,
+    Exp,
+    Log,
+    Log2,
+    Log10,
 }
 
 impl FUn {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 23;
+
+    const MATH: [FUn; 18] = [
+        FUn::Sqrt,
+        FUn::Cbrt,
+        FUn::Sin,
+        FUn::Cos,
+        FUn::Tan,
+        FUn::Asin,
+        FUn::Acos,
+        FUn::Atan,
+        FUn::Sinh,
+        FUn::Cosh,
+        FUn::Tanh,
+        FUn::Asinh,
+        FUn::Acosh,
+        FUn::Atanh,
+        FUn::Exp,
+        FUn::Log,
+        FUn::Log2,
+        FUn::Log10,
+    ];
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            FUn::Neg => "fneg",
+            FUn::Abs => "llvm.fabs",
+            FUn::Floor => "llvm.floor",
+            FUn::Ceil => "llvm.ceil",
+            FUn::Round => "llvm.round",
+            FUn::Sqrt => "llvm.sqrt",
+            FUn::Cbrt => "cbrt",
+            FUn::Sin => "llvm.sin",
+            FUn::Cos => "llvm.cos",
+            FUn::Tan => "llvm.tan",
+            FUn::Asin => "llvm.asin",
+            FUn::Acos => "llvm.acos",
+            FUn::Atan => "llvm.atan",
+            FUn::Sinh => "llvm.sinh",
+            FUn::Cosh => "llvm.cosh",
+            FUn::Tanh => "llvm.tanh",
+            FUn::Asinh => "asinh",
+            FUn::Acosh => "acosh",
+            FUn::Atanh => "atanh",
+            FUn::Exp => "llvm.exp",
+            FUn::Log => "llvm.log",
+            FUn::Log2 => "llvm.log2",
+            FUn::Log10 => "llvm.log10",
+        }
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -589,6 +656,23 @@ impl FUn {
             FUn::Ceil => "fceil",
             FUn::Round => "fround",
             FUn::Sqrt => "fsqrt",
+            FUn::Cbrt => "fcbrt",
+            FUn::Sin => "fsin",
+            FUn::Cos => "fcos",
+            FUn::Tan => "ftan",
+            FUn::Asin => "fasin",
+            FUn::Acos => "facos",
+            FUn::Atan => "fatan",
+            FUn::Sinh => "fsinh",
+            FUn::Cosh => "fcosh",
+            FUn::Tanh => "ftanh",
+            FUn::Asinh => "fasinh",
+            FUn::Acosh => "facosh",
+            FUn::Atanh => "fatanh",
+            FUn::Exp => "fexp",
+            FUn::Log => "flog",
+            FUn::Log2 => "flog2",
+            FUn::Log10 => "flog10",
         }
     }
 }
@@ -4260,9 +4344,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             op(w.binary_operator().as_slice())
         } else {
             let call = node.as_call_node()?;
-            match self.table.calls.get(&NodeId::of(node)).map(|r| r.method) {
+            let resolved = self.table.calls.get(&NodeId::of(node));
+            match resolved.map(|r| r.method) {
                 Some(MethodId::ARRAY_NEW) => Labels::Fixed(&["Array#initialize", "Array.new"]),
-                Some(MethodId::MATH_SQRT) => Labels::Fixed(&["Math.sqrt"]),
+                Some(MethodId::MATH) => {
+                    let f = resolved.map_or(0, |r| r.overload >> 2);
+                    Labels::Fixed(std::slice::from_ref(&front::MATH_LABELS[f as usize]))
+                }
                 Some(MethodId::ARRAY_SET) | None => Labels::None,
                 Some(m) if self.shared.decl_of(m).is_some() => Labels::None,
                 Some(_) => match call.receiver() {
@@ -4451,7 +4539,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let (t, e) = self.split(is_nil);
         self.f.cold.insert(t);
         self.cur = t;
-        self.nil_error(nil);
+        self.raise_message(nil);
         self.push(Inst::Unreachable);
         self.cur = e;
         self.unbox(v, wide, narrow)
@@ -4841,7 +4929,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
-            Some(_) if front::is_math_sqrt(&call) => None,
+            Some(_) if front::math_fn(&call).is_some() => None,
             Some(r) => self.expr(&r),
             None if class_method => Some(self.self_val.expect("checked call inside a class")),
             None => None,
@@ -5933,7 +6021,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let miss = match (method, overload) {
             (MethodId::HASH_FETCH, 1) => Some(operands[2]),
             (MethodId::HASH_FETCH, _) if let Some(nil) = nil => {
-                self.nil_error(nil);
+                self.raise_message(nil);
                 self.live = false;
                 None
             }
@@ -6964,6 +7052,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(v) = self.numeric(method, overload, operands) {
             return Some(v);
         }
+        if method == MethodId::INTEGER_POW {
+            return Some(self.int_pow(operands[0], operands[1]));
+        }
         if method == MethodId::INTEGER_NEG {
             let a = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
             let (b, on_ovf) = (operands[0], self.ovf_block());
@@ -7124,7 +7215,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::FLOAT_ROUND => (FUn::Round, true),
             MethodId::FLOAT_TO_I => return Some(self.float_to_int(ops[0])),
             MethodId::INTEGER_TO_F => return Some(self.int_to_float(ops[0])),
-            MethodId::MATH_SQRT => return Some(self.sqrt(ops[0], overload)),
+            MethodId::MATH => return Some(self.math(ops, overload)),
             _ => return self.numeric_binary(method, overload, ops),
         };
         let a = ops[0];
@@ -7254,9 +7345,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn numeric_binary(&mut self, method: MethodId, overload: u32, ops: &[Value]) -> Option<Value> {
         use MethodId as M;
         let (float_recv, op) = match method {
-            M::FLOAT_ADD | M::FLOAT_SUB | M::FLOAT_MUL | M::FLOAT_DIV | M::FLOAT_MOD => {
-                (true, None)
-            }
+            M::FLOAT_ADD
+            | M::FLOAT_SUB
+            | M::FLOAT_MUL
+            | M::FLOAT_DIV
+            | M::FLOAT_MOD
+            | M::FLOAT_POW => (true, None),
             M::FLOAT_LT => (true, Some(CmpOp::Lt)),
             M::FLOAT_LE => (true, Some(CmpOp::Le)),
             M::FLOAT_GT => (true, Some(CmpOp::Gt)),
@@ -7264,9 +7358,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             M::FLOAT_EQ => (true, Some(CmpOp::Eq)),
             M::FLOAT_NE => (true, Some(CmpOp::Ne)),
             _ if overload != check::WITH_OTHER => return None,
-            M::INTEGER_ADD | M::INTEGER_SUB | M::INTEGER_MUL | M::INTEGER_DIV | M::INTEGER_MOD => {
-                (false, None)
-            }
+            M::INTEGER_ADD
+            | M::INTEGER_SUB
+            | M::INTEGER_MUL
+            | M::INTEGER_DIV
+            | M::INTEGER_MOD
+            | M::INTEGER_POW => (false, None),
             M::INTEGER_LT => (false, Some(CmpOp::Lt)),
             M::INTEGER_LE => (false, Some(CmpOp::Le)),
             M::INTEGER_GT => (false, Some(CmpOp::Gt)),
@@ -7294,6 +7391,47 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             M::FLOAT_SUB | M::INTEGER_SUB => FOp::Sub,
             M::FLOAT_MUL | M::INTEGER_MUL => FOp::Mul,
             M::FLOAT_DIV | M::INTEGER_DIV => FOp::Div,
+            M::FLOAT_POW | M::INTEGER_POW => {
+                // Not for an Integer exponent: only a fractional one makes a
+                // negative base's power Complex.
+                if !(mixed && float_recv) {
+                    let zero = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 });
+                    let negative = self.value(Repr::I8, |dst| Inst::FCmp {
+                        dst,
+                        op: CmpOp::Lt,
+                        a,
+                        b: zero,
+                    });
+                    let whole = self.value(Repr::F64, |dst| Inst::FUnary {
+                        dst,
+                        op: FUn::Floor,
+                        a: b,
+                    });
+                    let fraction = self.value(Repr::I8, |dst| Inst::FCmp {
+                        dst,
+                        op: CmpOp::Ne,
+                        a: b,
+                        b: whole,
+                    });
+                    let (check, join) = (self.f.new_block(), self.f.new_block());
+                    self.push(Inst::Branch {
+                        cond: negative,
+                        then_: Box::new((check, smallvec![])),
+                        else_: Box::new((join, smallvec![])),
+                    });
+                    self.cur = check;
+                    let msg = "a negative Float ** a fractional Float is a Complex, which is not supported yet";
+                    let raise =
+                        self.raise_message_block(pleon_runtime::exc::KIND_RANGE, msg.into());
+                    self.branch_to(fraction, raise);
+                    self.push(Inst::Jump {
+                        target: join,
+                        args: smallvec![],
+                    });
+                    self.cur = join;
+                }
+                FOp::Pow
+            }
             _ => {
                 // Not NaN like IEEE: Ruby raises for a zero divisor of `%`.
                 let zero = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 });
@@ -7315,26 +7453,259 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.value(Repr::F64, |dst| Inst::IToF { dst, a })
     }
 
-    fn sqrt(&mut self, x: Value, overload: u32) -> Value {
-        let a = if overload == check::WITH_OTHER {
-            self.int_to_float(x)
-        } else {
-            x
+    fn math(&mut self, ops: &[Value], overload: u32) -> Value {
+        let f = (overload >> 2) as usize;
+        let mut args: SmallVec<[Value; 2]> = SmallVec::new();
+        for (i, &x) in ops.iter().enumerate() {
+            let int = overload & (1 << i) != 0;
+            args.push(if int { self.int_to_float(x) } else { x });
+        }
+        if f >= front::MATH_UNARY {
+            let op = if f == front::MATH_UNARY {
+                FOp::Atan2
+            } else {
+                FOp::Hypot
+            };
+            let (a, b) = (args[0], args[1]);
+            return self.value(Repr::F64, |dst| Inst::FBin { dst, op, a, b });
+        }
+        let (op, mut a) = (FUn::MATH[f], args[0]);
+        // Not NaN like libm: CRuby raises outside the domain, and NaN passes.
+        let (lo, hi) = match op {
+            FUn::Sqrt | FUn::Log | FUn::Log2 | FUn::Log10 => (Some(0.0), None),
+            FUn::Asin | FUn::Acos | FUn::Atanh => (Some(-1.0), Some(1.0)),
+            FUn::Acosh => (Some(1.0), None),
+            _ => (None, None),
         };
-        let zero = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 });
-        let negative = self.value(Repr::I8, |dst| Inst::FCmp {
+        let mut raise = None;
+        for (bound, cmp) in [(lo, CmpOp::Lt), (hi, CmpOp::Gt)] {
+            let Some(val) = bound else {
+                continue;
+            };
+            let b = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val });
+            let out = self.value(Repr::I8, |dst| Inst::FCmp { dst, op: cmp, a, b });
+            let block = match raise {
+                Some(block) => block,
+                None => {
+                    let msg = format!(
+                        "Numerical argument is out of domain - {}",
+                        front::MATH_FNS[f]
+                    );
+                    let block =
+                        self.raise_message_block(pleon_runtime::exc::KIND_MATH_DOMAIN, msg.into());
+                    raise = Some(block);
+                    block
+                }
+            };
+            self.branch_to(out, block);
+        }
+        if op == FUn::Sqrt {
+            // Not llvm.sqrt(-0.0) alone: it is -0.0, and CRuby gives 0.0.
+            let zero = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 });
+            a = self.value(Repr::F64, |dst| Inst::FBin {
+                dst,
+                op: FOp::Add,
+                a,
+                b: zero,
+            });
+        }
+        self.value(Repr::F64, |dst| Inst::FUnary { dst, op, a })
+    }
+
+    // Not `raise_block`: the error's message is the caller's.
+    fn raise_message_block(&mut self, kind: usize, msg: Cow<'static, str>) -> BlockId {
+        let b = self.f.new_block();
+        let saved = std::mem::replace(&mut self.cur, b);
+        self.raise_message(&(kind, msg));
+        self.push(Inst::Unreachable);
+        self.cur = saved;
+        self.f.cold.insert(b);
+        b
+    }
+
+    // Not a runtime call: squaring in a loop lets LLVM unroll a constant
+    // exponent into multiplies.
+    fn int_pow(&mut self, a: Value, b: Value) -> Value {
+        let int = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+        let zero = int(self, 0);
+        let negative = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
             op: CmpOp::Lt,
+            a: b,
+            b: zero,
+        });
+        let (neg, head, done) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
+        let out = self.f.new_value(Repr::I64);
+        self.f.block_mut(done).params.push(out);
+        let one = int(self, 1);
+        self.push(Inst::Branch {
+            cond: negative,
+            then_: Box::new((neg, smallvec![])),
+            else_: Box::new((head, smallvec![one, a, b])),
+        });
+        self.f.cold.insert(neg);
+        self.cur = neg;
+        let zero_base = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
             a,
             b: zero,
         });
-        let raise = self.raise_block(RuntimeFn::MathDomain, None);
-        self.branch_to(negative, raise);
-        self.value(Repr::F64, |dst| Inst::FUnary {
+        let zero_div = self.zero_div_block();
+        self.branch_to(zero_base, zero_div);
+        // Not a Rational: CRuby answers 1 and -1 with an Integer.
+        let (one_blk, minus_one_blk) = (self.f.new_block(), self.f.new_block());
+        let is_one = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
-            op: FUn::Sqrt,
+            op: CmpOp::Eq,
             a,
-        })
+            b: one,
+        });
+        self.push(Inst::Branch {
+            cond: is_one,
+            then_: Box::new((one_blk, smallvec![])),
+            else_: Box::new((minus_one_blk, smallvec![])),
+        });
+        self.cur = one_blk;
+        self.push(Inst::Jump {
+            target: done,
+            args: smallvec![one],
+        });
+        self.cur = minus_one_blk;
+        let minus_one = int(self, -1);
+        let is_minus_one = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a,
+            b: minus_one,
+        });
+        let (sign_blk, rational) = (self.f.new_block(), self.f.new_block());
+        self.push(Inst::Branch {
+            cond: is_minus_one,
+            then_: Box::new((sign_blk, smallvec![])),
+            else_: Box::new((rational, smallvec![])),
+        });
+        self.cur = sign_blk;
+        let parity = self.value(Repr::I64, |dst| Inst::IBit {
+            dst,
+            op: BitOp::And,
+            a: b,
+            b: one,
+        });
+        let odd = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ne,
+            a: parity,
+            b: zero,
+        });
+        let sign = self.value(Repr::I64, |dst| Inst::Select {
+            dst,
+            cond: odd,
+            a: minus_one,
+            b: one,
+        });
+        self.push(Inst::Jump {
+            target: done,
+            args: smallvec![sign],
+        });
+        self.cur = rational;
+        let msg = "Integer ** a negative Integer is a Rational, which is not supported yet";
+        self.raise_message(&(pleon_runtime::exc::KIND_RANGE, Cow::Borrowed(msg)));
+        self.push(Inst::Unreachable);
+        let (r, x, e) = (
+            self.f.new_value(Repr::I64),
+            self.f.new_value(Repr::I64),
+            self.f.new_value(Repr::I64),
+        );
+        self.f.block_mut(head).params.extend([r, x, e]);
+        let step = self.f.new_block();
+        self.cur = head;
+        let zero = int(self, 0);
+        let finished = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a: e,
+            b: zero,
+        });
+        self.push(Inst::Branch {
+            cond: finished,
+            then_: Box::new((done, smallvec![r])),
+            else_: Box::new((step, smallvec![])),
+        });
+        self.cur = step;
+        let one = int(self, 1);
+        let bit = self.value(Repr::I64, |dst| Inst::IBit {
+            dst,
+            op: BitOp::And,
+            a: e,
+            b: one,
+        });
+        let zero = int(self, 0);
+        let odd = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ne,
+            a: bit,
+            b: zero,
+        });
+        let (mul, next) = (self.f.new_block(), self.f.new_block());
+        let r2 = self.f.new_value(Repr::I64);
+        self.f.block_mut(next).params.push(r2);
+        self.push(Inst::Branch {
+            cond: odd,
+            then_: Box::new((mul, smallvec![])),
+            else_: Box::new((next, smallvec![r])),
+        });
+        self.cur = mul;
+        let on_ovf = self.ovf_block();
+        let product = self.value(Repr::I64, |dst| Inst::IMulOvf {
+            dst,
+            a: r,
+            b: x,
+            on_ovf,
+        });
+        self.push(Inst::Jump {
+            target: next,
+            args: smallvec![product],
+        });
+        self.cur = next;
+        let one = int(self, 1);
+        let on_ovf = self.ovf_block();
+        let e2 = self.value(Repr::I64, |dst| Inst::IShift {
+            dst,
+            left: false,
+            a: e,
+            b: one,
+            on_ovf,
+        });
+        let zero = int(self, 0);
+        let last = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a: e2,
+            b: zero,
+        });
+        let square = self.f.new_block();
+        self.push(Inst::Branch {
+            cond: last,
+            then_: Box::new((done, smallvec![r2])),
+            else_: Box::new((square, smallvec![])),
+        });
+        self.cur = square;
+        // Not a false overflow: a later bit multiplies this square into the
+        // result, which is at least as large unless the base is 0 or ±1.
+        let on_ovf = self.ovf_block();
+        let x2 = self.value(Repr::I64, |dst| Inst::IMulOvf {
+            dst,
+            a: x,
+            b: x,
+            on_ovf,
+        });
+        self.push(Inst::Jump {
+            target: head,
+            args: smallvec![r2, x2, e2],
+        });
+        self.cur = done;
+        out
     }
 
     fn int_float_cmp(&mut self, i: Value, f: Value, op: CmpOp) -> Value {
@@ -7408,7 +7779,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.checked_index_or(arr, index, site, None)
     }
 
-    fn nil_error(&mut self, &(kind, ref msg): &(usize, Cow<'static, str>)) {
+    fn raise_message(&mut self, &(kind, ref msg): &(usize, Cow<'static, str>)) {
         let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
             val: kind as i64,
@@ -7418,7 +7789,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let args = self.sited(smallvec![kind, msg]);
         self.push(Inst::CallRuntime {
             dst: None,
-            func: RuntimeFn::NilError,
+            func: RuntimeFn::RaiseKind,
             args,
         });
     }
@@ -7470,7 +7841,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         self.cur = outside;
         match nil {
-            Some(nil) => self.nil_error(nil),
+            Some(nil) => self.raise_message(nil),
             None => {
                 let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
                 self.push(Inst::CallRuntime {
@@ -9425,6 +9796,15 @@ pub mod tests {
 
     use super::*;
 
+    #[test]
+    fn math_tables_agree() {
+        assert_eq!(front::MATH_FNS.len(), front::MATH_LABELS.len());
+        assert_eq!(FUn::MATH.len(), front::MATH_UNARY);
+        for (name, label) in front::MATH_FNS.iter().zip(front::MATH_LABELS) {
+            assert_eq!(label, format!("Math.{name}"));
+        }
+    }
+
     const ALL_RUNTIME_FNS: [RuntimeFn; RuntimeFn::COUNT] = [
         RuntimeFn::Init,
         RuntimeFn::Shutdown,
@@ -9454,7 +9834,6 @@ pub mod tests {
         RuntimeFn::FloatToIError,
         RuntimeFn::IntFloatCmp,
         RuntimeFn::StrBufPushFloat,
-        RuntimeFn::MathDomain,
         RuntimeFn::SymToS,
         RuntimeFn::HashNew,
         RuntimeFn::HashFind,
@@ -9490,7 +9869,7 @@ pub mod tests {
         RuntimeFn::InspectObj,
         RuntimeFn::InspectTagged,
         RuntimeFn::NoMatch,
-        RuntimeFn::NilError,
+        RuntimeFn::RaiseKind,
         RuntimeFn::InspectRest,
         RuntimeFn::Argv,
         RuntimeFn::IntegerOf,
