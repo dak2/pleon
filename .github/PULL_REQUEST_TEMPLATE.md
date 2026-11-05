@@ -1,3 +1,4 @@
+<!-- Keep every section concise. -->
 ## Why
 
 ## What
