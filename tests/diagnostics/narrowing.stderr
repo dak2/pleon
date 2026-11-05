@@ -1,5 +1,3 @@
 tests/diagnostics/narrowing.rb:9:5: error: condition must be bool, got Integer?
-tests/diagnostics/narrowing.rb:12:8: error: undefined method `+` for Integer?
-tests/diagnostics/narrowing.rb:16:8: error: undefined method `+` for Integer?
 tests/diagnostics/narrowing.rb:18:6: error: `is_a?(Regexp)` is not supported
 tests/diagnostics/narrowing.rb:19:4: error: condition must be bool, got Integer

@@ -1,0 +1,2 @@
+tests/programs/nil_return.rb:8:in 'Object#at_least_one': `at_least_one` must return Integer, got nil (TypeError)
+	from tests/programs/nil_return.rb:19:in '<main>'

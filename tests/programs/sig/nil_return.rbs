@@ -1,0 +1,5 @@
+class Object
+  def ret_maybe: (Integer n) -> Integer?
+  def at_least_one: (Integer n) -> Integer
+  def explicit: (Integer n) -> Integer
+end

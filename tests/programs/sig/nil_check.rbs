@@ -1,0 +1,3 @@
+class Object
+  def check_maybe: (Integer n) -> Integer?
+end
