@@ -12,7 +12,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[path = "runtime/gc.rs"]
 mod gc;
 
-pub use gc::{FLAG_MARK, Frame, pleon_gc_top};
+pub use gc::{FLAG_MARK, Frame, pleon_gc_top, pleon_rt_gc_root};
 
 #[path = "runtime/hash.rs"]
 pub mod hash;

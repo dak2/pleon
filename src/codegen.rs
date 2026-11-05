@@ -457,6 +457,8 @@ struct Unit<'ctx, 'm> {
     nomerge: Attribute,
     invariant_load: (u32, MetadataValue<'ctx>),
     argv: Option<ArgvLoad<'ctx>>,
+    array_ptr: ArrayPtr<'ctx>,
+    const_slots: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
     len_range: (u32, MetadataValue<'ctx>),
     frame_address: Option<FunctionValue<'ctx>>,
     di: Option<Di<'ctx>>,
@@ -474,11 +476,16 @@ struct Di<'ctx> {
 }
 
 #[derive(Clone, Copy)]
-struct ArgvLoad<'ctx> {
-    global: GlobalValue<'ctx>,
+struct ArrayPtr<'ctx> {
     nonnull: u32,
     align: (u32, MetadataValue<'ctx>),
     deref: (u32, MetadataValue<'ctx>),
+}
+
+#[derive(Clone, Copy)]
+struct ArgvLoad<'ctx> {
+    global: GlobalValue<'ctx>,
+    array: ArrayPtr<'ctx>,
 }
 
 #[derive(Clone, Copy)]
@@ -575,6 +582,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
             nomerge: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nomerge"), 0),
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
+            array_ptr: Self::array_ptr_meta(ctx),
+            const_slots: FxHashMap::default(),
             argv: None,
             len_range: (
                 ctx.get_kind_id("range"),
@@ -1011,14 +1020,21 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if let Some(a) = self.argv {
             return a;
         }
-        let ctx = self.ctx;
-        let i64t = ctx.i64_type();
         let global = (self.module)
             .get_global("pleon_argv")
             .unwrap_or_else(|| self.module.add_global(self.ptr(), None, "pleon_argv"));
-        let size = size_of::<RArray>() as u64;
         let a = ArgvLoad {
             global,
+            array: self.array_ptr,
+        };
+        self.argv = Some(a);
+        a
+    }
+
+    fn array_ptr_meta(ctx: &'ctx Context) -> ArrayPtr<'ctx> {
+        let i64t = ctx.i64_type();
+        let size = size_of::<RArray>() as u64;
+        ArrayPtr {
             nonnull: ctx.get_kind_id("nonnull"),
             align: (
                 ctx.get_kind_id("align"),
@@ -1028,9 +1044,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                 ctx.get_kind_id("dereferenceable"),
                 ctx.metadata_node(&[i64t.const_int(size, false).into()]),
             ),
-        };
-        self.argv = Some(a);
-        a
+        }
     }
 
     fn ptr(&self) -> BasicTypeEnum<'ctx> {
@@ -1089,6 +1103,20 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_linkage(Linkage::LinkOnceODR);
         g.set_alignment(align_of::<RString>() as u32);
         self.symbols.insert(name.into(), g);
+        g
+    }
+
+    // Not shared between units: a constant belongs to the file that assigns it.
+    fn constant_slot(&mut self, name: &std::sync::Arc<str>) -> GlobalValue<'ctx> {
+        if let Some(&g) = self.const_slots.get(name) {
+            return g;
+        }
+        let symbol = format!("_PLEONconst.{}", escape(name));
+        let ptr = self.ctx.ptr_type(AddressSpace::default());
+        let g = self.module.add_global(ptr, None, &symbol);
+        g.set_initializer(&ptr.const_null());
+        g.set_linkage(Linkage::Internal);
+        self.const_slots.insert(name.clone(), g);
         g
     }
 
@@ -1861,6 +1889,18 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::ConstSym { dst, name } => {
                 let g = self.unit.symbol(name);
                 self.set(*dst, g.as_pointer_value());
+            }
+            Inst::ConstAddr { dst, name } => {
+                let g = self.unit.constant_slot(name);
+                self.set(*dst, g.as_pointer_value());
+            }
+            Inst::ConstGet { dst, name } => {
+                let g = self.unit.constant_slot(name);
+                let ptr = self.unit.ptr();
+                let v = (self.b().build_load(ptr, g.as_pointer_value(), "")).map_err(err)?;
+                let load = v.as_instruction_value().ok_or("constant is not a load")?;
+                self.array_ptr_metadata(load, self.unit.array_ptr)?;
+                self.set(*dst, v);
             }
             Inst::ConstClass { dst, pointers } => {
                 let g = self.unit.class(pointers);
@@ -2993,10 +3033,20 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let load = v.as_instruction_value().ok_or("argv is not a load")?;
         let (kind, empty) = self.unit.invariant_load;
         load.set_metadata(empty, kind).map_err(err)?;
-        load.set_metadata(empty, argv.nonnull).map_err(err)?;
-        load.set_metadata(argv.align.1, argv.align.0).map_err(err)?;
-        load.set_metadata(argv.deref.1, argv.deref.0).map_err(err)?;
+        self.array_ptr_metadata(load, argv.array)?;
         self.set(dst, v);
+        Ok(())
+    }
+
+    fn array_ptr_metadata(
+        &self,
+        load: InstructionValue<'ctx>,
+        a: ArrayPtr<'ctx>,
+    ) -> Result<(), String> {
+        let (_, empty) = self.unit.invariant_load;
+        load.set_metadata(empty, a.nonnull).map_err(err)?;
+        load.set_metadata(a.align.1, a.align.0).map_err(err)?;
+        load.set_metadata(a.deref.1, a.deref.0).map_err(err)?;
         Ok(())
     }
 

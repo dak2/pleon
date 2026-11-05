@@ -116,10 +116,11 @@ pub enum RuntimeFn {
     Argv,
     IntegerOf,
     IntegerOfStr,
+    GcRoot,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 68;
+    pub const COUNT: usize = 69;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -191,6 +192,7 @@ impl RuntimeFn {
             RuntimeFn::Argv => "pleon_rt_argv",
             RuntimeFn::IntegerOf => "pleon_rt_integer_of",
             RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
+            RuntimeFn::GcRoot => "pleon_rt_gc_root",
         }
     }
 
@@ -199,6 +201,7 @@ impl RuntimeFn {
         let sig = Sig::new;
         match self {
             RuntimeFn::Init | RuntimeFn::Shutdown => sig(&[], None),
+            RuntimeFn::GcRoot => sig(&[Raw], None),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
@@ -350,7 +353,7 @@ impl RuntimeFn {
             | RuntimeFn::ExcFullMessage
             | RuntimeFn::IntegerOfStr => &[0],
             RuntimeFn::InspectRest => &[0, 1],
-            RuntimeFn::NoMatch => &[0],
+            RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::RaiseKind => &[1],
             _ => &[],
         }
@@ -736,6 +739,14 @@ pub enum Inst {
         tuple: Value,
         index: u32,
     },
+    ConstAddr {
+        dst: Value,
+        name: Arc<str>,
+    },
+    ConstGet {
+        dst: Value,
+        name: Arc<str>,
+    },
     // nil of a union: a null `Ptr` or a `Tagged` 0.
     ConstNil {
         dst: Value,
@@ -1060,6 +1071,8 @@ impl Inst {
                 | Inst::ConstBool { .. }
                 | Inst::ConstStr { .. }
                 | Inst::ConstSym { .. }
+                | Inst::ConstAddr { .. }
+                | Inst::ConstGet { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
                 | Inst::ConstMeta { .. }
@@ -1132,6 +1145,8 @@ impl Inst {
             | Inst::ConstBool { dst, .. }
             | Inst::ConstStr { dst, .. }
             | Inst::ConstSym { dst, .. }
+            | Inst::ConstAddr { dst, .. }
+            | Inst::ConstGet { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
             | Inst::ConstMeta { dst, .. }
@@ -1217,6 +1232,8 @@ impl Inst {
                 | Inst::ConstBool { .. }
                 | Inst::ConstStr { .. }
                 | Inst::ConstSym { .. }
+                | Inst::ConstAddr { .. }
+                | Inst::ConstGet { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
                 | Inst::ConstMeta { .. }
@@ -1559,7 +1576,9 @@ impl Function {
             Inst::ConstBool { dst, .. } => self.operand(*dst, Repr::I8),
             Inst::ConstStr { dst, .. }
             | Inst::ConstSym { dst, .. }
-            | Inst::ConstMeta { dst, .. } => self.operand(*dst, Repr::Ptr),
+            | Inst::ConstMeta { dst, .. }
+            | Inst::ConstGet { dst, .. } => self.operand(*dst, Repr::Ptr),
+            Inst::ConstAddr { dst, .. } => self.operand(*dst, Repr::Raw),
             Inst::ConstFloat { dst, .. } => self.operand(*dst, Repr::F64),
             Inst::ConstClass { dst, .. }
             | Inst::ConstShape { dst, .. }
@@ -2324,6 +2343,8 @@ impl fmt::Display for Inst {
             Inst::ConstBool { val, .. } => write!(f, "const {val}"),
             Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
+            Inst::ConstAddr { name, .. } => write!(f, "const.addr {name}"),
+            Inst::ConstGet { name, .. } => write!(f, "const.get {name}"),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
             Inst::ConstMeta { class, .. } => write!(f, "const meta {class}"),
@@ -3492,6 +3513,7 @@ struct Lower<'a, 'pr> {
     // Not boxed again: a tuple read from a slot keeps its box, which a
     // store reuses, since tuples have no identity.
     boxes: FxHashMap<Value, Value>,
+    const_gets: FxHashMap<Box<[u8]>, Value>,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
@@ -3530,6 +3552,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             raising: None,
             preset: FxHashMap::default(),
             boxes: FxHashMap::default(),
+            const_gets: FxHashMap::default(),
         }
     }
 
@@ -3632,6 +3655,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         self.cur = self.f.new_block();
         self.live = false;
+    }
+
+    // Not read again after a call: no code a method runs assigns the slot.
+    fn const_get(&mut self, name: &[u8]) -> Value {
+        if let Some(&v) = self.const_gets.get(name) {
+            return v;
+        }
+        let dst = self.f.new_value(Repr::Ptr);
+        let name_arc = Arc::from(String::from_utf8_lossy(name));
+        let entry = self.f.block_mut(BlockId(0));
+        entry.insts.insert(
+            0,
+            Inst::ConstGet {
+                dst,
+                name: name_arc,
+            },
+        );
+        self.const_gets.insert(name.into(), dst);
+        dst
     }
 
     fn push(&mut self, inst: Inst) {
@@ -4682,6 +4724,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
             });
         }
+        if let Some(r) = node.as_constant_read_node()
+            && self.table.global_consts.contains(&NodeId::of(node))
+        {
+            return Some(self.const_get(r.name().as_slice()));
+        }
         let read = (node.as_local_variable_read_node().map(|r| r.name()))
             .or_else(|| node.as_constant_read_node().map(|r| r.name()));
         if let Some(name) = read {
@@ -4711,6 +4758,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(w) = node.as_constant_write_node() {
             let v = self.expr(&w.value());
             self.set_var(w.name().as_slice(), v);
+            if let Some(val) = v
+                && self.table.global_consts.contains(&NodeId::of(node))
+            {
+                let name = Arc::from(String::from_utf8_lossy(w.name().as_slice()));
+                let slot = self.value(Repr::Raw, |dst| Inst::ConstAddr { dst, name });
+                self.push(Inst::SlotSet { slot, val });
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::GcRoot,
+                    args: smallvec![slot],
+                });
+            }
             return v;
         }
         if let Some(w) = node.as_local_variable_operator_write_node() {
@@ -9850,6 +9909,7 @@ pub mod tests {
         RuntimeFn::StepError,
         RuntimeFn::ArraySlot,
         RuntimeFn::NegativeSize,
+        RuntimeFn::GcRoot,
         RuntimeFn::RaiseObject,
         RuntimeFn::ExcTake,
         RuntimeFn::ExcRestore,

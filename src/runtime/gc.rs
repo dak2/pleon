@@ -33,6 +33,7 @@ const MIN_THRESHOLD: usize = 1 << 20;
 
 struct Heap {
     objects: Vec<(NonNull<Header>, Layout)>,
+    globals: Vec<*const *mut Header>,
     marks: Vec<*mut Header>,
     allocated: usize,
     threshold: usize,
@@ -46,6 +47,7 @@ thread_local! {
     static HEAP: RefCell<Heap> = const {
         RefCell::new(Heap {
             objects: Vec::new(),
+            globals: Vec::new(),
             marks: Vec::new(),
             allocated: 0,
             threshold: MIN_THRESHOLD,
@@ -84,6 +86,13 @@ pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<He
         h.objects.push((p, layout));
         p
     })
+}
+
+/// # Safety
+/// `slot` must stay valid for the rest of the program, like a global.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_gc_root(slot: *const *mut Header) {
+    HEAP.with_borrow_mut(|h| h.globals.push(slot));
 }
 
 /// Counts memory an object owns outside its own allocation, such as an
@@ -132,6 +141,12 @@ impl Heap {
             // SAFETY: pinned objects are live.
             unsafe { self.mark(p.cast_mut()) };
         }
+        let globals = std::mem::take(&mut self.globals);
+        for &slot in &globals {
+            // SAFETY: a rooted global outlives the program's collections.
+            unsafe { self.mark(*slot) };
+        }
+        self.globals = globals;
         // SAFETY: the pending exception is live until it is rescued.
         crate::exc::roots(|p| unsafe { self.mark(p) });
         crate::kernel::roots(|p| unsafe { self.mark(p) });

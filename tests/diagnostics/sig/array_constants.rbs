@@ -1,0 +1,7 @@
+class Object
+  def read_mixed: () -> Array[Integer]
+  def read_empty: () -> Array[Integer]
+  def read_after: () -> Integer
+  def read_nested: () -> Array[Integer]
+  def read_late: () -> Integer
+end
