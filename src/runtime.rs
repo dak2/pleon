@@ -1,7 +1,6 @@
 use std::alloc::{Layout, alloc, handle_alloc_error};
-use std::io::{BufWriter, Stdout, Write};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::cell::UnsafeCell;
+use std::io::Write;
 
 // Not the system allocator: the collector frees every dead object one by one.
 #[global_allocator]
@@ -41,22 +40,89 @@ use exc::{
 
 pub use hash::RHash;
 
-// Not std's stdout: it is line-buffered even when piped, so every `puts`
-// would be a write syscall. The generated `main` never goes through Rust's
-// runtime, so nothing flushes this on exit except `pleon_rt_shutdown`.
-static STDOUT: Mutex<Option<BufWriter<Stdout>>> = Mutex::new(None);
+// Not std's stdout: it is line-buffered even when piped, and a `BufWriter`
+// over it pays a lock and an `io::Result` per `puts`. The generated `main`
+// never goes through Rust's runtime, so nothing flushes this on exit except
+// `pleon_rt_shutdown`.
+const STDOUT_CAP: usize = 8192;
 
-static STDOUT_WRITER: AtomicPtr<BufWriter<Stdout>> = AtomicPtr::new(std::ptr::null_mut());
-
-fn init_stdout() {
-    let mut guard = STDOUT.lock().unwrap_or_else(|e| e.into_inner());
-    let out = guard.insert(BufWriter::new(std::io::stdout()));
-    STDOUT_WRITER.store(out, Ordering::Relaxed);
+struct Stdout {
+    buf: [u8; STDOUT_CAP],
+    len: usize,
 }
 
-fn with_stdout(f: impl FnOnce(&mut BufWriter<Stdout>)) {
-    let mut guard = STDOUT.lock().unwrap_or_else(|e| e.into_inner());
-    f(guard.get_or_insert_with(|| BufWriter::new(std::io::stdout())));
+impl Stdout {
+    fn write_all(&mut self, bytes: &[u8]) {
+        if bytes.len() > STDOUT_CAP - self.len {
+            self.flush();
+            if bytes.len() >= STDOUT_CAP {
+                write_fd1(bytes);
+                return;
+            }
+        }
+        self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+        self.len += bytes.len();
+    }
+
+    fn write_line(&mut self, bytes: &[u8]) {
+        let needs_newline = bytes.last() != Some(&b'\n');
+        if bytes.len() < STDOUT_CAP - self.len {
+            self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+            self.len += bytes.len();
+            if needs_newline {
+                self.buf[self.len] = b'\n';
+                self.len += 1;
+            }
+        } else {
+            self.write_all(bytes);
+            if needs_newline {
+                self.write_all(b"\n");
+            }
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.len > 0 {
+            write_fd1(&self.buf[..self.len]);
+            self.len = 0;
+        }
+    }
+}
+
+fn write_fd1(mut bytes: &[u8]) {
+    while !bytes.is_empty() {
+        // SAFETY: `bytes` is valid for its length.
+        let n = unsafe { libc::write(1, bytes.as_ptr().cast(), bytes.len()) };
+        if n > 0 {
+            bytes = &bytes[n as usize..];
+        } else if n == 0
+            || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+        {
+            return;
+        }
+    }
+}
+
+struct StdoutCell(UnsafeCell<Stdout>);
+
+// Not a lock: generated programs are single-threaded, and the overflow handler
+// must flush even when the fault hits inside `with_stdout`.
+unsafe impl Sync for StdoutCell {}
+
+static STDOUT: StdoutCell = StdoutCell(UnsafeCell::new(Stdout {
+    buf: [0; STDOUT_CAP],
+    len: 0,
+}));
+
+fn with_stdout(f: impl FnOnce(&mut Stdout)) {
+    // SAFETY: the program is single-threaded and no caller re-enters.
+    f(unsafe { &mut *STDOUT.0.get() });
+}
+
+pub(crate) unsafe fn flush_stdout_from_signal() {
+    // SAFETY: the caller's thread is the only one; a write it interrupted
+    // is abandoned, so the aliasing is never observed.
+    unsafe { (*STDOUT.0.get()).flush() };
 }
 
 #[repr(C)]
@@ -453,7 +519,6 @@ fn capacity_overflow() -> ! {
 pub extern "C" fn pleon_rt_init() {
     gc::init();
     kernel::init();
-    init_stdout();
     overflow::init();
 }
 
@@ -665,7 +730,7 @@ pub unsafe extern "C" fn pleon_rt_puts_array(arr: *const RArray) {
 }
 
 // SAFETY: `arr` must be a live array whose elements, at any depth, are not objects.
-unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
+unsafe fn puts_array(out: &mut Stdout, arr: *const RArray) {
     // SAFETY: the caller passes a live array.
     let (a, elem) = unsafe { (&*arr, (*arr).header.flags >> ELEM_SHIFT) };
     // SAFETY: `ptr` is valid for `len` slots, or dangling and non-null when `len` is 0.
@@ -674,13 +739,13 @@ unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
         ELEM_INT => {
             let mut buf = itoa::Buffer::new();
             for &slot in slots {
-                let _ = out.write_all(buf.format(slot as i64).as_bytes());
-                let _ = out.write_all(b"\n");
+                out.write_all(buf.format(slot as i64).as_bytes());
+                out.write_all(b"\n");
             }
         }
         ELEM_BOOL => {
             for &slot in slots {
-                let _ = out.write_all(if slot as u8 != 0 {
+                out.write_all(if slot as u8 != 0 {
                     b"true\n"
                 } else {
                     b"false\n"
@@ -691,10 +756,7 @@ unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
             for &slot in slots {
                 // SAFETY: each slot holds a live string.
                 let bytes = unsafe { RString::bytes(slot as usize as *const RString) };
-                let _ = out.write_all(bytes);
-                if bytes.last() != Some(&b'\n') {
-                    let _ = out.write_all(b"\n");
-                }
+                out.write_line(bytes);
             }
         }
         ELEM_ARRAY => {
@@ -713,7 +775,7 @@ unsafe fn puts_array(out: &mut BufWriter<Stdout>, arr: *const RArray) {
             for &slot in slots {
                 let mut line = format_float(f64::from_bits(slot));
                 line.push(b'\n');
-                let _ = out.write_all(line.as_bytes());
+                out.write_all(line.as_bytes());
             }
         }
         _ => unreachable!("the checker rejects `puts` of objects"),
@@ -750,8 +812,8 @@ pub unsafe extern "C" fn pleon_rt_puts_tagged(value: u64) {
 }
 
 // SAFETY: `value` must be a tagged value of a printable union.
-unsafe fn puts_tagged(out: &mut BufWriter<Stdout>, value: u64) {
-    let _ = match value {
+unsafe fn puts_tagged(out: &mut Stdout, value: u64) {
+    match value {
         TAG_NIL => out.write_all(b"\n"),
         TAG_FALSE => out.write_all(b"false\n"),
         TAG_TRUE => out.write_all(b"true\n"),
@@ -762,11 +824,8 @@ unsafe fn puts_tagged(out: &mut BufWriter<Stdout>, value: u64) {
             unsafe {
                 match (*obj).class_id {
                     CLASS_INTEGER => write_i64_line(out, (*obj.cast::<RInteger>()).value),
-                    CLASS_STRING | CLASS_SYMBOL => write_str_line(out, RString::bytes(obj.cast())),
-                    CLASS_ARRAY => {
-                        puts_array(out, obj.cast());
-                        Ok(())
-                    }
+                    CLASS_STRING | CLASS_SYMBOL => out.write_line(RString::bytes(obj.cast())),
+                    CLASS_ARRAY => puts_array(out, obj.cast()),
                     c => unreachable!("class {c} is not printable"),
                 }
             }
@@ -774,25 +833,15 @@ unsafe fn puts_tagged(out: &mut BufWriter<Stdout>, value: u64) {
     };
 }
 
-fn write_i64_line(out: &mut BufWriter<Stdout>, value: i64) -> std::io::Result<()> {
+fn write_i64_line(out: &mut Stdout, value: i64) {
     let mut buf = itoa::Buffer::new();
-    out.write_all(buf.format(value).as_bytes())?;
-    out.write_all(b"\n")
-}
-
-fn write_str_line(out: &mut BufWriter<Stdout>, bytes: &[u8]) -> std::io::Result<()> {
-    out.write_all(bytes)?;
-    if bytes.last() != Some(&b'\n') {
-        out.write_all(b"\n")?;
-    }
-    Ok(())
+    out.write_all(buf.format(value).as_bytes());
+    out.write_all(b"\n");
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_shutdown() {
-    with_stdout(|out| {
-        let _ = out.flush();
-    });
+    with_stdout(Stdout::flush);
 }
 
 #[unsafe(no_mangle)]
@@ -804,14 +853,14 @@ pub extern "C" fn pleon_rt_puts_i64(value: i64) {
     line[digits.len()] = b'\n';
     let line = &line[..=digits.len()];
     with_stdout(|out| {
-        let _ = out.write_all(line);
+        out.write_all(line);
     });
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_puts_bool(value: u8) {
     with_stdout(|out| {
-        let _ = out.write_all(if value != 0 { b"true\n" } else { b"false\n" });
+        out.write_all(if value != 0 { b"true\n" } else { b"false\n" });
     });
 }
 
@@ -822,10 +871,7 @@ pub unsafe extern "C" fn pleon_rt_puts_str(s: *const RString) {
     // SAFETY: generated code passes only live strings.
     let bytes = unsafe { RString::bytes(s) };
     with_stdout(|out| {
-        let _ = out.write_all(bytes);
-        if bytes.last() != Some(&b'\n') {
-            let _ = out.write_all(b"\n");
-        }
+        out.write_line(bytes);
     });
 }
 
@@ -895,8 +941,8 @@ pub extern "C" fn pleon_rt_puts_class(class_id: i64) {
     // SAFETY: generated code passes class IDs of the program's classes.
     let name = unsafe { class_name(class_id as u32) };
     with_stdout(|out| {
-        let _ = out.write_all(name.as_bytes());
-        let _ = out.write_all(b"\n");
+        out.write_all(name.as_bytes());
+        out.write_all(b"\n");
     });
 }
 
@@ -1057,7 +1103,7 @@ pub extern "C" fn pleon_rt_puts_f64(value: f64) {
     let mut line = format_float(value);
     line.push(b'\n');
     with_stdout(|out| {
-        let _ = out.write_all(line.as_bytes());
+        out.write_all(line.as_bytes());
     });
 }
 

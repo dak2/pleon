@@ -4,7 +4,6 @@
 // Not rescuable: pending exceptions have no landing point in a signal
 // handler, and adding one (setjmp per `begin`) costs every program.
 
-use std::io::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::trace::{self, NativeFrame, STACK_END};
@@ -177,14 +176,8 @@ extern "C" fn on_fault(sig: libc::c_int, info: *mut libc::siginfo_t, _: *mut lib
         unsafe { libc::signal(sig, libc::SIG_DFL) };
         return;
     }
-    // Not `STDOUT.try_lock`: the fault may hit inside `with_stdout`, which
-    // holds the lock, and the buffered output would be lost.
-    let out = crate::STDOUT_WRITER.load(Ordering::Relaxed);
-    if !out.is_null() {
-        // SAFETY: the program is single-threaded and exits right after, so the
-        // aliasing of the locked writer is never observed.
-        let _ = unsafe { (*out).flush() };
-    }
+    // SAFETY: this handler exits right after.
+    unsafe { crate::flush_stdout_from_signal() };
     let mut sink = Sink {
         first: [std::ptr::null(); HEAD],
         last: [std::ptr::null(); RING],
