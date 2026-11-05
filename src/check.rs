@@ -1050,6 +1050,9 @@ pub fn collect<'a, 'u>(
         forced: FxHashSet::default(),
         widened: FxHashMap::default(),
         widenings: 0,
+        elem_hints: FxHashMap::default(),
+        pending: FxHashSet::default(),
+        hinted: false,
         requests: FxHashSet::default(),
         literals: FxHashMap::default(),
     };
@@ -1150,7 +1153,12 @@ impl<'a, 'u> Collected<'a, 'u> {
             let mut again = collect(cx.unit, cx.env)?.0;
             again.forced = std::mem::take(&mut cx.forced);
             again.forced.extend(cx.requests.drain());
-            again.widened = std::mem::take(&mut cx.widened);
+            // Not carried when a hint is new: widenings found while the
+            // element type was nil do not hold once it is known.
+            if !cx.hinted {
+                again.widened = std::mem::take(&mut cx.widened);
+            }
+            again.elem_hints = std::mem::take(&mut cx.elem_hints);
             return Collected(again).check_top(program, constants, index);
         }
         if cx.diagnostics.is_empty() {
@@ -1346,6 +1354,9 @@ struct Checker<'a, 'u> {
     forced: FxHashSet<NodeId>,
     widened: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
     widenings: usize,
+    elem_hints: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
+    pending: FxHashSet<(NodeId, Rc<[u8]>)>,
+    hinted: bool,
     // Literals newly found to need that, for the next check of the unit.
     requests: FxHashSet<NodeId>,
     literals: FxHashMap<Rc<[u8]>, Literal>,
@@ -5358,6 +5369,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Some(got) if self.env.fits(&got, want) => self.coerce(arg, want.clone()),
                 Some(got) if self.element_operand(node, arg, &got, want, name) => {}
                 Some(got) if self.nil_operand(node, (i, arg), &got, want, name) => {}
+                Some(got) if self.elem_hint(node, arg, &got, want) => {}
                 Some(got) => {
                     if matches!(want, Ty::Array(_)) {
                         self.used_as_array(&got);
@@ -5443,6 +5455,41 @@ impl<'a, 'u> Checker<'a, 'u> {
             && !matches!(ty, Ty::Nil)
             && !want.has_nil()
             && self.env.fits(&without_nil(ty), want)
+    }
+
+    fn elem_hint(&mut self, call: &Node<'_>, arg: &Node<'_>, got: &Ty, want: &Ty) -> bool {
+        if self.pending.is_empty() {
+            return false;
+        }
+        let (name, elem) = match (got, want) {
+            (Ty::Array(g), Ty::Array(w)) if **g == Ty::Nil => (local_name(arg), &**w),
+            (_, Ty::Nil) => {
+                let recv = call.as_call_node().and_then(|c| c.receiver());
+                (recv.and_then(|r| local_name(&r)), got)
+            }
+            _ => return false,
+        };
+        let Some(key) = name.and_then(|n| self.pending_key(n)) else {
+            return false;
+        };
+        if !holds_placeholder(elem) {
+            self.give_elem_hint(key, elem.clone());
+        }
+        true
+    }
+
+    fn pending_key(&self, name: Rc<[u8]>) -> Option<(NodeId, Rc<[u8]>)> {
+        let &i = self.locals.index.get(&name)?;
+        let key = (self.locals.owners[i], name);
+        self.pending.contains(&key).then_some(key)
+    }
+
+    fn give_elem_hint(&mut self, key: (NodeId, Rc<[u8]>), elem: Ty) {
+        if let std::collections::hash_map::Entry::Vacant(v) = self.elem_hints.entry(key) {
+            v.insert(elem);
+            self.hinted = true;
+            self.widenings += 1;
+        }
     }
 
     // Not CRuby's behavior: it returns the nil, but the RBS says it never does.
@@ -5839,13 +5886,25 @@ impl<'a, 'u> Checker<'a, 'u> {
             None if self.widened.is_empty() => None,
             None => self.widened.get(&(self.scope(), Rc::from(name))).cloned(),
         };
+        let empty = held.is_none() && annotated.is_none() && is_empty_list(&value);
+        let key = empty.then(|| (self.scope(), Rc::<[u8]>::from(name)));
+        let held = match key.as_ref().and_then(|k| self.elem_hints.get(k)) {
+            Some(e) => Some(Ty::Array(Box::new(e.clone()))),
+            None => held,
+        };
         let lift = (held.is_none() && annotated.is_none())
             .then(|| self.lifting_position(name))
             .flatten();
-        let ty = match annotated.as_ref().or(held.as_ref()) {
+        let mut ty = match annotated.as_ref().or(held.as_ref()) {
             Some(want) => self.expr_want(&value, want),
             None => self.expr(&value, true),
         };
+        // Not an error yet: a later write or argument may give the element
+        // type, and the unit is checked again with it.
+        if let Some(key) = key.filter(|_| held.is_none() && ty.is_none()) {
+            self.pending.insert(key);
+            ty = Some(Ty::Array(Box::new(Ty::Nil)));
+        }
         let ty = match (lift, ty) {
             (Some(at), Some(t)) => {
                 let nilable = self.env.union([t.clone(), Ty::Nil]);
@@ -6324,6 +6383,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         let ty = ty?;
         match &self.locals.types[i] {
             Some(old) if old != &ty => {
+                if let (Ty::Array(o), Ty::Array(n)) = (old, &ty) {
+                    let key = (**o == Ty::Nil && !self.pending.is_empty())
+                        .then(|| (self.locals.owners[i], Rc::<[u8]>::from(name)));
+                    if key.as_ref().is_some_and(|k| self.pending.contains(k)) {
+                        let key = key.unwrap();
+                        if !holds_placeholder(n) {
+                            self.give_elem_hint(key, (**n).clone());
+                        }
+                        return Some(ty);
+                    }
+                }
                 if let Some(u) = self.nil_join(old, &ty) {
                     let key = (self.locals.owners[i], Rc::from(name));
                     if self.widened.get(&key) != Some(&u) {
@@ -8136,6 +8206,30 @@ fn defaults_differ(what: &str, label: &str, name: &str, required: bool, site: &s
 
 fn last<'pr>(stmts: Option<StatementsNode<'pr>>) -> Option<Node<'pr>> {
     stmts.and_then(|s| s.body().iter().last())
+}
+
+fn local_name(node: &Node<'_>) -> Option<Rc<[u8]>> {
+    node.as_local_variable_read_node()
+        .map(|r| Rc::from(r.name().as_slice()))
+}
+
+fn holds_placeholder(ty: &Ty) -> bool {
+    match ty {
+        Ty::Array(e) => **e == Ty::Nil || holds_placeholder(e),
+        _ => false,
+    }
+}
+
+fn is_empty_list(node: &Node<'_>) -> bool {
+    is_empty_array(node)
+        || node.as_call_node().is_some_and(|c| {
+            c.name().as_slice() == b"new"
+                && c.arguments().is_none()
+                && c.block().is_none()
+                && c.receiver()
+                    .and_then(|r| r.as_constant_read_node())
+                    .is_some_and(|r| r.name().as_slice() == b"Array")
+        })
 }
 
 // Not typed on its own: `[]` and `{}` take their types from where they go.
