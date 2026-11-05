@@ -15,7 +15,6 @@ doctest = false
 [dependencies]
 itoa.workspace = true
 libc = "0.2"
-mimalloc.workspace = true
 pleon-abi.workspace = true
 smallvec.workspace = true
 

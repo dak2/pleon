@@ -4,7 +4,8 @@
 // (one slot per pointer live across a call that may collect), plus the
 // objects runtime functions pin while they allocate.
 
-use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
+use alloc::alloc::{Layout, dealloc, handle_alloc_error};
+use core::ptr::null;
 use core::ptr::{NonNull, null_mut};
 use core::sync::atomic::{AtomicPtr, Ordering};
 
@@ -31,8 +32,41 @@ pub static pleon_gc_top: AtomicPtr<Frame> = AtomicPtr::new(null_mut());
 // Not below this: a small live heap would collect every few allocations.
 const MIN_THRESHOLD: usize = 1 << 20;
 
+// Not one system allocation per object: small objects are slots in pages of
+// one size class, so allocation is a free-list pop or a pointer bump and the
+// sweep walks memory in address order.
+const GRAIN: usize = 8;
+const SMALL_MAX: usize = 256;
+const CLASSES: usize = SMALL_MAX / GRAIN;
+const PAGE_BYTES: usize = 64 * 1024;
+const MAP_PAGES: usize = 16;
+const FREE: u32 = 0;
+
+struct Page {
+    base: *mut u8,
+    used: usize,
+}
+
+struct Class {
+    free: *mut Header,
+    cursor: *mut u8,
+    end: *mut u8,
+    bump: usize,
+    pages: Vec<Page>,
+}
+
+const EMPTY_CLASS: Class = Class {
+    free: null_mut(),
+    cursor: null_mut(),
+    end: null_mut(),
+    bump: usize::MAX,
+    pages: Vec::new(),
+};
+
 struct Heap {
-    objects: Vec<(NonNull<Header>, Layout)>,
+    classes: [Class; CLASSES],
+    spare: Vec<*mut u8>,
+    large: Vec<(NonNull<Header>, Layout)>,
     globals: Vec<*const *mut Header>,
     marks: Vec<*mut Header>,
     allocated: usize,
@@ -42,7 +76,9 @@ struct Heap {
 }
 
 const EMPTY_HEAP: Heap = Heap {
-    objects: Vec::new(),
+    classes: [EMPTY_CLASS; CLASSES],
+    spare: Vec::new(),
+    large: Vec::new(),
     globals: Vec::new(),
     marks: Vec::new(),
     allocated: 0,
@@ -88,33 +124,113 @@ pub fn init() {
             unsafe { core::ffi::CStr::from_ptr(var) }.to_bytes(),
             b"" | b"0"
         );
-    with_heap(|h| h.stress = stress);
+    with_heap(|h| {
+        h.stress = stress;
+        if stress {
+            h.threshold = 0;
+        }
+    });
+}
+
+#[cold]
+#[inline(never)]
+fn collect_cold(h: &mut Heap, pins: &[*const Header]) {
+    unsafe { h.collect(pins) };
 }
 
 /// An object of `layout`, owned by the collector, zeroed if asked. May collect
 /// first, keeping `pins` and what they reach alive.
 pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<Header> {
     with_heap(|h| {
-        if h.stress || h.allocated >= h.threshold {
-            // SAFETY: every root generated code holds is in a pushed frame,
-            // and `pins` are the objects the caller still reads.
-            unsafe { h.collect(pins) };
+        if h.allocated >= h.threshold {
+            collect_cold(h, pins);
         }
-        // SAFETY: callers ask for at least a header, so the size is non-zero.
-        let raw = unsafe {
-            if zeroed {
-                alloc_zeroed(layout)
-            } else {
-                alloc::alloc::alloc(layout)
-            }
-        };
-        let Some(p) = NonNull::new(raw.cast::<Header>()) else {
-            handle_alloc_error(layout);
-        };
-        h.allocated += layout.size();
-        h.objects.push((p, layout));
-        p
+        let size = layout.size().next_multiple_of(GRAIN);
+        if size > SMALL_MAX || layout.align() > GRAIN {
+            return h.alloc_large(layout, zeroed);
+        }
+        h.allocated += size;
+        let p = h.classes[(size - 1) / GRAIN].take(size, &mut h.spare);
+        if zeroed {
+            unsafe { p.cast::<u64>().write_bytes(0, size / GRAIN) };
+        } else {
+            // Not a stale class_id: a sweep before the caller writes its header
+            // must see a free slot, not release old bytes as an object.
+            // SAFETY: the slot is ours and holds a header.
+            unsafe { (*p).class_id = 0 };
+        }
+        unsafe { NonNull::new_unchecked(p) }
     })
+}
+
+impl Class {
+    #[inline]
+    fn take(&mut self, size: usize, spare: &mut Vec<*mut u8>) -> *mut Header {
+        let p = self.free;
+        if !p.is_null() {
+            self.free = unsafe { (*p).class.cast_mut().cast() };
+            return p;
+        }
+        if (self.end as usize) - (self.cursor as usize) >= size {
+            let p = self.cursor;
+            self.cursor = unsafe { p.add(size) };
+            return p.cast();
+        }
+        self.grow(size, spare)
+    }
+
+    #[cold]
+    fn grow(&mut self, size: usize, spare: &mut Vec<*mut u8>) -> *mut Header {
+        self.retire_cursor(size);
+        if spare.is_empty() {
+            map_pages(spare);
+        }
+        let base = spare.pop().expect("map_pages filled the spare list");
+        self.pages.push(Page { base, used: 0 });
+        self.bump_through(self.pages.len() - 1, size);
+        self.take(size, spare)
+    }
+
+    fn bump_through(&mut self, at: usize, size: usize) {
+        let page = &self.pages[at];
+        self.bump = at;
+        unsafe {
+            self.cursor = page.base.add(page.used * size);
+            self.end = page.base.add(PAGE_BYTES / size * size);
+        }
+    }
+
+    // Not tracked per bump: the page's high-water mark is written back only
+    // when a sweep or a new page needs it.
+    fn retire_cursor(&mut self, size: usize) {
+        if let Some(page) = self.pages.get_mut(self.bump) {
+            page.used = (self.cursor as usize - page.base as usize) / size;
+        }
+        self.bump = usize::MAX;
+        self.cursor = null_mut();
+        self.end = null_mut();
+    }
+}
+
+fn map_pages(spare: &mut Vec<*mut u8>) {
+    let p = unsafe {
+        libc::mmap(
+            null_mut(),
+            PAGE_BYTES * MAP_PAGES,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        )
+    };
+    if p == libc::MAP_FAILED {
+        handle_alloc_error(Layout::new::<[u8; PAGE_BYTES]>());
+    }
+    spare.extend(
+        (0..MAP_PAGES)
+            .rev()
+            .map(|i| unsafe { p.cast::<u8>().add(i * PAGE_BYTES) }),
+    );
 }
 
 /// # Safety
@@ -137,7 +253,21 @@ pub fn collections() -> u64 {
 
 #[cfg(test)]
 pub fn live_objects() -> usize {
-    with_heap(|h| h.objects.len())
+    with_heap(|h| {
+        let mut n = h.large.len();
+        for (i, c) in h.classes.iter_mut().enumerate() {
+            let size = (i + 1) * GRAIN;
+            c.retire_cursor(size);
+            for page in &c.pages {
+                for at in 0..page.used {
+                    if unsafe { (*page.base.add(at * size).cast::<Header>()).class_id } != FREE {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    })
 }
 
 #[cfg(test)]
@@ -189,23 +319,105 @@ impl Heap {
             unsafe { self.trace(obj) };
         }
         let mut live = 0;
-        self.objects.retain(|&(p, layout)| {
-            // SAFETY: the heap owns every object in the list.
-            unsafe {
-                let header = p.as_ptr();
-                if (*header).flags & FLAG_MARK != 0 {
-                    (*header).flags &= !FLAG_MARK;
-                    live += layout.size() + owned_bytes(header);
-                    return true;
-                }
-                free(header, layout, self.stress);
-                false
+        for (i, class) in self.classes.iter_mut().enumerate() {
+            live += unsafe { class.sweep((i + 1) * GRAIN, self.stress, &mut self.spare) };
+        }
+        let in_use: usize = self.classes.iter().map(|c| c.pages.len()).sum();
+        // Not all of them: past the live heap's size, spare pages only hold RSS.
+        while self.spare.len() > in_use.max(16) {
+            let page = self.spare.pop().expect("longer than the bound");
+            unsafe { libc::munmap(page.cast(), PAGE_BYTES) };
+        }
+        let stress = self.stress;
+        self.large.retain(|&(p, layout)| unsafe {
+            let header = p.as_ptr();
+            if (*header).flags & FLAG_MARK != 0 {
+                (*header).flags &= !FLAG_MARK;
+                live += layout.size() + owned_bytes(header);
+                return true;
             }
+            release(header, layout.size(), stress);
+            alloc::alloc::dealloc(header.cast(), layout);
+            false
         });
         self.allocated = 0;
-        self.threshold = live.max(MIN_THRESHOLD);
+        self.threshold = if stress { 0 } else { live.max(MIN_THRESHOLD) };
     }
 
+    fn alloc_large(&mut self, layout: Layout, zeroed: bool) -> NonNull<Header> {
+        let raw = unsafe {
+            if zeroed {
+                alloc::alloc::alloc_zeroed(layout)
+            } else {
+                alloc::alloc::alloc(layout)
+            }
+        };
+        let Some(p) = NonNull::new(raw.cast::<Header>()) else {
+            handle_alloc_error(layout);
+        };
+        self.allocated += layout.size();
+        self.large.push((p, layout));
+        p
+    }
+}
+
+impl Class {
+    unsafe fn sweep(&mut self, size: usize, poison: bool, spare: &mut Vec<*mut u8>) -> usize {
+        self.retire_cursor(size);
+        let mut live = 0;
+        let mut head: *mut Header = null_mut();
+        let mut tail: *mut *mut Header = &mut head;
+        let mut at = 0;
+        while at < self.pages.len() {
+            let page = &self.pages[at];
+            let mut page_head: *mut Header = null_mut();
+            let mut page_tail: *mut *mut Header = null_mut();
+            let (mut page_live, mut owned) = (0, 0);
+            for slot in 0..page.used {
+                unsafe {
+                    let obj = page.base.add(slot * size).cast::<Header>();
+                    if (*obj).class_id != FREE {
+                        if (*obj).flags & FLAG_MARK != 0 {
+                            (*obj).flags &= !FLAG_MARK;
+                            page_live += 1;
+                            owned += owned_bytes(obj);
+                            continue;
+                        }
+                        release(obj, size, poison);
+                        (*obj).class_id = FREE;
+                    }
+                    (*obj).class = null();
+                    if page_tail.is_null() {
+                        page_head = obj;
+                    } else {
+                        *page_tail = obj;
+                    }
+                    page_tail = (&raw mut (*obj).class).cast();
+                }
+            }
+            if page_live == 0 && self.pages.len() > 1 {
+                spare.push(self.pages.swap_remove(at).base);
+                continue;
+            }
+            if page_live == 0 {
+                self.pages[at].used = 0;
+            } else if !page_head.is_null() {
+                unsafe { *tail = page_head };
+                tail = page_tail;
+            }
+            live += page_live * size + owned;
+            at += 1;
+        }
+        self.free = head;
+        // Not a new page: the first page with untouched slots keeps bumping.
+        if let Some(i) = (0..self.pages.len()).find(|&i| self.pages[i].used < PAGE_BYTES / size) {
+            self.bump_through(i, size);
+        }
+        live
+    }
+}
+
+impl Heap {
     // SAFETY: `p` must be null, a tagged immediate or a live object.
     unsafe fn mark(&mut self, p: *mut Header) {
         // Not only null: slots of union type hold tagged immediates too.
@@ -262,8 +474,7 @@ unsafe fn owned_bytes(obj: *mut Header) -> usize {
     }
 }
 
-// SAFETY: `obj` must be unreachable and allocated by `alloc` with `layout`.
-unsafe fn free(obj: *mut Header, layout: Layout, poison: bool) {
+unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
     // SAFETY: nothing reaches the object any more, so its memory is ours.
     unsafe {
         if (*obj).class_id == CLASS_ARRAY {
@@ -279,9 +490,8 @@ unsafe fn free(obj: *mut Header, layout: Layout, poison: bool) {
         // Not left as is under stress: a use after free then reads garbage
         // and fails the test instead of passing by luck.
         if poison {
-            obj.cast::<u8>().write_bytes(0xdd, layout.size());
+            obj.cast::<u8>().write_bytes(0xdd, size);
         }
-        dealloc(obj.cast(), layout);
     }
 }
 
@@ -324,6 +534,57 @@ mod tests {
             assert_eq!((*arr.cast::<Header>()).flags >> ELEM_SHIFT, ELEM_STRING);
             assert_eq!(RString::bytes(kept.cast()), b"4");
         }
+        collect_now();
+        assert_eq!(live_objects(), before);
+    }
+
+    #[test]
+    fn a_swept_slot_is_handed_out_again() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        collect_now();
+        let garbage = pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        collect_now();
+        let next = pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        assert_eq!(next, garbage);
+        unsafe { assert!(next.add(1).cast::<*mut Header>().add(1).read().is_null()) };
+    }
+
+    #[test]
+    fn pages_emptied_by_a_sweep_are_reused_by_other_classes() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        collect_now();
+        let before = live_objects();
+        let per_page = PAGE_BYTES / 32 + 8;
+        let kept: Vec<_> = (0..per_page)
+            .map(|_| pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr()))
+            .collect();
+        let pins: Vec<_> = kept.iter().step_by(2).map(|p| p.cast_const()).collect();
+        collect_with_pins(&pins);
+        assert_eq!(live_objects(), before + pins.len());
+        let again: Vec<_> = (0..per_page)
+            .map(|_| pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr()))
+            .collect();
+        let mut all: Vec<_> = pins.iter().map(|p| p.cast_mut()).chain(again).collect();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), pins.len() + per_page);
+        collect_now();
+        assert_eq!(live_objects(), before);
+        let other = pleon_rt_alloc(64, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        collect_with_pins(&[other.cast_const()]);
+        assert_eq!(live_objects(), before + 1);
+        collect_now();
+        assert_eq!(live_objects(), before);
+    }
+
+    #[test]
+    fn objects_past_the_largest_class_are_collected_too() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        collect_now();
+        let before = live_objects();
+        let big = pleon_rt_alloc(1024, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        collect_with_pins(&[big.cast_const()]);
+        assert_eq!(live_objects(), before + 1);
         collect_now();
         assert_eq!(live_objects(), before);
     }
