@@ -1,0 +1,2 @@
+tests/diagnostics/generics_block.rb:2:9: error: type mismatch: `yield` expects E, got Integer
+tests/diagnostics/generics_block.rb:6:1: error: cannot infer `E` of `gbad_free` from its arguments or block

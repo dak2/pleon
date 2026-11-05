@@ -1361,8 +1361,12 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
             self.add_value_attr(f, AttributeLoc::Return, "align", 8);
             self.add_value_attr(f, AttributeLoc::Return, "dereferenceable", 8);
-            self.add_value_attr(f, AttributeLoc::Param(1), "noundef", 0);
-            self.add_value_attr(f, AttributeLoc::Param(2), "noundef", 0);
+            for i in 1..rf.params().len() as u32 {
+                self.add_value_attr(f, AttributeLoc::Param(i), "noundef", 0);
+            }
+        }
+        if rf.returns_nonnull() {
+            self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
         }
         if rf.fresh() {
             self.add_value_attr(f, AttributeLoc::Return, "noalias", 0);
@@ -3431,6 +3435,8 @@ mod tests {
             call(&mut f, RuntimeFn::HashFind, &[s, i]),
             call(&mut f, RuntimeFn::ArraySlot, &[s, i, i, site]),
             call(&mut f, RuntimeFn::StrConcat, &[s, s]),
+            call(&mut f, RuntimeFn::ArrayGrow, &[s]),
+            call(&mut f, RuntimeFn::PutsStr, &[s]),
             call(&mut f, RuntimeFn::ErrinfoGet, &[]),
             call(&mut f, RuntimeFn::StepError, &[i, site]),
             Inst::Unreachable,
@@ -3527,6 +3533,19 @@ mod tests {
         );
         let (concat, _) = attrs("@pleon_rt_str_concat");
         assert!(!concat.contains("noalias"), "{concat}");
+        assert!(
+            concat.contains(
+                "noundef nonnull ptr @pleon_rt_str_concat(ptr noundef nonnull, ptr noundef nonnull)"
+            ),
+            "{concat}"
+        );
+        let (grow, _) = attrs("@pleon_rt_array_grow");
+        assert!(
+            grow.contains("noundef nonnull align 8 dereferenceable(8) ptr @pleon_rt_array_grow(ptr noundef nonnull)"),
+            "{grow}"
+        );
+        let (puts_str, _) = attrs("@pleon_rt_puts_str");
+        assert!(puts_str.contains("(ptr noundef nonnull)"), "{puts_str}");
     }
 
     #[test]
