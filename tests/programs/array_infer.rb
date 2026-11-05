@@ -32,3 +32,21 @@ fetched.push(1)
 v = fetched.fetch(0)
 v = 2
 puts v + 1
+ws = Array.new
+ws.each { 0 }
+puts ws.size
+vs = []
+puts vs.empty?
+xa = []
+xb = []
+xb.push(xa.size)
+puts xa.size
+ya = []
+yb = []
+yb = ya
+puts yb.size
+def unused_empty
+  zs = []
+  zs.size
+end
+puts unused_empty

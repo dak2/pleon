@@ -1153,6 +1153,19 @@ impl<'a, 'u> Collected<'a, 'u> {
             }
         }
         cx.recursive_blocks();
+        // Not Array[nil] for an empty Array nothing writes or passes on: no
+        // element type has a layout for nil, and any fits an Array that
+        // never holds an element.
+        if cx.requests.is_empty() && cx.widenings == 0 {
+            let before = cx.elem_hints.len();
+            for key in &cx.pending {
+                cx.elem_hints.entry(key.clone()).or_insert(Ty::Int);
+            }
+            if cx.elem_hints.len() > before {
+                cx.hinted = true;
+                cx.widenings += 1;
+            }
+        }
         // Not a rollback of one method: checking the unit again with those
         // literals as Arrays is simpler, and happens once per such literal.
         if !cx.requests.is_empty() || cx.widenings > 0 {
@@ -5918,7 +5931,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             None => self.widened.get(&(self.scope(), Rc::from(name))).cloned(),
         };
         let empty = held.is_none() && annotated.is_none() && is_empty_list(&value);
-        let key = empty.then(|| (self.scope(), Rc::<[u8]>::from(name)));
+        let key = (empty && value.as_hash_node().is_none())
+            .then(|| (self.scope(), Rc::<[u8]>::from(name)));
         let held = match key.as_ref().and_then(|k| self.elem_hints.get(k)) {
             Some(e) => Some(Ty::Array(Box::new(e.clone()))),
             None => held,

@@ -112,11 +112,57 @@ b14:
   v60 = const 1
   v62 = iadd.ovf v59, v60 else b15
   call.runtime puts_i64(v62)
-  ret
+  v63 = const 0
+  v64 = const 0
+  v65 = call.runtime array_new(v64, v63)
+  v66 = const 0
+  jump b16(v66)
 b15:
   v61 = const s6
   call.runtime integer_overflow(v61)
   unreachable
+b16(v67: I64):
+  v68 = array.len v65
+  v69 = icmp.slt v67, v68
+  br v69, b17, b18
+b17:
+  v70 = array.get v65, v67
+  v71 = const 0
+  v72 = const 1
+  v73 = iadd.nsw v67, v72
+  jump b16(v73)
+b18:
+  v74 = array.len v65
+  call.runtime puts_i64(v74)
+  v75 = const 0
+  v76 = const 0
+  v77 = call.runtime array_new(v75, v76)
+  v78 = array.len v77
+  v79 = const 0
+  v80 = icmp.eq v78, v79
+  call.runtime puts_bool(v80)
+  v81 = const 0
+  v82 = const 0
+  v83 = call.runtime array_new(v81, v82)
+  v84 = const 0
+  v85 = const 0
+  v86 = call.runtime array_new(v84, v85)
+  v87 = array.len v83
+  array.push v86, v87
+  v88 = array.len v83
+  call.runtime puts_i64(v88)
+  v89 = const 0
+  v90 = const 0
+  v91 = call.runtime array_new(v89, v90)
+  v92 = const 0
+  v93 = const 0
+  v94 = call.runtime array_new(v92, v93)
+  v95 = array.len v91
+  call.runtime puts_i64(v95)
+  site.set s7
+  v96 = call f2()
+  call.runtime puts_i64(v96)
+  ret
 s0: tests/programs/array_infer.rb:10 Integer#* < tests/programs/array_infer.rb:10 <main>
 s1: tests/programs/array_infer.rb:11 Integer#+ < tests/programs/array_infer.rb:11 <main>
 s2: tests/programs/array_infer.rb:19 <main>
@@ -124,6 +170,7 @@ s3: tests/programs/array_infer.rb:20 <main>
 s4: tests/programs/array_infer.rb:21 <main>
 s5: tests/programs/array_infer.rb:32 Array#fetch < tests/programs/array_infer.rb:32 <main>
 s6: tests/programs/array_infer.rb:34 Integer#+ < tests/programs/array_infer.rb:34 <main>
+s7: tests/programs/array_infer.rb:52 <main>
 }
 fn infer_total {
 b0(v0: Ptr):
@@ -147,4 +194,12 @@ b4:
   call.runtime integer_overflow(v8)
   unreachable
 s0: tests/programs/array_infer.rb:3 Integer#+ < tests/programs/array_infer.rb:3 block in Object#infer_total < tests/programs/array_infer.rb:3 Array#each < tests/programs/array_infer.rb:3 Object#infer_total
+}
+fn unused_empty {
+b0:
+  v0 = const 0
+  v1 = const 0
+  v2 = call.runtime array_new(v0, v1)
+  v3 = array.len v2
+  ret v3
 }

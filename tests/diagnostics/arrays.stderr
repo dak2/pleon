@@ -1,5 +1,4 @@
 tests/diagnostics/arrays.rb:3:5: error: `@books` holds Array[String]; cannot assign Array[Integer]
-tests/diagnostics/arrays.rb:7:5: error: cannot infer the element type of `[]`; annotate it, as in `x = [] #: Array[Integer]`
 tests/diagnostics/arrays.rb:9:5: error: `Array[nil]` is not supported
 tests/diagnostics/arrays.rb:11:9: error: type mismatch: `[]` expects Integer, got String
 tests/diagnostics/arrays.rb:13:10: error: type mismatch: `fetch` expects Integer, got String

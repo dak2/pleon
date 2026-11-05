@@ -1,3 +1,4 @@
 class Object
   def infer_total: (Array[Integer] ys) -> Integer
+  def unused_empty: () -> Integer
 end
