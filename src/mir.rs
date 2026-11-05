@@ -1067,6 +1067,135 @@ const _: () = assert!(std::mem::size_of::<Inst>() <= 40);
 const I64_END: f64 = 9_223_372_036_854_775_808.0;
 const EXACT_INT_END: i64 = 1 << 53;
 
+macro_rules! operands {
+    ($inst:expr, $f:ident, $it:ident) => {
+        match $inst {
+            Inst::ConstInt { .. }
+            | Inst::ConstBool { .. }
+            | Inst::ConstStr { .. }
+            | Inst::ConstSym { .. }
+            | Inst::ConstFloat { .. }
+            | Inst::ConstClass { .. }
+            | Inst::ConstMeta { .. }
+            | Inst::ConstShape { .. }
+            | Inst::ConstAddr { .. }
+            | Inst::ConstGet { .. }
+            | Inst::ConstFn { .. }
+            | Inst::ConstNil { .. }
+            | Inst::ConstSite { .. }
+            | Inst::SetSite { .. }
+            | Inst::ExcPending { .. }
+            | Inst::ExcClass { .. }
+            | Inst::ExcClear
+            | Inst::Unreachable => {}
+            Inst::CallIndirect { callee, args, .. } => {
+                $f(callee);
+                for v in args.$it() {
+                    $f(v)
+                }
+            }
+            Inst::TupleMake { vals, .. } => {
+                for v in vals.$it() {
+                    $f(v)
+                }
+            }
+            Inst::BNot { a, .. }
+            | Inst::TupleGet { tuple: a, .. }
+            | Inst::HasBit { mask: a, .. }
+            | Inst::Box { val: a, .. }
+            | Inst::IsNil { val: a, .. }
+            | Inst::ClassOf { obj: a, .. }
+            | Inst::Unbox { val: a, .. }
+            | Inst::Test { val: a, .. }
+            | Inst::IvarGet { obj: a, .. }
+            | Inst::ClosureGet { obj: a, .. }
+            | Inst::ArrayLen { arr: a, .. }
+            | Inst::ArrayData { arr: a, .. }
+            | Inst::HashLen { hash: a, .. }
+            | Inst::EntryGet { entry: a, .. }
+            | Inst::FUnary { a, .. }
+            | Inst::IToF { a, .. }
+            | Inst::FToI { a, .. } => $f(a),
+            Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
+                $f(obj);
+                $f(val);
+            }
+            Inst::ArraySet { arr, index, val } => {
+                $f(arr);
+                $f(val);
+                $f(index);
+            }
+            Inst::DataSet { data, index, val } => {
+                $f(data);
+                $f(val);
+                $f(index);
+            }
+            Inst::Select { cond, a, b, .. } => {
+                $f(cond);
+                $f(a);
+                $f(b);
+            }
+            Inst::ArrayFetch {
+                arr: a, index: b, ..
+            }
+            | Inst::ArrayGet {
+                arr: a, index: b, ..
+            }
+            | Inst::ArrayIndex {
+                arr: a, index: b, ..
+            }
+            | Inst::ArrayPush { arr: a, val: b }
+            | Inst::ArraySetLen { arr: a, len: b }
+            | Inst::HashEntry {
+                hash: a, index: b, ..
+            }
+            | Inst::EntrySet {
+                entry: a, val: b, ..
+            }
+            | Inst::SlotSet { slot: a, val: b }
+            | Inst::ArrayInit { arr: a, val: b, .. }
+            | Inst::IAddNsw { a, b, .. }
+            | Inst::ISubNsw { a, b, .. }
+            | Inst::ISubWrap { a, b, .. }
+            | Inst::IAddOvf { a, b, .. }
+            | Inst::ISubOvf { a, b, .. }
+            | Inst::IMulOvf { a, b, .. }
+            | Inst::IDivOvf { a, b, .. }
+            | Inst::IMod { a, b, .. }
+            | Inst::IBit { a, b, .. }
+            | Inst::IShift { a, b, .. }
+            | Inst::ICmp { a, b, .. }
+            | Inst::FBin { a, b, .. }
+            | Inst::FCmp { a, b, .. } => {
+                $f(a);
+                $f(b);
+            }
+            Inst::CallStatic { args, .. }
+            | Inst::CallVtable { args, .. }
+            | Inst::CallRuntime { args, .. }
+            | Inst::Jump { args, .. } => {
+                for v in args.$it() {
+                    $f(v)
+                }
+            }
+            Inst::Branch { cond, then_, else_ } => {
+                $f(cond);
+                for v in then_.1.$it() {
+                    $f(v)
+                }
+                for v in else_.1.$it() {
+                    $f(v)
+                }
+            }
+            Inst::Return { value } => {
+                for v in value.$it() {
+                    $f(v)
+                }
+            }
+        }
+    };
+}
+
 impl Inst {
     // Not a denylist: a new instruction takes a frame until someone shows it
     // cannot collect, call or raise.
@@ -1231,103 +1360,32 @@ impl Inst {
         }
     }
 
-    fn uses(&self) -> impl Iterator<Item = Value> + '_ {
-        let (first, second, head, tail): (Option<Value>, Option<Value>, &[Value], &[Value]) =
-            match self {
-                Inst::ConstInt { .. }
-                | Inst::ConstBool { .. }
-                | Inst::ConstStr { .. }
-                | Inst::ConstSym { .. }
-                | Inst::ConstAddr { .. }
-                | Inst::ConstGet { .. }
-                | Inst::ConstFloat { .. }
-                | Inst::ConstClass { .. }
-                | Inst::ConstMeta { .. }
-                | Inst::ConstShape { .. }
-                | Inst::ConstFn { .. }
-                | Inst::ConstNil { .. }
-                | Inst::ConstSite { .. }
-                | Inst::SetSite { .. }
-                | Inst::ExcPending { .. }
-                | Inst::ExcClass { .. }
-                | Inst::ExcClear
-                | Inst::Unreachable => (None, None, &[], &[]),
-                Inst::CallIndirect { callee, args, .. } => (Some(*callee), None, args, &[]),
-                Inst::TupleMake { vals, .. } => (None, None, vals, &[]),
-                Inst::BNot { a, .. }
-                | Inst::TupleGet { tuple: a, .. }
-                | Inst::HasBit { mask: a, .. }
-                | Inst::Box { val: a, .. }
-                | Inst::IsNil { val: a, .. }
-                | Inst::ClassOf { obj: a, .. }
-                | Inst::Unbox { val: a, .. }
-                | Inst::Test { val: a, .. }
-                | Inst::IvarGet { obj: a, .. }
-                | Inst::ClosureGet { obj: a, .. }
-                | Inst::ArrayLen { arr: a, .. }
-                | Inst::ArrayData { arr: a, .. }
-                | Inst::HashLen { hash: a, .. }
-                | Inst::EntryGet { entry: a, .. }
-                | Inst::FUnary { a, .. }
-                | Inst::IToF { a, .. }
-                | Inst::FToI { a, .. } => (Some(*a), None, &[], &[]),
-                Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
-                    (Some(*obj), Some(*val), &[], &[])
-                }
-                Inst::ArraySet { arr, index, val } => {
-                    (Some(*arr), Some(*val), std::slice::from_ref(index), &[])
-                }
-                Inst::DataSet { data, index, val } => {
-                    (Some(*data), Some(*val), std::slice::from_ref(index), &[])
-                }
-                Inst::Select { cond, a, b, .. } => {
-                    (Some(*cond), Some(*a), std::slice::from_ref(b), &[])
-                }
-                Inst::ArrayFetch {
-                    arr: a, index: b, ..
-                }
-                | Inst::ArrayGet {
-                    arr: a, index: b, ..
-                }
-                | Inst::ArrayIndex {
-                    arr: a, index: b, ..
-                }
-                | Inst::ArrayPush { arr: a, val: b }
-                | Inst::ArraySetLen { arr: a, len: b }
-                | Inst::HashEntry {
-                    hash: a, index: b, ..
-                }
-                | Inst::EntrySet {
-                    entry: a, val: b, ..
-                }
-                | Inst::SlotSet { slot: a, val: b }
-                | Inst::ArrayInit { arr: a, val: b, .. } => (Some(*a), Some(*b), &[], &[]),
+    fn for_each_use(&self, mut f: impl FnMut(Value)) {
+        let mut f = |v: &Value| f(*v);
+        operands!(self, f, iter);
+    }
 
-                Inst::IAddNsw { a, b, .. }
-                | Inst::ISubNsw { a, b, .. }
-                | Inst::ISubWrap { a, b, .. }
-                | Inst::IAddOvf { a, b, .. }
-                | Inst::ISubOvf { a, b, .. }
-                | Inst::IMulOvf { a, b, .. }
-                | Inst::IDivOvf { a, b, .. }
-                | Inst::IMod { a, b, .. }
-                | Inst::IBit { a, b, .. }
-                | Inst::IShift { a, b, .. }
-                | Inst::ICmp { a, b, .. }
-                | Inst::FBin { a, b, .. }
-                | Inst::FCmp { a, b, .. } => (Some(*a), Some(*b), &[], &[]),
-                Inst::CallStatic { args, .. }
-                | Inst::CallVtable { args, .. }
-                | Inst::CallRuntime { args, .. }
-                | Inst::Jump { args, .. } => (None, None, args, &[]),
-                Inst::Branch { cond, then_, else_ } => (Some(*cond), None, &then_.1, &else_.1),
-                Inst::Return { value } => (*value, None, &[], &[]),
-            };
-        first
-            .into_iter()
-            .chain(second)
-            .chain(head.iter().copied())
-            .chain(tail.iter().copied())
+    fn uses(&self) -> impl Iterator<Item = Value> + '_ {
+        let mut out: SmallVec<[Value; 8]> = SmallVec::new();
+        self.for_each_use(|v| out.push(v));
+        out.into_iter()
+    }
+
+    // Not a second hand-written match: a rewrite needs each operand's place, and two lists drift.
+    fn for_each_use_mut(&mut self, mut f: impl FnMut(&mut Value)) {
+        operands!(self, f, iter_mut);
+    }
+
+    fn edges_mut(&mut self) -> SmallVec<[(BlockId, &mut Args); 2]> {
+        debug_assert!(self.overflow_target().is_none());
+        match self {
+            Inst::Jump { target, args } => smallvec![(*target, args)],
+            Inst::Branch { then_, else_, .. } => {
+                let (t, e) = (&mut **then_, &mut **else_);
+                smallvec![(t.0, &mut t.1), (e.0, &mut e.1)]
+            }
+            _ => SmallVec::new(),
+        }
     }
 
     pub fn site(&self) -> Option<SiteId> {
@@ -1977,6 +2035,228 @@ impl Function {
                 .map(move |(t, _)| (i as u32, t.0))
         });
         reverse_postorder(&Graph::from_edges(self.blocks.len(), edges))
+    }
+
+    // Not left Tagged: LLVM cannot see through a box behind a call, so `a[i] == 1`
+    // would box an element only to unbox it again.
+    fn unbox_params(&mut self) {
+        let n = self.value_reprs.len();
+        let mut cand = vec![false; n];
+        for b in self.blocks.iter().skip(1) {
+            for &p in &b.params {
+                cand[p.0 as usize] = self.repr(p) == Repr::Tagged;
+            }
+        }
+        if !cand.contains(&true) {
+            return;
+        }
+        let mut made: Vec<Option<Option<(Boxed, Value)>>> = vec![None; n];
+        let mut used = vec![false; n];
+        let mut other = vec![false; n];
+        let mut to = vec![None::<Boxed>; n];
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            match *inst {
+                Inst::Box { dst, val, from } if from != Boxed::Ptr => {
+                    made[dst.0 as usize] = Some(Some((from, val)));
+                }
+                Inst::ConstNil { dst } => made[dst.0 as usize] = Some(None),
+                _ => {}
+            }
+            match *inst {
+                Inst::Jump { .. } => {}
+                Inst::Branch { cond, .. } => {
+                    used[cond.0 as usize] = true;
+                    other[cond.0 as usize] = true;
+                }
+                _ => inst.for_each_use(|v| {
+                    let v = v.0 as usize;
+                    used[v] = true;
+                    match *inst {
+                        Inst::IsNil { .. } => {}
+                        Inst::Unbox { to: t, .. }
+                            if t != Boxed::Ptr && to[v].is_none_or(|x| x == t) =>
+                        {
+                            to[v] = Some(t);
+                        }
+                        _ => other[v] = true,
+                    }
+                }),
+            }
+        }
+        let mut from = vec![None::<Boxed>; n];
+        let mut bad = vec![false; n];
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        for b in &self.blocks {
+            for (target, args) in b.insts.last().into_iter().flat_map(Inst::successors) {
+                for (&a, &q) in args.iter().zip(&self.blocks[target.0 as usize].params) {
+                    let (a, q) = (a.0 as usize, q.0 as usize);
+                    used[a] = true;
+                    if !cand[q] {
+                        other[a] = true;
+                        continue;
+                    }
+                    match made[a] {
+                        Some(Some((f, _))) => match from[q] {
+                            None => from[q] = Some(f),
+                            Some(g) => bad[q] |= g != f,
+                        },
+                        Some(None) => {}
+                        None if cand[a] => edges.push((a, q)),
+                        None => bad[q] = true,
+                    }
+                }
+            }
+        }
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for &(a, q) in &edges {
+                match (from[a], from[q]) {
+                    (Some(f), None) => {
+                        from[q] = Some(f);
+                        grew = true;
+                    }
+                    (Some(f), Some(g)) if f != g && !bad[q] => {
+                        bad[q] = true;
+                        grew = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut shrank = true;
+        while shrank {
+            shrank = false;
+            for p in 0..n {
+                let keeps = used[p]
+                    && !other[p]
+                    && !bad[p]
+                    && from[p].is_some_and(|f| to[p].is_none_or(|t| t == f));
+                if cand[p] && !keeps {
+                    cand[p] = false;
+                    shrank = true;
+                }
+            }
+            for &(a, q) in &edges {
+                if cand[a] != cand[q] {
+                    cand[a] = false;
+                    cand[q] = false;
+                    shrank = true;
+                }
+            }
+        }
+        if !cand.contains(&true) {
+            return;
+        }
+        let mut split: Vec<Option<(Value, Value)>> = vec![None; n];
+        let mut plan: Vec<Vec<(usize, Boxed)>> = vec![Vec::new(); self.blocks.len()];
+        for (bi, block) in self.blocks.iter_mut().enumerate().skip(1) {
+            let mut flags = SmallVec::<[Value; 2]>::new();
+            for k in 0..block.params.len() {
+                let p = block.params[k].0 as usize;
+                let Some(f) = from[p].filter(|_| cand[p]) else {
+                    continue;
+                };
+                let raw = Value(self.value_reprs.len() as u32);
+                self.value_reprs.push(f.repr());
+                let nil = Value(self.value_reprs.len() as u32);
+                self.value_reprs.push(Repr::I8);
+                block.params[k] = raw;
+                flags.push(nil);
+                split[p] = Some((raw, nil));
+                plan[bi].push((k, f));
+            }
+            block.params.extend(flags);
+        }
+        for block in &mut self.blocks {
+            let Some(term) = block.insts.last_mut() else {
+                continue;
+            };
+            let mut consts = Vec::new();
+            for (target, args) in term.edges_mut() {
+                let mut flags = SmallVec::<[Value; 2]>::new();
+                for &(k, f) in &plan[target.0 as usize] {
+                    let a = args[k];
+                    let (val, flag) = match (split[a.0 as usize], made[a.0 as usize]) {
+                        (Some(pair), _) => pair,
+                        (None, Some(Some((_, val)))) => {
+                            let flag = Value(self.value_reprs.len() as u32);
+                            self.value_reprs.push(Repr::I8);
+                            consts.push(Inst::ConstBool {
+                                dst: flag,
+                                val: false,
+                            });
+                            (val, flag)
+                        }
+                        (None, None) => {
+                            unreachable!("a split edge passes a box, nil or a split parameter")
+                        }
+                        (None, Some(None)) => {
+                            let zero = Value(self.value_reprs.len() as u32);
+                            self.value_reprs.push(f.repr());
+                            consts.push(match f {
+                                Boxed::Int => Inst::ConstInt { dst: zero, val: 0 },
+                                Boxed::Bool => Inst::ConstBool {
+                                    dst: zero,
+                                    val: false,
+                                },
+                                Boxed::Ptr => unreachable!("a pointer is never split"),
+                            });
+                            let flag = Value(self.value_reprs.len() as u32);
+                            self.value_reprs.push(Repr::I8);
+                            consts.push(Inst::ConstBool {
+                                dst: flag,
+                                val: true,
+                            });
+                            (zero, flag)
+                        }
+                    };
+                    args[k] = val;
+                    flags.push(flag);
+                }
+                args.extend(flags);
+            }
+            let at = block.insts.len() - 1;
+            block.insts.splice(at..at, consts);
+        }
+        let mut renames: Vec<Option<Value>> = vec![None; n];
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            match *inst {
+                Inst::IsNil { dst, val } => {
+                    renames[dst.0 as usize] = split[val.0 as usize].map(|(_, nil)| nil);
+                }
+                Inst::Unbox { dst, val, .. } => {
+                    renames[dst.0 as usize] = split[val.0 as usize].map(|(raw, _)| raw);
+                }
+                _ => {}
+            }
+        }
+        for block in &mut self.blocks {
+            block.insts.retain(|i| {
+                !i.dst()
+                    .is_some_and(|d| renames.get(d.0 as usize).is_some_and(Option::is_some))
+            });
+            for inst in &mut block.insts {
+                inst.for_each_use_mut(|v| {
+                    if let Some(Some(to)) = renames.get(v.0 as usize) {
+                        *v = *to;
+                    }
+                });
+            }
+        }
+        self.drop_unused_boxes();
+    }
+
+    fn drop_unused_boxes(&mut self) {
+        let mut used = vec![false; self.value_reprs.len()];
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            inst.for_each_use(|v| used[v.0 as usize] = true);
+        }
+        for block in &mut self.blocks {
+            block.insts.retain(|i| {
+                !matches!(i, Inst::Box { dst, .. } | Inst::ConstNil { dst } if !used[dst.0 as usize])
+            });
+        }
     }
 
     // Not any bound: `i < n` leaves `i + 1 <= n`, so only a step of one cannot overflow.
@@ -2682,6 +2962,7 @@ pub fn lower_unit(
             None => Function::external(name, inst.class.is_some(), &inst.decl),
         });
     }
+    funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
     if rescue {
         drop_exc_checks(&mut funcs);
@@ -7969,7 +8250,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         self.cur = outside;
         match nil {
-            Some(nil) => self.raise_message(nil),
+            // Not labelled as `Array#[]`: CRuby's `[]` returns nil, so the TypeError is the caller's.
+            Some(nil) => {
+                let labels = std::mem::take(&mut self.at.labels);
+                self.raise_message(nil);
+                self.at.labels = labels;
+            }
             None => {
                 let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
                 self.push(Inst::CallRuntime {

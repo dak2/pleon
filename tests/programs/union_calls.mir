@@ -71,24 +71,24 @@ b14:
 b15:
   site.set s5
   v32 = call f4(v30)
-  v33 = box.int v32
-  jump b19(v33)
+  v90 = const false
+  jump b19(v32, v90)
 b16:
   v34 = is.class v29, 86..88
   br v34, b17, b18
 b17:
   site.set s5
   v35 = call f8(v30)
-  v36 = box.int v35
-  jump b19(v36)
+  v91 = const false
+  jump b19(v35, v91)
 b18:
   site.set s5
   call f10(v30)
-  v37 = const nil
-  jump b19(v37)
-b19(v38: Tagged):
-  v39 = isnil v38
-  br v39, b20, b21
+  v92 = const 0
+  v93 = const true
+  jump b19(v92, v93)
+b19(v88: I64, v89: I8):
+  br v89, b20, b21
 b20:
   v40 = const "no legs"
   v41 = box.ptr v40

@@ -1,0 +1,3 @@
+class Object
+  def either_is_one: (Array[Integer] cells, Integer i, Integer j, bool first) -> bool
+end

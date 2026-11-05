@@ -46,12 +46,13 @@ b8:
   br v25, b9, b10
 b9:
   v26 = array.get v17, v24
-  v27 = box.int v26
-  jump b11(v27)
+  v53 = const false
+  jump b11(v26, v53)
 b10:
-  v28 = const nil
-  jump b11(v28)
-b11(v29: Tagged):
+  v54 = const 0
+  v55 = const true
+  jump b11(v54, v55)
+b11(v51: I64, v52: I8):
   v30 = truthy v10
   br v30, b12, b13
 b12:
@@ -67,14 +68,12 @@ b14:
   call.runtime integer_overflow(v33)
   unreachable
 b15:
-  v35 = isnil v29
-  br v35, b16, b17
+  br v52, b16, b17
 b16:
   jump b19
 b17:
-  v36 = unbox.int v29
   v37 = const 1
-  v39 = iadd.ovf v36, v37 else b18
+  v39 = iadd.ovf v51, v37 else b18
   call.runtime puts_i64(v39)
   jump b19
 b18:
@@ -82,8 +81,7 @@ b18:
   call.runtime integer_overflow(v38)
   unreachable
 b19:
-  v40 = isnil v29
-  br v40, b20, b21
+  br v52, b20, b21
 b20:
   v41 = const "none"
   call.runtime puts_str(v41)

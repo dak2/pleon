@@ -49,14 +49,14 @@ fn nilable_pick[Integer] {
 b0(v0: I64, v1: I8):
   br v1, b1, b2
 b1:
-  v2 = box.int v0
-  jump b3(v2)
+  v11 = const false
+  jump b3(v0, v11)
 b2:
-  v3 = const nil
-  jump b3(v3)
-b3(v4: Tagged):
-  v5 = isnil v4
-  call.runtime puts_bool(v5)
+  v12 = const 0
+  v13 = const true
+  jump b3(v12, v13)
+b3(v9: I64, v10: I8):
+  call.runtime puts_bool(v10)
   br v1, b4, b5
 b4:
   jump b6(v0)
@@ -100,14 +100,14 @@ b0(v0: Ptr):
   br v3, b1, b2
 b1:
   v4 = array.get v0, v2
-  v5 = box.int v4
-  jump b3(v5)
+  v11 = const false
+  jump b3(v4, v11)
 b2:
-  v6 = const nil
-  jump b3(v6)
-b3(v7: Tagged):
-  v8 = isnil v7
-  ret v8
+  v12 = const 0
+  v13 = const true
+  jump b3(v12, v13)
+b3(v9: I64, v10: I8):
+  ret v10
 }
 fn nilable_first[String] {
 b0(v0: Ptr):
@@ -142,14 +142,14 @@ b0(v0: I64):
 b1:
   v11 = hash.entry v3, v8
   v12 = entry.value v11
-  v13 = box.int v12
-  jump b3(v13)
+  v19 = const false
+  jump b3(v12, v19)
 b2:
-  v14 = const nil
-  jump b3(v14)
-b3(v15: Tagged):
-  v16 = isnil v15
-  ret v16
+  v20 = const 0
+  v21 = const true
+  jump b3(v20, v21)
+b3(v17: I64, v18: I8):
+  ret v18
 }
 fn nilable_hash[String] {
 b0(v0: Ptr):

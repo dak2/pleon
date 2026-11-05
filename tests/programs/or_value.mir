@@ -16,20 +16,19 @@ b0:
 b1:
   v11 = hash.entry v2, v8
   v12 = entry.value v11
-  v13 = box.int v12
-  jump b3(v13)
+  v249 = const false
+  jump b3(v12, v249)
 b2:
-  v14 = const nil
-  jump b3(v14)
-b3(v15: Tagged):
-  v16 = isnil v15
-  br v16, b4, b5
+  v250 = const 0
+  v251 = const true
+  jump b3(v250, v251)
+b3(v233: I64, v234: I8):
+  br v234, b4, b5
 b4:
   v17 = const 0
   jump b6(v17)
 b5:
-  v18 = unbox.int v15
-  jump b6(v18)
+  jump b6(v233)
 b6(v19: I64):
   call.runtime puts_i64(v19)
   v20 = const :"b"
@@ -40,20 +39,19 @@ b6(v19: I64):
 b7:
   v24 = hash.entry v2, v21
   v25 = entry.value v24
-  v26 = box.int v25
-  jump b9(v26)
+  v252 = const false
+  jump b9(v25, v252)
 b8:
-  v27 = const nil
-  jump b9(v27)
-b9(v28: Tagged):
-  v29 = isnil v28
-  br v29, b10, b11
+  v253 = const 0
+  v254 = const true
+  jump b9(v253, v254)
+b9(v235: I64, v236: I8):
+  br v236, b10, b11
 b10:
   v30 = const 0
   jump b12(v30)
 b11:
-  v31 = unbox.int v28
-  jump b12(v31)
+  jump b12(v235)
 b12(v32: I64):
   call.runtime puts_i64(v32)
   v33 = const "x"
@@ -338,14 +336,14 @@ b87:
 b88:
   v167 = hash.entry v158, v164
   v168 = entry.value v167
-  v169 = box.int v168
-  jump b90(v169)
+  v255 = const false
+  jump b90(v168, v255)
 b89:
-  v170 = const nil
-  jump b90(v170)
-b90(v171: Tagged):
-  v172 = isnil v171
-  br v172, b91, b92
+  v256 = const 0
+  v257 = const true
+  jump b90(v256, v257)
+b90(v237: I64, v238: I8):
+  br v238, b91, b92
 b91:
   v173 = const :"y"
   v174 = call.runtime hash_find_obj(v158, v173)
@@ -353,28 +351,26 @@ b91:
   v176 = icmp.sge v174, v175
   br v176, b93, b94
 b92:
-  v182 = unbox.int v171
-  v183 = box.int v182
-  jump b96(v183)
+  v258 = const false
+  jump b96(v237, v258)
 b93:
   v177 = hash.entry v158, v174
   v178 = entry.value v177
-  v179 = box.int v178
-  jump b95(v179)
+  v259 = const false
+  jump b95(v178, v259)
 b94:
-  v180 = const nil
-  jump b95(v180)
-b95(v181: Tagged):
-  jump b96(v181)
-b96(v184: Tagged):
-  v185 = isnil v184
-  br v185, b97, b98
+  v260 = const 0
+  v261 = const true
+  jump b95(v260, v261)
+b95(v239: I64, v240: I8):
+  jump b96(v239, v240)
+b96(v241: I64, v242: I8):
+  br v242, b97, b98
 b97:
   v186 = const 10
   jump b99(v186)
 b98:
-  v187 = unbox.int v184
-  jump b99(v187)
+  jump b99(v241)
 b99(v188: I64):
   call.runtime puts_i64(v188)
   v189 = const :"x"
@@ -385,14 +381,14 @@ b99(v188: I64):
 b100:
   v193 = hash.entry v158, v190
   v194 = entry.value v193
-  v195 = box.int v194
-  jump b102(v195)
+  v262 = const false
+  jump b102(v194, v262)
 b101:
-  v196 = const nil
-  jump b102(v196)
-b102(v197: Tagged):
-  v198 = isnil v197
-  br v198, b103, b104
+  v263 = const 0
+  v264 = const true
+  jump b102(v263, v264)
+b102(v243: I64, v244: I8):
+  br v244, b103, b104
 b103:
   v199 = const :"a"
   v200 = call.runtime hash_find_obj(v158, v199)
@@ -400,28 +396,26 @@ b103:
   v202 = icmp.sge v200, v201
   br v202, b105, b106
 b104:
-  v208 = unbox.int v197
-  v209 = box.int v208
-  jump b108(v209)
+  v265 = const false
+  jump b108(v243, v265)
 b105:
   v203 = hash.entry v158, v200
   v204 = entry.value v203
-  v205 = box.int v204
-  jump b107(v205)
+  v266 = const false
+  jump b107(v204, v266)
 b106:
-  v206 = const nil
-  jump b107(v206)
-b107(v207: Tagged):
-  jump b108(v207)
-b108(v210: Tagged):
-  v211 = isnil v210
-  br v211, b109, b110
+  v267 = const 0
+  v268 = const true
+  jump b107(v267, v268)
+b107(v245: I64, v246: I8):
+  jump b108(v245, v246)
+b108(v247: I64, v248: I8):
+  br v248, b109, b110
 b109:
   v212 = const 10
   jump b111(v212)
 b110:
-  v213 = unbox.int v210
-  jump b111(v213)
+  jump b111(v247)
 b111(v214: I64):
   call.runtime puts_i64(v214)
   v215 = call.runtime argv()

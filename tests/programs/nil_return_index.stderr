@@ -1,0 +1,2 @@
+tests/programs/nil_return_index.rb:2:in 'Object#cell_at': `cell_at` must return Integer, got nil (TypeError)
+	from tests/programs/nil_return_index.rb:20:in '<main>'
