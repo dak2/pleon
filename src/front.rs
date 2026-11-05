@@ -154,6 +154,8 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         }
         if let Some(def) = stmt.as_def_node() {
             v.def(&stmt, &def);
+        } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
+            v.block_method(&block);
         } else if let Some(class) = stmt.as_class_node() {
             v.class(&stmt, &class);
         } else if let Some(module) = stmt.as_module_node() {
@@ -376,6 +378,7 @@ enum Jump {
     None,
     Loop,
     Lambda,
+    Method,
 }
 
 impl<'u> Validator<'_, 'u> {
@@ -406,6 +409,8 @@ impl<'u> Validator<'_, 'u> {
         for stmt in class_body(class) {
             if let Some(def) = stmt.as_def_node() {
                 self.def(&stmt, &def);
+            } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
+                self.block_method(&block);
             } else if let Some((name, _)) = attribute(&stmt) {
                 if attribute_names(&stmt).is_none() {
                     self.error(&stmt, format!("`{name}` takes only Symbol literals"));
@@ -452,6 +457,8 @@ impl<'u> Validator<'_, 'u> {
                 self.def(&stmt, &d);
             } else if let Some(w) = stmt.as_instance_variable_write_node() {
                 self.expr(&w.value());
+            } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
+                self.block_method(&block);
             } else if visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
@@ -522,6 +529,51 @@ impl<'u> Validator<'_, 'u> {
         self.block_param = None;
     }
 
+    fn block_method(&mut self, block: &BlockNode<'_>) {
+        let node = block.as_node();
+        if let Some(p) = block.parameters() {
+            let Some(p) = p.as_block_parameters_node() else {
+                let msg =
+                    "numbered and `it` parameters are not supported in a `define_method` block yet";
+                return self.error(&node, msg);
+            };
+            if p.locals().iter().next().is_some() || !only_required(&p) {
+                let msg = "only required parameters are supported in a `define_method` block yet";
+                return self.error(&node, msg);
+            }
+        }
+        let mut yields = Yields(None);
+        let mut outer = OuterLocals { depth: 0, at: None };
+        if let Some(body) = block.body() {
+            yields.visit(&body);
+            outer.visit(&body);
+        }
+        if let Some(at) = yields.0 {
+            return self.error_at(&at, "`yield` in a `define_method` block is not supported");
+        }
+        if let Some(at) = outer.at {
+            let msg = "a `define_method` block cannot use the surrounding locals yet";
+            return self.error_at(&at, msg);
+        }
+        let body = block.body();
+        if let Some(b) = body
+            .as_ref()
+            .filter(|b| b.as_statements_node().is_none() && b.as_begin_node().is_none())
+        {
+            return self.error(b, format!("unsupported syntax: {}", kind(b)));
+        }
+        self.in_def = true;
+        let jump = std::mem::replace(&mut self.jump, Jump::Method);
+        let rescue = std::mem::take(&mut self.rescue);
+        match body.as_ref().and_then(|b| b.as_begin_node()) {
+            Some(begin) => self.begin(&begin),
+            None => self.statements(body.and_then(|b| b.as_statements_node())),
+        }
+        self.rescue = rescue;
+        self.jump = jump;
+        self.in_def = false;
+    }
+
     fn is_block_param(&self, name: &[u8]) -> bool {
         self.block_param == Some(name)
     }
@@ -556,6 +608,11 @@ impl<'u> Validator<'_, 'u> {
         };
         if word != "return" && self.jump == Jump::Lambda {
             let msg = format!("`{word}` in a lambda is not supported yet; use `return`");
+            return self.error(node, msg);
+        }
+        if word != "return" && self.jump == Jump::Method {
+            let msg =
+                format!("`{word}` in a `define_method` block is not supported yet; use `return`");
             return self.error(node, msg);
         }
         let args = args.map(|a| a.arguments());
@@ -1510,6 +1567,162 @@ pub fn class_call(call: &CallNode<'_>) -> bool {
         && call
             .receiver()
             .is_some_and(|r| r.as_constant_read_node().is_some())
+}
+
+pub enum Method<'pr> {
+    Def(DefNode<'pr>),
+    Block(CallNode<'pr>, BlockNode<'pr>),
+}
+
+impl<'pr> Method<'pr> {
+    pub fn of(node: &Node<'pr>) -> Option<Self> {
+        if let Some(def) = node.as_def_node() {
+            return Some(Method::Def(def));
+        }
+        let call = node.as_call_node()?;
+        if call.name().as_slice() != b"define_method" || call.receiver().is_some() {
+            return None;
+        }
+        let block = call.block()?.as_block_node()?;
+        let args = call.arguments()?.arguments();
+        let (Some(name), 1) = (args.first(), args.len()) else {
+            return None;
+        };
+        // Not `unescaped`: it borrows the node, and a quoted name is rare.
+        let sym = name.as_symbol_node()?;
+        let raw = sym.content_loc();
+        (raw.as_slice() == sym.unescaped()).then_some(Method::Block(call, block))
+    }
+
+    pub fn name(&self) -> &'pr [u8] {
+        match self {
+            Method::Def(d) => d.name().as_slice(),
+            Method::Block(call, _) => {
+                let args = call.arguments().expect("checked in `of`").arguments();
+                let sym = args.first().expect("checked in `of`");
+                let sym = sym.as_symbol_node().expect("checked in `of`");
+                sym.content_loc().as_slice()
+            }
+        }
+    }
+
+    pub fn node(&self) -> Node<'pr> {
+        match self {
+            Method::Def(d) => d.as_node(),
+            Method::Block(call, _) => call.as_node(),
+        }
+    }
+
+    pub fn singleton(&self) -> bool {
+        matches!(self, Method::Def(d) if d.receiver().is_some())
+    }
+
+    pub fn params(&self) -> SmallVec<[Param<'pr>; 4]> {
+        match self {
+            Method::Def(d) => def_params(d),
+            Method::Block(_, b) => (block_params(b).into_iter())
+                .map(|name| Param {
+                    name,
+                    kind: ParamKind::Required,
+                    default: None,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn parameters(&self) -> Option<Node<'pr>> {
+        match self {
+            Method::Def(d) => d.parameters().map(|p| p.as_node()),
+            Method::Block(_, b) => b.parameters(),
+        }
+    }
+
+    pub fn body(&self) -> Option<Node<'pr>> {
+        match self {
+            Method::Def(d) => d.body(),
+            Method::Block(_, b) => b.body(),
+        }
+    }
+
+    // Not a block's: `&blk` in a `define_method` block is not supported.
+    pub fn block_param(&self) -> Option<&'pr [u8]> {
+        match self {
+            Method::Def(d) => block_param(d),
+            Method::Block(..) => None,
+        }
+    }
+}
+
+struct OuterLocals<'pr> {
+    depth: u32,
+    at: Option<Location<'pr>>,
+}
+
+impl OuterLocals<'_> {
+    fn check<'pr>(at: &mut Option<Location<'pr>>, depth: u32, own: u32, loc: Location<'pr>) {
+        if depth > own {
+            at.get_or_insert(loc);
+        }
+    }
+}
+
+impl<'pr> Visit<'pr> for OuterLocals<'pr> {
+    fn visit_block_node(&mut self, node: &BlockNode<'pr>) {
+        self.depth += 1;
+        ruby_prism::visit_block_node(self, node);
+        self.depth -= 1;
+    }
+
+    fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
+        self.depth += 1;
+        ruby_prism::visit_lambda_node(self, node);
+        self.depth -= 1;
+    }
+
+    fn visit_local_variable_read_node(&mut self, n: &ruby_prism::LocalVariableReadNode<'pr>) {
+        Self::check(&mut self.at, n.depth(), self.depth, n.location());
+    }
+
+    fn visit_local_variable_write_node(&mut self, n: &ruby_prism::LocalVariableWriteNode<'pr>) {
+        Self::check(&mut self.at, n.depth(), self.depth, n.location());
+        ruby_prism::visit_local_variable_write_node(self, n);
+    }
+
+    fn visit_local_variable_target_node(&mut self, n: &ruby_prism::LocalVariableTargetNode<'pr>) {
+        Self::check(&mut self.at, n.depth(), self.depth, n.location());
+    }
+
+    fn visit_local_variable_and_write_node(
+        &mut self,
+        n: &ruby_prism::LocalVariableAndWriteNode<'pr>,
+    ) {
+        Self::check(&mut self.at, n.depth(), self.depth, n.location());
+        ruby_prism::visit_local_variable_and_write_node(self, n);
+    }
+
+    fn visit_local_variable_or_write_node(
+        &mut self,
+        n: &ruby_prism::LocalVariableOrWriteNode<'pr>,
+    ) {
+        Self::check(&mut self.at, n.depth(), self.depth, n.location());
+        ruby_prism::visit_local_variable_or_write_node(self, n);
+    }
+
+    fn visit_local_variable_operator_write_node(
+        &mut self,
+        n: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
+    ) {
+        Self::check(&mut self.at, n.depth(), self.depth, n.location());
+        ruby_prism::visit_local_variable_operator_write_node(self, n);
+    }
+}
+
+struct Yields<'pr>(Option<Location<'pr>>);
+
+impl<'pr> Visit<'pr> for Yields<'pr> {
+    fn visit_yield_node(&mut self, node: &ruby_prism::YieldNode<'pr>) {
+        self.0.get_or_insert(node.location());
+    }
 }
 
 // `&` for an anonymous block parameter.

@@ -241,7 +241,7 @@ b38:
 b39:
   call.runtime puts_i64(v136)
   v146 = const 24
-  v147 = const 38
+  v147 = const 39
   v148 = const class [0]
   v149 = call.runtime alloc(v146, v147, v148)
   site.set s6

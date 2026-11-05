@@ -1,0 +1,1 @@
+tests/diagnostics/define_method_next.rb:1:25: error: `next` in a `define_method` block is not supported yet; use `return`
