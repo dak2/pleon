@@ -154,6 +154,7 @@ impl MethodId {
     pub const ARRAY_EQ: MethodId = MethodId(118);
     pub const ARRAY_NE: MethodId = MethodId(119);
     pub const ARRAY_REVERSE_BANG: MethodId = MethodId(120);
+    pub const STRING_AT: MethodId = MethodId(121);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -186,6 +187,7 @@ impl MethodId {
                 | M::KERNEL_PUTS
                 | M::KERNEL_PRINT
                 | M::KERNEL_PUTC
+                | M::STRING_AT
                 | M::INTEGER_LT
                 | M::INTEGER_LE
                 | M::INTEGER_GT
@@ -4526,6 +4528,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let sig = self.sigs.get(Some(union), &Ty::Int);
             (MethodId::KERNEL_INTEGER, INTEGER_OF_UNION, sig)
+        } else if let (Some(Ty::String), "[]", Some(Ty::Int), 1) =
+            (&site.receiver, name, &first, args.len())
+        {
+            // Not `String`: Ruby gives nil outside the string.
+            let ret = Ty::union([Ty::String, Ty::Nil]);
+            (MethodId::STRING_AT, 0, self.sigs.get(Some(&Ty::Int), &ret))
         } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
             // Not the first row for `1.5 + a[0]`: the element is read as `Integer`.
             let b = match first.as_ref().filter(|t| t.has_nil()) {
