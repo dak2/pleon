@@ -1,0 +1,4 @@
+class Receipt
+  def printf: (Integer) -> nil
+  def run: () -> nil
+end

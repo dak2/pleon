@@ -2098,10 +2098,12 @@ pub fn printf_pieces(format: &[u8]) -> Result<Vec<Piece>, String> {
             }
             Some(b'd' | b'i') => Piece::Int,
             Some(b's') => Piece::Str,
-            Some(&c) => {
+            Some(_) => {
+                let at = format.len() - bytes.as_slice().len() - 1;
+                let c = String::from_utf8_lossy(&format[at..]).chars().next();
                 return Err(format!(
                     "`printf` format `%{}` is not supported yet",
-                    c as char
+                    c.unwrap_or(char::REPLACEMENT_CHARACTER)
                 ));
             }
             None => return Err("`printf` format ends with `%`".to_string()),
