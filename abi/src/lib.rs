@@ -27,6 +27,8 @@ pub const CLASS_CELL: u32 = 8;
 // Not an Array: one word per element after the header, and the class
 // descriptor lists, after the pointer slots, each element's kind.
 pub const CLASS_TUPLE: u32 = 9;
+// Not every Float: one in the flonum range lives in its tagged word.
+pub const CLASS_FLOAT: u32 = 10;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -77,6 +79,31 @@ pub const TAG_NIL: u64 = 0;
 pub const TAG_FALSE: u64 = 0x04;
 pub const TAG_TRUE: u64 = 0x14;
 pub const TAG_INT: u64 = 1;
+// Not a pointer or Integer tag: the low two bits `10` mark a flonum, a Float
+// whose exponent fits, stored rotated as in CRuby; +0.0 has its own word.
+pub const TAG_FLONUM: u64 = 2;
+pub const FLONUM_MASK: u64 = 3;
+pub const FLONUM_ZERO: u64 = 0x8000_0000_0000_0002;
+
+#[inline]
+pub fn flonum(value: f64) -> Option<u64> {
+    let bits = value.to_bits();
+    let top = (bits >> 60) & 7;
+    if bits != 0x3000_0000_0000_0000 && (top.wrapping_sub(3) & !1) == 0 {
+        return Some((bits.rotate_left(3) & !1) | TAG_FLONUM);
+    }
+    (bits == 0).then_some(FLONUM_ZERO)
+}
+
+// Not for a heap Float: the caller checked the flonum tag.
+#[inline]
+pub fn from_flonum(word: u64) -> f64 {
+    if word == FLONUM_ZERO {
+        return 0.0;
+    }
+    let b63 = word >> 63;
+    f64::from_bits(((2 - b63) | (word & !FLONUM_MASK)).rotate_right(3))
+}
 
 #[inline]
 pub fn is_object(tagged: u64) -> bool {
@@ -87,6 +114,12 @@ pub fn is_object(tagged: u64) -> bool {
 pub struct RInteger {
     pub header: Header,
     pub value: i64,
+}
+
+#[repr(C)]
+pub struct RFloat {
+    pub header: Header,
+    pub value: f64,
 }
 
 // Not elements inline: `<<` grows the buffer, and the array must keep its address.
@@ -272,6 +305,23 @@ pub mod kernel {
             ] {
                 assert!(invalid(bad), "{bad:?} should be invalid");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flonum_round_trips_in_range_and_rejects_the_rest() {
+        for x in [0.0, 1.0, -1.0, 0.04, -2.5, 1e70, -1e-70, 1e76] {
+            let w = flonum(x).unwrap_or_else(|| panic!("{x} should be a flonum"));
+            assert_eq!(w & FLONUM_MASK, TAG_FLONUM, "{x}");
+            assert_eq!(from_flonum(w).to_bits(), x.to_bits(), "{x}");
+        }
+        for x in [-0.0, 1e78, 1e-78, f64::MAX, f64::INFINITY, f64::NAN] {
+            assert_eq!(flonum(x), None, "{x} should be boxed");
         }
     }
 }

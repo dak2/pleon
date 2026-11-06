@@ -70,6 +70,7 @@ pub enum RuntimeFn {
     IndexError,
     PutsArray,
     BoxInt,
+    BoxFloat,
     PutsTagged,
     PutsF64,
     FloatToS,
@@ -137,7 +138,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 86;
+    pub const COUNT: usize = 87;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -163,6 +164,7 @@ impl RuntimeFn {
             RuntimeFn::IndexError => "pleon_rt_index_error",
             RuntimeFn::PutsArray => "pleon_rt_puts_array",
             RuntimeFn::BoxInt => "pleon_rt_box_int",
+            RuntimeFn::BoxFloat => "pleon_rt_box_float",
             RuntimeFn::PutsTagged => "pleon_rt_puts_tagged",
             RuntimeFn::PutsF64 => "pleon_rt_puts_f64",
             RuntimeFn::FloatToS => "pleon_rt_float_to_s",
@@ -264,6 +266,7 @@ impl RuntimeFn {
             RuntimeFn::StrBufPushFloat => sig(&[Raw, F64], None),
             RuntimeFn::PutsI64 => sig(&[I64], None).effects(Effects::Output),
             RuntimeFn::BoxInt => sig(&[I64], Some(Ptr)),
+            RuntimeFn::BoxFloat => sig(&[F64], Some(Ptr)),
             RuntimeFn::StepError => sig(&[I64], None).raises(),
             RuntimeFn::PutsTagged => sig(&[Tagged], None),
             RuntimeFn::PutsBool => sig(&[I8], None),
@@ -396,6 +399,7 @@ impl RuntimeFn {
                 | RuntimeFn::ArrayNew
                 | RuntimeFn::ArrayWithCapacity
                 | RuntimeFn::BoxInt
+                | RuntimeFn::BoxFloat
                 | RuntimeFn::FloatToS
                 | RuntimeFn::SymToS
                 | RuntimeFn::HashNew
@@ -442,7 +446,10 @@ impl RuntimeFn {
     }
 
     pub fn allocates(self) -> bool {
-        matches!(self, RuntimeFn::Alloc | RuntimeFn::BoxInt)
+        matches!(
+            self,
+            RuntimeFn::Alloc | RuntimeFn::BoxInt | RuntimeFn::BoxFloat
+        )
     }
 
     pub fn returns_slot(self) -> bool {
@@ -2304,6 +2311,10 @@ impl Function {
                                     dst: zero,
                                     val: false,
                                 },
+                                Boxed::Float => Inst::ConstFloat {
+                                    dst: zero,
+                                    val: 0.0,
+                                },
                                 Boxed::Ptr => unreachable!("a pointer is never split"),
                             });
                             let flag = Value(self.value_reprs.len() as u32);
@@ -3419,9 +3430,11 @@ fn may_collect(inst: &Inst) -> bool {
     match inst {
         Inst::CallStatic { .. } | Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
         Inst::CallRuntime { func, .. } => func.may_collect(),
-        // Not only a tag: an Integer outside 63 bits is boxed on the heap.
+        // Not only a tag: an Integer outside 63 bits, or a Float outside
+        // the flonum range, is boxed on the heap.
         Inst::Box {
-            from: Boxed::Int, ..
+            from: Boxed::Int | Boxed::Float,
+            ..
         } => true,
         _ => false,
     }
@@ -5593,6 +5606,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let ty = self.ty(node);
         let repr = ty.value_repr();
         let recv = operands[0];
+        if arms[0].class.0 < pleon_abi::FIRST_USER_CLASS {
+            return self.numeric_call(node, arms, operands);
+        }
         let to = Boxed::Ptr;
         operands[0] = self.value(Repr::Ptr, |dst| Inst::Unbox { dst, val: recv, to });
         let (last, tested) = arms.split_last().expect("a union has members");
@@ -5615,6 +5631,43 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let v = self.union_arm(last, ty, &operands);
         done.push(self.arm(v, Vec::new()));
         self.join(done, repr)
+    }
+
+    // Not a class test: an `Integer | Float` word is an Integer exactly
+    // when it is not a Float, and the Integer test is the cheaper one.
+    fn numeric_call(
+        &mut self,
+        node: &Node<'pr>,
+        arms: &'a [check::UnionArm],
+        mut operands: Args,
+    ) -> Option<Value> {
+        let ty = self.ty(node);
+        let recv = operands[0];
+        let int = self.value(Repr::I8, |dst| Inst::Test {
+            dst,
+            val: recv,
+            test: Test::Int,
+        });
+        let (t, e) = self.split(int);
+        let before = self.vars.clone();
+        let mut done = SmallVec::<[Arm; 2]>::new();
+        for (arm, block) in arms.iter().zip([t, e]) {
+            self.cur = block;
+            let (to, repr) = match arm.class.0 {
+                pleon_abi::CLASS_INTEGER => (Boxed::Int, Repr::I64),
+                _ => (Boxed::Float, Repr::F64),
+            };
+            operands[0] = self.value(repr, |dst| Inst::Unbox { dst, val: recv, to });
+            let v = self.call(node, (arm.method, arm.overload), &operands);
+            let v = self.coerce(v, &arm.ret, ty);
+            let vars = if block == t {
+                before.clone()
+            } else {
+                Vec::new()
+            };
+            done.push(self.arm(v, vars));
+        }
+        self.join(done, ty.value_repr())
     }
 
     fn union_arm(&mut self, arm: &check::UnionArm, ty: &Ty, operands: &Args) -> Option<Value> {
@@ -7791,7 +7844,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if method == MethodId::INTEGER_NEG {
             let a = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
             let (b, on_ovf) = (operands[0], self.ovf_block());
-            return Some(self.node_value(node, |dst| Inst::ISubOvf { dst, a, b, on_ovf }));
+            return Some(self.value(Repr::I64, |dst| Inst::ISubOvf { dst, a, b, on_ovf }));
         }
         let (a, b) = (operands[0], operands[1]);
         let cmp = match method {
@@ -7804,13 +7857,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => None,
         };
         if let Some(op) = cmp {
-            return Some(self.node_value(node, |dst| Inst::ICmp { dst, op, a, b }));
+            return Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }));
         }
         if matches!(method, MethodId::INTEGER_DIV | MethodId::INTEGER_MOD) {
             self.check_nonzero(b);
         }
         let on_ovf = self.ovf_block();
-        Some(self.node_value(node, |dst| match method {
+        Some(self.value(Repr::I64, |dst| match method {
             MethodId::INTEGER_ADD => Inst::IAddOvf { dst, a, b, on_ovf },
             MethodId::INTEGER_SUB => Inst::ISubOvf { dst, a, b, on_ovf },
             MethodId::INTEGER_MUL => Inst::IMulOvf { dst, a, b, on_ovf },
@@ -7842,6 +7895,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (_, Some((lo, hi, _))) => Test::Class(lo, hi),
             (Ty::Int, _) => Test::Int,
             (Ty::Bool, _) => Test::Bool,
+            // Not a test of its own: only `Integer | Float` holds a Float.
+            (Ty::Float, _) => {
+                let test = Test::Int;
+                let a = self.value(Repr::I8, |dst| Inst::Test { dst, val, test });
+                return self.value(Repr::I8, |dst| Inst::BNot { dst, a });
+            }
             (Ty::String, _) => Test::Class(pleon_abi::CLASS_STRING, pleon_abi::CLASS_STRING + 1),
             (Ty::Symbol, _) => Test::Class(pleon_abi::CLASS_SYMBOL, pleon_abi::CLASS_SYMBOL + 1),
             (Ty::Array(_), _) => Test::Class(pleon_abi::CLASS_ARRAY, pleon_abi::CLASS_ARRAY + 1),
@@ -7938,6 +7997,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::FLOAT_ROUND => (FUn::Round, true),
             MethodId::FLOAT_TO_I => return Some(self.float_to_int(ops[0])),
             MethodId::INTEGER_TO_F => return Some(self.int_to_float(ops[0])),
+            MethodId::INTEGER_TO_I | MethodId::FLOAT_TO_F => return Some(ops[0]),
             MethodId::MATH => return Some(self.math(ops, overload)),
             _ => return self.numeric_binary(method, overload, ops),
         };
@@ -10607,6 +10667,7 @@ pub mod tests {
         RuntimeFn::IndexError,
         RuntimeFn::PutsArray,
         RuntimeFn::BoxInt,
+        RuntimeFn::BoxFloat,
         RuntimeFn::PutsTagged,
         RuntimeFn::PutsF64,
         RuntimeFn::FloatToS,
@@ -10757,6 +10818,8 @@ pub mod tests {
             (M::FLOAT_TO_S, "1.0.to_s"),
             (M::FLOAT_ABS, "1.0.abs"),
             (M::INTEGER_TO_F, "1.to_f"),
+            (M::INTEGER_TO_I, "1.to_i"),
+            (M::FLOAT_TO_F, "1.0.to_f"),
             (M::SYMBOL_EQ, ":a == :b"),
             (M::SYMBOL_NE, ":a != :b"),
             (M::SYMBOL_TO_S, ":a.to_s"),

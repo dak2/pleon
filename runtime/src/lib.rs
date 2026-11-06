@@ -1028,6 +1028,25 @@ pub extern "C" fn pleon_rt_box_int(value: i64) -> *mut RInteger {
     obj
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_box_float(value: f64) -> *mut RFloat {
+    let obj = gc::alloc(Layout::new::<RFloat>(), false, &[])
+        .as_ptr()
+        .cast::<RFloat>();
+    // SAFETY: `obj` is a fresh allocation sized for an `RFloat`.
+    unsafe {
+        obj.write(RFloat {
+            header: Header {
+                class_id: CLASS_FLOAT,
+                flags: 0,
+                class: core::ptr::null(),
+            },
+            value,
+        });
+    }
+    obj
+}
+
 /// # Safety
 /// `value` must be a tagged value of a printable union.
 #[unsafe(no_mangle)]
@@ -1043,12 +1062,14 @@ unsafe fn puts_tagged(out: &mut Stdout, value: u64) {
         TAG_FALSE => out.write_all(b"false\n"),
         TAG_TRUE => out.write_all(b"true\n"),
         v if v & TAG_INT != 0 => write_i64_line(out, v as i64 >> 1),
+        v if v & FLONUM_MASK == TAG_FLONUM => write_f64_line(out, from_flonum(v)),
         v => {
             let obj = v as usize as *const Header;
             // SAFETY: the word is a live object of a printable member.
             unsafe {
                 match (*obj).class_id {
                     CLASS_INTEGER => write_i64_line(out, (*obj.cast::<RInteger>()).value),
+                    CLASS_FLOAT => write_f64_line(out, (*obj.cast::<RFloat>()).value),
                     CLASS_STRING | CLASS_SYMBOL => out.write_line(RString::bytes(obj.cast())),
                     CLASS_ARRAY => puts_array(out, obj.cast()),
                     c => unreachable!("class {c} is not printable"),
@@ -1056,6 +1077,12 @@ unsafe fn puts_tagged(out: &mut Stdout, value: u64) {
             }
         }
     };
+}
+
+fn write_f64_line(out: &mut Stdout, value: f64) {
+    let mut line = format_float(value);
+    line.push(b'\n');
+    out.write_all(line.as_bytes());
 }
 
 fn write_i64_line(out: &mut Stdout, value: i64) {
@@ -1345,11 +1372,7 @@ fn write_float(x: f64, out: &mut FloatBuf) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_puts_f64(value: f64) {
-    let mut line = format_float(value);
-    line.push(b'\n');
-    with_stdout(|out| {
-        out.write_all(line.as_bytes());
-    });
+    with_stdout(|out| write_f64_line(out, value));
 }
 
 #[unsafe(no_mangle)]

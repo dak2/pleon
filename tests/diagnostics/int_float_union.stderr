@@ -1,0 +1,3 @@
+tests/diagnostics/int_float_union.rb:3:11: error: type mismatch: `*` expects Float, got Integer | Float
+tests/diagnostics/int_float_union.rb:5:1: error: `z` holds Float; cannot assign String
+tests/diagnostics/int_float_union.rb:6:5: error: undefined method `nan?` for Integer in Integer | Float

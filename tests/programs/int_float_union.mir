@@ -1,0 +1,428 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = box.int v0
+  site.set s0
+  v2 = call f1(v1)
+  call.runtime puts_i64(v2)
+  v3 = const 0.04
+  v4 = box.float v3
+  site.set s1
+  v5 = call f1(v4)
+  call.runtime puts_i64(v5)
+  v6 = const 7
+  v7 = box.int v6
+  site.set s2
+  v8 = call f2(v7)
+  call.runtime puts_tagged(v8)
+  v9 = const 7.0
+  v10 = box.float v9
+  site.set s3
+  v11 = call f2(v10)
+  call.runtime puts_tagged(v11)
+  v12 = const 1
+  v13 = box.int v12
+  v14 = const 0
+  jump b1(v13, v14)
+b1(v15: Tagged, v16: I64):
+  v17 = const 3
+  v18 = is.int v15
+  br v18, b2, b3
+b2:
+  v19 = unbox.int v15
+  v20 = icmp.slt v19, v17
+  jump b8(v20)
+b3:
+  v21 = unbox.float v15
+  v22 = const -9007199254740992
+  v23 = const 9007199254740992
+  v25 = icmp.sge v17, v22
+  br v25, b4, b6
+b4:
+  v26 = icmp.sle v17, v23
+  br v26, b5, b6
+b5:
+  v27 = itof v17
+  v28 = fcmp.ogt v27, v21
+  jump b7(v28)
+b6:
+  v29 = call.runtime int_float_cmp(v17, v21)
+  v30 = const 1
+  v31 = icmp.eq v29, v30
+  jump b7(v31)
+b7(v24: I8):
+  jump b8(v24)
+b8(v32: I8):
+  br v32, b9, b10
+b9:
+  v33 = const 0.5
+  v34 = is.int v15
+  br v34, b11, b12
+b10:
+  call.runtime puts_i64(v16)
+  call.runtime puts_tagged(v15)
+  v45 = const 2
+  v46 = is.int v15
+  br v46, b15, b16
+b11:
+  v35 = unbox.int v15
+  v36 = itof v35
+  v37 = fadd v36, v33
+  jump b13(v37)
+b12:
+  v38 = unbox.float v15
+  v39 = fadd v38, v33
+  jump b13(v39)
+b13(v40: F64):
+  v41 = box.float v40
+  v42 = const 1
+  v44 = iadd.ovf v16, v42 else b14
+  jump b1(v41, v44)
+b14:
+  v43 = const s4
+  call.runtime integer_overflow(v43)
+  unreachable
+b15:
+  v47 = unbox.int v15
+  v48 = icmp.sgt v47, v45
+  jump b21(v48)
+b16:
+  v49 = unbox.float v15
+  v50 = const -9007199254740992
+  v51 = const 9007199254740992
+  v53 = icmp.sge v45, v50
+  br v53, b17, b19
+b17:
+  v54 = icmp.sle v45, v51
+  br v54, b18, b19
+b18:
+  v55 = itof v45
+  v56 = fcmp.olt v55, v49
+  jump b20(v56)
+b19:
+  v57 = call.runtime int_float_cmp(v45, v49)
+  v58 = const -1
+  v59 = icmp.eq v57, v58
+  jump b20(v59)
+b20(v52: I8):
+  jump b21(v52)
+b21(v60: I8):
+  call.runtime puts_bool(v60)
+  v61 = const 2
+  v62 = box.int v61
+  v63 = const 1
+  v64 = icmp.sgt v16, v63
+  br v64, b22, b23
+b22:
+  v65 = unbox.int v62
+  v66 = const 0.25
+  v67 = itof v65
+  v68 = fsub v67, v66
+  v69 = box.float v68
+  jump b24(v69)
+b23:
+  jump b24(v62)
+b24(v70: Tagged):
+  site.set s5
+  v71 = call f2(v70)
+  call.runtime puts_tagged(v71)
+  v72 = const 2
+  v73 = box.int v72
+  site.set s6
+  v74 = call f2(v73)
+  v75 = const 1e100
+  v76 = is.int v15
+  br v76, b25, b26
+b25:
+  v77 = unbox.int v15
+  v78 = itof v77
+  v79 = fmul v78, v75
+  jump b27(v79)
+b26:
+  v80 = unbox.float v15
+  v81 = fmul v80, v75
+  jump b27(v81)
+b27(v82: F64):
+  v83 = tuple (v70, v74, v82)
+  v84 = v83.0
+  v85 = v83.1
+  v86 = v83.2
+  v87 = const 40
+  v88 = const 9
+  v89 = const shape [5, 5, 6]
+  v90 = call.runtime alloc(v87, v88, v89)
+  ivar.set v90, 16, v84
+  ivar.set v90, 24, v85
+  ivar.set v90, 32, v86
+  v91 = call.runtime inspect_obj(v90)
+  call.runtime puts_str(v91)
+  v92 = const 1e300
+  v93 = box.float v92
+  v94 = const 0
+  v95 = icmp.slt v16, v94
+  br v95, b28, b29
+b28:
+  v96 = const 1
+  v97 = box.int v96
+  jump b30(v97)
+b29:
+  jump b30(v93)
+b30(v98: Tagged):
+  call.runtime puts_tagged(v98)
+  v99 = const 10
+  v100 = is.int v98
+  br v100, b31, b32
+b31:
+  v101 = unbox.int v98
+  v103 = imul.ovf v101, v99 else b33
+  v104 = box.int v103
+  jump b34(v104)
+b32:
+  v105 = unbox.float v98
+  v106 = itof v99
+  v107 = fmul v105, v106
+  v108 = box.float v107
+  jump b34(v108)
+b33:
+  v102 = const s7
+  call.runtime integer_overflow(v102)
+  unreachable
+b34(v109: Tagged):
+  call.runtime puts_tagged(v109)
+  v110 = is.int v98
+  v111 = bnot v110
+  call.runtime puts_bool(v111)
+  v112 = is.int v70
+  call.runtime puts_bool(v112)
+  v113 = is.int v70
+  br v113, b35, b36
+b35:
+  v114 = const "int"
+  call.runtime puts_str(v114)
+  jump b40
+b36:
+  v115 = const true
+  br v115, b37, b38
+b37:
+  v116 = const "float"
+  call.runtime puts_str(v116)
+  jump b39
+b38:
+  unreachable
+b39:
+  jump b40
+b40:
+  v117 = const 1.75
+  v118 = is.int v70
+  br v118, b41, b42
+b41:
+  v119 = unbox.int v70
+  v120 = const -9007199254740992
+  v121 = const 9007199254740992
+  v123 = icmp.sge v119, v120
+  br v123, b43, b45
+b42:
+  v130 = unbox.float v70
+  v131 = fcmp.oeq v130, v117
+  jump b47(v131)
+b43:
+  v124 = icmp.sle v119, v121
+  br v124, b44, b45
+b44:
+  v125 = itof v119
+  v126 = fcmp.oeq v125, v117
+  jump b46(v126)
+b45:
+  v127 = call.runtime int_float_cmp(v119, v117)
+  v128 = const 0
+  v129 = icmp.eq v127, v128
+  jump b46(v129)
+b46(v122: I8):
+  jump b47(v122)
+b47(v132: I8):
+  call.runtime puts_bool(v132)
+  v133 = const 1
+  v134 = box.int v133
+  v135 = const 0
+  v136 = icmp.sgt v16, v135
+  br v136, b48, b49
+b48:
+  v137 = const 0.0
+  v138 = box.float v137
+  jump b50(v138)
+b49:
+  jump b50(v134)
+b50(v139: Tagged):
+  call.runtime puts_tagged(v139)
+  v140 = const 1
+  v141 = is.int v139
+  br v141, b51, b52
+b51:
+  v142 = unbox.int v139
+  v144 = iadd.ovf v142, v140 else b53
+  v145 = box.int v144
+  jump b54(v145)
+b52:
+  v146 = unbox.float v139
+  v147 = itof v140
+  v148 = fadd v146, v147
+  v149 = box.float v148
+  jump b54(v149)
+b53:
+  v143 = const s8
+  call.runtime integer_overflow(v143)
+  unreachable
+b54(v150: Tagged):
+  call.runtime puts_tagged(v150)
+  v151 = const 1
+  v152 = box.int v151
+  v153 = const 0
+  v154 = icmp.sgt v16, v153
+  br v154, b55, b56
+b55:
+  v155 = const 0.0
+  v156 = const -1.0
+  v157 = fmul v155, v156
+  v158 = box.float v157
+  jump b57(v158)
+b56:
+  jump b57(v152)
+b57(v159: Tagged):
+  call.runtime puts_tagged(v159)
+  v160 = const 1
+  v161 = box.int v160
+  v162 = const 0
+  v163 = icmp.sgt v16, v162
+  br v163, b58, b59
+b58:
+  v164 = const 1e300
+  v165 = const 1e300
+  v166 = fmul v164, v165
+  v167 = box.float v166
+  jump b60(v167)
+b59:
+  jump b60(v161)
+b60(v168: Tagged):
+  call.runtime puts_tagged(v168)
+  v169 = const 1
+  v170 = box.int v169
+  v171 = const 0
+  v172 = icmp.sgt v16, v171
+  br v172, b61, b62
+b61:
+  v173 = const 0
+  v174 = is.int v168
+  br v174, b63, b64
+b62:
+  jump b67(v170)
+b63:
+  v175 = unbox.int v168
+  v177 = imul.ovf v175, v173 else b65
+  v178 = box.int v177
+  jump b66(v178)
+b64:
+  v179 = unbox.float v168
+  v180 = itof v173
+  v181 = fmul v179, v180
+  v182 = box.float v181
+  jump b66(v182)
+b65:
+  v176 = const s9
+  call.runtime integer_overflow(v176)
+  unreachable
+b66(v183: Tagged):
+  jump b67(v183)
+b67(v184: Tagged):
+  call.runtime puts_tagged(v184)
+  ret
+s0: tests/programs/int_float_union.rb:9 <main>
+s1: tests/programs/int_float_union.rb:10 <main>
+s2: tests/programs/int_float_union.rb:11 <main>
+s3: tests/programs/int_float_union.rb:12 <main>
+s4: tests/programs/int_float_union.rb:18 Integer#+ < tests/programs/int_float_union.rb:18 <main>
+s5: tests/programs/int_float_union.rb:26 <main>
+s6: tests/programs/int_float_union.rb:27 <main>
+s7: tests/programs/int_float_union.rb:31 <main>
+s8: tests/programs/int_float_union.rb:42 <main>
+s9: tests/programs/int_float_union.rb:50 <main>
+}
+fn scaled {
+b0(v0: Tagged):
+  v1 = const 100
+  v2 = is.int v0
+  br v2, b1, b2
+b1:
+  v3 = unbox.int v0
+  v5 = imul.ovf v3, v1 else b3
+  v6 = box.int v5
+  jump b4(v6)
+b2:
+  v7 = unbox.float v0
+  v8 = itof v1
+  v9 = fmul v7, v8
+  v10 = box.float v9
+  jump b4(v10)
+b3:
+  v4 = const s0
+  call.runtime integer_overflow(v4)
+  unreachable
+b4(v11: Tagged):
+  v12 = is.int v11
+  br v12, b5, b6
+b5:
+  v13 = unbox.int v11
+  jump b11(v13)
+b6:
+  v14 = unbox.float v11
+  v15 = const -9.223372036854776e18
+  v16 = const 9.223372036854776e18
+  v18 = fcmp.oge v14, v15
+  br v18, b8, b7
+b7:
+  v21 = const s0
+  call.runtime float_to_i_error(v14, v21)
+  unreachable
+b8:
+  v19 = fcmp.olt v14, v16
+  br v19, b9, b7
+b9:
+  v20 = ftoi v14
+  jump b10(v20)
+b10(v17: I64):
+  jump b11(v17)
+b11(v22: I64):
+  ret v22
+s0: tests/programs/int_float_union.rb:2 Object#scaled
+}
+fn half {
+b0(v0: Tagged):
+  v1 = const 2
+  v2 = is.int v0
+  br v2, b1, b2
+b1:
+  v3 = unbox.int v0
+  v4 = const 0
+  v5 = icmp.eq v1, v4
+  br v5, b3, b4
+b2:
+  v10 = unbox.float v0
+  v11 = itof v1
+  v12 = fdiv v10, v11
+  v13 = box.float v12
+  jump b6(v13)
+b3:
+  v6 = const s0
+  call.runtime zero_division(v6)
+  unreachable
+b4:
+  v8 = idiv.floor.ovf v3, v1 else b5
+  v9 = box.int v8
+  jump b6(v9)
+b5:
+  v7 = const s0
+  call.runtime integer_overflow(v7)
+  unreachable
+b6(v14: Tagged):
+  ret v14
+s0: tests/programs/int_float_union.rb:6 Object#half
+}

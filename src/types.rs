@@ -991,7 +991,12 @@ impl SigLoader<'_> {
             self.error(g.location(), msg);
             return;
         }
-        if self.env.globals.insert(Rc::clone(&name), (ty, held)).is_some() {
+        if self
+            .env
+            .globals
+            .insert(Rc::clone(&name), (ty, held))
+            .is_some()
+        {
             self.error(g.location(), format!("`{name}` is declared twice"));
         }
     }
@@ -1855,6 +1860,7 @@ pub enum Boxed {
     Int,
     Bool,
     Ptr,
+    Float,
 }
 
 impl Boxed {
@@ -1863,11 +1869,12 @@ impl Boxed {
             Boxed::Int => Repr::I64,
             Boxed::Bool => Repr::I8,
             Boxed::Ptr => Repr::Ptr,
+            Boxed::Float => Repr::F64,
         }
     }
 
     pub fn of(repr: Repr) -> Option<Boxed> {
-        [Boxed::Int, Boxed::Bool, Boxed::Ptr]
+        [Boxed::Int, Boxed::Bool, Boxed::Ptr, Boxed::Float]
             .into_iter()
             .find(|b| b.repr() == repr)
     }
@@ -1877,6 +1884,7 @@ impl Boxed {
             Boxed::Int => "int",
             Boxed::Bool => "bool",
             Boxed::Ptr => "ptr",
+            Boxed::Float => "float",
         }
     }
 }
@@ -2059,7 +2067,7 @@ impl Ty {
     }
 
     // Not a tagged value: two arrays would be told apart only by element
-    // type, and a Float has no boxed form yet.
+    // type, and a Float is told apart only from an Integer.
     // Not a tagged value: a class value is an I64 ID, so beside an Integer or
     // another class value it would carry the same tag.
     // Not judged for a member with a type parameter: its layout is known only
@@ -2083,6 +2091,9 @@ impl Ty {
                 || procs > 1
                 || tuples > 1
                 || t.slot_repr().is_some_and(|r| Boxed::of(r).is_none())
+                // Not Float with any member but Integer: only numeric calls
+                // know how to take the union apart, and no nil arm reads it.
+                || *t == Ty::Float && m.iter().any(|o| !matches!(o, Ty::Int | Ty::Float))
             {
                 return true;
             }
