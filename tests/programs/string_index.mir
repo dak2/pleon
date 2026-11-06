@@ -1,131 +1,144 @@
 fn main {
 b0:
   v0 = const "hello"
-  v1 = const 0
-  v2 = call.runtime str_at(v0, v1)
-  v3 = box.ptr v2
-  call.runtime puts_tagged(v3)
-  v4 = const 4
-  v5 = call.runtime str_at(v0, v4)
-  v6 = box.ptr v5
-  call.runtime puts_tagged(v6)
-  v7 = const -1
-  v8 = call.runtime str_at(v0, v7)
+  v2 = const 0
+  v3 = call.runtime str_at(v0, v2)
+  v4 = call.runtime str_lit(v3)
+  v5 = box.ptr v4
+  call.runtime puts_tagged(v5)
+  v6 = const 4
+  v7 = call.runtime str_at(v0, v6)
+  v8 = call.runtime str_lit(v7)
   v9 = box.ptr v8
   call.runtime puts_tagged(v9)
-  v10 = const 5
+  v10 = const -1
   v11 = call.runtime str_at(v0, v10)
-  v12 = isnil v11
-  call.runtime puts_bool(v12)
-  v13 = const -6
-  v14 = call.runtime str_at(v0, v13)
-  v15 = isnil v14
-  call.runtime puts_bool(v15)
-  v16 = const "aé🍣z"
-  v17 = const 1
-  v18 = call.runtime str_at(v16, v17)
-  v19 = box.ptr v18
-  call.runtime puts_tagged(v19)
-  v20 = const 2
-  v21 = call.runtime str_at(v16, v20)
-  v22 = box.ptr v21
-  call.runtime puts_tagged(v22)
-  v23 = const -1
-  v24 = call.runtime str_at(v16, v23)
-  v25 = box.ptr v24
-  call.runtime puts_tagged(v25)
-  v26 = const 4
-  v27 = call.runtime str_at(v16, v26)
-  v28 = isnil v27
-  call.runtime puts_bool(v28)
-  v29 = const ""
-  v30 = const 0
-  jump b1(v29, v30)
-b1(v31: Ptr, v32: I64):
-  v33 = const 7
-  v34 = icmp.slt v32, v33
-  br v34, b2, b3
+  v12 = call.runtime str_lit(v11)
+  v13 = box.ptr v12
+  call.runtime puts_tagged(v13)
+  v14 = const 5
+  v15 = call.runtime str_at(v0, v14)
+  v17 = isnil v15
+  call.runtime puts_bool(v17)
+  v18 = const -6
+  v19 = call.runtime str_at(v0, v18)
+  v21 = isnil v19
+  call.runtime puts_bool(v21)
+  v22 = const "aé🍣z"
+  v24 = const 1
+  v25 = call.runtime str_at(v22, v24)
+  v26 = call.runtime str_lit(v25)
+  v27 = box.ptr v26
+  call.runtime puts_tagged(v27)
+  v28 = const 2
+  v29 = call.runtime str_at(v22, v28)
+  v30 = call.runtime str_lit(v29)
+  v31 = box.ptr v30
+  call.runtime puts_tagged(v31)
+  v32 = const -1
+  v33 = call.runtime str_at(v22, v32)
+  v34 = call.runtime str_lit(v33)
+  v35 = box.ptr v34
+  call.runtime puts_tagged(v35)
+  v36 = const 4
+  v37 = call.runtime str_at(v22, v36)
+  v39 = isnil v37
+  call.runtime puts_bool(v39)
+  v40 = const ""
+  v41 = call.runtime str_lit(v40)
+  v42 = const 0
+  jump b1(v41, v42)
+b1(v43: Ptr, v44: I64):
+  v45 = const 7
+  v46 = icmp.slt v44, v45
+  br v46, b2, b3
 b2:
-  v35 = call.runtime str_length(v0)
-  v36 = const 0
-  v37 = icmp.eq v35, v36
-  br v37, b4, b5
+  v47 = call.runtime str_length(v0)
+  v48 = const 0
+  v49 = icmp.eq v47, v48
+  br v49, b4, b5
 b3:
-  call.runtime puts_str(v31)
-  v50 = const ""
-  v51 = const 0
-  jump b10(v50, v51)
+  call.runtime puts_str(v43)
+  v63 = const ""
+  v64 = call.runtime str_lit(v63)
+  v65 = const 0
+  jump b10(v64, v65)
 b4:
-  v38 = const s0
-  call.runtime zero_division(v38)
+  v50 = const s0
+  call.runtime zero_division(v50)
   unreachable
 b5:
-  v40 = imod.floor v32, v35
-  v41 = call.runtime str_at(v0, v40)
-  v42 = isnil v41
-  br v42, b7, b8
+  v52 = imod.floor v44, v47
+  v53 = call.runtime str_at(v0, v52)
+  v55 = isnil v53
+  br v55, b7, b8
 b6:
-  v39 = const s0
-  call.runtime integer_overflow(v39)
+  v51 = const s0
+  call.runtime integer_overflow(v51)
   unreachable
 b7:
-  v43 = const 12
-  v44 = const "no implicit conversion of nil into String"
-  v45 = const s1
-  call.runtime raise_kind(v43, v44, v45)
+  v56 = const 12
+  v57 = const "no implicit conversion of nil into String"
+  v58 = const s1
+  call.runtime raise_kind(v56, v57, v58)
   unreachable
 b8:
-  v46 = call.runtime str_concat(v31, v41)
-  v47 = const 1
-  v49 = iadd.nsw v32, v47
-  jump b1(v46, v49)
+  v59 = call.runtime str_concat(v43, v53)
+  v60 = const 1
+  v62 = iadd.nsw v44, v60
+  jump b1(v59, v62)
 b9:
-  v48 = const s2
-  call.runtime integer_overflow(v48)
+  v61 = const s2
+  call.runtime integer_overflow(v61)
   unreachable
-b10(v52: Ptr, v53: I64):
-  v54 = const 20
-  v55 = icmp.slt v53, v54
-  br v55, b11, b12
+b10(v66: Ptr, v67: I64):
+  v68 = const 20
+  v69 = icmp.slt v67, v68
+  br v69, b11, b12
 b11:
-  v56 = const "あい"
-  v57 = call.runtime str_concat(v52, v56)
-  v58 = const 1
-  v60 = iadd.nsw v53, v58
-  jump b10(v57, v60)
+  v70 = const "あい"
+  v72 = call.runtime str_concat(v66, v70)
+  v73 = const 1
+  v75 = iadd.nsw v67, v73
+  jump b10(v72, v75)
 b12:
-  v61 = const 0
-  v62 = call.runtime str_at(v52, v61)
-  v63 = box.ptr v62
-  call.runtime puts_tagged(v63)
-  v64 = const 17
-  v65 = call.runtime str_at(v52, v64)
-  v66 = box.ptr v65
-  call.runtime puts_tagged(v66)
-  v67 = const 39
-  v68 = call.runtime str_at(v52, v67)
-  v69 = box.ptr v68
-  call.runtime puts_tagged(v69)
-  v70 = const -1
-  v71 = call.runtime str_at(v52, v70)
-  v72 = box.ptr v71
-  call.runtime puts_tagged(v72)
-  v73 = const -40
-  v74 = call.runtime str_at(v52, v73)
-  v75 = box.ptr v74
-  call.runtime puts_tagged(v75)
-  v76 = const 40
-  v77 = call.runtime str_at(v52, v76)
-  v78 = isnil v77
-  call.runtime puts_bool(v78)
-  v79 = const -41
-  v80 = call.runtime str_at(v52, v79)
-  v81 = isnil v80
-  call.runtime puts_bool(v81)
+  v76 = const 0
+  v77 = call.runtime str_at(v66, v76)
+  v78 = call.runtime str_lit(v77)
+  v79 = box.ptr v78
+  call.runtime puts_tagged(v79)
+  v80 = const 17
+  v81 = call.runtime str_at(v66, v80)
+  v82 = call.runtime str_lit(v81)
+  v83 = box.ptr v82
+  call.runtime puts_tagged(v83)
+  v84 = const 39
+  v85 = call.runtime str_at(v66, v84)
+  v86 = call.runtime str_lit(v85)
+  v87 = box.ptr v86
+  call.runtime puts_tagged(v87)
+  v88 = const -1
+  v89 = call.runtime str_at(v66, v88)
+  v90 = call.runtime str_lit(v89)
+  v91 = box.ptr v90
+  call.runtime puts_tagged(v91)
+  v92 = const -40
+  v93 = call.runtime str_at(v66, v92)
+  v94 = call.runtime str_lit(v93)
+  v95 = box.ptr v94
+  call.runtime puts_tagged(v95)
+  v96 = const 40
+  v97 = call.runtime str_at(v66, v96)
+  v99 = isnil v97
+  call.runtime puts_bool(v99)
+  v100 = const -41
+  v101 = call.runtime str_at(v66, v100)
+  v103 = isnil v101
+  call.runtime puts_bool(v103)
   ret
 b13:
-  v59 = const s3
-  call.runtime integer_overflow(v59)
+  v74 = const s3
+  call.runtime integer_overflow(v74)
   unreachable
 s0: tests/programs/string_index.rb:15 Integer#% < tests/programs/string_index.rb:15 <main>
 s1: tests/programs/string_index.rb:15 String#+ < tests/programs/string_index.rb:15 <main>

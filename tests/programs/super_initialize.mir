@@ -15,7 +15,8 @@ s0: tests/programs/super_initialize.rb:18 <main>
 fn Greeter#hi {
 b0(v0: Ptr):
   v1 = const "hi"
-  ret v1
+  v2 = call.runtime str_lit(v1)
+  ret v2
 }
 fn Counted#initialize {
 b0(v0: Ptr, v1: I64):

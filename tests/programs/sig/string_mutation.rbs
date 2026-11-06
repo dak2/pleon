@@ -1,0 +1,6 @@
+class Object
+
+
+  def sm_build: (Integer n, String piece) -> String
+  def sm_fresh: () -> String
+end

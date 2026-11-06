@@ -135,10 +135,19 @@ pub enum RuntimeFn {
     ClockId,
     FloatRound,
     ArraySortBy,
+    StrLit,
+    StrDup,
+    StrUplus,
+    StrUminus,
+    StrFreeze,
+    StrFrozen,
+    StrAppend,
+    StrAppendCp,
+    HashInsertStr,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 87;
+    pub const COUNT: usize = 96;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -229,6 +238,15 @@ impl RuntimeFn {
             RuntimeFn::ClockId => "pleon_rt_clock_id",
             RuntimeFn::FloatRound => "pleon_rt_float_round",
             RuntimeFn::ArraySortBy => "pleon_rt_array_sort_by",
+            RuntimeFn::StrLit => "pleon_rt_str_lit",
+            RuntimeFn::StrDup => "pleon_rt_str_dup",
+            RuntimeFn::StrUplus => "pleon_rt_str_uplus",
+            RuntimeFn::StrUminus => "pleon_rt_str_uminus",
+            RuntimeFn::StrFreeze => "pleon_rt_str_freeze",
+            RuntimeFn::StrFrozen => "pleon_rt_str_frozen",
+            RuntimeFn::StrAppend => "pleon_rt_str_append",
+            RuntimeFn::StrAppendCp => "pleon_rt_str_append_cp",
+            RuntimeFn::HashInsertStr => "pleon_rt_hash_insert_str",
         }
     }
 
@@ -248,6 +266,14 @@ impl RuntimeFn {
             RuntimeFn::ClockId => sig(&[I64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::FloatRound => sig(&[F64, I64], Some(F64)).effects(Effects::Pure),
             RuntimeFn::ArraySortBy => sig(&[Ptr, Ptr], Some(Ptr)),
+            RuntimeFn::StrLit | RuntimeFn::StrDup | RuntimeFn::StrUplus | RuntimeFn::StrUminus => {
+                sig(&[Ptr], Some(Ptr))
+            }
+            RuntimeFn::StrFreeze => sig(&[Ptr], None).effects(Effects::ArgWrite),
+            RuntimeFn::StrFrozen => sig(&[Ptr], Some(I8)).effects(Effects::ReadOnly),
+            RuntimeFn::StrAppend => sig(&[Ptr, Ptr], None).site(),
+            RuntimeFn::StrAppendCp => sig(&[Ptr, I64], None).site(),
+            RuntimeFn::HashInsertStr => sig(&[Ptr, Ptr], Some(I64)),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
@@ -386,6 +412,10 @@ impl RuntimeFn {
                 | RuntimeFn::StepError
                 | RuntimeFn::ChrError
                 | RuntimeFn::NegativeSize
+                | RuntimeFn::StrFreeze
+                | RuntimeFn::StrFrozen
+                | RuntimeFn::StrAppend
+                | RuntimeFn::StrAppendCp
         )
     }
 
@@ -413,6 +443,8 @@ impl RuntimeFn {
                 | RuntimeFn::InspectObj
                 | RuntimeFn::InspectTagged
                 | RuntimeFn::InspectRest
+                | RuntimeFn::StrConcat
+                | RuntimeFn::StrDup
         )
     }
 
@@ -421,7 +453,9 @@ impl RuntimeFn {
             RuntimeFn::StrEq
             | RuntimeFn::ExcWithMessage
             | RuntimeFn::StrConcat
-            | RuntimeFn::ArrayEq => &[0, 1],
+            | RuntimeFn::ArrayEq
+            | RuntimeFn::StrAppend
+            | RuntimeFn::HashInsertStr => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
@@ -435,7 +469,13 @@ impl RuntimeFn {
             | RuntimeFn::StrAt
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage
-            | RuntimeFn::IntegerOfStr => &[0],
+            | RuntimeFn::IntegerOfStr
+            | RuntimeFn::StrDup
+            | RuntimeFn::StrUplus
+            | RuntimeFn::StrUminus
+            | RuntimeFn::StrFreeze
+            | RuntimeFn::StrFrozen
+            | RuntimeFn::StrAppendCp => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::WriteStr => &[1],
@@ -457,7 +497,10 @@ impl RuntimeFn {
     }
 
     pub fn returns_nonnull(self) -> bool {
-        matches!(self, RuntimeFn::StrConcat | RuntimeFn::IntChr)
+        matches!(
+            self,
+            RuntimeFn::StrConcat | RuntimeFn::IntChr | RuntimeFn::StrUplus | RuntimeFn::StrUminus
+        )
     }
 
     pub fn returns_array(self) -> bool {
@@ -2374,6 +2417,57 @@ impl Function {
         }
     }
 
+    // Not a new String where every use only reads it: none of them can tell
+    // the static object from a fresh one. Not through block arguments: a
+    // join may reach a mutation. Safe to run again after inlining.
+    pub fn borrow_static_strings(&mut self) {
+        let mut lits: FxHashMap<Value, Value> = FxHashMap::default();
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrLit,
+                args,
+            } = inst
+            {
+                lits.insert(*dst, args[0]);
+            }
+        }
+        if lits.is_empty() {
+            return;
+        }
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            match inst {
+                Inst::CallRuntime { func, args, .. } => {
+                    for (i, a) in args.iter().enumerate() {
+                        if !reads_string(*func, i) {
+                            lits.remove(a);
+                        }
+                    }
+                }
+                Inst::IsNil { .. } | Inst::Test { .. } => {}
+                _ => inst.for_each_use(|v| {
+                    lits.remove(&v);
+                }),
+            }
+        }
+        if lits.is_empty() {
+            return;
+        }
+        for b in &mut self.blocks {
+            b.insts.retain(|inst| {
+                !matches!(inst, Inst::CallRuntime { dst: Some(d), func: RuntimeFn::StrLit, .. } if lits.contains_key(d))
+            });
+            for inst in &mut b.insts {
+                inst.for_each_use_mut(|v| {
+                    // Not one lookup: a borrowed `[i]` result is itself a borrowed literal's source.
+                    while let Some(&src) = lits.get(v) {
+                        *v = src;
+                    }
+                });
+            }
+        }
+    }
+
     // Not any bound: `i < n` leaves `i + 1 <= n`, so only a step of one cannot overflow.
     fn eliminate_checks(&mut self) {
         let mut ones = FxHashSet::default();
@@ -3086,6 +3180,7 @@ pub fn lower_unit(
     }
     funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
+    funcs.iter_mut().for_each(Function::borrow_static_strings);
     if rescue {
         drop_exc_checks(&mut funcs);
     }
@@ -4874,7 +4969,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     Labels::Fixed(std::slice::from_ref(&front::MATH_LABELS[f as usize]))
                 }
                 Some(MethodId::PROCESS_CLOCK_GETTIME) => Labels::Fixed(&["Process.clock_gettime"]),
-                Some(MethodId::ARRAY_SET | MethodId::STREAM_WRITE) | None => Labels::None,
+                // Not `String#<<`: CRuby runs it as an instruction, with no frame.
+                Some(MethodId::ARRAY_SET | MethodId::STREAM_WRITE | MethodId::STRING_APPEND)
+                | None => Labels::None,
                 Some(m) if self.shared.decl_of(m).is_some() => Labels::None,
                 Some(_) => match call.receiver() {
                     Some(r) => Labels::Op(self.used_ty(&r), call.name().as_slice()),
@@ -5169,7 +5266,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(string) = node.as_string_node() {
             let val = string.unescaped().into();
-            return Some(self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val }));
+            let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+            return Some(match string.is_frozen() {
+                true => lit,
+                false => self.str_lit(lit),
+            });
         }
         if let Some(sym) = node.as_symbol_node() {
             let name = sym.unescaped().into();
@@ -6556,6 +6657,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let key = self.slot_word(key, key_ty);
         let val = self.slot_word(val, val_ty);
         let func = match key_ty.repr() {
+            Repr::Ptr if *key_ty == Ty::String => RuntimeFn::HashInsertStr,
             Repr::Ptr => RuntimeFn::HashInsertObj,
             _ => RuntimeFn::HashInsert,
         };
@@ -6900,8 +7002,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 match message {
                     // Not a call: nothing may collect between the allocation and the raise.
                     Some(offset) => {
+                        // Not a new String for a literal message: it would need a root
+                        // here, and so a frame in every function that raises;
+                        // `Exception#message` copies it on first read.
+                        let val = self.static_literal(operands[0]);
                         let obj = self.alloc(&new);
-                        let val = operands[0];
                         self.push(Inst::IvarSet { obj, offset, val });
                         obj
                     }
@@ -7700,11 +7805,32 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(operands[0]);
             }
             MethodId::STRING_AT => {
-                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                let ch = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func: RuntimeFn::StrAt,
                     args: smallvec![operands[0], operands[1]],
-                }));
+                });
+                return Some(self.str_lit(ch));
+            }
+            MethodId::STRING_APPEND => {
+                let args = self.sited(smallvec![operands[0], operands[1]]);
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: match overload {
+                        check::APPEND_CODEPOINT => RuntimeFn::StrAppendCp,
+                        _ => RuntimeFn::StrAppend,
+                    },
+                    args,
+                });
+                return Some(operands[0]);
+            }
+            MethodId::STRING_FREEZE => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::StrFreeze,
+                    args: smallvec![operands[0]],
+                });
+                return Some(operands[0]);
             }
             MethodId::INTEGER_CHR => {
                 let x = operands[0];
@@ -7733,6 +7859,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::IntChr,
                     args: smallvec![x],
                 });
+                let chr = self.str_lit(chr);
                 self.chr_bytes.insert(chr, x);
                 return Some(chr);
             }
@@ -7916,9 +8043,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn interpolate(&mut self, string: &InterpolatedStringNode<'pr>) -> Value {
         let mut parts: SmallVec<[(Value, Part); 4]> = SmallVec::new();
         let mut literal_len = 0;
+        let mut embedded_only = true;
         for part in &string.parts() {
             if let Some(literal) = part.as_string_node() {
                 literal_len += literal.unescaped().len();
+                embedded_only = false;
             }
             let Some(embedded) = part.as_embedded_statements_node() else {
                 let v = self.expr(&part).expect("string literal part");
@@ -7942,9 +8071,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
         }
         match parts[..] {
-            [] => self.value(Repr::Ptr, |dst| Inst::ConstStr {
-                dst,
-                val: Box::default(),
+            [] => {
+                let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                    dst,
+                    val: Box::default(),
+                });
+                self.str_lit(lit)
+            }
+            [(v, Part::Str)] if embedded_only => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrDup,
+                args: smallvec![v],
             }),
             [(v, Part::Str)] => v,
             [(v, part)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -9641,6 +9778,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.join([yes, no], Some(Repr::I8))
     }
 
+    // Not the static object: CRuby gives a new one per evaluation, unless
+    // `borrow_static_strings` shows no use can tell.
+    fn str_lit(&mut self, s: Value) -> Value {
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::StrLit,
+            args: smallvec![s],
+        })
+    }
+
+    fn static_literal(&self, v: Value) -> Value {
+        let insts = &self.f.blocks[self.cur.0 as usize].insts;
+        let lit = insts.iter().rev().find_map(|i| match i {
+            Inst::CallRuntime {
+                dst: Some(d),
+                func: RuntimeFn::StrLit,
+                args,
+            } if *d == v => Some(args[0]),
+            _ => None,
+        });
+        match lit {
+            Some(src)
+                if insts
+                    .iter()
+                    .any(|i| i.dst() == Some(src) && matches!(i, Inst::ConstStr { .. })) =>
+            {
+                src
+            }
+            _ => v,
+        }
+    }
+
     fn const_str(&mut self, text: &[u8]) -> Value {
         let val: Box<[u8]> = text.into();
         self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val })
@@ -10617,6 +10786,28 @@ fn unparenthesized<'pr>(node: Node<'pr>) -> Node<'pr> {
     }
 }
 
+fn reads_string(func: RuntimeFn, i: usize) -> bool {
+    match func {
+        RuntimeFn::StrAppend | RuntimeFn::RaiseKind => i == 1,
+        RuntimeFn::StrEq
+        | RuntimeFn::StrConcat
+        | RuntimeFn::StrLength
+        | RuntimeFn::StrAt
+        | RuntimeFn::StrDup
+        | RuntimeFn::StrUplus
+        | RuntimeFn::StrUminus
+        | RuntimeFn::StrBufPushStr
+        | RuntimeFn::PutsStr
+        | RuntimeFn::PrintStr
+        | RuntimeFn::PutcStr
+        | RuntimeFn::WriteStr
+        | RuntimeFn::IntegerOfStr
+        | RuntimeFn::HashFindObj
+        | RuntimeFn::HashInsertStr => true,
+        _ => false,
+    }
+}
+
 fn literal_integer(node: &Node<'_>) -> Option<i64> {
     let string = node.as_string_node()?;
     pleon_abi::kernel::parse(string.unescaped()).ok()
@@ -10732,6 +10923,15 @@ pub mod tests {
         RuntimeFn::ClockId,
         RuntimeFn::FloatRound,
         RuntimeFn::ArraySortBy,
+        RuntimeFn::StrLit,
+        RuntimeFn::StrDup,
+        RuntimeFn::StrUplus,
+        RuntimeFn::StrUminus,
+        RuntimeFn::StrFreeze,
+        RuntimeFn::StrFrozen,
+        RuntimeFn::StrAppend,
+        RuntimeFn::StrAppendCp,
+        RuntimeFn::HashInsertStr,
     ];
 
     #[test]
@@ -10780,6 +10980,11 @@ pub mod tests {
             (M::STRING_EQ, "\"a\" == \"b\""),
             (M::STRING_NE, "\"a\" != \"b\""),
             (M::STRING_LENGTH, "\"a\".length"),
+            (M::STRING_UPLUS, "+\"a\""),
+            (M::STRING_UMINUS, "-\"a\""),
+            (M::STRING_FREEZE, "\"a\".freeze"),
+            (M::STRING_FROZEN, "\"a\".frozen?"),
+            (M::STRING_DUP, "\"a\".dup"),
             (M::INTEGER_TO_S, "1.to_s"),
             (M::ARRAY_PUSH, "[1].push(2)"),
             (M::ARRAY_SIZE, "[1].size"),

@@ -144,9 +144,10 @@ b1:
   jump b3(v6)
 b2:
   v7 = const "other"
-  jump b3(v7)
-b3(v8: Ptr):
-  ret v8
+  v8 = call.runtime str_lit(v7)
+  jump b3(v8)
+b3(v9: Ptr):
+  ret v9
 s0: tests/programs/interface_uses.rb:32 Object#brick_or_other
 }
 extern fn _Weighty#weight(Ptr) -> I64

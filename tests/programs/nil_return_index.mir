@@ -27,20 +27,20 @@ b3(v12: I64):
   br v13, b4, b5
 b4:
   v14 = array.get v5, v12
-  v50 = const false
-  jump b6(v14, v50)
+  v51 = const false
+  jump b6(v14, v51)
 b5:
-  v51 = const 0
-  v52 = const true
-  jump b6(v51, v52)
-b6(v46: I64, v47: I8):
+  v52 = const 0
+  v53 = const true
+  jump b6(v52, v53)
+b6(v47: I64, v48: I8):
   v18 = const 1
-  br v47, b7, b8
+  br v48, b7, b8
 b7:
   v20 = const false
   jump b9(v20)
 b8:
-  v22 = icmp.eq v46, v18
+  v22 = icmp.eq v47, v18
   jump b9(v22)
 b9(v23: I8):
   call.runtime puts_bool(v23)
@@ -59,20 +59,20 @@ b12(v29: I64):
   br v30, b13, b14
 b13:
   v31 = array.get v5, v29
-  v53 = const false
-  jump b15(v31, v53)
+  v54 = const false
+  jump b15(v31, v54)
 b14:
-  v54 = const 0
-  v55 = const true
-  jump b15(v54, v55)
-b15(v48: I64, v49: I8):
+  v55 = const 0
+  v56 = const true
+  jump b15(v55, v56)
+b15(v49: I64, v50: I8):
   v35 = const 1
-  br v49, b16, b17
+  br v50, b16, b17
 b16:
   v37 = const true
   jump b18(v37)
 b17:
-  v39 = icmp.ne v48, v35
+  v39 = icmp.ne v49, v35
   jump b18(v39)
 b18(v40: I8):
   call.runtime puts_bool(v40)

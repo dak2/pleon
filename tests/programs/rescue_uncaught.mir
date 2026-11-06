@@ -29,17 +29,17 @@ b7:
   call.runtime puts_str(v8)
   jump b8
 b8:
-  v9 = const 0
+  v10 = const 0
   site.set s1
-  v10 = call f1(v9)
-  v11 = exc.pending
-  br v11, b9, b10
+  v11 = call f1(v10)
+  v12 = exc.pending
+  br v12, b9, b10
 b9:
   jump b6
 b10:
-  call.runtime puts_i64(v10)
-  v12 = const "not reached"
-  call.runtime puts_str(v12)
+  call.runtime puts_i64(v11)
+  v13 = const "not reached"
+  call.runtime puts_str(v13)
   ret
 s0: tests/programs/rescue_uncaught.rb:8 <main>
 s1: tests/programs/rescue_uncaught.rb:12 <main>
@@ -70,11 +70,11 @@ b6(v7: I64):
   call.runtime puts_str(v8)
   ret v7
 b7:
-  v11 = const "cleanup"
-  call.runtime puts_str(v11)
+  v12 = const "cleanup"
+  call.runtime puts_str(v12)
   jump b8
 b8:
-  v12 = const 0
-  ret v12
+  v14 = const 0
+  ret v14
 s0: tests/programs/rescue_uncaught.rb:2 Integer#/ < tests/programs/rescue_uncaught.rb:2 Object#rs_divide
 }

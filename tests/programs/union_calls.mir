@@ -66,143 +66,146 @@ b13:
   v31 = is.class v29, 86
   br v31, b15, b16
 b14:
-  v55 = const 0
-  jump b29(v55)
+  v56 = const 0
+  jump b29(v56)
 b15:
   site.set s5
   v32 = call f4(v30)
-  v90 = const false
-  jump b19(v32, v90)
+  v93 = const false
+  jump b19(v32, v93)
 b16:
   v34 = is.class v29, 87..89
   br v34, b17, b18
 b17:
   site.set s5
   v35 = call f8(v30)
-  v91 = const false
-  jump b19(v35, v91)
+  v94 = const false
+  jump b19(v35, v94)
 b18:
   site.set s5
   call f10(v30)
-  v92 = const 0
-  v93 = const true
-  jump b19(v92, v93)
-b19(v88: I64, v89: I8):
-  br v89, b20, b21
+  v95 = const 0
+  v96 = const true
+  jump b19(v95, v96)
+b19(v91: I64, v92: I8):
+  br v92, b20, b21
 b20:
   v40 = const "no legs"
-  v41 = box.ptr v40
-  jump b27(v41)
+  v41 = call.runtime str_lit(v40)
+  v42 = box.ptr v41
+  jump b27(v42)
 b21:
-  v42 = unbox.ptr v29
-  v43 = is.class v29, 86
-  br v43, b22, b23
+  v43 = unbox.ptr v29
+  v44 = is.class v29, 86
+  br v44, b22, b23
 b22:
   site.set s5
-  v44 = call f4(v42)
-  v45 = box.int v44
-  jump b26(v45)
+  v45 = call f4(v43)
+  v46 = box.int v45
+  jump b26(v46)
 b23:
-  v46 = is.class v29, 87..89
-  br v46, b24, b25
+  v47 = is.class v29, 87..89
+  br v47, b24, b25
 b24:
   site.set s5
-  v47 = call f8(v42)
-  v48 = box.int v47
-  jump b26(v48)
+  v48 = call f8(v43)
+  v49 = box.int v48
+  jump b26(v49)
 b25:
   site.set s5
-  call f10(v42)
-  v49 = const nil
-  jump b26(v49)
-b26(v50: Tagged):
-  jump b27(v50)
-b27(v51: Tagged):
-  call.runtime puts_tagged(v51)
-  v52 = const 1
-  v54 = iadd.nsw v26, v52
-  jump b12(v54)
+  call f10(v43)
+  v50 = const nil
+  jump b26(v50)
+b26(v51: Tagged):
+  jump b27(v51)
+b27(v52: Tagged):
+  call.runtime puts_tagged(v52)
+  v53 = const 1
+  v55 = iadd.nsw v26, v53
+  jump b12(v55)
 b28:
-  v53 = const s6
-  call.runtime integer_overflow(v53)
+  v54 = const s6
+  call.runtime integer_overflow(v54)
   unreachable
-b29(v56: I64):
-  v57 = const 2
-  v58 = icmp.slt v56, v57
-  br v58, b30, b31
+b29(v57: I64):
+  v58 = const 2
+  v59 = icmp.slt v57, v58
+  br v59, b30, b31
 b30:
   site.set s7
-  v59 = call f21(v56)
-  v60 = unbox.ptr v59
-  v61 = is.class v59, 90
-  br v61, b32, b33
+  v60 = call f21(v57)
+  v61 = unbox.ptr v60
+  v62 = is.class v60, 90
+  br v62, b32, b33
 b31:
   ret
 b32:
   site.set s8
-  v62 = call f13(v60)
-  jump b34(v62)
+  v63 = call f13(v61)
+  jump b34(v63)
 b33:
   site.set s8
-  v63 = call f13(v60)
-  jump b34(v63)
-b34(v64: Ptr):
-  call.runtime puts_str(v64)
-  v65 = const "me"
-  v66 = const 2
-  v68 = iadd.ovf v56, v66 else b35
-  v69 = const 1
-  v70 = unbox.ptr v59
-  v71 = is.class v59, 90
-  br v71, b36, b37
+  v64 = call f13(v61)
+  jump b34(v64)
+b34(v65: Ptr):
+  call.runtime puts_str(v65)
+  v66 = const "me"
+  v67 = call.runtime str_lit(v66)
+  v68 = const 2
+  v70 = iadd.ovf v57, v68 else b35
+  v71 = const 1
+  v72 = unbox.ptr v60
+  v73 = is.class v60, 90
+  br v73, b36, b37
 b35:
-  v67 = const s9
-  call.runtime integer_overflow(v67)
+  v69 = const s9
+  call.runtime integer_overflow(v69)
   unreachable
 b36:
   site.set s10
-  v72 = call f16(v70, v65, v68, v69)
-  jump b38(v72)
+  v74 = call f16(v72, v67, v70, v71)
+  jump b38(v74)
 b37:
   site.set s10
-  v73 = call f19(v70, v65, v68, v69)
-  jump b38(v73)
-b38(v74: Ptr):
-  call.runtime puts_str(v74)
-  v75 = const "you"
-  v76 = const 0
-  v77 = const 0
-  v78 = unbox.ptr v59
-  v79 = is.class v59, 90
-  br v79, b39, b40
+  v75 = call f19(v72, v67, v70, v71)
+  jump b38(v75)
+b38(v76: Ptr):
+  call.runtime puts_str(v76)
+  v77 = const "you"
+  v78 = call.runtime str_lit(v77)
+  v79 = const 0
+  v80 = const 0
+  v81 = unbox.ptr v60
+  v82 = is.class v60, 90
+  br v82, b39, b40
 b39:
   site.set s11
-  v80 = call f16(v78, v75, v76, v77)
-  jump b41(v80)
+  v83 = call f16(v81, v78, v79, v80)
+  jump b41(v83)
 b40:
   site.set s11
-  v81 = call f19(v78, v75, v76, v77)
-  jump b41(v81)
-b41(v82: Ptr):
-  call.runtime puts_str(v82)
-  v83 = unbox.ptr v59
-  v84 = is.class v59, 90
-  br v84, b42, b43
+  v84 = call f19(v81, v78, v79, v80)
+  jump b41(v84)
+b41(v85: Ptr):
+  call.runtime puts_str(v85)
+  v86 = unbox.ptr v60
+  v87 = is.class v60, 90
+  br v87, b42, b43
 b42:
   site.set s12
-  call f17(v83)
+  call f17(v86)
   jump b44
 b43:
   site.set s12
-  call f20(v83)
+  call f20(v86)
   jump b44
 b44:
-  v85 = const 1
-  v87 = iadd.nsw v56, v85
-  jump b29(v87)
+  v88 = const 1
+  v90 = iadd.nsw v57, v88
+  jump b29(v90)
 b45:
-  v86 = const s13
-  call.runtime integer_overflow(v86)
+  v89 = const s13
+  call.runtime integer_overflow(v89)
   unreachable
 s0: tests/programs/union_calls.rb:65 <main>
 s1: tests/programs/union_calls.rb:66 Integer#+ < tests/programs/union_calls.rb:66 <main>
@@ -290,42 +293,45 @@ b0(v0: I64):
   br v2, b1, b2
 b1:
   v3 = const "tama"
-  v4 = const 24
-  v5 = const 86
-  v6 = const class [0]
-  v7 = call.runtime alloc(v4, v5, v6)
+  v4 = call.runtime str_lit(v3)
+  v5 = const 24
+  v6 = const 86
+  v7 = const class [0]
+  v8 = call.runtime alloc(v5, v6, v7)
   site.set s0
-  call f2(v7, v3)
-  v8 = box.ptr v7
-  jump b6(v8)
+  call f2(v8, v4)
+  v9 = box.ptr v8
+  jump b6(v9)
 b2:
-  v9 = const 1
-  v10 = icmp.eq v0, v9
-  br v10, b3, b4
+  v10 = const 1
+  v11 = icmp.eq v0, v10
+  br v11, b3, b4
 b3:
-  v11 = const "pochi"
-  v12 = const 24
-  v13 = const 87
-  v14 = const class [0]
-  v15 = call.runtime alloc(v12, v13, v14)
+  v12 = const "pochi"
+  v13 = call.runtime str_lit(v12)
+  v14 = const 24
+  v15 = const 87
+  v16 = const class [0]
+  v17 = call.runtime alloc(v14, v15, v16)
   site.set s1
-  call f6(v15, v11)
-  v16 = box.ptr v15
-  jump b5(v16)
+  call f6(v17, v13)
+  v18 = box.ptr v17
+  jump b5(v18)
 b4:
-  v17 = const "koro"
-  v18 = const 24
-  v19 = const 88
-  v20 = const class [0]
-  v21 = call.runtime alloc(v18, v19, v20)
+  v19 = const "koro"
+  v20 = call.runtime str_lit(v19)
+  v21 = const 24
+  v22 = const 88
+  v23 = const class [0]
+  v24 = call.runtime alloc(v21, v22, v23)
   site.set s2
-  call f6(v21, v17)
-  v22 = box.ptr v21
-  jump b5(v22)
-b5(v23: Tagged):
-  jump b6(v23)
-b6(v24: Tagged):
-  ret v24
+  call f6(v24, v20)
+  v25 = box.ptr v24
+  jump b5(v25)
+b5(v26: Tagged):
+  jump b6(v26)
+b6(v27: Tagged):
+  ret v27
 s0: tests/programs/union_calls.rb:47 Object#choose_pet
 s1: tests/programs/union_calls.rb:49 Object#choose_pet
 s2: tests/programs/union_calls.rb:51 Object#choose_pet
@@ -366,12 +372,14 @@ s0: tests/programs/union_calls.rb:78 Greets#greet
 fn Greets#who {
 b0(v0: Ptr):
   v1 = const "someone"
-  ret v1
+  v2 = call.runtime str_lit(v1)
+  ret v2
 }
 fn Owl#who {
 b0(v0: Ptr):
   v1 = const "owl"
-  ret v1
+  v2 = call.runtime str_lit(v1)
+  ret v2
 }
 fn Owl#mark {
 b0(v0: Ptr, v1: Ptr, v2: I64, v3: I64):
@@ -401,7 +409,8 @@ b0(v0: Ptr):
 fn Newt#who {
 b0(v0: Ptr):
   v1 = const "newt"
-  ret v1
+  v2 = call.runtime str_lit(v1)
+  ret v2
 }
 fn Newt#mark {
 b0(v0: Ptr, v1: Ptr, v2: I64, v3: I64):

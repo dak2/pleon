@@ -33,6 +33,11 @@ pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
 pub const FLAG_ASCII: u32 = 2;
+// Not 4: the collector's mark bit.
+pub const FLAG_FROZEN: u32 = 8;
+// Not owned: `ptr` is static bytes another String or a literal holds, so the
+// first write copies them.
+pub const FLAG_SHARED: u32 = 16;
 
 // Not a type descriptor per array: element types are monomorphized, so the
 // kind is all `puts` and the collector need to walk the slots.
@@ -132,10 +137,13 @@ pub struct RArray {
 }
 
 #[repr(C)]
+// Not `cap` before `ptr`: compiled code reads `len` and `ptr` by offset for
+// every kind, and only an owned `malloc` buffer has a nonzero `cap`.
 pub struct RString {
     pub header: Header,
     pub len: usize,
     pub ptr: *const u8,
+    pub cap: usize,
 }
 
 #[repr(C)]
@@ -151,7 +159,7 @@ pub struct RHash {
 const _: () = {
     use core::mem::size_of;
     assert!(size_of::<Header>() == 16);
-    assert!(size_of::<RString>() == 32);
+    assert!(size_of::<RString>() == 40);
     assert!(size_of::<RArray>() == 40);
     assert!(size_of::<RHash>() == 56);
     assert!(size_of::<exc::ExcKind>() == 24);
@@ -161,7 +169,7 @@ const _: () = {
 pub use exc::{EXC_KINDS, ExcKind};
 
 pub mod exc {
-    pub const EXC_KINDS: [&str; 14] = [
+    pub const EXC_KINDS: [&str; 15] = [
         "RangeError",
         "ZeroDivisionError",
         "IndexError",
@@ -176,6 +184,7 @@ pub mod exc {
         "NoMethodError",
         "TypeError",
         "NameError",
+        "FrozenError",
     ];
     pub const KIND_RANGE: usize = 0;
     pub const KIND_ZERO_DIVISION: usize = 1;
@@ -191,6 +200,7 @@ pub mod exc {
     pub const KIND_NO_METHOD: usize = 11;
     pub const KIND_TYPE: usize = 12;
     pub const KIND_NAME: usize = 13;
+    pub const KIND_FROZEN: usize = 14;
 
     pub const MESSAGE_OFFSET: u32 = 16;
     pub const BACKTRACE_OFFSET: u32 = 24;

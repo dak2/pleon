@@ -443,33 +443,33 @@ b95:
 b96:
   unreachable
 b97:
-  v209 = const 1
-  v210 = const 2
+  v210 = const 1
   v211 = const 2
-  v212 = const 0
-  v213 = call.runtime array_new(v211, v212)
-  array.init v213, 0, v209
-  array.init v213, 1, v210
-  v214 = const 0
+  v212 = const 2
+  v213 = const 0
+  v214 = call.runtime array_new(v212, v213)
+  array.init v214, 0, v210
+  array.init v214, 1, v211
   v215 = const 0
-  v216 = call.runtime array_new(v214, v215)
-  v217 = const 0
-  jump b98(v217)
-b98(v218: I64):
-  v219 = array.len v213
-  v220 = icmp.slt v218, v219
-  br v220, b99, b100
+  v216 = const 0
+  v217 = call.runtime array_new(v215, v216)
+  v218 = const 0
+  jump b98(v218)
+b98(v219: I64):
+  v220 = array.len v214
+  v221 = icmp.slt v219, v220
+  br v221, b99, b100
 b99:
-  v221 = array.get v213, v218
-  v222 = const 5
+  v222 = array.get v214, v219
+  v223 = const 5
   jump b102
 b100:
   jump b102
 b101:
   unreachable
 b102:
-  v223 = const "unused"
-  call.runtime puts_str(v223)
+  v224 = const "unused"
+  call.runtime puts_str(v224)
   ret
 s0: tests/programs/next_break.rb:4 Integer#+ < tests/programs/next_break.rb:4 <main>
 s1: tests/programs/next_break.rb:5 Integer#% < tests/programs/next_break.rb:5 <main>

@@ -15,14 +15,14 @@ s0: tests/programs/cause_ensure_uncaught.rb:7 <main>
 fn ca_f {
 b0:
   v0 = const "inner"
-  v1 = const 1
-  v2 = const 40
-  v3 = const 119
-  v4 = const class [0, 1, 2]
-  v5 = call.runtime alloc(v2, v3, v4)
-  ivar.set v5, 16, v0
-  v6 = const s0
-  call.runtime raise_object(v5, v6)
+  v2 = const 1
+  v3 = const 40
+  v4 = const 119
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
   jump b4
 b1:
   unreachable
@@ -31,22 +31,22 @@ b2:
 b3:
   unreachable
 b4:
-  v7 = call.runtime exc_take()
-  v8 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v7)
+  v8 = call.runtime exc_take()
   v9 = call.runtime errinfo_get()
-  v10 = truthy v9
-  br v10, b5, b6
+  call.runtime errinfo_set(v8)
+  v10 = call.runtime errinfo_get()
+  v11 = truthy v10
+  br v11, b5, b6
 b5:
-  v11 = const "from ensure"
-  v12 = const 1
-  v13 = const 40
-  v14 = const 136
-  v15 = const class [0, 1, 2]
-  v16 = call.runtime alloc(v13, v14, v15)
-  ivar.set v16, 16, v11
-  v17 = const s1
-  call.runtime raise_object(v16, v17)
+  v12 = const "from ensure"
+  v14 = const 1
+  v15 = const 40
+  v16 = const 136
+  v17 = const class [0, 1, 2]
+  v18 = call.runtime alloc(v15, v16, v17)
+  ivar.set v18, 16, v12
+  v19 = const s1
+  call.runtime raise_object(v18, v19)
   jump b11
 b6:
   jump b9
@@ -55,13 +55,13 @@ b7:
 b8:
   unreachable
 b9:
-  call.runtime errinfo_set(v8)
-  call.runtime exc_restore(v7)
+  call.runtime errinfo_set(v9)
+  call.runtime exc_restore(v8)
   jump b10
 b10:
   ret
 b11:
-  call.runtime errinfo_set(v8)
+  call.runtime errinfo_set(v9)
   jump b10
 s0: tests/programs/cause_ensure_uncaught.rb:2 Object#ca_f (highlighted)
 s1: tests/programs/cause_ensure_uncaught.rb:4 Object#ca_f

@@ -1,16 +1,17 @@
 fn main {
 b0:
   v0 = const "x"
-  v1 = const 1
-  v2 = const 40
-  v3 = const 136
-  v4 = const class [0, 1, 2]
-  v5 = call.runtime alloc(v2, v3, v4)
-  ivar.set v5, 16, v0
-  v6 = const -1
-  v7 = const s0
-  v8 = call.runtime exc_full_message(v5, v6, v7)
-  call.runtime puts_str(v8)
+  v1 = call.runtime str_lit(v0)
+  v2 = const 1
+  v3 = const 40
+  v4 = const 136
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v1
+  v7 = const -1
+  v8 = const s0
+  v9 = call.runtime exc_full_message(v6, v7, v8)
+  call.runtime puts_str(v9)
   ret
 s0: tests/programs/full_message_unraised.rb:2 <main>
 }

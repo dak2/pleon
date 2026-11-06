@@ -5,62 +5,67 @@ b0:
   v1 = call f6(v0)
   call.runtime puts_i64(v1)
   v2 = const "hello"
+  v3 = call.runtime str_lit(v2)
   site.set s1
-  v3 = call f7(v2)
-  call.runtime puts_str(v3)
-  v4 = const 1.5
+  v4 = call f7(v3)
+  call.runtime puts_str(v4)
+  v5 = const 1.5
   site.set s2
-  v5 = call f8(v4)
-  call.runtime puts_f64(v5)
-  v6 = const false
-  v7 = const 1
-  v8 = const 2
+  v6 = call f8(v5)
+  call.runtime puts_f64(v6)
+  v7 = const false
+  v8 = const 1
+  v9 = const 2
   site.set s3
-  v9 = call f9(v6, v7, v8)
-  call.runtime puts_i64(v9)
-  v10 = const true
-  v11 = const "a"
-  v12 = const "b"
+  v10 = call f9(v7, v8, v9)
+  call.runtime puts_i64(v10)
+  v11 = const true
+  v12 = const "a"
+  v13 = call.runtime str_lit(v12)
+  v14 = const "b"
+  v15 = call.runtime str_lit(v14)
   site.set s4
-  v13 = call f10(v10, v11, v12)
-  call.runtime puts_str(v13)
-  v14 = const 7
-  v15 = const 3
+  v16 = call f10(v11, v13, v15)
+  call.runtime puts_str(v16)
+  v17 = const 7
+  v18 = const 3
   site.set s5
-  v16 = call f11(v14, v15)
-  v17 = const 2
-  v18 = array.fetch v16, v17 at s6
-  call.runtime puts_i64(v18)
-  v19 = const "x"
+  v19 = call f11(v17, v18)
   v20 = const 2
+  v21 = array.fetch v19, v20 at s6
+  call.runtime puts_i64(v21)
+  v22 = const "x"
+  v23 = call.runtime str_lit(v22)
+  v24 = const 2
   site.set s7
-  v21 = call f12(v19, v20)
-  v22 = array.len v21
-  call.runtime puts_i64(v22)
-  v23 = const 3
-  v24 = const 4
-  v25 = const 2
-  v26 = const 0
-  v27 = call.runtime array_new(v25, v26)
-  array.init v27, 0, v23
-  array.init v27, 1, v24
-  v28 = const 0
-  site.set s8
-  v29 = call f13(v27, v28)
-  call.runtime puts_i64(v29)
+  v25 = call f12(v23, v24)
+  v26 = array.len v25
+  call.runtime puts_i64(v26)
+  v27 = const 3
+  v28 = const 4
+  v29 = const 2
   v30 = const 0
-  v31 = const 2
-  v32 = call.runtime array_new(v30, v31)
-  v33 = const "none"
+  v31 = call.runtime array_new(v29, v30)
+  array.init v31, 0, v27
+  array.init v31, 1, v28
+  v32 = const 0
+  site.set s8
+  v33 = call f13(v31, v32)
+  call.runtime puts_i64(v33)
+  v34 = const 0
+  v35 = const 2
+  v36 = call.runtime array_new(v34, v35)
+  v37 = const "none"
+  v38 = call.runtime str_lit(v37)
   site.set s9
-  v34 = call f14(v32, v33)
-  call.runtime puts_str(v34)
-  v35 = const 1
-  v36 = const :"sym"
+  v39 = call f14(v36, v38)
+  call.runtime puts_str(v39)
+  v40 = const 1
+  v41 = const :"sym"
   site.set s10
-  v37 = call f15(v35, v36)
-  v38 = array.len v37
-  call.runtime puts_i64(v38)
+  v42 = call f15(v40, v41)
+  v43 = array.len v42
+  call.runtime puts_i64(v43)
   ret
 s0: tests/programs/generics.rb:23 <main>
 s1: tests/programs/generics.rb:24 <main>

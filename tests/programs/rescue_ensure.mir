@@ -46,177 +46,177 @@ b11:
   call.runtime puts_str(v13)
   jump b17
 b12:
-  v16 = const "inner ensure"
-  call.runtime puts_str(v16)
+  v17 = const "inner ensure"
+  call.runtime puts_str(v17)
   jump b13
 b13:
-  v17 = exc.class
-  v18 = const 140
-  v19 = const 1
-  v20 = isub.wrap v17, v18
-  v21 = icmp.ult v20, v19
-  br v21, b14, b15
+  v19 = exc.class
+  v20 = const 140
+  v21 = const 1
+  v22 = isub.wrap v19, v20
+  v23 = icmp.ult v22, v21
+  br v23, b14, b15
 b14:
-  v22 = call.runtime exc_take()
+  v24 = call.runtime exc_take()
   jump b16
 b15:
   jump b3
 b16:
-  v23 = const "outer: "
-  v24 = call.runtime exc_message(v22)
-  v25 = const 7
-  v26 = call.runtime strbuf_new(v25)
-  call.runtime strbuf_push_str(v26, v23)
-  call.runtime strbuf_push_str(v26, v24)
-  v27 = call.runtime strbuf_finish(v26)
-  call.runtime puts_str(v27)
+  v25 = const "outer: "
+  v26 = call.runtime exc_message(v24)
+  v27 = const 7
+  v28 = call.runtime strbuf_new(v27)
+  call.runtime strbuf_push_str(v28, v25)
+  call.runtime strbuf_push_str(v28, v26)
+  v29 = call.runtime strbuf_finish(v28)
+  call.runtime puts_str(v29)
   jump b17
 b17:
-  v28 = const 1
-  v29 = const 2
-  v30 = const 3
-  v31 = const 4
-  v32 = const 4
-  v33 = const 0
-  v34 = call.runtime array_new(v32, v33)
-  array.init v34, 0, v28
-  array.init v34, 1, v29
-  array.init v34, 2, v30
-  array.init v34, 3, v31
+  v30 = const 1
+  v31 = const 2
+  v32 = const 3
+  v33 = const 4
+  v34 = const 4
   v35 = const 0
-  jump b18(v35)
-b18(v36: I64):
-  v37 = array.len v34
-  v38 = icmp.slt v36, v37
-  br v38, b19, b20
+  v36 = call.runtime array_new(v34, v35)
+  array.init v36, 0, v30
+  array.init v36, 1, v31
+  array.init v36, 2, v32
+  array.init v36, 3, v33
+  v37 = const 0
+  jump b18(v37)
+b18(v38: I64):
+  v39 = array.len v36
+  v40 = icmp.slt v38, v39
+  br v40, b19, b20
 b19:
-  v39 = array.get v34, v36
-  v40 = const 2
-  v41 = icmp.eq v39, v40
-  br v41, b21, b22
+  v41 = array.get v36, v38
+  v42 = const 2
+  v43 = icmp.eq v41, v42
+  br v43, b21, b22
 b20:
   jump b31
 b21:
-  v42 = const "done "
-  v43 = const 5
-  v44 = call.runtime strbuf_new(v43)
-  call.runtime strbuf_push_str(v44, v42)
-  call.runtime strbuf_push_int(v44, v39)
-  v45 = call.runtime strbuf_finish(v44)
-  call.runtime puts_str(v45)
+  v44 = const "done "
+  v45 = const 5
+  v46 = call.runtime strbuf_new(v45)
+  call.runtime strbuf_push_str(v46, v44)
+  call.runtime strbuf_push_int(v46, v41)
+  v47 = call.runtime strbuf_finish(v46)
+  call.runtime puts_str(v47)
   jump b30
 b22:
   jump b24
 b23:
   unreachable
 b24:
-  v46 = const 4
-  v47 = icmp.eq v39, v46
-  br v47, b25, b26
+  v48 = const 4
+  v49 = icmp.eq v41, v48
+  br v49, b25, b26
 b25:
-  v48 = const "done "
-  v49 = const 5
-  v50 = call.runtime strbuf_new(v49)
-  call.runtime strbuf_push_str(v50, v48)
-  call.runtime strbuf_push_int(v50, v39)
-  v51 = call.runtime strbuf_finish(v50)
-  call.runtime puts_str(v51)
+  v50 = const "done "
+  v51 = const 5
+  v52 = call.runtime strbuf_new(v51)
+  call.runtime strbuf_push_str(v52, v50)
+  call.runtime strbuf_push_int(v52, v41)
+  v53 = call.runtime strbuf_finish(v52)
+  call.runtime puts_str(v53)
   jump b31
 b26:
   jump b28
 b27:
   unreachable
 b28:
-  v52 = const "item "
-  v53 = const 5
-  v54 = call.runtime strbuf_new(v53)
-  call.runtime strbuf_push_str(v54, v52)
-  call.runtime strbuf_push_int(v54, v39)
-  v55 = call.runtime strbuf_finish(v54)
-  call.runtime puts_str(v55)
+  v54 = const "item "
+  v55 = const 5
+  v56 = call.runtime strbuf_new(v55)
+  call.runtime strbuf_push_str(v56, v54)
+  call.runtime strbuf_push_int(v56, v41)
+  v57 = call.runtime strbuf_finish(v56)
+  call.runtime puts_str(v57)
   jump b29
 b29:
-  v56 = const "done "
-  v57 = const 5
-  v58 = call.runtime strbuf_new(v57)
-  call.runtime strbuf_push_str(v58, v56)
-  call.runtime strbuf_push_int(v58, v39)
-  v59 = call.runtime strbuf_finish(v58)
-  call.runtime puts_str(v59)
+  v58 = const "done "
+  v59 = const 5
+  v60 = call.runtime strbuf_new(v59)
+  call.runtime strbuf_push_str(v60, v58)
+  call.runtime strbuf_push_int(v60, v41)
+  v61 = call.runtime strbuf_finish(v60)
+  call.runtime puts_str(v61)
   jump b30
 b30:
-  v60 = const 1
-  v61 = iadd.nsw v36, v60
-  jump b18(v61)
+  v62 = const 1
+  v63 = iadd.nsw v38, v62
+  jump b18(v63)
 b31:
-  v62 = const 0
-  jump b32(v62)
-b32(v63: I64):
-  v64 = const 3
-  v65 = icmp.slt v63, v64
-  br v65, b33, b34
+  v64 = const 0
+  jump b32(v64)
+b32(v65: I64):
+  v66 = const 3
+  v67 = icmp.slt v65, v66
+  br v67, b33, b34
 b33:
-  v66 = const 1
-  v68 = iadd.nsw v63, v66
-  v69 = const 1
-  v70 = icmp.eq v68, v69
-  br v70, b37, b38
+  v68 = const 1
+  v70 = iadd.nsw v65, v68
+  v71 = const 1
+  v72 = icmp.eq v70, v71
+  br v72, b37, b38
 b34:
-  v89 = const 10
-  v90 = const 30
-  jump b44(v90)
+  v91 = const 10
+  v92 = const 30
+  jump b44(v92)
 b35:
-  v67 = const s3
-  call.runtime integer_overflow(v67)
+  v69 = const s3
+  call.runtime integer_overflow(v69)
   jump b42
 b36:
   unreachable
 b37:
-  v71 = const "after "
-  v72 = const 6
-  v73 = call.runtime strbuf_new(v72)
-  call.runtime strbuf_push_str(v73, v71)
-  call.runtime strbuf_push_int(v73, v68)
-  v74 = call.runtime strbuf_finish(v73)
-  call.runtime puts_str(v74)
+  v73 = const "after "
+  v74 = const 6
+  v75 = call.runtime strbuf_new(v74)
+  call.runtime strbuf_push_str(v75, v73)
+  call.runtime strbuf_push_int(v75, v70)
+  v76 = call.runtime strbuf_finish(v75)
+  call.runtime puts_str(v76)
   jump b43
 b38:
   jump b40
 b39:
   unreachable
 b40:
-  v75 = const "loop "
-  v76 = const 5
-  v77 = call.runtime strbuf_new(v76)
-  call.runtime strbuf_push_str(v77, v75)
-  call.runtime strbuf_push_int(v77, v68)
-  v78 = call.runtime strbuf_finish(v77)
-  call.runtime puts_str(v78)
+  v77 = const "loop "
+  v78 = const 5
+  v79 = call.runtime strbuf_new(v78)
+  call.runtime strbuf_push_str(v79, v77)
+  call.runtime strbuf_push_int(v79, v70)
+  v80 = call.runtime strbuf_finish(v79)
+  call.runtime puts_str(v80)
   jump b41
 b41:
-  v79 = const "after "
-  v80 = const 6
-  v81 = call.runtime strbuf_new(v80)
-  call.runtime strbuf_push_str(v81, v79)
-  call.runtime strbuf_push_int(v81, v68)
-  v82 = call.runtime strbuf_finish(v81)
-  call.runtime puts_str(v82)
+  v81 = const "after "
+  v82 = const 6
+  v83 = call.runtime strbuf_new(v82)
+  call.runtime strbuf_push_str(v83, v81)
+  call.runtime strbuf_push_int(v83, v70)
+  v84 = call.runtime strbuf_finish(v83)
+  call.runtime puts_str(v84)
   jump b43
 b42:
-  v85 = const "after "
-  v86 = const 6
-  v87 = call.runtime strbuf_new(v86)
-  call.runtime strbuf_push_str(v87, v85)
-  call.runtime strbuf_push_int(v87, v63)
-  v88 = call.runtime strbuf_finish(v87)
-  call.runtime puts_str(v88)
+  v87 = const "after "
+  v88 = const 6
+  v89 = call.runtime strbuf_new(v88)
+  call.runtime strbuf_push_str(v89, v87)
+  call.runtime strbuf_push_int(v89, v65)
+  v90 = call.runtime strbuf_finish(v89)
+  call.runtime puts_str(v90)
   jump b3
 b43:
-  jump b32(v68)
-b44(v91: I64):
-  v92 = const "value ensure"
-  call.runtime puts_str(v92)
-  call.runtime puts_i64(v91)
+  jump b32(v70)
+b44(v93: I64):
+  v94 = const "value ensure"
+  call.runtime puts_str(v94)
+  call.runtime puts_i64(v93)
   ret
 s0: tests/programs/rescue_ensure.rb:11 <main>
 s1: tests/programs/rescue_ensure.rb:12 <main>

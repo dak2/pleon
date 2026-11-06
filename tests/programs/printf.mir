@@ -26,17 +26,17 @@ b0:
   v15 = const "%\n"
   call.runtime print_str(v15)
   v16 = const "a"
-  v17 = const 1.5
-  v18 = const 7
+  v18 = const 1.5
+  v19 = const 7
   call.runtime print_str(v16)
-  v19 = const "-"
-  call.runtime print_str(v19)
-  call.runtime print_f64(v17)
   v20 = const "-"
   call.runtime print_str(v20)
-  call.runtime print_i64(v18)
-  v21 = const "\n"
+  call.runtime print_f64(v18)
+  v21 = const "-"
   call.runtime print_str(v21)
+  call.runtime print_i64(v19)
+  v22 = const "\n"
+  call.runtime print_str(v22)
   ret
 b1:
   v7 = const s0

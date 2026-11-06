@@ -28,9 +28,9 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
-    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, FLONUM_MASK,
-    FLONUM_ZERO, Header, RArray, RFloat, RHash, RInteger, RString, TAG_FALSE, TAG_FLONUM, TAG_INT,
-    TAG_NIL, TAG_TRUE,
+    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_FROZEN, FLAG_STATIC,
+    FLONUM_MASK, FLONUM_ZERO, Header, RArray, RFloat, RHash, RInteger, RString, TAG_FALSE,
+    TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -1117,8 +1117,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         }
     }
 
-    // Not a call to the runtime per evaluation: literals are immutable until
-    // mutation lands, so one shared object is indistinguishable.
+    // Not a call to the runtime per evaluation: MIR wraps a literal in
+    // `StrLit` wherever a new object is observable.
     fn string(&mut self, val: &[u8]) -> GlobalValue<'ctx> {
         if let Some(&g) = self.strings.get(val) {
             return g;
@@ -1201,9 +1201,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         self.read_only(bytes_g, 1);
 
         let flags = if val.is_ascii() {
-            FLAG_STATIC | FLAG_ASCII
+            FLAG_STATIC | FLAG_FROZEN | FLAG_ASCII
         } else {
-            FLAG_STATIC
+            FLAG_STATIC | FLAG_FROZEN
         };
         let mut obj = [0u8; size_of::<RString>()];
         let header = offset_of!(RString, header);
@@ -2581,6 +2581,28 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .map_err(err)?;
                 self.set(*dst, BasicValueEnum::from(p));
             }
+            // Not a runtime call: one flag test.
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrFrozen,
+                args,
+            } => {
+                let s = self.args(args)?[0].into_pointer_value();
+                let i32t = self.unit.ctx.i32_type();
+                let i8t = self.unit.ctx.i8_type();
+                let at =
+                    self.field_ptr(s, offset_of!(RString, header) + offset_of!(Header, flags))?;
+                let bd = self.b();
+                let flags = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
+                let bit = bd
+                    .build_and(flags, i32t.const_int(FLAG_FROZEN.into(), false), "")
+                    .map_err(err)?;
+                let frozen = bd
+                    .build_int_compare(IntPredicate::NE, bit, i32t.const_zero(), "")
+                    .map_err(err)?;
+                let v = bd.build_int_z_extend(frozen, i8t, "").map_err(err)?;
+                self.set(*dst, BasicValueEnum::from(v));
+            }
             Inst::CallRuntime {
                 dst: Some(dst),
                 func: RuntimeFn::StrAt,
@@ -3917,7 +3939,7 @@ mod tests {
             "{errinfo}"
         );
         let (concat, _) = attrs("@pleon_rt_str_concat");
-        assert!(!concat.contains("noalias"), "{concat}");
+        assert!(concat.contains("noalias"), "{concat}");
         assert!(
             concat.contains(
                 "noundef nonnull ptr @pleon_rt_str_concat(ptr noundef nonnull, ptr noundef nonnull)"

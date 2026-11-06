@@ -5,14 +5,15 @@ b0:
   v1 = call f8(v0)
   call.runtime puts_i64(v1)
   v2 = const "s"
+  v3 = call.runtime str_lit(v2)
   site.set s1
-  v3 = call f9(v2)
-  call.runtime puts_str(v3)
-  v4 = const 2.5
-  v5 = const 4
+  v4 = call f9(v3)
+  call.runtime puts_str(v4)
+  v5 = const 2.5
+  v6 = const 4
   site.set s2
-  v6 = call f10(v4, v5)
-  call.runtime puts_i64(v6)
+  v7 = call f10(v5, v6)
+  call.runtime puts_i64(v7)
   ret
 s0: tests/programs/generics_lambda.rb:11 <main>
 s1: tests/programs/generics_lambda.rb:12 <main>

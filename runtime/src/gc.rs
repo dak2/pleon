@@ -476,6 +476,7 @@ unsafe fn owned_bytes(obj: *mut Header) -> usize {
                 ((*obj.cast::<RArray>()).cap as usize + gap) * size_of::<u64>()
             }
             CLASS_HASH => crate::hash::owned_bytes(obj.cast()),
+            CLASS_STRING => (*obj.cast::<crate::RString>()).cap,
             _ => 0,
         }
     }
@@ -495,6 +496,9 @@ unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
         }
         if (*obj).class_id == CLASS_HASH {
             crate::hash::free(obj.cast());
+        }
+        if (*obj).class_id == CLASS_STRING {
+            crate::string::free(obj.cast());
         }
         // Not left as is under stress: a use after free then reads garbage
         // and fails the test instead of passing by luck.

@@ -2,59 +2,59 @@ fn main {
 b0:
   v0 = const 0
   v1 = const "a"
-  v2 = const 1
-  v3 = const 40
-  v4 = const 136
-  v5 = const class [0, 1, 2]
-  v6 = call.runtime alloc(v3, v4, v5)
-  ivar.set v6, 16, v1
-  v7 = const s0
-  call.runtime raise_object(v6, v7)
+  v3 = const 1
+  v4 = const 40
+  v5 = const 136
+  v6 = const class [0, 1, 2]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v1
+  v8 = const s0
+  call.runtime raise_object(v7, v8)
   jump b3
 b1:
   unreachable
 b2:
   unreachable
 b3:
-  v8 = exc.class
-  v9 = const 105
-  v10 = const 38
-  v11 = isub.wrap v8, v9
-  v12 = icmp.ult v11, v10
-  br v12, b4, b5
+  v9 = exc.class
+  v10 = const 105
+  v11 = const 38
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b4, b5
 b4:
-  v13 = call.runtime exc_take()
+  v14 = call.runtime exc_take()
   jump b7
 b5:
   jump b6
 b6:
   ret
 b7:
-  v14 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v13)
-  v15 = const 1
-  v16 = const 0
-  v17 = icmp.eq v0, v16
-  br v17, b8, b10
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v14)
+  v16 = const 1
+  v17 = const 0
+  v18 = icmp.eq v0, v17
+  br v18, b8, b10
 b8:
-  v18 = const s1
-  call.runtime zero_division(v18)
+  v19 = const s1
+  call.runtime zero_division(v19)
   jump b13
 b9:
   unreachable
 b10:
-  v20 = idiv.floor.ovf v15, v0 else b11
-  call.runtime puts_i64(v20)
-  call.runtime errinfo_set(v14)
+  v21 = idiv.floor.ovf v16, v0 else b11
+  call.runtime puts_i64(v21)
+  call.runtime errinfo_set(v15)
   jump b14
 b11:
-  v19 = const s1
-  call.runtime integer_overflow(v19)
+  v20 = const s1
+  call.runtime integer_overflow(v20)
   jump b13
 b12:
   unreachable
 b13:
-  call.runtime errinfo_set(v14)
+  call.runtime errinfo_set(v15)
   jump b6
 b14:
   ret

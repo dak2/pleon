@@ -1,128 +1,129 @@
 fn main {
 b0:
   v0 = const "dot"
-  v1 = const 24
-  v2 = const 40
-  v3 = const class [0]
-  v4 = call.runtime alloc(v1, v2, v3)
+  v1 = call.runtime str_lit(v0)
+  v2 = const 24
+  v3 = const 40
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
-  call f2(v4, v0)
-  v5 = const 2
-  v6 = const 3
-  v7 = const 40
-  v8 = const 41
-  v9 = const class [0]
-  v10 = call.runtime alloc(v7, v8, v9)
-  call f8(v10, v5, v6)
-  v11 = const 4
-  v12 = const 40
-  v13 = const 42
-  v14 = const class [0]
-  v15 = call.runtime alloc(v12, v13, v14)
-  call f11(v15, v11)
-  v16 = const 6
-  v17 = const 5
-  v18 = const 40
-  v19 = const 43
-  v20 = const class [0]
-  v21 = call.runtime alloc(v18, v19, v20)
-  call f13(v21, v16, v17)
-  v22 = const 4
+  call f2(v5, v1)
+  v6 = const 2
+  v7 = const 3
+  v8 = const 40
+  v9 = const 41
+  v10 = const class [0]
+  v11 = call.runtime alloc(v8, v9, v10)
+  call f8(v11, v6, v7)
+  v12 = const 4
+  v13 = const 40
+  v14 = const 42
+  v15 = const class [0]
+  v16 = call.runtime alloc(v13, v14, v15)
+  call f11(v16, v12)
+  v17 = const 6
+  v18 = const 5
+  v19 = const 40
+  v20 = const 43
+  v21 = const class [0]
+  v22 = call.runtime alloc(v19, v20, v21)
+  call f13(v22, v17, v18)
   v23 = const 4
-  v24 = call.runtime array_new(v22, v23)
-  array.init v24, 0, v4
-  array.init v24, 1, v10
-  array.init v24, 2, v15
-  array.init v24, 3, v21
-  v25 = const 0
+  v24 = const 4
+  v25 = call.runtime array_new(v23, v24)
+  array.init v25, 0, v5
+  array.init v25, 1, v11
+  array.init v25, 2, v16
+  array.init v25, 3, v22
   v26 = const 0
-  jump b1(v26, v25)
-b1(v28: I64, v27: I64):
-  v29 = array.len v24
-  v30 = icmp.slt v28, v29
-  br v30, b2, b3
+  v27 = const 0
+  jump b1(v27, v26)
+b1(v29: I64, v28: I64):
+  v30 = array.len v25
+  v31 = icmp.slt v29, v30
+  br v31, b2, b3
 b2:
-  v31 = array.get v24, v28
+  v32 = array.get v25, v29
   site.set s1
-  v32 = call.vtable [3](v31)
-  call.runtime puts_str(v32)
+  v33 = call.vtable [3](v32)
+  call.runtime puts_str(v33)
   site.set s2
-  v33 = call.vtable [2](v31)
-  v35 = iadd.ovf v27, v33 else b4
-  v36 = const 1
-  v37 = iadd.nsw v28, v36
-  jump b1(v37, v35)
+  v34 = call.vtable [2](v32)
+  v36 = iadd.ovf v28, v34 else b4
+  v37 = const 1
+  v38 = iadd.nsw v29, v37
+  jump b1(v38, v36)
 b3:
-  call.runtime puts_i64(v27)
-  v38 = const 3
-  v39 = const 40
-  v40 = const 42
-  v41 = const class [0]
-  v42 = call.runtime alloc(v39, v40, v41)
+  call.runtime puts_i64(v28)
+  v39 = const 3
+  v40 = const 40
+  v41 = const 42
+  v42 = const class [0]
+  v43 = call.runtime alloc(v40, v41, v42)
   site.set s4
-  call f11(v42, v38)
-  v43 = call f10(v42)
-  call.runtime puts_i64(v43)
-  v44 = const 1
-  v45 = const 7
-  v46 = const 40
-  v47 = const 41
-  v48 = const class [0]
-  v49 = call.runtime alloc(v46, v47, v48)
+  call f11(v43, v39)
+  v44 = call f10(v43)
+  call.runtime puts_i64(v44)
+  v45 = const 1
+  v46 = const 7
+  v47 = const 40
+  v48 = const 41
+  v49 = const class [0]
+  v50 = call.runtime alloc(v47, v48, v49)
   site.set s5
-  call f8(v49, v44, v45)
-  v50 = call f9(v49)
-  call.runtime puts_i64(v50)
-  v51 = const 0
-  jump b5(v51)
+  call f8(v50, v45, v46)
+  v51 = call f9(v50)
+  call.runtime puts_i64(v51)
+  v52 = const 0
+  jump b5(v52)
 b4:
-  v34 = const s3
-  call.runtime integer_overflow(v34)
+  v35 = const s3
+  call.runtime integer_overflow(v35)
   unreachable
-b5(v52: I64):
-  v53 = array.len v24
-  v54 = icmp.slt v52, v53
-  br v54, b6, b7
+b5(v53: I64):
+  v54 = array.len v25
+  v55 = icmp.slt v53, v54
+  br v55, b6, b7
 b6:
-  v55 = array.get v24, v52
+  v56 = array.get v25, v53
   site.set s6
-  v56 = call f16(v55)
-  call.runtime puts_str(v56)
-  v57 = const 1
-  v58 = iadd.nsw v52, v57
-  jump b5(v58)
+  v57 = call f16(v56)
+  call.runtime puts_str(v57)
+  v58 = const 1
+  v59 = iadd.nsw v53, v58
+  jump b5(v59)
 b7:
-  v59 = const 2
-  v60 = const 40
-  v61 = const 42
-  v62 = const class [0]
-  v63 = call.runtime alloc(v60, v61, v62)
+  v60 = const 2
+  v61 = const 40
+  v62 = const 42
+  v63 = const class [0]
+  v64 = call.runtime alloc(v61, v62, v63)
   site.set s7
-  call f11(v63, v59)
-  v64 = const true
-  call.runtime puts_bool(v64)
-  v65 = const 1
-  v66 = array.len v24
-  v67 = const 0
-  v68 = icmp.slt v65, v67
-  br v68, b8, b9
+  call f11(v64, v60)
+  v65 = const true
+  call.runtime puts_bool(v65)
+  v66 = const 1
+  v67 = array.len v25
+  v68 = const 0
+  v69 = icmp.slt v66, v68
+  br v69, b8, b9
 b8:
-  v69 = iadd.nsw v65, v66
-  jump b10(v69)
+  v70 = iadd.nsw v66, v67
+  jump b10(v70)
 b9:
-  jump b10(v65)
-b10(v70: I64):
-  v71 = icmp.ult v70, v66
-  br v71, b11, b12
+  jump b10(v66)
+b10(v71: I64):
+  v72 = icmp.ult v71, v67
+  br v72, b11, b12
 b11:
-  v72 = array.get v24, v70
-  jump b13(v72)
-b12:
-  v73 = const nil
+  v73 = array.get v25, v71
   jump b13(v73)
-b13(v74: Ptr):
-  v75 = is.class v74, 42
-  call.runtime puts_bool(v75)
+b12:
+  v74 = const nil
+  jump b13(v74)
+b13(v75: Ptr):
+  v76 = is.class v75, 42
+  call.runtime puts_bool(v76)
   ret
 s0: tests/programs/inheritance.rb:73 <main>
 s1: tests/programs/inheritance.rb:76 block in <main> < tests/programs/inheritance.rb:75 Array#each < tests/programs/inheritance.rb:75 <main>
@@ -183,8 +184,9 @@ b0(v0: Ptr, v1: I64, v2: I64):
   ivar.set v0, 24, v1
   ivar.set v0, 32, v2
   v3 = const "rect"
+  v4 = call.runtime str_lit(v3)
   site.set s0
-  call f2(v0, v3)
+  call f2(v0, v4)
   ret
 s0: tests/programs/inheritance.rb:27 Rect#initialize
 }
@@ -216,9 +218,9 @@ fn Square#describe {
 b0(v0: Ptr):
   v1 = const "square "
   site.set s0
-  v2 = call f4(v0)
-  v3 = call.runtime str_concat(v1, v2)
-  ret v3
+  v3 = call f4(v0)
+  v4 = call.runtime str_concat(v1, v3)
+  ret v4
 s0: tests/programs/inheritance.rb:45 Square#describe
 }
 fn Tri#initialize {
@@ -226,8 +228,9 @@ b0(v0: Ptr, v1: I64, v2: I64):
   ivar.set v0, 24, v1
   ivar.set v0, 32, v2
   v3 = const "tri"
+  v4 = call.runtime str_lit(v3)
   site.set s0
-  call f2(v0, v3)
+  call f2(v0, v4)
   ret
 s0: tests/programs/inheritance.rb:53 Tri#initialize
 }
@@ -287,7 +290,8 @@ b1:
   jump b3(v6)
 b2:
   v7 = const "other"
-  jump b3(v7)
-b3(v8: Ptr):
-  ret v8
+  v8 = call.runtime str_lit(v7)
+  jump b3(v8)
+b3(v9: Ptr):
+  ret v9
 }

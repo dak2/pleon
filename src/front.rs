@@ -977,7 +977,10 @@ impl<'u> Validator<'_, 'u> {
             || node.as_global_variable_or_write_node().is_some()
             || node.as_global_variable_and_write_node().is_some()
         {
-            self.error(node, "assigning a global with an operator is not supported yet");
+            self.error(
+                node,
+                "assigning a global with an operator is not supported yet",
+            );
         } else if node.as_retry_node().is_some() {
             if !self.rescue {
                 self.error(node, "`retry` is only supported in a `rescue` clause");

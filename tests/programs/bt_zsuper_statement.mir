@@ -34,7 +34,7 @@ b0(v0: Ptr, v1: I64):
   v2 = const "child"
   call.runtime puts_str(v2)
   site.set s0
-  v3 = call f1(v0, v1)
-  ret v3
+  v4 = call f1(v0, v1)
+  ret v4
 s0: tests/programs/bt_zsuper_statement.rb:10 BtChild#f
 }

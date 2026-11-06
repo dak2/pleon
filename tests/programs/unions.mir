@@ -31,117 +31,120 @@ b0:
   v17 = call f2(v16)
   call.runtime puts_tagged(v17)
   v18 = const "str"
-  v19 = box.ptr v18
+  v19 = call.runtime str_lit(v18)
+  v20 = box.ptr v19
   site.set s6
-  v20 = call f2(v19)
-  call.runtime puts_tagged(v20)
-  v21 = const nil
+  v21 = call f2(v20)
+  call.runtime puts_tagged(v21)
+  v22 = const nil
   site.set s7
-  v22 = call f2(v21)
-  call.runtime puts_tagged(v22)
-  v23 = const nil
+  v23 = call f2(v22)
+  call.runtime puts_tagged(v23)
+  v24 = const nil
   site.set s8
-  v24 = call f2(v23)
-  v25 = isnil v24
-  call.runtime puts_bool(v25)
-  v26 = const true
+  v25 = call f2(v24)
+  v26 = isnil v25
+  call.runtime puts_bool(v26)
+  v27 = const true
   site.set s9
-  v27 = call f3(v26)
-  call.runtime puts_tagged(v27)
-  v28 = const false
+  v28 = call f3(v27)
+  call.runtime puts_tagged(v28)
+  v29 = const false
   site.set s10
-  v29 = call f3(v28)
-  call.runtime puts_tagged(v29)
-  site.set s11
-  v30 = call f4()
+  v30 = call f3(v29)
   call.runtime puts_tagged(v30)
-  v31 = const -4611686018427387905
-  v32 = box.int v31
+  site.set s11
+  v31 = call f4()
+  call.runtime puts_tagged(v31)
+  v32 = const -4611686018427387905
+  v33 = box.int v32
   site.set s12
-  v33 = call f2(v32)
-  call.runtime puts_tagged(v33)
-  v34 = const -4611686018427387904
-  v35 = box.int v34
+  v34 = call f2(v33)
+  call.runtime puts_tagged(v34)
+  v35 = const -4611686018427387904
+  v36 = box.int v35
   site.set s13
-  v36 = call f2(v35)
-  call.runtime puts_tagged(v36)
-  v37 = const nil
-  v38 = isnil v37
-  call.runtime puts_bool(v38)
-  v39 = const 7
-  v40 = box.int v39
-  v41 = unbox.int v40
-  call.runtime puts_i64(v41)
-  v42 = const 1
-  v43 = const 40
-  v44 = const 92
-  v45 = const class [1, 2]
-  v46 = call.runtime alloc(v43, v44, v45)
+  v37 = call f2(v36)
+  call.runtime puts_tagged(v37)
+  v38 = const nil
+  v39 = isnil v38
+  call.runtime puts_bool(v39)
+  v40 = const 7
+  v41 = box.int v40
+  v42 = unbox.int v41
+  call.runtime puts_i64(v42)
+  v43 = const 1
+  v44 = const 40
+  v45 = const 92
+  v46 = const class [1, 2]
+  v47 = call.runtime alloc(v44, v45, v46)
   site.set s14
-  call f8(v46, v42)
-  v47 = call f6(v46)
-  v48 = isnil v47
-  call.runtime puts_bool(v48)
-  v49 = const 2
-  v50 = const 40
-  v51 = const 92
-  v52 = const class [1, 2]
-  v53 = call.runtime alloc(v50, v51, v52)
+  call f8(v47, v43)
+  v48 = call f6(v47)
+  v49 = isnil v48
+  call.runtime puts_bool(v49)
+  v50 = const 2
+  v51 = const 40
+  v52 = const 92
+  v53 = const class [1, 2]
+  v54 = call.runtime alloc(v51, v52, v53)
   site.set s15
-  call f8(v53, v49)
-  v54 = call f7(v46, v53)
-  v55 = call f6(v46)
-  v56 = isnil v55
-  call.runtime puts_bool(v56)
+  call f8(v54, v50)
+  v55 = call f7(v47, v54)
+  v56 = call f6(v47)
+  v57 = isnil v56
+  call.runtime puts_bool(v57)
   site.set s16
-  v57 = call f9(v46)
-  v58 = isnil v57
-  call.runtime puts_bool(v58)
-  v59 = const "first"
+  v58 = call f9(v47)
+  v59 = isnil v58
+  call.runtime puts_bool(v59)
+  v60 = const "first"
+  v61 = call.runtime str_lit(v60)
   site.set s17
-  call f10(v46, v59)
+  call f10(v47, v61)
   site.set s18
-  v60 = call f9(v46)
-  v61 = box.ptr v60
-  call.runtime puts_tagged(v61)
-  v62 = call f5(v46)
-  v63 = const 0
-  v64 = icmp.sgt v62, v63
-  br v64, b1, b2
+  v62 = call f9(v47)
+  v63 = box.ptr v62
+  call.runtime puts_tagged(v63)
+  v64 = call f5(v47)
+  v65 = const 0
+  v66 = icmp.sgt v64, v65
+  br v66, b1, b2
 b1:
-  v65 = const "pos"
-  jump b3(v65)
+  v67 = const "pos"
+  v68 = call.runtime str_lit(v67)
+  jump b3(v68)
 b2:
-  v67 = const nil
-  jump b3(v67)
-b3(v66: Ptr):
-  v68 = box.ptr v66
-  call.runtime puts_tagged(v68)
-  v69 = call f5(v46)
-  v70 = const 5
-  v71 = icmp.sgt v69, v70
-  br v71, b4, b5
+  v70 = const nil
+  jump b3(v70)
+b3(v69: Ptr):
+  v71 = box.ptr v69
+  call.runtime puts_tagged(v71)
+  v72 = call f5(v47)
+  v73 = const 5
+  v74 = icmp.sgt v72, v73
+  br v74, b4, b5
 b4:
-  v72 = const 10
-  v86 = const false
-  jump b6(v72, v86)
+  v75 = const 10
+  v89 = const false
+  jump b6(v75, v89)
 b5:
-  v87 = const 0
-  v88 = const true
-  jump b6(v87, v88)
-b6(v84: I64, v85: I8):
+  v90 = const 0
+  v91 = const true
+  jump b6(v90, v91)
+b6(v87: I64, v88: I8):
+  call.runtime puts_bool(v88)
+  v80 = const 1
+  v81 = const 2
+  v82 = const 2
+  v83 = const 0
+  v84 = call.runtime array_new(v82, v83)
+  array.init v84, 0, v80
+  array.init v84, 1, v81
+  v85 = const false
   call.runtime puts_bool(v85)
-  v77 = const 1
-  v78 = const 2
-  v79 = const 2
-  v80 = const 0
-  v81 = call.runtime array_new(v79, v80)
-  array.init v81, 0, v77
-  array.init v81, 1, v78
-  v82 = const false
-  call.runtime puts_bool(v82)
-  v83 = const true
-  call.runtime puts_bool(v83)
+  v86 = const true
+  call.runtime puts_bool(v86)
   ret
 s0: tests/programs/unions.rb:42 <main>
 s1: tests/programs/unions.rb:43 <main>
@@ -170,23 +173,25 @@ b0(v0: I64):
   br v2, b1, b2
 b1:
   v3 = const "zero"
-  ret v3
+  v4 = call.runtime str_lit(v3)
+  ret v4
 b2:
   jump b4
 b3:
   unreachable
 b4:
-  v4 = const 1
-  v5 = icmp.eq v0, v4
-  br v5, b5, b6
+  v5 = const 1
+  v6 = icmp.eq v0, v5
+  br v6, b5, b6
 b5:
-  v6 = const "one"
-  jump b7(v6)
-b6:
-  v8 = const nil
+  v7 = const "one"
+  v8 = call.runtime str_lit(v7)
   jump b7(v8)
-b7(v7: Ptr):
-  ret v7
+b6:
+  v10 = const nil
+  jump b7(v10)
+b7(v9: Ptr):
+  ret v9
 }
 fn describe {
 b0(v0: Tagged):

@@ -67,8 +67,8 @@ b7:
   call.runtime errinfo_set(v7)
   v9 = const "wrapping"
   call.runtime puts_str(v9)
-  v10 = const s1
-  call.runtime reraise(v10)
+  v11 = const s1
+  call.runtime reraise(v11)
   jump b10
 b8:
   unreachable

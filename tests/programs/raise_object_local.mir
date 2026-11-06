@@ -1,16 +1,17 @@
 fn main {
 b0:
   v0 = const "bad input"
-  v1 = const 1
-  v2 = const 40
-  v3 = const 119
-  v4 = const class [0, 1, 2]
-  v5 = call.runtime alloc(v2, v3, v4)
-  ivar.set v5, 16, v0
-  v6 = const "built"
-  call.runtime puts_str(v6)
-  v7 = const s0
-  call.runtime raise_object(v5, v7)
+  v1 = call.runtime str_lit(v0)
+  v2 = const 1
+  v3 = const 40
+  v4 = const 119
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v1
+  v7 = const "built"
+  call.runtime puts_str(v7)
+  v9 = const s0
+  call.runtime raise_object(v6, v9)
   unreachable
 b1:
   unreachable

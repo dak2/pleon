@@ -201,139 +201,139 @@ b35:
   call.runtime puts_str(v114)
   jump b40
 b36:
-  v115 = const true
-  br v115, b37, b38
+  v116 = const true
+  br v116, b37, b38
 b37:
-  v116 = const "float"
-  call.runtime puts_str(v116)
+  v117 = const "float"
+  call.runtime puts_str(v117)
   jump b39
 b38:
   unreachable
 b39:
   jump b40
 b40:
-  v117 = const 1.75
-  v118 = is.int v70
-  br v118, b41, b42
+  v119 = const 1.75
+  v120 = is.int v70
+  br v120, b41, b42
 b41:
-  v119 = unbox.int v70
-  v120 = const -9007199254740992
-  v121 = const 9007199254740992
-  v123 = icmp.sge v119, v120
-  br v123, b43, b45
+  v121 = unbox.int v70
+  v122 = const -9007199254740992
+  v123 = const 9007199254740992
+  v125 = icmp.sge v121, v122
+  br v125, b43, b45
 b42:
-  v130 = unbox.float v70
-  v131 = fcmp.oeq v130, v117
-  jump b47(v131)
+  v132 = unbox.float v70
+  v133 = fcmp.oeq v132, v119
+  jump b47(v133)
 b43:
-  v124 = icmp.sle v119, v121
-  br v124, b44, b45
+  v126 = icmp.sle v121, v123
+  br v126, b44, b45
 b44:
-  v125 = itof v119
-  v126 = fcmp.oeq v125, v117
-  jump b46(v126)
+  v127 = itof v121
+  v128 = fcmp.oeq v127, v119
+  jump b46(v128)
 b45:
-  v127 = call.runtime int_float_cmp(v119, v117)
-  v128 = const 0
-  v129 = icmp.eq v127, v128
-  jump b46(v129)
-b46(v122: I8):
-  jump b47(v122)
-b47(v132: I8):
-  call.runtime puts_bool(v132)
-  v133 = const 1
-  v134 = box.int v133
-  v135 = const 0
-  v136 = icmp.sgt v16, v135
-  br v136, b48, b49
+  v129 = call.runtime int_float_cmp(v121, v119)
+  v130 = const 0
+  v131 = icmp.eq v129, v130
+  jump b46(v131)
+b46(v124: I8):
+  jump b47(v124)
+b47(v134: I8):
+  call.runtime puts_bool(v134)
+  v135 = const 1
+  v136 = box.int v135
+  v137 = const 0
+  v138 = icmp.sgt v16, v137
+  br v138, b48, b49
 b48:
-  v137 = const 0.0
-  v138 = box.float v137
-  jump b50(v138)
+  v139 = const 0.0
+  v140 = box.float v139
+  jump b50(v140)
 b49:
-  jump b50(v134)
-b50(v139: Tagged):
-  call.runtime puts_tagged(v139)
-  v140 = const 1
-  v141 = is.int v139
-  br v141, b51, b52
+  jump b50(v136)
+b50(v141: Tagged):
+  call.runtime puts_tagged(v141)
+  v142 = const 1
+  v143 = is.int v141
+  br v143, b51, b52
 b51:
-  v142 = unbox.int v139
-  v144 = iadd.ovf v142, v140 else b53
-  v145 = box.int v144
-  jump b54(v145)
+  v144 = unbox.int v141
+  v146 = iadd.ovf v144, v142 else b53
+  v147 = box.int v146
+  jump b54(v147)
 b52:
-  v146 = unbox.float v139
-  v147 = itof v140
-  v148 = fadd v146, v147
-  v149 = box.float v148
-  jump b54(v149)
+  v148 = unbox.float v141
+  v149 = itof v142
+  v150 = fadd v148, v149
+  v151 = box.float v150
+  jump b54(v151)
 b53:
-  v143 = const s8
-  call.runtime integer_overflow(v143)
+  v145 = const s8
+  call.runtime integer_overflow(v145)
   unreachable
-b54(v150: Tagged):
-  call.runtime puts_tagged(v150)
-  v151 = const 1
-  v152 = box.int v151
-  v153 = const 0
-  v154 = icmp.sgt v16, v153
-  br v154, b55, b56
+b54(v152: Tagged):
+  call.runtime puts_tagged(v152)
+  v153 = const 1
+  v154 = box.int v153
+  v155 = const 0
+  v156 = icmp.sgt v16, v155
+  br v156, b55, b56
 b55:
-  v155 = const 0.0
-  v156 = const -1.0
-  v157 = fmul v155, v156
-  v158 = box.float v157
-  jump b57(v158)
+  v157 = const 0.0
+  v158 = const -1.0
+  v159 = fmul v157, v158
+  v160 = box.float v159
+  jump b57(v160)
 b56:
-  jump b57(v152)
-b57(v159: Tagged):
-  call.runtime puts_tagged(v159)
-  v160 = const 1
-  v161 = box.int v160
-  v162 = const 0
-  v163 = icmp.sgt v16, v162
-  br v163, b58, b59
+  jump b57(v154)
+b57(v161: Tagged):
+  call.runtime puts_tagged(v161)
+  v162 = const 1
+  v163 = box.int v162
+  v164 = const 0
+  v165 = icmp.sgt v16, v164
+  br v165, b58, b59
 b58:
-  v164 = const 1e300
-  v165 = const 1e300
-  v166 = fmul v164, v165
-  v167 = box.float v166
-  jump b60(v167)
+  v166 = const 1e300
+  v167 = const 1e300
+  v168 = fmul v166, v167
+  v169 = box.float v168
+  jump b60(v169)
 b59:
-  jump b60(v161)
-b60(v168: Tagged):
-  call.runtime puts_tagged(v168)
-  v169 = const 1
-  v170 = box.int v169
-  v171 = const 0
-  v172 = icmp.sgt v16, v171
-  br v172, b61, b62
-b61:
+  jump b60(v163)
+b60(v170: Tagged):
+  call.runtime puts_tagged(v170)
+  v171 = const 1
+  v172 = box.int v171
   v173 = const 0
-  v174 = is.int v168
-  br v174, b63, b64
+  v174 = icmp.sgt v16, v173
+  br v174, b61, b62
+b61:
+  v175 = const 0
+  v176 = is.int v170
+  br v176, b63, b64
 b62:
-  jump b67(v170)
+  jump b67(v172)
 b63:
-  v175 = unbox.int v168
-  v177 = imul.ovf v175, v173 else b65
-  v178 = box.int v177
-  jump b66(v178)
+  v177 = unbox.int v170
+  v179 = imul.ovf v177, v175 else b65
+  v180 = box.int v179
+  jump b66(v180)
 b64:
-  v179 = unbox.float v168
-  v180 = itof v173
-  v181 = fmul v179, v180
-  v182 = box.float v181
-  jump b66(v182)
+  v181 = unbox.float v170
+  v182 = itof v175
+  v183 = fmul v181, v182
+  v184 = box.float v183
+  jump b66(v184)
 b65:
-  v176 = const s9
-  call.runtime integer_overflow(v176)
+  v178 = const s9
+  call.runtime integer_overflow(v178)
   unreachable
-b66(v183: Tagged):
-  jump b67(v183)
-b67(v184: Tagged):
-  call.runtime puts_tagged(v184)
+b66(v185: Tagged):
+  jump b67(v185)
+b67(v186: Tagged):
+  call.runtime puts_tagged(v186)
   ret
 s0: tests/programs/int_float_union.rb:9 <main>
 s1: tests/programs/int_float_union.rb:10 <main>

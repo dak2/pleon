@@ -16,244 +16,252 @@ b0:
   v8 = call f3(v7)
   call.runtime puts_str(v8)
   v9 = const "x"
-  v10 = box.ptr v9
+  v10 = call.runtime str_lit(v9)
+  v11 = box.ptr v10
   site.set s3
-  v11 = call f3(v10)
-  call.runtime puts_str(v11)
-  v12 = const nil
+  v12 = call f3(v11)
+  call.runtime puts_str(v12)
+  v13 = const nil
   site.set s4
-  v13 = call f3(v12)
-  call.runtime puts_str(v13)
-  v14 = const 4611686018427387904
-  v15 = box.int v14
+  v14 = call f3(v13)
+  call.runtime puts_str(v14)
+  v15 = const 4611686018427387904
+  v16 = box.int v15
   site.set s5
-  v16 = call f3(v15)
-  call.runtime puts_str(v16)
-  v17 = const "abc"
+  v17 = call f3(v16)
+  call.runtime puts_str(v17)
+  v18 = const "abc"
+  v19 = call.runtime str_lit(v18)
   site.set s6
-  v18 = call f4(v17)
-  call.runtime puts_i64(v18)
-  v19 = const nil
-  site.set s7
   v20 = call f4(v19)
   call.runtime puts_i64(v20)
-  v21 = const 1
-  v22 = box.int v21
-  v23 = const 2
+  v21 = const nil
+  site.set s7
+  v22 = call f4(v21)
+  call.runtime puts_i64(v22)
+  v23 = const 1
   v24 = box.int v23
+  v25 = const 2
+  v26 = box.int v25
   site.set s8
-  v25 = call f5(v22, v24)
-  call.runtime puts_i64(v25)
-  v26 = const nil
-  v27 = const 2
-  v28 = box.int v27
+  v27 = call f5(v24, v26)
+  call.runtime puts_i64(v27)
+  v28 = const nil
+  v29 = const 2
+  v30 = box.int v29
   site.set s9
-  v29 = call f5(v26, v28)
-  call.runtime puts_i64(v29)
-  v30 = const nil
-  v31 = const nil
+  v31 = call f5(v28, v30)
+  call.runtime puts_i64(v31)
+  v32 = const nil
+  v33 = const nil
   site.set s10
-  v32 = call f5(v30, v31)
-  call.runtime puts_i64(v32)
-  v33 = const "a"
-  v34 = const "abcd"
-  v35 = const "abcde"
-  v36 = const 3
-  v37 = const 2
-  v38 = call.runtime array_new(v36, v37)
-  array.init v38, 0, v33
-  array.init v38, 1, v34
-  array.init v38, 2, v35
+  v34 = call f5(v32, v33)
+  call.runtime puts_i64(v34)
+  v35 = const "a"
+  v36 = call.runtime str_lit(v35)
+  v37 = const "abcd"
+  v38 = call.runtime str_lit(v37)
+  v39 = const "abcde"
+  v40 = call.runtime str_lit(v39)
+  v41 = const 3
+  v42 = const 2
+  v43 = call.runtime array_new(v41, v42)
+  array.init v43, 0, v36
+  array.init v43, 1, v38
+  array.init v43, 2, v40
   site.set s11
-  v39 = call f6(v38)
-  v40 = box.ptr v39
-  call.runtime puts_tagged(v40)
-  v41 = const "a"
-  v42 = const 1
-  v43 = const 2
-  v44 = call.runtime array_new(v42, v43)
-  array.init v44, 0, v41
+  v44 = call f6(v43)
+  v45 = box.ptr v44
+  call.runtime puts_tagged(v45)
+  v46 = const "a"
+  v47 = call.runtime str_lit(v46)
+  v48 = const 1
+  v49 = const 2
+  v50 = call.runtime array_new(v48, v49)
+  array.init v50, 0, v47
   site.set s12
-  v45 = call f6(v44)
-  v46 = isnil v45
-  call.runtime puts_bool(v46)
-  v47 = const 1
-  v48 = const 32
-  v49 = const 63
-  v50 = const class [0]
-  v51 = call.runtime alloc(v48, v49, v50)
+  v51 = call f6(v50)
+  v52 = isnil v51
+  call.runtime puts_bool(v52)
+  v53 = const 1
+  v54 = const 32
+  v55 = const 63
+  v56 = const class [0]
+  v57 = call.runtime alloc(v54, v55, v56)
   site.set s13
-  call f10(v51, v47)
-  v52 = const 2
-  v53 = const 32
-  v54 = const 63
-  v55 = const class [0]
-  v56 = call.runtime alloc(v53, v54, v55)
+  call f10(v57, v53)
+  v58 = const 2
+  v59 = const 32
+  v60 = const 63
+  v61 = const class [0]
+  v62 = call.runtime alloc(v59, v60, v61)
   site.set s14
-  call f10(v56, v52)
-  v57 = call f8(v51, v56)
-  v58 = call f7(v51)
-  v59 = isnil v58
-  br v59, b1, b2
+  call f10(v62, v58)
+  v63 = call f8(v57, v62)
+  v64 = call f7(v57)
+  v65 = isnil v64
+  br v65, b1, b2
 b1:
   jump b3
 b2:
-  v60 = const 3
-  v61 = const 32
-  v62 = const 63
-  v63 = const class [0]
-  v64 = call.runtime alloc(v61, v62, v63)
+  v66 = const 3
+  v67 = const 32
+  v68 = const 63
+  v69 = const class [0]
+  v70 = call.runtime alloc(v67, v68, v69)
   site.set s15
-  call f10(v64, v60)
-  v65 = call f8(v58, v64)
+  call f10(v70, v66)
+  v71 = call f8(v64, v70)
   jump b3
 b3:
   site.set s16
-  v66 = call f11(v51)
-  call.runtime puts_i64(v66)
-  v67 = const 5
+  v72 = call f11(v57)
+  call.runtime puts_i64(v72)
+  v73 = const 5
   site.set s17
-  v68 = call f1(v67)
-  v69 = isnil v68
-  br v69, b4, b5
+  v74 = call f1(v73)
+  v75 = isnil v74
+  br v75, b4, b5
 b4:
   jump b7
 b5:
-  v70 = unbox.int v68
-  v71 = const 1
-  v73 = iadd.ovf v70, v71 else b6
-  call.runtime puts_i64(v73)
+  v76 = unbox.int v74
+  v77 = const 1
+  v79 = iadd.ovf v76, v77 else b6
+  call.runtime puts_i64(v79)
   jump b7
 b6:
-  v72 = const s18
-  call.runtime integer_overflow(v72)
+  v78 = const s18
+  call.runtime integer_overflow(v78)
   unreachable
 b7:
-  v74 = isnil v68
-  v75 = bnot v74
-  call.runtime puts_bool(v75)
-  v76 = isnil v68
-  call.runtime puts_bool(v76)
-  v77 = const 0
+  v80 = isnil v74
+  v81 = bnot v80
+  call.runtime puts_bool(v81)
+  v82 = isnil v74
+  call.runtime puts_bool(v82)
+  v83 = const 0
   site.set s19
-  v78 = call f1(v77)
-  v79 = isnil v78
-  br v79, b8, b9
+  v84 = call f1(v83)
+  v85 = isnil v84
+  br v85, b8, b9
 b8:
-  v80 = const "none"
-  jump b10(v80)
+  v86 = const "none"
+  v87 = call.runtime str_lit(v86)
+  jump b10(v87)
 b9:
-  v81 = const "some"
-  jump b10(v81)
-b10(v82: Ptr):
-  call.runtime puts_str(v82)
-  v83 = const 5
-  v84 = box.int v83
-  v85 = unbox.int v84
-  v86 = const 1
-  v88 = iadd.ovf v85, v86 else b11
-  call.runtime puts_i64(v88)
-  v89 = const nil
-  v90 = isnil v89
-  call.runtime puts_bool(v90)
-  v91 = const 2
+  v88 = const "some"
+  v89 = call.runtime str_lit(v88)
+  jump b10(v89)
+b10(v90: Ptr):
+  call.runtime puts_str(v90)
+  v91 = const 5
+  v92 = box.int v91
+  v93 = unbox.int v92
+  v94 = const 1
+  v96 = iadd.ovf v93, v94 else b11
+  call.runtime puts_i64(v96)
+  v97 = const nil
+  v98 = isnil v97
+  call.runtime puts_bool(v98)
+  v99 = const 2
   site.set s21
-  v92 = call f1(v91)
-  v93 = isnil v92
-  v94 = bnot v93
-  br v94, b12, b13
+  v100 = call f1(v99)
+  v101 = isnil v100
+  v102 = bnot v101
+  br v102, b12, b13
 b11:
-  v87 = const s20
-  call.runtime integer_overflow(v87)
+  v95 = const s20
+  call.runtime integer_overflow(v95)
   unreachable
 b12:
-  v95 = unbox.int v92
-  v96 = const 10
-  v97 = icmp.sgt v95, v96
-  jump b14(v97)
+  v103 = unbox.int v100
+  v104 = const 10
+  v105 = icmp.sgt v103, v104
+  jump b14(v105)
 b13:
-  jump b14(v94)
-b14(v98: I8):
-  br v98, b15, b16
+  jump b14(v102)
+b14(v106: I8):
+  br v106, b15, b16
 b15:
-  v99 = unbox.int v92
-  call.runtime puts_i64(v99)
+  v107 = unbox.int v100
+  call.runtime puts_i64(v107)
   jump b17
 b16:
   jump b17
 b17:
-  v100 = const nil
-  v101 = truthy v92
-  br v101, b18, b19
+  v108 = const nil
+  v109 = truthy v100
+  br v109, b18, b19
 b18:
-  v102 = const false
-  v103 = box.bool v102
-  jump b20(v103)
+  v110 = const false
+  v111 = box.bool v110
+  jump b20(v111)
 b19:
-  jump b20(v100)
-b20(v104: Tagged):
-  v105 = truthy v104
-  br v105, b21, b22
+  jump b20(v108)
+b20(v112: Tagged):
+  v113 = truthy v112
+  br v113, b21, b22
 b21:
-  v106 = const "set"
-  call.runtime puts_str(v106)
+  v114 = const "set"
+  call.runtime puts_str(v114)
   jump b23
 b22:
-  v107 = isnil v104
-  call.runtime puts_bool(v107)
+  v116 = isnil v112
+  call.runtime puts_bool(v116)
   jump b23
 b23:
-  v108 = const 1
+  v117 = const 1
   site.set s22
-  v109 = call f1(v108)
-  v110 = isnil v109
-  br v110, b24, b25
+  v118 = call f1(v117)
+  v119 = isnil v118
+  br v119, b24, b25
 b24:
-  call.runtime puts_tagged(v109)
+  call.runtime puts_tagged(v118)
   jump b26
 b25:
   jump b26
 b26:
-  v111 = const nil
-  call.runtime puts_tagged(v111)
-  v112 = const 5
-  v113 = box.int v112
-  v114 = unbox.int v113
-  v115 = const 1
-  v117 = iadd.ovf v114, v115 else b27
-  v118 = box.int v117
-  v119 = unbox.int v118
-  v120 = const 1
-  v122 = iadd.ovf v119, v120 else b28
-  call.runtime puts_i64(v122)
-  v123 = const 3
+  v120 = const nil
+  call.runtime puts_tagged(v120)
+  v121 = const 5
+  v122 = box.int v121
+  v123 = unbox.int v122
+  v124 = const 1
+  v126 = iadd.ovf v123, v124 else b27
+  v127 = box.int v126
+  v128 = unbox.int v127
+  v129 = const 1
+  v131 = iadd.ovf v128, v129 else b28
+  call.runtime puts_i64(v131)
+  v132 = const 3
   site.set s25
-  v124 = call f1(v123)
-  jump b29(v124)
+  v133 = call f1(v132)
+  jump b29(v133)
 b27:
-  v116 = const s23
-  call.runtime integer_overflow(v116)
+  v125 = const s23
+  call.runtime integer_overflow(v125)
   unreachable
 b28:
-  v121 = const s24
-  call.runtime integer_overflow(v121)
+  v130 = const s24
+  call.runtime integer_overflow(v130)
   unreachable
-b29(v125: Tagged):
-  v126 = isnil v125
-  br v126, b30, b31
+b29(v134: Tagged):
+  v135 = isnil v134
+  br v135, b30, b31
 b30:
-  v127 = const 1
-  v128 = box.int v127
-  jump b29(v128)
+  v136 = const 1
+  v137 = box.int v136
+  jump b29(v137)
 b31:
-  v129 = unbox.int v125
-  v130 = const 1
-  v132 = iadd.ovf v129, v130 else b32
-  call.runtime puts_i64(v132)
+  v138 = unbox.int v134
+  v139 = const 1
+  v141 = iadd.ovf v138, v139 else b32
+  call.runtime puts_i64(v141)
   ret
 b32:
-  v131 = const s26
-  call.runtime integer_overflow(v131)
+  v140 = const s26
+  call.runtime integer_overflow(v140)
   unreachable
 s0: tests/programs/narrowing.rb:62 <main>
 s1: tests/programs/narrowing.rb:63 <main>
@@ -368,11 +376,12 @@ b4:
   jump b6(v16)
 b5:
   v17 = const "nil"
-  jump b6(v17)
-b6(v18: Ptr):
-  jump b7(v18)
-b7(v19: Ptr):
-  ret v19
+  v18 = call.runtime str_lit(v17)
+  jump b6(v18)
+b6(v19: Ptr):
+  jump b7(v19)
+b7(v20: Ptr):
+  ret v20
 s0: tests/programs/narrowing.rb:12 Integer#+ < tests/programs/narrowing.rb:12 Object#show_value
 }
 fn length_of {

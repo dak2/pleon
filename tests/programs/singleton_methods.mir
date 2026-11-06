@@ -14,38 +14,40 @@ b0:
   call.runtime puts_str(v7)
   v8 = const meta Registry
   v9 = const "a"
+  v10 = call.runtime str_lit(v9)
   site.set s1
-  v10 = call f1(v8, v9)
-  v11 = const meta Registry
-  v12 = const "bb"
+  v11 = call f1(v8, v10)
+  v12 = const meta Registry
+  v13 = const "bb"
+  v14 = call.runtime str_lit(v13)
   site.set s2
-  v13 = call f1(v11, v12)
-  v14 = const meta Registry
-  site.set s3
-  v15 = call f2(v14)
-  call.runtime puts_i64(v15)
+  v15 = call f1(v12, v14)
   v16 = const meta Registry
+  site.set s3
+  v17 = call f2(v16)
+  call.runtime puts_i64(v17)
+  v18 = const meta Registry
   site.set s4
-  v17 = call f3(v16)
-  v18 = call.runtime inspect_obj(v17)
-  call.runtime puts_str(v18)
-  v19 = const meta Registry
+  v19 = call f3(v18)
+  v20 = call.runtime inspect_obj(v19)
+  call.runtime puts_str(v20)
+  v21 = const meta Registry
   site.set s5
-  v20 = call f4(v19)
-  v21 = call.runtime inspect_obj(v20)
-  call.runtime puts_str(v21)
-  v22 = const meta Registry
+  v22 = call f4(v21)
+  v23 = call.runtime inspect_obj(v22)
+  call.runtime puts_str(v23)
+  v24 = const meta Registry
   site.set s6
-  v23 = call f5(v22)
-  call.runtime puts_i64(v23)
-  v24 = const 24
-  v25 = const 53
-  v26 = const class []
-  v27 = call.runtime alloc(v24, v25, v26)
+  v25 = call f5(v24)
+  call.runtime puts_i64(v25)
+  v26 = const 24
+  v27 = const 53
+  v28 = const class []
+  v29 = call.runtime alloc(v26, v27, v28)
   site.set s7
-  call f6(v27)
-  v28 = call f7(v27)
-  call.runtime puts_i64(v28)
+  call f6(v29)
+  v30 = call f7(v29)
+  call.runtime puts_i64(v30)
   ret
 s0: tests/programs/singleton_methods.rb:42 <main>
 s1: tests/programs/singleton_methods.rb:43 <main>

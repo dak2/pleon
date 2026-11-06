@@ -1,22 +1,22 @@
 fn main {
 b0:
   v0 = const "4"
-  v1 = const 4
-  v2 = const 2
-  v4 = imul.ovf v1, v2 else b1
-  v5 = const 8
-  v6 = const 1
-  v7 = const 0
-  v8 = const 32
-  v9 = const 30
-  v10 = const class []
-  v11 = call.runtime alloc(v8, v9, v10)
+  v2 = const 4
+  v3 = const 2
+  v5 = imul.ovf v2, v3 else b1
+  v6 = const 8
+  v7 = const 1
+  v8 = const 0
+  v9 = const 32
+  v10 = const 30
+  v11 = const class []
+  v12 = call.runtime alloc(v9, v10, v11)
   site.set s1
-  call f1(v11, v6, v7)
+  call f1(v12, v7, v8)
   jump b5
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
+  v4 = const s0
+  call.runtime integer_overflow(v4)
   jump b2
 b2:
   ret
@@ -25,180 +25,180 @@ b3:
 b4:
   jump b2
 b5:
-  v13 = const.addr ORIGIN_X
-  slot.set v13, v11
-  call.runtime gc_root(v13)
-  call.runtime puts_i64(v4)
+  v14 = const.addr ORIGIN_X
+  slot.set v14, v12
+  call.runtime gc_root(v14)
+  call.runtime puts_i64(v5)
   site.set s2
-  v14 = call f9()
+  v15 = call f9()
   jump b7
 b6:
   jump b2
 b7:
-  call.runtime puts_i64(v14)
+  call.runtime puts_i64(v15)
   site.set s3
-  v16 = call f10()
-  v17 = exc.pending
-  br v17, b8, b9
+  v17 = call f10()
+  v18 = exc.pending
+  br v18, b8, b9
 b8:
   jump b2
 b9:
-  call.runtime puts_i64(v16)
+  call.runtime puts_i64(v17)
   site.set s4
-  v18 = call f8()
-  v19 = exc.pending
-  br v19, b10, b11
+  v19 = call f8()
+  v20 = exc.pending
+  br v20, b10, b11
 b10:
   jump b12
 b11:
   jump b16
 b12:
-  v20 = exc.class
-  v21 = const 131
-  v22 = const 2
-  v23 = isub.wrap v20, v21
-  v24 = icmp.ult v23, v22
-  br v24, b13, b14
+  v21 = exc.class
+  v22 = const 131
+  v23 = const 2
+  v24 = isub.wrap v21, v22
+  v25 = icmp.ult v24, v23
+  br v25, b13, b14
 b13:
-  v25 = call.runtime exc_take()
+  v26 = call.runtime exc_take()
   jump b15
 b14:
   jump b2
 b15:
-  v26 = call.runtime exc_message(v25)
-  call.runtime puts_str(v26)
+  v27 = call.runtime exc_message(v26)
+  call.runtime puts_str(v27)
   jump b16
 b16:
-  v27 = const 3
-  v28 = const 4
-  v29 = const 32
-  v30 = const 30
-  v31 = const class []
-  v32 = call.runtime alloc(v29, v30, v31)
+  v28 = const 3
+  v29 = const 4
+  v30 = const 32
+  v31 = const 30
+  v32 = const class []
+  v33 = call.runtime alloc(v30, v31, v32)
   site.set s5
-  call f1(v32, v27, v28)
+  call f1(v33, v28, v29)
   jump b18
 b17:
   jump b2
 b18:
-  v34 = const.addr LATE
-  slot.set v34, v32
-  call.runtime gc_root(v34)
+  v35 = const.addr LATE
+  slot.set v35, v33
+  call.runtime gc_root(v35)
   site.set s6
-  v35 = call f8()
-  v36 = exc.pending
-  br v36, b19, b20
+  v36 = call f8()
+  v37 = exc.pending
+  br v37, b19, b20
 b19:
   jump b2
 b20:
-  call.runtime puts_i64(v35)
-  v37 = const 0
+  call.runtime puts_i64(v36)
   v38 = const 0
-  v39 = const 32
-  v40 = const 30
-  v41 = const class []
-  v42 = call.runtime alloc(v39, v40, v41)
+  v39 = const 0
+  v40 = const 32
+  v41 = const 30
+  v42 = const class []
+  v43 = call.runtime alloc(v40, v41, v42)
   site.set s7
-  call f1(v42, v37, v38)
+  call f1(v43, v38, v39)
   jump b22
 b21:
   jump b25
 b22:
   site.set s7
-  v44 = call f6(v42)
-  v45 = exc.pending
-  br v45, b23, b24
+  v45 = call f6(v43)
+  v46 = exc.pending
+  br v46, b23, b24
 b23:
   jump b25
 b24:
   jump b29
 b25:
-  v46 = exc.class
-  v47 = const 131
-  v48 = const 2
-  v49 = isub.wrap v46, v47
-  v50 = icmp.ult v49, v48
-  br v50, b26, b27
+  v47 = exc.class
+  v48 = const 131
+  v49 = const 2
+  v50 = isub.wrap v47, v48
+  v51 = icmp.ult v50, v49
+  br v51, b26, b27
 b26:
-  v51 = call.runtime exc_take()
+  v52 = call.runtime exc_take()
   jump b28
 b27:
   jump b2
 b28:
-  v52 = call.runtime exc_message(v51)
-  call.runtime puts_str(v52)
+  v53 = call.runtime exc_message(v52)
+  call.runtime puts_str(v53)
   jump b29
 b29:
-  v53 = const meta Vec2
+  v54 = const meta Vec2
   site.set s8
-  v54 = call f7(v53)
-  v55 = exc.pending
-  br v55, b30, b31
+  v55 = call f7(v54)
+  v56 = exc.pending
+  br v56, b30, b31
 b30:
   jump b32
 b31:
   jump b36
 b32:
-  v56 = exc.class
-  v57 = const 131
-  v58 = const 2
-  v59 = isub.wrap v56, v57
-  v60 = icmp.ult v59, v58
-  br v60, b33, b34
+  v57 = exc.class
+  v58 = const 131
+  v59 = const 2
+  v60 = isub.wrap v57, v58
+  v61 = icmp.ult v60, v59
+  br v61, b33, b34
 b33:
-  v61 = call.runtime exc_take()
+  v62 = call.runtime exc_take()
   jump b35
 b34:
   jump b2
 b35:
-  v62 = call.runtime exc_message(v61)
-  call.runtime puts_str(v62)
+  v63 = call.runtime exc_message(v62)
+  call.runtime puts_str(v63)
   jump b36
 b36:
-  v63 = const 5
-  v64 = const 6
-  v65 = const 32
-  v66 = const 30
-  v67 = const class []
-  v68 = call.runtime alloc(v65, v66, v67)
+  v64 = const 5
+  v65 = const 6
+  v66 = const 32
+  v67 = const 30
+  v68 = const class []
+  v69 = call.runtime alloc(v66, v67, v68)
   site.set s9
-  call f1(v68, v63, v64)
+  call f1(v69, v64, v65)
   jump b38
 b37:
   jump b2
 b38:
-  v70 = const.addr LATER
-  slot.set v70, v68
-  call.runtime gc_root(v70)
-  v71 = const 0
+  v71 = const.addr LATER
+  slot.set v71, v69
+  call.runtime gc_root(v71)
   v72 = const 0
-  v73 = const 32
-  v74 = const 30
-  v75 = const class []
-  v76 = call.runtime alloc(v73, v74, v75)
+  v73 = const 0
+  v74 = const 32
+  v75 = const 30
+  v76 = const class []
+  v77 = call.runtime alloc(v74, v75, v76)
   site.set s10
-  call f1(v76, v71, v72)
+  call f1(v77, v72, v73)
   jump b40
 b39:
   jump b2
 b40:
   site.set s10
-  v78 = call f6(v76)
-  v79 = exc.pending
-  br v79, b41, b42
+  v79 = call f6(v77)
+  v80 = exc.pending
+  br v80, b41, b42
 b41:
   jump b2
 b42:
-  call.runtime puts_i64(v78)
-  v80 = const meta Vec2
+  call.runtime puts_i64(v79)
+  v81 = const meta Vec2
   site.set s11
-  v81 = call f7(v80)
-  v82 = exc.pending
-  br v82, b43, b44
+  v82 = call f7(v81)
+  v83 = exc.pending
+  br v83, b43, b44
 b43:
   jump b2
 b44:
-  call.runtime puts_i64(v81)
+  call.runtime puts_i64(v82)
   ret
 s0: tests/programs/object_constants.rb:44 Integer#* < tests/programs/object_constants.rb:44 <main>
 s1: tests/programs/object_constants.rb:46 <main>
