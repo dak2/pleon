@@ -112,7 +112,7 @@ fn every_expected_file_has_a_source() {
 // Not compared past stdout: these raise where Ruby goes on, since Integer
 // overflows instead of promoting to Bignum (S5) and an index out of bounds
 // raises instead of giving or padding with nil.
-const DIVERGES: [&str; 22] = [
+const DIVERGES: [&str; 23] = [
     "abs_min",
     "array_set_pad",
     "bt_hash_op_write",
@@ -124,6 +124,7 @@ const DIVERGES: [&str; 22] = [
     "index_write_missing",
     "nil_arg",
     "nil_return",
+    "nil_return_branches",
     "nil_return_index",
     "overflow",
     "overflow_div",

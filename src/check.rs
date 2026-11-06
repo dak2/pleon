@@ -2164,7 +2164,11 @@ impl<'a, 'u> Checker<'a, 'u> {
         let want = (!decl.void).then_some(&decl.sig.ret);
         let body = || def.body().filter(|_| unblocked.is_none());
         let mut ty = self.body(body(), !decl.void, want);
-        if let (Some(t), Some(last), false) = (ty.clone(), last_value(body()), decl.void) {
+        let last = last_value(body()).or_else(|| {
+            let stmts = body()?.as_statements_node()?;
+            stmts.body().iter().last().filter(is_branching)
+        });
+        if let (Some(t), Some(last), false) = (ty.clone(), last, decl.void) {
             ty = Some(self.nil_return(&last, t, &decl));
         }
         if let Some(ty) = ty
@@ -6207,6 +6211,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.env.ruby_name(want)
         );
         let nil = (pleon_abi::exc::KIND_TYPE, Cow::Owned(msg));
+        if is_branching(value) {
+            return match self.nil_return_arms(value, decl) {
+                true => want.clone(),
+                false => ty,
+            };
+        }
         // Not a nil check on the read's `T?`: the element goes out as is, so
         // no box is made for a check that only unboxes it again.
         let t = match self.element_as_t(value, || Some(nil.clone())) {
@@ -6217,6 +6227,43 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.coerce(value, want.clone());
         }
         want.clone()
+    }
+
+    // Not one check on the joined `T?`: each arm's value is checked where it
+    // is made, so an arm that is already `T` pays nothing.
+    fn nil_return_arms(&mut self, node: &Node<'_>, decl: &MethodDecl) -> bool {
+        let want = &decl.sig.ret;
+        let (arms, levels) = branch_arms(node);
+        for arm in arms {
+            let Some(a) = arm else { return false };
+            let id = NodeId::of(&a);
+            if is_branching(&a) {
+                if !self.nil_return_arms(&a, decl) {
+                    return false;
+                }
+                continue;
+            }
+            let table = &mut self.checked.table;
+            let Some(t) = table.node_types.get(&id) else {
+                return false;
+            };
+            let same = t == want;
+            let t = (!same).then(|| t.clone());
+            table.coercions.remove(&id);
+            let Some(t) = t else { continue };
+            match t.has_nil() {
+                true if self.nil_narrows_to(&t, want) => {
+                    self.nil_return(&a, t, decl);
+                }
+                false if self.env.fits(&t, want) => self.coerce(&a, want.clone()),
+                _ => return false,
+            }
+        }
+        for id in levels {
+            self.checked.table.coercions.remove(&id);
+            self.checked.table.node_types.insert(id, want.clone());
+        }
+        true
     }
 
     fn nil_check(&mut self, node: &Node<'_>, ty: &Ty, nil: (usize, Cow<'static, str>)) -> Ty {
@@ -8982,6 +9029,35 @@ fn defaults_differ(what: &str, label: &str, name: &str, required: bool, site: &s
     format!("{what} `{label}` of `{name}` is {rbs} as declared at {site}, but {rb} here")
 }
 
+fn branch_arms<'pr>(node: &Node<'pr>) -> (SmallVec<[Option<Node<'pr>>; 4]>, SmallVec<[NodeId; 4]>) {
+    let mut arms: SmallVec<[Option<Node<'pr>>; 4]> = SmallVec::new();
+    let mut levels: SmallVec<[NodeId; 4]> = smallvec::smallvec![NodeId::of(node)];
+    if let Some(i) = node.as_if_node() {
+        arms.push(last(i.statements()));
+        arms.push(match i.subsequent() {
+            Some(s) => match s.as_else_node() {
+                Some(e) => last(e.statements()),
+                None => Some(s),
+            },
+            None => None,
+        });
+    } else if let Some(u) = node.as_unless_node() {
+        arms.push(last(u.statements()));
+        arms.push(u.else_clause().and_then(|e| last(e.statements())));
+    } else if let Some(c) = node.as_case_node() {
+        for w in c.conditions().iter() {
+            arms.push(w.as_when_node().and_then(|w| last(w.statements())));
+            levels.push(NodeId::of(&w));
+        }
+        arms.push(c.else_clause().and_then(|e| last(e.statements())));
+    }
+    (arms, levels)
+}
+
+fn is_branching(node: &Node<'_>) -> bool {
+    node.as_if_node().is_some() || node.as_unless_node().is_some() || node.as_case_node().is_some()
+}
+
 fn last<'pr>(stmts: Option<StatementsNode<'pr>>) -> Option<Node<'pr>> {
     stmts.and_then(|s| s.body().iter().last())
 }
@@ -9258,9 +9334,7 @@ pub fn without_nil(ty: &Ty) -> Ty {
 fn last_value(body: Option<Node<'_>>) -> Option<Node<'_>> {
     let stmts = body?.as_statements_node()?;
     let last = stmts.body().iter().last()?;
-    let plain = last.as_if_node().is_none()
-        && last.as_unless_node().is_none()
-        && last.as_case_node().is_none()
+    let plain = !is_branching(&last)
         && last.as_case_match_node().is_none()
         && last.as_begin_node().is_none()
         && last.as_return_node().is_none();
