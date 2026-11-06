@@ -647,24 +647,132 @@ unsafe fn reserve(arr: *mut RArray, need: usize) {
     if need <= a.cap as usize {
         return;
     }
-    let cap = need.max(a.cap as usize * 2).max(4);
+    let gap = array_gap(a.header.flags);
+    // Not compacted on every refill: moving `len` slots is paid for by the
+    // shifts only when they dropped at least as many.
+    if gap >= a.len as usize && gap > 0 {
+        // SAFETY: the buffer starts `gap` slots before `ptr` and holds `len`
+        // live slots from `ptr`.
+        unsafe {
+            let base = a.ptr.sub(gap);
+            core::ptr::copy(a.ptr, base, a.len as usize);
+            a.ptr = base;
+        }
+        a.cap += gap as i64;
+        a.header.flags &= !(ARRAY_GAP_MAX << ARRAY_GAP_SHIFT);
+        if need <= a.cap as usize {
+            return;
+        }
+    }
+    let gap = array_gap(a.header.flags);
+    let held = a.cap as usize + gap;
+    let cap = need.max(held * 2).max(4);
     let layout = Layout::array::<u64>(cap).unwrap_or_else(|_| capacity_overflow());
     // SAFETY: the layout is non-zero, and the old buffer, when there is one,
-    // came from this allocator with the old capacity.
-    let ptr = unsafe {
-        if a.cap == 0 {
+    // came from this allocator with `held` slots, starting `gap` before `ptr`.
+    let base = unsafe {
+        if held == 0 {
             alloc(layout)
         } else {
-            let old = Layout::array::<u64>(a.cap as usize).unwrap_or_else(|_| capacity_overflow());
-            alloc::alloc::realloc(a.ptr.cast(), old, layout.size())
+            let old = Layout::array::<u64>(held).unwrap_or_else(|_| capacity_overflow());
+            alloc::alloc::realloc(a.ptr.sub(gap).cast(), old, layout.size())
         }
     };
-    if ptr.is_null() {
+    if base.is_null() {
         handle_alloc_error(layout);
     }
-    gc::account((cap - a.cap as usize) * size_of::<u64>());
-    a.ptr = ptr.cast();
+    let base: *mut u64 = base.cast();
+    if gap > 0 {
+        // SAFETY: the `len` live slots sit `gap` slots into the new buffer.
+        unsafe { core::ptr::copy(base.add(gap), base, a.len as usize) };
+        a.header.flags &= !(ARRAY_GAP_MAX << ARRAY_GAP_SHIFT);
+    }
+    gc::account((cap - held) * size_of::<u64>());
+    a.ptr = base;
     a.cap = cap as i64;
+}
+
+/// # Safety
+/// `arr` must point to a live, nonempty `RArray`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_shift(arr: *mut RArray) {
+    // SAFETY: the caller passes a live array with at least one slot.
+    let a = unsafe { &mut *arr };
+    let gap = array_gap(a.header.flags);
+    if gap == ARRAY_GAP_MAX as usize {
+        // SAFETY: `len` slots live from `ptr`, and the buffer starts `gap` slots before.
+        unsafe {
+            let base = a.ptr.sub(gap);
+            core::ptr::copy(a.ptr.add(1), base, a.len as usize - 1);
+            a.ptr = base;
+        }
+        a.cap += gap as i64;
+        a.header.flags &= !(ARRAY_GAP_MAX << ARRAY_GAP_SHIFT);
+    } else {
+        // SAFETY: the array holds a slot at `ptr`, so the next one is in the buffer.
+        a.ptr = unsafe { a.ptr.add(1) };
+        a.cap -= 1;
+        a.header.flags += 1 << ARRAY_GAP_SHIFT;
+    }
+    a.len -= 1;
+}
+
+/// # Safety
+/// `arr` must point to a live `RArray`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_reverse(arr: *mut RArray) {
+    // SAFETY: the caller passes a live array, whose `ptr` covers `len` slots.
+    unsafe { core::slice::from_raw_parts_mut((*arr).ptr, (*arr).len as usize).reverse() };
+}
+
+/// # Safety
+/// `a` and `b` must point to live `RArray`s of one element type.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_eq(a: *const RArray, b: *const RArray) -> u8 {
+    // SAFETY: the caller passes live arrays.
+    u8::from(unsafe { array_eq(a, b) })
+}
+
+// SAFETY: `a` and `b` must be live arrays of one element type.
+unsafe fn array_eq(a: *const RArray, b: *const RArray) -> bool {
+    // SAFETY: the caller passes live arrays, whose `ptr` covers `len` slots.
+    unsafe {
+        if a == b {
+            return true;
+        }
+        if (*a).len != (*b).len {
+            return false;
+        }
+        let x = core::slice::from_raw_parts((*a).ptr, (*a).len as usize);
+        let y = core::slice::from_raw_parts((*b).ptr, (*b).len as usize);
+        match ((*a).header.flags >> ELEM_SHIFT) & 0xff {
+            ELEM_FLOAT => x
+                .iter()
+                .zip(y)
+                .all(|(p, q)| f64::from_bits(*p) == f64::from_bits(*q)),
+            ELEM_STRING => x.iter().zip(y).all(|(p, q)| {
+                p == q
+                    || RString::bytes(*p as *const RString) == RString::bytes(*q as *const RString)
+            }),
+            ELEM_ARRAY => {
+                (x.iter().zip(y)).all(|(p, q)| array_eq(*p as *const RArray, *q as *const RArray))
+            }
+            ELEM_TAGGED => x.iter().zip(y).all(|(p, q)| tagged_eq(*p, *q)),
+            _ => x == y,
+        }
+    }
+}
+
+// SAFETY: object words must point to live Strings.
+unsafe fn tagged_eq(p: u64, q: u64) -> bool {
+    if p == q {
+        return true;
+    }
+    if !is_object(p) || !is_object(q) {
+        return false;
+    }
+    // SAFETY: the checker admits only Strings as tagged objects here.
+    unsafe { RString::bytes(p as *const RString) == RString::bytes(q as *const RString) }
 }
 
 /// The slot `<<` appends into when the buffer is full: grows it, and
@@ -762,7 +870,7 @@ pub unsafe extern "C" fn pleon_rt_puts_array(arr: *const RArray) {
 // SAFETY: `arr` must be a live array whose elements, at any depth, are not objects.
 unsafe fn puts_array(out: &mut Stdout, arr: *const RArray) {
     // SAFETY: the caller passes a live array.
-    let (a, elem) = unsafe { (&*arr, (*arr).header.flags >> ELEM_SHIFT) };
+    let (a, elem) = unsafe { (&*arr, ((*arr).header.flags >> ELEM_SHIFT) & 0xff) };
     // SAFETY: `ptr` is valid for `len` slots, or dangling and non-null when `len` is 0.
     let slots = unsafe { core::slice::from_raw_parts(a.ptr, a.len as usize) };
     match elem {
@@ -1478,6 +1586,27 @@ mod tests {
             assert!((*arr).cap >= 100);
             let elems = core::slice::from_raw_parts((*arr).ptr, 100);
             assert!(elems.iter().enumerate().all(|(i, &v)| v == i as u64 * 3));
+        }
+    }
+
+    #[test]
+    fn shifting_then_growing_keeps_the_remaining_elements() {
+        let arr = pleon_rt_array_new(0, i64::from(ELEM_INT));
+        // SAFETY: `arr` is live, and each slot read or written is below the length.
+        unsafe {
+            for i in 0..10u64 {
+                pleon_rt_array_grow(arr).write(i);
+            }
+            for _ in 0..3 {
+                pleon_rt_array_shift(arr);
+            }
+            for i in 10..200u64 {
+                pleon_rt_array_grow(arr).write(i);
+            }
+            assert_eq!((*arr).len, 197);
+            let elems = core::slice::from_raw_parts((*arr).ptr, 197);
+            assert!(elems.iter().enumerate().all(|(i, &v)| v == i as u64 + 3));
+            assert_eq!(array_gap((*arr).header.flags), 0);
         }
     }
 

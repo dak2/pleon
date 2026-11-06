@@ -125,10 +125,13 @@ pub enum RuntimeFn {
     PutcStr,
     IntChr,
     ChrError,
+    ArrayShift,
+    ArrayEq,
+    ArrayReverse,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 77;
+    pub const COUNT: usize = 80;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -209,6 +212,9 @@ impl RuntimeFn {
             RuntimeFn::PutcStr => "pleon_rt_putc_str",
             RuntimeFn::IntChr => "pleon_rt_int_chr",
             RuntimeFn::ChrError => "pleon_rt_chr_error",
+            RuntimeFn::ArrayShift => "pleon_rt_array_shift",
+            RuntimeFn::ArrayEq => "pleon_rt_array_eq",
+            RuntimeFn::ArrayReverse => "pleon_rt_array_reverse",
         }
     }
 
@@ -219,6 +225,10 @@ impl RuntimeFn {
             RuntimeFn::Init => sig(&[I64, Raw], None),
             RuntimeFn::Shutdown => sig(&[], None),
             RuntimeFn::GcRoot => sig(&[Raw], None),
+            RuntimeFn::ArrayShift | RuntimeFn::ArrayReverse => {
+                sig(&[Ptr], None).effects(Effects::ArgWrite)
+            }
+            RuntimeFn::ArrayEq => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
@@ -322,6 +332,9 @@ impl RuntimeFn {
                 | RuntimeFn::StrBufPushInt
                 | RuntimeFn::ArrayGrow
                 | RuntimeFn::ArraySlot
+                | RuntimeFn::ArrayShift
+                | RuntimeFn::ArrayEq
+                | RuntimeFn::ArrayReverse
                 | RuntimeFn::IntegerOverflow
                 | RuntimeFn::ZeroDivision
                 | RuntimeFn::IndexError
@@ -379,12 +392,17 @@ impl RuntimeFn {
 
     pub fn nonnull_params(self) -> &'static [u32] {
         match self {
-            RuntimeFn::StrEq | RuntimeFn::ExcWithMessage | RuntimeFn::StrConcat => &[0, 1],
+            RuntimeFn::StrEq
+            | RuntimeFn::ExcWithMessage
+            | RuntimeFn::StrConcat
+            | RuntimeFn::ArrayEq => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
             | RuntimeFn::ArraySlot
             | RuntimeFn::ArrayGrow
+            | RuntimeFn::ArrayShift
+            | RuntimeFn::ArrayReverse
             | RuntimeFn::PutsStr
             | RuntimeFn::PrintStr
             | RuntimeFn::PutcStr
@@ -519,6 +537,7 @@ impl Sig {
 pub enum Effects {
     Pure,
     ReadOnly,
+    ArgWrite,
     Output,
     OutputStr,
     Any,
@@ -3487,6 +3506,7 @@ pub fn lowers_from_receiver(recv: &Ty, method: Option<MethodId>) -> bool {
                     | MethodId::ARRAY_FIRST
                     | MethodId::ARRAY_LAST
                     | MethodId::ARRAY_POP
+                    | MethodId::ARRAY_SHIFT
             )
         })
 }
@@ -4227,6 +4247,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    fn nil_lifted(&mut self, node: &Node<'pr>) {
+        let table = self.table;
+        for (name, ty) in table.lifted.get(&NodeId::of(node)).into_iter().flatten() {
+            let repr = ty.value_repr().expect("a nilable local has a value");
+            let nil = self.value(repr, |dst| Inst::ConstNil { dst });
+            self.set_var(name, Some(nil));
+        }
+    }
+
     // Not more than the code inside it needs: a `begin` without `rescue` or
     // `ensure` is its statements.
     fn begin_(&mut self, node: &Node<'pr>, begin: &ruby_prism::BeginNode<'pr>) -> Option<Value> {
@@ -4235,12 +4264,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.statements(begin.statements());
         }
         let repr = self.ty(node).value_repr();
-        let table = self.table;
-        for (name, ty) in table.lifted.get(&NodeId::of(node)).into_iter().flatten() {
-            let repr = ty.value_repr().expect("a nilable local has a value");
-            let nil = self.value(repr, |dst| Inst::ConstNil { dst });
-            self.set_var(name, Some(nil));
-        }
+        self.nil_lifted(node);
         let ensured = ensure.is_some();
         let retry = front::retries(begin).then(|| self.retry_header(node, ensured));
         let retries = retry.is_some();
@@ -5231,10 +5255,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         if let Some(n) = node.as_while_node() {
+            self.nil_lifted(node);
             self.loop_(&n.predicate(), n.statements(), true);
             return None;
         }
         if let Some(n) = node.as_until_node() {
+            self.nil_lifted(node);
             self.loop_(&n.predicate(), n.statements(), false);
             return None;
         }
@@ -7391,7 +7417,45 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_AT
             | MethodId::ARRAY_FIRST
             | MethodId::ARRAY_LAST
-            | MethodId::ARRAY_POP => return self.elem_or_nil(node, method, operands),
+            | MethodId::ARRAY_POP
+            | MethodId::ARRAY_SHIFT => return self.elem_or_nil(node, method, operands),
+            MethodId::ARRAY_EQ | MethodId::ARRAY_NE => {
+                let eq = self.value(Repr::I8, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArrayEq,
+                    args: smallvec![operands[0], operands[1]],
+                });
+                if method == MethodId::ARRAY_EQ {
+                    return Some(eq);
+                }
+                return Some(self.value(Repr::I8, |dst| Inst::BNot { dst, a: eq }));
+            }
+            MethodId::ARRAY_REVERSE_BANG => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::ArrayReverse,
+                    args: smallvec![operands[0]],
+                });
+                return Some(operands[0]);
+            }
+            MethodId::ARRAY_DUP => {
+                let arr = operands[0];
+                let Ty::Array(elem) = self.ty(node) else {
+                    unreachable!("checked Array receiver")
+                };
+                let kind = elem.array_elem_kind().expect("checked storable");
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: i64::from(kind),
+                });
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArraySlice,
+                    args: smallvec![arr, zero, len, kind],
+                }));
+            }
             MethodId::ARRAY_SIZE | MethodId::ARRAY_EMPTY => {
                 let arr = operands[0];
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
@@ -8659,7 +8723,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.join([from_end, from_start], Some(Repr::I64))
                     .expect("both arms are live")
             }
-            MethodId::ARRAY_FIRST => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+            MethodId::ARRAY_FIRST | MethodId::ARRAY_SHIFT => {
+                self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 })
+            }
             _ => {
                 let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: -1 });
                 self.value(Repr::I64, |dst| Inst::IAddNsw {
@@ -8670,8 +8736,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
         };
         let reported = reported.unwrap_or(index);
-        let pop = method == MethodId::ARRAY_POP;
-        self.get_or_nil([arr, len, index, reported], elem, opt, pop)
+        let take = match method {
+            MethodId::ARRAY_POP => Take::Last,
+            MethodId::ARRAY_SHIFT => Take::First,
+            _ => Take::No,
+        };
+        self.get_or_nil([arr, len, index, reported], elem, opt, take)
     }
 
     // Not two signed checks: a negative index is a huge unsigned one.
@@ -8680,7 +8750,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         [arr, len, index, reported]: [Value; 4],
         elem: &Ty,
         opt: &Ty,
-        pop: bool,
+        take: Take,
     ) -> Option<Value> {
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -8692,8 +8762,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let before = self.vars.clone();
         self.cur = t;
         let x = self.value(elem.repr(), |dst| Inst::ArrayGet { dst, arr, index });
-        if pop {
-            self.push(Inst::ArraySetLen { arr, len: index });
+        match take {
+            Take::Last => self.push(Inst::ArraySetLen { arr, len: index }),
+            Take::First => self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::ArrayShift,
+                args: smallvec![arr],
+            }),
+            Take::No => {}
         }
         let x = self.coerce_slot(Some(x), elem, opt);
         let hit = self.arm(x, before);
@@ -8811,7 +8887,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let opt = check::elem_or_nil(elem);
                 for (i, slot) in lefts.iter_mut().enumerate() {
                     let index = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: i as i64 });
-                    let x = self.get_or_nil([arr, len, index, index], elem, &opt, false);
+                    let x = self.get_or_nil([arr, len, index, index], elem, &opt, Take::No);
                     *slot = Some(Rhs::Val(x, Cow::Owned(opt.clone())));
                 }
                 if let Some((_, target)) = &targets.rest {
@@ -8858,7 +8934,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         let j = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: j as i64 });
                         let index =
                             self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: base, b: j });
-                        let x = self.get_or_nil([arr, len, index, index], elem, &opt, false);
+                        let x = self.get_or_nil([arr, len, index, index], elem, &opt, Take::No);
                         *slot = Some(Rhs::Val(x, Cow::Owned(opt.clone())));
                     }
                 }
@@ -10322,6 +10398,13 @@ fn literal_integer(node: &Node<'_>) -> Option<i64> {
     pleon_abi::kernel::parse(string.unescaped()).ok()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Take {
+    No,
+    First,
+    Last,
+}
+
 #[cfg(test)]
 pub mod tests {
     use std::path::Path;
@@ -10415,6 +10498,9 @@ pub mod tests {
         RuntimeFn::PutcStr,
         RuntimeFn::IntChr,
         RuntimeFn::ChrError,
+        RuntimeFn::ArrayShift,
+        RuntimeFn::ArrayEq,
+        RuntimeFn::ArrayReverse,
     ];
 
     #[test]
@@ -10479,6 +10565,11 @@ pub mod tests {
             (M::ARRAY_FIRST, "[1].first"),
             (M::ARRAY_LAST, "[1].last"),
             (M::ARRAY_POP, "[1].pop"),
+            (M::ARRAY_SHIFT, "[1].shift"),
+            (M::ARRAY_DUP, "[1].dup"),
+            (M::ARRAY_EQ, "[1] == [2]"),
+            (M::ARRAY_NE, "[1] != [2]"),
+            (M::ARRAY_REVERSE_BANG, "[1].reverse!"),
             (M::FLOAT_ADD, "1.0 + 2.0"),
             (M::FLOAT_SUB, "1.0 - 2.0"),
             (M::FLOAT_MUL, "1.0 * 2.0"),

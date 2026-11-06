@@ -1,0 +1,301 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 5
+  v2 = const s0
+  v3 = call.runtime range_to_a(v0, v1, v2)
+  v4 = array.len v3
+  v5 = const 0
+  v6 = const 0
+  v7 = call.runtime array_slice(v3, v5, v4, v6)
+  v8 = const 6
+  array.push v7, v8
+  v9 = array.len v3
+  call.runtime puts_i64(v9)
+  v10 = array.len v7
+  call.runtime puts_i64(v10)
+  v11 = array.len v7
+  v12 = const 0
+  v13 = icmp.ult v12, v11
+  br v13, b1, b2
+b1:
+  v14 = array.get v7, v12
+  call.runtime array_shift(v7)
+  v15 = box.int v14
+  jump b3(v15)
+b2:
+  v16 = const nil
+  jump b3(v16)
+b3(v17: Tagged):
+  call.runtime puts_tagged(v17)
+  v18 = array.len v7
+  v19 = const 0
+  v20 = icmp.ult v19, v18
+  br v20, b4, b5
+b4:
+  v21 = array.get v7, v19
+  call.runtime array_shift(v7)
+  v22 = box.int v21
+  jump b6(v22)
+b5:
+  v23 = const nil
+  jump b6(v23)
+b6(v24: Tagged):
+  call.runtime puts_tagged(v24)
+  v25 = array.len v7
+  v26 = const 0
+  v27 = icmp.ult v26, v25
+  br v27, b7, b8
+b7:
+  v28 = array.get v7, v26
+  v29 = box.int v28
+  jump b9(v29)
+b8:
+  v30 = const nil
+  jump b9(v30)
+b9(v31: Tagged):
+  call.runtime puts_tagged(v31)
+  v32 = const 7
+  array.push v7, v32
+  v33 = array.len v7
+  call.runtime puts_i64(v33)
+  v34 = const 0
+  jump b10(v34)
+b10(v35: I64):
+  v36 = const 70000
+  v37 = icmp.slt v35, v36
+  br v37, b11, b12
+b11:
+  array.push v7, v35
+  v38 = array.len v7
+  v39 = const 0
+  v40 = icmp.ult v39, v38
+  br v40, b13, b14
+b12:
+  v48 = array.len v7
+  v49 = const 0
+  v50 = icmp.ult v49, v48
+  br v50, b17, b18
+b13:
+  v41 = array.get v7, v39
+  call.runtime array_shift(v7)
+  v42 = box.int v41
+  jump b15(v42)
+b14:
+  v43 = const nil
+  jump b15(v43)
+b15(v44: Tagged):
+  v45 = const 1
+  v47 = iadd.nsw v35, v45
+  jump b10(v47)
+b16:
+  v46 = const s1
+  call.runtime integer_overflow(v46)
+  unreachable
+b17:
+  v51 = array.get v7, v49
+  v52 = box.int v51
+  jump b19(v52)
+b18:
+  v53 = const nil
+  jump b19(v53)
+b19(v54: Tagged):
+  call.runtime puts_tagged(v54)
+  v55 = array.len v7
+  call.runtime puts_i64(v55)
+  v56 = const 1
+  v57 = const 1
+  v58 = const 0
+  v59 = call.runtime array_new(v57, v58)
+  array.init v59, 0, v56
+  v60 = array.len v59
+  v61 = const 0
+  v62 = icmp.ult v61, v60
+  br v62, b20, b21
+b20:
+  v63 = array.get v59, v61
+  call.runtime array_shift(v59)
+  v64 = box.int v63
+  jump b22(v64)
+b21:
+  v65 = const nil
+  jump b22(v65)
+b22(v66: Tagged):
+  v67 = array.len v59
+  v68 = const 0
+  v69 = icmp.ult v68, v67
+  br v69, b23, b24
+b23:
+  v70 = array.get v59, v68
+  call.runtime array_shift(v59)
+  v180 = const false
+  jump b25(v70, v180)
+b24:
+  v181 = const 0
+  v182 = const true
+  jump b25(v181, v182)
+b25(v178: I64, v179: I8):
+  call.runtime puts_bool(v179)
+  call.runtime array_reverse(v3)
+  v75 = array.len v3
+  v76 = const 0
+  v77 = icmp.ult v76, v75
+  br v77, b26, b27
+b26:
+  v78 = array.get v3, v76
+  v79 = box.int v78
+  jump b28(v79)
+b27:
+  v80 = const nil
+  jump b28(v80)
+b28(v81: Tagged):
+  call.runtime puts_tagged(v81)
+  v82 = const 5
+  v83 = const 4
+  v84 = const 3
+  v85 = const 2
+  v86 = const 1
+  v87 = const 5
+  v88 = const 0
+  v89 = call.runtime array_new(v87, v88)
+  array.init v89, 0, v82
+  array.init v89, 1, v83
+  array.init v89, 2, v84
+  array.init v89, 3, v85
+  array.init v89, 4, v86
+  v90 = call.runtime array_eq(v3, v89)
+  call.runtime puts_bool(v90)
+  v91 = const 5
+  v92 = const 4
+  v93 = const 3
+  v94 = const 2
+  v95 = const 1
+  v96 = const 5
+  v97 = const 0
+  v98 = call.runtime array_new(v96, v97)
+  array.init v98, 0, v91
+  array.init v98, 1, v92
+  array.init v98, 2, v93
+  array.init v98, 3, v94
+  array.init v98, 4, v95
+  v99 = call.runtime array_eq(v3, v98)
+  v100 = bnot v99
+  call.runtime puts_bool(v100)
+  v101 = const 5
+  v102 = const 4
+  v103 = const 3
+  v104 = const 3
+  v105 = const 0
+  v106 = call.runtime array_new(v104, v105)
+  array.init v106, 0, v101
+  array.init v106, 1, v102
+  array.init v106, 2, v103
+  v107 = call.runtime array_eq(v3, v106)
+  call.runtime puts_bool(v107)
+  v108 = const 1.5
+  v109 = const 2.0
+  v110 = const 2
+  v111 = const 6
+  v112 = call.runtime array_new(v110, v111)
+  array.init v112, 0, v108
+  array.init v112, 1, v109
+  v113 = const 1.5
+  v114 = const 2.0
+  v115 = const 2
+  v116 = const 6
+  v117 = call.runtime array_new(v115, v116)
+  array.init v117, 0, v113
+  array.init v117, 1, v114
+  v118 = call.runtime array_eq(v112, v117)
+  call.runtime puts_bool(v118)
+  v119 = const "x"
+  v120 = const "y"
+  v121 = const 2
+  v122 = const 2
+  v123 = call.runtime array_new(v121, v122)
+  array.init v123, 0, v119
+  array.init v123, 1, v120
+  v124 = const "x"
+  v125 = const "y"
+  v126 = const ""
+  v127 = call.runtime str_concat(v125, v126)
+  v128 = const 2
+  v129 = const 2
+  v130 = call.runtime array_new(v128, v129)
+  array.init v130, 0, v124
+  array.init v130, 1, v127
+  v131 = call.runtime array_eq(v123, v130)
+  call.runtime puts_bool(v131)
+  v132 = const 1
+  v133 = const 1
+  v134 = const 0
+  v135 = call.runtime array_new(v133, v134)
+  array.init v135, 0, v132
+  v136 = const 2
+  v137 = const 1
+  v138 = const 0
+  v139 = call.runtime array_new(v137, v138)
+  array.init v139, 0, v136
+  v140 = const 2
+  v141 = const 3
+  v142 = call.runtime array_new(v140, v141)
+  array.init v142, 0, v135
+  array.init v142, 1, v139
+  v143 = const 1
+  v144 = const 1
+  v145 = const 0
+  v146 = call.runtime array_new(v144, v145)
+  array.init v146, 0, v143
+  v147 = const 2
+  v148 = const 1
+  v149 = const 0
+  v150 = call.runtime array_new(v148, v149)
+  array.init v150, 0, v147
+  v151 = const 2
+  v152 = const 3
+  v153 = call.runtime array_new(v151, v152)
+  array.init v153, 0, v146
+  array.init v153, 1, v150
+  v154 = call.runtime array_eq(v142, v153)
+  call.runtime puts_bool(v154)
+  v155 = const 1
+  v156 = box.int v155
+  v157 = const nil
+  v158 = const 2
+  v159 = const 5
+  v160 = call.runtime array_new(v158, v159)
+  array.init v160, 0, v156
+  array.init v160, 1, v157
+  v161 = const 1
+  v162 = box.int v161
+  v163 = const nil
+  v164 = const 2
+  v165 = const 5
+  v166 = call.runtime array_new(v164, v165)
+  array.init v166, 0, v162
+  array.init v166, 1, v163
+  v167 = call.runtime array_eq(v160, v166)
+  call.runtime puts_bool(v167)
+  v168 = const 0
+  v169 = const nil
+  jump b29(v168, v169)
+b29(v170: I64, v171: Tagged):
+  v172 = const 3
+  v173 = icmp.slt v170, v172
+  br v173, b30, b31
+b30:
+  v174 = box.int v170
+  v175 = const 1
+  v177 = iadd.nsw v170, v175
+  jump b29(v177, v174)
+b31:
+  call.runtime puts_tagged(v171)
+  ret
+b32:
+  v176 = const s2
+  call.runtime integer_overflow(v176)
+  unreachable
+s0: tests/programs/array_copy_ops.rb:1 Range#to_a < tests/programs/array_copy_ops.rb:1 <main>
+s1: tests/programs/array_copy_ops.rb:15 Integer#+ < tests/programs/array_copy_ops.rb:15 <main>
+s2: tests/programs/array_copy_ops.rb:34 Integer#+ < tests/programs/array_copy_ops.rb:34 <main>
+}

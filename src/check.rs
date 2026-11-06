@@ -149,6 +149,11 @@ impl MethodId {
     pub const INTEGER_CHR: MethodId = MethodId(113);
     pub const KERNEL_PRINT: MethodId = MethodId(114);
     pub const KERNEL_PUTC: MethodId = MethodId(115);
+    pub const ARRAY_DUP: MethodId = MethodId(116);
+    pub const ARRAY_SHIFT: MethodId = MethodId(117);
+    pub const ARRAY_EQ: MethodId = MethodId(118);
+    pub const ARRAY_NE: MethodId = MethodId(119);
+    pub const ARRAY_REVERSE_BANG: MethodId = MethodId(120);
     pub const KERNEL_PRINTF: MethodId = MethodId(126);
 
     const FIRST_DEF: u32 = 1 << 16;
@@ -211,6 +216,11 @@ impl MethodId {
                 | M::ARRAY_FIRST
                 | M::ARRAY_LAST
                 | M::ARRAY_POP
+                | M::ARRAY_SHIFT
+                | M::ARRAY_DUP
+                | M::ARRAY_EQ
+                | M::ARRAY_NE
+                | M::ARRAY_REVERSE_BANG
                 | M::FLOAT_ADD
                 | M::FLOAT_SUB
                 | M::FLOAT_MUL
@@ -843,8 +853,8 @@ pub struct TypeTable {
     // Locals a lambda shares with the scope that owns them, by that scope's
     // node: they live in cells, created where the scope starts.
     pub cells: FxHashMap<NodeId, Vec<Cell>>,
-    // Per `begin`: the locals its clauses may read before the body assigned
-    // them, with the nilable type each holds.
+    // Per `begin` or loop: the locals its clauses, or the code after the
+    // loop, may read before the body assigned them, with the nilable type each holds.
     pub lifted: FxHashMap<NodeId, Vec<Lifted>>,
     // Expressions whose value widens to a union, keyed by the innermost node.
     pub coercions: FxHashMap<NodeId, Ty>,
@@ -1167,7 +1177,7 @@ impl<'a, 'u> Collected<'a, 'u> {
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
         (cx.literals, cx.arrays) = literal_constants(&unit.statements());
-        for stmt in &unit.statements() {
+        for (at, stmt) in unit.statements().iter().enumerate() {
             if front::require_path(&stmt).is_some() {
                 continue;
             }
@@ -1192,7 +1202,12 @@ impl<'a, 'u> Collected<'a, 'u> {
                 }
                 cx.class_body(&stmt, &definition, c);
             } else {
+                let kept = cx.lifting.len();
+                cx.lift_loop_writes(&stmt, unit.statements().iter().skip(at + 1));
                 cx.expr(&stmt, false);
+                if cx.lifting.len() > kept {
+                    cx.lifted_by_loop(&stmt, kept);
+                }
             }
         }
         cx.recursive_blocks();
@@ -4427,7 +4442,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 // Not `T` like RBS core: Ruby gives nil outside the array.
                 // Not `Float?` for floats: no union holds a Float, so
                 // outside the array they raise IndexError instead.
-                "[]" | "first" | "last" | "pop" => {
+                "[]" | "first" | "last" | "pop" | "shift" => {
                     opt = match **elem {
                         Ty::Float => Ty::Float,
                         _ => Ty::union([(**elem).clone(), Ty::Nil]),
@@ -4436,6 +4451,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                         "[]" => MethodId::ARRAY_AT,
                         "first" => MethodId::ARRAY_FIRST,
                         "last" => MethodId::ARRAY_LAST,
+                        "shift" => MethodId::ARRAY_SHIFT,
                         _ => MethodId::ARRAY_POP,
                     };
                     let params = if name == "[]" {
@@ -4451,6 +4467,26 @@ impl<'a, 'u> Checker<'a, 'u> {
                     site.receiver.as_ref().expect("matched"),
                 ),
                 "size" | "length" | "count" => (MethodId::ARRAY_SIZE, &[][..], &Ty::Int),
+                "dup" | "reverse!" => (
+                    match name {
+                        "dup" => MethodId::ARRAY_DUP,
+                        _ => MethodId::ARRAY_REVERSE_BANG,
+                    },
+                    &[][..],
+                    site.receiver.as_ref().expect("matched"),
+                ),
+                "==" | "!=" => {
+                    let recv = site.receiver.as_ref().expect("matched");
+                    if !runtime_eq(recv) {
+                        let on = env.ruby_name(recv);
+                        return self.error(node, format!("`{name}` for {on} is not supported yet"));
+                    }
+                    let method = match name {
+                        "==" => MethodId::ARRAY_EQ,
+                        _ => MethodId::ARRAY_NE,
+                    };
+                    (method, std::slice::from_ref(recv), &Ty::Bool)
+                }
                 "empty?" => (MethodId::ARRAY_EMPTY, &[][..], &Ty::Bool),
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
@@ -6572,6 +6608,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         let scope = self.scope();
         let mut names: Vec<Rc<[u8]>> = Vec::new();
         for name in writes.0 {
+            if !reads.0.contains(&name) {
+                continue;
+            }
             let name: Rc<[u8]> = Rc::from(name);
             let fresh = !self.locals.index.contains_key(&name)
                 && !self.captures.written.contains(&(Rc::clone(&name), scope));
@@ -6726,13 +6765,73 @@ impl<'a, 'u> Checker<'a, 'u> {
         let last = body.len().saturating_sub(1);
         let mut ty = Some(Ty::Nil);
         for (i, stmt) in body.iter().enumerate() {
+            let kept = self.lifting.len();
+            self.lift_loop_writes(&stmt, body.iter().skip(i + 1));
             ty = if i == last {
                 self.expr_as(&stmt, used, want)
             } else {
                 self.expr(&stmt, false)
             };
+            if self.lifting.len() > kept {
+                self.lifted_by_loop(&stmt, kept);
+            }
         }
         ty
+    }
+
+    // Not left unassigned after the loop: Ruby reads a local first written
+    // in a loop body as nil when the body never ran.
+    fn lift_loop_writes<'n>(&mut self, stmt: &Node<'n>, later: impl Iterator<Item = Node<'n>>) {
+        let body = match (stmt.as_while_node(), stmt.as_until_node()) {
+            (Some(w), _) => w.statements(),
+            (_, Some(u)) => u.statements(),
+            _ => return,
+        };
+        let Some(body) = body else { return };
+        let mut writes = Writes::default();
+        writes.visit(&body.as_node());
+        if writes.0.is_empty() {
+            return;
+        }
+        let mut reads = Reads::default();
+        for s in later {
+            reads.visit(&s);
+        }
+        let scope = self.scope();
+        for name in writes.0 {
+            if !reads.0.contains(&name) {
+                continue;
+            }
+            let name: Rc<[u8]> = Rc::from(name);
+            let fresh = !self.locals.index.contains_key(&name)
+                && !self.captures.written.contains(&(Rc::clone(&name), scope));
+            let listed = self
+                .lifting
+                .iter()
+                .any(|l| l.scope == scope && l.name == name);
+            if fresh && !listed {
+                self.lifting.push(Lift {
+                    scope,
+                    name,
+                    declared: None,
+                });
+            }
+        }
+    }
+
+    fn lifted_by_loop(&mut self, stmt: &Node<'_>, kept: usize) {
+        let mut table = Vec::new();
+        for l in self.lifting.drain(kept..) {
+            let Some((i, t)) = l.declared else { continue };
+            if self.locals.defined.len() <= i {
+                self.locals.defined.resize(i + 1, false);
+            }
+            self.locals.defined[i] = true;
+            table.push((l.name, t));
+        }
+        if !table.is_empty() {
+            self.checked.table.lifted.insert(NodeId::of(stmt), table);
+        }
     }
 
     // Not truthiness on any value: besides bool, only a type holding nil may
@@ -8704,6 +8803,18 @@ fn literal_value(node: &Node<'_>, lits: &Named<Literal>) -> Option<Literal> {
         _ => None,
     }
     .map(Literal::Int)
+}
+
+// Not user `==`: the runtime compares only elements whose equality it knows.
+fn runtime_eq(ty: &Ty) -> bool {
+    match ty {
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol | Ty::Nil => true,
+        Ty::Array(e) => runtime_eq(e),
+        Ty::Union(m) => m
+            .iter()
+            .all(|t| matches!(t, Ty::Int | Ty::Bool | Ty::String | Ty::Nil)),
+        _ => false,
+    }
 }
 
 pub fn without_nil(ty: &Ty) -> Ty {

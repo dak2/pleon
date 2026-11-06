@@ -115,7 +115,7 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
 unsafe fn array(out: &mut Vec<u8>, arr: *const RArray) {
     // SAFETY: the caller passes a live array, whose `ptr` covers `len` slots.
     unsafe {
-        let elem = (*arr).header.flags >> ELEM_SHIFT;
+        let elem = ((*arr).header.flags >> ELEM_SHIFT) & 0xff;
         let slots = core::slice::from_raw_parts((*arr).ptr, (*arr).len as usize);
         out.push(b'[');
         for (i, &slot) in slots.iter().enumerate() {

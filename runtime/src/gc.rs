@@ -467,7 +467,10 @@ unsafe fn owned_bytes(obj: *mut Header) -> usize {
     // SAFETY: the caller passes a live object.
     unsafe {
         match (*obj).class_id {
-            CLASS_ARRAY => (*obj.cast::<RArray>()).cap as usize * size_of::<u64>(),
+            CLASS_ARRAY => {
+                let gap = crate::array_gap((*obj).flags);
+                ((*obj.cast::<RArray>()).cap as usize + gap) * size_of::<u64>()
+            }
             CLASS_HASH => crate::hash::owned_bytes(obj.cast()),
             _ => 0,
         }
@@ -479,9 +482,11 @@ unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
     unsafe {
         if (*obj).class_id == CLASS_ARRAY {
             let arr = obj.cast::<RArray>();
-            if (*arr).cap > 0 {
-                let buffer = Layout::array::<u64>((*arr).cap as usize).expect("allocated before");
-                dealloc((*arr).ptr.cast(), buffer);
+            let gap = crate::array_gap((*arr).header.flags);
+            if (*arr).cap as usize + gap > 0 {
+                let words = (*arr).cap as usize + gap;
+                let buffer = Layout::array::<u64>(words).expect("allocated before");
+                dealloc((*arr).ptr.sub(gap).cast(), buffer);
             }
         }
         if (*obj).class_id == CLASS_HASH {
