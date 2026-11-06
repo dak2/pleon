@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::fmt::Write;
 use std::mem::offset_of;
 use std::path::Path;
@@ -509,13 +510,14 @@ struct ArgvLoad<'ctx> {
     array: ArrayPtr<'ctx>,
 }
 
-#[derive(Clone, Copy)]
 struct Tbaa<'ctx> {
     len: MetadataValue<'ctx>,
     cap: MetadataValue<'ctx>,
     ptr: MetadataValue<'ctx>,
     slot: MetadataValue<'ctx>,
     gvar: MetadataValue<'ctx>,
+    root: MetadataValue<'ctx>,
+    ivars: RefCell<FxHashMap<u32, MetadataValue<'ctx>>>,
 }
 
 impl<'ctx> Tbaa<'ctx> {
@@ -552,7 +554,20 @@ impl<'ctx> Tbaa<'ctx> {
             ptr: field(ptr),
             slot: node(&[link(slot), link(slot), off(0)]),
             gvar: node(&[link(gvar), link(gvar), off(0)]),
+            root,
+            ivars: RefCell::default(),
         }
+    }
+
+    // Not one type for every ivar: a store to `b2.vx` would be assumed to
+    // clobber `b.x`, and a loop over objects would reload every field.
+    fn ivar(&self, ctx: &'ctx Context, offset: u32) -> MetadataValue<'ctx> {
+        *self.ivars.borrow_mut().entry(offset).or_insert_with(|| {
+            let name = ctx.metadata_string(&format!("ivar+{offset}"));
+            let zero = ctx.i64_type().const_zero();
+            let ty = ctx.metadata_node(&[name.into(), self.root.into(), zero.into()]);
+            ctx.metadata_node(&[ty.into(), ty.into(), zero.into()])
+        })
     }
 }
 
@@ -2407,12 +2422,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ok_or("ivar without a value")?;
                 let slot = self.ivar_slot(*obj, *offset)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.tag(v.as_instruction_value(), self.unit.tbaa.ivar(ctx, *offset))?;
                 self.set(*dst, v);
             }
             Inst::IvarSet { obj, offset, val } => {
                 let slot = self.ivar_slot(*obj, *offset)?;
                 let v = self.get(*val)?;
-                self.b().build_store(slot, v).map_err(err)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag(Some(store), self.unit.tbaa.ivar(ctx, *offset))?;
             }
             Inst::ClosureGet { dst, obj, offset } => {
                 let ty = self
@@ -4203,6 +4220,57 @@ mod tests {
             Inst::Return { value: None },
         ];
         assert!(emit_unit(&[f], OptLevel::Release).is_ok());
+    }
+
+    fn ivar_loads_after_a_store(store_offset: u32) -> usize {
+        let mut f = Function::new(method_symbol("Object", "ivars", false));
+        let [p, q] = [(); 2].map(|_| f.new_value(Repr::Ptr));
+        let [a, b, v, sum] = [(); 4].map(|_| f.new_value(Repr::F64));
+        f.ret = Some(Repr::F64);
+        f.blocks[0].params = smallvec![p, q, v];
+        f.blocks[0].insts = vec![
+            Inst::IvarGet {
+                dst: a,
+                obj: p,
+                offset: 16,
+            },
+            Inst::IvarSet {
+                obj: q,
+                offset: store_offset,
+                val: v,
+            },
+            Inst::IvarGet {
+                dst: b,
+                obj: p,
+                offset: 16,
+            },
+            Inst::FBin {
+                dst: sum,
+                op: mir::FOp::Add,
+                a,
+                b,
+            },
+            Inst::Return { value: Some(sum) },
+        ];
+        let bytes = emit_bytes(OptLevel::Release, |c, out| {
+            let exported = FxHashSet::from_iter([f.name.to_string()]);
+            c.emit_unit(&[f], &Shared::default(), &exported, Artifact::Ir, out)
+        })
+        .unwrap();
+        String::from_utf8(bytes)
+            .unwrap()
+            .matches("load double")
+            .count()
+    }
+
+    #[test]
+    fn a_store_to_one_ivar_keeps_another_ivar_loaded() {
+        assert_eq!(ivar_loads_after_a_store(40), 1);
+    }
+
+    #[test]
+    fn a_store_to_the_same_ivar_offset_reloads_it() {
+        assert_eq!(ivar_loads_after_a_store(16), 2);
     }
 
     #[test]
