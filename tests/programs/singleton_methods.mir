@@ -41,7 +41,7 @@ b0:
   v25 = call f5(v24)
   call.runtime puts_i64(v25)
   v26 = const 24
-  v27 = const 53
+  v27 = const 59
   v28 = const class []
   v29 = call.runtime alloc(v26, v27, v28)
   site.set s7

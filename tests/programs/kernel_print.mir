@@ -68,7 +68,7 @@ b13:
   unreachable
 b14:
   v32 = exc.class
-  v33 = const 133
+  v33 = const 139
   v34 = const 2
   v35 = isub.wrap v32, v33
   v36 = icmp.ult v35, v34

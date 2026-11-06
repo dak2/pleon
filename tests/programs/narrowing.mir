@@ -85,14 +85,14 @@ b0:
   call.runtime puts_bool(v52)
   v53 = const 1
   v54 = const 32
-  v55 = const 63
+  v55 = const 69
   v56 = const class [0]
   v57 = call.runtime alloc(v54, v55, v56)
   site.set s13
   call f10(v57, v53)
   v58 = const 2
   v59 = const 32
-  v60 = const 63
+  v60 = const 69
   v61 = const class [0]
   v62 = call.runtime alloc(v59, v60, v61)
   site.set s14
@@ -106,7 +106,7 @@ b1:
 b2:
   v66 = const 3
   v67 = const 32
-  v68 = const 63
+  v68 = const 69
   v69 = const class [0]
   v70 = call.runtime alloc(v67, v68, v69)
   site.set s15

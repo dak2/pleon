@@ -51,7 +51,7 @@ b12:
   jump b13
 b13:
   v19 = exc.class
-  v20 = const 140
+  v20 = const 146
   v21 = const 1
   v22 = isub.wrap v19, v20
   v23 = icmp.ult v22, v21

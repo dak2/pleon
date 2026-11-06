@@ -7417,6 +7417,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let obj = self.self_val.expect("checked ivar inside a class");
         let mut val = val.expect("checked ivar value");
+        if self.table.static_ivar_writes.contains(&NodeId::of(node)) {
+            val = self.static_literal(val);
+        }
         if let Repr::Tuple(_) = self.f.repr(val) {
             val = self.slot_word(val, ty);
         }

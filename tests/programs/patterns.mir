@@ -38,7 +38,7 @@ b0:
   call.runtime puts_str(v21)
   v22 = const 3
   v23 = const 24
-  v24 = const 71
+  v24 = const 77
   v25 = const class []
   v26 = call.runtime alloc(v23, v24, v25)
   site.set s7
@@ -47,7 +47,7 @@ b0:
   call.runtime puts_str(v27)
   v28 = const 2
   v29 = const 24
-  v30 = const 72
+  v30 = const 78
   v31 = const class []
   v32 = call.runtime alloc(v29, v30, v31)
   site.set s8
@@ -55,7 +55,7 @@ b0:
   v33 = call f8(v32)
   call.runtime puts_str(v33)
   v34 = const 16
-  v35 = const 70
+  v35 = const 76
   v36 = const class []
   v37 = call.runtime alloc(v34, v35, v36)
   site.set s9
@@ -1184,7 +1184,7 @@ s0: tests/programs/patterns.rb:40 Integer#* < tests/programs/patterns.rb:40 Obje
 }
 fn pat_kind {
 b0(v0: Ptr):
-  v1 = is.class v0, 71
+  v1 = is.class v0, 77
   br v1, b1, b2
 b1:
   v2 = const "square "
@@ -1199,7 +1199,7 @@ b1:
 b2:
   jump b3
 b3:
-  v7 = is.class v0, 72
+  v7 = is.class v0, 78
   br v7, b4, b5
 b4:
   v8 = const "circle "

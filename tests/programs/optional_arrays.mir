@@ -569,14 +569,14 @@ b116(v298: Tagged):
   call.runtime puts_tagged(v298)
   v299 = const 1
   v300 = const 24
-  v301 = const 68
+  v301 = const 74
   v302 = const class []
   v303 = call.runtime alloc(v300, v301, v302)
   site.set s9
   call f8(v303, v299)
   v304 = const 2
   v305 = const 24
-  v306 = const 68
+  v306 = const 74
   v307 = const class []
   v308 = call.runtime alloc(v305, v306, v307)
   call f8(v308, v304)

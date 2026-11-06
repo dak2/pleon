@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const 1
   v1 = const 24
-  v2 = const 74
+  v2 = const 80
   v3 = const class []
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -11,7 +11,7 @@ b0:
   call.runtime puts_str(v5)
   v7 = const -1
   v8 = const 24
-  v9 = const 74
+  v9 = const 80
   v10 = const class []
   v11 = call.runtime alloc(v8, v9, v10)
   site.set s1
@@ -29,7 +29,7 @@ b1:
   v4 = const "negative balance"
   v6 = const 1
   v7 = const 40
-  v8 = const 119
+  v8 = const 125
   v9 = const class [0, 1, 2]
   v10 = call.runtime alloc(v7, v8, v9)
   ivar.set v10, 16, v4

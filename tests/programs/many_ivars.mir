@@ -1,7 +1,7 @@
 fn main {
 b0:
   v0 = const 576
-  v1 = const 54
+  v1 = const 60
   v2 = const class [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65, 67, 69]
   v3 = call.runtime alloc(v0, v1, v2)
   site.set s0
@@ -39,163 +39,131 @@ b0(v0: Ptr):
   v4 = const 2
   ivar.set v0, 32, v4
   v5 = const "s3"
-  v6 = call.runtime str_lit(v5)
-  ivar.set v0, 40, v6
+  ivar.set v0, 40, v5
   v7 = const 4
   ivar.set v0, 48, v7
   v8 = const "s5"
-  v9 = call.runtime str_lit(v8)
-  ivar.set v0, 56, v9
+  ivar.set v0, 56, v8
   v10 = const 6
   ivar.set v0, 64, v10
   v11 = const "s7"
-  v12 = call.runtime str_lit(v11)
-  ivar.set v0, 72, v12
+  ivar.set v0, 72, v11
   v13 = const 8
   ivar.set v0, 80, v13
   v14 = const "s9"
-  v15 = call.runtime str_lit(v14)
-  ivar.set v0, 88, v15
+  ivar.set v0, 88, v14
   v16 = const 10
   ivar.set v0, 96, v16
   v17 = const "s11"
-  v18 = call.runtime str_lit(v17)
-  ivar.set v0, 104, v18
+  ivar.set v0, 104, v17
   v19 = const 12
   ivar.set v0, 112, v19
   v20 = const "s13"
-  v21 = call.runtime str_lit(v20)
-  ivar.set v0, 120, v21
+  ivar.set v0, 120, v20
   v22 = const 14
   ivar.set v0, 128, v22
   v23 = const "s15"
-  v24 = call.runtime str_lit(v23)
-  ivar.set v0, 136, v24
+  ivar.set v0, 136, v23
   v25 = const 16
   ivar.set v0, 144, v25
   v26 = const "s17"
-  v27 = call.runtime str_lit(v26)
-  ivar.set v0, 152, v27
+  ivar.set v0, 152, v26
   v28 = const 18
   ivar.set v0, 160, v28
   v29 = const "s19"
-  v30 = call.runtime str_lit(v29)
-  ivar.set v0, 168, v30
+  ivar.set v0, 168, v29
   v31 = const 20
   ivar.set v0, 176, v31
   v32 = const "s21"
-  v33 = call.runtime str_lit(v32)
-  ivar.set v0, 184, v33
+  ivar.set v0, 184, v32
   v34 = const 22
   ivar.set v0, 192, v34
   v35 = const "s23"
-  v36 = call.runtime str_lit(v35)
-  ivar.set v0, 200, v36
+  ivar.set v0, 200, v35
   v37 = const 24
   ivar.set v0, 208, v37
   v38 = const "s25"
-  v39 = call.runtime str_lit(v38)
-  ivar.set v0, 216, v39
+  ivar.set v0, 216, v38
   v40 = const 26
   ivar.set v0, 224, v40
   v41 = const "s27"
-  v42 = call.runtime str_lit(v41)
-  ivar.set v0, 232, v42
+  ivar.set v0, 232, v41
   v43 = const 28
   ivar.set v0, 240, v43
   v44 = const "s29"
-  v45 = call.runtime str_lit(v44)
-  ivar.set v0, 248, v45
+  ivar.set v0, 248, v44
   v46 = const 30
   ivar.set v0, 256, v46
   v47 = const "s31"
-  v48 = call.runtime str_lit(v47)
-  ivar.set v0, 264, v48
+  ivar.set v0, 264, v47
   v49 = const 32
   ivar.set v0, 272, v49
   v50 = const "s33"
-  v51 = call.runtime str_lit(v50)
-  ivar.set v0, 280, v51
+  ivar.set v0, 280, v50
   v52 = const 34
   ivar.set v0, 288, v52
   v53 = const "s35"
-  v54 = call.runtime str_lit(v53)
-  ivar.set v0, 296, v54
+  ivar.set v0, 296, v53
   v55 = const 36
   ivar.set v0, 304, v55
   v56 = const "s37"
-  v57 = call.runtime str_lit(v56)
-  ivar.set v0, 312, v57
+  ivar.set v0, 312, v56
   v58 = const 38
   ivar.set v0, 320, v58
   v59 = const "s39"
-  v60 = call.runtime str_lit(v59)
-  ivar.set v0, 328, v60
+  ivar.set v0, 328, v59
   v61 = const 40
   ivar.set v0, 336, v61
   v62 = const "s41"
-  v63 = call.runtime str_lit(v62)
-  ivar.set v0, 344, v63
+  ivar.set v0, 344, v62
   v64 = const 42
   ivar.set v0, 352, v64
   v65 = const "s43"
-  v66 = call.runtime str_lit(v65)
-  ivar.set v0, 360, v66
+  ivar.set v0, 360, v65
   v67 = const 44
   ivar.set v0, 368, v67
   v68 = const "s45"
-  v69 = call.runtime str_lit(v68)
-  ivar.set v0, 376, v69
+  ivar.set v0, 376, v68
   v70 = const 46
   ivar.set v0, 384, v70
   v71 = const "s47"
-  v72 = call.runtime str_lit(v71)
-  ivar.set v0, 392, v72
+  ivar.set v0, 392, v71
   v73 = const 48
   ivar.set v0, 400, v73
   v74 = const "s49"
-  v75 = call.runtime str_lit(v74)
-  ivar.set v0, 408, v75
+  ivar.set v0, 408, v74
   v76 = const 50
   ivar.set v0, 416, v76
   v77 = const "s51"
-  v78 = call.runtime str_lit(v77)
-  ivar.set v0, 424, v78
+  ivar.set v0, 424, v77
   v79 = const 52
   ivar.set v0, 432, v79
   v80 = const "s53"
-  v81 = call.runtime str_lit(v80)
-  ivar.set v0, 440, v81
+  ivar.set v0, 440, v80
   v82 = const 54
   ivar.set v0, 448, v82
   v83 = const "s55"
-  v84 = call.runtime str_lit(v83)
-  ivar.set v0, 456, v84
+  ivar.set v0, 456, v83
   v85 = const 56
   ivar.set v0, 464, v85
   v86 = const "s57"
-  v87 = call.runtime str_lit(v86)
-  ivar.set v0, 472, v87
+  ivar.set v0, 472, v86
   v88 = const 58
   ivar.set v0, 480, v88
   v89 = const "s59"
-  v90 = call.runtime str_lit(v89)
-  ivar.set v0, 488, v90
+  ivar.set v0, 488, v89
   v91 = const 60
   ivar.set v0, 496, v91
   v92 = const "s61"
-  v93 = call.runtime str_lit(v92)
-  ivar.set v0, 504, v93
+  ivar.set v0, 504, v92
   v94 = const 62
   ivar.set v0, 512, v94
   v95 = const "s63"
-  v96 = call.runtime str_lit(v95)
-  ivar.set v0, 520, v96
+  ivar.set v0, 520, v95
   v97 = const 64
   ivar.set v0, 528, v97
   v98 = const "s65"
-  v99 = call.runtime str_lit(v98)
-  ivar.set v0, 536, v99
+  ivar.set v0, 536, v98
   v100 = const 66
   ivar.set v0, 544, v100
   v101 = const "s67"
@@ -204,8 +172,7 @@ b0(v0: Ptr):
   v103 = const 68
   ivar.set v0, 560, v103
   v104 = const "s69"
-  v105 = call.runtime str_lit(v104)
-  ivar.set v0, 568, v105
+  ivar.set v0, 568, v104
   ret
 }
 fn Big#pick {

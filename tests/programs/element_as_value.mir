@@ -210,7 +210,7 @@ b37:
   unreachable
 b38:
   v119 = exc.class
-  v120 = const 132
+  v120 = const 138
   v121 = const 1
   v122 = isub.wrap v119, v120
   v123 = icmp.ult v122, v121
@@ -257,7 +257,7 @@ b48:
   unreachable
 b49:
   v141 = exc.class
-  v142 = const 139
+  v142 = const 145
   v143 = const 1
   v144 = isub.wrap v141, v142
   v145 = icmp.ult v144, v143
@@ -310,7 +310,7 @@ b60:
   unreachable
 b61:
   v164 = exc.class
-  v165 = const 119
+  v165 = const 125
   v166 = const 2
   v167 = isub.wrap v164, v165
   v168 = icmp.ult v167, v166
@@ -367,7 +367,7 @@ b74:
   unreachable
 b75:
   v187 = exc.class
-  v188 = const 132
+  v188 = const 138
   v189 = const 1
   v190 = isub.wrap v187, v188
   v191 = icmp.ult v190, v189
@@ -424,7 +424,7 @@ b88:
   unreachable
 b89:
   v210 = exc.class
-  v211 = const 139
+  v211 = const 145
   v212 = const 1
   v213 = isub.wrap v210, v211
   v214 = icmp.ult v213, v212
@@ -477,7 +477,7 @@ b100:
   unreachable
 b101:
   v234 = exc.class
-  v235 = const 132
+  v235 = const 138
   v236 = const 1
   v237 = isub.wrap v234, v235
   v238 = icmp.ult v237, v236
@@ -554,7 +554,7 @@ b116:
   unreachable
 b117:
   v273 = exc.class
-  v274 = const 139
+  v274 = const 145
   v275 = const 1
   v276 = isub.wrap v273, v274
   v277 = icmp.ult v276, v275

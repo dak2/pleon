@@ -927,6 +927,9 @@ pub struct TypeTable {
     pub breaks: FxHashMap<NodeId, bool>,
     // Range iterations whose value is used, so a literal range needs an object.
     pub kept_ranges: FxHashSet<NodeId>,
+    // Not a new String per evaluation for these literal ivar writes: no code
+    // can read the ivar, so no one sees the static object.
+    pub static_ivar_writes: FxHashSet<NodeId>,
     // Not unit-wide: an instance checks the same literals again, into its own index.
     pub lambda_index: FxHashMap<NodeId, usize>,
     // Locals a lambda shares with the scope that owns them, by that scope's
@@ -1158,6 +1161,7 @@ pub fn collect<'a, 'u>(
         sigs: Sigs::default(),
         reachable: true,
         fetch_read: None,
+        read_ivars: None,
         method: None,
         method_name: Cow::Borrowed(""),
         class: None,
@@ -1471,6 +1475,7 @@ struct Checker<'a, 'u> {
     sigs: Sigs,
     reachable: bool,
     fetch_read: Option<NodeId>,
+    read_ivars: Option<FxHashSet<Box<[u8]>>>,
     method: Option<MethodDecl>,
     method_name: Cow<'a, str>,
     class: Option<ClassId>,
@@ -2868,6 +2873,34 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    // Not unread when anything outside this unit could reach it: a
+    // subclass, a module or an RBS reader. Not per class for reads: a name
+    // read anywhere in the unit counts, and no other unit holds the class's methods.
+    fn unread_ivar(&mut self, c: ClassId, name: &[u8]) -> bool {
+        let class = self.env.class(c);
+        let private = !class.module
+            && class.record.is_none()
+            && class.includes.is_empty()
+            && class.runtime_id + 1 == class.subtree_end
+            && class.ivars[class.own_ivars..]
+                .iter()
+                .any(|i| &*i.name == name);
+        if !private {
+            return false;
+        }
+        let reader = String::from_utf8_lossy(&name[1..]);
+        let mut at = Some(c);
+        while let Some(k) = at {
+            if self.env.class(k).methods.contains_key(&*reader) {
+                return false;
+            }
+            at = self.env.class(k).superclass;
+        }
+        let unit = self.unit;
+        let reads = self.read_ivars.get_or_insert_with(|| ivar_reads(unit));
+        !reads.contains(name)
+    }
+
     // Not a fallback type after an error: that would report one mistake many times.
     fn expr(&mut self, node: &Node<'_>, used: bool) -> Option<Ty> {
         self.expr_as(node, used, None)
@@ -3057,6 +3090,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                     None => self.expr(&w.value(), true),
                 };
                 self.ivar(node, name)?;
+                if w.value().as_string_node().is_some() && self.unread_ivar(c, name) {
+                    self.checked
+                        .table
+                        .static_ivar_writes
+                        .insert(NodeId::of(node));
+                }
                 self.assign(node, name, ty)?
             } else if let Some(w) = node.as_instance_variable_operator_write_node() {
                 let name = w.name().as_slice();
@@ -9220,6 +9259,49 @@ fn operand_nil_error(recv: Option<&Ty>, name: &str) -> Option<(usize, &'static s
         Ty::Float if compare => Some((KIND_ARGUMENT, "comparison of Float with nil failed")),
         _ => None,
     }
+}
+
+fn ivar_reads(unit: &SourceUnit<'_>) -> FxHashSet<Box<[u8]>> {
+    struct Reads(FxHashSet<Box<[u8]>>);
+    impl Reads {
+        fn note(&mut self, name: &[u8]) {
+            if !self.0.contains(name) {
+                self.0.insert(name.into());
+            }
+        }
+    }
+    impl<'pr> Visit<'pr> for Reads {
+        fn visit_instance_variable_read_node(
+            &mut self,
+            node: &ruby_prism::InstanceVariableReadNode<'pr>,
+        ) {
+            self.note(node.name().as_slice());
+        }
+        fn visit_instance_variable_operator_write_node(
+            &mut self,
+            node: &ruby_prism::InstanceVariableOperatorWriteNode<'pr>,
+        ) {
+            self.note(node.name().as_slice());
+            ruby_prism::visit_instance_variable_operator_write_node(self, node);
+        }
+        fn visit_instance_variable_or_write_node(
+            &mut self,
+            node: &ruby_prism::InstanceVariableOrWriteNode<'pr>,
+        ) {
+            self.note(node.name().as_slice());
+            ruby_prism::visit_instance_variable_or_write_node(self, node);
+        }
+        fn visit_instance_variable_and_write_node(
+            &mut self,
+            node: &ruby_prism::InstanceVariableAndWriteNode<'pr>,
+        ) {
+            self.note(node.name().as_slice());
+            ruby_prism::visit_instance_variable_and_write_node(self, node);
+        }
+    }
+    let mut reads = Reads(FxHashSet::default());
+    reads.visit(&unit.ast.node());
+    reads.0
 }
 
 fn nil_responds(name: &str) -> bool {

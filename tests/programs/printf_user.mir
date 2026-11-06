@@ -1,7 +1,7 @@
 fn main {
 b0:
   v0 = const 16
-  v1 = const 73
+  v1 = const 79
   v2 = const class []
   v3 = call.runtime alloc(v0, v1, v2)
   site.set s0
