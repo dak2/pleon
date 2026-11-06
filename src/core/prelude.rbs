@@ -9,4 +9,5 @@ class Object
   def __array_all?: [E] (Array[E] a) { (E) -> bool } -> bool
   def __array_none?: [E] (Array[E] a) { (E) -> bool } -> bool
   def __array_find_index: [E] (Array[E] a) { (E) -> bool } -> Integer?
+  def __array_sort_by: [E, K] (Array[E] a) { (E) -> K } -> Array[E]
 end
