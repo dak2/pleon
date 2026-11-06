@@ -1,0 +1,1 @@
+tests/diagnostics/global_op_write.rb:1:1: error: assigning a global with an operator is not supported yet

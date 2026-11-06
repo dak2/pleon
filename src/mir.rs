@@ -811,6 +811,14 @@ pub enum Inst {
         dst: Value,
         name: Arc<str>,
     },
+    GvarGet {
+        dst: Value,
+        name: Arc<str>,
+    },
+    GvarSet {
+        name: Arc<str>,
+        val: Value,
+    },
     // nil of a union: a null `Ptr` or a `Tagged` 0.
     ConstNil {
         dst: Value,
@@ -1138,6 +1146,7 @@ macro_rules! operands {
             | Inst::ConstShape { .. }
             | Inst::ConstAddr { .. }
             | Inst::ConstGet { .. }
+            | Inst::GvarGet { .. }
             | Inst::ConstFn { .. }
             | Inst::ConstNil { .. }
             | Inst::ConstSite { .. }
@@ -1173,6 +1182,7 @@ macro_rules! operands {
             | Inst::EntryGet { entry: a, .. }
             | Inst::FUnary { a, .. }
             | Inst::IToF { a, .. }
+            | Inst::GvarSet { val: a, .. }
             | Inst::FToI { a, .. } => $f(a),
             Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
                 $f(obj);
@@ -1266,6 +1276,8 @@ impl Inst {
                 | Inst::ConstSym { .. }
                 | Inst::ConstAddr { .. }
                 | Inst::ConstGet { .. }
+                | Inst::GvarGet { .. }
+                | Inst::GvarSet { .. }
                 | Inst::ConstFloat { .. }
                 | Inst::ConstClass { .. }
                 | Inst::ConstMeta { .. }
@@ -1340,6 +1352,7 @@ impl Inst {
             | Inst::ConstSym { dst, .. }
             | Inst::ConstAddr { dst, .. }
             | Inst::ConstGet { dst, .. }
+            | Inst::GvarGet { dst, .. }
             | Inst::ConstFloat { dst, .. }
             | Inst::ConstClass { dst, .. }
             | Inst::ConstMeta { dst, .. }
@@ -1395,6 +1408,7 @@ impl Inst {
             | Inst::ArraySet { .. }
             | Inst::DataSet { .. }
             | Inst::SlotSet { .. }
+            | Inst::GvarSet { .. }
             | Inst::ArraySetLen { .. }
             | Inst::EntrySet { .. }
             | Inst::ArrayInit { .. }
@@ -1869,6 +1883,10 @@ impl Function {
                 self.operand(*slot, Repr::Raw)?;
                 self.element(*val)
             }
+            Inst::GvarGet { dst: v, .. } | Inst::GvarSet { val: v, .. } => match self.known(*v)? {
+                Repr::Ptr | Repr::Tagged => Ok(()),
+                r => Err(format!("{v} is {r:?}, which no global slot holds")),
+            },
             Inst::ArrayLen { dst: n, arr } | Inst::ArraySetLen { arr, len: n } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*n, Repr::I64)
@@ -2689,6 +2707,8 @@ impl fmt::Display for Inst {
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstAddr { name, .. } => write!(f, "const.addr {name}"),
             Inst::ConstGet { name, .. } => write!(f, "const.get {name}"),
+            Inst::GvarGet { name, .. } => write!(f, "gvar.get {name}"),
+            Inst::GvarSet { name, val } => write!(f, "gvar.set {name}, {val}"),
             Inst::ConstFloat { val, .. } => write!(f, "const {val:?}"),
             Inst::ConstClass { pointers, .. } => write!(f, "const class {pointers:?}"),
             Inst::ConstMeta { class, .. } => write!(f, "const meta {class}"),
@@ -3428,8 +3448,11 @@ fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
         fn visit_block_argument_node(&mut self, _: &ruby_prism::BlockArgumentNode<'pr>) {
             self.1 = true;
         }
-        fn visit_global_variable_read_node(&mut self, _: &ruby_prism::GlobalVariableReadNode<'pr>) {
-            self.1 = true;
+        fn visit_global_variable_read_node(
+            &mut self,
+            node: &ruby_prism::GlobalVariableReadNode<'pr>,
+        ) {
+            self.1 |= node.name().as_slice() == b"$!";
         }
         fn visit_yield_node(&mut self, _: &ruby_prism::YieldNode<'pr>) {
             self.1 = true;
@@ -3867,9 +3890,19 @@ struct Lower<'a, 'pr> {
     // store reuses, since tuples have no identity.
     boxes: FxHashMap<Value, Value>,
     const_gets: FxHashMap<Box<[u8]>, Value>,
+    gvar_names: FxHashMap<Box<[u8]>, Arc<str>>,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
+    fn gvar_name(&mut self, raw: &[u8]) -> Arc<str> {
+        if let Some(name) = self.gvar_names.get(raw) {
+            return Arc::clone(name);
+        }
+        let name: Arc<str> = Arc::from(String::from_utf8_lossy(raw));
+        self.gvar_names.insert(raw.into(), Arc::clone(&name));
+        name
+    }
+
     fn new(table: &'a TypeTable, unit: &UnitCx<'a, 'pr>, scope: Scope, mut f: Function) -> Self {
         f.rescue = unit.rescue;
         Lower {
@@ -3907,6 +3940,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             preset: FxHashMap::default(),
             boxes: FxHashMap::default(),
             const_gets: FxHashMap::default(),
+            gvar_names: FxHashMap::default(),
         }
     }
 
@@ -5154,7 +5188,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             if let Some(val) = v
                 && self.table.global_consts.contains(&NodeId::of(node))
             {
-                let name = Arc::from(String::from_utf8_lossy(w.name().as_slice()));
+                let name = self.gvar_name(w.name().as_slice());
                 let slot = self.value(Repr::Raw, |dst| Inst::ConstAddr { dst, name });
                 self.push(Inst::SlotSet { slot, val });
                 self.push(Inst::CallRuntime {
@@ -5183,6 +5217,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => v,
             };
             self.set_var(name, stored);
+            return v;
+        }
+        if let Some(g) = node
+            .as_global_variable_read_node()
+            .filter(|g| g.name().as_slice() != b"$!")
+        {
+            let name = self.gvar_name(g.name().as_slice());
+            let repr = self.ty(node).value_repr().expect("a global holds a value");
+            return Some(self.value(repr, |dst| Inst::GvarGet { dst, name }));
+        }
+        if let Some(w) = node.as_global_variable_write_node() {
+            let v = self.expr(&w.value());
+            let table = self.table;
+            let held = &table.gvar_writes[&NodeId::of(node)];
+            let name = Arc::from(String::from_utf8_lossy(w.name().as_slice()));
+            let val = self.coerce(v, self.ty(node), held);
+            self.push(Inst::GvarSet {
+                name,
+                val: val.expect("a global holds a value"),
+            });
             return v;
         }
         if node.as_global_variable_read_node().is_some() {
