@@ -99,3 +99,106 @@ fn invalid_error(bytes: &[u8], site: *const Site, frame: *const NativeFrame) -> 
     unsafe { raise_kind(site, frame, KIND_ARGUMENT, msg) };
     0
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_print_i64(value: i64) {
+    let mut buf = itoa::Buffer::new();
+    let digits = buf.format(value).as_bytes();
+    crate::with_stdout(|out| out.write_all(digits));
+}
+
+/// # Safety
+/// `s` must point to a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_print_str(s: *const RString) {
+    // SAFETY: generated code passes only live strings.
+    let bytes = unsafe { RString::bytes(s) };
+    crate::with_stdout(|out| out.write_all(bytes));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_print_f64(value: f64) {
+    let s = crate::format_float(value);
+    crate::with_stdout(|out| out.write_all(s.as_bytes()));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_print_bool(value: u8) {
+    crate::with_stdout(|out| out.write_all(if value != 0 { b"true" } else { b"false" }));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_putc_i64(value: i64) {
+    crate::with_stdout(|out| out.write_byte(value as u8));
+}
+
+/// # Safety
+/// `s` must point to a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_putc_str(s: *const RString) {
+    // SAFETY: generated code passes only live strings.
+    let bytes = unsafe { RString::bytes(s) };
+    // Not the first byte: CRuby writes the first character.
+    let n = match bytes.first() {
+        None => 0,
+        Some(&b) if b < 0xc0 => 1,
+        Some(&b) if b < 0xe0 => 2,
+        Some(&b) if b < 0xf0 => 3,
+        Some(_) => 4,
+    };
+    crate::with_stdout(|out| out.write_all(&bytes[..n.min(bytes.len())]));
+}
+
+// Not read from Rust: generated code indexes the exported table.
+#[allow(dead_code)]
+struct Chars([RString; 256]);
+
+// SAFETY: the strings are static and never written.
+unsafe impl Sync for Chars {}
+
+static BYTES: [u8; 256] = {
+    let mut b = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        b[i] = i as u8;
+        i += 1;
+    }
+    b
+};
+
+// Not allocated per call: `print n.chr` in a loop would allocate every byte.
+// Not FLAG_ASCII only below 128: str_length counts a lone 0x80..0xBF as zero characters.
+// Not UTF-8 above 127: CRuby's `chr` there is a one-byte binary String.
+#[unsafe(export_name = "pleon_rt_chars")]
+static CHARS: Chars = {
+    let mut c = [const {
+        RString {
+            header: Header {
+                class_id: crate::CLASS_STRING,
+                flags: crate::FLAG_STATIC | crate::FLAG_ASCII,
+                class: core::ptr::null(),
+            },
+            len: 1,
+            ptr: core::ptr::null(),
+        }
+    }; 256];
+    let mut i = 0;
+    while i < 256 {
+        c[i].ptr = &BYTES[i];
+        i += 1;
+    }
+    Chars(c)
+};
+
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_chr_error(
+    value: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) {
+    let msg = format_args!("{value} out of char range");
+    // SAFETY: the caller passes its site and frame.
+    unsafe { raise_kind(site, frame, KIND_RANGE, msg) };
+}
