@@ -28,9 +28,9 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
-    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_FROZEN, FLAG_STATIC,
-    FLONUM_MASK, FLONUM_ZERO, Header, RArray, RFloat, RHash, RInteger, RString, TAG_FALSE,
-    TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
+    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED,
+    FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO, Header, RArray, RFloat, RHash, RInteger, RString,
+    TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -2581,6 +2581,38 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .map_err(err)?;
                 self.set(*dst, BasicValueEnum::from(p));
             }
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrBytesize,
+                args,
+            } => {
+                let s = self.args(args)?[0].into_pointer_value();
+                let at = self.field_ptr(s, offset_of!(RString, len))?;
+                let i64t = self.unit.ctx.i64_type();
+                let len = self.b().build_load(i64t, at, "").map_err(err)?;
+                self.set(*dst, len);
+            }
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrGetbyteFetch,
+                args,
+            } => {
+                let byte = self.str_byte(args, false)?;
+                self.set(*dst, BasicValueEnum::from(byte));
+            }
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::StrGetbyte,
+                args,
+            } => {
+                let byte = self.str_byte(args, true)?;
+                self.set(*dst, BasicValueEnum::from(byte));
+            }
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::StrSetbyte,
+                args,
+            } => self.str_setbyte(args)?,
             // Not a runtime call: one flag test.
             Inst::CallRuntime {
                 dst: Some(dst),
@@ -2971,6 +3003,161 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             (&slow_v, slow_end),
         ]);
         Ok(out.as_basic_value().into_pointer_value())
+    }
+
+    fn str_offset(
+        &mut self,
+        s: PointerValue<'ctx>,
+        index: IntValue<'ctx>,
+        miss: BasicBlock<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        let ctx = self.unit.ctx;
+        let i64t = ctx.i64_type();
+        let len_at = self.field_ptr(s, offset_of!(RString, len))?;
+        let (from_end, hit) = (
+            ctx.append_basic_block(self.func, "byte_from_end"),
+            ctx.append_basic_block(self.func, "byte_hit"),
+        );
+        let bd = self.b();
+        let entry = bd.get_insert_block().ok_or("no insert block")?;
+        let len = bd
+            .build_load(i64t, len_at, "")
+            .map_err(err)?
+            .into_int_value();
+        let inside = bd
+            .build_int_compare(IntPredicate::ULT, index, len, "")
+            .map_err(err)?;
+        bd.build_conditional_branch(inside, hit, from_end)
+            .map_err(err)?;
+        bd.position_at_end(from_end);
+        let back = bd.build_int_add(index, len, "").map_err(err)?;
+        let back_inside = bd
+            .build_int_compare(IntPredicate::ULT, back, len, "")
+            .map_err(err)?;
+        bd.build_conditional_branch(back_inside, hit, miss)
+            .map_err(err)?;
+        bd.position_at_end(hit);
+        let at = bd.build_phi(i64t, "").map_err(err)?;
+        at.add_incoming(&[(&index, entry), (&back, from_end)]);
+        Ok(at.as_basic_value().into_int_value())
+    }
+
+    fn str_data(&mut self, s: PointerValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
+        let data_at = self.field_ptr(s, offset_of!(RString, ptr))?;
+        let ptrt = self.unit.ptr();
+        Ok(self
+            .b()
+            .build_load(ptrt, data_at, "")
+            .map_err(err)?
+            .into_pointer_value())
+    }
+
+    // Not a runtime call per byte: only a miss calls the runtime.
+    fn str_byte(&mut self, args: &[Value], tagged: bool) -> Result<IntValue<'ctx>, String> {
+        let mut vals = self.args(args)?;
+        let (s, index) = (vals[0].into_pointer_value(), vals[1].into_int_value());
+        let ctx = self.unit.ctx;
+        let (i8t, i64t) = (ctx.i8_type(), ctx.i64_type());
+        let join = self.after("getbyte")?;
+        let miss = ctx.append_basic_block(self.func, "getbyte_miss");
+        let at = self.str_offset(s, index, miss)?;
+        let data = self.str_data(s)?;
+        let bd = self.b();
+        // SAFETY: `at` is below `len`, which `data` covers.
+        let byte_at = unsafe { bd.build_in_bounds_gep(i8t, data, &[at], "") }.map_err(err)?;
+        let byte = bd
+            .build_load(i8t, byte_at, "")
+            .map_err(err)?
+            .into_int_value();
+        let mut byte = bd.build_int_z_extend(byte, i64t, "").map_err(err)?;
+        if tagged {
+            byte = bd
+                .build_left_shift(byte, i64t.const_int(1, false), "")
+                .map_err(err)?;
+            byte = bd
+                .build_or(byte, i64t.const_int(TAG_INT, false), "")
+                .map_err(err)?;
+        }
+        let hit = bd.get_insert_block().ok_or("no insert block")?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(miss);
+        let slow = if tagged {
+            i64t.const_int(TAG_NIL, false)
+        } else {
+            vals.push(self.frame_ptr()?.into());
+            let slow_fn = self.unit.runtime(RuntimeFn::StrGetbyteFetch);
+            let call = self.b().build_call(slow_fn, &vals, "").map_err(err)?;
+            call.try_as_basic_value()
+                .basic()
+                .ok_or("void getbyte")?
+                .into_int_value()
+        };
+        let bd = self.b();
+        let miss = bd.get_insert_block().ok_or("no insert block")?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let out = bd.build_phi(i64t, "").map_err(err)?;
+        out.add_incoming(&[(&byte, hit), (&slow, miss)]);
+        Ok(out.as_basic_value().into_int_value())
+    }
+
+    // Not a runtime call per byte: only a frozen, shared or out-of-range String calls it.
+    fn str_setbyte(&mut self, args: &[Value]) -> Result<(), String> {
+        let mut vals = self.args(args)?;
+        let (s, index, value) = (
+            vals[0].into_pointer_value(),
+            vals[1].into_int_value(),
+            vals[2].into_int_value(),
+        );
+        let ctx = self.unit.ctx;
+        let (i8t, i32t) = (ctx.i8_type(), ctx.i32_type());
+        let join = self.after("setbyte")?;
+        let (slow, writable) = (
+            ctx.append_basic_block(self.func, "setbyte_slow"),
+            ctx.append_basic_block(self.func, "setbyte_writable"),
+        );
+        let slow_fn = self.unit.runtime(RuntimeFn::StrSetbyte);
+        let flags_at =
+            self.field_ptr(s, offset_of!(RString, header) + offset_of!(Header, flags))?;
+        let bd = self.b();
+        let flags = bd
+            .build_load(i32t, flags_at, "")
+            .map_err(err)?
+            .into_int_value();
+        let locked = i32t.const_int(u64::from(FLAG_FROZEN | FLAG_SHARED), false);
+        let bits = bd.build_and(flags, locked, "").map_err(err)?;
+        let open = bd
+            .build_int_compare(IntPredicate::EQ, bits, i32t.const_zero(), "")
+            .map_err(err)?;
+        bd.build_conditional_branch(open, writable, slow)
+            .map_err(err)?;
+        bd.position_at_end(writable);
+        let at = self.str_offset(s, index, slow)?;
+        let data = self.str_data(s)?;
+        let bd = self.b();
+        let byte = bd.build_int_truncate(value, i8t, "").map_err(err)?;
+        // SAFETY: `at` is below `len`, which `data` covers.
+        let byte_at = unsafe { bd.build_in_bounds_gep(i8t, data, &[at], "") }.map_err(err)?;
+        bd.build_store(byte_at, byte).map_err(err)?;
+        // Not a branch: a byte with its top bit set clears FLAG_ASCII (2) by shifting bit 7 down.
+        let wide = bd.build_int_z_extend(byte, i32t, "").map_err(err)?;
+        let high = bd
+            .build_right_shift(wide, i32t.const_int(6, false), false, "")
+            .map_err(err)?;
+        let clear = bd
+            .build_and(high, i32t.const_int(u64::from(FLAG_ASCII), false), "")
+            .map_err(err)?;
+        let keep = bd.build_not(clear, "").map_err(err)?;
+        let flags = bd.build_and(flags, keep, "").map_err(err)?;
+        bd.build_store(flags_at, flags).map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(slow);
+        vals.push(self.frame_ptr()?.into());
+        let bd = self.b();
+        bd.build_call(slow_fn, &vals, "").map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        Ok(())
     }
 
     fn after(&self, name: &str) -> Result<BasicBlock<'ctx>, String> {

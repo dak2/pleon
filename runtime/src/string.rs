@@ -1,10 +1,10 @@
 use alloc::alloc::Layout;
 
-use crate::exc::{KIND_FROZEN, KIND_RANGE, raise_kind};
+use crate::exc::{KIND_ARGUMENT, KIND_FROZEN, KIND_INDEX, KIND_RANGE, raise_kind};
 use crate::prelude::*;
 use crate::{
-    CLASS_STRING, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header, NativeFrame, RString,
-    Site, StringObj, capacity_overflow, gc,
+    CLASS_STRING, ELEM_INT, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header, NativeFrame,
+    RString, Site, StringObj, capacity_overflow, gc,
 };
 
 const MIN_CAP: usize = 16;
@@ -240,6 +240,223 @@ pub(crate) unsafe fn frozen_key(s: *const RString, pins: &[*const Header]) -> *c
         (*key).header.flags |= FLAG_FROZEN;
         key
     }
+}
+
+struct Empty(RString);
+
+// SAFETY: read-only, like the literals codegen emits.
+unsafe impl Sync for Empty {}
+
+static EMPTY: Empty = Empty(RString {
+    header: Header {
+        class_id: CLASS_STRING,
+        flags: FLAG_STATIC | FLAG_FROZEN | FLAG_ASCII,
+        class: core::ptr::null(),
+    },
+    len: 0,
+    ptr: core::ptr::NonNull::dangling().as_ptr(),
+    cap: 0,
+});
+
+// SAFETY: `s` must be a live String.
+unsafe fn char_count(s: *const RString) -> usize {
+    unsafe { crate::pleon_rt_str_length(s) as usize }
+}
+
+fn byte_at(index: i64, len: usize) -> Option<usize> {
+    let at = if index < 0 {
+        index.checked_add(len as i64)?
+    } else {
+        index
+    };
+    usize::try_from(at).ok().filter(|&at| at < len)
+}
+
+/// # Safety
+/// `s` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_getbyte(s: *const RString, index: i64) -> u64 {
+    let bytes = unsafe { RString::bytes(s) };
+    match byte_at(index, bytes.len()) {
+        Some(at) => ((bytes[at] as u64) << 1) | crate::TAG_INT,
+        None => crate::TAG_NIL,
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn out_of_string(index: i64, site: *const Site, frame: *const NativeFrame) {
+    unsafe {
+        raise_kind(
+            site,
+            frame,
+            KIND_INDEX,
+            format_args!("index {index} out of string"),
+        )
+    };
+}
+
+/// # Safety
+/// `s` must be a live String; `site` and `frame` as for `raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_getbyte_fetch(
+    s: *const RString,
+    index: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> i64 {
+    let bytes = unsafe { RString::bytes(s) };
+    match byte_at(index, bytes.len()) {
+        Some(at) => i64::from(bytes[at]),
+        None => {
+            out_of_string(index, site, frame);
+            0
+        }
+    }
+}
+
+/// # Safety
+/// `s` must be a live String; `site` and `frame` as for `raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_setbyte(
+    s: *mut RString,
+    index: i64,
+    value: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) {
+    unsafe {
+        let Some(at) = byte_at(index, (*s).len) else {
+            return out_of_string(index, site, frame);
+        };
+        if (*s).header.flags & FLAG_FROZEN != 0 {
+            return frozen_error(s, site, frame);
+        }
+        if (*s).header.flags & FLAG_SHARED != 0 {
+            reserve(s, 0);
+        }
+        let byte = value as u8;
+        *(*s).ptr.cast_mut().add(at) = byte;
+        if !byte.is_ascii() {
+            (*s).header.flags &= !FLAG_ASCII;
+        }
+    }
+}
+
+/// # Safety
+/// `s` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_slice(
+    s: *const RString,
+    index: i64,
+    n: i64,
+) -> *const RString {
+    unsafe {
+        let bytes = RString::bytes(s);
+        let ascii = (*s).header.flags & FLAG_ASCII != 0;
+        let count = if ascii { bytes.len() } else { char_count(s) };
+        let start = if index < 0 {
+            index + count as i64
+        } else {
+            index
+        };
+        if n < 0 || start < 0 || start as usize > count {
+            return core::ptr::null();
+        }
+        let start = start as usize;
+        let end = start + (n as usize).min(count - start);
+        let (from, to) = if ascii {
+            (start, end)
+        } else {
+            let from = crate::kernel::nth_lead(bytes, start).unwrap_or(bytes.len());
+            let to = crate::kernel::nth_lead(&bytes[from..], end - start)
+                .map_or(bytes.len(), |k| from + k);
+            (from, to)
+        };
+        let part = &bytes[from..to];
+        // Not a new object here: MIR gives the caller its own when the use needs one.
+        match part {
+            [] => return &EMPTY.0,
+            [b] if b.is_ascii() => return &crate::kernel::CHARS.0[*b as usize],
+            _ => {}
+        }
+        if shares_static(s) {
+            return shared(part.as_ptr(), part.len(), (*s).header.flags, &[]);
+        }
+        RString::new(&[part], &[s.cast()])
+    }
+}
+
+/// # Safety
+/// `s` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_bytes(s: *const RString) -> *mut crate::RArray {
+    unsafe {
+        let len = (*s).len;
+        let arr = crate::array_pinned(len as i64, i64::from(ELEM_INT), &[s.cast()]);
+        let bytes = RString::bytes(s);
+        let slots = core::slice::from_raw_parts_mut((*arr).ptr, len);
+        for (slot, &b) in slots.iter_mut().zip(bytes) {
+            *slot = u64::from(b);
+        }
+        (*arr).len = len as i64;
+        arr
+    }
+}
+
+/// # Safety
+/// `s` must be a live String; `site` and `frame` as for `raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_mul(
+    s: *const RString,
+    n: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *mut RString {
+    unsafe {
+        if n < 0 {
+            raise_kind(
+                site,
+                frame,
+                KIND_ARGUMENT,
+                format_args!("negative argument"),
+            );
+            return s.cast_mut();
+        }
+        let len = (*s).len;
+        let Some(total) = len
+            .checked_mul(n as usize)
+            .filter(|&t| t <= isize::MAX as usize >> 1)
+        else {
+            raise_kind(site, frame, KIND_ARGUMENT, format_args!("argument too big"));
+            return s.cast_mut();
+        };
+        let out = RString::new(&[], &[s.cast()]);
+        if total > 0 {
+            reserve(out, total);
+            let (src, dst) = ((*s).ptr, (*out).ptr.cast_mut());
+            core::ptr::copy_nonoverlapping(src, dst, len);
+            // Not one copy per repeat: doubling copies log2(n) times.
+            let mut filled = len;
+            while filled < total {
+                let step = filled.min(total - filled);
+                core::ptr::copy_nonoverlapping(dst, dst.add(filled), step);
+                filled += step;
+            }
+            (*out).len = total;
+        }
+        if total > 0 && (*s).header.flags & FLAG_ASCII == 0 {
+            (*out).header.flags &= !FLAG_ASCII;
+        }
+        out
+    }
+}
+
+/// # Safety
+/// `a` and `b` must be live Strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_cmp(a: *const RString, b: *const RString) -> i64 {
+    unsafe { RString::bytes(a).cmp(RString::bytes(b)) as i64 }
 }
 
 type SmallPins = smallvec::SmallVec<[*const Header; 2]>;

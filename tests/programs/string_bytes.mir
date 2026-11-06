@@ -1,0 +1,488 @@
+fn main {
+b0:
+  v0 = const "héllo"
+  v2 = call.runtime str_bytesize(v0)
+  call.runtime puts_i64(v2)
+  v3 = call.runtime str_length(v0)
+  call.runtime puts_i64(v3)
+  v4 = const 1
+  v5 = call.runtime str_getbyte(v0, v4)
+  call.runtime puts_tagged(v5)
+  v6 = const -1
+  v7 = call.runtime str_getbyte(v0, v6)
+  call.runtime puts_tagged(v7)
+  v8 = const 9
+  v9 = call.runtime str_getbyte(v0, v8)
+  v10 = call.runtime inspect_tagged(v9)
+  call.runtime puts_str(v10)
+  v11 = call.runtime str_bytes(v0)
+  v12 = call.runtime inspect_obj(v11)
+  call.runtime puts_str(v12)
+  v13 = const 1
+  v14 = const 2
+  v15 = call.runtime str_slice(v0, v13, v14)
+  v16 = call.runtime str_lit(v15)
+  v17 = box.ptr v16
+  call.runtime puts_tagged(v17)
+  v18 = const 5
+  v19 = const 1
+  v20 = call.runtime str_slice(v0, v18, v19)
+  v22 = const ""
+  v24 = isnil v20
+  br v24, b1, b2
+b1:
+  v25 = const false
+  jump b3(v25)
+b2:
+  v26 = call.runtime str_eq(v20, v22)
+  jump b3(v26)
+b3(v27: I8):
+  call.runtime puts_bool(v27)
+  v28 = const 6
+  v29 = const 1
+  v30 = call.runtime str_slice(v0, v28, v29)
+  v31 = call.runtime str_lit(v30)
+  v32 = call.runtime inspect_obj(v31)
+  call.runtime puts_str(v32)
+  v33 = const -2
+  v34 = const 5
+  v35 = call.runtime str_slice(v0, v33, v34)
+  v36 = call.runtime str_lit(v35)
+  v37 = box.ptr v36
+  call.runtime puts_tagged(v37)
+  v38 = const 0
+  v39 = const -1
+  v40 = call.runtime str_slice(v0, v38, v39)
+  v41 = call.runtime str_lit(v40)
+  v42 = call.runtime inspect_obj(v41)
+  call.runtime puts_str(v42)
+  v43 = const -9
+  v44 = const 1
+  v45 = call.runtime str_slice(v0, v43, v44)
+  v46 = call.runtime str_lit(v45)
+  v47 = call.runtime inspect_obj(v46)
+  call.runtime puts_str(v47)
+  v48 = const "abc"
+  v50 = const 1
+  v51 = const 5
+  v52 = call.runtime str_slice(v48, v50, v51)
+  v53 = call.runtime str_lit(v52)
+  v54 = box.ptr v53
+  call.runtime puts_tagged(v54)
+  v55 = const 3
+  v56 = const 1
+  v57 = call.runtime str_slice(v48, v55, v56)
+  v59 = const ""
+  v61 = isnil v57
+  br v61, b4, b5
+b4:
+  v62 = const false
+  jump b6(v62)
+b5:
+  v63 = call.runtime str_eq(v57, v59)
+  jump b6(v63)
+b6(v64: I8):
+  call.runtime puts_bool(v64)
+  v65 = const "ab"
+  v67 = call.runtime str_uplus(v65)
+  v68 = const 0
+  v69 = const 321
+  v70 = const s0
+  call.runtime str_setbyte(v67, v68, v69, v70)
+  v71 = exc.pending
+  br v71, b7, b8
+b7:
+  jump b9
+b8:
+  call.runtime puts_i64(v69)
+  call.runtime puts_str(v67)
+  v72 = const -1
+  v73 = const 233
+  v74 = const s1
+  call.runtime str_setbyte(v67, v72, v73, v74)
+  v75 = exc.pending
+  br v75, b10, b11
+b9:
+  ret
+b10:
+  jump b9
+b11:
+  v76 = call.runtime str_length(v67)
+  call.runtime puts_i64(v76)
+  v77 = const "xy"
+  v78 = call.runtime str_lit(v77)
+  v79 = const 0
+  v80 = const 65
+  v81 = const s2
+  call.runtime str_setbyte(v78, v79, v80, v81)
+  v82 = exc.pending
+  br v82, b12, b13
+b12:
+  jump b9
+b13:
+  call.runtime puts_str(v78)
+  v83 = const "xy"
+  call.runtime puts_str(v83)
+  v85 = const "abcd"
+  v87 = const 3
+  v88 = const s3
+  v89 = call.runtime str_mul(v85, v87, v88)
+  v90 = exc.pending
+  br v90, b14, b15
+b14:
+  jump b9
+b15:
+  v91 = const "qrst"
+  v93 = const 3
+  v94 = const s3
+  v95 = call.runtime str_mul(v91, v93, v94)
+  v96 = exc.pending
+  br v96, b16, b17
+b16:
+  jump b9
+b17:
+  site.set s4
+  v97 = call f1(v89, v95)
+  v98 = exc.pending
+  br v98, b18, b19
+b18:
+  jump b9
+b19:
+  v99 = call.runtime str_bytes(v97)
+  v100 = call.runtime inspect_obj(v99)
+  call.runtime puts_str(v100)
+  v101 = const "ab"
+  v103 = const 3
+  v104 = const s5
+  v105 = call.runtime str_mul(v101, v103, v104)
+  v106 = exc.pending
+  br v106, b20, b21
+b20:
+  jump b9
+b21:
+  call.runtime puts_str(v105)
+  v107 = const "ab"
+  v109 = const 0
+  v110 = const s6
+  v111 = call.runtime str_mul(v107, v109, v110)
+  v112 = exc.pending
+  br v112, b22, b23
+b22:
+  jump b9
+b23:
+  v113 = call.runtime str_length(v111)
+  call.runtime puts_i64(v113)
+  v114 = const "é"
+  v116 = const 2
+  v117 = const s7
+  v118 = call.runtime str_mul(v114, v116, v117)
+  v119 = exc.pending
+  br v119, b24, b25
+b24:
+  jump b9
+b25:
+  call.runtime puts_str(v118)
+  v120 = const "a"
+  v122 = const "b"
+  v124 = call.runtime str_cmp(v120, v122)
+  call.runtime puts_i64(v124)
+  v125 = const "b"
+  v127 = const "a"
+  v129 = call.runtime str_cmp(v125, v127)
+  call.runtime puts_i64(v129)
+  v130 = const "ab"
+  v132 = const "a"
+  v134 = call.runtime str_cmp(v130, v132)
+  call.runtime puts_i64(v134)
+  v135 = const "a"
+  v137 = const "a"
+  v139 = call.runtime str_cmp(v135, v137)
+  call.runtime puts_i64(v139)
+  v140 = const "a"
+  v142 = const "b"
+  v144 = call.runtime str_cmp(v140, v142)
+  v145 = const 0
+  v146 = icmp.slt v144, v145
+  call.runtime puts_bool(v146)
+  v147 = const "b"
+  v149 = const "a"
+  v151 = call.runtime str_cmp(v147, v149)
+  v152 = const 0
+  v153 = icmp.sle v151, v152
+  call.runtime puts_bool(v153)
+  v154 = const "0"
+  v156 = const "0"
+  v158 = call.runtime str_cmp(v154, v156)
+  v159 = const 0
+  v160 = icmp.sge v158, v159
+  call.runtime puts_bool(v160)
+  v161 = const "9"
+  v163 = const "10"
+  v165 = call.runtime str_cmp(v161, v163)
+  v166 = const 0
+  v167 = icmp.sgt v165, v166
+  call.runtime puts_bool(v167)
+  v168 = const "ab"
+  v169 = call.runtime str_lit(v168)
+  v170 = const 5
+  v171 = const 1
+  v172 = const s8
+  call.runtime str_setbyte(v169, v170, v171, v172)
+  v173 = exc.pending
+  br v173, b26, b27
+b26:
+  jump b28
+b27:
+  jump b32
+b28:
+  v174 = exc.class
+  v175 = const 132
+  v176 = const 4
+  v177 = isub.wrap v174, v175
+  v178 = icmp.ult v177, v176
+  br v178, b29, b30
+b29:
+  v179 = call.runtime exc_take()
+  jump b31
+b30:
+  jump b9
+b31:
+  v180 = call.runtime exc_message(v179)
+  call.runtime puts_str(v180)
+  jump b32
+b32:
+  v181 = const "ab"
+  v182 = call.runtime str_lit(v181)
+  call.runtime str_freeze(v182)
+  v183 = const 0
+  v184 = const 1
+  v185 = const s9
+  call.runtime str_setbyte(v182, v183, v184, v185)
+  v186 = exc.pending
+  br v186, b33, b34
+b33:
+  jump b35
+b34:
+  jump b42
+b35:
+  v187 = exc.class
+  v188 = const 143
+  v189 = const 1
+  v190 = isub.wrap v187, v188
+  v191 = icmp.ult v190, v189
+  br v191, b36, b37
+b36:
+  v192 = call.runtime exc_take()
+  jump b38
+b37:
+  jump b9
+b38:
+  v193 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v192)
+  site.set s10
+  v194 = call.vtable [11](v192)
+  v195 = exc.pending
+  br v195, b39, b40
+b39:
+  jump b41
+b40:
+  call.runtime puts_str(v194)
+  call.runtime errinfo_set(v193)
+  jump b42
+b41:
+  call.runtime errinfo_set(v193)
+  jump b9
+b42:
+  v196 = const "ab"
+  v198 = const -1
+  v199 = const s11
+  v200 = call.runtime str_mul(v196, v198, v199)
+  v201 = exc.pending
+  br v201, b43, b44
+b43:
+  jump b45
+b44:
+  jump b52
+b45:
+  v202 = exc.class
+  v203 = const 125
+  v204 = const 2
+  v205 = isub.wrap v202, v203
+  v206 = icmp.ult v205, v204
+  br v206, b46, b47
+b46:
+  v207 = call.runtime exc_take()
+  jump b48
+b47:
+  jump b9
+b48:
+  v208 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v207)
+  site.set s12
+  v209 = call.vtable [11](v207)
+  v210 = exc.pending
+  br v210, b49, b50
+b49:
+  jump b51
+b50:
+  call.runtime puts_str(v209)
+  call.runtime errinfo_set(v208)
+  jump b52
+b51:
+  call.runtime errinfo_set(v208)
+  jump b9
+b52:
+  v211 = const "ab"
+  v213 = const 5
+  v214 = call.runtime str_getbyte(v211, v213)
+  v215 = isnil v214
+  br v215, b53, b54
+b53:
+  v216 = const 11
+  v217 = const "undefined method '+' for nil"
+  v218 = const s13
+  call.runtime raise_kind(v216, v217, v218)
+  jump b58
+b54:
+  v219 = unbox.int v214
+  v220 = const 1
+  v222 = iadd.ovf v219, v220 else b56
+  jump b71
+b55:
+  unreachable
+b56:
+  v221 = const s14
+  call.runtime integer_overflow(v221)
+  jump b9
+b57:
+  unreachable
+b58:
+  v223 = exc.class
+  v224 = const 145
+  v225 = const 1
+  v226 = isub.wrap v223, v224
+  v227 = icmp.ult v226, v225
+  br v227, b59, b60
+b59:
+  v228 = call.runtime exc_take()
+  jump b63
+b60:
+  v229 = const 138
+  v230 = const 1
+  v231 = isub.wrap v223, v229
+  v232 = icmp.ult v231, v230
+  br v232, b61, b62
+b61:
+  v233 = call.runtime exc_take()
+  jump b67
+b62:
+  jump b9
+b63:
+  v234 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v228)
+  site.set s15
+  v235 = call.vtable [11](v228)
+  v236 = exc.pending
+  br v236, b64, b65
+b64:
+  jump b66
+b65:
+  call.runtime puts_str(v235)
+  call.runtime errinfo_set(v234)
+  jump b71
+b66:
+  call.runtime errinfo_set(v234)
+  jump b9
+b67:
+  v237 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v233)
+  site.set s16
+  v238 = call.vtable [11](v233)
+  v239 = exc.pending
+  br v239, b68, b69
+b68:
+  jump b70
+b69:
+  call.runtime puts_str(v238)
+  call.runtime errinfo_set(v237)
+  jump b71
+b70:
+  call.runtime errinfo_set(v237)
+  jump b9
+b71:
+  ret
+s0: tests/programs/string_bytes.rb:29 String#setbyte < tests/programs/string_bytes.rb:29 <main>
+s1: tests/programs/string_bytes.rb:31 String#setbyte < tests/programs/string_bytes.rb:31 <main>
+s2: tests/programs/string_bytes.rb:34 String#setbyte < tests/programs/string_bytes.rb:34 <main>
+s3: tests/programs/string_bytes.rb:38 String#* < tests/programs/string_bytes.rb:38 <main>
+s4: tests/programs/string_bytes.rb:38 <main>
+s5: tests/programs/string_bytes.rb:40 String#* < tests/programs/string_bytes.rb:40 <main>
+s6: tests/programs/string_bytes.rb:41 String#* < tests/programs/string_bytes.rb:41 <main>
+s7: tests/programs/string_bytes.rb:42 String#* < tests/programs/string_bytes.rb:42 <main>
+s8: tests/programs/string_bytes.rb:53 String#setbyte < tests/programs/string_bytes.rb:53 <main>
+s9: tests/programs/string_bytes.rb:58 String#setbyte < tests/programs/string_bytes.rb:58 <main>
+s10: tests/programs/string_bytes.rb:60 <main>
+s11: tests/programs/string_bytes.rb:63 String#* < tests/programs/string_bytes.rb:63 <main>
+s12: tests/programs/string_bytes.rb:65 <main>
+s13: tests/programs/string_bytes.rb:68 String#getbyte < tests/programs/string_bytes.rb:68 <main>
+s14: tests/programs/string_bytes.rb:68 Integer#+ < tests/programs/string_bytes.rb:68 <main>
+s15: tests/programs/string_bytes.rb:70 <main>
+s16: tests/programs/string_bytes.rb:72 <main>
+}
+fn sb_xor {
+b0(v0: Ptr, v1: Ptr):
+  v2 = call.runtime str_dup(v0)
+  v3 = const 0
+  jump b1(v3)
+b1(v4: I64):
+  v5 = call.runtime str_bytesize(v0)
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = const s0
+  v8 = call.runtime str_getbyte_fetch(v0, v4, v7)
+  v9 = exc.pending
+  br v9, b4, b5
+b3:
+  ret v2
+b4:
+  jump b6
+b5:
+  v11 = call.runtime str_getbyte(v1, v4)
+  v12 = isnil v11
+  br v12, b7, b8
+b6:
+  v10 = const nil
+  ret v10
+b7:
+  v13 = const 12
+  v14 = const "nil can't be coerced into Integer"
+  v15 = const s0
+  call.runtime raise_kind(v13, v14, v15)
+  jump b6
+b8:
+  v16 = unbox.int v11
+  v17 = ixor v8, v16
+  v18 = const s1
+  call.runtime str_setbyte(v2, v4, v17, v18)
+  v19 = exc.pending
+  br v19, b10, b11
+b9:
+  unreachable
+b10:
+  jump b6
+b11:
+  v20 = const 1
+  v22 = iadd.nsw v4, v20
+  jump b1(v22)
+b12:
+  v21 = const s2
+  call.runtime integer_overflow(v21)
+  jump b6
+b13:
+  unreachable
+s0: tests/programs/string_bytes.rb:5 String#getbyte < tests/programs/string_bytes.rb:5 Object#sb_xor
+s1: tests/programs/string_bytes.rb:5 String#setbyte < tests/programs/string_bytes.rb:5 Object#sb_xor
+s2: tests/programs/string_bytes.rb:6 Integer#+ < tests/programs/string_bytes.rb:6 Object#sb_xor
+}
+extern fn Exception#message(Ptr) -> Ptr

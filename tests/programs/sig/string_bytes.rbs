@@ -1,0 +1,3 @@
+class Object
+  def sb_xor: (String a, String b) -> String
+end

@@ -660,7 +660,7 @@ fn array_with_capacity(cap: i64, elem: i64) -> *mut RArray {
     array_pinned(cap, elem, &[])
 }
 
-fn array_pinned(cap: i64, elem: i64, pins: &[*const Header]) -> *mut RArray {
+pub(crate) fn array_pinned(cap: i64, elem: i64, pins: &[*const Header]) -> *mut RArray {
     let arr = gc::alloc(Layout::new::<RArray>(), false, pins)
         .as_ptr()
         .cast::<RArray>();
