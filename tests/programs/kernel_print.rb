@@ -11,3 +11,6 @@ begin
 rescue RangeError => e
   puts e.message
 end
+print true
+print false
+print "\n"

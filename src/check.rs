@@ -505,6 +505,7 @@ const BUILTINS: &[Builtin] = &[
     print(Ty::Int, 0, RuntimeFn::PrintI64),
     print(Ty::String, 1, RuntimeFn::PrintStr),
     print(Ty::Float, 2, RuntimeFn::PrintF64),
+    print(Ty::Bool, 3, RuntimeFn::PrintBool),
     putc(Ty::Int, Ty::Int, PUTC_INT),
     putc(Ty::String, Ty::String, PUTC_STRING),
     unary(Ty::Int, "chr", MethodId::INTEGER_CHR, Ty::String, None),

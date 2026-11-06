@@ -123,8 +123,13 @@ pub extern "C" fn pleon_rt_print_f64(value: f64) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_print_bool(value: u8) {
+    crate::with_stdout(|out| out.write_all(if value != 0 { b"true" } else { b"false" }));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_putc_i64(value: i64) {
-    crate::with_stdout(|out| out.write_all(&[value as u8]));
+    crate::with_stdout(|out| out.write_byte(value as u8));
 }
 
 /// # Safety
@@ -144,6 +149,8 @@ pub unsafe extern "C" fn pleon_rt_putc_str(s: *const RString) {
     crate::with_stdout(|out| out.write_all(&bytes[..n.min(bytes.len())]));
 }
 
+// Not read from Rust: generated code indexes the exported table.
+#[allow(dead_code)]
 struct Chars([RString; 256]);
 
 // SAFETY: the strings are static and never written.
@@ -160,7 +167,9 @@ static BYTES: [u8; 256] = {
 };
 
 // Not allocated per call: `print n.chr` in a loop would allocate every byte.
+// Not FLAG_ASCII only below 128: str_length counts a lone 0x80..0xBF as zero characters.
 // Not UTF-8 above 127: CRuby's `chr` there is a one-byte binary String.
+#[unsafe(export_name = "pleon_rt_chars")]
 static CHARS: Chars = {
     let mut c = [const {
         RString {
@@ -184,21 +193,12 @@ static CHARS: Chars = {
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_int_chr(
+pub unsafe extern "C" fn pleon_rt_chr_error(
     value: i64,
     site: *const Site,
     frame: *const NativeFrame,
-) -> *const RString {
-    match usize::try_from(value) {
-        Ok(i) if i < 256 => &CHARS.0[i],
-        _ => chr_error(value, site, frame),
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn chr_error(value: i64, site: *const Site, frame: *const NativeFrame) -> *const RString {
+) {
     let msg = format_args!("{value} out of char range");
+    // SAFETY: the caller passes its site and frame.
     unsafe { raise_kind(site, frame, KIND_RANGE, msg) };
-    core::ptr::null()
 }

@@ -120,13 +120,15 @@ pub enum RuntimeFn {
     PrintI64,
     PrintStr,
     PrintF64,
+    PrintBool,
     PutcI64,
     PutcStr,
     IntChr,
+    ChrError,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 75;
+    pub const COUNT: usize = 77;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -202,9 +204,11 @@ impl RuntimeFn {
             RuntimeFn::PrintI64 => "pleon_rt_print_i64",
             RuntimeFn::PrintStr => "pleon_rt_print_str",
             RuntimeFn::PrintF64 => "pleon_rt_print_f64",
+            RuntimeFn::PrintBool => "pleon_rt_print_bool",
             RuntimeFn::PutcI64 => "pleon_rt_putc_i64",
             RuntimeFn::PutcStr => "pleon_rt_putc_str",
             RuntimeFn::IntChr => "pleon_rt_int_chr",
+            RuntimeFn::ChrError => "pleon_rt_chr_error",
         }
     }
 
@@ -218,10 +222,16 @@ impl RuntimeFn {
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
-            RuntimeFn::PutsF64 | RuntimeFn::PrintF64 => sig(&[F64], None),
-            RuntimeFn::PrintI64 | RuntimeFn::PutcI64 => sig(&[I64], None),
-            RuntimeFn::PrintStr | RuntimeFn::PutcStr => sig(&[Ptr], None),
-            RuntimeFn::IntChr => sig(&[I64], Some(Ptr)).site(),
+            RuntimeFn::PutsF64 => sig(&[F64], None),
+            RuntimeFn::PrintF64 => sig(&[F64], None).effects(Effects::Output),
+            RuntimeFn::PrintI64 | RuntimeFn::PutcI64 => {
+                sig(&[I64], None).effects(Effects::Output)
+            }
+            RuntimeFn::PrintStr | RuntimeFn::PutcStr => {
+                sig(&[Ptr], None).effects(Effects::OutputStr)
+            }
+            RuntimeFn::IntChr => sig(&[I64], Some(Ptr)).effects(Effects::Pure),
+            RuntimeFn::ChrError => sig(&[I64], None).raises(),
             RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
             RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
             RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
@@ -231,6 +241,7 @@ impl RuntimeFn {
             RuntimeFn::StepError => sig(&[I64], None).raises(),
             RuntimeFn::PutsTagged => sig(&[Tagged], None),
             RuntimeFn::PutsBool => sig(&[I8], None),
+            RuntimeFn::PrintBool => sig(&[I8], None).effects(Effects::Output),
             RuntimeFn::PutsStr | RuntimeFn::PutsArray => sig(&[Ptr], None),
             RuntimeFn::SymToS => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::StrLength => sig(&[Ptr], Some(I64)).effects(Effects::ReadOnly),
@@ -300,6 +311,7 @@ impl RuntimeFn {
                 | RuntimeFn::PrintI64
                 | RuntimeFn::PrintStr
                 | RuntimeFn::PrintF64
+                | RuntimeFn::PrintBool
                 | RuntimeFn::PutcI64
                 | RuntimeFn::PutcStr
                 | RuntimeFn::IntChr
@@ -335,6 +347,7 @@ impl RuntimeFn {
                 | RuntimeFn::ErrinfoSet
                 | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
+                | RuntimeFn::ChrError
                 | RuntimeFn::NegativeSize
         )
     }
@@ -394,7 +407,7 @@ impl RuntimeFn {
     }
 
     pub fn returns_nonnull(self) -> bool {
-        matches!(self, RuntimeFn::StrConcat)
+        matches!(self, RuntimeFn::StrConcat | RuntimeFn::IntChr)
     }
 
     pub fn returns_array(self) -> bool {
@@ -433,7 +446,7 @@ impl RuntimeFn {
     fn raised(self) -> Option<usize> {
         use pleon_abi::exc::*;
         Some(match self {
-            RuntimeFn::IntegerOverflow => KIND_RANGE,
+            RuntimeFn::IntegerOverflow | RuntimeFn::ChrError => KIND_RANGE,
             RuntimeFn::ZeroDivision => KIND_ZERO_DIVISION,
             RuntimeFn::IndexError => KIND_INDEX,
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
@@ -506,6 +519,8 @@ impl Sig {
 pub enum Effects {
     Pure,
     ReadOnly,
+    Output,
+    OutputStr,
     Any,
 }
 
@@ -3797,6 +3812,7 @@ struct At<'a, 'pr> {
 struct Lower<'a, 'pr> {
     table: &'a TypeTable,
     class_consts: FxHashMap<Value, &'a str>,
+    chr_bytes: FxHashMap<Value, Value>,
     shared: &'a UnitTable,
     defs: &'a [Option<front::Method<'pr>>],
     frames: Vec<Frame<'a, 'pr>>,
@@ -3843,6 +3859,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             defs: unit.defs,
             frames: Vec::new(),
             ctx: None,
+            chr_bytes: FxHashMap::default(),
             jumps: Vec::new(),
             sinks: Vec::new(),
             f,
@@ -7174,6 +7191,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let slot = table.virtuals.get(&NodeId::of(node)).copied();
             return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
+        let chr_byte = operands.first().and_then(|v| self.chr_bytes.get(v)).copied();
         match method {
             MethodId::ARRAY_FETCH => {
                 let (arr, index) = (operands[0], operands[1]);
@@ -7429,24 +7447,55 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::KERNEL_INTEGER => return Some(self.integer_of_tagged(operands[0])),
             MethodId::KERNEL_PUTC => {
-                let func = match overload {
-                    check::PUTC_INT => RuntimeFn::PutcI64,
-                    _ => RuntimeFn::PutcStr,
+                let (func, arg) = match (overload, chr_byte) {
+                    (check::PUTC_INT, _) => (RuntimeFn::PutcI64, operands[0]),
+                    (_, Some(byte)) => (RuntimeFn::PutcI64, byte),
+                    _ => (RuntimeFn::PutcStr, operands[0]),
                 };
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func,
-                    args: smallvec![operands[0]],
+                    args: smallvec![arg],
                 });
                 return Some(operands[0]);
             }
             MethodId::INTEGER_CHR => {
-                let args = self.sited(smallvec![operands[0]]);
-                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                let x = operands[0];
+                let limit = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 256 });
+                let ok = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Ult,
+                    a: x,
+                    b: limit,
+                });
+                let (go, bad) = self.split(ok);
+                self.f.cold.insert(bad);
+                self.cur = bad;
+                let note = self.args_note(node);
+                let site = self.raise_site(note);
+                let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::ChrError,
+                    args: smallvec![x, site],
+                });
+                self.push(Inst::Unreachable);
+                self.cur = go;
+                let chr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func: RuntimeFn::IntChr,
-                    args,
-                }));
+                    args: smallvec![x],
+                });
+                self.chr_bytes.insert(chr, x);
+                return Some(chr);
+            }
+            MethodId::KERNEL_PRINT if let Some(byte) = chr_byte => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::PutcI64,
+                    args: smallvec![byte],
+                });
+                return None;
             }
             MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
                 let mut val = operands[0];
@@ -10361,9 +10410,11 @@ pub mod tests {
         RuntimeFn::PrintI64,
         RuntimeFn::PrintStr,
         RuntimeFn::PrintF64,
+        RuntimeFn::PrintBool,
         RuntimeFn::PutcI64,
         RuntimeFn::PutcStr,
         RuntimeFn::IntChr,
+        RuntimeFn::ChrError,
     ];
 
     #[test]

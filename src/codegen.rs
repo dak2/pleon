@@ -55,6 +55,8 @@ const UNIT_PREFIX: &str = "_PLEONunit$";
 
 const MEMORY_NONE: u64 = 0;
 const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
+const MEMORY_OUTPUT: u64 = 0b11_00;
+const MEMORY_OUTPUT_STR: u64 = 0b11_01;
 const INACCESSIBLE_MEM_SHIFT: u64 = 2;
 const MOD_REF: u64 = 0b11;
 const INACCESSIBLE_MEM_READWRITE: u64 = MOD_REF << INACCESSIBLE_MEM_SHIFT;
@@ -819,6 +821,16 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         }
     }
 
+    fn chars(&self) -> GlobalValue<'ctx> {
+        self.module.get_global("pleon_rt_chars").unwrap_or_else(|| {
+            let ty = self.ctx.i8_type().array_type(256 * size_of::<RString>() as u32);
+            let g = self.module.add_global(ty, None, "pleon_rt_chars");
+            g.set_constant(true);
+            g.set_alignment(align_of::<RString>() as u32);
+            g
+        })
+    }
+
     fn exc_class(&mut self) -> GlobalValue<'ctx> {
         if let Some(g) = self.exc_class {
             return g;
@@ -1333,6 +1345,8 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         let (memory, returns, speculatable) = match rf.effects() {
             Effects::Pure => (Some(MEMORY_NONE), true, true),
             Effects::ReadOnly => (Some(MEMORY_READ), true, false),
+            Effects::Output => (Some(MEMORY_OUTPUT), false, false),
+            Effects::OutputStr => (Some(MEMORY_OUTPUT_STR), false, false),
             Effects::Any => (None, false, false),
         };
         if let Some(memory) = memory {
@@ -1362,6 +1376,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             self.add_value_attr(f, AttributeLoc::Param(site), "noundef", 0);
             self.add_value_attr(f, AttributeLoc::Param(site), "nonnull", 0);
             self.add_value_attr(f, AttributeLoc::Param(site + 1), "noundef", 0);
+        }
+        if rf.effects() == Effects::OutputStr {
+            self.add_value_attr(f, AttributeLoc::Param(0), "readonly", 0);
+            self.add_value_attr(f, AttributeLoc::Param(0), "captures", 0);
         }
         if rf.returns_array() {
             self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
@@ -2460,6 +2478,21 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 func: RuntimeFn::Argv,
                 ..
             } => self.load_argv(*dst)?,
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::IntChr,
+                args,
+            } => {
+                let x = self.args(args)?[0].into_int_value();
+                let i8t = self.unit.ctx.i8_type();
+                let size = x.get_type().const_int(size_of::<RString>() as u64, false);
+                let offset = self.b().build_int_mul(x, size, "").map_err(err)?;
+                let chars = self.unit.chars().as_pointer_value();
+                // SAFETY: the guard before the call keeps `x` within the 256 entries.
+                let p = unsafe { self.b().build_in_bounds_gep(i8t, chars, &[offset], "") }
+                    .map_err(err)?;
+                self.set(*dst, BasicValueEnum::from(p));
+            }
             Inst::CallRuntime { dst, func, args } => {
                 let f = self.unit.runtime(*func);
                 match func.takes_site() {
