@@ -1,0 +1,51 @@
+fn main {
+b0:
+  v0 = const "P6\n"
+  call.runtime print_str(v0)
+  v1 = const 3
+  v2 = const 4
+  call.runtime print_i64(v1)
+  v3 = const " "
+  call.runtime print_str(v3)
+  call.runtime print_i64(v2)
+  v4 = const "\n"
+  call.runtime print_str(v4)
+  v5 = const 16
+  v6 = const 1
+  v8 = iadd.ovf v5, v6 else b1
+  v9 = const 1
+  v10 = iadd.ovf v5, v9 else b1
+  v12 = imul.ovf v5, v10 else b2
+  call.runtime print_i64(v5)
+  v13 = const " x "
+  call.runtime print_str(v13)
+  call.runtime print_i64(v8)
+  v14 = const " = "
+  call.runtime print_str(v14)
+  call.runtime print_i64(v12)
+  v15 = const "%\n"
+  call.runtime print_str(v15)
+  v16 = const "a"
+  v17 = const 1.5
+  v18 = const 7
+  call.runtime print_str(v16)
+  v19 = const "-"
+  call.runtime print_str(v19)
+  call.runtime print_f64(v17)
+  v20 = const "-"
+  call.runtime print_str(v20)
+  call.runtime print_i64(v18)
+  v21 = const "\n"
+  call.runtime print_str(v21)
+  ret
+b1:
+  v7 = const s0
+  call.runtime integer_overflow(v7)
+  unreachable
+b2:
+  v11 = const s1
+  call.runtime integer_overflow(v11)
+  unreachable
+s0: tests/programs/printf.rb:4 Integer#+ < tests/programs/printf.rb:4 <main>
+s1: tests/programs/printf.rb:4 Integer#* < tests/programs/printf.rb:4 <main>
+}

@@ -155,6 +155,7 @@ impl MethodId {
     pub const ARRAY_NE: MethodId = MethodId(119);
     pub const ARRAY_REVERSE_BANG: MethodId = MethodId(120);
     pub const STRING_AT: MethodId = MethodId(121);
+    pub const KERNEL_PRINTF: MethodId = MethodId(126);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -188,6 +189,7 @@ impl MethodId {
                 | M::KERNEL_PRINT
                 | M::KERNEL_PUTC
                 | M::STRING_AT
+                | M::KERNEL_PRINTF
                 | M::INTEGER_LT
                 | M::INTEGER_LE
                 | M::INTEGER_GT
@@ -3057,7 +3059,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .map(|a| a.arguments().iter().collect())
                     .unwrap_or_default();
                 let receiver = call.receiver();
-                if let Some(f) = front::math_fn(&call) {
+                if receiver.is_none() && name == "printf" && call.block().is_none() {
+                    self.printf(node, &args)?
+                } else if let Some(f) = front::math_fn(&call) {
                     if call.block().is_some() {
                         let msg = format!("`Math.{}` does not take a block", front::MATH_FNS[f]);
                         return self.error(node, msg);
@@ -3457,6 +3461,52 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         record(&mut self.checked.table.news, node, info);
         Some(Ty::Instance(c, Box::new([])))
+    }
+
+    fn printf(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
+        let Some(format) = args.first().and_then(|a| a.as_string_node()) else {
+            return self.error(node, "`printf` takes a String literal format yet");
+        };
+        let pieces = match front::printf_pieces(format.unescaped()) {
+            Ok(p) => p,
+            Err(msg) => return self.error(node, msg),
+        };
+        let wanted = pieces
+            .iter()
+            .filter(|p| !matches!(p, front::Piece::Text(_)));
+        if wanted.clone().count() != args.len() - 1 {
+            let msg = format!(
+                "`printf` format takes {} arguments, got {}",
+                wanted.count(),
+                args.len() - 1
+            );
+            return self.error(node, msg);
+        }
+        let mut params = vec![Ty::String];
+        for (piece, arg) in wanted.zip(&args[1..]) {
+            let ty = self.expr(arg, true)?;
+            let ok = match piece {
+                front::Piece::Int => ty == Ty::Int,
+                _ => matches!(ty, Ty::Int | Ty::Float | Ty::String),
+            };
+            if !ok {
+                let msg = format!(
+                    "`printf` cannot format {} here yet",
+                    self.env.ruby_name(&ty)
+                );
+                return self.error(arg, msg);
+            }
+            params.push(ty);
+        }
+        self.expr(&args[0], true)?;
+        let resolution = Resolution {
+            method: MethodId::KERNEL_PRINTF,
+            overload: 0,
+            sig: self.sigs.get_all(&params, &Ty::Nil),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(Ty::Nil)
     }
 
     fn math(&mut self, node: &Node<'_>, f: usize, args: &[Node<'_>]) -> Option<Ty> {

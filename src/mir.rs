@@ -5439,6 +5439,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         {
             return Some(self.integer_of_or(&or, wide));
         }
+        if res.method == MethodId::KERNEL_PRINTF {
+            self.printf(&call);
+            return None;
+        }
         let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::math_fn(&call).is_some() => None,
@@ -9128,6 +9132,39 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    fn printf(&mut self, call: &ruby_prism::CallNode<'pr>) {
+        let mut args = front::arg_values(call);
+        let format = args.next().and_then(|f| f.as_string_node());
+        let format = format.expect("checked literal format");
+        let pieces = front::printf_pieces(format.unescaped()).expect("checked format");
+        let vals: Vec<_> = args
+            .map(|arg| {
+                let func = match self.ty(&arg) {
+                    Ty::Int => RuntimeFn::PrintI64,
+                    Ty::Float => RuntimeFn::PrintF64,
+                    _ => RuntimeFn::PrintStr,
+                };
+                (func, self.expr(&arg).expect("a printable value"))
+            })
+            .collect();
+        let mut vals = vals.into_iter();
+        for piece in pieces {
+            let (func, val) = match piece {
+                front::Piece::Text(val) => {
+                    let val = val.into();
+                    let s = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+                    (RuntimeFn::PrintStr, s)
+                }
+                _ => vals.next().expect("checked argument count"),
+            };
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func,
+                args: smallvec![val],
+            });
+        }
+    }
+
     fn integer_of_str(&mut self, val: Value) -> Value {
         let args = self.sited(smallvec![val]);
         self.value(Repr::I64, |dst| Inst::CallRuntime {
@@ -10563,6 +10600,7 @@ pub mod tests {
             (M::KERNEL_PRINT, "print 1"),
             (M::KERNEL_PUTC, "putc 65"),
             (M::STRING_AT, "\"ab\"[1]"),
+            (M::KERNEL_PRINTF, "printf(\"%d\\n\", 1)"),
             (M::INTEGER_LT, "1 < 2"),
             (M::INTEGER_LE, "1 <= 2"),
             (M::INTEGER_GT, "1 > 2"),

@@ -2072,6 +2072,51 @@ pub fn class_ref(node: &Node<'_>) -> Option<String> {
     Some(String::from_utf8_lossy(node.location().as_slice()).into_owned())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Piece {
+    Text(Vec<u8>),
+    // `%d` or `%i`.
+    Int,
+    // `%s`.
+    Str,
+}
+
+// Not run-time formatting: a literal format splits into prints at compile time.
+pub fn printf_pieces(format: &[u8]) -> Result<Vec<Piece>, String> {
+    let mut out = Vec::new();
+    let mut text = Vec::new();
+    let mut bytes = format.iter();
+    while let Some(&b) = bytes.next() {
+        if b != b'%' {
+            text.push(b);
+            continue;
+        }
+        let piece = match bytes.next() {
+            Some(b'%') => {
+                text.push(b'%');
+                continue;
+            }
+            Some(b'd' | b'i') => Piece::Int,
+            Some(b's') => Piece::Str,
+            Some(&c) => {
+                return Err(format!(
+                    "`printf` format `%{}` is not supported yet",
+                    c as char
+                ));
+            }
+            None => return Err("`printf` format ends with `%`".to_string()),
+        };
+        if !text.is_empty() {
+            out.push(Piece::Text(std::mem::take(&mut text)));
+        }
+        out.push(piece);
+    }
+    if !text.is_empty() {
+        out.push(Piece::Text(text));
+    }
+    Ok(out)
+}
+
 pub static MATH_FNS: [&str; 20] = [
     "sqrt", "cbrt", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
     "acosh", "atanh", "exp", "log", "log2", "log10", "atan2", "hypot",
