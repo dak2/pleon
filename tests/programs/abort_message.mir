@@ -1,39 +1,41 @@
 fn main {
 b0:
   v0 = const "bye"
-  v1 = const s0
-  call.runtime abort(v0, v1)
+  v1 = call.runtime str_lit(v0)
+  v2 = const s0
+  call.runtime abort(v1, v2)
   jump b3
 b1:
   unreachable
 b2:
   unreachable
 b3:
-  v2 = exc.class
-  v3 = const 103
-  v4 = const 1
-  v5 = isub.wrap v2, v3
-  v6 = icmp.ult v5, v4
-  br v6, b4, b5
+  v3 = exc.class
+  v4 = const 103
+  v5 = const 1
+  v6 = isub.wrap v3, v4
+  v7 = icmp.ult v6, v5
+  br v7, b4, b5
 b4:
-  v7 = call.runtime exc_take()
+  v8 = call.runtime exc_take()
   jump b7
 b5:
   jump b6
 b6:
   ret
 b7:
-  v8 = ivar.get v7, 40
-  call.runtime puts_i64(v8)
-  v9 = call.runtime exc_message(v7)
-  call.runtime puts_str(v9)
+  v9 = ivar.get v8, 40
+  call.runtime puts_i64(v9)
+  v10 = call.runtime exc_message(v8)
+  call.runtime puts_str(v10)
   jump b8
 b8:
-  v10 = const "out"
-  call.runtime puts_str(v10)
-  v11 = const "really"
-  v12 = const s1
-  call.runtime abort(v11, v12)
+  v11 = const "out"
+  call.runtime puts_str(v11)
+  v13 = const "really"
+  v14 = call.runtime str_lit(v13)
+  v15 = const s1
+  call.runtime abort(v14, v15)
   jump b6
 b9:
   unreachable

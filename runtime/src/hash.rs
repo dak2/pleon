@@ -279,13 +279,22 @@ pub unsafe extern "C" fn pleon_rt_hash_find_obj(h: *const RHash, key: *const Hea
 pub unsafe extern "C" fn pleon_rt_hash_insert(h: *mut RHash, key: u64) -> i64 {
     unsafe {
         let h = &mut *h;
-        let mut free = None;
-        if h.slots != 0 {
-            match h.probe(key) {
-                Ok(at) => return at as i64,
-                Err(slot) => free = Some(slot),
-            }
+        match probe_free(h, key) {
+            Ok(at) => at as i64,
+            Err(free) => append_entry(h, key, free),
         }
+    }
+}
+
+unsafe fn probe_free(h: &RHash, key: u64) -> Result<usize, Option<usize>> {
+    if h.slots == 0 {
+        return Err(None);
+    }
+    unsafe { h.probe(key).map_err(Some) }
+}
+
+unsafe fn append_entry(h: &mut RHash, key: u64, free: Option<usize>) -> i64 {
+    unsafe {
         let at = h.len as usize;
         let grows = at + 1 > h.cap as usize;
         h.reserve(at + 1);
@@ -305,6 +314,22 @@ pub unsafe extern "C" fn pleon_rt_hash_insert(h: *mut RHash, key: u64) -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_hash_insert_obj(h: *mut RHash, key: *const Header) -> i64 {
     unsafe { pleon_rt_hash_insert(h, key as usize as u64) }
+}
+
+/// # Safety
+/// `h` must be a live String-keyed hash and `key` a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_hash_insert_str(h: *mut RHash, key: *const RString) -> i64 {
+    unsafe {
+        let table = &mut *h;
+        // Not hashed again for the frozen copy: it has the same bytes as `key`.
+        let free = match probe_free(table, key as usize as u64) {
+            Ok(at) => return at as i64,
+            Err(free) => free,
+        };
+        let key = crate::string::frozen_key(key, &[h.cast_const().cast()]);
+        append_entry(table, key as usize as u64, free)
+    }
 }
 
 /// # Safety

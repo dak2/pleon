@@ -18,7 +18,8 @@ fn EmLoud#message {
 b0(v0: Ptr):
   v1 = const "building message"
   call.runtime puts_str(v1)
-  v2 = const "loud"
-  ret v2
+  v3 = const "loud"
+  v4 = call.runtime str_lit(v3)
+  ret v4
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

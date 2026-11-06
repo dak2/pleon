@@ -25,14 +25,14 @@ b4:
   unreachable
 b5:
   v11 = const "flaky"
-  v12 = const 1
-  v13 = const 40
-  v14 = const 119
-  v15 = const class [0, 1, 2]
-  v16 = call.runtime alloc(v13, v14, v15)
-  ivar.set v16, 16, v11
-  v17 = const s1
-  call.runtime raise_object(v16, v17)
+  v13 = const 1
+  v14 = const 40
+  v15 = const 119
+  v16 = const class [0, 1, 2]
+  v17 = call.runtime alloc(v14, v15, v16)
+  ivar.set v17, 16, v11
+  v18 = const s1
+  call.runtime raise_object(v17, v18)
   jump b10
 b6:
   jump b9
@@ -41,89 +41,89 @@ b7:
 b8:
   unreachable
 b9:
-  v18 = const "succeeded"
-  call.runtime puts_str(v18)
+  v19 = const "succeeded"
+  call.runtime puts_str(v19)
   jump b15
 b10:
-  v19 = exc.class
-  v20 = const 119
-  v21 = const 2
-  v22 = isub.wrap v19, v20
-  v23 = icmp.ult v22, v21
-  br v23, b11, b12
+  v21 = exc.class
+  v22 = const 119
+  v23 = const 2
+  v24 = isub.wrap v21, v22
+  v25 = icmp.ult v24, v23
+  br v25, b11, b12
 b11:
-  v24 = call.runtime exc_take()
+  v26 = call.runtime exc_take()
   jump b13
 b12:
   jump b3
 b13:
-  v25 = const "retrying after "
-  v26 = call.runtime exc_message(v24)
-  v27 = const 15
-  v28 = call.runtime strbuf_new(v27)
-  call.runtime strbuf_push_str(v28, v25)
-  call.runtime strbuf_push_str(v28, v26)
-  v29 = call.runtime strbuf_finish(v28)
-  call.runtime puts_str(v29)
+  v27 = const "retrying after "
+  v28 = call.runtime exc_message(v26)
+  v29 = const 15
+  v30 = call.runtime strbuf_new(v29)
+  call.runtime strbuf_push_str(v30, v27)
+  call.runtime strbuf_push_str(v30, v28)
+  v31 = call.runtime strbuf_finish(v30)
+  call.runtime puts_str(v31)
   jump b1(v4)
 b14:
   unreachable
 b15:
   call.runtime puts_i64(v4)
-  v30 = const 0
-  jump b16(v30)
-b16(v31: I64):
-  v32 = const 1
-  v34 = iadd.ovf v31, v32 else b17
-  v35 = const 1
-  v36 = const 2
-  v37 = const 2
-  v38 = const 0
-  v39 = call.runtime array_new(v37, v38)
-  array.init v39, 0, v35
-  array.init v39, 1, v36
-  v40 = array.len v39
-  v41 = icmp.ult v34, v40
-  br v41, b19(v34), b20
+  v32 = const 0
+  jump b16(v32)
+b16(v33: I64):
+  v34 = const 1
+  v36 = iadd.ovf v33, v34 else b17
+  v37 = const 1
+  v38 = const 2
+  v39 = const 2
+  v40 = const 0
+  v41 = call.runtime array_new(v39, v40)
+  array.init v41, 0, v37
+  array.init v41, 1, v38
+  v42 = array.len v41
+  v43 = icmp.ult v36, v42
+  br v43, b19(v36), b20
 b17:
-  v33 = const s2
-  call.runtime integer_overflow(v33)
+  v35 = const s2
+  call.runtime integer_overflow(v35)
   jump b3
 b18:
   unreachable
-b19(v42: I64):
-  v48 = array.get v39, v42
-  call.runtime puts_i64(v48)
+b19(v44: I64):
+  v50 = array.get v41, v44
+  call.runtime puts_i64(v50)
   jump b28
 b20:
-  v43 = const 0
-  v44 = isub.wrap v43, v40
-  v45 = isub.wrap v34, v44
-  v46 = icmp.ult v45, v40
-  br v46, b19(v45), b21
+  v45 = const 0
+  v46 = isub.wrap v45, v42
+  v47 = isub.wrap v36, v46
+  v48 = icmp.ult v47, v42
+  br v48, b19(v47), b21
 b21:
-  v47 = const s3
+  v49 = const s3
   jump b23
 b22:
   unreachable
 b23:
-  v49 = const 4
-  v50 = icmp.slt v34, v49
-  br v50, b24, b25
+  v51 = const 4
+  v52 = icmp.slt v36, v51
+  br v52, b24, b25
 b24:
-  jump b16(v34)
+  jump b16(v36)
 b25:
   jump b27
 b26:
   unreachable
 b27:
-  v51 = const "gave up at "
-  v52 = const 11
-  v53 = call.runtime strbuf_new(v52)
-  call.runtime strbuf_push_str(v53, v51)
-  call.runtime strbuf_push_int(v53, v34)
-  v54 = call.runtime strbuf_finish(v53)
-  call.runtime puts_str(v54)
+  v53 = const "gave up at "
+  v54 = const 11
+  v55 = call.runtime strbuf_new(v54)
+  call.runtime strbuf_push_str(v55, v53)
+  call.runtime strbuf_push_int(v55, v36)
+  v56 = call.runtime strbuf_finish(v55)
+  call.runtime puts_str(v56)
   jump b28
 b28:
   ret

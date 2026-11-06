@@ -175,11 +175,12 @@ static CHARS: Chars = {
         RString {
             header: Header {
                 class_id: crate::CLASS_STRING,
-                flags: crate::FLAG_STATIC | crate::FLAG_ASCII,
+                flags: crate::FLAG_STATIC | crate::FLAG_FROZEN | crate::FLAG_ASCII,
                 class: core::ptr::null(),
             },
             len: 1,
             ptr: core::ptr::null(),
+            cap: 0,
         }
     }; 256];
     let mut i = 0;

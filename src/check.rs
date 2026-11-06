@@ -162,6 +162,12 @@ impl MethodId {
     pub const ARRAY_SORT_BY: MethodId = MethodId(125);
     pub const INTEGER_TO_I: MethodId = MethodId(127);
     pub const FLOAT_TO_F: MethodId = MethodId(128);
+    pub const STRING_APPEND: MethodId = MethodId(129);
+    pub const STRING_UPLUS: MethodId = MethodId(130);
+    pub const STRING_UMINUS: MethodId = MethodId(131);
+    pub const STRING_FREEZE: MethodId = MethodId(132);
+    pub const STRING_FROZEN: MethodId = MethodId(133);
+    pub const STRING_DUP: MethodId = MethodId(134);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -208,6 +214,11 @@ impl MethodId {
                 | M::STRING_EQ
                 | M::STRING_NE
                 | M::STRING_LENGTH
+                | M::STRING_UPLUS
+                | M::STRING_UMINUS
+                | M::STRING_FREEZE
+                | M::STRING_FROZEN
+                | M::STRING_DUP
                 | M::INTEGER_TO_S
                 | M::ARRAY_PUSH
                 | M::ARRAY_SIZE
@@ -301,6 +312,8 @@ pub const PUTS_TUPLE: u32 = 8;
 
 pub const PUTC_INT: u32 = 0;
 pub const PUTC_STRING: u32 = 1;
+
+pub const APPEND_CODEPOINT: u32 = 1;
 
 pub const INTEGER_OF_INT: u32 = 0;
 pub const INTEGER_OF_STRING: u32 = 1;
@@ -517,6 +530,58 @@ const BUILTINS: &[Builtin] = &[
         MethodId::STRING_LENGTH,
         Ty::Int,
         Some(RuntimeFn::StrLength),
+    ),
+    builtin_row(
+        Some(Ty::String),
+        "<<",
+        Some(Ty::String),
+        Ty::String,
+        MethodId::STRING_APPEND,
+        None,
+    ),
+    Builtin {
+        receiver: Some(Ty::String),
+        name: "<<",
+        param: Some(Ty::Int),
+        ret: Ty::String,
+        method: MethodId::STRING_APPEND,
+        overload: APPEND_CODEPOINT,
+        runtime: None,
+    },
+    unary(
+        Ty::String,
+        "+@",
+        MethodId::STRING_UPLUS,
+        Ty::String,
+        Some(RuntimeFn::StrUplus),
+    ),
+    unary(
+        Ty::String,
+        "-@",
+        MethodId::STRING_UMINUS,
+        Ty::String,
+        Some(RuntimeFn::StrUminus),
+    ),
+    unary(
+        Ty::String,
+        "freeze",
+        MethodId::STRING_FREEZE,
+        Ty::String,
+        None,
+    ),
+    unary(
+        Ty::String,
+        "frozen?",
+        MethodId::STRING_FROZEN,
+        Ty::Bool,
+        Some(RuntimeFn::StrFrozen),
+    ),
+    unary(
+        Ty::String,
+        "dup",
+        MethodId::STRING_DUP,
+        Ty::String,
+        Some(RuntimeFn::StrDup),
     ),
     integer_of(Ty::Int, INTEGER_OF_INT),
     integer_of(Ty::String, INTEGER_OF_STRING),

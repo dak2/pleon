@@ -1,62 +1,65 @@
 fn main {
 b0:
   v0 = const "ada"
-  v1 = const 24
-  v2 = const 60
-  v3 = const class [0]
-  v4 = call.runtime alloc(v1, v2, v3)
+  v1 = call.runtime str_lit(v0)
+  v2 = const 24
+  v3 = const 60
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
-  call f4(v4, v0)
-  v5 = call f1(v4)
-  call.runtime puts_str(v5)
-  v6 = const "bob"
-  v7 = const 24
-  v8 = const 60
-  v9 = const class [0]
-  v10 = call.runtime alloc(v7, v8, v9)
+  call f4(v5, v1)
+  v6 = call f1(v5)
+  call.runtime puts_str(v6)
+  v7 = const "bob"
+  v8 = call.runtime str_lit(v7)
+  v9 = const 24
+  v10 = const 60
+  v11 = const class [0]
+  v12 = call.runtime alloc(v9, v10, v11)
   site.set s1
-  call f4(v10, v6)
+  call f4(v12, v8)
   site.set s2
-  v11 = call f1(v10)
-  v12 = call f3(v10, v11)
-  call.runtime puts_str(v12)
-  v13 = const 16
-  v14 = const 61
-  v15 = const class []
-  v16 = call.runtime alloc(v13, v14, v15)
+  v13 = call f1(v12)
+  v14 = call f3(v12, v13)
+  call.runtime puts_str(v14)
+  v15 = const 16
+  v16 = const 61
+  v17 = const class []
+  v18 = call.runtime alloc(v15, v16, v17)
   site.set s3
-  v17 = call f1(v16)
-  call.runtime puts_str(v17)
-  v18 = const 16
-  v19 = const 62
-  v20 = const class []
-  v21 = call.runtime alloc(v18, v19, v20)
+  v19 = call f1(v18)
+  call.runtime puts_str(v19)
+  v20 = const 16
+  v21 = const 62
+  v22 = const class []
+  v23 = call.runtime alloc(v20, v21, v22)
   site.set s4
-  v22 = call f1(v21)
-  call.runtime puts_str(v22)
-  v23 = const "eve"
-  v24 = const 24
-  v25 = const 60
-  v26 = const class [0]
-  v27 = call.runtime alloc(v24, v25, v26)
+  v24 = call f1(v23)
+  call.runtime puts_str(v24)
+  v25 = const "eve"
+  v26 = call.runtime str_lit(v25)
+  v27 = const 24
+  v28 = const 60
+  v29 = const class [0]
+  v30 = call.runtime alloc(v27, v28, v29)
   site.set s5
-  call f4(v27, v23)
-  v28 = call f7(v27)
-  call.runtime puts_str(v28)
-  v29 = const 16
-  v30 = const 61
-  v31 = const class []
-  v32 = call.runtime alloc(v29, v30, v31)
+  call f4(v30, v26)
+  v31 = call f7(v30)
+  call.runtime puts_str(v31)
+  v32 = const 16
+  v33 = const 61
+  v34 = const class []
+  v35 = call.runtime alloc(v32, v33, v34)
   site.set s6
-  v33 = call f7(v32)
-  call.runtime puts_str(v33)
-  v34 = const 16
-  v35 = const 62
-  v36 = const class []
-  v37 = call.runtime alloc(v34, v35, v36)
+  v36 = call f7(v35)
+  call.runtime puts_str(v36)
+  v37 = const 16
+  v38 = const 62
+  v39 = const class []
+  v40 = call.runtime alloc(v37, v38, v39)
   site.set s7
-  v38 = call f7(v37)
-  call.runtime puts_str(v38)
+  v41 = call f7(v40)
+  call.runtime puts_str(v41)
   ret
 s0: tests/programs/modules.rb:44 <main>
 s1: tests/programs/modules.rb:45 <main>
@@ -83,7 +86,8 @@ s0: tests/programs/modules.rb:3 Greeting#greet
 fn Greeting#who {
 b0(v0: Ptr):
   v1 = const "world"
-  ret v1
+  v2 = call.runtime str_lit(v1)
+  ret v2
 }
 fn Loud#shout {
 b0(v0: Ptr, v1: Ptr):
@@ -108,7 +112,8 @@ b0(v0: Ptr):
 fn Android#who {
 b0(v0: Ptr):
   v1 = const "android"
-  ret v1
+  v2 = call.runtime str_lit(v1)
+  ret v2
 }
 fn welcome {
 b0(v0: Ptr):

@@ -124,6 +124,8 @@ pub use trace::NativeFrame;
 
 mod inspect;
 
+mod string;
+
 pub mod kernel;
 
 use exc::{
@@ -299,6 +301,7 @@ impl StringObj for RString {
                 },
                 len,
                 ptr: data,
+                cap: 0,
             });
         }
         obj
@@ -577,7 +580,7 @@ fn raise(class: &str, msg: core::fmt::Arguments<'_>) -> ! {
     unsafe { raise_at(core::ptr::null(), core::ptr::null(), class, msg) }
 }
 
-fn capacity_overflow() -> ! {
+pub(crate) fn capacity_overflow() -> ! {
     raise("NoMemoryError", format_args!("failed to allocate memory"))
 }
 
@@ -1136,13 +1139,6 @@ pub unsafe extern "C" fn pleon_rt_str_concat(
 ) -> *const RString {
     // SAFETY: generated code passes only live strings.
     let (ab, bb) = unsafe { (RString::bytes(a), RString::bytes(b)) };
-    // Not a fresh copy: strings are immutable until mutation lands.
-    if ab.is_empty() {
-        return b;
-    }
-    if bb.is_empty() {
-        return a;
-    }
     RString::new(&[ab, bb], &[a.cast(), b.cast()])
 }
 
@@ -1177,7 +1173,7 @@ pub extern "C" fn pleon_rt_int_to_s(value: i64) -> *mut RString {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_sym_to_s(sym: *const RString) -> *mut RString {
     // SAFETY: generated code passes only symbols, which are static.
-    RString::new(&[unsafe { RString::bytes(sym) }], &[])
+    unsafe { string::pleon_rt_str_dup(sym) }
 }
 
 /// `Class#name`.
@@ -1637,12 +1633,12 @@ mod tests {
     }
 
     #[test]
-    fn concat_with_an_empty_side_returns_the_other() {
+    fn concat_with_an_empty_side_is_still_a_new_string() {
         let (a, e) = (RString::new(&[b"ab"], &[]), RString::new(&[b""], &[]));
         // SAFETY: both strings are live.
         unsafe {
-            assert!(core::ptr::eq(pleon_rt_str_concat(a, e), a));
-            assert!(core::ptr::eq(pleon_rt_str_concat(e, a), a));
+            assert!(!core::ptr::eq(pleon_rt_str_concat(a, e), a));
+            assert_eq!(text(pleon_rt_str_concat(e, a)), "ab");
         }
     }
 

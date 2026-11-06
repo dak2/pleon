@@ -1,47 +1,47 @@
 fn main {
 b0:
   v0 = const "x"
-  v1 = const 1
-  v2 = const 40
-  v3 = const 126
-  v4 = const class [0, 1, 2]
-  v5 = call.runtime alloc(v2, v3, v4)
-  ivar.set v5, 16, v0
-  v6 = const s0
-  call.runtime raise_object(v5, v6)
+  v2 = const 1
+  v3 = const 40
+  v4 = const 126
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
   jump b3
 b1:
   unreachable
 b2:
   unreachable
 b3:
-  v7 = exc.class
-  v8 = const 105
-  v9 = const 38
-  v10 = isub.wrap v7, v8
-  v11 = icmp.ult v10, v9
-  br v11, b4, b5
+  v8 = exc.class
+  v9 = const 105
+  v10 = const 38
+  v11 = isub.wrap v8, v9
+  v12 = icmp.ult v11, v10
+  br v12, b4, b5
 b4:
-  v12 = call.runtime exc_take()
+  v13 = call.runtime exc_take()
   jump b7
 b5:
   jump b6
 b6:
   ret
 b7:
-  v13 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v12)
+  v14 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v13)
   site.set s1
   call f1()
-  v14 = exc.pending
-  br v14, b8, b9
+  v15 = exc.pending
+  br v15, b8, b9
 b8:
   jump b10
 b9:
-  call.runtime errinfo_set(v13)
+  call.runtime errinfo_set(v14)
   jump b11
 b10:
-  call.runtime errinfo_set(v13)
+  call.runtime errinfo_set(v14)
   jump b6
 b11:
   ret

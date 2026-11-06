@@ -66,14 +66,14 @@ b10:
   v25 = call.runtime errinfo_get()
   call.runtime errinfo_set(v24)
   v26 = const "b"
-  v27 = const 1
-  v28 = const 40
-  v29 = const 136
-  v30 = const class [0, 1, 2]
-  v31 = call.runtime alloc(v28, v29, v30)
-  ivar.set v31, 16, v26
-  v32 = const s1
-  call.runtime raise_object(v31, v32)
+  v28 = const 1
+  v29 = const 40
+  v30 = const 136
+  v31 = const class [0, 1, 2]
+  v32 = call.runtime alloc(v29, v30, v31)
+  ivar.set v32, 16, v26
+  v33 = const s1
+  call.runtime raise_object(v32, v33)
   jump b13
 b11:
   unreachable

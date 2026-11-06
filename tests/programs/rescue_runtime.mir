@@ -73,210 +73,212 @@ b14:
   v33 = call.runtime hash_new(v31, v32)
   v34 = const "a"
   v35 = const 1
-  v36 = call.runtime hash_insert_obj(v33, v34)
+  v36 = call.runtime hash_insert_str(v33, v34)
   v37 = hash.entry v33, v36
   entry.setvalue v37, v35
   v38 = const "b"
-  v39 = call.runtime hash_find_obj(v33, v38)
-  v40 = const 0
-  v41 = icmp.sge v39, v40
-  br v41, b15, b16
+  v39 = call.runtime str_lit(v38)
+  v40 = call.runtime hash_find_obj(v33, v39)
+  v41 = const 0
+  v42 = icmp.sge v40, v41
+  br v42, b15, b16
 b15:
-  v42 = hash.entry v33, v39
-  v43 = entry.value v42
-  jump b18(v43)
+  v43 = hash.entry v33, v40
+  v44 = entry.value v43
+  jump b18(v44)
 b16:
-  v44 = const s3
-  call.runtime key_error_obj(v33, v38, v44)
+  v45 = const s3
+  call.runtime key_error_obj(v33, v39, v45)
   jump b19
 b17:
   unreachable
-b18(v45: I64):
-  call.runtime puts_i64(v45)
+b18(v46: I64):
+  call.runtime puts_i64(v46)
   jump b23
 b19:
-  v46 = exc.class
-  v47 = const 127
-  v48 = const 1
-  v49 = isub.wrap v46, v47
-  v50 = icmp.ult v49, v48
-  br v50, b20, b21
+  v47 = exc.class
+  v48 = const 127
+  v49 = const 1
+  v50 = isub.wrap v47, v48
+  v51 = icmp.ult v50, v49
+  br v51, b20, b21
 b20:
-  v51 = call.runtime exc_take()
+  v52 = call.runtime exc_take()
   jump b22
 b21:
   jump b3
 b22:
-  v52 = call.runtime exc_message(v51)
-  call.runtime puts_str(v52)
+  v53 = call.runtime exc_message(v52)
+  call.runtime puts_str(v53)
   jump b23
 b23:
-  v53 = const 7
-  v54 = const 0
+  v54 = const 7
   v55 = const 0
-  v56 = icmp.eq v54, v55
-  br v56, b24, b26
+  v56 = const 0
+  v57 = icmp.eq v55, v56
+  br v57, b24, b26
 b24:
-  v57 = const s4
+  v58 = const s4
   jump b29
 b25:
   unreachable
 b26:
-  v59 = imod.floor v53, v54
-  call.runtime puts_i64(v59)
-  v60 = const "no else"
-  call.runtime puts_str(v60)
+  v60 = imod.floor v54, v55
+  call.runtime puts_i64(v60)
+  v61 = const "no else"
+  call.runtime puts_str(v61)
   jump b30
 b27:
-  v58 = const s4
-  call.runtime integer_overflow(v58)
+  v59 = const s4
+  call.runtime integer_overflow(v59)
   jump b3
 b28:
   unreachable
 b29:
-  v61 = const "second clause"
-  call.runtime puts_str(v61)
+  v63 = const "second clause"
+  call.runtime puts_str(v63)
   jump b30
 b30:
-  v62 = const 1
-  v63 = array.len v13
-  v64 = icmp.ult v62, v63
-  br v64, b31(v62), b32
-b31(v65: I64):
-  v71 = array.get v13, v65
-  call.runtime puts_i64(v71)
-  v72 = const "else ran"
-  call.runtime puts_str(v72)
+  v65 = const 1
+  v66 = array.len v13
+  v67 = icmp.ult v65, v66
+  br v67, b31(v65), b32
+b31(v68: I64):
+  v74 = array.get v13, v68
+  call.runtime puts_i64(v74)
+  v75 = const "else ran"
+  call.runtime puts_str(v75)
   jump b36
 b32:
-  v66 = const 0
-  v67 = isub.wrap v66, v63
-  v68 = isub.wrap v62, v67
-  v69 = icmp.ult v68, v63
-  br v69, b31(v68), b33
+  v69 = const 0
+  v70 = isub.wrap v69, v66
+  v71 = isub.wrap v65, v70
+  v72 = icmp.ult v71, v66
+  br v72, b31(v71), b33
 b33:
-  v70 = const s5
+  v73 = const s5
   jump b35
 b34:
   unreachable
 b35:
-  v73 = const "not reached"
-  call.runtime puts_str(v73)
+  v77 = const "not reached"
+  call.runtime puts_str(v77)
   jump b36
 b36:
-  v74 = const "z"
-  v75 = call.runtime hash_find_obj(v33, v74)
-  v76 = const 0
-  v77 = icmp.sge v75, v76
-  br v77, b37, b38
+  v79 = const "z"
+  v80 = call.runtime str_lit(v79)
+  v81 = call.runtime hash_find_obj(v33, v80)
+  v82 = const 0
+  v83 = icmp.sge v81, v82
+  br v83, b37, b38
 b37:
-  v78 = hash.entry v33, v75
-  v79 = entry.value v78
-  jump b40(v79)
+  v84 = hash.entry v33, v81
+  v85 = entry.value v84
+  jump b40(v85)
 b38:
-  v80 = const s6
-  call.runtime key_error_obj(v33, v74, v80)
+  v86 = const s6
+  call.runtime key_error_obj(v33, v80, v86)
   jump b41
 b39:
   unreachable
-b40(v81: I64):
-  call.runtime puts_i64(v81)
+b40(v87: I64):
+  call.runtime puts_i64(v87)
   jump b48
 b41:
-  v82 = exc.class
-  v83 = const 105
-  v84 = const 38
-  v85 = isub.wrap v82, v83
-  v86 = icmp.ult v85, v84
-  br v86, b42, b43
+  v88 = exc.class
+  v89 = const 105
+  v90 = const 38
+  v91 = isub.wrap v88, v89
+  v92 = icmp.ult v91, v90
+  br v92, b42, b43
 b42:
-  v87 = call.runtime exc_take()
+  v93 = call.runtime exc_take()
   jump b44
 b43:
   jump b3
 b44:
-  v88 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v87)
-  v89 = const "standard: "
+  v94 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v93)
+  v95 = const "standard: "
   site.set s7
-  v90 = call.vtable [11](v87)
-  v91 = exc.pending
-  br v91, b45, b46
+  v96 = call.vtable [11](v93)
+  v97 = exc.pending
+  br v97, b45, b46
 b45:
   jump b47
 b46:
-  v92 = const 10
-  v93 = call.runtime strbuf_new(v92)
-  call.runtime strbuf_push_str(v93, v89)
-  call.runtime strbuf_push_str(v93, v90)
-  v94 = call.runtime strbuf_finish(v93)
-  call.runtime puts_str(v94)
-  call.runtime errinfo_set(v88)
+  v98 = const 10
+  v99 = call.runtime strbuf_new(v98)
+  call.runtime strbuf_push_str(v99, v95)
+  call.runtime strbuf_push_str(v99, v96)
+  v100 = call.runtime strbuf_finish(v99)
+  call.runtime puts_str(v100)
+  call.runtime errinfo_set(v94)
   jump b48
 b47:
-  call.runtime errinfo_set(v88)
+  call.runtime errinfo_set(v94)
   jump b3
 b48:
-  v95 = const 0
-  v96 = const 2
-  v97 = const 0
-  v98 = const 5
-  v99 = const 3
-  v100 = const 0
-  v101 = call.runtime array_new(v99, v100)
-  array.init v101, 0, v96
-  array.init v101, 1, v97
-  array.init v101, 2, v98
-  v102 = const 0
-  jump b49(v102, v95)
-b49(v104: I64, v103: I64):
-  v105 = array.len v101
-  v106 = icmp.slt v104, v105
-  br v106, b50, b51
+  v101 = const 0
+  v102 = const 2
+  v103 = const 0
+  v104 = const 5
+  v105 = const 3
+  v106 = const 0
+  v107 = call.runtime array_new(v105, v106)
+  array.init v107, 0, v102
+  array.init v107, 1, v103
+  array.init v107, 2, v104
+  v108 = const 0
+  jump b49(v108, v101)
+b49(v110: I64, v109: I64):
+  v111 = array.len v107
+  v112 = icmp.slt v110, v111
+  br v112, b50, b51
 b50:
-  v107 = array.get v101, v104
-  v108 = const 10
-  v109 = const 0
-  v110 = icmp.eq v107, v109
-  br v110, b52, b54
+  v113 = array.get v107, v110
+  v114 = const 10
+  v115 = const 0
+  v116 = icmp.eq v113, v115
+  br v116, b52, b54
 b51:
-  call.runtime puts_i64(v103)
+  call.runtime puts_i64(v109)
   ret
 b52:
-  v111 = const s8
+  v117 = const s8
   jump b59
 b53:
   unreachable
 b54:
-  v113 = idiv.floor.ovf v108, v107 else b55
-  v115 = iadd.ovf v103, v113 else b57
-  jump b62(v115)
+  v119 = idiv.floor.ovf v114, v113 else b55
+  v121 = iadd.ovf v109, v119 else b57
+  jump b62(v121)
 b55:
-  v112 = const s8
-  call.runtime integer_overflow(v112)
+  v118 = const s8
+  call.runtime integer_overflow(v118)
   jump b3
 b56:
   unreachable
 b57:
-  v114 = const s9
-  call.runtime integer_overflow(v114)
+  v120 = const s9
+  call.runtime integer_overflow(v120)
   jump b3
 b58:
   unreachable
 b59:
-  v116 = const 100
-  v118 = iadd.ovf v103, v116 else b60
-  jump b62(v118)
+  v122 = const 100
+  v124 = iadd.ovf v109, v122 else b60
+  jump b62(v124)
 b60:
-  v117 = const s10
-  call.runtime integer_overflow(v117)
+  v123 = const s10
+  call.runtime integer_overflow(v123)
   jump b3
 b61:
   unreachable
-b62(v119: I64):
-  v120 = const 1
-  v121 = iadd.nsw v104, v120
-  jump b49(v121, v119)
+b62(v125: I64):
+  v126 = const 1
+  v127 = iadd.nsw v110, v126
+  jump b49(v127, v125)
 s0: tests/programs/rescue_runtime.rb:8 <main>
 s1: tests/programs/rescue_runtime.rb:9 <main>
 s2: tests/programs/rescue_runtime.rb:13 Array#fetch < tests/programs/rescue_runtime.rb:13 <main>

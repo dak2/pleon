@@ -271,95 +271,96 @@ b0:
   v0 = const 1
   v1 = box.int v0
   v2 = const "x"
-  v3 = box.ptr v2
-  v4 = const 2
-  v5 = const 5
-  v6 = call.runtime array_new(v4, v5)
-  array.init v6, 0, v1
-  array.init v6, 1, v3
-  v7 = array.len v6
-  v8 = const 2
-  v9 = icmp.eq v7, v8
-  br v9, b1, b2
+  v3 = call.runtime str_lit(v2)
+  v4 = box.ptr v3
+  v5 = const 2
+  v6 = const 5
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v1
+  array.init v7, 1, v4
+  v8 = array.len v7
+  v9 = const 2
+  v10 = icmp.eq v8, v9
+  br v10, b1, b2
 b1:
-  v20 = const 0
-  v21 = array.get v6, v20
-  v22 = const 1
-  v23 = array.get v6, v22
-  v24 = is.int v21
-  br v24, b4, b5
+  v21 = const 0
+  v22 = array.get v7, v21
+  v23 = const 1
+  v24 = array.get v7, v23
+  v25 = is.int v22
+  br v25, b4, b5
 b2:
-  v10 = call.runtime inspect_obj(v6)
-  v11 = call.runtime int_to_s(v7)
-  v12 = const " length mismatch (given "
-  v13 = const ", expected 2)"
-  v14 = call.runtime str_concat(v10, v12)
-  v15 = call.runtime str_concat(v14, v11)
-  v16 = call.runtime str_concat(v15, v13)
-  v17 = call.runtime inspect_obj(v6)
-  v18 = const 0
-  v19 = const s0
-  call.runtime no_match(v17, v16, v18, v19)
+  v11 = call.runtime inspect_obj(v7)
+  v12 = call.runtime int_to_s(v8)
+  v13 = const " length mismatch (given "
+  v14 = const ", expected 2)"
+  v15 = call.runtime str_concat(v11, v13)
+  v16 = call.runtime str_concat(v15, v12)
+  v17 = call.runtime str_concat(v16, v14)
+  v18 = call.runtime inspect_obj(v7)
+  v19 = const 0
+  v20 = const s0
+  call.runtime no_match(v18, v17, v19, v20)
   jump b10
 b3:
   unreachable
 b4:
-  v35 = is.int v23
-  br v35, b7, b8
+  v36 = is.int v24
+  br v36, b7, b8
 b5:
-  v25 = const "Integer"
-  v26 = call.runtime inspect_tagged(v21)
-  v27 = const " === "
-  v28 = const " does not return true"
-  v29 = call.runtime str_concat(v25, v27)
-  v30 = call.runtime str_concat(v29, v26)
-  v31 = call.runtime str_concat(v30, v28)
-  v32 = call.runtime inspect_obj(v6)
-  v33 = const 0
-  v34 = const s0
-  call.runtime no_match(v32, v31, v33, v34)
+  v26 = const "Integer"
+  v27 = call.runtime inspect_tagged(v22)
+  v28 = const " === "
+  v29 = const " does not return true"
+  v30 = call.runtime str_concat(v26, v28)
+  v31 = call.runtime str_concat(v30, v27)
+  v32 = call.runtime str_concat(v31, v29)
+  v33 = call.runtime inspect_obj(v7)
+  v34 = const 0
+  v35 = const s0
+  call.runtime no_match(v33, v32, v34, v35)
   jump b10
 b6:
   unreachable
 b7:
-  v46 = array.len v6
-  v47 = const 0
-  v48 = array.get v6, v47
-  v49 = const 1
-  v50 = array.get v6, v49
+  v47 = array.len v7
+  v48 = const 0
+  v49 = array.get v7, v48
+  v50 = const 1
+  v51 = array.get v7, v50
   jump b15
 b8:
-  v36 = const "Integer"
-  v37 = call.runtime inspect_tagged(v23)
-  v38 = const " === "
-  v39 = const " does not return true"
-  v40 = call.runtime str_concat(v36, v38)
-  v41 = call.runtime str_concat(v40, v37)
-  v42 = call.runtime str_concat(v41, v39)
-  v43 = call.runtime inspect_obj(v6)
-  v44 = const 0
-  v45 = const s0
-  call.runtime no_match(v43, v42, v44, v45)
+  v37 = const "Integer"
+  v38 = call.runtime inspect_tagged(v24)
+  v39 = const " === "
+  v40 = const " does not return true"
+  v41 = call.runtime str_concat(v37, v39)
+  v42 = call.runtime str_concat(v41, v38)
+  v43 = call.runtime str_concat(v42, v40)
+  v44 = call.runtime inspect_obj(v7)
+  v45 = const 0
+  v46 = const s0
+  call.runtime no_match(v44, v43, v45, v46)
   jump b10
 b9:
   unreachable
 b10:
-  v51 = exc.class
-  v52 = const 141
-  v53 = const 2
-  v54 = isub.wrap v51, v52
-  v55 = icmp.ult v54, v53
-  br v55, b11, b12
+  v52 = exc.class
+  v53 = const 141
+  v54 = const 2
+  v55 = isub.wrap v52, v53
+  v56 = icmp.ult v55, v54
+  br v56, b11, b12
 b11:
-  v56 = call.runtime exc_take()
+  v57 = call.runtime exc_take()
   jump b14
 b12:
   jump b13
 b13:
   ret
 b14:
-  v57 = call.runtime exc_message(v56)
-  call.runtime puts_str(v57)
+  v58 = call.runtime exc_message(v57)
+  call.runtime puts_str(v58)
   jump b15
 b15:
   ret
@@ -506,21 +507,21 @@ b1:
 b2:
   jump b3
 b3:
-  v4 = const 2
-  v5 = icmp.eq v0, v4
-  br v5, b4, b5
+  v5 = const 2
+  v6 = icmp.eq v0, v5
+  br v6, b4, b5
 b4:
-  v6 = const "two"
-  call.runtime puts_str(v6)
+  v7 = const "two"
+  call.runtime puts_str(v7)
   jump b9
 b5:
   jump b6
 b6:
-  v7 = call.runtime int_to_s(v0)
-  v8 = const nil
-  v9 = const 0
-  v10 = const s0
-  call.runtime no_match(v7, v8, v9, v10)
+  v9 = call.runtime int_to_s(v0)
+  v10 = const nil
+  v11 = const 0
+  v12 = const s0
+  call.runtime no_match(v9, v10, v11, v12)
   jump b11
 b7:
   unreachable
@@ -531,22 +532,22 @@ b9:
 b10:
   jump b16
 b11:
-  v11 = exc.class
-  v12 = const 141
-  v13 = const 2
-  v14 = isub.wrap v11, v12
-  v15 = icmp.ult v14, v13
-  br v15, b12, b13
+  v13 = exc.class
+  v14 = const 141
+  v15 = const 2
+  v16 = isub.wrap v13, v14
+  v17 = icmp.ult v16, v15
+  br v17, b12, b13
 b12:
-  v16 = call.runtime exc_take()
+  v18 = call.runtime exc_take()
   jump b15
 b13:
   jump b14
 b14:
   ret
 b15:
-  v17 = call.runtime exc_message(v16)
-  call.runtime puts_str(v17)
+  v19 = call.runtime exc_message(v18)
+  call.runtime puts_str(v19)
   jump b16
 b16:
   ret
@@ -720,23 +721,25 @@ s0: tests/programs/patterns_raise.rb:58 block in <main>
 fn _PLEONlambda3$main {
 b0(v0: Ptr):
   v1 = const "b"
-  v2 = const "a"
-  v3 = call.runtime str_eq(v1, v2)
-  br v3, b1, b2
+  v2 = call.runtime str_lit(v1)
+  v3 = const "a"
+  v4 = call.runtime str_lit(v3)
+  v5 = call.runtime str_eq(v2, v4)
+  br v5, b1, b2
 b1:
   ret
 b2:
-  v4 = call.runtime inspect_obj(v2)
-  v5 = call.runtime inspect_obj(v1)
-  v6 = const " === "
-  v7 = const " does not return true"
-  v8 = call.runtime str_concat(v4, v6)
-  v9 = call.runtime str_concat(v8, v5)
-  v10 = call.runtime str_concat(v9, v7)
-  v11 = call.runtime inspect_obj(v1)
-  v12 = const 0
-  v13 = const s0
-  call.runtime no_match(v11, v10, v12, v13)
+  v6 = call.runtime inspect_obj(v4)
+  v7 = call.runtime inspect_obj(v2)
+  v8 = const " === "
+  v9 = const " does not return true"
+  v10 = call.runtime str_concat(v6, v8)
+  v11 = call.runtime str_concat(v10, v7)
+  v12 = call.runtime str_concat(v11, v9)
+  v13 = call.runtime inspect_obj(v2)
+  v14 = const 0
+  v15 = const s0
+  call.runtime no_match(v13, v12, v14, v15)
   jump b3
 b3:
   ret
@@ -775,24 +778,25 @@ fn _PLEONlambda5$main {
 b0(v0: Ptr):
   v1 = closure.get v0, 24
   v2 = const "q"
-  v3 = ivar.get v1, 16
-  v4 = call.runtime int_to_s(v3)
-  v5 = call.runtime str_eq(v2, v4)
-  br v5, b1, b2
+  v3 = call.runtime str_lit(v2)
+  v4 = ivar.get v1, 16
+  v5 = call.runtime int_to_s(v4)
+  v6 = call.runtime str_eq(v3, v5)
+  br v6, b1, b2
 b1:
   ret
 b2:
-  v6 = call.runtime inspect_obj(v4)
-  v7 = call.runtime inspect_obj(v2)
-  v8 = const " === "
-  v9 = const " does not return true"
-  v10 = call.runtime str_concat(v6, v8)
-  v11 = call.runtime str_concat(v10, v7)
-  v12 = call.runtime str_concat(v11, v9)
-  v13 = call.runtime inspect_obj(v2)
-  v14 = const 0
-  v15 = const s0
-  call.runtime no_match(v13, v12, v14, v15)
+  v7 = call.runtime inspect_obj(v5)
+  v8 = call.runtime inspect_obj(v3)
+  v9 = const " === "
+  v10 = const " does not return true"
+  v11 = call.runtime str_concat(v7, v9)
+  v12 = call.runtime str_concat(v11, v8)
+  v13 = call.runtime str_concat(v12, v10)
+  v14 = call.runtime inspect_obj(v3)
+  v15 = const 0
+  v16 = const s0
+  call.runtime no_match(v14, v13, v15, v16)
   jump b3
 b3:
   ret

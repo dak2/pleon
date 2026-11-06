@@ -4,7 +4,7 @@ b0:
   v1 = const 1
   v2 = box.int v1
   v3 = const "a"
-  v4 = const 1
+  v5 = const 1
   jump b3
 b1:
   unreachable
@@ -14,45 +14,45 @@ b3:
   call.runtime puts_tagged(v2)
   jump b4
 b4:
-  v5 = const 1
+  v6 = const 1
   site.set s0
-  v6 = call f1(v5)
-  v7 = exc.pending
-  br v7, b5, b6
+  v7 = call f1(v6)
+  v8 = exc.pending
+  br v8, b5, b6
 b5:
   jump b7
 b6:
-  v8 = const 2
+  v9 = const 2
   site.set s1
-  v9 = call f1(v8)
-  v10 = exc.pending
-  br v10, b8, b9
+  v10 = call f1(v9)
+  v11 = exc.pending
+  br v11, b8, b9
 b7:
   ret
 b8:
   jump b7
 b9:
-  v11 = const nil
-  v12 = const "early"
-  v13 = const 1
+  v12 = const nil
+  v13 = const "early"
+  v15 = const 1
   jump b12
 b10:
   unreachable
 b11:
   unreachable
 b12:
-  v14 = isnil v11
-  call.runtime puts_bool(v14)
+  v16 = isnil v12
+  call.runtime puts_bool(v16)
   jump b13
 b13:
-  v15 = const nil
-  v16 = const 3
-  v17 = box.int v16
-  v18 = unbox.int v17
-  call.runtime puts_i64(v18)
+  v17 = const nil
+  v18 = const 3
+  v19 = box.int v18
+  v20 = unbox.int v19
+  call.runtime puts_i64(v20)
   jump b14
 b14:
-  call.runtime puts_tagged(v17)
+  call.runtime puts_tagged(v19)
   ret
 s0: tests/programs/rescue_body_locals.rb:25 <main>
 s1: tests/programs/rescue_body_locals.rb:26 <main>
@@ -75,14 +75,14 @@ b2:
   unreachable
 b3:
   v9 = const "stop"
-  v10 = const 1
-  v11 = const 40
-  v12 = const 136
-  v13 = const class [0, 1, 2]
-  v14 = call.runtime alloc(v11, v12, v13)
-  ivar.set v14, 16, v9
-  v15 = const s1
-  call.runtime raise_object(v14, v15)
+  v11 = const 1
+  v12 = const 40
+  v13 = const 136
+  v14 = const class [0, 1, 2]
+  v15 = call.runtime alloc(v12, v13, v14)
+  ivar.set v15, 16, v9
+  v16 = const s1
+  call.runtime raise_object(v15, v16)
   jump b10(v6)
 b4:
   jump b7
@@ -91,63 +91,63 @@ b5:
 b6:
   unreachable
 b7:
-  v16 = unbox.int v6
-  v17 = const 1
-  v19 = iadd.ovf v16, v17 else b8
-  v42 = const false
-  jump b17(v6, v19, v42)
+  v17 = unbox.int v6
+  v18 = const 1
+  v20 = iadd.ovf v17, v18 else b8
+  v43 = const false
+  jump b17(v6, v20, v43)
 b8:
-  v18 = const s2
-  call.runtime integer_overflow(v18)
+  v19 = const s2
+  call.runtime integer_overflow(v19)
   jump b10(v6)
 b9:
   unreachable
-b10(v21: Tagged):
-  v22 = exc.class
-  v23 = const 105
-  v24 = const 38
-  v25 = isub.wrap v22, v23
-  v26 = icmp.ult v25, v24
-  br v26, b11, b12
+b10(v22: Tagged):
+  v23 = exc.class
+  v24 = const 105
+  v25 = const 38
+  v26 = isub.wrap v23, v24
+  v27 = icmp.ult v26, v25
+  br v27, b11, b12
 b11:
-  v27 = call.runtime exc_take()
+  v28 = call.runtime exc_take()
   jump b13
 b12:
   jump b18
 b13:
-  v28 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v27)
+  v29 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v28)
   site.set s3
-  v29 = call.vtable [11](v27)
-  v30 = exc.pending
-  br v30, b14, b15
+  v30 = call.vtable [11](v28)
+  v31 = exc.pending
+  br v31, b14, b15
 b14:
   jump b16
 b15:
-  call.runtime puts_str(v29)
-  v31 = isnil v21
-  call.runtime puts_bool(v31)
-  v32 = isnil v2
+  call.runtime puts_str(v30)
+  v32 = isnil v22
   call.runtime puts_bool(v32)
+  v33 = isnil v2
+  call.runtime puts_bool(v33)
   call.runtime puts_tagged(v2)
-  call.runtime puts_tagged(v21)
-  call.runtime errinfo_set(v28)
-  v43 = const 0
-  v44 = const true
-  jump b17(v21, v43, v44)
+  call.runtime puts_tagged(v22)
+  call.runtime errinfo_set(v29)
+  v44 = const 0
+  v45 = const true
+  jump b17(v22, v44, v45)
 b16:
-  call.runtime errinfo_set(v28)
+  call.runtime errinfo_set(v29)
   jump b18
-b17(v33: Tagged, v40: I64, v41: I8):
-  call.runtime puts_bool(v41)
+b17(v34: Tagged, v41: I64, v42: I8):
+  call.runtime puts_bool(v42)
   ret v0
 b18:
-  v38 = isnil v2
-  call.runtime puts_bool(v38)
+  v39 = isnil v2
+  call.runtime puts_bool(v39)
   jump b19
 b19:
-  v39 = const 0
-  ret v39
+  v40 = const 0
+  ret v40
 s0: tests/programs/rescue_body_locals.rb:10 Integer#* < tests/programs/rescue_body_locals.rb:10 Object#rx_partial
 s1: tests/programs/rescue_body_locals.rb:11 Object#rx_partial
 s2: tests/programs/rescue_body_locals.rb:12 Integer#+ < tests/programs/rescue_body_locals.rb:12 Object#rx_partial

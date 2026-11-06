@@ -136,55 +136,56 @@ b32:
   call.runtime puts_str(v53)
   jump b33
 b33:
-  v54 = exc.class
-  v55 = const 103
-  v56 = const 1
-  v57 = isub.wrap v54, v55
-  v58 = icmp.ult v57, v56
-  br v58, b34, b35
+  v55 = exc.class
+  v56 = const 103
+  v57 = const 1
+  v58 = isub.wrap v55, v56
+  v59 = icmp.ult v58, v57
+  br v59, b34, b35
 b34:
   exc.clear
   jump b36
 b35:
   jump b8
 b36:
-  v59 = const "caught"
-  call.runtime puts_str(v59)
+  v60 = const "caught"
+  call.runtime puts_str(v60)
   jump b37
 b37:
-  v60 = const nil
-  v61 = const 0
-  v62 = const 48
-  v63 = const 103
-  v64 = const class [0, 1, 2]
-  v65 = call.runtime alloc(v62, v63, v64)
-  ivar.set v65, 16, v60
-  v66 = const 0
-  ivar.set v65, 40, v66
-  v67 = ivar.get v65, 40
-  call.runtime puts_i64(v67)
-  v68 = ivar.get v65, 40
-  v69 = const 0
-  v70 = icmp.eq v68, v69
-  call.runtime puts_bool(v70)
-  v71 = call.runtime exc_message(v65)
-  call.runtime puts_str(v71)
-  v72 = const "bye"
-  v73 = const 1
-  v74 = const 48
-  v75 = const 103
-  v76 = const class [0, 1, 2]
-  v77 = call.runtime alloc(v74, v75, v76)
-  ivar.set v77, 16, v72
-  v78 = const 0
-  ivar.set v77, 40, v78
-  v79 = call.runtime exc_message(v77)
-  call.runtime puts_str(v79)
-  v80 = const "leaving"
-  call.runtime puts_str(v80)
-  v81 = const 3
-  v82 = const s5
-  call.runtime exit(v81, v82)
+  v62 = const nil
+  v63 = const 0
+  v64 = const 48
+  v65 = const 103
+  v66 = const class [0, 1, 2]
+  v67 = call.runtime alloc(v64, v65, v66)
+  ivar.set v67, 16, v62
+  v68 = const 0
+  ivar.set v67, 40, v68
+  v69 = ivar.get v67, 40
+  call.runtime puts_i64(v69)
+  v70 = ivar.get v67, 40
+  v71 = const 0
+  v72 = icmp.eq v70, v71
+  call.runtime puts_bool(v72)
+  v73 = call.runtime exc_message(v67)
+  call.runtime puts_str(v73)
+  v74 = const "bye"
+  v75 = call.runtime str_lit(v74)
+  v76 = const 1
+  v77 = const 48
+  v78 = const 103
+  v79 = const class [0, 1, 2]
+  v80 = call.runtime alloc(v77, v78, v79)
+  ivar.set v80, 16, v75
+  v81 = const 0
+  ivar.set v80, 40, v81
+  v82 = call.runtime exc_message(v80)
+  call.runtime puts_str(v82)
+  v83 = const "leaving"
+  call.runtime puts_str(v83)
+  v85 = const 3
+  v86 = const s5
+  call.runtime exit(v85, v86)
   jump b41
 b38:
   unreachable
@@ -193,8 +194,8 @@ b39:
 b40:
   unreachable
 b41:
-  v85 = const "last ensure"
-  call.runtime puts_str(v85)
+  v89 = const "last ensure"
+  call.runtime puts_str(v89)
   jump b8
 s0: tests/programs/system_exit.rb:2 <main>
 s1: tests/programs/system_exit.rb:4 <main>

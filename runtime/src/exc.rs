@@ -470,7 +470,11 @@ pub unsafe extern "C" fn pleon_rt_exc_message(obj: *mut Header) -> *mut RString 
     unsafe {
         let msg = *slot(obj, MESSAGE_OFFSET);
         if !msg.is_null() {
-            return msg.cast();
+            // Not copied at the raise: the literal stays static there, so a
+            // raising function needs no root for it.
+            let own = crate::string::own_static(msg.cast(), &[obj]).cast_mut();
+            *slot(obj, MESSAGE_OFFSET) = own.cast();
+            return own;
         }
         let name = class_name((*obj).class_id);
         RString::new(&[name.as_bytes()], &[obj])

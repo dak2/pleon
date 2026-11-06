@@ -2,8 +2,8 @@ fn main {
 b0:
   v0 = const "before"
   call.runtime puts_str(v0)
-  v1 = const s0
-  call.runtime reraise(v1)
+  v2 = const s0
+  call.runtime reraise(v2)
   unreachable
 b1:
   unreachable

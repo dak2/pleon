@@ -46,8 +46,8 @@ b10:
 b11:
   site.set s2
   call f2()
-  v14 = exc.pending
-  br v14, b12, b13
+  v15 = exc.pending
+  br v15, b12, b13
 b12:
   jump b6
 b13:
@@ -59,14 +59,14 @@ s2: tests/programs/errinfo_ensure.rb:22 <main>
 fn ee_body {
 b0:
   v0 = const "boom"
-  v1 = const 1
-  v2 = const 40
-  v3 = const 126
-  v4 = const class [0, 1, 2]
-  v5 = call.runtime alloc(v2, v3, v4)
-  ivar.set v5, 16, v0
-  v6 = const s0
-  call.runtime raise_object(v5, v6)
+  v2 = const 1
+  v3 = const 40
+  v4 = const 126
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
   jump b4
 b1:
   unreachable
@@ -75,23 +75,23 @@ b2:
 b3:
   unreachable
 b4:
-  v7 = call.runtime exc_take()
-  v8 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v7)
+  v8 = call.runtime exc_take()
+  v9 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v8)
   site.set s1
   call f2()
-  v9 = exc.pending
-  br v9, b5, b6
+  v10 = exc.pending
+  br v10, b5, b6
 b5:
   jump b8
 b6:
-  call.runtime errinfo_set(v8)
-  call.runtime exc_restore(v7)
+  call.runtime errinfo_set(v9)
+  call.runtime exc_restore(v8)
   jump b7
 b7:
   ret
 b8:
-  call.runtime errinfo_set(v8)
+  call.runtime errinfo_set(v9)
   jump b7
 s0: tests/programs/errinfo_ensure.rb:2 Object#ee_body
 s1: tests/programs/errinfo_ensure.rb:4 Object#ee_body
@@ -103,26 +103,27 @@ b0:
   br v1, b1, b2
 b1:
   v2 = const "ensure: nil"
-  jump b6(v2)
+  v3 = call.runtime str_lit(v2)
+  jump b6(v3)
 b2:
-  v3 = const "ensure: "
+  v4 = const "ensure: "
   site.set s0
-  v4 = call.vtable [11](v0)
-  v5 = exc.pending
-  br v5, b3, b4
+  v5 = call.vtable [11](v0)
+  v6 = exc.pending
+  br v6, b3, b4
 b3:
   jump b5
 b4:
-  v6 = const 8
-  v7 = call.runtime strbuf_new(v6)
-  call.runtime strbuf_push_str(v7, v3)
-  call.runtime strbuf_push_str(v7, v4)
-  v8 = call.runtime strbuf_finish(v7)
-  jump b6(v8)
+  v7 = const 8
+  v8 = call.runtime strbuf_new(v7)
+  call.runtime strbuf_push_str(v8, v4)
+  call.runtime strbuf_push_str(v8, v5)
+  v9 = call.runtime strbuf_finish(v8)
+  jump b6(v9)
 b5:
   ret
-b6(v9: Ptr):
-  call.runtime puts_str(v9)
+b6(v10: Ptr):
+  call.runtime puts_str(v10)
   ret
 s0: tests/programs/errinfo_ensure.rb:9 Object#ee_seen
 }

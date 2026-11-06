@@ -57,130 +57,131 @@ b13:
 b14:
   jump b19
 b15:
-  v18 = exc.class
-  v19 = const 116
-  v20 = const 1
-  v21 = isub.wrap v18, v19
-  v22 = icmp.ult v21, v20
-  br v22, b16, b17
+  v19 = exc.class
+  v20 = const 116
+  v21 = const 1
+  v22 = isub.wrap v19, v20
+  v23 = icmp.ult v22, v21
+  br v23, b16, b17
 b16:
-  v23 = call.runtime exc_take()
+  v24 = call.runtime exc_take()
   jump b18
 b17:
   jump b3
 b18:
-  v24 = const "outer got "
-  v25 = call.runtime exc_message(v23)
-  v26 = const 10
-  v27 = call.runtime strbuf_new(v26)
-  call.runtime strbuf_push_str(v27, v24)
-  call.runtime strbuf_push_str(v27, v25)
-  v28 = call.runtime strbuf_finish(v27)
-  call.runtime puts_str(v28)
+  v25 = const "outer got "
+  v26 = call.runtime exc_message(v24)
+  v27 = const 10
+  v28 = call.runtime strbuf_new(v27)
+  call.runtime strbuf_push_str(v28, v25)
+  call.runtime strbuf_push_str(v28, v26)
+  v29 = call.runtime strbuf_finish(v28)
+  call.runtime puts_str(v29)
   jump b19
 b19:
-  v29 = const 9
+  v30 = const 9
   site.set s4
-  v30 = call f1(v29)
-  v31 = exc.pending
-  br v31, b20, b21
+  v31 = call f1(v30)
+  v32 = exc.pending
+  br v32, b20, b21
 b20:
   jump b22
 b21:
   jump b29
 b22:
-  v32 = exc.class
-  v33 = const 115
-  v34 = const 2
-  v35 = isub.wrap v32, v33
-  v36 = icmp.ult v35, v34
-  br v36, b23, b24
+  v33 = exc.class
+  v34 = const 115
+  v35 = const 2
+  v36 = isub.wrap v33, v34
+  v37 = icmp.ult v36, v35
+  br v37, b23, b24
 b23:
-  v37 = call.runtime exc_take()
+  v38 = call.runtime exc_take()
   jump b25
 b24:
   jump b30
 b25:
-  v38 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v37)
-  v39 = const "reraise"
-  call.runtime puts_str(v39)
-  v40 = const s5
-  call.runtime raise_object(v37, v40)
+  v39 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v38)
+  v40 = const "reraise"
+  call.runtime puts_str(v40)
+  v42 = const s5
+  call.runtime raise_object(v38, v42)
   jump b28
 b26:
   unreachable
 b27:
   unreachable
 b28:
-  call.runtime errinfo_set(v38)
+  call.runtime errinfo_set(v39)
   jump b30
 b29:
   jump b37
 b30:
-  v41 = exc.class
-  v42 = const 105
-  v43 = const 38
-  v44 = isub.wrap v41, v42
-  v45 = icmp.ult v44, v43
-  br v45, b31, b32
+  v43 = exc.class
+  v44 = const 105
+  v45 = const 38
+  v46 = isub.wrap v43, v44
+  v47 = icmp.ult v46, v45
+  br v47, b31, b32
 b31:
-  v46 = call.runtime exc_take()
+  v48 = call.runtime exc_take()
   jump b33
 b32:
   jump b3
 b33:
-  v47 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v46)
-  v48 = const "again "
+  v49 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v48)
+  v50 = const "again "
   site.set s6
-  v49 = call.vtable [11](v46)
-  v50 = exc.pending
-  br v50, b34, b35
+  v51 = call.vtable [11](v48)
+  v52 = exc.pending
+  br v52, b34, b35
 b34:
   jump b36
 b35:
-  v51 = const 6
-  v52 = call.runtime strbuf_new(v51)
-  call.runtime strbuf_push_str(v52, v48)
-  call.runtime strbuf_push_str(v52, v49)
-  v53 = call.runtime strbuf_finish(v52)
-  call.runtime puts_str(v53)
-  call.runtime errinfo_set(v47)
+  v53 = const 6
+  v54 = call.runtime strbuf_new(v53)
+  call.runtime strbuf_push_str(v54, v50)
+  call.runtime strbuf_push_str(v54, v51)
+  v55 = call.runtime strbuf_finish(v54)
+  call.runtime puts_str(v55)
+  call.runtime errinfo_set(v49)
   jump b37
 b36:
-  call.runtime errinfo_set(v47)
+  call.runtime errinfo_set(v49)
   jump b3
 b37:
-  v54 = const "made"
-  v55 = const 1
-  v56 = const 40
-  v57 = const 115
-  v58 = const class [0, 1, 2]
-  v59 = call.runtime alloc(v56, v57, v58)
-  ivar.set v59, 16, v54
-  v60 = const s7
-  call.runtime raise_object(v59, v60)
+  v56 = const "made"
+  v57 = call.runtime str_lit(v56)
+  v58 = const 1
+  v59 = const 40
+  v60 = const 115
+  v61 = const class [0, 1, 2]
+  v62 = call.runtime alloc(v59, v60, v61)
+  ivar.set v62, 16, v57
+  v63 = const s7
+  call.runtime raise_object(v62, v63)
   jump b40
 b38:
   unreachable
 b39:
   unreachable
 b40:
-  v61 = exc.class
-  v62 = const 115
-  v63 = const 2
-  v64 = isub.wrap v61, v62
-  v65 = icmp.ult v64, v63
-  br v65, b41, b42
+  v64 = exc.class
+  v65 = const 115
+  v66 = const 2
+  v67 = isub.wrap v64, v65
+  v68 = icmp.ult v67, v66
+  br v68, b41, b42
 b41:
-  v66 = call.runtime exc_take()
+  v69 = call.runtime exc_take()
   jump b43
 b42:
   jump b3
 b43:
-  v67 = call.runtime exc_message(v66)
-  call.runtime puts_str(v67)
+  v70 = call.runtime exc_message(v69)
+  call.runtime puts_str(v70)
   jump b44
 b44:
   ret
@@ -229,14 +230,14 @@ b6:
   br v15, b7, b8
 b7:
   v16 = const "too small"
-  v17 = const 1
-  v18 = const 40
-  v19 = const 119
-  v20 = const class [0, 1, 2]
-  v21 = call.runtime alloc(v18, v19, v20)
-  ivar.set v21, 16, v16
-  v22 = const s1
-  call.runtime raise_object(v21, v22)
+  v18 = const 1
+  v19 = const 40
+  v20 = const 119
+  v21 = const class [0, 1, 2]
+  v22 = call.runtime alloc(v19, v20, v21)
+  ivar.set v22, 16, v16
+  v23 = const s1
+  call.runtime raise_object(v22, v23)
   jump b3
 b8:
   jump b11
@@ -294,29 +295,29 @@ b8:
 b9:
   v19 = const "argument"
   call.runtime puts_str(v19)
-  v20 = const -2
-  jump b10(v20)
-b10(v21: I64):
-  v22 = const "tried "
-  v23 = const 6
-  v24 = call.runtime strbuf_new(v23)
-  call.runtime strbuf_push_str(v24, v22)
-  call.runtime strbuf_push_int(v24, v0)
-  v25 = call.runtime strbuf_finish(v24)
-  call.runtime puts_str(v25)
-  ret v21
+  v21 = const -2
+  jump b10(v21)
+b10(v22: I64):
+  v23 = const "tried "
+  v24 = const 6
+  v25 = call.runtime strbuf_new(v24)
+  call.runtime strbuf_push_str(v25, v23)
+  call.runtime strbuf_push_int(v25, v0)
+  v26 = call.runtime strbuf_finish(v25)
+  call.runtime puts_str(v26)
+  ret v22
 b11:
-  v28 = const "tried "
-  v29 = const 6
-  v30 = call.runtime strbuf_new(v29)
-  call.runtime strbuf_push_str(v30, v28)
-  call.runtime strbuf_push_int(v30, v0)
-  v31 = call.runtime strbuf_finish(v30)
-  call.runtime puts_str(v31)
+  v29 = const "tried "
+  v30 = const 6
+  v31 = call.runtime strbuf_new(v30)
+  call.runtime strbuf_push_str(v31, v29)
+  call.runtime strbuf_push_int(v31, v0)
+  v32 = call.runtime strbuf_finish(v31)
+  call.runtime puts_str(v32)
   jump b12
 b12:
-  v32 = const 0
-  ret v32
+  v33 = const 0
+  ret v33
 s0: tests/programs/rescue_classes.rb:14 Object#rs_try
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

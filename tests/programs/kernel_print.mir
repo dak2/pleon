@@ -2,93 +2,93 @@ fn main {
 b0:
   v0 = const "ab"
   call.runtime print_str(v0)
-  v1 = const 12
-  call.runtime print_i64(v1)
-  v2 = const 1.5
-  call.runtime print_f64(v2)
-  v3 = const 10
-  call.runtime putc_i64(v3)
-  v4 = const "qr"
-  call.runtime putc_str(v4)
-  call.runtime puts_str(v4)
-  v5 = const 65
-  v6 = const 256
-  v7 = icmp.ult v5, v6
-  br v7, b1, b2
+  v2 = const 12
+  call.runtime print_i64(v2)
+  v3 = const 1.5
+  call.runtime print_f64(v3)
+  v4 = const 10
+  call.runtime putc_i64(v4)
+  v5 = const "qr"
+  call.runtime putc_str(v5)
+  call.runtime puts_str(v5)
+  v7 = const 65
+  v8 = const 256
+  v9 = icmp.ult v7, v8
+  br v9, b1, b2
 b1:
-  v9 = call.runtime int_chr(v5)
-  call.runtime putc_i64(v5)
-  v10 = const 10
-  v11 = const 256
-  v12 = icmp.ult v10, v11
-  br v12, b5, b6
+  v11 = call.runtime int_chr(v7)
+  call.runtime putc_i64(v7)
+  v13 = const 10
+  v14 = const 256
+  v15 = icmp.ult v13, v14
+  br v15, b5, b6
 b2:
-  v8 = const s0
-  call.runtime chr_error(v5, v8)
+  v10 = const s0
+  call.runtime chr_error(v7, v10)
   jump b3
 b3:
   ret
 b4:
   unreachable
 b5:
-  v14 = call.runtime int_chr(v10)
-  call.runtime putc_i64(v10)
-  v15 = const 255
-  v16 = const 256
-  v17 = icmp.ult v15, v16
-  br v17, b8, b9
+  v17 = call.runtime int_chr(v13)
+  call.runtime putc_i64(v13)
+  v19 = const 255
+  v20 = const 256
+  v21 = icmp.ult v19, v20
+  br v21, b8, b9
 b6:
-  v13 = const s1
-  call.runtime chr_error(v10, v13)
+  v16 = const s1
+  call.runtime chr_error(v13, v16)
   jump b3
 b7:
   unreachable
 b8:
-  v19 = call.runtime int_chr(v15)
-  v20 = call.runtime str_length(v19)
-  call.runtime puts_i64(v20)
-  v21 = const 256
-  v22 = const 256
-  v23 = icmp.ult v21, v22
-  br v23, b11, b12
+  v23 = call.runtime int_chr(v19)
+  v25 = call.runtime str_length(v23)
+  call.runtime puts_i64(v25)
+  v26 = const 256
+  v27 = const 256
+  v28 = icmp.ult v26, v27
+  br v28, b11, b12
 b9:
-  v18 = const s2
-  call.runtime chr_error(v15, v18)
+  v22 = const s2
+  call.runtime chr_error(v19, v22)
   jump b3
 b10:
   unreachable
 b11:
-  v25 = call.runtime int_chr(v21)
+  v30 = call.runtime int_chr(v26)
   jump b18
 b12:
-  v24 = const s3
-  call.runtime chr_error(v21, v24)
+  v29 = const s3
+  call.runtime chr_error(v26, v29)
   jump b14
 b13:
   unreachable
 b14:
-  v26 = exc.class
-  v27 = const 133
-  v28 = const 2
-  v29 = isub.wrap v26, v27
-  v30 = icmp.ult v29, v28
-  br v30, b15, b16
+  v32 = exc.class
+  v33 = const 133
+  v34 = const 2
+  v35 = isub.wrap v32, v33
+  v36 = icmp.ult v35, v34
+  br v36, b15, b16
 b15:
-  v31 = call.runtime exc_take()
+  v37 = call.runtime exc_take()
   jump b17
 b16:
   jump b3
 b17:
-  v32 = call.runtime exc_message(v31)
-  call.runtime puts_str(v32)
+  v38 = call.runtime exc_message(v37)
+  call.runtime puts_str(v38)
   jump b18
 b18:
-  v33 = const true
-  call.runtime print_bool(v33)
-  v34 = const false
-  call.runtime print_bool(v34)
-  v35 = const "\n"
-  call.runtime print_str(v35)
+  v39 = const true
+  call.runtime print_bool(v39)
+  v40 = const false
+  call.runtime print_bool(v40)
+  v41 = const "\n"
+  call.runtime print_str(v41)
   ret
 s0: tests/programs/kernel_print.rb:6 Integer#chr < tests/programs/kernel_print.rb:6 <main>
 s1: tests/programs/kernel_print.rb:7 Integer#chr < tests/programs/kernel_print.rb:7 <main>

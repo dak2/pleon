@@ -2,16 +2,17 @@ fn main {
 b0:
   v0 = const "start"
   call.runtime puts_str(v0)
-  v1 = const "explicit"
-  v2 = const 1
-  v3 = const 40
-  v4 = const 111
-  v5 = const class [0, 1, 2]
-  v6 = call.runtime alloc(v3, v4, v5)
+  v2 = const "explicit"
+  v3 = call.runtime str_lit(v2)
+  v4 = const 1
+  v5 = const 40
+  v6 = const 111
+  v7 = const class [0, 1, 2]
+  v8 = call.runtime alloc(v5, v6, v7)
   site.set s0
-  call f1(v6, v1, v2)
-  v7 = const s0
-  call.runtime raise_object(v6, v7)
+  call f1(v8, v3, v4)
+  v9 = const s0
+  call.runtime raise_object(v8, v9)
   unreachable
 b1:
   unreachable
@@ -25,10 +26,11 @@ b1:
   jump b3(v1)
 b2:
   v4 = const "app failed"
-  jump b3(v4)
-b3(v5: Ptr):
-  v6 = const 1
-  ivar.set v0, 16, v5
+  v5 = call.runtime str_lit(v4)
+  jump b3(v5)
+b3(v6: Ptr):
+  v7 = const 1
+  ivar.set v0, 16, v6
   ret
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

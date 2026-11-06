@@ -17,14 +17,14 @@ s0: tests/programs/exception_message_raises_uncaught.rb:6 <main>
 fn EmBad#message {
 b0(v0: Ptr):
   v1 = const "oops"
-  v2 = const 1
-  v3 = const 40
-  v4 = const 136
-  v5 = const class [0, 1, 2]
-  v6 = call.runtime alloc(v3, v4, v5)
-  ivar.set v6, 16, v1
-  v7 = const s0
-  call.runtime raise_object(v6, v7)
+  v3 = const 1
+  v4 = const 40
+  v5 = const 136
+  v6 = const class [0, 1, 2]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v1
+  v8 = const s0
+  call.runtime raise_object(v7, v8)
   unreachable
 b1:
   unreachable

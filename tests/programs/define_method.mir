@@ -15,20 +15,21 @@ b0:
   v7 = call f3(v5, v6)
   call.runtime puts_i64(v7)
   v8 = const "there"
+  v9 = call.runtime str_lit(v8)
   site.set s3
-  v9 = call f4(v8)
-  call.runtime puts_str(v9)
+  v10 = call f4(v9)
+  call.runtime puts_str(v10)
   site.set s4
-  v10 = call f1()
-  call.runtime puts_i64(v10)
-  v11 = const 24
-  v12 = const 37
-  v13 = const class []
-  v14 = call.runtime alloc(v11, v12, v13)
+  v11 = call f1()
+  call.runtime puts_i64(v11)
+  v12 = const 24
+  v13 = const 37
+  v14 = const class []
+  v15 = call.runtime alloc(v12, v13, v14)
   site.set s5
-  call f5(v14)
-  v15 = call f7(v14)
-  call.runtime puts_i64(v15)
+  call f5(v15)
+  v16 = call f7(v15)
+  call.runtime puts_i64(v16)
   ret
 s0: tests/programs/define_method.rb:13 <main>
 s1: tests/programs/define_method.rb:14 <main>

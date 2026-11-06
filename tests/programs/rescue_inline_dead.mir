@@ -1,14 +1,14 @@
 fn main {
 b0:
   v0 = const "boom"
-  v1 = const 1
-  v2 = const 40
-  v3 = const 136
-  v4 = const class [0, 1, 2]
-  v5 = call.runtime alloc(v2, v3, v4)
-  ivar.set v5, 16, v0
-  v6 = const s0
-  call.runtime raise_object(v5, v6)
+  v2 = const 1
+  v3 = const 40
+  v4 = const 136
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
   jump b4
 b1:
   unreachable
@@ -17,50 +17,50 @@ b2:
 b3:
   unreachable
 b4:
-  v9 = const "e"
-  call.runtime puts_str(v9)
+  v10 = const "e"
+  call.runtime puts_str(v10)
   jump b6
 b5:
   unreachable
 b6:
-  v10 = exc.class
-  v11 = const 105
-  v12 = const 38
-  v13 = isub.wrap v10, v11
-  v14 = icmp.ult v13, v12
-  br v14, b7, b8
+  v12 = exc.class
+  v13 = const 105
+  v14 = const 38
+  v15 = isub.wrap v12, v13
+  v16 = icmp.ult v15, v14
+  br v16, b7, b8
 b7:
-  v15 = call.runtime exc_take()
+  v17 = call.runtime exc_take()
   jump b10
 b8:
   jump b9
 b9:
   ret
 b10:
-  v16 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v15)
+  v18 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v17)
   site.set s1
-  v17 = call.vtable [11](v15)
-  v18 = exc.pending
-  br v18, b11, b12
+  v19 = call.vtable [11](v17)
+  v20 = exc.pending
+  br v20, b11, b12
 b11:
   jump b13
 b12:
-  call.runtime puts_str(v17)
-  call.runtime errinfo_set(v16)
+  call.runtime puts_str(v19)
+  call.runtime errinfo_set(v18)
   jump b14
 b13:
-  call.runtime errinfo_set(v16)
+  call.runtime errinfo_set(v18)
   jump b9
 b14:
-  v19 = const "blk"
-  call.runtime puts_str(v19)
-  v20 = const 1
-  jump b16(v20)
+  v21 = const "blk"
+  call.runtime puts_str(v21)
+  v23 = const 1
+  jump b16(v23)
 b15:
   unreachable
-b16(v21: I64):
-  call.runtime puts_i64(v21)
+b16(v24: I64):
+  call.runtime puts_i64(v24)
   ret
 s0: tests/programs/rescue_inline_dead.rb:13 block in <main> < tests/programs/rescue_inline_dead.rb:2 Object#rx_with_log < tests/programs/rescue_inline_dead.rb:13 <main>
 s1: tests/programs/rescue_inline_dead.rb:15 <main>
@@ -81,8 +81,8 @@ b3:
   call.runtime puts_str(v3)
   ret
 b4:
-  v6 = const "e"
-  call.runtime puts_str(v6)
+  v7 = const "e"
+  call.runtime puts_str(v7)
   jump b5
 b5:
   ret

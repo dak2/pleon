@@ -613,36 +613,39 @@ b3(v6: I8):
   br v6, b4, b5
 b4:
   v7 = const "A"
-  jump b13(v7)
+  v8 = call.runtime str_lit(v7)
+  jump b13(v8)
 b5:
-  v8 = const 70
-  v9 = const 90
-  v10 = const 1
-  v12 = isub.ovf v9, v10 else b6
-  v13 = icmp.sle v8, v0
-  br v13, b7, b8
+  v9 = const 70
+  v10 = const 90
+  v11 = const 1
+  v13 = isub.ovf v10, v11 else b6
+  v14 = icmp.sle v9, v0
+  br v14, b7, b8
 b6:
-  v11 = const s0
-  call.runtime integer_overflow(v11)
+  v12 = const s0
+  call.runtime integer_overflow(v12)
   unreachable
 b7:
-  v14 = icmp.sle v0, v12
-  jump b9(v14)
-b8:
-  v15 = const false
+  v15 = icmp.sle v0, v13
   jump b9(v15)
-b9(v16: I8):
-  br v16, b10, b11
+b8:
+  v16 = const false
+  jump b9(v16)
+b9(v17: I8):
+  br v17, b10, b11
 b10:
-  v17 = const "B"
-  jump b12(v17)
+  v18 = const "B"
+  v19 = call.runtime str_lit(v18)
+  jump b12(v19)
 b11:
-  v18 = const "C"
-  jump b12(v18)
-b12(v19: Ptr):
-  jump b13(v19)
-b13(v20: Ptr):
-  ret v20
+  v20 = const "C"
+  v21 = call.runtime str_lit(v20)
+  jump b12(v21)
+b12(v22: Ptr):
+  jump b13(v22)
+b13(v23: Ptr):
+  ret v23
 s0: tests/programs/ranges.rb:18 Object#grade
 }
 fn evens_upto {

@@ -6,103 +6,105 @@ b0:
   v2 = call f6(v1)
   call.runtime puts_i64(v2)
   v3 = const "abc"
-  v4 = box.ptr v3
+  v4 = call.runtime str_lit(v3)
+  v5 = box.ptr v4
   site.set s1
-  v5 = call f6(v4)
-  call.runtime puts_i64(v5)
-  v6 = const nil
+  v6 = call f6(v5)
+  call.runtime puts_i64(v6)
+  v7 = const nil
   site.set s2
-  v7 = call f6(v6)
-  call.runtime puts_i64(v7)
-  v8 = const 1
-  v9 = box.int v8
+  v8 = call f6(v7)
+  call.runtime puts_i64(v8)
+  v9 = const 1
+  v10 = box.int v9
   site.set s3
-  v10 = call f7(v9)
-  call.runtime puts_i64(v10)
-  v11 = const nil
+  v11 = call f7(v10)
+  call.runtime puts_i64(v11)
+  v12 = const nil
   site.set s4
-  v12 = call f7(v11)
-  call.runtime puts_i64(v12)
-  v13 = const 21
-  v14 = box.int v13
+  v13 = call f7(v12)
+  call.runtime puts_i64(v13)
+  v14 = const 21
+  v15 = box.int v14
   site.set s5
-  v15 = call f8(v14)
-  call.runtime puts_i64(v15)
-  v16 = const "xyz"
-  v17 = box.ptr v16
+  v16 = call f8(v15)
+  call.runtime puts_i64(v16)
+  v17 = const "xyz"
+  v18 = call.runtime str_lit(v17)
+  v19 = box.ptr v18
   site.set s6
-  v18 = call f8(v17)
-  call.runtime puts_i64(v18)
-  v19 = const 3
-  v20 = const 24
-  v21 = const 28
-  v22 = const class []
-  v23 = call.runtime alloc(v20, v21, v22)
+  v20 = call f8(v19)
+  call.runtime puts_i64(v20)
+  v21 = const 3
+  v22 = const 24
+  v23 = const 28
+  v24 = const class []
+  v25 = call.runtime alloc(v22, v23, v24)
   site.set s7
-  call f4(v23, v19)
-  v24 = call f9(v23)
-  call.runtime puts_i64(v24)
-  v25 = const 4
-  v26 = const 24
-  v27 = const 27
-  v28 = const class []
-  v29 = call.runtime alloc(v26, v27, v28)
+  call f4(v25, v21)
+  v26 = call f9(v25)
+  call.runtime puts_i64(v26)
+  v27 = const 4
+  v28 = const 24
+  v29 = const 27
+  v30 = const class []
+  v31 = call.runtime alloc(v28, v29, v30)
   site.set s8
-  call f2(v29, v25)
-  v30 = call f9(v29)
-  call.runtime puts_i64(v30)
-  v31 = const 16
-  v32 = const 26
-  v33 = const class []
-  v34 = call.runtime alloc(v31, v32, v33)
+  call f2(v31, v27)
+  v32 = call f9(v31)
+  call.runtime puts_i64(v32)
+  v33 = const 16
+  v34 = const 26
+  v35 = const class []
+  v36 = call.runtime alloc(v33, v34, v35)
   site.set s9
-  v35 = call f9(v34)
-  call.runtime puts_i64(v35)
-  v36 = const 5
-  v37 = const 24
-  v38 = const 27
-  v39 = const class []
-  v40 = call.runtime alloc(v37, v38, v39)
+  v37 = call f9(v36)
+  call.runtime puts_i64(v37)
+  v38 = const 5
+  v39 = const 24
+  v40 = const 27
+  v41 = const class []
+  v42 = call.runtime alloc(v39, v40, v41)
   site.set s10
-  call f2(v40, v36)
-  v41 = call f10(v40)
-  call.runtime puts_i64(v41)
-  v42 = const nil
-  site.set s11
+  call f2(v42, v38)
   v43 = call f10(v42)
   call.runtime puts_i64(v43)
-  v44 = const 1
-  v45 = const 2
-  v46 = const 2
-  v47 = const 0
-  v48 = call.runtime array_new(v46, v47)
-  array.init v48, 0, v44
-  array.init v48, 1, v45
-  v49 = array.len v48
-  v50 = const 0
-  v51 = icmp.ult v50, v49
-  br v51, b1, b2
+  v44 = const nil
+  site.set s11
+  v45 = call f10(v44)
+  call.runtime puts_i64(v45)
+  v46 = const 1
+  v47 = const 2
+  v48 = const 2
+  v49 = const 0
+  v50 = call.runtime array_new(v48, v49)
+  array.init v50, 0, v46
+  array.init v50, 1, v47
+  v51 = array.len v50
+  v52 = const 0
+  v53 = icmp.ult v52, v51
+  br v53, b1, b2
 b1:
-  v52 = array.get v48, v50
-  v53 = box.int v52
-  jump b3(v53)
+  v54 = array.get v50, v52
+  v55 = box.int v54
+  jump b3(v55)
 b2:
-  v54 = const nil
-  jump b3(v54)
-b3(v55: Tagged):
-  v56 = is.int v55
-  br v56, b4, b5
+  v56 = const nil
+  jump b3(v56)
+b3(v57: Tagged):
+  v58 = is.int v57
+  br v58, b4, b5
 b4:
-  v57 = unbox.int v55
-  v58 = const 10
-  v60 = iadd.ovf v57, v58 else b6
-  call.runtime puts_i64(v60)
+  v59 = unbox.int v57
+  v60 = const 10
+  v62 = iadd.ovf v59, v60 else b6
+  call.runtime puts_i64(v62)
   jump b7
 b5:
   jump b7
 b6:
-  v59 = const s12
-  call.runtime integer_overflow(v59)
+  v61 = const s12
+  call.runtime integer_overflow(v61)
   unreachable
 b7:
   ret

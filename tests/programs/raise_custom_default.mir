@@ -23,10 +23,11 @@ b1:
   jump b3(v1)
 b2:
   v4 = const "app failed"
-  jump b3(v4)
-b3(v5: Ptr):
-  v6 = const 1
-  ivar.set v0, 16, v5
+  v5 = call.runtime str_lit(v4)
+  jump b3(v5)
+b3(v6: Ptr):
+  v7 = const 1
+  ivar.set v0, 16, v6
   ret
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

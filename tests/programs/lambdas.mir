@@ -194,36 +194,36 @@ b8:
   v129 = const class [0]
   v130 = call.runtime alloc(v127, v128, v129)
   v131 = const "n"
-  v132 = call.runtime int_to_s(v125)
-  v133 = call.runtime str_concat(v131, v132)
-  ivar.set v130, 16, v133
-  v134 = const 32
-  v135 = const 7
-  v136 = const class [1]
-  v137 = call.runtime alloc(v134, v135, v136)
-  v138 = const f16
-  closure.set v137, 16, v138
-  closure.set v137, 24, v130
-  array.push v122, v137
-  v139 = const 1
-  v140 = iadd.nsw v125, v139
-  jump b7(v140)
+  v133 = call.runtime int_to_s(v125)
+  v134 = call.runtime str_concat(v131, v133)
+  ivar.set v130, 16, v134
+  v135 = const 32
+  v136 = const 7
+  v137 = const class [1]
+  v138 = call.runtime alloc(v135, v136, v137)
+  v139 = const f16
+  closure.set v138, 16, v139
+  closure.set v138, 24, v130
+  array.push v122, v138
+  v140 = const 1
+  v141 = iadd.nsw v125, v140
+  jump b7(v141)
 b9:
-  v141 = const 0
-  jump b10(v141)
-b10(v142: I64):
-  v143 = array.len v122
-  v144 = icmp.slt v142, v143
-  br v144, b11, b12
+  v142 = const 0
+  jump b10(v142)
+b10(v143: I64):
+  v144 = array.len v122
+  v145 = icmp.slt v143, v144
+  br v145, b11, b12
 b11:
-  v145 = array.get v122, v142
-  v146 = closure.get v145, 16
+  v146 = array.get v122, v143
+  v147 = closure.get v146, 16
   site.set s18
-  v147 = call.indirect v146(v145)
-  call.runtime puts_str(v147)
-  v148 = const 1
-  v149 = iadd.nsw v142, v148
-  jump b10(v149)
+  v148 = call.indirect v147(v146)
+  call.runtime puts_str(v148)
+  v149 = const 1
+  v150 = iadd.nsw v143, v149
+  jump b10(v150)
 b12:
   ret
 s0: tests/programs/lambdas.rb:23 <main>

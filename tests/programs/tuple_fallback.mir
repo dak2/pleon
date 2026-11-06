@@ -6,145 +6,150 @@ b0:
   v1 = const 1
   v2 = box.int v1
   v3 = const "x"
-  v4 = box.ptr v3
-  v5 = const :"y"
-  v6 = box.ptr v5
-  v7 = const 3
-  v8 = const 5
-  v9 = call.runtime array_new(v7, v8)
-  array.init v9, 0, v2
-  array.init v9, 1, v4
-  array.init v9, 2, v6
-  v10 = const 0
-  jump b1(v10)
-b1(v11: I64):
-  v12 = array.len v9
-  v13 = icmp.slt v11, v12
-  br v13, b2, b3
+  v4 = call.runtime str_lit(v3)
+  v5 = box.ptr v4
+  v6 = const :"y"
+  v7 = box.ptr v6
+  v8 = const 3
+  v9 = const 5
+  v10 = call.runtime array_new(v8, v9)
+  array.init v10, 0, v2
+  array.init v10, 1, v5
+  array.init v10, 2, v7
+  v11 = const 0
+  jump b1(v11)
+b1(v12: I64):
+  v13 = array.len v10
+  v14 = icmp.slt v12, v13
+  br v14, b2, b3
 b2:
-  v14 = array.get v9, v11
-  call.runtime puts_tagged(v14)
-  v15 = const 1
-  v16 = iadd.nsw v11, v15
-  jump b1(v16)
+  v15 = array.get v10, v12
+  call.runtime puts_tagged(v15)
+  v16 = const 1
+  v17 = iadd.nsw v12, v16
+  jump b1(v17)
 b3:
-  v17 = const 2
-  v18 = array.len v9
-  v19 = const 0
-  v20 = icmp.slt v17, v19
-  br v20, b4, b5
+  v18 = const 2
+  v19 = array.len v10
+  v20 = const 0
+  v21 = icmp.slt v18, v20
+  br v21, b4, b5
 b4:
-  v21 = iadd.nsw v17, v18
-  jump b6(v21)
+  v22 = iadd.nsw v18, v19
+  jump b6(v22)
 b5:
-  jump b6(v17)
-b6(v22: I64):
-  v23 = icmp.ult v22, v18
-  br v23, b7, b8
+  jump b6(v18)
+b6(v23: I64):
+  v24 = icmp.ult v23, v19
+  br v24, b7, b8
 b7:
-  v24 = array.get v9, v22
-  jump b9(v24)
-b8:
-  v25 = const nil
+  v25 = array.get v10, v23
   jump b9(v25)
-b9(v26: Tagged):
-  call.runtime puts_tagged(v26)
-  v27 = const 0
-  v28 = const "z"
-  v29 = box.ptr v28
-  v30 = array.len v9
-  v31 = icmp.ult v27, v30
-  br v31, b10, b11
+b8:
+  v26 = const nil
+  jump b9(v26)
+b9(v27: Tagged):
+  call.runtime puts_tagged(v27)
+  v28 = const 0
+  v29 = const "z"
+  v30 = call.runtime str_lit(v29)
+  v31 = box.ptr v30
+  v32 = array.len v10
+  v33 = icmp.ult v28, v32
+  br v33, b10, b11
 b10:
-  array.set v9, v27, v29
+  array.set v10, v28, v31
   jump b18
 b11:
-  v32 = icmp.eq v27, v30
-  br v32, b12, b13
+  v34 = icmp.eq v28, v32
+  br v34, b12, b13
 b12:
-  array.push v9, v29
+  array.push v10, v31
   jump b17
 b13:
-  v33 = const 0
-  v34 = icmp.slt v27, v33
-  br v34, b14, b15
+  v35 = const 0
+  v36 = icmp.slt v28, v35
+  br v36, b14, b15
 b14:
-  v35 = iadd.nsw v27, v30
-  v36 = icmp.ult v35, v30
-  br v36, b16, b15
+  v37 = iadd.nsw v28, v32
+  v38 = icmp.ult v37, v32
+  br v38, b16, b15
 b15:
-  v37 = const 0
-  v38 = const s1
-  v39 = call.runtime array_slot(v9, v27, v37, v38)
-  slot.set v39, v29
+  v39 = const 0
+  v40 = const s1
+  v41 = call.runtime array_slot(v10, v28, v39, v40)
+  slot.set v41, v31
   jump b17
 b16:
-  array.set v9, v35, v29
+  array.set v10, v37, v31
   jump b17
 b17:
   jump b18
 b18:
-  v40 = const 0
-  v41 = array.len v9
   v42 = const 0
-  v43 = icmp.slt v40, v42
-  br v43, b19, b20
+  v43 = array.len v10
+  v44 = const 0
+  v45 = icmp.slt v42, v44
+  br v45, b19, b20
 b19:
-  v44 = iadd.nsw v40, v41
-  jump b21(v44)
+  v46 = iadd.nsw v42, v43
+  jump b21(v46)
 b20:
-  jump b21(v40)
-b21(v45: I64):
-  v46 = icmp.ult v45, v41
-  br v46, b22, b23
+  jump b21(v42)
+b21(v47: I64):
+  v48 = icmp.ult v47, v43
+  br v48, b22, b23
 b22:
-  v47 = array.get v9, v45
-  jump b24(v47)
+  v49 = array.get v10, v47
+  jump b24(v49)
 b23:
-  v48 = const nil
-  jump b24(v48)
-b24(v49: Tagged):
-  call.runtime puts_tagged(v49)
-  v50 = const "a"
-  v51 = const nil
-  v52 = const "c"
-  v53 = const 3
-  v54 = const 5
-  v55 = call.runtime array_new(v53, v54)
-  array.init v55, 0, v50
-  array.init v55, 1, v51
-  array.init v55, 2, v52
-  v56 = array.len v55
-  call.runtime puts_i64(v56)
-  v57 = const 1
-  v58 = array.len v55
-  v59 = const 0
-  v60 = icmp.slt v57, v59
-  br v60, b25, b26
+  v50 = const nil
+  jump b24(v50)
+b24(v51: Tagged):
+  call.runtime puts_tagged(v51)
+  v52 = const "a"
+  v53 = call.runtime str_lit(v52)
+  v54 = const nil
+  v55 = const "c"
+  v56 = call.runtime str_lit(v55)
+  v57 = const 3
+  v58 = const 5
+  v59 = call.runtime array_new(v57, v58)
+  array.init v59, 0, v53
+  array.init v59, 1, v54
+  array.init v59, 2, v56
+  v60 = array.len v59
+  call.runtime puts_i64(v60)
+  v61 = const 1
+  v62 = array.len v59
+  v63 = const 0
+  v64 = icmp.slt v61, v63
+  br v64, b25, b26
 b25:
-  v61 = iadd.nsw v57, v58
-  jump b27(v61)
+  v65 = iadd.nsw v61, v62
+  jump b27(v65)
 b26:
-  jump b27(v57)
-b27(v62: I64):
-  v63 = icmp.ult v62, v58
-  br v63, b28, b29
+  jump b27(v61)
+b27(v66: I64):
+  v67 = icmp.ult v66, v62
+  br v67, b28, b29
 b28:
-  v64 = array.get v55, v62
-  jump b30(v64)
+  v68 = array.get v59, v66
+  jump b30(v68)
 b29:
-  v65 = const nil
-  jump b30(v65)
-b30(v66: Ptr):
-  v67 = isnil v66
-  call.runtime puts_bool(v67)
-  v68 = const 1
-  v69 = const "one"
-  v70 = tuple (v68, v69)
-  v71 = v70.0
-  v72 = v70.1
-  call.runtime puts_i64(v71)
-  call.runtime puts_str(v72)
+  v69 = const nil
+  jump b30(v69)
+b30(v70: Ptr):
+  v71 = isnil v70
+  call.runtime puts_bool(v71)
+  v72 = const 1
+  v73 = const "one"
+  v74 = call.runtime str_lit(v73)
+  v75 = tuple (v72, v74)
+  v76 = v75.0
+  v77 = v75.1
+  call.runtime puts_i64(v76)
+  call.runtime puts_str(v77)
   ret
 s0: tests/programs/tuple_fallback.rb:8 <main>
 s1: tests/programs/tuple_fallback.rb:14 <main>
@@ -154,18 +159,20 @@ b0:
   v0 = const 1
   v1 = box.int v0
   v2 = const "a"
-  v3 = box.ptr v2
-  v4 = const 2
-  v5 = const 5
-  v6 = call.runtime array_new(v4, v5)
-  array.init v6, 0, v1
-  array.init v6, 1, v3
-  v7 = const 2
-  v8 = box.int v7
-  array.push v6, v8
-  v9 = const "b"
-  v10 = box.ptr v9
-  array.push v6, v10
-  v11 = array.len v6
-  ret v11
+  v3 = call.runtime str_lit(v2)
+  v4 = box.ptr v3
+  v5 = const 2
+  v6 = const 5
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v1
+  array.init v7, 1, v4
+  v8 = const 2
+  v9 = box.int v8
+  array.push v7, v9
+  v10 = const "b"
+  v11 = call.runtime str_lit(v10)
+  v12 = box.ptr v11
+  array.push v7, v12
+  v13 = array.len v7
+  ret v13
 }
