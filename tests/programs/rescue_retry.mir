@@ -27,7 +27,7 @@ b5:
   v11 = const "flaky"
   v13 = const 1
   v14 = const 40
-  v15 = const 119
+  v15 = const 125
   v16 = const class [0, 1, 2]
   v17 = call.runtime alloc(v14, v15, v16)
   ivar.set v17, 16, v11
@@ -46,7 +46,7 @@ b9:
   jump b15
 b10:
   v21 = exc.class
-  v22 = const 119
+  v22 = const 125
   v23 = const 2
   v24 = isub.wrap v21, v22
   v25 = icmp.ult v24, v23

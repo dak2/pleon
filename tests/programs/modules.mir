@@ -3,7 +3,7 @@ b0:
   v0 = const "ada"
   v1 = call.runtime str_lit(v0)
   v2 = const 24
-  v3 = const 60
+  v3 = const 66
   v4 = const class [0]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -13,7 +13,7 @@ b0:
   v7 = const "bob"
   v8 = call.runtime str_lit(v7)
   v9 = const 24
-  v10 = const 60
+  v10 = const 66
   v11 = const class [0]
   v12 = call.runtime alloc(v9, v10, v11)
   site.set s1
@@ -23,14 +23,14 @@ b0:
   v14 = call f3(v12, v13)
   call.runtime puts_str(v14)
   v15 = const 16
-  v16 = const 61
+  v16 = const 67
   v17 = const class []
   v18 = call.runtime alloc(v15, v16, v17)
   site.set s3
   v19 = call f1(v18)
   call.runtime puts_str(v19)
   v20 = const 16
-  v21 = const 62
+  v21 = const 68
   v22 = const class []
   v23 = call.runtime alloc(v20, v21, v22)
   site.set s4
@@ -39,7 +39,7 @@ b0:
   v25 = const "eve"
   v26 = call.runtime str_lit(v25)
   v27 = const 24
-  v28 = const 60
+  v28 = const 66
   v29 = const class [0]
   v30 = call.runtime alloc(v27, v28, v29)
   site.set s5
@@ -47,14 +47,14 @@ b0:
   v31 = call f7(v30)
   call.runtime puts_str(v31)
   v32 = const 16
-  v33 = const 61
+  v33 = const 67
   v34 = const class []
   v35 = call.runtime alloc(v32, v33, v34)
   site.set s6
   v36 = call f7(v35)
   call.runtime puts_str(v36)
   v37 = const 16
-  v38 = const 62
+  v38 = const 68
   v39 = const class []
   v40 = call.runtime alloc(v37, v38, v39)
   site.set s7

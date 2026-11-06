@@ -3,7 +3,7 @@ b0:
   v0 = const nil
   v1 = const 0
   v2 = const 40
-  v3 = const 109
+  v3 = const 115
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
@@ -19,7 +19,7 @@ b0(v0: Ptr):
   v1 = const "oops"
   v3 = const 1
   v4 = const 40
-  v5 = const 136
+  v5 = const 142
   v6 = const class [0, 1, 2]
   v7 = call.runtime alloc(v4, v5, v6)
   ivar.set v7, 16, v1

@@ -40,7 +40,7 @@ b9:
   jump b14
 b10:
   v12 = exc.class
-  v13 = const 119
+  v13 = const 125
   v14 = const 2
   v15 = isub.wrap v12, v13
   v16 = icmp.ult v15, v14
@@ -58,7 +58,7 @@ b14:
   jump b19
 b15:
   v19 = exc.class
-  v20 = const 116
+  v20 = const 122
   v21 = const 1
   v22 = isub.wrap v19, v20
   v23 = icmp.ult v22, v21
@@ -90,7 +90,7 @@ b21:
   jump b29
 b22:
   v33 = exc.class
-  v34 = const 115
+  v34 = const 121
   v35 = const 2
   v36 = isub.wrap v33, v34
   v37 = icmp.ult v36, v35
@@ -119,7 +119,7 @@ b29:
   jump b37
 b30:
   v43 = exc.class
-  v44 = const 105
+  v44 = const 111
   v45 = const 38
   v46 = isub.wrap v43, v44
   v47 = icmp.ult v46, v45
@@ -156,7 +156,7 @@ b37:
   v57 = call.runtime str_lit(v56)
   v58 = const 1
   v59 = const 40
-  v60 = const 115
+  v60 = const 121
   v61 = const class [0, 1, 2]
   v62 = call.runtime alloc(v59, v60, v61)
   ivar.set v62, 16, v57
@@ -169,7 +169,7 @@ b39:
   unreachable
 b40:
   v64 = exc.class
-  v65 = const 115
+  v65 = const 121
   v66 = const 2
   v67 = isub.wrap v64, v65
   v68 = icmp.ult v67, v66
@@ -208,7 +208,7 @@ b1:
   v6 = call.runtime strbuf_finish(v5)
   v7 = const 1
   v8 = const 40
-  v9 = const 116
+  v9 = const 122
   v10 = const class [0, 1, 2]
   v11 = call.runtime alloc(v8, v9, v10)
   ivar.set v11, 16, v6
@@ -232,7 +232,7 @@ b7:
   v16 = const "too small"
   v18 = const 1
   v19 = const 40
-  v20 = const 119
+  v20 = const 125
   v21 = const class [0, 1, 2]
   v22 = call.runtime alloc(v19, v20, v21)
   ivar.set v22, 16, v16
@@ -262,7 +262,7 @@ b2:
   jump b10(v1)
 b3:
   v3 = exc.class
-  v4 = const 115
+  v4 = const 121
   v5 = const 2
   v6 = isub.wrap v3, v4
   v7 = icmp.ult v6, v5
@@ -271,7 +271,7 @@ b4:
   v8 = call.runtime exc_take()
   jump b8
 b5:
-  v9 = const 119
+  v9 = const 125
   v10 = const 2
   v11 = isub.wrap v3, v9
   v12 = icmp.ult v11, v10

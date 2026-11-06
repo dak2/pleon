@@ -1,0 +1,126 @@
+fn main {
+b0:
+  v0 = const 32
+  v1 = const 52
+  v2 = const class [0, 1]
+  v3 = call.runtime alloc(v0, v1, v2)
+  site.set s0
+  call f1(v3)
+  v4 = const 32
+  v5 = const 52
+  v6 = const class [0, 1]
+  v7 = call.runtime alloc(v4, v5, v6)
+  site.set s1
+  call f1(v7)
+  site.set s2
+  v8 = call f2(v3)
+  call.runtime puts_str(v8)
+  site.set s3
+  v9 = call f2(v7)
+  call.runtime puts_str(v9)
+  v10 = const 24
+  v11 = const 53
+  v12 = const class [0]
+  v13 = call.runtime alloc(v10, v11, v12)
+  site.set s4
+  call f4(v13)
+  v14 = call f3(v13)
+  v15 = const "!"
+  v17 = const s5
+  call.runtime str_append(v14, v15, v17)
+  v18 = const 24
+  v19 = const 53
+  v20 = const class [0]
+  v21 = call.runtime alloc(v18, v19, v20)
+  site.set s6
+  call f4(v21)
+  v22 = call f3(v21)
+  call.runtime puts_str(v22)
+  v23 = const 24
+  v24 = const 55
+  v25 = const class [0]
+  v26 = call.runtime alloc(v23, v24, v25)
+  site.set s7
+  call f5(v26)
+  site.set s8
+  v27 = call f6(v26)
+  v28 = const "!"
+  v30 = const s8
+  call.runtime str_append(v27, v28, v30)
+  v31 = const 24
+  v32 = const 55
+  v33 = const class [0]
+  v34 = call.runtime alloc(v31, v32, v33)
+  site.set s9
+  call f5(v34)
+  v35 = call f6(v34)
+  call.runtime puts_str(v35)
+  v36 = const 24
+  v37 = const 57
+  v38 = const class [0]
+  v39 = call.runtime alloc(v36, v37, v38)
+  site.set s10
+  call f7(v39)
+  ret
+s0: tests/programs/ivar_static_literal.rb:13 <main>
+s1: tests/programs/ivar_static_literal.rb:14 <main>
+s2: tests/programs/ivar_static_literal.rb:15 <main>
+s3: tests/programs/ivar_static_literal.rb:16 <main>
+s4: tests/programs/ivar_static_literal.rb:47 <main>
+s5: tests/programs/ivar_static_literal.rb:48 <main>
+s6: tests/programs/ivar_static_literal.rb:49 <main>
+s7: tests/programs/ivar_static_literal.rb:50 <main>
+s8: tests/programs/ivar_static_literal.rb:51 <main>
+s9: tests/programs/ivar_static_literal.rb:52 <main>
+s10: tests/programs/ivar_static_literal.rb:53 <main>
+}
+fn IslTagged#initialize {
+b0(v0: Ptr):
+  v1 = const "n"
+  ivar.set v0, 16, v1
+  v3 = const "box"
+  v4 = call.runtime str_lit(v3)
+  ivar.set v0, 24, v4
+  ret
+}
+fn IslTagged#grow {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  v2 = const "!"
+  v4 = const s0
+  call.runtime str_append(v1, v2, v4)
+  v5 = ivar.get v0, 24
+  ret v5
+s0: tests/programs/ivar_static_literal.rb:8 IslTagged#grow
+}
+fn IslReader#shown {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn IslReader#initialize {
+b0(v0: Ptr):
+  v1 = const "r"
+  v2 = call.runtime str_lit(v1)
+  ivar.set v0, 16, v2
+  ret
+}
+fn IslParent#initialize {
+b0(v0: Ptr):
+  v1 = const "p"
+  v2 = call.runtime str_lit(v1)
+  ivar.set v0, 16, v2
+  ret
+}
+fn IslChild#kind {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn IslUnread#initialize {
+b0(v0: Ptr):
+  v1 = const "u"
+  v2 = call.runtime str_lit(v1)
+  ivar.set v0, 16, v2
+  ret
+}

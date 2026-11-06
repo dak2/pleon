@@ -1,0 +1,33 @@
+class IslTagged
+  @tag: String
+  @name: String
+
+  def initialize: () -> void
+  def grow: () -> String
+end
+
+class IslReader
+  @shown: String
+
+  attr_reader shown: String
+  def initialize: () -> void
+end
+
+class IslParent
+  @kind: String
+
+  def initialize: () -> void
+end
+
+class IslChild < IslParent
+  def kind: () -> String
+end
+
+class IslUnread
+  @note: String
+
+  def initialize: () -> void
+end
+
+class IslUnreadChild < IslUnread
+end

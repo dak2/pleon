@@ -96,7 +96,7 @@ b0:
   v67 = const 0
   v68 = const 0
   v69 = const 32
-  v70 = const 69
+  v70 = const 75
   v71 = const class []
   v72 = call.runtime alloc(v69, v70, v71)
   site.set s13
@@ -107,7 +107,7 @@ b0:
   v75 = const 0
   v76 = const 2
   v77 = const 32
-  v78 = const 69
+  v78 = const 75
   v79 = const class []
   v80 = call.runtime alloc(v77, v78, v79)
   site.set s14
@@ -118,7 +118,7 @@ b0:
   v83 = const 2
   v84 = const 3
   v85 = const 32
-  v86 = const 69
+  v86 = const 75
   v87 = const class []
   v88 = call.runtime alloc(v85, v86, v87)
   site.set s15
@@ -133,7 +133,7 @@ b0:
   v95 = const 0
   v96 = const 0
   v97 = const 32
-  v98 = const 69
+  v98 = const 75
   v99 = const class []
   v100 = call.runtime alloc(v97, v98, v99)
   site.set s16
@@ -148,7 +148,7 @@ b0:
   v107 = const 0
   v108 = const 0
   v109 = const 32
-  v110 = const 69
+  v110 = const 75
   v111 = const class []
   v112 = call.runtime alloc(v109, v110, v111)
   site.set s17
@@ -452,7 +452,7 @@ b6(v8: I64):
   v13 = iadd.ovf v12, v8 else b7
   v14 = const 3
   v15 = const 32
-  v16 = const 69
+  v16 = const 75
   v17 = const class []
   v18 = call.runtime alloc(v15, v16, v17)
   site.set s1
