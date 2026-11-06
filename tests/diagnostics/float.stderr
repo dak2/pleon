@@ -1,3 +1,2 @@
-tests/diagnostics/float.rb:1:5: error: branches have different types: Integer and Float
 tests/diagnostics/float.rb:7:6: error: `[Float, nil]` is not supported
 tests/diagnostics/float.rb:8:16: error: `Math.sqrt` expects Float or Integer, got String

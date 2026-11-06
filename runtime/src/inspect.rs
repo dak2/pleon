@@ -2,10 +2,11 @@ use core::fmt::Write as _;
 
 use crate::prelude::*;
 use crate::{
-    ByteSink, CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE, CLASS_STRING,
-    CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT,
-    ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, Header, KEY_INT, KEY_SHIFT, KEY_TUPLE, RArray, RHash,
-    RInteger, RString, StringObj, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE, format_float,
+    ByteSink, CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE,
+    CLASS_STRING, CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT,
+    ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLONUM_MASK, Header, KEY_INT, KEY_SHIFT,
+    KEY_TUPLE, RArray, RFloat, RHash, RInteger, RString, StringObj, TAG_FALSE, TAG_FLONUM, TAG_INT,
+    TAG_NIL, TAG_TRUE, format_float, from_flonum,
 };
 
 const INITIAL_CAPACITY: usize = 64;
@@ -54,6 +55,9 @@ unsafe fn tagged(out: &mut Vec<u8>, value: u64) {
         v if v & TAG_INT != 0 => {
             out.extend_from_slice(itoa::Buffer::new().format(v as i64 >> 1).as_bytes());
         }
+        v if v & FLONUM_MASK == TAG_FLONUM => {
+            out.extend_from_slice(format_float(from_flonum(v)).as_bytes());
+        }
         // SAFETY: any other word is a live object.
         v => unsafe { object(out, v as usize as *const Header) },
     }
@@ -73,6 +77,9 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
             CLASS_INTEGER => {
                 let v = (*obj.cast::<RInteger>()).value;
                 out.extend_from_slice(itoa::Buffer::new().format(v).as_bytes());
+            }
+            CLASS_FLOAT => {
+                out.extend_from_slice(format_float((*obj.cast::<RFloat>()).value).as_bytes());
             }
             CLASS_ARRAY => array(out, obj.cast()),
             CLASS_HASH => hash(out, obj.cast()),

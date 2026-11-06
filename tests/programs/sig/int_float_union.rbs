@@ -1,0 +1,6 @@
+class Object
+  private
+
+  def scaled: (Integer | Float x) -> Integer
+  def half: (Integer | Float x) -> (Integer | Float)
+end

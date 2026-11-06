@@ -11,7 +11,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::prelude::*;
 use crate::{
-    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_SHIFT, FLAG_STATIC, Header, RArray,
+    CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_SHIFT, FLAG_STATIC,
+    Header, RArray,
 };
 
 pub const FLAG_MARK: u32 = 4;
@@ -442,7 +443,7 @@ impl Heap {
         // SAFETY: the object is live, and its class says where its pointers are.
         unsafe {
             match (*obj).class_id {
-                CLASS_STRING | CLASS_INTEGER => {}
+                CLASS_STRING | CLASS_INTEGER | CLASS_FLOAT => {}
                 CLASS_HASH => crate::hash::objects(obj.cast(), |p| self.mark(p)),
                 CLASS_ARRAY => {
                     let arr = obj.cast::<RArray>();

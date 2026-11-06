@@ -28,8 +28,9 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
-    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, Header, RArray,
-    RHash, RInteger, RString, TAG_FALSE, TAG_INT, TAG_NIL, TAG_TRUE,
+    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_STATIC, FLONUM_MASK,
+    FLONUM_ZERO, Header, RArray, RFloat, RHash, RInteger, RString, TAG_FALSE, TAG_FLONUM, TAG_INT,
+    TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -2073,6 +2074,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::Box { dst, val, from } => {
                 let v = match from {
                     Boxed::Int => self.box_int(*val)?,
+                    Boxed::Float => self.box_float(*val)?,
                     Boxed::Bool => {
                         let bd = self.b();
                         let b = bd
@@ -2096,6 +2098,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let bd = self.b();
                 let out: BasicValueEnum = match to {
                     Boxed::Int => self.unbox_int(v)?.into(),
+                    Boxed::Float => self.unbox_float(v)?.into(),
                     Boxed::Bool => {
                         let t = i64t.const_int(TAG_TRUE, false);
                         let c = bd
@@ -2624,14 +2627,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     _ => None,
                 };
                 if let Some((w_then, w_else)) = weights {
-                    let i32t = ctx.i32_type();
-                    let weights = ctx.metadata_node(&[
-                        ctx.metadata_string("branch_weights").into(),
-                        i32t.const_int(w_then, false).into(),
-                        i32t.const_int(w_else, false).into(),
-                    ]);
-                    br.set_metadata(weights, ctx.get_kind_id("prof"))
-                        .map_err(err)?;
+                    self.set_weights(br, w_then, w_else)?;
                 }
             }
             Inst::ExcPending { dst } => {
@@ -3233,6 +3229,146 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(phi.as_basic_value().into_int_value())
     }
 
+    fn set_weights(
+        &self,
+        br: InstructionValue<'ctx>,
+        w_then: u64,
+        w_else: u64,
+    ) -> Result<(), String> {
+        let ctx = self.unit.ctx;
+        let i32t = ctx.i32_type();
+        let weights = ctx.metadata_node(&[
+            ctx.metadata_string("branch_weights").into(),
+            i32t.const_int(w_then, false).into(),
+            i32t.const_int(w_else, false).into(),
+        ]);
+        br.set_metadata(weights, ctx.get_kind_id("prof"))
+            .map_err(err)
+    }
+
+    // Not a heap object for most Floats: those in the flonum range are
+    // rotated into the tagged word inline, as `pleon_abi::flonum` does.
+    fn box_float(&mut self, val: Value) -> Result<IntValue<'ctx>, String> {
+        let x = self.float(val)?;
+        let ctx = self.unit.ctx;
+        let i64t = ctx.i64_type();
+        let c = |n: u64| i64t.const_int(n, false);
+        let (fast, slow) = (
+            self.after("flonum")?,
+            ctx.append_basic_block(self.func, "box_float"),
+        );
+        let join = ctx.append_basic_block(self.func, "tagged");
+        let bd = self.b();
+        let bits = bd
+            .build_bit_cast(x, i64t, "")
+            .map_err(err)?
+            .into_int_value();
+        let top = bd.build_right_shift(bits, c(60), false, "").map_err(err)?;
+        let top = bd.build_and(top, c(7), "").map_err(err)?;
+        let top = bd.build_int_sub(top, c(3), "").map_err(err)?;
+        let top = bd.build_and(top, c(!1), "").map_err(err)?;
+        let in_range = bd
+            .build_int_compare(IntPredicate::EQ, top, c(0), "")
+            .map_err(err)?;
+        let odd = bd
+            .build_int_compare(IntPredicate::NE, bits, c(0x3000_0000_0000_0000), "")
+            .map_err(err)?;
+        let in_range = bd.build_and(in_range, odd, "").map_err(err)?;
+        let zero = bd
+            .build_int_compare(IntPredicate::EQ, bits, c(0), "")
+            .map_err(err)?;
+        let fits = bd.build_or(in_range, zero, "").map_err(err)?;
+        let br = bd.build_conditional_branch(fits, fast, slow).map_err(err)?;
+        self.set_weights(br, EXC_WEIGHT, 1)?;
+        let bd = self.b();
+        bd.position_at_end(fast);
+        let hi = bd.build_left_shift(bits, c(3), "").map_err(err)?;
+        let lo = bd.build_right_shift(bits, c(61), false, "").map_err(err)?;
+        let rot = bd.build_or(hi, lo, "").map_err(err)?;
+        let rot = bd.build_and(rot, c(!1), "").map_err(err)?;
+        let rot = bd.build_or(rot, c(TAG_FLONUM), "").map_err(err)?;
+        let tagged = bd
+            .build_select(zero, c(FLONUM_ZERO), rot, "")
+            .map_err(err)?
+            .into_int_value();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(slow);
+        let f = self.unit.runtime(RuntimeFn::BoxFloat);
+        let bd = self.b();
+        let boxed = bd.build_call(f, &[x.into()], "").map_err(err)?;
+        let boxed = boxed
+            .try_as_basic_value()
+            .basic()
+            .ok_or("box_float returned void")?;
+        let boxed = bd
+            .build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
+            .map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(i64t, "").map_err(err)?;
+        phi.add_incoming(&[(&tagged, fast), (&boxed, slow)]);
+        Ok(phi.as_basic_value().into_int_value())
+    }
+
+    fn unbox_float(&mut self, v: IntValue<'ctx>) -> Result<FloatValue<'ctx>, String> {
+        let ctx = self.unit.ctx;
+        let (i64t, f64t) = (ctx.i64_type(), ctx.f64_type());
+        let c = |n: u64| i64t.const_int(n, false);
+        let (flonum, boxed) = (
+            self.after("flonum")?,
+            ctx.append_basic_block(self.func, "boxed"),
+        );
+        let join = ctx.append_basic_block(self.func, "float");
+        let bd = self.b();
+        let low = bd.build_and(v, c(FLONUM_MASK), "").map_err(err)?;
+        let is_flonum = bd
+            .build_int_compare(IntPredicate::EQ, low, c(TAG_FLONUM), "")
+            .map_err(err)?;
+        let br = bd
+            .build_conditional_branch(is_flonum, flonum, boxed)
+            .map_err(err)?;
+        self.set_weights(br, EXC_WEIGHT, 1)?;
+        let bd = self.b();
+        bd.position_at_end(flonum);
+        let sign = bd.build_right_shift(v, c(63), false, "").map_err(err)?;
+        let two = bd.build_int_sub(c(2), sign, "").map_err(err)?;
+        let body = bd.build_and(v, c(!FLONUM_MASK), "").map_err(err)?;
+        let w = bd.build_or(two, body, "").map_err(err)?;
+        let lo = bd.build_right_shift(w, c(3), false, "").map_err(err)?;
+        let hi = bd.build_left_shift(w, c(61), "").map_err(err)?;
+        let bits = bd.build_or(lo, hi, "").map_err(err)?;
+        let zero = bd
+            .build_int_compare(IntPredicate::EQ, v, c(FLONUM_ZERO), "")
+            .map_err(err)?;
+        let bits = bd
+            .build_select(zero, c(0), bits, "")
+            .map_err(err)?
+            .into_int_value();
+        let small = bd
+            .build_bit_cast(bits, f64t, "")
+            .map_err(err)?
+            .into_float_value();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(boxed);
+        let p = bd
+            .build_int_to_ptr(v, self.unit.ptr().into_pointer_type(), "")
+            .map_err(err)?;
+        let at = self.field_ptr(p, offset_of!(RFloat, value))?;
+        let bd = self.b();
+        let big = bd.build_load(f64t, at, "").map_err(err)?;
+        let (kind, empty) = self.unit.invariant_load;
+        big.as_instruction_value()
+            .ok_or("float load is not an instruction")?
+            .set_metadata(empty, kind)
+            .map_err(err)?;
+        let big = big.into_float_value();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(f64t, "").map_err(err)?;
+        phi.add_incoming(&[(&small, flonum), (&big, boxed)]);
+        Ok(phi.as_basic_value().into_float_value())
+    }
+
     fn truthy(&self, v: Value) -> Result<IntValue<'ctx>, String> {
         let v = self.int(v)?;
         self.b()
@@ -3296,8 +3432,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let ctx = self.unit.ctx;
         let (_, empty) = self.unit.invariant_load;
         let align = ctx.metadata_node(&[ctx.i64_type().const_int(8, false).into()]);
-        load.set_metadata(empty, ctx.get_kind_id("noundef")).map_err(err)?;
-        load.set_metadata(align, ctx.get_kind_id("align")).map_err(err)?;
+        load.set_metadata(empty, ctx.get_kind_id("noundef"))
+            .map_err(err)?;
+        load.set_metadata(align, ctx.get_kind_id("align"))
+            .map_err(err)?;
         Ok(())
     }
 

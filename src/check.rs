@@ -160,6 +160,8 @@ impl MethodId {
     pub const PROCESS_CLOCK_GETTIME: MethodId = MethodId(123);
     pub const FLOAT_ROUND_DIGITS: MethodId = MethodId(124);
     pub const ARRAY_SORT_BY: MethodId = MethodId(125);
+    pub const INTEGER_TO_I: MethodId = MethodId(127);
+    pub const FLOAT_TO_F: MethodId = MethodId(128);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -243,6 +245,8 @@ impl MethodId {
                 | M::STREAM_WRITE
                 | M::FLOAT_ROUND_DIGITS
                 | M::INTEGER_TO_F
+                | M::INTEGER_TO_I
+                | M::FLOAT_TO_F
                 | M::SYMBOL_EQ
                 | M::SYMBOL_NE
                 | M::SYMBOL_TO_S
@@ -541,6 +545,8 @@ const BUILTINS: &[Builtin] = &[
     unary(Ty::Float, "round", MethodId::FLOAT_ROUND, Ty::Int, None),
     unary(Ty::Float, "abs", MethodId::FLOAT_ABS, Ty::Float, None),
     unary(Ty::Int, "to_f", MethodId::INTEGER_TO_F, Ty::Float, None),
+    unary(Ty::Int, "to_i", MethodId::INTEGER_TO_I, Ty::Int, None),
+    unary(Ty::Float, "to_f", MethodId::FLOAT_TO_F, Ty::Float, None),
     builtin_row(
         Some(Ty::Symbol),
         "==",
@@ -974,6 +980,7 @@ pub struct UnionArms(pub Box<[UnionArm]>);
 pub struct UnionArm {
     pub class: (u32, u32),
     pub method: MethodId,
+    pub overload: u32,
     pub slot: Option<u32>,
     pub ret: Ty,
 }
@@ -4138,6 +4145,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             arms.push(UnionArm {
                 class: (class.runtime_id, class.subtree_end),
                 method,
+                overload: 0,
                 slot,
                 ret: decl.sig.ret.clone(),
             });
@@ -4167,6 +4175,70 @@ impl<'a, 'u> Checker<'a, 'u> {
         let resolution = Resolution {
             method: arms[0].method,
             overload: 0,
+            sig,
+            arms: Some(Box::new(UnionArms(arms.into()))),
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ret)
+    }
+
+    // Not a branch per class: an `Integer | Float` receiver runs the Integer
+    // or the Float builtin, each taking the same argument types.
+    fn numeric_call(
+        &mut self,
+        site: &CallSite<'_, '_>,
+        members: &[Ty],
+        arg_tys: SmallVec<[Option<Ty>; 1]>,
+    ) -> Option<Ty> {
+        let env = self.env;
+        let (node, name) = (site.node, site.name);
+        let recv = env.ruby_name(&Ty::Union(members.into()));
+        if let Some(t) = arg_tys.iter().flatten().find(|t| matches!(t, Ty::Union(_))) {
+            let msg = format!("`{name}` on {recv} cannot take {} yet", env.ruby_name(t));
+            return self.error(node, msg);
+        }
+        let first = arg_tys.first().cloned().flatten();
+        let mut arms: Vec<UnionArm> = Vec::with_capacity(2);
+        let mut params = None;
+        for m in members {
+            let row = builtin(Some(m), name, first.as_ref()).filter(|b| b.param == first);
+            let Some(b) = row else {
+                let arg = first
+                    .as_ref()
+                    .map(|t| format!(" with {}", env.ruby_name(t)));
+                let msg = format!(
+                    "undefined method `{name}`{} for {} in {recv}",
+                    arg.unwrap_or_default(),
+                    env.ruby_name(m)
+                );
+                return self.error(node, msg);
+            };
+            params.get_or_insert(b.param.clone());
+            let id = if *m == Ty::Int {
+                pleon_abi::CLASS_INTEGER
+            } else {
+                pleon_abi::CLASS_FLOAT
+            };
+            arms.push(UnionArm {
+                class: (id, id + 1),
+                method: b.method,
+                overload: b.overload,
+                slot: None,
+                ret: b.ret.clone(),
+            });
+        }
+        let sig = self.sigs.get(params.flatten().as_ref(), &Ty::Nil);
+        if !self.args(node, name, site.args, arg_tys, &sig.params) {
+            return None;
+        }
+        let ret = env.union(arms.iter().map(|a| a.ret.clone()));
+        let sig = Arc::new(FnSig {
+            params: sig.params.clone(),
+            ret: ret.clone(),
+        });
+        let resolution = Resolution {
+            method: arms[0].method,
+            overload: arms[0].overload,
             sig,
             arms: Some(Box::new(UnionArms(arms.into()))),
         };
@@ -4452,6 +4524,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             && (m.iter()).all(|t| matches!(t, Ty::Instance(c, _) if !env.class(*c).module))
         {
             return self.union_call(&site, m, arg_tys);
+        } else if let Some(Ty::Union(m)) = &site.receiver
+            && **m == [Ty::Int, Ty::Float]
+        {
+            return self.numeric_call(&site, m, arg_tys);
         } else if let Some(r @ Ty::Union(m)) = &site.receiver
             && let Some(module) = m.iter().find_map(|t| match t {
                 Ty::Instance(c, _) if env.class(*c).module => Some(&env.class(*c).name),
@@ -6910,8 +6986,13 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     // Not any union: a local that holds nil now and a `T` later, or a `T`
-    // and then a `T?`, is the nil-flow Ruby code writes without annotations.
+    // and then a `T?`, is the nil-flow Ruby code writes without annotations,
+    // and an Integer that a Float is added to is how Ruby code mixes numbers.
     fn nil_join(&self, old: &Ty, new: &Ty) -> Option<Ty> {
+        let numeric = |t: &Ty| t.members().iter().all(|m| matches!(m, Ty::Int | Ty::Float));
+        if numeric(old) && numeric(new) {
+            return Some(self.env.union([old.clone(), new.clone()]));
+        }
         if !old.has_nil() && !new.has_nil() {
             return None;
         }
