@@ -2,3 +2,4 @@ tests/diagnostics/printf.rb:2:1: error: `printf` takes a String literal format y
 tests/diagnostics/printf.rb:3:1: error: `printf` format takes 2 arguments, got 1
 tests/diagnostics/printf.rb:4:16: error: `printf` cannot format String here yet
 tests/diagnostics/printf.rb:5:1: error: `printf` format `%5` is not supported yet
+tests/diagnostics/printf.rb:6:1: error: `printf` format `%あ` is not supported yet

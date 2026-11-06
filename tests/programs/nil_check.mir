@@ -139,7 +139,7 @@ b32:
   unreachable
 b33:
   v59 = exc.class
-  v60 = const 131
+  v60 = const 132
   v61 = const 1
   v62 = isub.wrap v59, v60
   v63 = icmp.ult v62, v61
@@ -185,7 +185,7 @@ b43:
   jump b48
 b44:
   v79 = exc.class
-  v80 = const 131
+  v80 = const 132
   v81 = const 1
   v82 = isub.wrap v79, v80
   v83 = icmp.ult v82, v81
@@ -224,7 +224,7 @@ b53:
   unreachable
 b54:
   v94 = exc.class
-  v95 = const 138
+  v95 = const 139
   v96 = const 1
   v97 = isub.wrap v94, v95
   v98 = icmp.ult v97, v96
@@ -287,7 +287,7 @@ b70(v117: Tagged):
   jump b78
 b71:
   v118 = exc.class
-  v119 = const 138
+  v119 = const 139
   v120 = const 1
   v121 = isub.wrap v118, v119
   v122 = icmp.ult v121, v120
@@ -367,7 +367,7 @@ b92:
   jump b100
 b93:
   v144 = exc.class
-  v145 = const 138
+  v145 = const 139
   v146 = const 1
   v147 = isub.wrap v144, v145
   v148 = icmp.ult v147, v146
@@ -412,7 +412,7 @@ b103:
   unreachable
 b104:
   v160 = exc.class
-  v161 = const 118
+  v161 = const 119
   v162 = const 2
   v163 = isub.wrap v160, v161
   v164 = icmp.ult v163, v162

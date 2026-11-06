@@ -3107,7 +3107,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .map(|a| a.arguments().iter().collect())
                     .unwrap_or_default();
                 let receiver = call.receiver();
-                if receiver.is_none() && name == "printf" && call.block().is_none() {
+                if receiver.is_none()
+                    && name == "printf"
+                    && call.block().is_none()
+                    && self.user_decl(None, "printf").is_none()
+                {
                     self.printf(node, &args)?
                 } else if let Some(f) = front::math_fn(&call) {
                     if call.block().is_some() {
@@ -3519,19 +3523,21 @@ impl<'a, 'u> Checker<'a, 'u> {
             Ok(p) => p,
             Err(msg) => return self.error(node, msg),
         };
-        let wanted = pieces
-            .iter()
-            .filter(|p| !matches!(p, front::Piece::Text(_)));
-        if wanted.clone().count() != args.len() - 1 {
+        let wanted = || {
+            pieces
+                .iter()
+                .filter(|p| !matches!(p, front::Piece::Text(_)))
+        };
+        if wanted().count() != args.len() - 1 {
             let msg = format!(
                 "`printf` format takes {} arguments, got {}",
-                wanted.count(),
+                wanted().count(),
                 args.len() - 1
             );
             return self.error(node, msg);
         }
         let mut params = vec![Ty::String];
-        for (piece, arg) in wanted.zip(&args[1..]) {
+        for (piece, arg) in wanted().zip(&args[1..]) {
             let ty = self.expr(arg, true)?;
             let ok = match piece {
                 front::Piece::Int => ty == Ty::Int,

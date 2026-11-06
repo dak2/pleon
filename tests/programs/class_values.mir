@@ -3,14 +3,14 @@ b0:
   v0 = const "base"
   v1 = const 1
   v2 = const 40
-  v3 = const 114
+  v3 = const 115
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   ivar.set v5, 16, v0
   v6 = const "child"
   v7 = const 1
   v8 = const 40
-  v9 = const 115
+  v9 = const 116
   v10 = const class [0, 1, 2]
   v11 = call.runtime alloc(v8, v9, v10)
   ivar.set v11, 16, v6
@@ -32,15 +32,15 @@ b0:
   v22 = call.runtime strbuf_finish(v21)
   call.runtime puts_str(v22)
   v23 = class.of v11
-  v24 = const 115
+  v24 = const 116
   v25 = icmp.eq v23, v24
   call.runtime puts_bool(v25)
   v26 = class.of v11
-  v27 = const 114
+  v27 = const 115
   v28 = icmp.eq v26, v27
   call.runtime puts_bool(v28)
   v29 = class.of v11
-  v30 = const 114
+  v30 = const 115
   v31 = icmp.ne v29, v30
   call.runtime puts_bool(v31)
   v32 = class.of v5
@@ -58,7 +58,7 @@ b2:
   unreachable
 b3:
   v37 = exc.class
-  v38 = const 114
+  v38 = const 115
   v39 = const 2
   v40 = isub.wrap v37, v38
   v41 = icmp.ult v40, v39
@@ -85,7 +85,7 @@ b7:
   v50 = call.runtime strbuf_finish(v49)
   call.runtime puts_str(v50)
   v51 = class.of v42
-  v52 = const 115
+  v52 = const 116
   v53 = icmp.eq v51, v52
   call.runtime puts_bool(v53)
   call.runtime errinfo_set(v43)
@@ -117,7 +117,7 @@ b12:
   unreachable
 b13:
   v68 = exc.class
-  v69 = const 104
+  v69 = const 105
   v70 = const 38
   v71 = isub.wrap v68, v69
   v72 = icmp.ult v71, v70
@@ -135,7 +135,7 @@ b16:
   call.runtime errinfo_set(v74)
   jump b17(v73)
 b17(v76: Ptr):
-  v77 = const 115
+  v77 = const 116
   v78 = const "RsDbError"
   call.runtime puts_str(v78)
   v79 = class.of v11
@@ -146,23 +146,23 @@ b17(v76: Ptr):
   v83 = icmp.sgt v81, v82
   br v83, b18, b19
 b18:
-  v84 = const 115
+  v84 = const 116
   jump b23(v84)
 b19:
   v85 = const 5
   v86 = icmp.sgt v81, v85
   br v86, b20, b21
 b20:
-  v87 = const 114
+  v87 = const 115
   jump b22(v87)
 b21:
-  v88 = const 115
+  v88 = const 116
   jump b22(v88)
 b22(v89: I64):
   jump b23(v89)
 b23(v90: I64):
   call.runtime puts_class(v90)
-  v91 = const 115
+  v91 = const 116
   v92 = const "RsDbError"
   call.runtime puts_str(v92)
   v93 = const 2
@@ -172,7 +172,7 @@ b24:
   v95 = const "a"
   v96 = const 1
   v97 = const 40
-  v98 = const 115
+  v98 = const 116
   v99 = const class [0, 1, 2]
   v100 = call.runtime alloc(v97, v98, v99)
   ivar.set v100, 16, v95
@@ -182,7 +182,7 @@ b25:
   v102 = const "b"
   v103 = const 1
   v104 = const 40
-  v105 = const 116
+  v105 = const 117
   v106 = const class [0, 1, 2]
   v107 = call.runtime alloc(v104, v105, v106)
   ivar.set v107, 16, v102
@@ -199,7 +199,7 @@ b27:
   v114 = const "a"
   v115 = const 1
   v116 = const 40
-  v117 = const 115
+  v117 = const 116
   v118 = const class [0, 1, 2]
   v119 = call.runtime alloc(v116, v117, v118)
   ivar.set v119, 16, v114
@@ -209,7 +209,7 @@ b28:
   v121 = const "b"
   v122 = const 1
   v123 = const 40
-  v124 = const 116
+  v124 = const 117
   v125 = const class [0, 1, 2]
   v126 = call.runtime alloc(v123, v124, v125)
   ivar.set v126, 16, v121
