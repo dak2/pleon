@@ -6163,9 +6163,21 @@ impl<'a, 'u> Checker<'a, 'u> {
         let Some(key) = name.and_then(|n| self.pending_key(n)) else {
             return false;
         };
-        if !holds_placeholder(elem) {
-            self.give_elem_hint(key, elem.clone());
+        if holds_placeholder(elem) {
+            return true;
         }
+        if self.elem_hints.contains_key(&key) {
+            return true;
+        }
+        // Not `T?` from `a[i]` or `h[k]`: the Array would then never fit an
+        // `Array[T]` it is assigned to, so the read raises like `fetch`.
+        let mut elem = elem.clone();
+        if matches!(want, Ty::Nil) && elem.has_nil() {
+            if let Some(t) = self.element_as_t(arg, || None) {
+                elem = t;
+            }
+        }
+        self.give_elem_hint(key, elem);
         true
     }
 
