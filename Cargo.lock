@@ -426,6 +426,7 @@ version = "0.0.1"
 dependencies = [
  "itoa",
  "libc",
+ "memchr",
  "pleon-abi",
  "smallvec",
 ]
