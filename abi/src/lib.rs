@@ -68,6 +68,10 @@ pub fn array_gap(flags: u32) -> usize {
     (flags >> ARRAY_GAP_SHIFT) as usize
 }
 
+pub const STRIP_BOTH: i64 = 0;
+pub const STRIP_LEFT: i64 = 1;
+pub const STRIP_RIGHT: i64 = 2;
+
 pub const KEY_SHIFT: u32 = 16;
 pub const KEY_INT: u32 = 0;
 pub const KEY_SYMBOL: u32 = 1;

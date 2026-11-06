@@ -152,10 +152,15 @@ pub enum RuntimeFn {
     StrBytes,
     StrMul,
     StrCmp,
+    StrIndex,
+    StrSplit,
+    StrStrip,
+    StrToI,
+    StrAffix,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 104;
+    pub const COUNT: usize = 109;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -263,6 +268,11 @@ impl RuntimeFn {
             RuntimeFn::StrBytes => "pleon_rt_str_bytes",
             RuntimeFn::StrMul => "pleon_rt_str_mul",
             RuntimeFn::StrCmp => "pleon_rt_str_cmp",
+            RuntimeFn::StrIndex => "pleon_rt_str_index",
+            RuntimeFn::StrSplit => "pleon_rt_str_split",
+            RuntimeFn::StrStrip => "pleon_rt_str_strip",
+            RuntimeFn::StrToI => "pleon_rt_str_to_i",
+            RuntimeFn::StrAffix => "pleon_rt_str_affix",
         }
     }
 
@@ -298,6 +308,11 @@ impl RuntimeFn {
             RuntimeFn::StrBytes => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::StrMul => sig(&[Ptr, I64], Some(Ptr)).site(),
             RuntimeFn::StrCmp => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::StrIndex => sig(&[Ptr, Ptr, I64], Some(Tagged)).effects(Effects::ReadOnly),
+            RuntimeFn::StrSplit => sig(&[Ptr, Ptr], Some(Ptr)),
+            RuntimeFn::StrStrip => sig(&[Ptr, I64], Some(Ptr)),
+            RuntimeFn::StrToI => sig(&[Ptr], Some(I64)).site(),
+            RuntimeFn::StrAffix => sig(&[Ptr, Ptr, I64], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
@@ -445,6 +460,9 @@ impl RuntimeFn {
                 | RuntimeFn::StrGetbyteFetch
                 | RuntimeFn::StrSetbyte
                 | RuntimeFn::StrCmp
+                | RuntimeFn::StrIndex
+                | RuntimeFn::StrToI
+                | RuntimeFn::StrAffix
         )
     }
 
@@ -475,6 +493,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrConcat
                 | RuntimeFn::StrDup
                 | RuntimeFn::StrBytes
+                | RuntimeFn::StrSplit
         )
     }
 
@@ -486,7 +505,10 @@ impl RuntimeFn {
             | RuntimeFn::ArrayEq
             | RuntimeFn::StrAppend
             | RuntimeFn::HashInsertStr
-            | RuntimeFn::StrCmp => &[0, 1],
+            | RuntimeFn::StrCmp
+            | RuntimeFn::StrIndex
+            | RuntimeFn::StrSplit
+            | RuntimeFn::StrAffix => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
@@ -513,7 +535,9 @@ impl RuntimeFn {
             | RuntimeFn::StrSetbyte
             | RuntimeFn::StrSlice
             | RuntimeFn::StrBytes
-            | RuntimeFn::StrMul => &[0],
+            | RuntimeFn::StrMul
+            | RuntimeFn::StrStrip
+            | RuntimeFn::StrToI => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::WriteStr => &[1],
@@ -542,6 +566,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrUplus
                 | RuntimeFn::StrUminus
                 | RuntimeFn::StrMul
+                | RuntimeFn::StrStrip
         )
     }
 
@@ -7917,6 +7942,55 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return Some(self.str_lit(part));
             }
+            MethodId::STRING_INDEX => {
+                let start = match operands.get(2) {
+                    Some(&v) => v,
+                    None => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+                };
+                return Some(self.value(Repr::Tagged, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrIndex,
+                    args: smallvec![operands[0], operands[1], start],
+                }));
+            }
+            MethodId::STRING_SPLIT => {
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrSplit,
+                    args: smallvec![operands[0], operands[1]],
+                }));
+            }
+            MethodId::STRING_STRIP | MethodId::STRING_LSTRIP | MethodId::STRING_RSTRIP => {
+                let val = match method {
+                    MethodId::STRING_LSTRIP => pleon_abi::STRIP_LEFT,
+                    MethodId::STRING_RSTRIP => pleon_abi::STRIP_RIGHT,
+                    _ => pleon_abi::STRIP_BOTH,
+                };
+                let side = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+                let part = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrStrip,
+                    args: smallvec![operands[0], side],
+                });
+                return Some(self.str_lit(part));
+            }
+            MethodId::STRING_TO_I => {
+                let args = self.sited(smallvec![operands[0]]);
+                return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrToI,
+                    args,
+                }));
+            }
+            MethodId::STRING_START_WITH | MethodId::STRING_END_WITH => {
+                let val = i64::from(method == MethodId::STRING_END_WITH);
+                let end = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+                return Some(self.value(Repr::I8, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrAffix,
+                    args: smallvec![operands[0], operands[1], end],
+                }));
+            }
             MethodId::STRING_MUL => {
                 let args = self.sited(smallvec![operands[0], operands[1]]);
                 return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -10936,7 +11010,12 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::StrSlice
         | RuntimeFn::StrBytes
         | RuntimeFn::StrMul
-        | RuntimeFn::StrCmp => true,
+        | RuntimeFn::StrCmp
+        | RuntimeFn::StrIndex
+        | RuntimeFn::StrSplit
+        | RuntimeFn::StrStrip
+        | RuntimeFn::StrToI
+        | RuntimeFn::StrAffix => true,
         _ => false,
     }
 }
@@ -11073,6 +11152,11 @@ pub mod tests {
         RuntimeFn::StrBytes,
         RuntimeFn::StrMul,
         RuntimeFn::StrCmp,
+        RuntimeFn::StrIndex,
+        RuntimeFn::StrSplit,
+        RuntimeFn::StrStrip,
+        RuntimeFn::StrToI,
+        RuntimeFn::StrAffix,
     ];
 
     #[test]

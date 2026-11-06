@@ -1,5 +1,7 @@
 use alloc::alloc::Layout;
 
+use pleon_abi::{STRIP_LEFT, STRIP_RIGHT};
+
 use crate::exc::{KIND_ARGUMENT, KIND_FROZEN, KIND_INDEX, KIND_RANGE, raise_kind};
 use crate::prelude::*;
 use crate::{
@@ -373,18 +375,254 @@ pub unsafe extern "C" fn pleon_rt_str_slice(
                 .map_or(bytes.len(), |k| from + k);
             (from, to)
         };
-        let part = &bytes[from..to];
-        // Not a new object here: MIR gives the caller its own when the use needs one.
-        match part {
+        part(s, from, to, &[])
+    }
+}
+
+// Not a new object for an empty or one-ASCII-byte part: MIR gives the
+// caller its own when the use needs one.
+unsafe fn part(
+    s: *const RString,
+    from: usize,
+    to: usize,
+    pins: &[*const Header],
+) -> *const RString {
+    unsafe {
+        let bytes = &RString::bytes(s)[from..to];
+        match bytes {
             [] => return &EMPTY.0,
             [b] if b.is_ascii() => return &crate::kernel::CHARS.0[*b as usize],
             _ => {}
         }
-        if shares_static(s) {
-            return shared(part.as_ptr(), part.len(), (*s).header.flags, &[]);
-        }
-        RString::new(&[part], &[s.cast()])
+        fresh_part(s, from, to, pins)
     }
+}
+
+unsafe fn fresh_part(
+    s: *const RString,
+    from: usize,
+    to: usize,
+    pins: &[*const Header],
+) -> *mut RString {
+    unsafe {
+        let flags = (*s).header.flags;
+        if shares_static(s) {
+            let ptr = (*s).ptr.add(from);
+            return shared(ptr, to - from, flags, pins);
+        }
+        let mut all: SmallPins = SmallPins::new();
+        all.extend_from_slice(pins);
+        all.push(s.cast());
+        let copy = RString::new(&[&RString::bytes(s)[from..to]], &all);
+        if flags & FLAG_ASCII != 0 {
+            (*copy).header.flags |= FLAG_ASCII;
+        }
+        copy
+    }
+}
+
+fn is_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
+unsafe fn lead_count(s: *const RString, upto: usize) -> usize {
+    unsafe {
+        let bytes = RString::bytes(s);
+        if (*s).header.flags & FLAG_ASCII != 0 {
+            return upto;
+        }
+        bytes[..upto].iter().filter(|&&b| b & 0xc0 != 0x80).count()
+    }
+}
+
+/// # Safety
+/// `s` and `t` must be live Strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_index(
+    s: *const RString,
+    t: *const RString,
+    start: i64,
+) -> u64 {
+    unsafe {
+        let (bytes, needle) = (RString::bytes(s), RString::bytes(t));
+        let ascii = (*s).header.flags & FLAG_ASCII != 0;
+        let start = if start == 0 {
+            0
+        } else {
+            let count = if ascii { bytes.len() } else { char_count(s) };
+            let start = if start < 0 {
+                start + count as i64
+            } else {
+                start
+            };
+            if start < 0 || start as usize > count {
+                return crate::TAG_NIL;
+            }
+            start
+        };
+        let from = match ascii {
+            true => start as usize,
+            false => crate::kernel::nth_lead(bytes, start as usize).unwrap_or(bytes.len()),
+        };
+        match memchr::memmem::find(&bytes[from..], needle) {
+            Some(at) => ((lead_count(s, from + at) as u64) << 1) | crate::TAG_INT,
+            None => crate::TAG_NIL,
+        }
+    }
+}
+
+/// # Safety
+/// `s` and `sep` must be live Strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_split(
+    s: *const RString,
+    sep: *const RString,
+) -> *mut crate::RArray {
+    unsafe {
+        let (bytes, pat) = (RString::bytes(s), RString::bytes(sep));
+        let mut cuts: smallvec::SmallVec<[(usize, usize); 8]> = smallvec::SmallVec::new();
+        match pat {
+            b" " => {
+                let mut at = 0;
+                while at < bytes.len() {
+                    while at < bytes.len() && is_space(bytes[at]) {
+                        at += 1;
+                    }
+                    let from = at;
+                    while at < bytes.len() && !is_space(bytes[at]) {
+                        at += 1;
+                    }
+                    if from < at {
+                        cuts.push((from, at));
+                    }
+                }
+            }
+            [] => {
+                let mut from = 0;
+                for at in 1..=bytes.len() {
+                    if at == bytes.len() || bytes[at] & 0xc0 != 0x80 {
+                        cuts.push((from, at));
+                        from = at;
+                    }
+                }
+            }
+            _ => {
+                let mut from = 0;
+                for at in memchr::memmem::find_iter(bytes, pat) {
+                    cuts.push((from, at));
+                    from = at + pat.len();
+                }
+                cuts.push((from, bytes.len()));
+                while cuts.last().is_some_and(|&(a, b)| a == b) {
+                    cuts.pop();
+                }
+            }
+        }
+        let arr = crate::array_pinned(
+            cuts.len() as i64,
+            i64::from(crate::ELEM_STRING),
+            &[s.cast(), sep.cast()],
+        );
+        for (i, &(from, to)) in cuts.iter().enumerate() {
+            let piece = fresh_part(s, from, to, &[arr.cast_const().cast()]);
+            *(*arr).ptr.add(i) = piece as u64;
+            (*arr).len = i as i64 + 1;
+        }
+        arr
+    }
+}
+
+/// # Safety
+/// `s` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_strip(s: *const RString, side: i64) -> *const RString {
+    unsafe {
+        let bytes = RString::bytes(s);
+        let blank = |b: u8| b == 0 || is_space(b);
+        let mut from = 0;
+        let mut to = bytes.len();
+        if side != STRIP_RIGHT {
+            while from < to && blank(bytes[from]) {
+                from += 1;
+            }
+        }
+        if side != STRIP_LEFT {
+            while to > from && blank(bytes[to - 1]) {
+                to -= 1;
+            }
+        }
+        part(s, from, to, &[])
+    }
+}
+
+/// # Safety
+/// `s` must be a live String; `site` and `frame` as for `raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_to_i(
+    s: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> i64 {
+    let bytes = unsafe { RString::bytes(s) };
+    let mut at = 0;
+    while at < bytes.len() && is_space(bytes[at]) {
+        at += 1;
+    }
+    let neg = match bytes.get(at) {
+        Some(b'-') => {
+            at += 1;
+            true
+        }
+        Some(b'+') => {
+            at += 1;
+            false
+        }
+        _ => false,
+    };
+    let mut n: i64 = 0;
+    let mut digit_before = false;
+    while let Some(&b) = bytes.get(at) {
+        let d = match b {
+            b'0'..=b'9' => i64::from(b - b'0'),
+            // Not two in a row, nor first: CRuby stops the number there.
+            b'_' if digit_before && bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => {
+                at += 1;
+                continue;
+            }
+            _ => break,
+        };
+        // Not negated at the end: `i64::MIN` has no positive twin.
+        let next = n.checked_mul(10).and_then(|m| {
+            if neg {
+                m.checked_sub(d)
+            } else {
+                m.checked_add(d)
+            }
+        });
+        match next {
+            Some(v) => n = v,
+            None => {
+                unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow")) };
+                return 0;
+            }
+        }
+        digit_before = true;
+        at += 1;
+    }
+    n
+}
+
+/// # Safety
+/// `s` and `t` must be live Strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_affix(s: *const RString, t: *const RString, end: i64) -> u8 {
+    let (bytes, affix) = unsafe { (RString::bytes(s), RString::bytes(t)) };
+    let lead = |b: Option<&u8>| b.is_none_or(|&b| b & 0xc0 != 0x80);
+    // Not a match that splits a character: CRuby compares whole characters.
+    u8::from(match end {
+        0 => bytes.starts_with(affix) && lead(bytes.get(affix.len())),
+        _ => bytes.ends_with(affix) && lead(bytes.get(bytes.len() - affix.len())),
+    })
 }
 
 /// # Safety

@@ -180,6 +180,14 @@ impl MethodId {
     pub const STRING_LE: MethodId = MethodId(144);
     pub const STRING_GT: MethodId = MethodId(145);
     pub const STRING_GE: MethodId = MethodId(146);
+    pub const STRING_INDEX: MethodId = MethodId(147);
+    pub const STRING_SPLIT: MethodId = MethodId(148);
+    pub const STRING_STRIP: MethodId = MethodId(149);
+    pub const STRING_LSTRIP: MethodId = MethodId(150);
+    pub const STRING_RSTRIP: MethodId = MethodId(151);
+    pub const STRING_TO_I: MethodId = MethodId(152);
+    pub const STRING_START_WITH: MethodId = MethodId(153);
+    pub const STRING_END_WITH: MethodId = MethodId(154);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -9331,6 +9339,7 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
     const INT: &[Ty] = &[Ty::Int];
     const INTS: &[Ty] = &[Ty::Int, Ty::Int];
     const STRING: &[Ty] = &[Ty::String];
+    const STRING_INT: &[Ty] = &[Ty::String, Ty::Int];
     let nilable = |t| Ty::union([t, Ty::Nil]);
     Some(match (name, argc) {
         ("[]", 2) => (MethodId::STRING_SLICE, INTS, nilable(Ty::String)),
@@ -9344,6 +9353,19 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
         ("<=", 1) => (MethodId::STRING_LE, STRING, Ty::Bool),
         (">", 1) => (MethodId::STRING_GT, STRING, Ty::Bool),
         (">=", 1) => (MethodId::STRING_GE, STRING, Ty::Bool),
+        ("index", 1) => (MethodId::STRING_INDEX, STRING, nilable(Ty::Int)),
+        ("index", 2) => (MethodId::STRING_INDEX, STRING_INT, nilable(Ty::Int)),
+        ("split", 1) => (
+            MethodId::STRING_SPLIT,
+            STRING,
+            Ty::Array(Box::new(Ty::String)),
+        ),
+        ("strip", 0) => (MethodId::STRING_STRIP, &[], Ty::String),
+        ("lstrip", 0) => (MethodId::STRING_LSTRIP, &[], Ty::String),
+        ("rstrip", 0) => (MethodId::STRING_RSTRIP, &[], Ty::String),
+        ("to_i", 0) => (MethodId::STRING_TO_I, &[], Ty::Int),
+        ("start_with?", 1) => (MethodId::STRING_START_WITH, STRING, Ty::Bool),
+        ("end_with?", 1) => (MethodId::STRING_END_WITH, STRING, Ty::Bool),
         _ => return None,
     })
 }
