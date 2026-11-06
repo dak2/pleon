@@ -226,7 +226,7 @@ impl RuntimeFn {
         match self {
             RuntimeFn::Init => sig(&[I64, Raw], None),
             RuntimeFn::Shutdown => sig(&[], None),
-            RuntimeFn::GcRoot => sig(&[Raw], None),
+            RuntimeFn::GcRoot => sig(&[Raw], None).effects(Effects::Output),
             RuntimeFn::ArrayShift | RuntimeFn::ArrayReverse => {
                 sig(&[Ptr], None).effects(Effects::ArgWrite)
             }
@@ -234,11 +234,9 @@ impl RuntimeFn {
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
-            RuntimeFn::PutsF64 => sig(&[F64], None),
+            RuntimeFn::PutsF64 => sig(&[F64], None).effects(Effects::Output),
             RuntimeFn::PrintF64 => sig(&[F64], None).effects(Effects::Output),
-            RuntimeFn::PrintI64 | RuntimeFn::PutcI64 => {
-                sig(&[I64], None).effects(Effects::Output)
-            }
+            RuntimeFn::PrintI64 | RuntimeFn::PutcI64 => sig(&[I64], None).effects(Effects::Output),
             RuntimeFn::PrintStr | RuntimeFn::PutcStr => {
                 sig(&[Ptr], None).effects(Effects::OutputStr)
             }
@@ -249,7 +247,7 @@ impl RuntimeFn {
             RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
             RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::StrBufPushFloat => sig(&[Raw, F64], None),
-            RuntimeFn::PutsI64 => sig(&[I64], None),
+            RuntimeFn::PutsI64 => sig(&[I64], None).effects(Effects::Output),
             RuntimeFn::BoxInt => sig(&[I64], Some(Ptr)),
             RuntimeFn::StepError => sig(&[I64], None).raises(),
             RuntimeFn::PutsTagged => sig(&[Tagged], None),
@@ -316,6 +314,7 @@ impl RuntimeFn {
             self,
             RuntimeFn::Init
                 | RuntimeFn::Shutdown
+                | RuntimeFn::GcRoot
                 | RuntimeFn::PutsI64
                 | RuntimeFn::PutsBool
                 | RuntimeFn::PutsStr
@@ -811,9 +810,12 @@ pub enum Inst {
         dst: Value,
         name: Arc<str>,
     },
+    // Not `nullable` for a slot assigned before any method runs: the load
+    // then tells LLVM the pointer is a dereferenceable array.
     ConstGet {
         dst: Value,
         name: Arc<str>,
+        nullable: bool,
     },
     GvarGet {
         dst: Value,
@@ -2710,6 +2712,11 @@ impl fmt::Display for Inst {
             Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstAddr { name, .. } => write!(f, "const.addr {name}"),
+            Inst::ConstGet {
+                name,
+                nullable: true,
+                ..
+            } => write!(f, "const.get.nullable {name}"),
             Inst::ConstGet { name, .. } => write!(f, "const.get {name}"),
             Inst::GvarGet { name, .. } => write!(f, "gvar.get {name}"),
             Inst::GvarSet { name, val } => write!(f, "gvar.set {name}, {val}"),
@@ -3791,6 +3798,12 @@ impl Scope {
         }
     }
 
+    // Not Object: a top-level method's constants are unqualified in CRuby.
+    fn cref(&self) -> Option<&str> {
+        let end = self.method.find(['#', '.'])?;
+        Some(&self.method[..end]).filter(|c| *c != "Object" && !c.starts_with('<'))
+    }
+
     fn block(&self, outer: Arc<[SiteFrame]>) -> Scope {
         Scope {
             method: Arc::clone(&self.method),
@@ -4050,7 +4063,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     // Not read again after a call: no code a method runs assigns the slot.
-    fn const_get(&mut self, name: &[u8]) -> Value {
+    fn const_get(&mut self, name: &[u8], nullable: bool) -> Value {
         if let Some(&v) = self.const_gets.get(name) {
             return v;
         }
@@ -4062,6 +4075,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Inst::ConstGet {
                 dst,
                 name: name_arc,
+                nullable,
             },
         );
         self.const_gets.insert(name.into(), dst);
@@ -5158,7 +5172,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(r) = node.as_constant_read_node()
             && self.table.global_consts.contains(&NodeId::of(node))
         {
-            return Some(self.const_get(r.name().as_slice()));
+            let name = r.name().as_slice();
+            if !self.table.unset_consts.contains(&NodeId::of(node)) {
+                return Some(self.const_get(name, false));
+            }
+            let v = self.const_get(name, true);
+            let ty = self.ty(node);
+            let name = String::from_utf8_lossy(name);
+            let msg = match self.scope.cref() {
+                Some(cref) => format!("uninitialized constant {cref}::{name}"),
+                None => format!("uninitialized constant {name}"),
+            };
+            let nil = (pleon_abi::exc::KIND_NAME, Cow::Owned(msg));
+            return self.nil_checked(Some(v), ty, ty, &nil);
         }
         let read = (node.as_local_variable_read_node().map(|r| r.name()))
             .or_else(|| node.as_constant_read_node().map(|r| r.name()));
@@ -7275,7 +7301,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let slot = table.virtuals.get(&NodeId::of(node)).copied();
             return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
-        let chr_byte = operands.first().and_then(|v| self.chr_bytes.get(v)).copied();
+        let chr_byte = operands
+            .first()
+            .and_then(|v| self.chr_bytes.get(v))
+            .copied();
         match method {
             MethodId::ARRAY_FETCH => {
                 let (arr, index) = (operands[0], operands[1]);

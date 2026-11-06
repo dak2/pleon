@@ -896,6 +896,7 @@ pub struct TypeTable {
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
+    pub unset_consts: FxHashSet<NodeId>,
     pub argv_reads: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
@@ -1117,6 +1118,7 @@ pub fn collect<'a, 'u>(
         requests: FxHashSet::default(),
         literals: FxHashMap::default(),
         arrays: FxHashMap::default(),
+        objects: FxHashMap::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1179,7 +1181,8 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.index = index;
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
-        (cx.literals, cx.arrays) = literal_constants(&unit.statements());
+        (cx.literals, cx.arrays) = literal_constants(&unit.statements(), program);
+        cx.objects = cx.object_constants(&unit.statements());
         for (at, stmt) in unit.statements().iter().enumerate() {
             if front::require_path(&stmt).is_some() {
                 continue;
@@ -1439,6 +1442,7 @@ struct Checker<'a, 'u> {
     requests: FxHashSet<NodeId>,
     literals: FxHashMap<Rc<[u8]>, Literal>,
     arrays: FxHashMap<Rc<[u8]>, Ty>,
+    objects: FxHashMap<Rc<[u8]>, Ty>,
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -2674,6 +2678,44 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(meta)
     }
 
+    // Not any value: only `C.new(...)` has a type before the unit is checked.
+    fn object_constants(&self, stmts: &ruby_prism::NodeList<'_>) -> Named<Ty> {
+        let mut out = FxHashMap::default();
+        for stmt in stmts.iter() {
+            let Some(w) = stmt.as_constant_write_node() else {
+                continue;
+            };
+            let name = w.name().as_slice();
+            if self.literals.contains_key(name) || self.arrays.contains_key(name) {
+                continue;
+            }
+            let value = w.value();
+            let Some(call) = value
+                .as_call_node()
+                .filter(|c| c.name().as_slice() == b"new")
+            else {
+                continue;
+            };
+            let class = call.receiver().and_then(|r| {
+                let r = r.as_constant_read_node()?;
+                let name = String::from_utf8_lossy(r.name().as_slice());
+                // Not instances: these `new`s make classes.
+                if matches!(&*name, "Struct" | "Data" | "Class" | "Module") {
+                    return None;
+                }
+                self.env.class_named(&name)
+            });
+            let Some(c) = class.filter(|&c| {
+                let decl = self.env.class(c);
+                !decl.module && !decl.interface
+            }) else {
+                continue;
+            };
+            out.insert(Rc::from(name), Ty::Instance(c, Box::new([])));
+        }
+        out
+    }
+
     fn class_value(&self, name: &[u8]) -> Option<ClassId> {
         if self.locals.index.contains_key(name) {
             return None;
@@ -2839,7 +2881,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                     );
                     return self.error(node, msg);
                 }
-                if self.arrays.contains_key(name) && self.method.is_none() {
+                let slot = self.arrays.contains_key(name) || self.objects.contains_key(name);
+                if slot && self.method.is_none() {
                     self.checked.table.global_consts.insert(NodeId::of(node));
                 }
                 self.local_write(node, name, w.value())?
@@ -2862,13 +2905,20 @@ impl<'a, 'u> Checker<'a, 'u> {
                 let inlined = from_method
                     .then(|| self.literals.get(name).copied())
                     .flatten();
-                let global = from_method
-                    .then(|| self.arrays.get(name).cloned())
-                    .flatten();
                 if let Some(lit) = inlined {
                     record(&mut self.checked.table.literal_consts, node, lit);
                     lit.ty()
-                } else if let Some(ty) = global {
+                } else if let Some(ty) = from_method
+                    .then(|| self.objects.get(name).cloned())
+                    .flatten()
+                {
+                    self.checked.table.global_consts.insert(NodeId::of(node));
+                    self.checked.table.unset_consts.insert(NodeId::of(node));
+                    ty
+                } else if let Some(ty) = from_method
+                    .then(|| self.arrays.get(name).cloned())
+                    .flatten()
+                {
                     self.checked.table.global_consts.insert(NodeId::of(node));
                     ty
                 } else {
@@ -2893,11 +2943,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                                     .constants
                                     .is_none_or(|c| c.contains_key(name.as_bytes())) =>
                             {
-                                "constants can only be read in \
-                                                          top-level code yet, unless assigned \
-                                                          an Integer, Float or bool literal, or \
-                                                          an Array of them, before any other \
-                                                          top-level code"
+                                "constants can only be read in top-level code yet, unless assigned \
+                                 `C.new(...)`, or an Integer, Float or bool literal or an Array of \
+                                 them before any top-level code that calls a method"
                                     .to_string()
                             }
                             None => format!(
@@ -8758,7 +8806,18 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
 
 // Not past the first other statement: code from there on may call a method
 // before a later constant is assigned, where Ruby raises NameError.
-fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> (Named<Literal>, Named<Ty>) {
+fn literal_constants(
+    stmts: &ruby_prism::NodeList<'_>,
+    program: &FxHashSet<Key>,
+) -> (Named<Literal>, Named<Ty>) {
+    let user = std::cell::LazyCell::new(|| {
+        (program.iter())
+            .filter_map(|k| match k {
+                Key::Method(_, name) => Some(&**name),
+                Key::Class(_) => None,
+            })
+            .collect::<FxHashSet<&str>>()
+    });
     let mut lits = FxHashMap::default();
     let mut arrays = FxHashMap::default();
     for stmt in stmts.iter() {
@@ -8776,7 +8835,7 @@ fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> (Named<Literal>, Named
             lits.insert(name, lit);
         } else if let Some(ty) = literal_array(&w.value(), &lits) {
             arrays.insert(name, ty);
-        } else if !calls_nothing(&w.value(), &lits) {
+        } else if !runs_no_user_code(&w.value(), &lits, &user) {
             break;
         }
     }
@@ -8785,14 +8844,32 @@ fn literal_constants(stmts: &ruby_prism::NodeList<'_>) -> (Named<Literal>, Named
 
 type Named<T> = FxHashMap<Rc<[u8]>, T>;
 
-// Not a break: an Array of literals runs no method, so a later constant is
-// still assigned before any method can be called.
-fn calls_nothing(node: &Node<'_>, lits: &Named<Literal>) -> bool {
-    node.as_array_node().is_some_and(|a| {
-        a.elements()
-            .iter()
-            .all(|e| literal_value(&e, lits).is_some())
-    })
+// Not a break either: built-ins alone run no method that could read a
+// constant before its assignment. `new` runs `initialize`.
+fn runs_no_user_code(node: &Node<'_>, lits: &Named<Literal>, user: &FxHashSet<&str>) -> bool {
+    let literals = node
+        .as_array_node()
+        .is_some_and(|a| (a.elements().iter()).all(|e| literal_value(&e, lits).is_some()));
+    if literals {
+        return true;
+    }
+    struct Calls<'s>(&'s FxHashSet<&'s str>, bool);
+    impl<'pr> Visit<'pr> for Calls<'_> {
+        fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+            if !self.1 {
+                return;
+            }
+            let name = node.name().as_slice();
+            self.1 = name != b"new" && std::str::from_utf8(name).is_ok_and(|n| !self.0.contains(n));
+            ruby_prism::visit_call_node(self, node);
+        }
+        fn visit_block_argument_node(&mut self, _: &ruby_prism::BlockArgumentNode<'pr>) {
+            self.1 = false;
+        }
+    }
+    let mut calls = Calls(user, true);
+    calls.visit(node);
+    calls.1
 }
 
 fn literal_array(node: &Node<'_>, lits: &Named<Literal>) -> Option<Ty> {

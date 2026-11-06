@@ -1,0 +1,8 @@
+class Vec
+  @x: Integer
+  def initialize: (Integer x) -> void
+end
+
+class Object
+  def limit: () -> Integer
+end

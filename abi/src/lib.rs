@@ -128,7 +128,7 @@ const _: () = {
 pub use exc::{EXC_KINDS, ExcKind};
 
 pub mod exc {
-    pub const EXC_KINDS: [&str; 13] = [
+    pub const EXC_KINDS: [&str; 14] = [
         "RangeError",
         "ZeroDivisionError",
         "IndexError",
@@ -142,6 +142,7 @@ pub mod exc {
         "NoMatchingPatternKeyError",
         "NoMethodError",
         "TypeError",
+        "NameError",
     ];
     pub const KIND_RANGE: usize = 0;
     pub const KIND_ZERO_DIVISION: usize = 1;
@@ -156,6 +157,7 @@ pub mod exc {
     pub const KIND_NO_MATCH_KEY: usize = 10;
     pub const KIND_NO_METHOD: usize = 11;
     pub const KIND_TYPE: usize = 12;
+    pub const KIND_NAME: usize = 13;
 
     pub const MESSAGE_OFFSET: u32 = 16;
     pub const BACKTRACE_OFFSET: u32 = 24;

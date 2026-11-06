@@ -1992,12 +1992,19 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let g = self.unit.constant_slot(name);
                 self.set(*dst, g.as_pointer_value());
             }
-            Inst::ConstGet { dst, name } => {
+            Inst::ConstGet {
+                dst,
+                name,
+                nullable,
+            } => {
                 let g = self.unit.constant_slot(name);
                 let ptr = self.unit.ptr();
                 let v = (self.b().build_load(ptr, g.as_pointer_value(), "")).map_err(err)?;
                 let load = v.as_instruction_value().ok_or("constant is not a load")?;
-                self.array_ptr_metadata(load, self.unit.array_ptr)?;
+                match nullable {
+                    false => self.array_ptr_metadata(load, self.unit.array_ptr)?,
+                    true => self.object_slot_metadata(load)?,
+                }
                 self.set(*dst, v);
             }
             Inst::GvarGet { dst, name } => {
@@ -3282,6 +3289,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         load.set_metadata(empty, a.nonnull).map_err(err)?;
         load.set_metadata(a.align.1, a.align.0).map_err(err)?;
         load.set_metadata(a.deref.1, a.deref.0).map_err(err)?;
+        Ok(())
+    }
+
+    fn object_slot_metadata(&self, load: InstructionValue<'ctx>) -> Result<(), String> {
+        let ctx = self.unit.ctx;
+        let (_, empty) = self.unit.invariant_load;
+        let align = ctx.metadata_node(&[ctx.i64_type().const_int(8, false).into()]);
+        load.set_metadata(empty, ctx.get_kind_id("noundef")).map_err(err)?;
+        load.set_metadata(align, ctx.get_kind_id("align")).map_err(err)?;
         Ok(())
     }
 

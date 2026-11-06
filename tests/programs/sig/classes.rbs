@@ -24,6 +24,8 @@ class Vec2
   def y: () -> Integer
   def add: (Vec2 other) -> Vec2
   def dot: (Vec2 other) -> Integer
+  def later_x: () -> Integer
+  def self.later_x: () -> Integer
 end
 
 class Point
