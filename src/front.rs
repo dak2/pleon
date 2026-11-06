@@ -966,10 +966,14 @@ impl<'u> Validator<'_, 'u> {
         } else if let Some(n) = node.as_rescue_modifier_node() {
             self.expr(&n.expression());
             self.expr(&n.rescue_expression());
-        } else if let Some(g) = node.as_global_variable_read_node() {
-            if g.name().as_slice() != b"$!" {
-                self.error(node, "global variables are not supported yet, except `$!`");
-            }
+        } else if node.as_global_variable_read_node().is_some() {
+        } else if let Some(w) = node.as_global_variable_write_node() {
+            self.expr(&w.value());
+        } else if node.as_global_variable_operator_write_node().is_some()
+            || node.as_global_variable_or_write_node().is_some()
+            || node.as_global_variable_and_write_node().is_some()
+        {
+            self.error(node, "assigning a global with an operator is not supported yet");
         } else if node.as_retry_node().is_some() {
             if !self.rescue {
                 self.error(node, "`retry` is only supported in a `rescue` clause");

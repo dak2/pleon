@@ -154,6 +154,7 @@ impl MethodId {
     pub const ARRAY_EQ: MethodId = MethodId(118);
     pub const ARRAY_NE: MethodId = MethodId(119);
     pub const ARRAY_REVERSE_BANG: MethodId = MethodId(120);
+    pub const STRING_AT: MethodId = MethodId(121);
     pub const KERNEL_PRINTF: MethodId = MethodId(126);
 
     const FIRST_DEF: u32 = 1 << 16;
@@ -187,6 +188,7 @@ impl MethodId {
                 | M::KERNEL_PUTS
                 | M::KERNEL_PRINT
                 | M::KERNEL_PUTC
+                | M::STRING_AT
                 | M::KERNEL_PRINTF
                 | M::INTEGER_LT
                 | M::INTEGER_LE
@@ -856,6 +858,7 @@ pub struct TypeTable {
     // Per `begin` or loop: the locals its clauses, or the code after the
     // loop, may read before the body assigned them, with the nilable type each holds.
     pub lifted: FxHashMap<NodeId, Vec<Lifted>>,
+    pub gvar_writes: FxHashMap<NodeId, Ty>,
     // Expressions whose value widens to a union, keyed by the innermost node.
     pub coercions: FxHashMap<NodeId, Ty>,
     // Local reads narrowed from their declared union: (declared, narrowed).
@@ -3008,11 +3011,32 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.begin_(node, &begin, used, want)?
             } else if let Some(n) = node.as_rescue_modifier_node() {
                 self.rescue_modifier(node, &n, used, want)?
+            } else if let Some(g) = node
+                .as_global_variable_read_node()
+                .filter(|g| g.name().as_slice() != b"$!")
+            {
+                let (_, held) = self.global(node, g.name().as_slice())?;
+                held
             } else if node.as_global_variable_read_node().is_some() {
                 match &self.handling {
                     Some(t) => t.clone(),
                     None => self.errinfo(),
                 }
+            } else if let Some(w) = node.as_global_variable_write_node() {
+                let (declared, held) = self.global(node, w.name().as_slice())?;
+                let value = w.value();
+                let got = self.expr_want(&value, &declared)?;
+                if !self.env.fits(&got, &declared) {
+                    let msg = format!(
+                        "`{}` is declared as {}, got {}",
+                        String::from_utf8_lossy(w.name().as_slice()),
+                        self.env.ruby_name(&declared),
+                        self.env.ruby_name(&got)
+                    );
+                    return self.error(node, msg);
+                }
+                record(&mut self.checked.table.gvar_writes, node, held);
+                got
             } else if node.as_retry_node().is_some() {
                 self.reachable = false;
                 Ty::Nil
@@ -3144,6 +3168,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.coerce(&front::inner(&paren).expect("validated"), to);
         }
         self.widen(NodeId::of(node), to);
+    }
+
+    fn global(&mut self, node: &Node<'_>, name: &[u8]) -> Option<(Ty, Ty)> {
+        let name = String::from_utf8_lossy(name);
+        let Some((declared, held)) = self.env.globals.get(&*name).cloned() else {
+            let msg =
+                format!("`{name}` is not declared; declare it in RBS, as in `{name}: Integer`");
+            return self.error(node, msg);
+        };
+        Some((declared, held))
     }
 
     fn widen(&mut self, id: NodeId, to: Ty) {
@@ -4544,6 +4578,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let sig = self.sigs.get(Some(union), &Ty::Int);
             (MethodId::KERNEL_INTEGER, INTEGER_OF_UNION, sig)
+        } else if let (Some(Ty::String), "[]", Some(Ty::Int), 1) =
+            (&site.receiver, name, &first, args.len())
+        {
+            // Not `String`: Ruby gives nil outside the string.
+            let ret = Ty::union([Ty::String, Ty::Nil]);
+            (MethodId::STRING_AT, 0, self.sigs.get(Some(&Ty::Int), &ret))
         } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
             // Not the first row for `1.5 + a[0]`: the element is read as `Integer`.
             let b = match first.as_ref().filter(|t| t.has_nil()) {

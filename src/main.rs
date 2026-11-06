@@ -545,6 +545,12 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     let class_sizes = class_sizes(&env);
     let exc_kinds = exc_kinds(&env);
     let metas = metas(&env);
+    let mut gvars: Vec<std::sync::Arc<str>> = env
+        .globals
+        .keys()
+        .map(|n| std::sync::Arc::from(&**n))
+        .collect();
+    gvars.sort_unstable();
     Ok(Analysis {
         checked,
         env_hash,
@@ -557,6 +563,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             message_overrides,
             exc_kinds,
             metas,
+            gvars,
         },
     })
 }

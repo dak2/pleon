@@ -190,6 +190,85 @@ static CHARS: Chars = {
     Chars(c)
 };
 
+const LEAD_CHUNK: usize = 32;
+
+fn is_lead(b: &&u8) -> bool {
+    **b & 0xc0 != 0x80
+}
+
+fn nth_lead(bytes: &[u8], mut n: usize) -> Option<usize> {
+    let mut base = 0;
+    for chunk in bytes.chunks_exact(LEAD_CHUNK) {
+        let leads = chunk.iter().filter(is_lead).count();
+        if n < leads {
+            break;
+        }
+        n -= leads;
+        base += LEAD_CHUNK;
+    }
+    bytes[base..]
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| is_lead(b))
+        .nth(n)
+        .map(|(i, _)| base + i)
+}
+
+fn nth_lead_back(bytes: &[u8], mut n: usize) -> Option<usize> {
+    let mut end = bytes.len();
+    for chunk in bytes.rchunks_exact(LEAD_CHUNK) {
+        let leads = chunk.iter().filter(is_lead).count();
+        if n < leads {
+            break;
+        }
+        n -= leads;
+        end -= LEAD_CHUNK;
+    }
+    bytes[..end]
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, b)| is_lead(b))
+        .nth(n)
+        .map(|(i, _)| i)
+}
+
+fn char_offset(index: i64, len: usize) -> Option<usize> {
+    let at = if index < 0 { index + len as i64 } else { index };
+    usize::try_from(at).ok()
+}
+
+/// # Safety
+/// `s` must point to a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_at(s: *const RString, index: i64) -> *const RString {
+    // SAFETY: generated code passes only live strings.
+    let (bytes, flags) = unsafe { (RString::bytes(s), (*s).header.flags) };
+    if flags & crate::FLAG_ASCII != 0 {
+        return match char_offset(index, bytes.len()).and_then(|i| bytes.get(i)) {
+            Some(&b) => &CHARS.0[b as usize],
+            None => core::ptr::null(),
+        };
+    }
+    let start = if index >= 0 {
+        usize::try_from(index).ok().and_then(|i| nth_lead(bytes, i))
+    } else {
+        usize::try_from(index.unsigned_abs() - 1)
+            .ok()
+            .and_then(|i| nth_lead_back(bytes, i))
+    };
+    let Some(start) = start else {
+        return core::ptr::null();
+    };
+    let end = (start + 1..bytes.len())
+        .find(|&i| bytes[i] & 0xc0 != 0x80)
+        .unwrap_or(bytes.len());
+    if end - start == 1 {
+        return &CHARS.0[bytes[start] as usize];
+    }
+    RString::new(&[&bytes[start..end]], &[s.cast()])
+}
+
 /// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
