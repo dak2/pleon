@@ -87,9 +87,9 @@ b10:
   v50 = fatan v49
   v51 = const 4
   v52 = itof v51
-  v53 = fmul v50, v52
+  v53 = fmul.contract v50, v52
   v54 = const 3.141592653589793
-  v55 = fsub v53, v54
+  v55 = fsub.contract v53, v54
   v56 = fabs v55
   v57 = const 1e-12
   v58 = fcmp.olt v56, v57
