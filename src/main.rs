@@ -274,6 +274,7 @@ fn load(target: Target) -> Result<Program, Failure> {
     } = target;
     let mut loader = Loader {
         root,
+        frozen_literals: manifest.frozen_string_literal,
         loading: FxHashMap::default(),
         unit_of: Vec::new(),
         units: Vec::new(),
@@ -293,6 +294,7 @@ fn load(target: Target) -> Result<Program, Failure> {
 
 struct Loader {
     root: PathBuf,
+    frozen_literals: bool,
     loading: FxHashMap<PathBuf, bool>,
     unit_of: Vec<usize>,
     units: Vec<Source>,
@@ -313,7 +315,7 @@ impl Loader {
         // Not freed: the AST borrows the source until the process exits.
         let source: &'static [u8] =
             Box::leak(std::fs::read(&abs).map_err(user(&path))?.into_boxed_slice());
-        let unit = match front::parse(&path, source) {
+        let unit = match front::parse_with(&path, source, self.frozen_literals) {
             Ok(unit) => unit,
             Err(diags) => {
                 self.diags.extend(diags);
@@ -882,6 +884,7 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
         h.str(env!("PLEON_BUILD_ID"))
             .str(&codegen::target_triple().map_err(internal("LLVM"))?)
             .u64(u64::from(opt == OptLevel::Release))
+            .u64(u64::from(program.manifest.frozen_string_literal))
             .bytes(&analysis.env_hash)
             .bytes(&analysis.shape_hash)
             .u64(u64::from(shared.rescue))

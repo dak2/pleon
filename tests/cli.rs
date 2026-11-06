@@ -470,6 +470,42 @@ fn manifest_names_entry_sig_and_executable() {
 }
 
 #[test]
+fn manifest_freezes_string_literals_unless_a_file_says_otherwise() {
+    let dir = std::env::temp_dir().join(format!("pleon-frozen-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(
+        dir.join("sig/other.rbs"),
+        "class Object\n  def other: () -> String\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.rb"),
+        "require_relative \"other\"\na = \"lit\"\nputs a.frozen?\nputs (+a).frozen?\nputs \"#{a}\".frozen?\nbegin\n  a << \"x\"\nrescue FrozenError => e\n  puts e.message\nend\nputs a\nputs other\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("other.rb"),
+        "# frozen_string_literal: false\ndef other\n  s = \"mut\"\n  s << \"!\"\n  puts s.frozen?\n  s\nend\n",
+    )
+    .unwrap();
+    let run = |manifest: &str| {
+        std::fs::write(dir.join("pleon.toml"), manifest).unwrap();
+        let out = pleon().current_dir(&dir).arg("run").output().unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    assert_eq!(
+        run("[package]\nentry = \"main.rb\"\nfrozen_string_literal = true\n"),
+        "true\nfalse\nfalse\ncan't modify frozen String: \"lit\"\nlit\nfalse\nmut!\n"
+    );
+    assert_eq!(
+        run("[package]\nentry = \"main.rb\"\n"),
+        "false\nfalse\nfalse\nlitx\nfalse\nmut!\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn diagnostics_from_a_subdirectory_name_files_relatively() {
     let dir = std::env::temp_dir().join(format!("pleon-subdir-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("bin")).unwrap();

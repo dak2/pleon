@@ -346,6 +346,7 @@ name = "myapp"
 version = "0.1.0"
 entry = "bin/myapp.rb"
 sig = "sig"
+frozen_string_literal = true  # default false (CRuby 4.0); a file's magic comment wins
 
 [dependencies]
 ansi = "~> 1.0"

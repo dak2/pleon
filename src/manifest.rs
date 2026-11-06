@@ -20,6 +20,8 @@ struct Package {
     version: Option<String>,
     entry: Option<PathBuf>,
     sig: Option<PathBuf>,
+    #[serde(default)]
+    frozen_string_literal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +29,7 @@ pub struct Manifest {
     pub name: Option<String>,
     pub entry: Option<PathBuf>,
     pub sig: PathBuf,
+    pub frozen_string_literal: bool,
 }
 
 impl Default for Manifest {
@@ -35,6 +38,7 @@ impl Default for Manifest {
             name: None,
             entry: None,
             sig: PathBuf::from("sig"),
+            frozen_string_literal: false,
         }
     }
 }
@@ -81,6 +85,7 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
         version: _,
         entry,
         sig,
+        frozen_string_literal,
     } = raw.package;
     if let Some(n) = name.as_deref().filter(|n| !is_name(n)) {
         return Err(format!("package name `{n}` must be letters, digits, `-` or `_`").into());
@@ -95,6 +100,7 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
         name,
         entry,
         sig: sig.unwrap_or_else(|| PathBuf::from("sig")),
+        frozen_string_literal,
     })
 }
 
@@ -131,6 +137,8 @@ mod tests {
         assert_eq!(m.name.as_deref(), Some("app"));
         assert_eq!(m.entry, Some(PathBuf::from("bin/app.rb")));
         assert_eq!(m.sig, PathBuf::from("types"));
+        assert!(!m.frozen_string_literal);
+        assert!(parse("[package]\nfrozen_string_literal = true\n").unwrap().frozen_string_literal);
     }
 
     #[test]
@@ -140,5 +148,6 @@ mod tests {
         assert!(parse("[package]\nname = \"my app\"\n").is_err());
         assert!(parse("[package]\nentry = \"../a.rb\"\n").is_err());
         assert!(parse("[package]\nsig = \"/etc\"\n").is_err());
+        assert!(parse("[package]\nfrozen_string_literal = \"yes\"\n").is_err());
     }
 }

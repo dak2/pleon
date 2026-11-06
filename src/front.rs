@@ -110,7 +110,24 @@ fn line_column(source: &[u8], lines: &LineIndex, at: u32) -> (u32, u32) {
 }
 
 pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
-    let unit = parse_only(path, source)?;
+    parse_with(path, source, false)
+}
+
+// Not passed per call: prism's options must outlive every AST parsed with them.
+thread_local! {
+    static FROZEN_LITERALS: &'static ruby_prism::ParseOptions = Box::leak(Box::new(
+        ruby_prism::Options::default()
+            .frozen_string_literal(Some(true))
+            .build(),
+    ));
+}
+
+pub fn parse_with<'a>(
+    path: &str,
+    source: &'a [u8],
+    frozen_literals: bool,
+) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
+    let unit = parse_only(path, source, frozen_literals)?;
     let Some(prelude) = prelude_for(&unit) else {
         return Ok(unit);
     };
@@ -130,15 +147,22 @@ pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Dia
     joined.extend_from_slice(&source[at..]);
     // Not freed: the AST borrows the source until the process exits.
     let joined: &'static [u8] = Box::leak(joined.into_boxed_slice());
-    let mut unit = parse_only(path, joined)?;
+    let mut unit = parse_only(path, joined, frozen_literals)?;
     unit.prelude = start;
     Ok(unit)
 }
 
-fn parse_only<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
+fn parse_only<'a>(
+    path: &str,
+    source: &'a [u8],
+    frozen_literals: bool,
+) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
     let path: Rc<str> = Rc::from(path);
     let lines = OnceCell::new();
-    let ast = ruby_prism::parse(source);
+    let ast = match frozen_literals {
+        true => FROZEN_LITERALS.with(|o| ruby_prism::parse_with_options(source, o)),
+        false => ruby_prism::parse(source),
+    };
     let message =
         |d: &ruby_prism::Diagnostic<'_>| String::from_utf8_lossy(d.message()).into_owned();
     let errors: Vec<_> = ast
