@@ -395,15 +395,14 @@ fn target_machine(opt: OptLevel, triple: &TargetTriple) -> Result<TargetMachine,
         OptLevel::Release => OptimizationLevel::Aggressive,
     };
     // Not the host CPU's features: binaries must run on other machines of the same arch.
+    // Not `generic` on Apple arm64: every such Mac is at least an M1, and without
+    // its scheduling model compare-and-branch pairs are split and lose fusion.
+    let cpu = match triple.as_str().to_bytes() {
+        t if t.starts_with(b"arm64-apple-") || t.starts_with(b"aarch64-apple-") => "apple-m1",
+        _ => "generic",
+    };
     target
-        .create_target_machine(
-            triple,
-            "generic",
-            "",
-            level,
-            RelocMode::PIC,
-            CodeModel::Default,
-        )
+        .create_target_machine(triple, cpu, "", level, RelocMode::PIC, CodeModel::Default)
         .ok_or_else(|| format!("no target machine for {triple}"))
 }
 
@@ -3966,6 +3965,19 @@ mod tests {
         ];
         let err = emit_unit(&[callee, caller], OptLevel::Debug).unwrap_err();
         assert!(err.contains("expected I64"), "{err}");
+    }
+
+    #[test]
+    fn apple_arm64_is_scheduled_for_apple_cores() {
+        let cpu = |t: &str| {
+            let tm = target_machine(OptLevel::Release, &TargetTriple::create(t)).unwrap();
+            tm.get_cpu().to_string_lossy().into_owned()
+        };
+        if cfg!(target_arch = "aarch64") {
+            assert_eq!(cpu("arm64-apple-macosx11.0"), "apple-m1");
+            assert_eq!(cpu("aarch64-apple-macosx11.0"), "apple-m1");
+            assert_eq!(cpu("aarch64-unknown-linux-gnu"), "generic");
+        }
     }
 
     #[test]
