@@ -151,7 +151,7 @@ pub unsafe extern "C" fn pleon_rt_putc_str(s: *const RString) {
 
 // Not read from Rust: generated code indexes the exported table.
 #[allow(dead_code)]
-struct Chars([RString; 256]);
+pub(crate) struct Chars(pub(crate) [RString; 256]);
 
 // SAFETY: the strings are static and never written.
 unsafe impl Sync for Chars {}
@@ -170,7 +170,7 @@ static BYTES: [u8; 256] = {
 // Not FLAG_ASCII only below 128: str_length counts a lone 0x80..0xBF as zero characters.
 // Not UTF-8 above 127: CRuby's `chr` there is a one-byte binary String.
 #[unsafe(export_name = "pleon_rt_chars")]
-static CHARS: Chars = {
+pub(crate) static CHARS: Chars = {
     let mut c = [const {
         RString {
             header: Header {
@@ -197,7 +197,7 @@ fn is_lead(b: &&u8) -> bool {
     **b & 0xc0 != 0x80
 }
 
-fn nth_lead(bytes: &[u8], mut n: usize) -> Option<usize> {
+pub(crate) fn nth_lead(bytes: &[u8], mut n: usize) -> Option<usize> {
     let mut base = 0;
     for chunk in bytes.chunks_exact(LEAD_CHUNK) {
         let leads = chunk.iter().filter(is_lead).count();

@@ -168,6 +168,18 @@ impl MethodId {
     pub const STRING_FREEZE: MethodId = MethodId(132);
     pub const STRING_FROZEN: MethodId = MethodId(133);
     pub const STRING_DUP: MethodId = MethodId(134);
+    pub const STRING_SLICE: MethodId = MethodId(135);
+    pub const STRING_GETBYTE: MethodId = MethodId(136);
+    pub const STRING_GETBYTE_FETCH: MethodId = MethodId(137);
+    pub const STRING_SETBYTE: MethodId = MethodId(138);
+    pub const STRING_BYTES: MethodId = MethodId(139);
+    pub const STRING_BYTESIZE: MethodId = MethodId(140);
+    pub const STRING_MUL: MethodId = MethodId(141);
+    pub const STRING_CMP: MethodId = MethodId(142);
+    pub const STRING_LT: MethodId = MethodId(143);
+    pub const STRING_LE: MethodId = MethodId(144);
+    pub const STRING_GT: MethodId = MethodId(145);
+    pub const STRING_GE: MethodId = MethodId(146);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -4889,6 +4901,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let sig = self.sigs.get(Some(union), &Ty::Int);
             (MethodId::KERNEL_INTEGER, INTEGER_OF_UNION, sig)
+        } else if let (Some(Ty::String), Some((method, params, ret))) =
+            (&site.receiver, string_method(name, args.len()))
+        {
+            (method, 0, self.sigs.get_all(params, &ret))
         } else if let (Some(Ty::String), "[]", Some(Ty::Int), 1) =
             (&site.receiver, name, &first, args.len())
         {
@@ -6064,6 +6080,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let r = self.checked.table.calls.get(&id)?;
         let fetch = match r.method {
             MethodId::ARRAY_AT => MethodId::ARRAY_FETCH,
+            MethodId::STRING_GETBYTE => MethodId::STRING_GETBYTE_FETCH,
             MethodId::HASH_AT => MethodId::HASH_FETCH,
             _ => return None,
         };
@@ -6072,6 +6089,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let recv = node.as_call_node()?.receiver()?;
         let elem_has_nil = match self.checked.table.node_types.get(&NodeId::of(&recv))? {
+            Ty::String => false,
             Ty::Array(elem) => elem.has_nil(),
             Ty::Hash(kv) => kv.1.has_nil(),
             _ => return None,
@@ -9255,6 +9273,10 @@ fn operand_nil_error(recv: Option<&Ty>, name: &str) -> Option<(usize, &'static s
             Some((KIND_TYPE, "no implicit conversion of nil into Integer"))
         }
         Ty::String if name == "+" => Some((KIND_TYPE, "no implicit conversion of nil into String")),
+        Ty::String if name == "*" => {
+            Some((KIND_TYPE, "no implicit conversion from nil to integer"))
+        }
+        Ty::String if compare => Some((KIND_ARGUMENT, "comparison of String with nil failed")),
         Ty::Int if compare => Some((KIND_ARGUMENT, "comparison of Integer with nil failed")),
         Ty::Float if compare => Some((KIND_ARGUMENT, "comparison of Float with nil failed")),
         _ => None,
@@ -9302,6 +9324,28 @@ fn ivar_reads(unit: &SourceUnit<'_>) -> FxHashSet<Box<[u8]>> {
     let mut reads = Reads(FxHashSet::default());
     reads.visit(&unit.ast.node());
     reads.0
+}
+
+// Not rows of `BUILTINS`: they take two arguments or give a union or an Array.
+fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty)> {
+    const INT: &[Ty] = &[Ty::Int];
+    const INTS: &[Ty] = &[Ty::Int, Ty::Int];
+    const STRING: &[Ty] = &[Ty::String];
+    let nilable = |t| Ty::union([t, Ty::Nil]);
+    Some(match (name, argc) {
+        ("[]", 2) => (MethodId::STRING_SLICE, INTS, nilable(Ty::String)),
+        ("getbyte", 1) => (MethodId::STRING_GETBYTE, INT, nilable(Ty::Int)),
+        ("setbyte", 2) => (MethodId::STRING_SETBYTE, INTS, Ty::Int),
+        ("bytes", 0) => (MethodId::STRING_BYTES, &[], Ty::Array(Box::new(Ty::Int))),
+        ("bytesize", 0) => (MethodId::STRING_BYTESIZE, &[], Ty::Int),
+        ("*", 1) => (MethodId::STRING_MUL, INT, Ty::String),
+        ("<=>", 1) => (MethodId::STRING_CMP, STRING, Ty::Int),
+        ("<", 1) => (MethodId::STRING_LT, STRING, Ty::Bool),
+        ("<=", 1) => (MethodId::STRING_LE, STRING, Ty::Bool),
+        (">", 1) => (MethodId::STRING_GT, STRING, Ty::Bool),
+        (">=", 1) => (MethodId::STRING_GE, STRING, Ty::Bool),
+        _ => return None,
+    })
 }
 
 fn nil_responds(name: &str) -> bool {

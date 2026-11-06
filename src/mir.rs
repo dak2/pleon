@@ -144,10 +144,18 @@ pub enum RuntimeFn {
     StrAppend,
     StrAppendCp,
     HashInsertStr,
+    StrBytesize,
+    StrGetbyte,
+    StrGetbyteFetch,
+    StrSetbyte,
+    StrSlice,
+    StrBytes,
+    StrMul,
+    StrCmp,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 96;
+    pub const COUNT: usize = 104;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -247,6 +255,14 @@ impl RuntimeFn {
             RuntimeFn::StrAppend => "pleon_rt_str_append",
             RuntimeFn::StrAppendCp => "pleon_rt_str_append_cp",
             RuntimeFn::HashInsertStr => "pleon_rt_hash_insert_str",
+            RuntimeFn::StrBytesize => "pleon_rt_str_bytesize",
+            RuntimeFn::StrGetbyte => "pleon_rt_str_getbyte",
+            RuntimeFn::StrGetbyteFetch => "pleon_rt_str_getbyte_fetch",
+            RuntimeFn::StrSetbyte => "pleon_rt_str_setbyte",
+            RuntimeFn::StrSlice => "pleon_rt_str_slice",
+            RuntimeFn::StrBytes => "pleon_rt_str_bytes",
+            RuntimeFn::StrMul => "pleon_rt_str_mul",
+            RuntimeFn::StrCmp => "pleon_rt_str_cmp",
         }
     }
 
@@ -274,6 +290,14 @@ impl RuntimeFn {
             RuntimeFn::StrAppend => sig(&[Ptr, Ptr], None).site(),
             RuntimeFn::StrAppendCp => sig(&[Ptr, I64], None).site(),
             RuntimeFn::HashInsertStr => sig(&[Ptr, Ptr], Some(I64)),
+            RuntimeFn::StrBytesize => sig(&[Ptr], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::StrGetbyte => sig(&[Ptr, I64], Some(Tagged)).effects(Effects::ReadOnly),
+            RuntimeFn::StrGetbyteFetch => sig(&[Ptr, I64], Some(I64)).site(),
+            RuntimeFn::StrSetbyte => sig(&[Ptr, I64, I64], None).site(),
+            RuntimeFn::StrSlice => sig(&[Ptr, I64, I64], Some(Ptr)),
+            RuntimeFn::StrBytes => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::StrMul => sig(&[Ptr, I64], Some(Ptr)).site(),
+            RuntimeFn::StrCmp => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
@@ -416,6 +440,11 @@ impl RuntimeFn {
                 | RuntimeFn::StrFrozen
                 | RuntimeFn::StrAppend
                 | RuntimeFn::StrAppendCp
+                | RuntimeFn::StrBytesize
+                | RuntimeFn::StrGetbyte
+                | RuntimeFn::StrGetbyteFetch
+                | RuntimeFn::StrSetbyte
+                | RuntimeFn::StrCmp
         )
     }
 
@@ -445,6 +474,7 @@ impl RuntimeFn {
                 | RuntimeFn::InspectRest
                 | RuntimeFn::StrConcat
                 | RuntimeFn::StrDup
+                | RuntimeFn::StrBytes
         )
     }
 
@@ -455,7 +485,8 @@ impl RuntimeFn {
             | RuntimeFn::StrConcat
             | RuntimeFn::ArrayEq
             | RuntimeFn::StrAppend
-            | RuntimeFn::HashInsertStr => &[0, 1],
+            | RuntimeFn::HashInsertStr
+            | RuntimeFn::StrCmp => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
@@ -475,7 +506,14 @@ impl RuntimeFn {
             | RuntimeFn::StrUminus
             | RuntimeFn::StrFreeze
             | RuntimeFn::StrFrozen
-            | RuntimeFn::StrAppendCp => &[0],
+            | RuntimeFn::StrAppendCp
+            | RuntimeFn::StrBytesize
+            | RuntimeFn::StrGetbyte
+            | RuntimeFn::StrGetbyteFetch
+            | RuntimeFn::StrSetbyte
+            | RuntimeFn::StrSlice
+            | RuntimeFn::StrBytes
+            | RuntimeFn::StrMul => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::WriteStr => &[1],
@@ -499,7 +537,11 @@ impl RuntimeFn {
     pub fn returns_nonnull(self) -> bool {
         matches!(
             self,
-            RuntimeFn::StrConcat | RuntimeFn::IntChr | RuntimeFn::StrUplus | RuntimeFn::StrUminus
+            RuntimeFn::StrConcat
+                | RuntimeFn::IntChr
+                | RuntimeFn::StrUplus
+                | RuntimeFn::StrUminus
+                | RuntimeFn::StrMul
         )
     }
 
@@ -7827,6 +7869,87 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return Some(operands[0]);
             }
+            MethodId::STRING_BYTESIZE | MethodId::STRING_BYTES | MethodId::STRING_GETBYTE => {
+                let (func, repr) = match method {
+                    MethodId::STRING_BYTESIZE => (RuntimeFn::StrBytesize, Repr::I64),
+                    MethodId::STRING_BYTES => (RuntimeFn::StrBytes, Repr::Ptr),
+                    _ => (RuntimeFn::StrGetbyte, Repr::Tagged),
+                };
+                let args: Args = operands.iter().copied().collect();
+                return Some(self.value(repr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func,
+                    args,
+                }));
+            }
+            MethodId::STRING_GETBYTE_FETCH => {
+                let args: Args = smallvec![operands[0], operands[1]];
+                if let Some(nil) = table.nil_uses.get(&NodeId::of(node)) {
+                    let byte = self.value(Repr::Tagged, |dst| Inst::CallRuntime {
+                        dst: Some(dst),
+                        func: RuntimeFn::StrGetbyte,
+                        args,
+                    });
+                    let wide = Ty::union([Ty::Int, Ty::Nil]);
+                    return self.nil_checked(Some(byte), &wide, &Ty::Int, nil);
+                }
+                let args = self.sited(args);
+                return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrGetbyteFetch,
+                    args,
+                }));
+            }
+            MethodId::STRING_SETBYTE => {
+                let args = self.sited(smallvec![operands[0], operands[1], operands[2]]);
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::StrSetbyte,
+                    args,
+                });
+                return Some(operands[2]);
+            }
+            MethodId::STRING_SLICE => {
+                let part = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrSlice,
+                    args: smallvec![operands[0], operands[1], operands[2]],
+                });
+                return Some(self.str_lit(part));
+            }
+            MethodId::STRING_MUL => {
+                let args = self.sited(smallvec![operands[0], operands[1]]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrMul,
+                    args,
+                }));
+            }
+            MethodId::STRING_CMP
+            | MethodId::STRING_LT
+            | MethodId::STRING_LE
+            | MethodId::STRING_GT
+            | MethodId::STRING_GE => {
+                let cmp = self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrCmp,
+                    args: smallvec![operands[0], operands[1]],
+                });
+                let op = match method {
+                    MethodId::STRING_LT => CmpOp::Lt,
+                    MethodId::STRING_LE => CmpOp::Le,
+                    MethodId::STRING_GT => CmpOp::Gt,
+                    MethodId::STRING_GE => CmpOp::Ge,
+                    _ => return Some(cmp),
+                };
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                return Some(self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op,
+                    a: cmp,
+                    b: zero,
+                }));
+            }
             MethodId::STRING_FREEZE => {
                 self.push(Inst::CallRuntime {
                     dst: None,
@@ -10806,7 +10929,14 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::WriteStr
         | RuntimeFn::IntegerOfStr
         | RuntimeFn::HashFindObj
-        | RuntimeFn::HashInsertStr => true,
+        | RuntimeFn::HashInsertStr
+        | RuntimeFn::StrBytesize
+        | RuntimeFn::StrGetbyte
+        | RuntimeFn::StrGetbyteFetch
+        | RuntimeFn::StrSlice
+        | RuntimeFn::StrBytes
+        | RuntimeFn::StrMul
+        | RuntimeFn::StrCmp => true,
         _ => false,
     }
 }
@@ -10935,6 +11065,14 @@ pub mod tests {
         RuntimeFn::StrAppend,
         RuntimeFn::StrAppendCp,
         RuntimeFn::HashInsertStr,
+        RuntimeFn::StrBytesize,
+        RuntimeFn::StrGetbyte,
+        RuntimeFn::StrGetbyteFetch,
+        RuntimeFn::StrSetbyte,
+        RuntimeFn::StrSlice,
+        RuntimeFn::StrBytes,
+        RuntimeFn::StrMul,
+        RuntimeFn::StrCmp,
     ];
 
     #[test]
