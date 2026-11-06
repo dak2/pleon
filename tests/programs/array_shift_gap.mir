@@ -1,0 +1,132 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 0
+  v2 = call.runtime array_new(v0, v1)
+  v3 = const 0
+  jump b1(v3)
+b1(v4: I64):
+  v5 = const 70000
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  array.push v2, v4
+  v7 = const 1
+  v9 = iadd.nsw v4, v7
+  jump b1(v9)
+b3:
+  v10 = const 0
+  v11 = const 0
+  jump b5(v10, v11)
+b4:
+  v8 = const s0
+  call.runtime integer_overflow(v8)
+  unreachable
+b5(v12: I64, v13: I64):
+  v14 = const 66000
+  v15 = icmp.slt v13, v14
+  br v15, b6, b7
+b6:
+  v16 = array.len v2
+  v17 = const 0
+  v18 = icmp.ult v17, v16
+  br v18, b8, b9
+b7:
+  v33 = const -1
+  array.push v2, v33
+  call.runtime puts_i64(v12)
+  v34 = array.len v2
+  call.runtime puts_i64(v34)
+  v35 = const 0
+  v36 = array.len v2
+  v37 = const 0
+  v38 = icmp.slt v35, v37
+  br v38, b15, b16
+b8:
+  v19 = array.get v2, v17
+  call.runtime array_shift(v2)
+  v66 = const false
+  jump b10(v19, v66)
+b9:
+  v67 = const 0
+  v68 = const true
+  jump b10(v67, v68)
+b10(v64: I64, v65: I8):
+  br v65, b11, b12
+b11:
+  v24 = const 12
+  v25 = const "`+` expects Integer, got nil"
+  v26 = const s1
+  call.runtime raise_kind(v24, v25, v26)
+  unreachable
+b12:
+  v29 = iadd.ovf v12, v64 else b13
+  v30 = const 1
+  v32 = iadd.nsw v13, v30
+  jump b5(v29, v32)
+b13:
+  v28 = const s1
+  call.runtime integer_overflow(v28)
+  unreachable
+b14:
+  v31 = const s2
+  call.runtime integer_overflow(v31)
+  unreachable
+b15:
+  v39 = iadd.nsw v35, v36
+  jump b17(v39)
+b16:
+  jump b17(v35)
+b17(v40: I64):
+  v41 = icmp.ult v40, v36
+  br v41, b18, b19
+b18:
+  v42 = array.get v2, v40
+  v43 = box.int v42
+  jump b20(v43)
+b19:
+  v44 = const nil
+  jump b20(v44)
+b20(v45: Tagged):
+  call.runtime puts_tagged(v45)
+  v46 = const -1
+  v47 = array.len v2
+  v48 = const 0
+  v49 = icmp.slt v46, v48
+  br v49, b21, b22
+b21:
+  v50 = iadd.nsw v46, v47
+  jump b23(v50)
+b22:
+  jump b23(v46)
+b23(v51: I64):
+  v52 = icmp.ult v51, v47
+  br v52, b24, b25
+b24:
+  v53 = array.get v2, v51
+  v54 = box.int v53
+  jump b26(v54)
+b25:
+  v55 = const nil
+  jump b26(v55)
+b26(v56: Tagged):
+  call.runtime puts_tagged(v56)
+  v57 = array.len v2
+  v58 = const 0
+  v59 = icmp.ult v58, v57
+  br v59, b27, b28
+b27:
+  v60 = array.get v2, v58
+  call.runtime array_shift(v2)
+  v61 = box.int v60
+  jump b29(v61)
+b28:
+  v62 = const nil
+  jump b29(v62)
+b29(v63: Tagged):
+  call.runtime puts_tagged(v63)
+  ret
+s0: tests/programs/array_shift_gap.rb:5 Integer#+ < tests/programs/array_shift_gap.rb:5 <main>
+s1: tests/programs/array_shift_gap.rb:10 Integer#+ < tests/programs/array_shift_gap.rb:10 <main>
+s2: tests/programs/array_shift_gap.rb:11 Integer#+ < tests/programs/array_shift_gap.rb:11 <main>
+}
