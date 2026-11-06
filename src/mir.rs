@@ -128,10 +128,11 @@ pub enum RuntimeFn {
     ArrayShift,
     ArrayEq,
     ArrayReverse,
+    StrAt,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 80;
+    pub const COUNT: usize = 81;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -215,6 +216,7 @@ impl RuntimeFn {
             RuntimeFn::ArrayShift => "pleon_rt_array_shift",
             RuntimeFn::ArrayEq => "pleon_rt_array_eq",
             RuntimeFn::ArrayReverse => "pleon_rt_array_reverse",
+            RuntimeFn::StrAt => "pleon_rt_str_at",
         }
     }
 
@@ -242,6 +244,7 @@ impl RuntimeFn {
             }
             RuntimeFn::IntChr => sig(&[I64], Some(Ptr)).effects(Effects::Pure),
             RuntimeFn::ChrError => sig(&[I64], None).raises(),
+            RuntimeFn::StrAt => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
             RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
             RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
@@ -406,6 +409,7 @@ impl RuntimeFn {
             | RuntimeFn::PutsStr
             | RuntimeFn::PrintStr
             | RuntimeFn::PutcStr
+            | RuntimeFn::StrAt
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage
             | RuntimeFn::IntegerOfStr => &[0],
@@ -7573,6 +7577,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return Some(operands[0]);
             }
+            MethodId::STRING_AT => {
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrAt,
+                    args: smallvec![operands[0], operands[1]],
+                }));
+            }
             MethodId::INTEGER_CHR => {
                 let x = operands[0];
                 let limit = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 256 });
@@ -10518,6 +10529,7 @@ pub mod tests {
         RuntimeFn::ArrayShift,
         RuntimeFn::ArrayEq,
         RuntimeFn::ArrayReverse,
+        RuntimeFn::StrAt,
     ];
 
     #[test]
@@ -10550,6 +10562,7 @@ pub mod tests {
             (M::KERNEL_PUTS, "puts 1"),
             (M::KERNEL_PRINT, "print 1"),
             (M::KERNEL_PUTC, "putc 65"),
+            (M::STRING_AT, "\"ab\"[1]"),
             (M::INTEGER_LT, "1 < 2"),
             (M::INTEGER_LE, "1 <= 2"),
             (M::INTEGER_GT, "1 > 2"),
