@@ -156,6 +156,10 @@ impl MethodId {
     pub const ARRAY_REVERSE_BANG: MethodId = MethodId(120);
     pub const STRING_AT: MethodId = MethodId(121);
     pub const KERNEL_PRINTF: MethodId = MethodId(126);
+    pub const STREAM_WRITE: MethodId = MethodId(122);
+    pub const PROCESS_CLOCK_GETTIME: MethodId = MethodId(123);
+    pub const FLOAT_ROUND_DIGITS: MethodId = MethodId(124);
+    pub const ARRAY_SORT_BY: MethodId = MethodId(125);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -236,6 +240,8 @@ impl MethodId {
                 | M::FLOAT_NEG
                 | M::FLOAT_TO_S
                 | M::FLOAT_ABS
+                | M::STREAM_WRITE
+                | M::FLOAT_ROUND_DIGITS
                 | M::INTEGER_TO_F
                 | M::SYMBOL_EQ
                 | M::SYMBOL_NE
@@ -2871,6 +2877,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.local_write(node, w.name().as_slice(), w.value())?
             } else if let Some(w) = node.as_multi_write_node() {
                 self.multi_write(node, &w, used)?
+            } else if front::process_clock(node).is_some() {
+                Ty::Int
             } else if let Some(w) = node.as_constant_write_node() {
                 let name = w.name().as_slice();
                 let taken = self.assigned_elsewhere(name);
@@ -3113,6 +3121,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                     && self.user_decl(None, "printf").is_none()
                 {
                     self.printf(node, &args)?
+                } else if let Some((fd, line)) = front::stream_write(&call) {
+                    self.stream_write(node, fd, line, &args)?
+                } else if front::is_clock_gettime(&call) {
+                    self.clock_gettime(node, &args)?
                 } else if let Some(f) = front::math_fn(&call) {
                     if call.block().is_some() {
                         let msg = format!("`Math.{}` does not take a block", front::MATH_FNS[f]);
@@ -3561,6 +3573,58 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(Ty::Nil)
+    }
+
+    // Not any `IO`: `$stdout` and `$stderr` take a String, the rest of IO waits for its design.
+    fn stream_write(
+        &mut self,
+        node: &Node<'_>,
+        fd: i64,
+        line: bool,
+        args: &[Node<'_>],
+    ) -> Option<Ty> {
+        let name = if line { "puts" } else { "print" };
+        let [arg] = args else {
+            return self.error(node, format!("`{name}` on a stream takes one String yet"));
+        };
+        let ty = self.expr(arg, true)?;
+        if ty != Ty::String {
+            let msg = format!(
+                "`{name}` on a stream takes a String yet, got {}",
+                self.env.ruby_name(&ty)
+            );
+            return self.error(arg, msg);
+        }
+        let resolution = Resolution {
+            method: MethodId::STREAM_WRITE,
+            overload: (fd as u32) << 1 | u32::from(line),
+            sig: self.sigs.get(Some(&Ty::String), &Ty::Nil),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(Ty::Nil)
+    }
+
+    fn clock_gettime(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
+        let [arg] = args else {
+            return self.error(node, "`Process.clock_gettime` takes one clock ID yet");
+        };
+        let ty = self.expr(arg, true)?;
+        if ty != Ty::Int {
+            let msg = format!(
+                "`Process.clock_gettime` expects Integer, got {}",
+                self.env.ruby_name(&ty)
+            );
+            return self.error(arg, msg);
+        }
+        let resolution = Resolution {
+            method: MethodId::PROCESS_CLOCK_GETTIME,
+            overload: 0,
+            sig: self.sigs.get(Some(&Ty::Int), &Ty::Float),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(Ty::Float)
     }
 
     fn math(&mut self, node: &Node<'_>, f: usize, args: &[Node<'_>]) -> Option<Ty> {
@@ -4575,6 +4639,19 @@ impl<'a, 'u> Checker<'a, 'u> {
                     };
                     (method, std::slice::from_ref(recv), &Ty::Bool)
                 }
+                // Not public Ruby: the prelude's `sort_by` reorders by its keys with it.
+                "__sort_by"
+                    if matches!(
+                        &first,
+                        Some(Ty::Array(k)) if matches!(**k, Ty::Int | Ty::Float | Ty::String)
+                    ) =>
+                {
+                    (
+                        MethodId::ARRAY_SORT_BY,
+                        std::slice::from_ref(first.as_ref().expect("matched")),
+                        site.receiver.as_ref().expect("matched"),
+                    )
+                }
                 "empty?" => (MethodId::ARRAY_EMPTY, &[][..], &Ty::Bool),
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
@@ -4638,6 +4715,17 @@ impl<'a, 'u> Checker<'a, 'u> {
             // Not `String`: Ruby gives nil outside the string.
             let ret = Ty::union([Ty::String, Ty::Nil]);
             (MethodId::STRING_AT, 0, self.sigs.get(Some(&Ty::Int), &ret))
+        } else if let (Some(Ty::Float), "round", Some(Ty::Int)) = (&site.receiver, name, &first) {
+            // Not any Integer: `round` gives an Integer for digits up to 0.
+            let digits = args.first().and_then(|a| a.as_integer_node());
+            let positive = digits
+                .and_then(|i| front::integer_value(&i))
+                .is_some_and(|d| d > 0);
+            if !positive {
+                return self.error(node, "`Float#round` takes a positive Integer literal yet");
+            }
+            let sig = self.sigs.get(Some(&Ty::Int), &Ty::Float);
+            (MethodId::FLOAT_ROUND_DIGITS, 0, sig)
         } else if let Some(b) = builtin(site.receiver.as_ref(), name, first.as_ref()) {
             // Not the first row for `1.5 + a[0]`: the element is read as `Integer`.
             let b = match first.as_ref().filter(|t| t.has_nil()) {

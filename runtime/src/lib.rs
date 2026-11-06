@@ -202,6 +202,28 @@ fn write_fd(fd: libc::c_int, mut bytes: &[u8]) {
     }
 }
 
+fn write_fd_line(fd: libc::c_int, bytes: &[u8]) {
+    let iov = [
+        libc::iovec {
+            iov_base: bytes.as_ptr().cast_mut().cast(),
+            iov_len: bytes.len(),
+        },
+        libc::iovec {
+            iov_base: b"\n".as_ptr().cast_mut().cast(),
+            iov_len: 1,
+        },
+    ];
+    // SAFETY: both iovecs describe live buffers that `writev` only reads.
+    let n = unsafe { libc::writev(fd, iov.as_ptr(), 2) };
+    let done = usize::try_from(n).unwrap_or(0);
+    if done < bytes.len() {
+        write_fd(fd, &bytes[done..]);
+        write_fd(fd, b"\n");
+    } else if done == bytes.len() {
+        write_fd(fd, b"\n");
+    }
+}
+
 fn errno() -> libc::c_int {
     // SAFETY: the thread's errno location is always valid.
     unsafe {
@@ -790,6 +812,54 @@ unsafe fn tagged_eq(p: u64, q: u64) -> bool {
     }
     // SAFETY: the checker admits only Strings as tagged objects here.
     unsafe { RString::bytes(p as *const RString) == RString::bytes(q as *const RString) }
+}
+
+// Not `partial_cmp` alone: NaN makes it non-total, and `sort_by` may panic then.
+// Not `total_cmp` alone: it orders -0.0 before 0.0, where Ruby ties them.
+fn float_key_order(x: f64, y: f64) -> core::cmp::Ordering {
+    x.partial_cmp(&y).unwrap_or_else(|| x.total_cmp(&y))
+}
+
+/// # Safety
+/// `keys` must point to a live array of Integers, Floats or Strings, and
+/// `src` to a live array of the same length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_sort_by(
+    src: *const RArray,
+    keys: *const RArray,
+) -> *mut RArray {
+    // SAFETY: the caller passes live arrays, whose `ptr` covers `len` slots.
+    let (slots, elem) = unsafe {
+        (
+            core::slice::from_raw_parts((*keys).ptr, (*keys).len as usize),
+            ((*keys).header.flags >> ELEM_SHIFT) & 0xff,
+        )
+    };
+    let mut order: Vec<(u64, u32)> = slots.iter().copied().zip(0u32..).collect();
+    match elem {
+        // Not `sort_unstable`: equal keys keep their order, so output never
+        // depends on the algorithm.
+        ELEM_FLOAT => {
+            order.sort_by(|a, b| float_key_order(f64::from_bits(a.0), f64::from_bits(b.0)))
+        }
+        // SAFETY: String slots hold live strings.
+        ELEM_STRING => order.sort_by(|a, b| unsafe {
+            RString::bytes(a.0 as *const RString).cmp(RString::bytes(b.0 as *const RString))
+        }),
+        _ => order.sort_by_key(|p| p.0 as i64),
+    }
+    // SAFETY: `src` is live.
+    let src_elem = unsafe { i64::from(((*src).header.flags >> ELEM_SHIFT) & 0xff) };
+    let out = array_pinned(order.len() as i64, src_elem, &[keys.cast(), src.cast()]);
+    // SAFETY: `out` was reserved for `order.len()` slots, and `src` holds as many.
+    unsafe {
+        let from = (*src).ptr;
+        for (i, &(_, at)) in order.iter().enumerate() {
+            *(*out).ptr.add(i) = *from.add(at as usize);
+        }
+        (*out).len = order.len() as i64;
+    }
+    out
 }
 
 /// The slot `<<` appends into when the buffer is full: grows it, and
@@ -1631,5 +1701,21 @@ mod tests {
     fn integer_to_s_covers_the_whole_range() {
         assert_eq!(text(pleon_rt_int_to_s(i64::MIN)), "-9223372036854775808");
         assert_eq!(text(pleon_rt_int_to_s(0)), "0");
+    }
+
+    #[test]
+    fn float_sort_keys_order_totally_around_nan() {
+        use core::cmp::Ordering::{Equal, Greater, Less};
+        let nan = f64::NAN;
+        assert_eq!(float_key_order(0.0, -0.0), Equal);
+        assert_eq!(float_key_order(1.0, 2.0), Less);
+        assert_eq!(float_key_order(nan, 1.0), Greater);
+        assert_eq!(float_key_order(1.0, nan), Less);
+        assert_eq!(float_key_order(nan, nan), Equal);
+        let mut keys: Vec<f64> = (0..500)
+            .map(|i| if i % 7 == 0 { nan } else { f64::from(i % 13) })
+            .collect();
+        keys.sort_by(|a, b| float_key_order(*a, *b));
+        assert!(keys[..keys.len() - 72].iter().all(|k| !k.is_nan()));
     }
 }

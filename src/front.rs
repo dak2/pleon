@@ -164,7 +164,7 @@ fn parse_only<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Di
 
 const PRELUDE: &str = include_str!("core/prelude.rb");
 
-const PRELUDE_METHODS: [(&str, bool, usize, &str); 8] = [
+const PRELUDE_METHODS: [(&str, bool, usize, &str); 9] = [
     ("count", false, 1, "__array_count_of"),
     ("count", true, 0, "__array_count_by"),
     ("sum", false, 0, "__array_sum"),
@@ -173,6 +173,7 @@ const PRELUDE_METHODS: [(&str, bool, usize, &str); 8] = [
     ("all?", true, 0, "__array_all?"),
     ("none?", true, 0, "__array_none?"),
     ("find_index", true, 0, "__array_find_index"),
+    ("sort_by", true, 0, "__array_sort_by"),
 ];
 
 pub fn prelude_method(name: &str, block: bool, args: usize) -> Option<&'static str> {
@@ -788,6 +789,9 @@ impl<'u> Validator<'_, 'u> {
     }
 
     fn expr(&mut self, node: &Node<'_>) {
+        if node.as_constant_path_node().is_some() && process_clock(node).is_some() {
+            return;
+        }
         if let Some(int) = node.as_integer_node() {
             if integer_value(&int).is_none() {
                 self.error(node, "integer literal does not fit in 64 bits");
@@ -1189,6 +1193,15 @@ impl<'u> Validator<'_, 'u> {
     fn call(&mut self, node: &Node<'_>, call: &CallNode<'_>) {
         let name = String::from_utf8_lossy(call.name().as_slice());
         let at = call.message_loc().unwrap_or_else(|| node.location());
+        if stream_write(call).is_some() || is_clock_gettime(call) {
+            if call.block().is_some() {
+                return self.error_at(&at, format!("`{name}` does not take a block"));
+            }
+            for a in call.arguments().iter().flat_map(|a| a.arguments().iter()) {
+                self.expr(&a);
+            }
+            return;
+        }
         if let Some(c) = forbidden_call(&name) {
             return self.error_at(&at, format!("{}: `{name}` is not allowed", c.code()));
         }
@@ -2117,6 +2130,48 @@ pub fn printf_pieces(format: &[u8]) -> Result<Vec<Piece>, String> {
         out.push(Piece::Text(text));
     }
     Ok(out)
+}
+
+// Not the target's clock ID: `pleon_rt_clock_id` maps this to it.
+pub fn process_clock(node: &Node<'_>) -> Option<i64> {
+    let path = node.as_constant_path_node()?;
+    let parent = path.parent()?;
+    let parent = parent.as_constant_read_node()?;
+    if parent.name().as_slice() != b"Process" {
+        return None;
+    }
+    Some(match path.name()?.as_slice() {
+        b"CLOCK_REALTIME" => 0,
+        b"CLOCK_MONOTONIC" => 1,
+        b"CLOCK_PROCESS_CPUTIME_ID" => 2,
+        _ => return None,
+    })
+}
+
+pub fn is_clock_gettime(call: &CallNode<'_>) -> bool {
+    call.name().as_slice() == b"clock_gettime"
+        && call
+            .receiver()
+            .and_then(|r| r.as_constant_read_node())
+            .is_some_and(|c| c.name().as_slice() == b"Process")
+}
+
+pub fn stream_write(call: &CallNode<'_>) -> Option<(i64, bool)> {
+    let fd = match call
+        .receiver()?
+        .as_global_variable_read_node()?
+        .name()
+        .as_slice()
+    {
+        b"$stdout" => 1,
+        b"$stderr" => 2,
+        _ => return None,
+    };
+    match call.name().as_slice() {
+        b"puts" => Some((fd, true)),
+        b"print" => Some((fd, false)),
+        _ => None,
+    }
 }
 
 pub static MATH_FNS: [&str; 20] = [

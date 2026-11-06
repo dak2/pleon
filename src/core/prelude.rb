@@ -45,3 +45,8 @@ def __array_find_index(a)
   end
   nil
 end
+
+def __array_sort_by(a)
+  keys = a.map { |x| yield(x) }
+  a.__sort_by(keys)
+end

@@ -270,6 +270,36 @@ pub unsafe extern "C" fn pleon_rt_str_at(s: *const RString, index: i64) -> *cons
 }
 
 /// # Safety
+/// `s` must point to a live `RString`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_write_str(fd: i64, s: *const RString, line: u8) {
+    // SAFETY: generated code passes only live strings.
+    let bytes = unsafe { RString::bytes(s) };
+    if fd == 1 {
+        crate::with_stdout(|out| match line {
+            0 => out.write_all(bytes),
+            _ => out.write_line(bytes),
+        });
+        return;
+    }
+    // Not buffered: Ruby's `$stderr` writes through.
+    if line != 0 && bytes.last() != Some(&b'\n') {
+        crate::write_fd_line(2, bytes);
+    } else {
+        crate::write_fd(2, bytes);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_clock_id(clock: i64) -> i64 {
+    i64::from(match clock {
+        0 => libc::CLOCK_REALTIME,
+        1 => libc::CLOCK_MONOTONIC,
+        _ => libc::CLOCK_PROCESS_CPUTIME_ID,
+    })
+}
+
+/// # Safety
 /// `site` and `frame` as for `pleon_rt_integer_overflow`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_chr_error(
@@ -280,4 +310,77 @@ pub unsafe extern "C" fn pleon_rt_chr_error(
     let msg = format_args!("{value} out of char range");
     // SAFETY: the caller passes its site and frame.
     unsafe { raise_kind(site, frame, KIND_RANGE, msg) };
+}
+
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_overflow`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_clock_gettime(
+    id: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> f64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a valid out-pointer.
+    if unsafe { libc::clock_gettime(id as libc::clockid_t, &mut ts) } != 0 {
+        let msg = format_args!("Invalid argument - clock_gettime");
+        // SAFETY: the caller passes its site and frame.
+        unsafe { raise_kind(site, frame, crate::exc::KIND_ARGUMENT, msg) };
+        return 0.0;
+    }
+    ts.tv_sec as f64 + ts.tv_nsec as f64 / 1e9
+}
+
+// Not in `libc`: libm, which the link adds.
+unsafe extern "C" {
+    fn frexp(x: f64, exp: *mut libc::c_int) -> f64;
+    fn pow(x: f64, y: f64) -> f64;
+    fn round(x: f64) -> f64;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_float_round(x: f64, ndigits: i64) -> f64 {
+    const FLOAT_DIG: i64 = 15 + 2;
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let mut binexp = 0;
+    // SAFETY: `binexp` is a valid out-pointer.
+    unsafe { frexp(x, &mut binexp) };
+    let binexp = i64::from(binexp);
+    if ndigits
+        >= FLOAT_DIG
+            - if binexp > 0 {
+                binexp / 4
+            } else {
+                binexp / 3 - 1
+            }
+    {
+        return x;
+    }
+    if ndigits
+        < -(if binexp > 0 {
+            binexp / 3 + 1
+        } else {
+            binexp / 4
+        })
+    {
+        return 0.0;
+    }
+    // Not CRuby's Rational path past 14 digits: 10**ndigits is inexact there.
+    // SAFETY: libm functions on finite doubles.
+    let s = unsafe { pow(10.0, ndigits as f64) };
+    // SAFETY: as above.
+    let mut f = unsafe { round(x * s) };
+    if x > 0.0 {
+        if (f + 0.5) / s <= x {
+            f += 1.0;
+        }
+    } else if (f - 0.5) / s >= x {
+        f -= 1.0;
+    }
+    f / s
 }

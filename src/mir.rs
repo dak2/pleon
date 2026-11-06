@@ -129,10 +129,15 @@ pub enum RuntimeFn {
     ArrayEq,
     ArrayReverse,
     StrAt,
+    WriteStr,
+    ClockGettime,
+    ClockId,
+    FloatRound,
+    ArraySortBy,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 81;
+    pub const COUNT: usize = 86;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -217,6 +222,11 @@ impl RuntimeFn {
             RuntimeFn::ArrayEq => "pleon_rt_array_eq",
             RuntimeFn::ArrayReverse => "pleon_rt_array_reverse",
             RuntimeFn::StrAt => "pleon_rt_str_at",
+            RuntimeFn::WriteStr => "pleon_rt_write_str",
+            RuntimeFn::ClockGettime => "pleon_rt_clock_gettime",
+            RuntimeFn::ClockId => "pleon_rt_clock_id",
+            RuntimeFn::FloatRound => "pleon_rt_float_round",
+            RuntimeFn::ArraySortBy => "pleon_rt_array_sort_by",
         }
     }
 
@@ -231,6 +241,11 @@ impl RuntimeFn {
                 sig(&[Ptr], None).effects(Effects::ArgWrite)
             }
             RuntimeFn::ArrayEq => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
+            RuntimeFn::WriteStr => sig(&[I64, Ptr, I8], None),
+            RuntimeFn::ClockGettime => sig(&[I64], Some(F64)).site(),
+            RuntimeFn::ClockId => sig(&[I64], Some(I64)).effects(Effects::Pure),
+            RuntimeFn::FloatRound => sig(&[F64, I64], Some(F64)).effects(Effects::Pure),
+            RuntimeFn::ArraySortBy => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
                 sig(&[], None).raises()
             }
@@ -327,6 +342,10 @@ impl RuntimeFn {
                 | RuntimeFn::PutcI64
                 | RuntimeFn::PutcStr
                 | RuntimeFn::IntChr
+                | RuntimeFn::WriteStr
+                | RuntimeFn::ClockGettime
+                | RuntimeFn::ClockId
+                | RuntimeFn::FloatRound
                 | RuntimeFn::StrEq
                 | RuntimeFn::StrLength
                 | RuntimeFn::StrBufNew
@@ -386,6 +405,7 @@ impl RuntimeFn {
                 | RuntimeFn::ClassName
                 | RuntimeFn::ExcWithMessage
                 | RuntimeFn::ArraySlice
+                | RuntimeFn::ArraySortBy
                 | RuntimeFn::InspectObj
                 | RuntimeFn::InspectTagged
                 | RuntimeFn::InspectRest
@@ -414,6 +434,8 @@ impl RuntimeFn {
             | RuntimeFn::IntegerOfStr => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
+            RuntimeFn::WriteStr => &[1],
+            RuntimeFn::ArraySortBy => &[0, 1],
             RuntimeFn::RaiseKind => &[1],
             _ => &[],
         }
@@ -4838,7 +4860,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     let f = resolved.map_or(0, |r| r.overload >> 2);
                     Labels::Fixed(std::slice::from_ref(&front::MATH_LABELS[f as usize]))
                 }
-                Some(MethodId::ARRAY_SET) | None => Labels::None,
+                Some(MethodId::PROCESS_CLOCK_GETTIME) => Labels::Fixed(&["Process.clock_gettime"]),
+                Some(MethodId::ARRAY_SET | MethodId::STREAM_WRITE) | None => Labels::None,
                 Some(m) if self.shared.decl_of(m).is_some() => Labels::None,
                 Some(_) => match call.receiver() {
                     Some(r) => Labels::Op(self.used_ty(&r), call.name().as_slice()),
@@ -5152,6 +5175,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 dst: Some(dst),
                 func: RuntimeFn::Argv,
                 args: smallvec![],
+            }));
+        }
+        // Not the target's number here: the runtime, built for the target,
+        // maps pleon's clock to it, so the MIR is the same on every target.
+        if let Some(val) = front::process_clock(node) {
+            let clock = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+            return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::ClockId,
+                args: smallvec![clock],
             }));
         }
         if node.as_constant_read_node().is_some()
@@ -5472,6 +5505,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::math_fn(&call).is_some() => None,
+            Some(_) if front::is_clock_gettime(&call) || front::stream_write(&call).is_some() => {
+                None
+            }
             Some(r) => self.expr(&r),
             None if class_method => Some(self.self_val.expect("checked call inside a class")),
             None => None,
@@ -7654,6 +7690,40 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![byte],
                 });
                 return None;
+            }
+            MethodId::STREAM_WRITE => {
+                let fd = i64::from(overload >> 1);
+                let fd = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: fd });
+                let line = overload & 1 == 1;
+                let line = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: line });
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::WriteStr,
+                    args: smallvec![fd, operands[0], line],
+                });
+                return None;
+            }
+            MethodId::PROCESS_CLOCK_GETTIME => {
+                let args = self.sited(smallvec![operands[0]]);
+                return Some(self.value(Repr::F64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ClockGettime,
+                    args,
+                }));
+            }
+            MethodId::ARRAY_SORT_BY => {
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArraySortBy,
+                    args: smallvec![operands[0], operands[1]],
+                }));
+            }
+            MethodId::FLOAT_ROUND_DIGITS => {
+                return Some(self.value(Repr::F64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FloatRound,
+                    args: smallvec![operands[0], operands[1]],
+                }));
             }
             MethodId::KERNEL_PUTS if overload == check::PUTS_UNION => {
                 let mut val = operands[0];
@@ -10596,6 +10666,11 @@ pub mod tests {
         RuntimeFn::ArrayEq,
         RuntimeFn::ArrayReverse,
         RuntimeFn::StrAt,
+        RuntimeFn::WriteStr,
+        RuntimeFn::ClockGettime,
+        RuntimeFn::ClockId,
+        RuntimeFn::FloatRound,
+        RuntimeFn::ArraySortBy,
     ];
 
     #[test]
@@ -10630,6 +10705,8 @@ pub mod tests {
             (M::KERNEL_PUTC, "putc 65"),
             (M::STRING_AT, "\"ab\"[1]"),
             (M::KERNEL_PRINTF, "printf(\"%d\\n\", 1)"),
+            (M::STREAM_WRITE, "$stderr.puts \"a\""),
+            (M::FLOAT_ROUND_DIGITS, "1.25.round(1)"),
             (M::INTEGER_LT, "1 < 2"),
             (M::INTEGER_LE, "1 <= 2"),
             (M::INTEGER_GT, "1 > 2"),
