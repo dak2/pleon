@@ -138,7 +138,11 @@ mod tests {
         assert_eq!(m.entry, Some(PathBuf::from("bin/app.rb")));
         assert_eq!(m.sig, PathBuf::from("types"));
         assert!(!m.frozen_string_literal);
-        assert!(parse("[package]\nfrozen_string_literal = true\n").unwrap().frozen_string_literal);
+        assert!(
+            parse("[package]\nfrozen_string_literal = true\n")
+                .unwrap()
+                .frozen_string_literal
+        );
     }
 
     #[test]
