@@ -491,8 +491,28 @@ unsafe fn string_hash(key: u64) -> u64 {
 // SAFETY: both must be live strings.
 unsafe fn string_eq(a: u64, b: u64) -> bool {
     // SAFETY: the caller passes live strings.
-    unsafe {
-        RString::bytes(a as usize as *const RString) == RString::bytes(b as usize as *const RString)
+    let (a, b) = unsafe {
+        (
+            RString::bytes(a as usize as *const RString),
+            RString::bytes(b as usize as *const RString),
+        )
+    };
+    bytes_eq(a, b)
+}
+
+// Not slice `==` for short keys: its out-of-line `memcmp` call dominated
+// String-keyed lookups.
+fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    match n {
+        0 => true,
+        1..4 => a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1],
+        4..8 => le32(a) == le32(b) && le32(&a[n - 4..]) == le32(&b[n - 4..]),
+        8..=16 => le64(a) == le64(b) && le64(&a[n - 8..]) == le64(&b[n - 8..]),
+        _ => a == b,
     }
 }
 
@@ -565,6 +585,23 @@ unsafe fn tuple_eq(a: *const Header, b: *const Header) -> bool {
 mod tests {
     use super::*;
     use crate::{ELEM_INT, KEY_INT};
+
+    #[test]
+    fn bytes_eq_matches_slice_eq_at_every_length() {
+        let base: [u8; 24] = core::array::from_fn(|i| b'a' + i as u8);
+        for n in 0..=base.len() {
+            let a = &base[..n];
+            assert!(bytes_eq(a, a));
+            for at in 0..n {
+                let mut b = base;
+                b[at] ^= 1;
+                assert!(!bytes_eq(a, &b[..n]), "length {n}, byte {at}");
+            }
+            if n > 0 {
+                assert!(!bytes_eq(a, &base[..n - 1]));
+            }
+        }
+    }
 
     fn flags(key: u32) -> i64 {
         i64::from(key << KEY_SHIFT | ELEM_INT << ELEM_SHIFT)
