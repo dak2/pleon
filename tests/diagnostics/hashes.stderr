@@ -1,4 +1,4 @@
-tests/diagnostics/hashes.rb:1:9: error: cannot infer the key and value types of `{}`; annotate it, as in `h = {} #: Hash[Symbol, Integer]`
+tests/diagnostics/hashes.rb:1:10: error: cannot infer the key and value types of `{}`; annotate it, as in `h = {} #: Hash[Symbol, Integer]`
 tests/diagnostics/hashes.rb:2:17: error: hash keys must share one type: Symbol and String
 tests/diagnostics/hashes.rb:3:10: error: `Hash[Float, Integer]` is not supported
 tests/diagnostics/hashes.rb:5:1: error: the block of `each` must take `|key, value|`

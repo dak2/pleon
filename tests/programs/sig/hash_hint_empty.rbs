@@ -1,0 +1,6 @@
+class Object
+  private
+
+  def by_len: (Array[String] words) -> Hash[Integer, String]
+  def fill: (Hash[String, Integer] h) -> void
+end
