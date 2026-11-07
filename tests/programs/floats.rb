@@ -5,7 +5,7 @@ class Particle
   end
 
   def step(dt)
-    @x = @x + @v * dt
+    @x += @v * dt
   end
 
   def x

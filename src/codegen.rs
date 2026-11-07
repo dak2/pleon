@@ -24,8 +24,8 @@ use inkwell::targets::{
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType};
 use inkwell::values::{
     AggregateValueEnum, AsValueRef, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
-    CallSiteValue, FloatValue, FunctionValue, GlobalValue, InstructionOpcode, InstructionValue,
-    IntValue, MetadataValue, PhiValue, PointerValue,
+    CallSiteValue, FastMathFlags, FloatValue, FunctionValue, GlobalValue, InstructionOpcode,
+    InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
@@ -2361,7 +2361,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.b().build_xor(a, one, "").map_err(err)?;
                 self.set(*dst, v);
             }
-            Inst::FBin { dst, op, a, b } => {
+            Inst::FBin {
+                dst,
+                op,
+                a,
+                b,
+                contract,
+            } => {
                 let (a, b) = (self.float(*a)?, self.float(*b)?);
                 let bd = self.b();
                 let v = match op {
@@ -2377,6 +2383,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     FOp::Hypot => return self.float_binary_fn(*dst, FOp::Hypot, "hypot", a, b),
                 }
                 .map_err(err)?;
+                // Not an error when the builder folded constants: nothing is left to fuse.
+                if let Some(inst) = v.as_instruction().filter(|_| *contract) {
+                    inst.set_fast_math_flags(FastMathFlags::AllowContract)
+                        .map_err(|e| format!("{e:?}"))?;
+                }
                 self.set(*dst, v);
             }
             Inst::FCmp { dst, op, a, b } => {
@@ -4228,6 +4239,7 @@ mod tests {
                 op: mir::FOp::Add,
                 a,
                 b,
+                contract: false,
             },
             Inst::Return { value: None },
         ];
@@ -4261,6 +4273,7 @@ mod tests {
                 op: mir::FOp::Add,
                 a,
                 b,
+                contract: false,
             },
             Inst::Return { value: Some(sum) },
         ];

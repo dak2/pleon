@@ -499,8 +499,8 @@ fn Particle#step {
 b0(v0: Ptr, v1: F64):
   v2 = ivar.get v0, 16
   v3 = ivar.get v0, 24
-  v4 = fmul v3, v1
-  v5 = fadd v2, v4
+  v4 = fmul.contract v3, v1
+  v5 = fadd.contract v2, v4
   ivar.set v0, 16, v5
   ret v5
 }

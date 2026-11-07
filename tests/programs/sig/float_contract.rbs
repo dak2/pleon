@@ -1,0 +1,6 @@
+class Object
+  def fma_fused: (Float a, Float b, Float c) -> Float
+  def fma_split: (Float a, Float b, Float c) -> Float
+  def fma_nested: (Float a, Float b, Float c, Float d) -> Float
+  def fma_local_write: (Float a, Float b, Float c) -> Float
+end

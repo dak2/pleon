@@ -116,7 +116,7 @@ enum Ty {
 | RBS type | Run-time representation | Notes |
 | --- | --- | --- |
 | `Integer` | i64 | Add, sub and mul are overflow-checked. Raises by default; `--int-overflow=promote` uses tagged values and promotes to Bignum |
-| `Float` | f64 | |
+| `Float` | f64 | Like clang's `-ffp-contract=on`, a multiply written as an operand of an add or subtract may fuse into one FMA, so the last bit can differ from CRuby |
 | `bool` / `true` / `false` | i8 | |
 | `nil` alone | None (constant) | |
 | `C?` (`C \| nil`) | Nullable pointer | 0 is nil |

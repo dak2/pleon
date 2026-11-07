@@ -1079,6 +1079,7 @@ pub enum Inst {
         op: FOp,
         a: Value,
         b: Value,
+        contract: bool,
     },
     FCmp {
         dst: Value,
@@ -2966,7 +2967,12 @@ impl fmt::Display for Inst {
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
             Inst::HasBit { mask, bit, .. } => write!(f, "hasbit {mask}, {bit}"),
-            Inst::FBin { op, a, b, .. } => write!(f, "{} {a}, {b}", op.name()),
+            Inst::FBin {
+                op, a, b, contract, ..
+            } => {
+                let c = if *contract { ".contract" } else { "" };
+                write!(f, "{}{c} {a}, {b}", op.name())
+            }
             Inst::FCmp { op, a, b, .. } => write!(f, "fcmp.{} {a}, {b}", op.fname()),
             Inst::FUnary { op, a, .. } => write!(f, "{} {a}", op.name()),
             Inst::IToF { a, .. } => write!(f, "itof {a}"),
@@ -8163,6 +8169,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(v);
         }
         if let Some(v) = self.numeric(method, overload, operands) {
+            self.contract_mul_add(node, v, operands);
             return Some(v);
         }
         if method == MethodId::INTEGER_POW {
@@ -8321,6 +8328,72 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 })
             }
         }
+    }
+
+    // Not across statements or locals: like clang's `-ffp-contract=on`, only a
+    // multiply written as an operand of this add or subtract fuses with it.
+    fn contract_mul_add(&mut self, node: &Node<'pr>, v: Value, operands: &[Value]) {
+        if self.f.repr(v) != Repr::F64 {
+            return;
+        }
+        let Some(written) = Self::added_operands(node) else {
+            return;
+        };
+        if !matches!(self.fbin_mut(v), Some((FOp::Add | FOp::Sub, _))) {
+            return;
+        }
+        let mut fused = false;
+        for (n, &x) in written.into_iter().zip(operands) {
+            let written_mul = n.is_some_and(|n| {
+                strip_parens(n)
+                    .as_call_node()
+                    .is_some_and(|c| c.name().as_slice() == b"*")
+            });
+            if !written_mul {
+                continue;
+            }
+            if let Some((FOp::Mul, contract)) = self.fbin_mut(x) {
+                *contract = true;
+                fused = true;
+            }
+        }
+        if let Some((_, contract)) = self.fbin_mut(v).filter(|_| fused) {
+            *contract = true;
+        }
+    }
+
+    // Not a read of the variable `x += y` updates: it is never a written multiply.
+    fn added_operands(node: &Node<'pr>) -> Option<SmallVec<[Option<Node<'pr>>; 2]>> {
+        let add_or_sub = |op: &[u8]| matches!(op, b"+" | b"-");
+        if let Some(call) = node.as_call_node() {
+            return add_or_sub(call.name().as_slice()).then(|| {
+                call.receiver()
+                    .into_iter()
+                    .chain(front::arg_values(&call))
+                    .map(Some)
+                    .collect()
+            });
+        }
+        let (op, value) = if let Some(w) = node.as_local_variable_operator_write_node() {
+            (w.binary_operator(), w.value())
+        } else {
+            let w = node.as_instance_variable_operator_write_node()?;
+            (w.binary_operator(), w.value())
+        };
+        add_or_sub(op.as_slice()).then(|| smallvec![None, Some(value)])
+    }
+
+    fn fbin_mut(&mut self, v: Value) -> Option<(FOp, &mut bool)> {
+        self.f.blocks[self.cur.0 as usize]
+            .insts
+            .iter_mut()
+            .rev()
+            .find_map(|i| match i {
+                Inst::FBin {
+                    dst, op, contract, ..
+                } if *dst == v => Some((*op, contract)),
+                _ => None,
+            })
     }
 
     // Not part of `call`'s Integer path: Float operands mix in by overload,
@@ -8565,7 +8638,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 FOp::Mod
             }
         };
-        Some(self.value(Repr::F64, |dst| Inst::FBin { dst, op, a, b }))
+        Some(self.value(Repr::F64, |dst| Inst::FBin {
+            dst,
+            op,
+            a,
+            b,
+            contract: false,
+        }))
     }
 
     fn int_to_float(&mut self, a: Value) -> Value {
@@ -8586,7 +8665,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 FOp::Hypot
             };
             let (a, b) = (args[0], args[1]);
-            return self.value(Repr::F64, |dst| Inst::FBin { dst, op, a, b });
+            return self.value(Repr::F64, |dst| Inst::FBin {
+                dst,
+                op,
+                a,
+                b,
+                contract: false,
+            });
         }
         let (op, mut a) = (FUn::MATH[f], args[0]);
         // Not NaN like libm: CRuby raises outside the domain, and NaN passes.
@@ -8626,6 +8711,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 op: FOp::Add,
                 a,
                 b: zero,
+                contract: false,
             });
         }
         self.value(Repr::F64, |dst| Inst::FUnary { dst, op, a })
@@ -11032,6 +11118,13 @@ enum Take {
     Last,
 }
 
+fn strip_parens<'pr>(n: Node<'pr>) -> Node<'pr> {
+    match n.as_parentheses_node().and_then(|p| front::inner(&p)) {
+        Some(inner) => strip_parens(inner),
+        None => n,
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use std::path::Path;
@@ -11690,6 +11783,7 @@ pub mod tests {
             op: FOp::Add,
             a: Value(0),
             b: Value(1),
+            contract: false,
         };
         assert!(f.validate().unwrap_err().contains("expected F64"));
     }
