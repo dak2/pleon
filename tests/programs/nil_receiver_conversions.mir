@@ -1,0 +1,358 @@
+fn main {
+b0:
+  v0 = const "a,12,x"
+  v2 = const ","
+  v4 = call.runtime str_split(v0, v2)
+  v5 = const 1
+  v6 = array.len v4
+  v7 = const 0
+  v8 = icmp.slt v5, v7
+  br v8, b1, b2
+b1:
+  v9 = iadd.nsw v5, v6
+  jump b3(v9)
+b2:
+  jump b3(v5)
+b3(v10: I64):
+  v11 = icmp.ult v10, v6
+  br v11, b4, b5
+b4:
+  v12 = array.get v4, v10
+  jump b6(v12)
+b5:
+  v13 = const nil
+  jump b6(v13)
+b6(v14: Ptr):
+  v15 = isnil v14
+  br v15, b7, b8
+b7:
+  v16 = const 0
+  jump b9(v16)
+b8:
+  v17 = const s0
+  v18 = call.runtime str_to_i(v14, v17)
+  jump b9(v18)
+b9(v19: I64):
+  call.runtime puts_i64(v19)
+  v20 = const 2
+  v21 = array.len v4
+  v22 = const 0
+  v23 = icmp.slt v20, v22
+  br v23, b10, b11
+b10:
+  v24 = iadd.nsw v20, v21
+  jump b12(v24)
+b11:
+  jump b12(v20)
+b12(v25: I64):
+  v26 = icmp.ult v25, v21
+  br v26, b13, b14
+b13:
+  v27 = array.get v4, v25
+  jump b15(v27)
+b14:
+  v28 = const nil
+  jump b15(v28)
+b15(v29: Ptr):
+  v30 = isnil v29
+  br v30, b16, b17
+b16:
+  v31 = const 0
+  jump b18(v31)
+b17:
+  v32 = const s1
+  v33 = call.runtime str_to_i(v29, v32)
+  jump b18(v33)
+b18(v34: I64):
+  call.runtime puts_i64(v34)
+  v35 = const 9
+  v36 = array.len v4
+  v37 = const 0
+  v38 = icmp.slt v35, v37
+  br v38, b19, b20
+b19:
+  v39 = iadd.nsw v35, v36
+  jump b21(v39)
+b20:
+  jump b21(v35)
+b21(v40: I64):
+  v41 = icmp.ult v40, v36
+  br v41, b22, b23
+b22:
+  v42 = array.get v4, v40
+  jump b24(v42)
+b23:
+  v43 = const nil
+  jump b24(v43)
+b24(v44: Ptr):
+  v45 = isnil v44
+  br v45, b25, b26
+b25:
+  v46 = const 0
+  jump b27(v46)
+b26:
+  v47 = const s2
+  v48 = call.runtime str_to_i(v44, v47)
+  jump b27(v48)
+b27(v49: I64):
+  call.runtime puts_i64(v49)
+  v50 = const 9
+  v51 = array.len v4
+  v52 = const 0
+  v53 = icmp.slt v50, v52
+  br v53, b28, b29
+b28:
+  v54 = iadd.nsw v50, v51
+  jump b30(v54)
+b29:
+  jump b30(v50)
+b30(v55: I64):
+  v56 = icmp.ult v55, v51
+  br v56, b31, b32
+b31:
+  v57 = array.get v4, v55
+  jump b33(v57)
+b32:
+  v58 = const nil
+  jump b33(v58)
+b33(v59: Ptr):
+  v60 = isnil v59
+  br v60, b34, b35
+b34:
+  v61 = const 0
+  jump b36(v61)
+b35:
+  v62 = const s3
+  v63 = call.runtime str_to_i(v59, v62)
+  jump b36(v63)
+b36(v64: I64):
+  v65 = const 1
+  v67 = iadd.ovf v64, v65 else b37
+  call.runtime puts_i64(v67)
+  v68 = const 3
+  v69 = const 4
+  v70 = const 2
+  v71 = const 0
+  v72 = call.runtime array_new(v70, v71)
+  array.init v72, 0, v68
+  array.init v72, 1, v69
+  v73 = const 0
+  v74 = array.len v72
+  v75 = const 0
+  v76 = icmp.slt v73, v75
+  br v76, b38, b39
+b37:
+  v66 = const s4
+  call.runtime integer_overflow(v66)
+  unreachable
+b38:
+  v77 = iadd.nsw v73, v74
+  jump b40(v77)
+b39:
+  jump b40(v73)
+b40(v78: I64):
+  v79 = icmp.ult v78, v74
+  br v79, b41, b42
+b41:
+  v80 = array.get v72, v78
+  v199 = const false
+  jump b43(v80, v199)
+b42:
+  v200 = const 0
+  v201 = const true
+  jump b43(v200, v201)
+b43(v185: I64, v186: I8):
+  br v186, b44, b45
+b44:
+  v85 = const ""
+  jump b46(v85)
+b45:
+  v87 = call.runtime int_to_s(v185)
+  jump b46(v87)
+b46(v88: Ptr):
+  call.runtime puts_str(v88)
+  v89 = const 9
+  v90 = array.len v72
+  v91 = const 0
+  v92 = icmp.slt v89, v91
+  br v92, b47, b48
+b47:
+  v93 = iadd.nsw v89, v90
+  jump b49(v93)
+b48:
+  jump b49(v89)
+b49(v94: I64):
+  v95 = icmp.ult v94, v90
+  br v95, b50, b51
+b50:
+  v96 = array.get v72, v94
+  v202 = const false
+  jump b52(v96, v202)
+b51:
+  v203 = const 0
+  v204 = const true
+  jump b52(v203, v204)
+b52(v187: I64, v188: I8):
+  br v188, b53, b54
+b53:
+  v101 = const ""
+  jump b55(v101)
+b54:
+  v103 = call.runtime int_to_s(v187)
+  jump b55(v103)
+b55(v104: Ptr):
+  v105 = const "|"
+  v107 = call.runtime str_concat(v104, v105)
+  call.runtime puts_str(v107)
+  v108 = const 9
+  v109 = array.len v72
+  v110 = const 0
+  v111 = icmp.slt v108, v110
+  br v111, b56, b57
+b56:
+  v112 = iadd.nsw v108, v109
+  jump b58(v112)
+b57:
+  jump b58(v108)
+b58(v113: I64):
+  v114 = icmp.ult v113, v109
+  br v114, b59, b60
+b59:
+  v115 = array.get v72, v113
+  v205 = const false
+  jump b61(v115, v205)
+b60:
+  v206 = const 0
+  v207 = const true
+  jump b61(v206, v207)
+b61(v189: I64, v190: I8):
+  br v190, b62, b63
+b62:
+  v120 = const ""
+  jump b64(v120)
+b63:
+  v122 = call.runtime int_to_s(v189)
+  jump b64(v122)
+b64(v123: Ptr):
+  v124 = call.runtime str_frozen(v123)
+  call.runtime puts_bool(v124)
+  v125 = const 1
+  v126 = array.len v72
+  v127 = const 0
+  v128 = icmp.slt v125, v127
+  br v128, b65, b66
+b65:
+  v129 = iadd.nsw v125, v126
+  jump b67(v129)
+b66:
+  jump b67(v125)
+b67(v130: I64):
+  v131 = icmp.ult v130, v126
+  br v131, b68, b69
+b68:
+  v132 = array.get v72, v130
+  v208 = const false
+  jump b70(v132, v208)
+b69:
+  v209 = const 0
+  v210 = const true
+  jump b70(v209, v210)
+b70(v191: I64, v192: I8):
+  br v192, b71, b72
+b71:
+  v137 = const 0.0
+  jump b73(v137)
+b72:
+  v139 = itof v191
+  jump b73(v139)
+b73(v140: F64):
+  call.runtime puts_f64(v140)
+  v141 = const 9
+  v142 = array.len v72
+  v143 = const 0
+  v144 = icmp.slt v141, v143
+  br v144, b74, b75
+b74:
+  v145 = iadd.nsw v141, v142
+  jump b76(v145)
+b75:
+  jump b76(v141)
+b76(v146: I64):
+  v147 = icmp.ult v146, v142
+  br v147, b77, b78
+b77:
+  v148 = array.get v72, v146
+  v211 = const false
+  jump b79(v148, v211)
+b78:
+  v212 = const 0
+  v213 = const true
+  jump b79(v212, v213)
+b79(v193: I64, v194: I8):
+  br v194, b80, b81
+b80:
+  v153 = const 0.0
+  jump b82(v153)
+b81:
+  v155 = itof v193
+  jump b82(v155)
+b82(v156: F64):
+  call.runtime puts_f64(v156)
+  v157 = const 5
+  v158 = array.len v72
+  v159 = const 0
+  v160 = icmp.slt v157, v159
+  br v160, b83, b84
+b83:
+  v161 = iadd.nsw v157, v158
+  jump b85(v161)
+b84:
+  jump b85(v157)
+b85(v162: I64):
+  v163 = icmp.ult v162, v158
+  br v163, b86, b87
+b86:
+  v164 = array.get v72, v162
+  v214 = const false
+  jump b88(v164, v214)
+b87:
+  v215 = const 0
+  v216 = const true
+  jump b88(v215, v216)
+b88(v195: I64, v196: I8):
+  v168 = array.len v72
+  v169 = const 9
+  v170 = icmp.sgt v168, v169
+  br v170, b89, b90
+b89:
+  v171 = const 7
+  v217 = const false
+  jump b91(v171, v217)
+b90:
+  jump b91(v195, v196)
+b91(v197: I64, v198: I8):
+  br v198, b92, b93
+b92:
+  v175 = const ""
+  jump b94(v175)
+b93:
+  v177 = call.runtime int_to_s(v197)
+  jump b94(v177)
+b94(v178: Ptr):
+  br v198, b95, b96
+b95:
+  v180 = const 0
+  jump b97(v180)
+b96:
+  jump b97(v197)
+b97(v182: I64):
+  v183 = call.runtime int_to_s(v182)
+  v184 = call.runtime str_concat(v178, v183)
+  call.runtime puts_str(v184)
+  ret
+s0: tests/programs/nil_receiver_conversions.rb:2 <main>
+s1: tests/programs/nil_receiver_conversions.rb:3 <main>
+s2: tests/programs/nil_receiver_conversions.rb:4 <main>
+s3: tests/programs/nil_receiver_conversions.rb:5 <main>
+s4: tests/programs/nil_receiver_conversions.rb:5 Integer#+ < tests/programs/nil_receiver_conversions.rb:5 <main>
+}

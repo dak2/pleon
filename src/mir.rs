@@ -5753,16 +5753,31 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let (t, e) = self.split(nil);
             let before = self.vars.clone();
             self.cur = t;
-            let val = node
-                .as_call_node()
-                .is_some_and(|c| c.name().as_slice() == b"!=");
-            let v = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val });
+            let call = node.as_call_node().expect("a guarded call");
+            let name = call.name();
+            let name = name.as_slice();
+            let v = match std::str::from_utf8(name)
+                .ok()
+                .and_then(crate::check::nil_conversion)
+            {
+                Some(Ty::Int) => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+                Some(Ty::Float) => self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 }),
+                Some(_) => self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                    dst,
+                    val: Box::default(),
+                }),
+                None => {
+                    let val = name == b"!=";
+                    self.value(Repr::I8, |dst| Inst::ConstBool { dst, val })
+                }
+            };
+            let repr = self.f.repr(v);
             let hit = self.arm(Some(v), before);
             self.cur = e;
             operands[0] = self.unbox(Some(recv), wide, inner).expect("a value type");
             let v = self.call(node, (res.method, res.overload), &operands);
             let miss = self.arm(v, Vec::new());
-            return self.join([hit, miss], Some(Repr::I8));
+            return self.join([hit, miss], Some(repr));
         }
         if let Some(arms) = res.arms.as_deref() {
             return self.union_call(node, &arms.0, &operands);
