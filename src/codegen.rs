@@ -29,9 +29,9 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
-    CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED,
-    FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO, Header, RArray, RFloat, RHash, RInteger, RString,
-    TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
+    ARRAY_GAP_MAX, ARRAY_GAP_SHIFT, CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT,
+    FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO, Header, RArray,
+    RFloat, RHash, RInteger, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -2640,6 +2640,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 func: RuntimeFn::StrSetbyte,
                 args,
             } => self.str_setbyte(args)?,
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::ArrayShift,
+                args,
+            } => self.array_shift(args)?,
             // Not a runtime call: one flag test.
             Inst::CallRuntime {
                 dst: Some(dst),
@@ -3182,6 +3187,78 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         vals.push(self.frame_ptr()?.into());
         let bd = self.b();
         bd.build_call(slow_fn, &vals, "").map_err(err)?;
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        Ok(())
+    }
+
+    // Not a runtime call per `shift`: dropping the first slot is four field
+    // updates; only a full gap, which compacts the buffer, leaves the inline path.
+    fn array_shift(&mut self, args: &[Value]) -> Result<(), String> {
+        let arr = self.args(args)?[0].into_pointer_value();
+        let ctx = self.unit.ctx;
+        let (i32t, i64t) = (ctx.i32_type(), ctx.i64_type());
+        let join = self.after("shift")?;
+        let (slow, fast) = (
+            ctx.append_basic_block(self.func, "shift_slow"),
+            ctx.append_basic_block(self.func, "shift_fast"),
+        );
+        let slow_fn = self.unit.runtime(RuntimeFn::ArrayShift);
+        let (ptr_tag, cap_tag, len_tag) =
+            (self.unit.tbaa.ptr, self.unit.tbaa.cap, self.unit.tbaa.len);
+        let flags_at =
+            self.field_ptr(arr, offset_of!(RArray, header) + offset_of!(Header, flags))?;
+        let (len_at, cap_at, ptr_at) = (
+            self.field_ptr(arr, offset_of!(RArray, len))?,
+            self.field_ptr(arr, offset_of!(RArray, cap))?,
+            self.field_ptr(arr, offset_of!(RArray, ptr))?,
+        );
+        let bd = self.b();
+        let flags = bd
+            .build_load(i32t, flags_at, "")
+            .map_err(err)?
+            .into_int_value();
+        let full = i32t.const_int(u64::from(ARRAY_GAP_MAX << ARRAY_GAP_SHIFT), false);
+        let gap = bd.build_and(flags, full, "").map_err(err)?;
+        let room = bd
+            .build_int_compare(IntPredicate::NE, gap, full, "")
+            .map_err(err)?;
+        let br = bd.build_conditional_branch(room, fast, slow).map_err(err)?;
+        self.set_weights(br, EXC_WEIGHT, 1)?;
+        let bd = self.b();
+        bd.position_at_end(fast);
+        let one_gap = i32t.const_int(1 << ARRAY_GAP_SHIFT, false);
+        let flags = bd.build_int_add(flags, one_gap, "").map_err(err)?;
+        bd.build_store(flags_at, flags).map_err(err)?;
+        let data = bd.build_load(self.unit.ptr(), ptr_at, "").map_err(err)?;
+        self.tag(data.as_instruction_value(), ptr_tag)?;
+        let bd = self.b();
+        let next = unsafe {
+            bd.build_in_bounds_gep(
+                i64t,
+                data.into_pointer_value(),
+                &[i64t.const_int(1, false)],
+                "",
+            )
+        }
+        .map_err(err)?;
+        let store = bd.build_store(ptr_at, next).map_err(err)?;
+        self.tag(Some(store), ptr_tag)?;
+        for (at, tag) in [(cap_at, cap_tag), (len_at, len_tag)] {
+            let bd = self.b();
+            let v = bd.build_load(i64t, at, "").map_err(err)?;
+            self.tag(v.as_instruction_value(), tag)?;
+            let bd = self.b();
+            let v = bd
+                .build_int_nsw_sub(v.into_int_value(), i64t.const_int(1, false), "")
+                .map_err(err)?;
+            let store = bd.build_store(at, v).map_err(err)?;
+            self.tag(Some(store), tag)?;
+        }
+        let bd = self.b();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(slow);
+        bd.build_call(slow_fn, &[arr.into()], "").map_err(err)?;
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(join);
         Ok(())
