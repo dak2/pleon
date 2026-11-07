@@ -4547,6 +4547,33 @@ impl<'a, 'u> Checker<'a, 'u> {
             record(&mut self.checked.table.nil_guards, node, (wide, inner));
             return Some(ty);
         }
+        // Not rejected on `T?`: NilClass answers these too.
+        if let (Some(r), Some(nil_ty), []) = (&receiver, nil_conversion(name), args)
+            && r.has_nil()
+            && !matches!(r, Ty::Nil)
+            && let inner = without_nil(r)
+            && !matches!(inner, Ty::Union(_))
+        {
+            let wide = r.clone();
+            let seen = self.diagnostics.len();
+            let Some(ty) = self.call_on(node, name, Some(inner.clone()), explicit_self, args, used)
+            else {
+                // Not reported on `T`: the user wrote `T?`.
+                self.diagnostics.truncate(seen);
+                return self.call_on(node, name, receiver, explicit_self, args, used);
+            };
+            if ty != nil_ty {
+                let msg = format!(
+                    "`{name}` gives {} for {} but {} for nil",
+                    self.env.ruby_name(&ty),
+                    self.env.ruby_name(&inner),
+                    self.env.ruby_name(&nil_ty)
+                );
+                return self.error(node, msg);
+            }
+            record(&mut self.checked.table.nil_guards, node, (wide, inner));
+            return Some(ty);
+        }
         self.call_on(node, name, receiver, explicit_self, args, used)
     }
 
@@ -9548,6 +9575,15 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
         ("end_with?", 1) => (MethodId::STRING_END_WITH, STRING, Ty::Bool),
         _ => return None,
     })
+}
+
+pub fn nil_conversion(name: &str) -> Option<Ty> {
+    match name {
+        "to_i" => Some(Ty::Int),
+        "to_f" => Some(Ty::Float),
+        "to_s" => Some(Ty::String),
+        _ => None,
+    }
 }
 
 fn nil_responds(name: &str) -> bool {

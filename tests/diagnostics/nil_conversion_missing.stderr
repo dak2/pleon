@@ -1,0 +1,2 @@
+tests/diagnostics/nil_conversion_missing.rb:2:6: error: undefined method `to_f` for String?
+tests/diagnostics/nil_conversion_missing.rb:4:6: error: undefined method `upcase` for Integer
