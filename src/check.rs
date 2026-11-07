@@ -1215,7 +1215,9 @@ pub fn collect<'a, 'u>(
         widened: FxHashMap::default(),
         widenings: 0,
         elem_hints: FxHashMap::default(),
+        hash_hints: FxHashMap::default(),
         pending: FxHashSet::default(),
+        pending_hashes: FxHashSet::default(),
         hinted: false,
         requests: FxHashSet::default(),
         literals: FxHashMap::default(),
@@ -1324,10 +1326,20 @@ impl<'a, 'u> Collected<'a, 'u> {
         // never holds an element.
         if cx.requests.is_empty() && cx.widenings == 0 {
             let before = cx.elem_hints.len();
-            for key in &cx.pending {
+            for key in cx.pending.difference(&cx.pending_hashes) {
                 cx.elem_hints.entry(key.clone()).or_insert(Ty::Int);
             }
-            if cx.elem_hints.len() > before {
+            let mut filled = false;
+            for key in &cx.pending_hashes {
+                let (k, v) = cx.hash_hints.entry(key.clone()).or_default();
+                for part in [k, v] {
+                    if part.is_none() {
+                        *part = Some(Ty::Int);
+                        filled = true;
+                    }
+                }
+            }
+            if filled || cx.elem_hints.len() > before {
                 cx.hinted = true;
                 cx.widenings += 1;
             }
@@ -1344,6 +1356,7 @@ impl<'a, 'u> Collected<'a, 'u> {
                 again.widened = std::mem::take(&mut cx.widened);
             }
             again.elem_hints = std::mem::take(&mut cx.elem_hints);
+            again.hash_hints = std::mem::take(&mut cx.hash_hints);
             return Collected(again).check_top(program, constants, index);
         }
         if cx.diagnostics.is_empty() {
@@ -1471,6 +1484,7 @@ fn held(narrow: &[(usize, Ty)], i: usize) -> Option<&Ty> {
 // What a condition tells about locals when it holds, and when it does not.
 type Facts = SmallVec<[(usize, Ty); 2]>;
 type Split = (Facts, Facts);
+type PartialHash = (Option<Ty>, Option<Ty>);
 
 type DefEntry = (Option<ClassId>, usize, u32);
 
@@ -1539,7 +1553,9 @@ struct Checker<'a, 'u> {
     widened: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
     widenings: usize,
     elem_hints: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
+    hash_hints: FxHashMap<(NodeId, Rc<[u8]>), PartialHash>,
     pending: FxHashSet<(NodeId, Rc<[u8]>)>,
+    pending_hashes: FxHashSet<(NodeId, Rc<[u8]>)>,
     hinted: bool,
     // Literals newly found to need that, for the next check of the unit.
     requests: FxHashSet<NodeId>,
@@ -6156,6 +6172,19 @@ impl<'a, 'u> Checker<'a, 'u> {
         if self.pending.is_empty() {
             return false;
         }
+        if let (Ty::Hash(g), Ty::Hash(w)) = (got, want) {
+            let key = local_name(arg).and_then(|n| self.pending_key(n));
+            let Some(key) = key.filter(|k| self.pending_hashes.contains(k)) else {
+                return false;
+            };
+            if **g == (Ty::Nil, Ty::Nil) && !self.hash_hints.contains_key(&key) {
+                let (k, v) = (**w).clone();
+                self.hash_hints.insert(key, (Some(k), Some(v)));
+                self.hinted = true;
+                self.widenings += 1;
+            }
+            return true;
+        }
         let (name, elem) = match (got, want) {
             (Ty::Array(g), Ty::Array(w)) if **g == Ty::Nil => (local_name(arg), &**w),
             (_, Ty::Nil) => {
@@ -6170,6 +6199,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         if holds_placeholder(elem) {
             return true;
         }
+        if self.pending_hashes.contains(&key) {
+            return self.hash_hint(call, arg, key, elem.clone(), want);
+        }
         if self.elem_hints.contains_key(&key) {
             return true;
         }
@@ -6182,6 +6214,50 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
         }
         self.give_elem_hint(key, elem);
+        true
+    }
+
+    fn hash_hint(
+        &mut self,
+        call: &Node<'_>,
+        arg: &Node<'_>,
+        key: (NodeId, Rc<[u8]>),
+        mut got: Ty,
+        want: &Ty,
+    ) -> bool {
+        let Some(call) = call.as_call_node() else {
+            return true;
+        };
+        let at = front::arg_values(&call).position(|a| NodeId::of(&a) == NodeId::of(arg));
+        let value = match (call.name().as_slice(), at) {
+            (b"[]=" | b"store", Some(0)) => false,
+            (b"[]=" | b"store", Some(1)) => true,
+            (
+                b"[]" | b"fetch" | b"key?" | b"has_key?" | b"include?" | b"member?" | b"delete",
+                Some(0),
+            ) => false,
+            _ => return true,
+        };
+        if matches!(want, Ty::Nil) && got.has_nil() {
+            if let Some(t) = self.element_as_t(arg, || None) {
+                got = t;
+            }
+        }
+        // Not a `T?` key: no nil key has a hash layout, and the annotated
+        // `Hash[T, V]` already takes a `T?` argument the same way.
+        if !value && got.has_nil() {
+            let bare = without_nil(&got);
+            if bare.hashable() {
+                got = bare;
+            }
+        }
+        let parts = self.hash_hints.entry(key).or_default();
+        let part = if value { &mut parts.1 } else { &mut parts.0 };
+        if part.is_none() {
+            *part = Some(got);
+            self.hinted = true;
+            self.widenings += 1;
+        }
         true
     }
 
@@ -6649,6 +6725,20 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some(e) => Some(Ty::Array(Box::new(e.clone()))),
             None => held,
         };
+        let hash_key = (held.is_none() && annotated.is_none() && is_empty_hash(&value))
+            .then(|| (self.scope(), Rc::<[u8]>::from(name)));
+        let held = match hash_key.as_ref().and_then(|k| self.hash_hints.get(k)) {
+            Some((Some(k), Some(v))) => Ty::hash(k.clone(), v.clone()).ok(),
+            _ => held,
+        };
+        // Not checked as a `{}` yet: a later write or lookup gives its key and
+        // value types, and the unit is checked again with them.
+        if let Some(hash_key) = hash_key.filter(|_| held.is_none()) {
+            self.pending.insert(hash_key.clone());
+            self.pending_hashes.insert(hash_key);
+            let ty = Ty::Hash(Box::new((Ty::Nil, Ty::Nil)));
+            return self.assign(node, name, Some(ty));
+        }
         let lift = (held.is_none() && annotated.is_none())
             .then(|| self.lifting_position(name))
             .flatten();
@@ -9072,6 +9162,10 @@ fn holds_placeholder(ty: &Ty) -> bool {
         Ty::Array(e) => **e == Ty::Nil || holds_placeholder(e),
         _ => false,
     }
+}
+
+fn is_empty_hash(node: &Node<'_>) -> bool {
+    node.as_hash_node().is_some_and(|h| h.elements().is_empty())
 }
 
 fn is_empty_list(node: &Node<'_>) -> bool {
