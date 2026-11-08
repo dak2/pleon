@@ -175,10 +175,20 @@ pub enum RuntimeFn {
     PutsIntTagged,
     PrintIntTagged,
     StrBufPushIntTagged,
+    IntDiv,
+    IntMod,
+    IntPow,
+    IntShift,
+    IntToF,
+    IntFloatCmpTagged,
+    FloatToInt,
+    IntFromDecimal,
+    IntegerOfStrTagged,
+    StrToITagged,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 127;
+    pub const COUNT: usize = 137;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -263,6 +273,16 @@ impl RuntimeFn {
             RuntimeFn::PutsIntTagged => "pleon_rt_puts_int_tagged",
             RuntimeFn::PrintIntTagged => "pleon_rt_print_int_tagged",
             RuntimeFn::StrBufPushIntTagged => "pleon_rt_strbuf_push_int_tagged",
+            RuntimeFn::IntDiv => "pleon_rt_int_div",
+            RuntimeFn::IntMod => "pleon_rt_int_mod",
+            RuntimeFn::IntPow => "pleon_rt_int_pow",
+            RuntimeFn::IntShift => "pleon_rt_int_shift",
+            RuntimeFn::IntToF => "pleon_rt_int_to_f",
+            RuntimeFn::IntFloatCmpTagged => "pleon_rt_int_float_cmp_tagged",
+            RuntimeFn::FloatToInt => "pleon_rt_float_to_int",
+            RuntimeFn::IntFromDecimal => "pleon_rt_int_from_decimal",
+            RuntimeFn::IntegerOfStrTagged => "pleon_rt_integer_of_str_tagged",
+            RuntimeFn::StrToITagged => "pleon_rt_str_to_i_tagged",
 
             RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
             RuntimeFn::GcRoot => "pleon_rt_gc_root",
@@ -440,6 +460,18 @@ impl RuntimeFn {
             RuntimeFn::PutsIntTagged => sig(&[Tagged], None).effects(Effects::Output),
             RuntimeFn::PrintIntTagged => sig(&[Tagged], None).effects(Effects::Output),
             RuntimeFn::StrBufPushIntTagged => sig(&[Raw, Tagged], None),
+            RuntimeFn::IntDiv => sig(&[Tagged, Tagged], Some(Tagged)),
+            RuntimeFn::IntMod => sig(&[Tagged, Tagged], Some(Tagged)),
+            RuntimeFn::IntPow => sig(&[Tagged, Tagged], Some(Tagged)).site(),
+            RuntimeFn::IntShift => sig(&[Tagged, Tagged, I64], Some(Tagged)).site(),
+            RuntimeFn::IntToF => sig(&[Tagged], Some(F64)).effects(Effects::ReadOnly),
+            RuntimeFn::IntFloatCmpTagged => {
+                sig(&[Tagged, F64], Some(I64)).effects(Effects::ReadOnly)
+            }
+            RuntimeFn::FloatToInt => sig(&[F64], Some(Tagged)).site(),
+            RuntimeFn::IntFromDecimal => sig(&[Ptr], Some(Tagged)),
+            RuntimeFn::IntegerOfStrTagged => sig(&[Ptr], Some(Tagged)).site(),
+            RuntimeFn::StrToITagged => sig(&[Ptr], Some(Tagged)),
 
             RuntimeFn::IntegerOfStr => sig(&[Ptr], Some(I64)).site(),
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
@@ -505,6 +537,8 @@ impl RuntimeFn {
                 | RuntimeFn::PutsIntTagged
                 | RuntimeFn::PrintIntTagged
                 | RuntimeFn::StrBufPushIntTagged
+                | RuntimeFn::IntToF
+                | RuntimeFn::IntFloatCmpTagged
                 | RuntimeFn::Argv
                 | RuntimeFn::RaiseObject
                 | RuntimeFn::ExcRestore
@@ -600,7 +634,10 @@ impl RuntimeFn {
             | RuntimeFn::StrBytes
             | RuntimeFn::StrMul
             | RuntimeFn::StrStrip
-            | RuntimeFn::StrToI => &[0],
+            | RuntimeFn::StrToI
+            | RuntimeFn::StrToITagged
+            | RuntimeFn::IntegerOfStrTagged
+            | RuntimeFn::IntFromDecimal => &[0],
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::WriteStr => &[1],
@@ -5842,6 +5879,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(v);
         }
         if let Some(int) = node.as_integer_node() {
+            let fits = front::integer_value(&int)
+                .filter(|n| (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(n));
+            if crate::types::int_promote() && fits.is_none() {
+                return Some(self.big_literal(&int));
+            }
             let val = front::integer_value(&int).expect("validated literal");
             if crate::types::int_promote() {
                 return Some(self.tagged_int(val));
@@ -6287,6 +6329,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 .ok()
                 .and_then(crate::check::nil_conversion)
             {
+                Some(Ty::Int) if crate::types::int_promote() => self.tagged_int(0),
                 Some(Ty::Int) => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
                 Some(Ty::Float) => self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 }),
                 Some(_) => self.value(Repr::Ptr, |dst| Inst::ConstStr {
@@ -6373,7 +6416,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 pleon_abi::CLASS_INTEGER => (Boxed::Int, Repr::I64),
                 _ => (Boxed::Float, Repr::F64),
             };
-            operands[0] = self.value(repr, |dst| Inst::Unbox { dst, val: recv, to });
+            let promoted = to == Boxed::Int && crate::types::int_promote();
+            operands[0] = match promoted {
+                true => recv,
+                false => self.value(repr, |dst| Inst::Unbox { dst, val: recv, to }),
+            };
             let v = self.call(node, (arm.method, arm.overload), &operands);
             let v = self.coerce(v, &arm.ret, ty);
             let vars = if block == t {
@@ -6792,6 +6839,40 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 |cx, _| {
                     cx.run_block(block, &[line.get()], None, sink, &scope);
                     (None, None)
+                },
+            );
+            let v = self.widen_ret(Some(recv), ret, node);
+            return self.close_sink(v, repr);
+        }
+        // Not a raw counter compared with raw ends: under promote an end may
+        // be a Bignum, so each yielded value is the start plus the count.
+        if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO)
+            && crate::types::int_promote()
+        {
+            let (start, end, cmp) = if method == MethodId::INTEGER_TIMES {
+                (None, recv, CmpOp::Lt)
+            } else {
+                (Some(recv), operands[1], CmpOp::Le)
+            };
+            let at = |cx: &mut Self, k| {
+                let k = cx.int_tag(k);
+                match start {
+                    Some(s) => cx.promote_integer(Promote::Arith(RuntimeFn::IntAdd), &[s, k]),
+                    None => k,
+                }
+            };
+            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            self.counted_loop(
+                &Assigned::of(block, self.blk()),
+                zero,
+                None,
+                |cx, k| {
+                    let v = at(cx, k);
+                    cx.promote_integer(Promote::Cmp(cmp), &[v, end])
+                },
+                |cx, k| {
+                    let v = at(cx, k);
+                    cx.run_block(block, &[Some(v)], None, sink, &scope);
                 },
             );
             let v = self.widen_ret(Some(recv), ret, node);
@@ -8641,6 +8722,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return Some(self.str_lit(part));
             }
+            MethodId::STRING_TO_I if crate::types::int_promote() => {
+                let args: Args = smallvec![operands[0]];
+                return Some(self.int_runtime(RuntimeFn::StrToITagged, &args));
+            }
             MethodId::STRING_TO_I => {
                 let args = self.sited(smallvec![operands[0]]);
                 return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
@@ -9136,6 +9221,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 puts(self, RuntimeFn::PrintIntTagged, operands[0]);
                 Some(None)
             }
+            MethodId::INTEGER_DIVMOD if overload == check::WITH_SAME => {
+                let (a, b) = (operands[0], operands[1]);
+                let q = self.int_div_mod(Promote::Div, a, b);
+                let m = self.int_div_mod(Promote::Mod, a, b);
+                Some(Some(self.tuple_new(self.ty(node), &[q, m])))
+            }
             MethodId::KERNEL_P if operands.len() == 1 && matches!(self.ty(node), Ty::Int) => {
                 puts(self, RuntimeFn::PutsIntTagged, operands[0]);
                 Some(Some(operands[0]))
@@ -9156,6 +9247,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             *i = self.int_raw(*i);
         }
         ops
+    }
+
+    // Not a static object: a Bignum keeps its digits in the runtime's own
+    // layout, so the literal is parsed where it runs.
+    fn big_literal(&mut self, int: &ruby_prism::IntegerNode<'pr>) -> Value {
+        let val = front::integer_decimal(int).into_bytes().into_boxed_slice();
+        let s = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+        self.int_runtime(RuntimeFn::IntFromDecimal, &[s])
     }
 
     fn tagged_int(&mut self, n: i64) -> Value {
@@ -9309,6 +9408,47 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             val: v,
             from: Boxed::Int,
         })
+    }
+
+    // Not for a Bignum: only where a fixnum test dominates it.
+    fn int_unbox(&mut self, val: Value) -> Value {
+        self.value(Repr::I64, |dst| Inst::Unbox {
+            dst,
+            val,
+            to: Boxed::Int,
+        })
+    }
+
+    fn int_div_mod(&mut self, kind: Promote, a: Value, b: Value) -> Value {
+        let zero = self.tagged_int(0);
+        let eq = self.promote_integer(Promote::Cmp(CmpOp::Eq), &[b, zero]);
+        let raise = self.zero_div_block();
+        self.branch_to(eq, raise);
+        let fixnums = self.int_fixnums(&[a, b]);
+        self.int_paths(
+            fixnums,
+            Repr::Tagged,
+            |cx, on_ovf| {
+                let (x, y) = (cx.int_unbox(a), cx.int_unbox(b));
+                let r = match kind {
+                    Promote::Div => cx.value(Repr::I64, |dst| Inst::IDivOvf {
+                        dst,
+                        a: x,
+                        b: y,
+                        on_ovf,
+                    }),
+                    _ => cx.value(Repr::I64, |dst| Inst::IMod { dst, a: x, b: y }),
+                };
+                cx.int_tag(r)
+            },
+            |cx| {
+                let func = match kind {
+                    Promote::Div => RuntimeFn::IntDiv,
+                    _ => RuntimeFn::IntMod,
+                };
+                cx.int_runtime(func, &[a, b])
+            },
+        )
     }
 
     fn promote_integer(&mut self, kind: Promote, ops: &[Value]) -> Value {
@@ -9491,6 +9631,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             Promote::ToI => a,
             Promote::ToS => self.int_runtime(RuntimeFn::IntToSTagged, &[a]),
+            Promote::ToF => self.int_to_float(a),
+            Promote::Div | Promote::Mod => self.int_div_mod(kind, a, ops[1]),
+            Promote::Pow => {
+                let args = self.sited(smallvec![a, ops[1]]);
+                self.int_runtime(RuntimeFn::IntPow, &args)
+            }
+            Promote::Shl | Promote::Shr => {
+                let (b, left) = (ops[1], kind == Promote::Shl);
+                let fixnums = self.int_fixnums(&[a, b]);
+                self.int_paths(
+                    fixnums,
+                    Repr::Tagged,
+                    |cx, on_ovf| {
+                        let (x, y) = (cx.int_unbox(a), cx.int_unbox(b));
+                        let r = cx.value(Repr::I64, |dst| Inst::IShift {
+                            dst,
+                            left,
+                            a: x,
+                            b: y,
+                            on_ovf,
+                        });
+                        cx.int_tag(r)
+                    },
+                    |cx| {
+                        let val = i64::from(left);
+                        let left = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+                        let args = cx.sited(smallvec![a, b, left]);
+                        cx.int_runtime(RuntimeFn::IntShift, &args)
+                    },
+                )
+            }
             Promote::IndexArg(_) | Promote::Pass => {
                 unreachable!("{kind:?} does no Integer work")
             }
@@ -9570,7 +9741,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.f.new_block(),
             self.f.new_block(),
         );
-        let result = self.f.new_value(Repr::I64);
+        let promote = crate::types::int_promote();
+        let repr = if promote { Repr::Tagged } else { Repr::I64 };
+        let result = self.f.new_value(repr);
         self.f.block_mut(join).params.push(result);
         let at_least = self.value(Repr::I8, |dst| Inst::FCmp {
             dst,
@@ -9596,13 +9769,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             else_: Box::new((slow, smallvec![])),
         });
         self.cur = fast;
-        let exact = self.value(Repr::I64, |dst| Inst::FToI { dst, a: v });
+        let mut exact = self.value(Repr::I64, |dst| Inst::FToI { dst, a: v });
+        if promote {
+            exact = self.int_tag(exact);
+        }
         self.push(Inst::Jump {
             target: join,
             args: smallvec![exact],
         });
         self.cur = slow;
         let args = self.sited(smallvec![v]);
+        if promote {
+            let big = self.int_runtime(RuntimeFn::FloatToInt, &args);
+            self.push(Inst::Jump {
+                target: join,
+                args: smallvec![big],
+            });
+            self.cur = join;
+            return result;
+        }
         self.push(Inst::CallRuntime {
             dst: None,
             func: RuntimeFn::FloatToIError,
@@ -9726,6 +9911,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn int_to_float(&mut self, a: Value) -> Value {
+        if self.f.repr(a) == Repr::Tagged {
+            let fixnum = self.int_fixnums(&[a]);
+            return self.int_paths(
+                fixnum,
+                Repr::F64,
+                |cx, _| {
+                    let raw = cx.int_unbox(a);
+                    cx.value(Repr::F64, |dst| Inst::IToF { dst, a: raw })
+                },
+                |cx| cx.int_runtime(RuntimeFn::IntToF, &[a]),
+            );
+        }
         self.value(Repr::F64, |dst| Inst::IToF { dst, a })
     }
 
@@ -9992,6 +10189,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn int_float_cmp(&mut self, i: Value, f: Value, op: CmpOp) -> Value {
+        if self.f.repr(i) == Repr::Tagged {
+            let fixnum = self.int_fixnums(&[i]);
+            return self.int_paths(
+                fixnum,
+                Repr::I8,
+                |cx, _| {
+                    let raw = cx.int_unbox(i);
+                    cx.int_float_cmp(raw, f, op)
+                },
+                |cx| {
+                    let r = cx.int_runtime(RuntimeFn::IntFloatCmpTagged, &[i, f]);
+                    cx.cmp_code(r, op)
+                },
+            );
+        }
         let bound = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
         let (lo, hi) = (bound(self, -EXACT_INT_END), bound(self, EXACT_INT_END));
         let (above, exact, slow, join) = (
@@ -10038,7 +10250,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::IntFloatCmp,
             args: smallvec![i, f],
         });
-        // Not a plain signed compare: 2 means NaN, which no ordering holds.
+        let wide = self.cmp_code(r, op);
+        self.push(Inst::Jump {
+            target: join,
+            args: smallvec![wide],
+        });
+        self.cur = join;
+        result
+    }
+
+    // Not a plain signed compare: 2 means NaN, which no ordering holds.
+    fn cmp_code(&mut self, r: Value, op: CmpOp) -> Value {
         let (op, val) = match op {
             CmpOp::Lt => (CmpOp::Eq, -1),
             CmpOp::Gt => (CmpOp::Eq, 1),
@@ -10046,14 +10268,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             CmpOp::Ge => (CmpOp::Ult, 2),
             op => (op, 0),
         };
-        let b = bound(self, val);
-        let wide = self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a: r, b });
-        self.push(Inst::Jump {
-            target: join,
-            args: smallvec![wide],
-        });
-        self.cur = join;
-        result
+        let b = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+        self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a: r, b })
     }
 
     // Not `ArrayIndex`: its out-of-bounds raise is codegen's, which cannot
@@ -10830,6 +11046,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn integer_of_str(&mut self, val: Value) -> Value {
         let args = self.sited(smallvec![val]);
+        if crate::types::int_promote() {
+            return self.value(Repr::Tagged, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::IntegerOfStrTagged,
+                args,
+            });
+        }
         self.value(Repr::I64, |dst| Inst::CallRuntime {
             dst: Some(dst),
             func: RuntimeFn::IntegerOfStr,
@@ -10837,7 +11060,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         })
     }
 
+    // Not `Test::Int` then an unboxed String: under promote an Integer
+    // member is already the Integer word.
+    fn integer_of_promoted(&mut self, val: Value) -> Value {
+        let int = self.value(Repr::I8, |dst| Inst::Test {
+            dst,
+            val,
+            test: Test::Int,
+        });
+        let (t, e) = self.split(int);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.cur = t;
+        let int = self.arm(Some(val), before);
+        self.cur = e;
+        self.live = live;
+        let s = self.value(Repr::Ptr, |dst| Inst::Unbox {
+            dst,
+            val,
+            to: Boxed::Ptr,
+        });
+        let parsed = self.integer_of_str(s);
+        let parsed = self.arm(Some(parsed), Vec::new());
+        self.join([int, parsed], Some(Repr::Tagged))
+            .expect("Integer has a value")
+    }
+
     fn integer_of_tagged(&mut self, val: Value) -> Value {
+        if crate::types::int_promote() {
+            return self.integer_of_promoted(val);
+        }
         let fixnum = self.value(Repr::I8, |dst| Inst::Test {
             dst,
             val,
@@ -10887,11 +11138,27 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => self.integer_of_tagged(v),
         };
         let lhs = self.arm(Some(v), Vec::new());
-        self.join([rhs, lhs], Some(Repr::I64))
+        let repr = if crate::types::int_promote() {
+            Repr::Tagged
+        } else {
+            Repr::I64
+        };
+        self.join([rhs, lhs], Some(repr))
             .expect("Integer has a value")
     }
 
     fn integer_of_arm(&mut self, node: &Node<'pr>) -> Value {
+        if crate::types::int_promote() {
+            let v = self.integer_of_arm_raw(node);
+            return match self.f.repr(v) {
+                Repr::I64 => self.int_tag(v),
+                _ => v,
+            };
+        }
+        self.integer_of_arm_raw(node)
+    }
+
+    fn integer_of_arm_raw(&mut self, node: &Node<'pr>) -> Value {
         if let Some(val) = literal_integer(node) {
             return self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
         }
@@ -10909,7 +11176,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     insts.last(),
                     Some(Inst::Box { dst, from: Boxed::Int | Boxed::Ptr, .. }) if *dst == v
                 );
-                if !(only_use && last_is_box) {
+                if !(only_use && last_is_box) || crate::types::int_promote() {
                     return self.integer_of_tagged(v);
                 }
                 let Some(Inst::Box { val, from, .. }) = insts.pop() else {
@@ -12348,6 +12615,16 @@ pub mod tests {
         RuntimeFn::PutsIntTagged,
         RuntimeFn::PrintIntTagged,
         RuntimeFn::StrBufPushIntTagged,
+        RuntimeFn::IntDiv,
+        RuntimeFn::IntMod,
+        RuntimeFn::IntPow,
+        RuntimeFn::IntShift,
+        RuntimeFn::IntToF,
+        RuntimeFn::IntFloatCmpTagged,
+        RuntimeFn::FloatToInt,
+        RuntimeFn::IntFromDecimal,
+        RuntimeFn::IntegerOfStrTagged,
+        RuntimeFn::StrToITagged,
     ];
 
     #[test]

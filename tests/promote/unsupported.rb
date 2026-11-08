@@ -1,7 +1,5 @@
 n = 7
-puts n / 2
-puts n % 2
-n.times { |i| puts i }
+puts n & 3
+puts n.even?
 puts (1..n).sum
-puts 9223372036854775807
-puts n.to_f
+puts "ab" * n
