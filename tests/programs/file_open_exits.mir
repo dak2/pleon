@@ -1,0 +1,119 @@
+fn main {
+b0:
+  v0 = const "/tmp/pleon_file_open_exits.txt"
+  v1 = call.runtime str_lit(v0)
+  v2 = const "w"
+  v4 = const 24
+  v5 = const 154
+  v6 = const class []
+  v7 = call.runtime alloc(v4, v5, v6)
+  v8 = const s0
+  call.runtime file_open(v7, v1, v2, v8)
+  v9 = const "after break"
+  v11 = const true
+  v12 = const s1
+  call.runtime io_write(v7, v9, v11, v12)
+  call.runtime io_close(v7)
+  jump b2
+b1:
+  unreachable
+b2:
+  v13 = const "r"
+  v14 = const 24
+  v15 = const 154
+  v16 = const class []
+  v17 = call.runtime alloc(v14, v15, v16)
+  v18 = const s2
+  call.runtime file_open(v17, v1, v13, v18)
+  v19 = const s3
+  v20 = call.runtime io_gets(v17, v19)
+  v21 = box.ptr v20
+  call.runtime puts_tagged(v21)
+  call.runtime io_close(v17)
+  site.set s4
+  v22 = call f1(v1)
+  call.runtime puts_i64(v22)
+  v23 = const "r"
+  v24 = const 24
+  v25 = const 154
+  v26 = const class []
+  v27 = call.runtime alloc(v24, v25, v26)
+  v28 = const s5
+  call.runtime file_open(v27, v1, v23, v28)
+  v29 = const s6
+  v30 = call.runtime io_gets(v27, v29)
+  v31 = box.ptr v30
+  call.runtime puts_tagged(v31)
+  call.runtime io_close(v27)
+  v32 = const "w"
+  v34 = const 24
+  v35 = const 154
+  v36 = const class []
+  v37 = call.runtime alloc(v34, v35, v36)
+  v38 = const s7
+  call.runtime file_open(v37, v1, v32, v38)
+  v39 = const "after next"
+  v41 = const true
+  v42 = const s8
+  call.runtime io_write(v37, v39, v41, v42)
+  jump b4
+b3:
+  unreachable
+b4:
+  call.runtime io_close(v37)
+  v43 = const "r"
+  v44 = const 24
+  v45 = const 154
+  v46 = const class []
+  v47 = call.runtime alloc(v44, v45, v46)
+  v48 = const s9
+  call.runtime file_open(v47, v1, v43, v48)
+  jump b5
+b5:
+  v49 = const s10
+  v50 = call.runtime io_gets(v47, v49)
+  v51 = isnil v50
+  br v51, b6, b7
+b6:
+  call.runtime io_close(v47)
+  v52 = const s11
+  v53 = call.runtime file_delete(v1, v52)
+  call.runtime puts_i64(v53)
+  ret
+b7:
+  call.runtime print_str(v50)
+  jump b5
+s0: tests/programs/file_open_exits.rb:3 File#initialize < tests/programs/file_open_exits.rb:3 IO.open < tests/programs/file_open_exits.rb:3 <main>
+s1: tests/programs/file_open_exits.rb:4 IO#write < tests/programs/file_open_exits.rb:4 IO#puts < tests/programs/file_open_exits.rb:4 block in <main> < tests/programs/file_open_exits.rb:3 IO.open < tests/programs/file_open_exits.rb:3 <main>
+s2: tests/programs/file_open_exits.rb:7 File#initialize < tests/programs/file_open_exits.rb:7 IO.open < tests/programs/file_open_exits.rb:7 <main>
+s3: tests/programs/file_open_exits.rb:7 IO#gets < tests/programs/file_open_exits.rb:7 block in <main> < tests/programs/file_open_exits.rb:7 IO.open < tests/programs/file_open_exits.rb:7 <main>
+s4: tests/programs/file_open_exits.rb:16 <main>
+s5: tests/programs/file_open_exits.rb:17 File#initialize < tests/programs/file_open_exits.rb:17 IO.open < tests/programs/file_open_exits.rb:17 <main>
+s6: tests/programs/file_open_exits.rb:17 IO#gets < tests/programs/file_open_exits.rb:17 block in <main> < tests/programs/file_open_exits.rb:17 IO.open < tests/programs/file_open_exits.rb:17 <main>
+s7: tests/programs/file_open_exits.rb:19 File#initialize < tests/programs/file_open_exits.rb:19 IO.open < tests/programs/file_open_exits.rb:19 <main>
+s8: tests/programs/file_open_exits.rb:20 IO#write < tests/programs/file_open_exits.rb:20 IO#puts < tests/programs/file_open_exits.rb:20 block in <main> < tests/programs/file_open_exits.rb:19 IO.open < tests/programs/file_open_exits.rb:19 <main>
+s9: tests/programs/file_open_exits.rb:24 File#initialize < tests/programs/file_open_exits.rb:24 IO.open < tests/programs/file_open_exits.rb:24 <main>
+s10: tests/programs/file_open_exits.rb:24 IO#each_line < tests/programs/file_open_exits.rb:24 block in <main> < tests/programs/file_open_exits.rb:24 IO.open < tests/programs/file_open_exits.rb:24 <main>
+s11: tests/programs/file_open_exits.rb:25 File.delete < tests/programs/file_open_exits.rb:25 <main>
+}
+fn write_and_return {
+b0(v0: Ptr):
+  v1 = const "w"
+  v3 = const 24
+  v4 = const 154
+  v5 = const class []
+  v6 = call.runtime alloc(v3, v4, v5)
+  v7 = const s0
+  call.runtime file_open(v6, v0, v1, v7)
+  v8 = const "after return"
+  v10 = const true
+  v11 = const s1
+  call.runtime io_write(v6, v8, v10, v11)
+  v12 = const 1
+  call.runtime io_close(v6)
+  ret v12
+b1:
+  unreachable
+s0: tests/programs/file_open_exits.rb:10 File#initialize < tests/programs/file_open_exits.rb:10 IO.open < tests/programs/file_open_exits.rb:10 Object#write_and_return
+s1: tests/programs/file_open_exits.rb:11 IO#write < tests/programs/file_open_exits.rb:11 IO#puts < tests/programs/file_open_exits.rb:11 block in Object#write_and_return < tests/programs/file_open_exits.rb:10 IO.open < tests/programs/file_open_exits.rb:10 Object#write_and_return
+}

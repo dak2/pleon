@@ -1258,6 +1258,15 @@ impl<'u> Validator<'_, 'u> {
             // Not an error here: a user method of that name may take the call.
             Some((true, _)) if receiver.is_none() => None,
             Some((false, argc)) if receiver.is_none() => Some(argc),
+            // Not Kernel's: an IO's `puts` and `print`, checked against the receiver.
+            Some((false, _))
+                if matches!(&*name, "puts" | "print")
+                    && receiver
+                        .as_ref()
+                        .is_some_and(|r| r.as_self_node().is_none()) =>
+            {
+                None
+            }
             Some((needs_receiver, _)) => {
                 let need = if needs_receiver {
                     "needs"
@@ -1661,6 +1670,19 @@ pub fn highlight_arg<'pr>(arg: &Node<'pr>) -> Option<Node<'pr>> {
     let assoc = elements.next()?.as_assoc_node()?;
     let key = assoc.key().as_symbol_node()?;
     (elements.next().is_none() && key.unescaped() == b"highlight").then(|| assoc.value())
+}
+
+pub fn file_call(call: &CallNode<'_>) -> Option<&'static str> {
+    let receiver = call.receiver()?;
+    if receiver.as_constant_read_node()?.name().as_slice() != b"File" {
+        return None;
+    }
+    Some(match call.name().as_slice() {
+        b"open" => "open",
+        b"new" => "new",
+        b"delete" => "delete",
+        _ => return None,
+    })
 }
 
 pub fn class_call(call: &CallNode<'_>) -> bool {

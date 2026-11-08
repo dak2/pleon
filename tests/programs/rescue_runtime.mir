@@ -187,7 +187,7 @@ b40(v87: I64):
 b41:
   v88 = exc.class
   v89 = const 111
-  v90 = const 38
+  v90 = const 42
   v91 = isub.wrap v88, v89
   v92 = icmp.ult v91, v90
   br v92, b42, b43

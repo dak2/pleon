@@ -188,6 +188,13 @@ impl MethodId {
     pub const STRING_TO_I: MethodId = MethodId(152);
     pub const STRING_START_WITH: MethodId = MethodId(153);
     pub const STRING_END_WITH: MethodId = MethodId(154);
+    pub const IO_WRITE: MethodId = MethodId(155);
+    pub const IO_GETS: MethodId = MethodId(156);
+    pub const IO_CLOSE: MethodId = MethodId(157);
+    pub const IO_EACH_LINE: MethodId = MethodId(158);
+    pub const FILE_OPEN: MethodId = MethodId(159);
+    pub const FILE_OPEN_BLOCK: MethodId = MethodId(160);
+    pub const FILE_DELETE: MethodId = MethodId(161);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -2866,6 +2873,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.env.is_subclass(c, self.exception())
     }
 
+    fn is_io(&self, c: ClassId) -> bool {
+        let io = self
+            .env
+            .class_named("IO")
+            .expect("the core library declares it");
+        self.env.is_subclass(c, io)
+    }
+
     // `$!` where no clause narrows it: whatever is being handled, if anything.
     fn errinfo(&self) -> Ty {
         Ty::union([Ty::Instance(self.exception(), Box::new([])), Ty::Nil])
@@ -3286,6 +3301,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                     self.raise_(node, &args)?
                 } else if let Some(exit) = front::exit_call(&call) {
                     self.exit_(node, exit, &args)?
+                } else if let Some(file_method) = front::file_call(&call) {
+                    let block = front::block_pass(&call, self.block_param);
+                    self.file_call(node, file_method, &args, block.as_ref(), used)?
                 } else if front::class_call(&call)
                     && receiver
                         .as_ref()
@@ -3426,6 +3444,88 @@ impl<'a, 'u> Checker<'a, 'u> {
             record(&mut self.checked.table.widened, node, held);
         }
         Some(result)
+    }
+
+    fn each_line(
+        &mut self,
+        node: &Node<'_>,
+        io: Ty,
+        args: &[Node<'_>],
+        block: &front::BlockPass<'_>,
+        used: bool,
+    ) -> Option<Ty> {
+        if !args.is_empty() {
+            return self.error(node, "`each_line` takes no arguments yet");
+        }
+        let (_, breaks) = self.pass_block(node, "each_line", block, &[Ty::String], false, None)?;
+        let ty = self.breaks(node, "each_line", breaks, io.clone(), used)?;
+        let resolution = Resolution {
+            method: MethodId::IO_EACH_LINE,
+            overload: 0,
+            sig: self.sigs.get(None, &io),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ty)
+    }
+
+    fn file_call(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        args: &[Node<'_>],
+        block: Option<&front::BlockPass<'_>>,
+        used: bool,
+    ) -> Option<Ty> {
+        self.positional_only(node, "File", name, args)?;
+        let arg_tys = self.arg_types(args);
+        let file = self
+            .env
+            .class_named("File")
+            .expect("the core library declares it");
+        let file_ty = Ty::Instance(file, Box::new([]));
+        let (method, params, ret) = match (name, block) {
+            ("delete", None) => (MethodId::FILE_DELETE, vec![Ty::String], Ty::Int),
+            ("open" | "new", _) if !(1..=2).contains(&args.len()) => {
+                let msg = format!(
+                    "wrong number of arguments to `File.{name}` (given {}, expected 1..2)",
+                    args.len()
+                );
+                return self.error(node, msg);
+            }
+            ("open" | "new", None) => (MethodId::FILE_OPEN, vec![Ty::String; args.len()], file_ty),
+            ("open", Some(_)) => (
+                MethodId::FILE_OPEN_BLOCK,
+                vec![Ty::String; args.len()],
+                Ty::Nil,
+            ),
+            (_, Some(_)) => {
+                return self.error(node, format!("`File.{name}` does not take a block yet"));
+            }
+            _ => unreachable!("front::file_call names only these"),
+        };
+        if !self.args(node, name, args, arg_tys, &params) {
+            return None;
+        }
+        let (ret, ty) = match block {
+            Some(block) => {
+                let file_ty = Ty::Instance(file, Box::new([]));
+                let (value, breaks) = self.pass_block(node, name, block, &[file_ty], used, None)?;
+                let value = value.unwrap_or(Ty::Nil);
+                let ty = self.breaks(node, name, breaks, value.clone(), used)?;
+                (value, ty)
+            }
+            None => (ret.clone(), ret),
+        };
+        let sig = self.sigs.get_all(&params, &ret);
+        let resolution = Resolution {
+            method,
+            overload: self.env.class(file).runtime_id,
+            sig,
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ty)
     }
 
     fn class_builtin(
@@ -4750,6 +4850,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             };
             record(&mut self.checked.table.calls, node, resolution);
             return Some(Ty::String);
+        } else if let Some(Ty::Instance(c, _)) = &site.receiver
+            && self.is_io(*c)
+            && let Some((method, overload, param, ret)) = io_method(name, args.len())
+        {
+            (method, overload, self.sigs.get(param.as_ref(), &ret))
         } else if let Some(Ty::Instance(c, _)) = &site.receiver {
             let msg = (env.unbound(*c, name))
                 .unwrap_or_else(|| format!("undefined method `{name}` for {}", env.class(*c).name));
@@ -5163,6 +5268,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         } = site;
         if let Some((class, decl)) = self.user_site(&site)? {
             return self.user_block_call(&site, class, decl, block);
+        }
+        if let (Some(io @ Ty::Instance(c, _)), "each_line") = (&site.receiver, name)
+            && self.is_io(*c)
+        {
+            let io = io.clone();
+            return self.each_line(node, io, args, block, used);
         }
         let receiver = site.receiver;
         let arg_tys = self.arg_types(args);
@@ -8711,6 +8822,16 @@ impl<'a, 'u> Checker<'a, 'u> {
 }
 
 type Shadowed = SmallVec<[(Rc<[u8]>, Option<usize>); 4]>;
+
+fn io_method(name: &str, argc: usize) -> Option<(MethodId, u32, Option<Ty>, Ty)> {
+    Some(match (name, argc) {
+        ("puts", 1) => (MethodId::IO_WRITE, 1, Some(Ty::String), Ty::Nil),
+        ("print", 1) => (MethodId::IO_WRITE, 0, Some(Ty::String), Ty::Nil),
+        ("gets", 0) => (MethodId::IO_GETS, 0, None, Ty::union([Ty::String, Ty::Nil])),
+        ("close", 0) => (MethodId::IO_CLOSE, 0, None, Ty::Nil),
+        _ => return None,
+    })
+}
 
 pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
     match (receiver, name) {

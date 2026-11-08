@@ -28,7 +28,7 @@ b5:
 b6:
   v11 = exc.class
   v12 = const 111
-  v13 = const 38
+  v13 = const 42
   v14 = isub.wrap v11, v12
   v15 = icmp.ult v14, v13
   br v15, b7, b8
@@ -92,7 +92,7 @@ b18:
 b19:
   v43 = exc.class
   v44 = const 111
-  v45 = const 38
+  v45 = const 42
   v46 = isub.wrap v43, v44
   v47 = icmp.ult v46, v45
   br v47, b20, b21
@@ -217,7 +217,7 @@ b49:
 b50:
   v84 = exc.class
   v85 = const 111
-  v86 = const 38
+  v86 = const 42
   v87 = isub.wrap v84, v85
   v88 = icmp.ult v87, v86
   br v88, b51, b52
@@ -260,7 +260,7 @@ b59:
 b60:
   v101 = exc.class
   v102 = const 111
-  v103 = const 38
+  v103 = const 42
   v104 = isub.wrap v101, v102
   v105 = icmp.ult v104, v103
   br v105, b61, b62
@@ -367,7 +367,7 @@ b2:
 b3:
   v8 = exc.class
   v9 = const 111
-  v10 = const 38
+  v10 = const 42
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
   br v12, b4, b5

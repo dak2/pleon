@@ -1,0 +1,883 @@
+fn main {
+b0:
+  v0 = const "/tmp/pleon_file_io_test.txt"
+  v2 = const "alpha"
+  v3 = call.runtime str_lit(v2)
+  v4 = const "beta"
+  v5 = call.runtime str_lit(v4)
+  v6 = const "gamma"
+  v7 = call.runtime str_lit(v6)
+  v8 = const 3
+  v9 = const 2
+  v10 = call.runtime array_new(v8, v9)
+  array.init v10, 0, v3
+  array.init v10, 1, v5
+  array.init v10, 2, v7
+  v11 = const "w"
+  v13 = const 24
+  v14 = const 154
+  v15 = const class []
+  v16 = call.runtime alloc(v13, v14, v15)
+  v17 = const s0
+  call.runtime file_open(v16, v0, v11, v17)
+  v18 = exc.pending
+  br v18, b1, b2
+b1:
+  jump b3
+b2:
+  v19 = const 0
+  jump b4(v19)
+b3:
+  ret
+b4(v20: I64):
+  v21 = const 3
+  v22 = icmp.slt v20, v21
+  br v22, b5, b6
+b5:
+  v23 = array.len v10
+  v24 = icmp.ult v20, v23
+  br v24, b7(v20), b8
+b6:
+  v45 = const "tail"
+  v47 = const false
+  v48 = const s5
+  call.runtime io_write(v16, v45, v47, v48)
+  v49 = exc.pending
+  br v49, b15, b16
+b7(v25: I64):
+  v33 = array.get v10, v25
+  v34 = const " "
+  v36 = call.runtime str_concat(v33, v34)
+  v37 = call.runtime int_to_s(v20)
+  v38 = call.runtime str_concat(v36, v37)
+  v39 = const true
+  v40 = const s3
+  call.runtime io_write(v16, v38, v39, v40)
+  v41 = exc.pending
+  br v41, b11, b12
+b8:
+  v26 = const 0
+  v27 = isub.wrap v26, v23
+  v28 = isub.wrap v20, v27
+  v29 = icmp.ult v28, v23
+  br v29, b7(v28), b9
+b9:
+  v30 = const 11
+  v31 = const "undefined method '+' for nil"
+  v32 = const s2
+  call.runtime raise_kind(v30, v31, v32)
+  jump b17
+b10:
+  unreachable
+b11:
+  jump b17
+b12:
+  v42 = const 1
+  v44 = iadd.nsw v20, v42
+  jump b4(v44)
+b13:
+  v43 = const s4
+  call.runtime integer_overflow(v43)
+  jump b17
+b14:
+  unreachable
+b15:
+  jump b17
+b16:
+  call.runtime io_close(v16)
+  v50 = const 0
+  v51 = const "r"
+  v52 = const 24
+  v53 = const 154
+  v54 = const class []
+  v55 = call.runtime alloc(v52, v53, v54)
+  v56 = const s6
+  call.runtime file_open(v55, v0, v51, v56)
+  v57 = exc.pending
+  br v57, b18, b19
+b17:
+  call.runtime io_close(v16)
+  jump b3
+b18:
+  jump b3
+b19:
+  jump b20(v50)
+b20(v58: I64):
+  v59 = const s7
+  v60 = call.runtime io_gets(v55, v59)
+  v61 = exc.pending
+  br v61, b21, b22
+b21:
+  jump b27
+b22:
+  v62 = isnil v60
+  br v62, b23, b24
+b23:
+  call.runtime io_close(v55)
+  v72 = const ""
+  call.runtime puts_str(v72)
+  call.runtime puts_i64(v58)
+  v74 = const "r"
+  v76 = const 24
+  v77 = const 154
+  v78 = const class []
+  v79 = call.runtime alloc(v76, v77, v78)
+  v80 = const s9
+  call.runtime file_open(v79, v0, v74, v80)
+  v81 = exc.pending
+  br v81, b28, b29
+b24:
+  v63 = const 1
+  v65 = iadd.ovf v58, v63 else b25
+  v66 = const 0
+  v67 = call.runtime str_strip(v60, v66)
+  v69 = const "|"
+  v71 = call.runtime str_concat(v67, v69)
+  call.runtime print_str(v71)
+  jump b20(v65)
+b25:
+  v64 = const s8
+  call.runtime integer_overflow(v64)
+  jump b27
+b26:
+  unreachable
+b27:
+  call.runtime io_close(v55)
+  jump b3
+b28:
+  jump b3
+b29:
+  v82 = const s10
+  v83 = call.runtime io_gets(v79, v82)
+  v84 = exc.pending
+  br v84, b30, b31
+b30:
+  jump b32
+b31:
+  call.runtime io_close(v79)
+  v85 = box.ptr v83
+  call.runtime puts_tagged(v85)
+  v86 = const "a"
+  v88 = const 24
+  v89 = const 154
+  v90 = const class []
+  v91 = call.runtime alloc(v88, v89, v90)
+  v92 = const s11
+  call.runtime file_open(v91, v0, v86, v92)
+  v93 = exc.pending
+  br v93, b33, b34
+b32:
+  call.runtime io_close(v79)
+  jump b3
+b33:
+  jump b3
+b34:
+  v94 = const "more\n"
+  v96 = const true
+  v97 = const s12
+  call.runtime io_write(v91, v94, v96, v97)
+  v98 = exc.pending
+  br v98, b35, b36
+b35:
+  jump b37
+b36:
+  call.runtime io_close(v91)
+  v99 = const true
+  call.runtime puts_bool(v99)
+  v100 = const "r"
+  v102 = const 24
+  v103 = const 154
+  v104 = const class []
+  v105 = call.runtime alloc(v102, v103, v104)
+  v106 = const s13
+  call.runtime file_open(v105, v0, v100, v106)
+  v107 = exc.pending
+  br v107, b38, b39
+b37:
+  call.runtime io_close(v91)
+  jump b3
+b38:
+  jump b3
+b39:
+  v108 = const s14
+  v109 = call.runtime io_gets(v105, v108)
+  v110 = exc.pending
+  br v110, b40, b41
+b40:
+  jump b3
+b41:
+  v111 = isnil v109
+  br v111, b42, b43
+b42:
+  v112 = const 11
+  v113 = const "undefined method 'strip' for nil"
+  v114 = const s15
+  call.runtime raise_kind(v112, v113, v114)
+  jump b3
+b43:
+  v115 = const 0
+  v116 = call.runtime str_strip(v109, v115)
+  call.runtime puts_str(v116)
+  v118 = const s16
+  v119 = call.runtime io_gets(v105, v118)
+  v120 = exc.pending
+  br v120, b45, b46
+b44:
+  unreachable
+b45:
+  jump b3
+b46:
+  v121 = isnil v119
+  br v121, b47, b48
+b47:
+  v122 = const 11
+  v123 = const "undefined method 'strip' for nil"
+  v124 = const s17
+  call.runtime raise_kind(v122, v123, v124)
+  jump b3
+b48:
+  v125 = const 0
+  v126 = call.runtime str_strip(v119, v125)
+  call.runtime puts_str(v126)
+  call.runtime io_close(v105)
+  call.runtime io_close(v105)
+  v128 = const nil
+  v129 = const "r"
+  v130 = const 24
+  v131 = const 154
+  v132 = const class []
+  v133 = call.runtime alloc(v130, v131, v132)
+  v134 = const s18
+  call.runtime file_open(v133, v0, v129, v134)
+  v135 = exc.pending
+  br v135, b50, b51
+b49:
+  unreachable
+b50:
+  jump b3
+b51:
+  jump b52(v128)
+b52(v136: Ptr):
+  v137 = const s19
+  v138 = call.runtime io_gets(v133, v137)
+  v139 = exc.pending
+  br v139, b53, b54
+b53:
+  jump b59
+b54:
+  v140 = isnil v138
+  br v140, b55, b56
+b55:
+  jump b58(v136)
+b56:
+  jump b58(v138)
+b57:
+  unreachable
+b58(v141: Ptr):
+  call.runtime io_close(v133)
+  v142 = box.ptr v141
+  call.runtime puts_tagged(v142)
+  v143 = const "w"
+  v145 = const 24
+  v146 = const 154
+  v147 = const class []
+  v148 = call.runtime alloc(v145, v146, v147)
+  v149 = const s20
+  call.runtime file_open(v148, v0, v143, v149)
+  v150 = exc.pending
+  br v150, b60, b61
+b59:
+  call.runtime io_close(v133)
+  jump b3
+b60:
+  jump b3
+b61:
+  v151 = const ""
+  v153 = const false
+  v154 = const s21
+  call.runtime io_write(v148, v151, v153, v154)
+  v155 = exc.pending
+  br v155, b62, b63
+b62:
+  jump b64
+b63:
+  call.runtime io_close(v148)
+  v156 = const "r"
+  v157 = const 24
+  v158 = const 154
+  v159 = const class []
+  v160 = call.runtime alloc(v157, v158, v159)
+  v161 = const s22
+  call.runtime file_open(v160, v0, v156, v161)
+  v162 = exc.pending
+  br v162, b65, b66
+b64:
+  call.runtime io_close(v148)
+  jump b3
+b65:
+  jump b3
+b66:
+  v163 = const s23
+  v164 = call.runtime io_gets(v160, v163)
+  v165 = exc.pending
+  br v165, b67, b68
+b67:
+  jump b69
+b68:
+  v166 = isnil v164
+  call.runtime puts_bool(v166)
+  call.runtime io_close(v160)
+  v167 = const "r"
+  v169 = const 24
+  v170 = const 154
+  v171 = const class []
+  v172 = call.runtime alloc(v169, v170, v171)
+  v173 = const s24
+  call.runtime file_open(v172, v0, v167, v173)
+  v174 = exc.pending
+  br v174, b70, b71
+b69:
+  call.runtime io_close(v160)
+  jump b3
+b70:
+  jump b75
+b71:
+  v175 = const "x"
+  v177 = const true
+  v178 = const s25
+  call.runtime io_write(v172, v175, v177, v178)
+  v179 = exc.pending
+  br v179, b72, b73
+b72:
+  jump b74
+b73:
+  call.runtime io_close(v172)
+  jump b79
+b74:
+  call.runtime io_close(v172)
+  jump b75
+b75:
+  v180 = exc.class
+  v181 = const 130
+  v182 = const 2
+  v183 = isub.wrap v180, v181
+  v184 = icmp.ult v183, v182
+  br v184, b76, b77
+b76:
+  v185 = call.runtime exc_take()
+  jump b78
+b77:
+  jump b3
+b78:
+  v186 = call.runtime exc_message(v185)
+  call.runtime puts_str(v186)
+  jump b79
+b79:
+  v187 = const "w"
+  v189 = const 24
+  v190 = const 154
+  v191 = const class []
+  v192 = call.runtime alloc(v189, v190, v191)
+  v193 = const s26
+  call.runtime file_open(v192, v0, v187, v193)
+  v194 = exc.pending
+  br v194, b80, b81
+b80:
+  jump b85
+b81:
+  v195 = const s27
+  v196 = call.runtime io_gets(v192, v195)
+  v197 = exc.pending
+  br v197, b82, b83
+b82:
+  jump b84
+b83:
+  call.runtime io_close(v192)
+  jump b89
+b84:
+  call.runtime io_close(v192)
+  jump b85
+b85:
+  v198 = exc.class
+  v199 = const 130
+  v200 = const 2
+  v201 = isub.wrap v198, v199
+  v202 = icmp.ult v201, v200
+  br v202, b86, b87
+b86:
+  v203 = call.runtime exc_take()
+  jump b88
+b87:
+  jump b3
+b88:
+  v204 = call.runtime exc_message(v203)
+  call.runtime puts_str(v204)
+  jump b89
+b89:
+  v205 = const "w"
+  v207 = const 24
+  v208 = const 154
+  v209 = const class []
+  v210 = call.runtime alloc(v207, v208, v209)
+  v211 = const s28
+  call.runtime file_open(v210, v0, v205, v211)
+  v212 = exc.pending
+  br v212, b90, b91
+b90:
+  jump b94
+b91:
+  call.runtime io_close(v210)
+  v213 = const "x"
+  v215 = const false
+  v216 = const s29
+  call.runtime io_write(v210, v213, v215, v216)
+  v217 = exc.pending
+  br v217, b92, b93
+b92:
+  jump b94
+b93:
+  jump b98
+b94:
+  v218 = exc.class
+  v219 = const 130
+  v220 = const 2
+  v221 = isub.wrap v218, v219
+  v222 = icmp.ult v221, v220
+  br v222, b95, b96
+b95:
+  v223 = call.runtime exc_take()
+  jump b97
+b96:
+  jump b3
+b97:
+  v224 = call.runtime exc_message(v223)
+  call.runtime puts_str(v224)
+  jump b98
+b98:
+  v225 = const "z"
+  v227 = const 24
+  v228 = const 154
+  v229 = const class []
+  v230 = call.runtime alloc(v227, v228, v229)
+  v231 = const s30
+  call.runtime file_open(v230, v0, v225, v231)
+  v232 = exc.pending
+  br v232, b99, b100
+b99:
+  jump b101
+b100:
+  jump b108
+b101:
+  v233 = exc.class
+  v234 = const 125
+  v235 = const 2
+  v236 = isub.wrap v233, v234
+  v237 = icmp.ult v236, v235
+  br v237, b102, b103
+b102:
+  v238 = call.runtime exc_take()
+  jump b104
+b103:
+  jump b3
+b104:
+  v239 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v238)
+  site.set s31
+  v240 = call.vtable [11](v238)
+  v241 = exc.pending
+  br v241, b105, b106
+b105:
+  jump b107
+b106:
+  call.runtime puts_str(v240)
+  call.runtime errinfo_set(v239)
+  jump b108
+b107:
+  call.runtime errinfo_set(v239)
+  jump b3
+b108:
+  v242 = const "/tmp/pleon_no_such_dir/x.txt"
+  v244 = const "r"
+  v245 = const 24
+  v246 = const 154
+  v247 = const class []
+  v248 = call.runtime alloc(v245, v246, v247)
+  v249 = const s32
+  call.runtime file_open(v248, v242, v244, v249)
+  v250 = exc.pending
+  br v250, b109, b110
+b109:
+  jump b111
+b110:
+  jump b118
+b111:
+  v251 = exc.class
+  v252 = const 150
+  v253 = const 1
+  v254 = isub.wrap v251, v252
+  v255 = icmp.ult v254, v253
+  br v255, b112, b113
+b112:
+  v256 = call.runtime exc_take()
+  jump b114
+b113:
+  jump b3
+b114:
+  v257 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v256)
+  site.set s33
+  v258 = call.vtable [11](v256)
+  v259 = exc.pending
+  br v259, b115, b116
+b115:
+  jump b117
+b116:
+  call.runtime puts_str(v258)
+  call.runtime errinfo_set(v257)
+  jump b118
+b117:
+  call.runtime errinfo_set(v257)
+  jump b3
+b118:
+  v260 = const "/tmp"
+  v262 = const "w"
+  v264 = const 24
+  v265 = const 154
+  v266 = const class []
+  v267 = call.runtime alloc(v264, v265, v266)
+  v268 = const s34
+  call.runtime file_open(v267, v260, v262, v268)
+  v269 = exc.pending
+  br v269, b119, b120
+b119:
+  jump b121
+b120:
+  jump b125
+b121:
+  v270 = exc.class
+  v271 = const 149
+  v272 = const 4
+  v273 = isub.wrap v270, v271
+  v274 = icmp.ult v273, v272
+  br v274, b122, b123
+b122:
+  v275 = call.runtime exc_take()
+  jump b124
+b123:
+  jump b3
+b124:
+  v276 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v275)
+  v277 = class.of v275
+  call.runtime puts_class(v277)
+  call.runtime errinfo_set(v276)
+  jump b125
+b125:
+  v278 = const "w"
+  v280 = const 24
+  v281 = const 154
+  v282 = const class []
+  v283 = call.runtime alloc(v280, v281, v282)
+  v284 = const s35
+  call.runtime file_open(v283, v0, v278, v284)
+  v285 = exc.pending
+  br v285, b126, b127
+b126:
+  jump b133
+b127:
+  v286 = const "before raise"
+  v288 = const true
+  v289 = const s36
+  call.runtime io_write(v283, v286, v288, v289)
+  v290 = exc.pending
+  br v290, b128, b129
+b128:
+  jump b132
+b129:
+  v291 = const "boom"
+  v293 = const 1
+  v294 = const 40
+  v295 = const 142
+  v296 = const class [0, 1, 2]
+  v297 = call.runtime alloc(v294, v295, v296)
+  ivar.set v297, 16, v291
+  v298 = const s37
+  call.runtime raise_object(v297, v298)
+  jump b132
+b130:
+  unreachable
+b131:
+  unreachable
+b132:
+  call.runtime io_close(v283)
+  jump b133
+b133:
+  v299 = exc.class
+  v300 = const 142
+  v301 = const 2
+  v302 = isub.wrap v299, v300
+  v303 = icmp.ult v302, v301
+  br v303, b134, b135
+b134:
+  v304 = call.runtime exc_take()
+  jump b136
+b135:
+  jump b3
+b136:
+  v305 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v304)
+  site.set s38
+  v306 = call.vtable [11](v304)
+  v307 = exc.pending
+  br v307, b137, b138
+b137:
+  jump b139
+b138:
+  call.runtime puts_str(v306)
+  call.runtime errinfo_set(v305)
+  jump b140
+b139:
+  call.runtime errinfo_set(v305)
+  jump b3
+b140:
+  v308 = const "r"
+  v309 = const 24
+  v310 = const 154
+  v311 = const class []
+  v312 = call.runtime alloc(v309, v310, v311)
+  v313 = const s39
+  call.runtime file_open(v312, v0, v308, v313)
+  v314 = exc.pending
+  br v314, b141, b142
+b141:
+  jump b3
+b142:
+  v315 = const s40
+  v316 = call.runtime io_gets(v312, v315)
+  v317 = exc.pending
+  br v317, b143, b144
+b143:
+  jump b145
+b144:
+  v318 = box.ptr v316
+  call.runtime puts_tagged(v318)
+  call.runtime io_close(v312)
+  v319 = const s41
+  v320 = call.runtime file_delete(v0, v319)
+  v321 = exc.pending
+  br v321, b146, b147
+b145:
+  call.runtime io_close(v312)
+  jump b3
+b146:
+  jump b3
+b147:
+  call.runtime puts_i64(v320)
+  v322 = const s42
+  v323 = call.runtime file_delete(v0, v322)
+  v324 = exc.pending
+  br v324, b148, b149
+b148:
+  jump b150
+b149:
+  jump b157(v304)
+b150:
+  v325 = exc.class
+  v326 = const 150
+  v327 = const 1
+  v328 = isub.wrap v325, v326
+  v329 = icmp.ult v328, v327
+  br v329, b151, b152
+b151:
+  v330 = call.runtime exc_take()
+  jump b153
+b152:
+  jump b3
+b153:
+  v331 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v330)
+  site.set s43
+  v332 = call.vtable [11](v330)
+  v333 = exc.pending
+  br v333, b154, b155
+b154:
+  jump b156
+b155:
+  call.runtime puts_str(v332)
+  call.runtime errinfo_set(v331)
+  jump b157(v330)
+b156:
+  call.runtime errinfo_set(v331)
+  jump b3
+b157(v334: Ptr):
+  v335 = const "w"
+  v337 = const 24
+  v338 = const 154
+  v339 = const class []
+  v340 = call.runtime alloc(v337, v338, v339)
+  v341 = const s44
+  call.runtime file_open(v340, v0, v335, v341)
+  v342 = exc.pending
+  br v342, b158, b159
+b158:
+  jump b3
+b159:
+  v343 = const "aaa"
+  v345 = const true
+  v346 = const s45
+  call.runtime io_write(v340, v343, v345, v346)
+  v347 = exc.pending
+  br v347, b160, b161
+b160:
+  jump b166
+b161:
+  v348 = const "bbb"
+  v350 = const true
+  v351 = const s45
+  call.runtime io_write(v340, v348, v350, v351)
+  v352 = exc.pending
+  br v352, b162, b163
+b162:
+  jump b166
+b163:
+  v353 = const "ccc"
+  v355 = const true
+  v356 = const s45
+  call.runtime io_write(v340, v353, v355, v356)
+  v357 = exc.pending
+  br v357, b164, b165
+b164:
+  jump b166
+b165:
+  call.runtime io_close(v340)
+  v358 = const "r+"
+  v360 = const 24
+  v361 = const 154
+  v362 = const class []
+  v363 = call.runtime alloc(v360, v361, v362)
+  v364 = const s46
+  call.runtime file_open(v363, v0, v358, v364)
+  v365 = exc.pending
+  br v365, b167, b168
+b166:
+  call.runtime io_close(v340)
+  jump b3
+b167:
+  jump b3
+b168:
+  v366 = const s47
+  v367 = call.runtime io_gets(v363, v366)
+  v368 = exc.pending
+  br v368, b169, b170
+b169:
+  jump b173
+b170:
+  v369 = box.ptr v367
+  call.runtime puts_tagged(v369)
+  v370 = const "XXX"
+  v372 = const true
+  v373 = const s48
+  call.runtime io_write(v363, v370, v372, v373)
+  v374 = exc.pending
+  br v374, b171, b172
+b171:
+  jump b173
+b172:
+  call.runtime io_close(v363)
+  v375 = const "r"
+  v376 = const 24
+  v377 = const 154
+  v378 = const class []
+  v379 = call.runtime alloc(v376, v377, v378)
+  v380 = const s49
+  call.runtime file_open(v379, v0, v375, v380)
+  v381 = exc.pending
+  br v381, b174, b175
+b173:
+  call.runtime io_close(v363)
+  jump b3
+b174:
+  jump b3
+b175:
+  jump b176
+b176:
+  v382 = const s50
+  v383 = call.runtime io_gets(v379, v382)
+  v384 = exc.pending
+  br v384, b177, b178
+b177:
+  jump b181
+b178:
+  v385 = isnil v383
+  br v385, b179, b180
+b179:
+  call.runtime io_close(v379)
+  v386 = const s51
+  v387 = call.runtime file_delete(v0, v386)
+  v388 = exc.pending
+  br v388, b182, b183
+b180:
+  call.runtime puts_str(v383)
+  jump b176
+b181:
+  call.runtime io_close(v379)
+  jump b3
+b182:
+  jump b3
+b183:
+  ret
+s0: tests/programs/file_io.rb:3 File#initialize < tests/programs/file_io.rb:3 IO.open < tests/programs/file_io.rb:3 <main>
+s1: tests/programs/file_io.rb:6 Array#[] < tests/programs/file_io.rb:6 block in <main> < tests/programs/file_io.rb:3 IO.open < tests/programs/file_io.rb:3 <main>
+s2: tests/programs/file_io.rb:6 block in <main> < tests/programs/file_io.rb:3 IO.open < tests/programs/file_io.rb:3 <main>
+s3: tests/programs/file_io.rb:6 IO#write < tests/programs/file_io.rb:6 IO#puts < tests/programs/file_io.rb:6 block in <main> < tests/programs/file_io.rb:3 IO.open < tests/programs/file_io.rb:3 <main>
+s4: tests/programs/file_io.rb:7 Integer#+ < tests/programs/file_io.rb:7 block in <main> < tests/programs/file_io.rb:3 IO.open < tests/programs/file_io.rb:3 <main>
+s5: tests/programs/file_io.rb:9 IO#write < tests/programs/file_io.rb:9 IO#print < tests/programs/file_io.rb:9 block in <main> < tests/programs/file_io.rb:3 IO.open < tests/programs/file_io.rb:3 <main>
+s6: tests/programs/file_io.rb:13 File#initialize < tests/programs/file_io.rb:13 IO.open < tests/programs/file_io.rb:13 <main>
+s7: tests/programs/file_io.rb:14 IO#each_line < tests/programs/file_io.rb:14 block in <main> < tests/programs/file_io.rb:13 IO.open < tests/programs/file_io.rb:13 <main>
+s8: tests/programs/file_io.rb:15 Integer#+ < tests/programs/file_io.rb:15 block (2 levels) in <main> < tests/programs/file_io.rb:14 IO#each_line < tests/programs/file_io.rb:14 block in <main> < tests/programs/file_io.rb:13 IO.open < tests/programs/file_io.rb:13 <main>
+s9: tests/programs/file_io.rb:22 File#initialize < tests/programs/file_io.rb:22 IO.open < tests/programs/file_io.rb:22 <main>
+s10: tests/programs/file_io.rb:22 IO#gets < tests/programs/file_io.rb:22 block in <main> < tests/programs/file_io.rb:22 IO.open < tests/programs/file_io.rb:22 <main>
+s11: tests/programs/file_io.rb:24 File#initialize < tests/programs/file_io.rb:24 IO.open < tests/programs/file_io.rb:24 <main>
+s12: tests/programs/file_io.rb:24 IO#write < tests/programs/file_io.rb:24 IO#puts < tests/programs/file_io.rb:24 block in <main> < tests/programs/file_io.rb:24 IO.open < tests/programs/file_io.rb:24 <main>
+s13: tests/programs/file_io.rb:27 File#initialize < tests/programs/file_io.rb:27 IO.new < tests/programs/file_io.rb:27 <main>
+s14: tests/programs/file_io.rb:28 IO#gets < tests/programs/file_io.rb:28 <main>
+s15: tests/programs/file_io.rb:28 String#strip < tests/programs/file_io.rb:28 <main>
+s16: tests/programs/file_io.rb:29 IO#gets < tests/programs/file_io.rb:29 <main>
+s17: tests/programs/file_io.rb:29 String#strip < tests/programs/file_io.rb:29 <main>
+s18: tests/programs/file_io.rb:34 File#initialize < tests/programs/file_io.rb:34 IO.open < tests/programs/file_io.rb:34 <main>
+s19: tests/programs/file_io.rb:35 IO#each_line < tests/programs/file_io.rb:35 block in <main> < tests/programs/file_io.rb:34 IO.open < tests/programs/file_io.rb:34 <main>
+s20: tests/programs/file_io.rb:42 File#initialize < tests/programs/file_io.rb:42 IO.open < tests/programs/file_io.rb:42 <main>
+s21: tests/programs/file_io.rb:42 IO#write < tests/programs/file_io.rb:42 IO#print < tests/programs/file_io.rb:42 block in <main> < tests/programs/file_io.rb:42 IO.open < tests/programs/file_io.rb:42 <main>
+s22: tests/programs/file_io.rb:43 File#initialize < tests/programs/file_io.rb:43 IO.open < tests/programs/file_io.rb:43 <main>
+s23: tests/programs/file_io.rb:43 IO#gets < tests/programs/file_io.rb:43 block in <main> < tests/programs/file_io.rb:43 IO.open < tests/programs/file_io.rb:43 <main>
+s24: tests/programs/file_io.rb:46 File#initialize < tests/programs/file_io.rb:46 IO.open < tests/programs/file_io.rb:46 <main>
+s25: tests/programs/file_io.rb:46 IO#write < tests/programs/file_io.rb:46 IO#puts < tests/programs/file_io.rb:46 block in <main> < tests/programs/file_io.rb:46 IO.open < tests/programs/file_io.rb:46 <main>
+s26: tests/programs/file_io.rb:51 File#initialize < tests/programs/file_io.rb:51 IO.open < tests/programs/file_io.rb:51 <main>
+s27: tests/programs/file_io.rb:51 IO#gets < tests/programs/file_io.rb:51 block in <main> < tests/programs/file_io.rb:51 IO.open < tests/programs/file_io.rb:51 <main>
+s28: tests/programs/file_io.rb:56 File#initialize < tests/programs/file_io.rb:56 IO.open < tests/programs/file_io.rb:56 <main>
+s29: tests/programs/file_io.rb:58 IO#write < tests/programs/file_io.rb:58 IO#print < tests/programs/file_io.rb:58 <main>
+s30: tests/programs/file_io.rb:63 File#initialize < tests/programs/file_io.rb:63 IO.open < tests/programs/file_io.rb:63 <main>
+s31: tests/programs/file_io.rb:65 <main>
+s32: tests/programs/file_io.rb:68 File#initialize < tests/programs/file_io.rb:68 IO.open < tests/programs/file_io.rb:68 <main>
+s33: tests/programs/file_io.rb:70 <main>
+s34: tests/programs/file_io.rb:73 File#initialize < tests/programs/file_io.rb:73 IO.open < tests/programs/file_io.rb:73 <main>
+s35: tests/programs/file_io.rb:79 File#initialize < tests/programs/file_io.rb:79 IO.open < tests/programs/file_io.rb:79 <main>
+s36: tests/programs/file_io.rb:80 IO#write < tests/programs/file_io.rb:80 IO#puts < tests/programs/file_io.rb:80 block in <main> < tests/programs/file_io.rb:79 IO.open < tests/programs/file_io.rb:79 <main>
+s37: tests/programs/file_io.rb:81 block in <main> < tests/programs/file_io.rb:79 IO.open < tests/programs/file_io.rb:79 <main>
+s38: tests/programs/file_io.rb:84 <main>
+s39: tests/programs/file_io.rb:86 File#initialize < tests/programs/file_io.rb:86 IO.open < tests/programs/file_io.rb:86 <main>
+s40: tests/programs/file_io.rb:86 IO#gets < tests/programs/file_io.rb:86 block in <main> < tests/programs/file_io.rb:86 IO.open < tests/programs/file_io.rb:86 <main>
+s41: tests/programs/file_io.rb:88 File.delete < tests/programs/file_io.rb:88 <main>
+s42: tests/programs/file_io.rb:90 File.delete < tests/programs/file_io.rb:90 <main>
+s43: tests/programs/file_io.rb:92 <main>
+s44: tests/programs/file_io.rb:95 File#initialize < tests/programs/file_io.rb:95 IO.open < tests/programs/file_io.rb:95 <main>
+s45: tests/programs/file_io.rb:95 IO#write < tests/programs/file_io.rb:95 IO#puts < tests/programs/file_io.rb:95 block in <main> < tests/programs/file_io.rb:95 IO.open < tests/programs/file_io.rb:95 <main>
+s46: tests/programs/file_io.rb:96 File#initialize < tests/programs/file_io.rb:96 IO.open < tests/programs/file_io.rb:96 <main>
+s47: tests/programs/file_io.rb:97 IO#gets < tests/programs/file_io.rb:97 block in <main> < tests/programs/file_io.rb:96 IO.open < tests/programs/file_io.rb:96 <main>
+s48: tests/programs/file_io.rb:98 IO#write < tests/programs/file_io.rb:98 IO#puts < tests/programs/file_io.rb:98 block in <main> < tests/programs/file_io.rb:96 IO.open < tests/programs/file_io.rb:96 <main>
+s49: tests/programs/file_io.rb:100 File#initialize < tests/programs/file_io.rb:100 IO.open < tests/programs/file_io.rb:100 <main>
+s50: tests/programs/file_io.rb:100 IO#each_line < tests/programs/file_io.rb:100 block in <main> < tests/programs/file_io.rb:100 IO.open < tests/programs/file_io.rb:100 <main>
+s51: tests/programs/file_io.rb:101 File.delete < tests/programs/file_io.rb:101 <main>
+}
+extern fn Exception#message(Ptr) -> Ptr
+extern fn Exception#initialize(Ptr, Ptr, I64)

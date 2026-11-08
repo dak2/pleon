@@ -172,8 +172,11 @@ const _: () = {
 
 pub use exc::{EXC_KINDS, ExcKind};
 
+// Not the IO state itself: a pointer to the runtime's, 0 once closed.
+pub const IO_STATE_OFFSET: u32 = 16;
+
 pub mod exc {
-    pub const EXC_KINDS: [&str; 15] = [
+    pub const EXC_KINDS: [&str; 20] = [
         "RangeError",
         "ZeroDivisionError",
         "IndexError",
@@ -189,6 +192,11 @@ pub mod exc {
         "TypeError",
         "NameError",
         "FrozenError",
+        "IOError",
+        "SystemCallError",
+        "Errno::ENOENT",
+        "Errno::EACCES",
+        "Errno::EISDIR",
     ];
     pub const KIND_RANGE: usize = 0;
     pub const KIND_ZERO_DIVISION: usize = 1;
@@ -205,6 +213,11 @@ pub mod exc {
     pub const KIND_TYPE: usize = 12;
     pub const KIND_NAME: usize = 13;
     pub const KIND_FROZEN: usize = 14;
+    pub const KIND_IO: usize = 15;
+    pub const KIND_SYSTEM_CALL: usize = 16;
+    pub const KIND_ENOENT: usize = 17;
+    pub const KIND_EACCES: usize = 18;
+    pub const KIND_EISDIR: usize = 19;
 
     pub const MESSAGE_OFFSET: u32 = 16;
     pub const BACKTRACE_OFFSET: u32 = 24;

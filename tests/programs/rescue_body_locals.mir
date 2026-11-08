@@ -105,7 +105,7 @@ b9:
 b10(v22: Tagged):
   v23 = exc.class
   v24 = const 111
-  v25 = const 38
+  v25 = const 42
   v26 = isub.wrap v23, v24
   v27 = icmp.ult v26, v25
   br v27, b11, b12

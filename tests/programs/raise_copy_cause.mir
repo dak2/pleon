@@ -17,7 +17,7 @@ b2:
 b3:
   v8 = exc.class
   v9 = const 111
-  v10 = const 38
+  v10 = const 42
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
   br v12, b4, b5
@@ -44,7 +44,7 @@ b9:
 b10:
   v19 = exc.class
   v20 = const 111
-  v21 = const 38
+  v21 = const 42
   v22 = isub.wrap v19, v20
   v23 = icmp.ult v22, v21
   br v23, b11, b12

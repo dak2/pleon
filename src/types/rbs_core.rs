@@ -15,7 +15,7 @@ pub const DIR: &str = "<rbs-core>";
 
 // Not every exception ruby/rbs declares: these are the ones a program can
 // name, in the order that fixes their class IDs.
-pub const EXCEPTIONS: [&str; 36] = [
+pub const EXCEPTIONS: [&str; 40] = [
     "Exception",
     "NoMemoryError",
     "ScriptError",
@@ -52,7 +52,14 @@ pub const EXCEPTIONS: [&str; 36] = [
     "ZeroDivisionError",
     "NoMatchingPatternError",
     "NoMatchingPatternKeyError",
+    "SystemCallError",
+    "Errno::ENOENT",
+    "Errno::EACCES",
+    "Errno::EISDIR",
 ];
+
+// Not exceptions, but loaded like them: the runtime makes and reads these.
+const IO_CLASSES: [&str; 2] = ["IO", "File"];
 
 // Not declared by ruby/rbs: the fields the runtime reads, in slot order, so
 // their offsets are `exc::MESSAGE_OFFSET` and the rest.
@@ -66,6 +73,7 @@ const HIDDEN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     ("SystemExit", &[("@status", "Integer")]),
+    ("IO", &[("@__io", "Integer")]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,7 +184,7 @@ fn decls(name: &str) -> impl Iterator<Item = Decl> {
 // Not parsed: the index already holds each class's superclass, and method
 // types are read only for an error that names one.
 pub(super) fn load(env: &mut Env, diags: &mut Vec<Diagnostic>) {
-    for name in EXCEPTIONS {
+    for &name in EXCEPTIONS.iter().chain(&IO_CLASSES) {
         if let Some(c) = env.class_named(name) {
             env.classes[c.0 as usize].core = true;
             continue;
@@ -188,7 +196,7 @@ pub(super) fn load(env: &mut Env, diags: &mut Vec<Diagnostic>) {
         class.core = true;
         env.classes.push(class);
     }
-    for name in EXCEPTIONS {
+    for &name in EXCEPTIONS.iter().chain(&IO_CLASSES) {
         let c = env.class_named(name).expect("declared above");
         let Some(sup) = decls(name).map(|d| d.superclass).find(|s| !s.is_empty()) else {
             continue;
@@ -330,6 +338,7 @@ mod tests {
         assert_eq!(at("Exception", b"@__backtrace"), Some(BACKTRACE_OFFSET));
         assert_eq!(at("Exception", b"@__cause"), Some(CAUSE_OFFSET));
         assert_eq!(at("SystemExit", b"@status"), Some(STATUS_OFFSET));
+        assert_eq!(at("File", b"@__io"), Some(pleon_abi::IO_STATE_OFFSET));
     }
 
     #[test]

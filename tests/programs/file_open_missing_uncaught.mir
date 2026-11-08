@@ -1,0 +1,21 @@
+fn main {
+b0:
+  v0 = const "before"
+  call.runtime puts_str(v0)
+  v2 = const "/tmp/pleon_no_such_dir/missing.txt"
+  v4 = const "r"
+  v5 = const 24
+  v6 = const 154
+  v7 = const class []
+  v8 = call.runtime alloc(v5, v6, v7)
+  v9 = const s0
+  call.runtime file_open(v8, v2, v4, v9)
+  v10 = const s1
+  v11 = call.runtime io_gets(v8, v10)
+  v12 = box.ptr v11
+  call.runtime puts_tagged(v12)
+  call.runtime io_close(v8)
+  ret
+s0: tests/programs/file_open_missing_uncaught.rb:2 File#initialize < tests/programs/file_open_missing_uncaught.rb:2 IO.open < tests/programs/file_open_missing_uncaught.rb:2 <main>
+s1: tests/programs/file_open_missing_uncaught.rb:3 IO#gets < tests/programs/file_open_missing_uncaught.rb:3 block in <main> < tests/programs/file_open_missing_uncaught.rb:2 IO.open < tests/programs/file_open_missing_uncaught.rb:2 <main>
+}
