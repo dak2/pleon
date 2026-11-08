@@ -28,7 +28,7 @@ $ pleon run --int-overflow promote big.rb
 18446744073709551612
 ```
 
-`--int-overflow promote` (or `int-overflow = "promote"` under `[package]` in `pleon.toml`) makes Integer grow into a Bignum as in CRuby. So far it covers `+ - * -@ abs succ pred`, comparisons, `==`, Hash keys, `to_s`, `puts`, `p`, `print` and interpolation; any other Integer operation is a compile error under it.
+`--int-overflow promote` (or `int-overflow = "promote"` under `[package]` in `pleon.toml`) makes Integer grow into a Bignum as in CRuby. So far it covers `+ - * / % divmod ** << >> -@ abs succ pred to_f`, Float mixing, comparisons, `==`, Hash keys, `times`, `upto`, `Integer()`, `String#to_i`, literals of any size, `to_s`, `puts`, `p`, `print` and interpolation; any other Integer operation, such as `&` or a `Range[Integer]`, is a compile error under it.
 
 What exists today:
 

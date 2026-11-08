@@ -252,29 +252,7 @@ pub mod kernel {
     use Bad::{Invalid, Overflow};
 
     pub fn parse(s: &[u8]) -> Result<i64, Bad> {
-        let s = s.trim_ascii();
-        let (neg, s) = match s.split_first() {
-            Some((b'-', rest)) => (true, rest),
-            Some((b'+', rest)) => (false, rest),
-            _ => (false, s),
-        };
-        let (radix, digits) = match s {
-            [b'0', b'b' | b'B', rest @ ..] => (2, rest),
-            [b'0', b'o' | b'O', rest @ ..] => (8, rest),
-            [b'0', b'd' | b'D', rest @ ..] => (10, rest),
-            [b'0', b'x' | b'X', rest @ ..] => (16, rest),
-            [b'0', b'_', ..] | [b'0', b'0'..=b'9', ..] => (8, &s[1..]),
-            _ => (10, s),
-        };
-        let leading_underscore = radix == 8 && s.get(1) == Some(&b'_');
-        let digits = if leading_underscore {
-            &digits[1..]
-        } else {
-            digits
-        };
-        if digits.is_empty() || digits[0] == b'_' || digits[digits.len() - 1] == b'_' {
-            return Err(Invalid);
-        }
+        let (neg, radix, digits) = split(s)?;
         let mut n: i64 = 0;
         let mut last_underscore = false;
         let mut overflow = false;
@@ -306,6 +284,33 @@ pub mod kernel {
             }
         }
         if overflow { Err(Overflow) } else { Ok(n) }
+    }
+
+    pub fn split(s: &[u8]) -> Result<(bool, u32, &[u8]), Bad> {
+        let s = s.trim_ascii();
+        let (neg, s) = match s.split_first() {
+            Some((b'-', rest)) => (true, rest),
+            Some((b'+', rest)) => (false, rest),
+            _ => (false, s),
+        };
+        let (radix, digits) = match s {
+            [b'0', b'b' | b'B', rest @ ..] => (2, rest),
+            [b'0', b'o' | b'O', rest @ ..] => (8, rest),
+            [b'0', b'd' | b'D', rest @ ..] => (10, rest),
+            [b'0', b'x' | b'X', rest @ ..] => (16, rest),
+            [b'0', b'_', ..] | [b'0', b'0'..=b'9', ..] => (8, &s[1..]),
+            _ => (10, s),
+        };
+        let leading_underscore = radix == 8 && s.get(1) == Some(&b'_');
+        let digits = if leading_underscore {
+            &digits[1..]
+        } else {
+            digits
+        };
+        if digits.is_empty() || digits[0] == b'_' || digits[digits.len() - 1] == b'_' {
+            return Err(Invalid);
+        }
+        Ok((neg, radix, digits))
     }
 
     #[cfg(test)]

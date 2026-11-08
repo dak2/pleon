@@ -1687,7 +1687,21 @@ pub fn promote_supports(method: MethodId, overload: u32) -> bool {
     use MethodId as M;
     let int_op = builtin_for(method, overload).is_some_and(|b| b.receiver == Some(Ty::Int));
     if int_op && overload != WITH_SAME {
-        return false;
+        return matches!(
+            method,
+            M::INTEGER_ADD
+                | M::INTEGER_SUB
+                | M::INTEGER_MUL
+                | M::INTEGER_DIV
+                | M::INTEGER_MOD
+                | M::INTEGER_POW
+                | M::INTEGER_LT
+                | M::INTEGER_LE
+                | M::INTEGER_GT
+                | M::INTEGER_GE
+                | M::INTEGER_EQ
+                | M::INTEGER_NE
+        );
     }
     !method.is_builtin()
         || matches!(
@@ -1708,6 +1722,34 @@ pub fn promote_supports(method: MethodId, overload: u32) -> bool {
                 | M::INTEGER_ZERO
                 | M::INTEGER_TO_I
                 | M::INTEGER_TO_S
+                | M::INTEGER_TO_F
+                | M::INTEGER_DIV
+                | M::INTEGER_MOD
+                | M::INTEGER_DIVMOD
+                | M::INTEGER_POW
+                | M::INTEGER_SHL
+                | M::INTEGER_SHR
+                | M::INTEGER_TIMES
+                | M::INTEGER_UPTO
+                | M::KERNEL_INTEGER
+                | M::STRING_TO_I
+                | M::FLOAT_ADD
+                | M::FLOAT_SUB
+                | M::FLOAT_MUL
+                | M::FLOAT_DIV
+                | M::FLOAT_MOD
+                | M::FLOAT_POW
+                | M::FLOAT_LT
+                | M::FLOAT_LE
+                | M::FLOAT_GT
+                | M::FLOAT_GE
+                | M::FLOAT_EQ
+                | M::FLOAT_NE
+                | M::FLOAT_TO_I
+                | M::FLOAT_FLOOR
+                | M::FLOAT_CEIL
+                | M::FLOAT_ROUND
+                | M::MATH
                 | M::KERNEL_PUTS
                 | M::KERNEL_PRINT
                 | M::KERNEL_P
@@ -1808,15 +1850,6 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
             }
         }
-        let mut literals = BigLiterals::default();
-        literals.visit(&self.unit.ast.node());
-        let literal = "an Integer literal outside 63 bits";
-        at.extend(
-            literals
-                .0
-                .into_iter()
-                .map(|start| (start, literal.to_string())),
-        );
         at.sort_unstable();
         at.dedup_by_key(|a| a.0);
         (at.into_iter())
@@ -9331,19 +9364,6 @@ impl<'pr> Visit<'pr> for CallArgs {
         let name = String::from_utf8_lossy(node.name().as_slice()).into_owned();
         self.0.insert(NodeId::of(&node.as_node()), (name, ids));
         ruby_prism::visit_call_node(self, node);
-    }
-}
-
-#[derive(Default)]
-struct BigLiterals(Vec<u32>);
-
-impl<'pr> Visit<'pr> for BigLiterals {
-    fn visit_integer_node(&mut self, node: &ruby_prism::IntegerNode<'pr>) {
-        let fits = front::integer_value(node)
-            .is_some_and(|n| (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(&n));
-        if !fits {
-            self.0.push(NodeId::of(&node.as_node()).start);
-        }
     }
 }
 

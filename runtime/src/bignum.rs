@@ -2,13 +2,14 @@ use alloc::alloc::Layout;
 use core::cmp::Ordering;
 use core::fmt::Write as _;
 
-use dashu_int::ops::Abs;
+use dashu_int::ops::{Abs, BitTest};
 use dashu_int::{IBig, Sign};
 
 use crate::prelude::*;
 use crate::{
-    CLASS_INTEGER, FIXNUM_MAX, FIXNUM_MIN, FLAG_BIG, FLAG_FROZEN, Header, KIND_RANGE, NativeFrame,
-    RString, Site, StrBuf, StringObj, TAG_INT, gc, raise_kind, with_stdout,
+    CLASS_INTEGER, FIXNUM_MAX, FIXNUM_MIN, FLAG_BIG, FLAG_FROZEN, Header, KIND_ARGUMENT,
+    KIND_FLOAT_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION, NativeFrame, RString, Site, StrBuf,
+    StringObj, TAG_INT, gc, raise_kind, with_stdout,
 };
 
 #[repr(C)]
@@ -241,4 +242,254 @@ pub unsafe fn hash(a: u64, mix: impl Fn(u64) -> u64) -> u64 {
     let (sign, words) = unsafe { big(a) }.as_sign_words();
     let seed = mix(sign as u64 ^ words.len() as u64);
     words.iter().fold(seed, |h, &w| mix(h ^ w))
+}
+
+// Not dashu's `/` and `%`: they truncate, and Ruby floors.
+fn floor_div_rem(a: &IBig, b: &IBig) -> (IBig, IBig) {
+    let (mut q, mut r) = (a / b, a % b);
+    if r != IBig::ZERO && (r < IBig::ZERO) != (*b < IBig::ZERO) {
+        q -= IBig::ONE;
+        r += b;
+    }
+    (q, r)
+}
+
+/// # Safety
+/// `a` and `b` must be tagged Integers, and `b` not zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_div(a: u64, b: u64) -> u64 {
+    word(unsafe { with(a, |a| with(b, |b| floor_div_rem(a, b).0)) })
+}
+
+/// # Safety
+/// `a` and `b` must be tagged Integers, and `b` not zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_mod(a: u64, b: u64) -> u64 {
+    word(unsafe { with(a, |a| with(b, |b| floor_div_rem(a, b).1)) })
+}
+
+fn even(a: &IBig) -> bool {
+    a.as_sign_words().1.first().is_none_or(|w| w & 1 == 0)
+}
+
+// Not past CRuby's limit: a result over 16 GiB raises instead of allocating.
+const POW_BITS_LIMIT: u128 = 1 << 34;
+
+/// # Safety
+/// `a` and `b` must be tagged Integers; `site` and `frame` as for `pleon_rt_integer_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_pow(
+    a: u64,
+    b: u64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> u64 {
+    let raise = |kind, msg: &str| {
+        unsafe { raise_kind(site, frame, kind, format_args!("{msg}")) };
+        1
+    };
+    let (x, y) = unsafe { (with(a, IBig::clone), with(b, IBig::clone)) };
+    if x == IBig::ONE || y == IBig::ZERO {
+        return word(IBig::ONE);
+    }
+    if x == -IBig::ONE {
+        return word(if even(&y) { IBig::ONE } else { -IBig::ONE });
+    }
+    if y < IBig::ZERO {
+        if x == IBig::ZERO {
+            return raise(KIND_ZERO_DIVISION, "divided by 0");
+        }
+        return raise(
+            KIND_RANGE,
+            "Integer ** a negative Integer is a Rational, which is not supported yet",
+        );
+    }
+    if x == IBig::ZERO {
+        return word(IBig::ZERO);
+    }
+    let Ok(e) = usize::try_from(&y) else {
+        return raise(KIND_ARGUMENT, "exponent is too large");
+    };
+    if x.bit_len() as u128 * e as u128 > POW_BITS_LIMIT {
+        return raise(KIND_ARGUMENT, "exponent is too large");
+    }
+    word(x.pow(e))
+}
+
+/// # Safety
+/// `a` and `b` must be tagged Integers; `site` and `frame` as for `pleon_rt_integer_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_shift(
+    a: u64,
+    b: u64,
+    left: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> u64 {
+    let (x, y) = unsafe { (with(a, IBig::clone), with(b, IBig::clone)) };
+    let left = (left != 0) == (y >= IBig::ZERO);
+    let y = y.abs();
+    if x == IBig::ZERO {
+        return word(IBig::ZERO);
+    }
+    if !left {
+        return match usize::try_from(&y) {
+            Ok(n) => word(x >> n),
+            Err(_) if x < IBig::ZERO => word(-IBig::ONE),
+            Err(_) => word(IBig::ZERO),
+        };
+    }
+    match usize::try_from(&y)
+        .ok()
+        .filter(|&n| (n as u128) < POW_BITS_LIMIT)
+    {
+        Some(n) => word(x << n),
+        None => {
+            unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("shift width too big")) };
+            1
+        }
+    }
+}
+
+/// # Safety
+/// `a` must be a tagged Integer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_to_f(a: u64) -> f64 {
+    match fixnum(a) {
+        Some(n) => n as f64,
+        None => unsafe { big(a) }.to_f64().value(),
+    }
+}
+
+// Not through f64 arithmetic: the integral part of a finite f64 is exact as
+// mantissa times a power of two.
+fn trunc_of(f: f64) -> IBig {
+    let bits = f.to_bits();
+    let exp = ((bits >> 52) & 0x7ff) as i64;
+    if exp == 0 {
+        return IBig::ZERO;
+    }
+    let mantissa = IBig::from((bits & ((1 << 52) - 1)) | (1 << 52));
+    let shift = exp - 1075;
+    let mag = match shift {
+        s if s >= 0 => mantissa << s as usize,
+        s if s > -53 => mantissa >> (-s) as usize,
+        _ => IBig::ZERO,
+    };
+    if bits >> 63 == 1 { -mag } else { mag }
+}
+
+/// # Safety
+/// `a` must be a tagged Integer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_float_cmp_tagged(a: u64, f: f64) -> i64 {
+    if let Some(n) = fixnum(a) {
+        return crate::pleon_rt_int_float_cmp(n, f);
+    }
+    if f.is_nan() {
+        return 2;
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { -1 } else { 1 };
+    }
+    let t = trunc_of(f);
+    match unsafe { big(a) }.cmp(&t) {
+        Ordering::Less => -1,
+        Ordering::Greater => 1,
+        Ordering::Equal => 0,
+    }
+}
+
+/// # Safety
+/// `site` and `frame` as for `pleon_rt_integer_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_float_to_int(
+    f: f64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> u64 {
+    if f.is_finite() {
+        return word(trunc_of(f));
+    }
+    let shown = crate::format_float(f);
+    let shown = String::from_utf8_lossy(shown.as_bytes());
+    unsafe { raise_kind(site, frame, KIND_FLOAT_DOMAIN, format_args!("{shown}")) };
+    1
+}
+
+fn from_digits(neg: bool, radix: u32, digits: &[u8]) -> IBig {
+    let digits: Vec<u8> = digits.iter().copied().filter(|&b| b != b'_').collect();
+    let text = core::str::from_utf8(&digits).unwrap_or("0");
+    let mag = IBig::from_str_radix(text, radix).unwrap_or(IBig::ZERO);
+    if neg { -mag } else { mag }
+}
+
+/// # Safety
+/// `s` must be a live String of decimal digits, with an optional `-`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_from_decimal(s: *const RString) -> u64 {
+    let bytes = unsafe { RString::bytes(s) };
+    let (neg, digits) = match bytes.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        _ => (false, bytes),
+    };
+    word(from_digits(neg, 10, digits))
+}
+
+/// # Safety
+/// `s` must be a live String; `site` and `frame` as for `pleon_rt_integer_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_integer_of_str_tagged(
+    s: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> u64 {
+    let bytes = unsafe { RString::bytes(s) };
+    match pleon_abi::kernel::parse(bytes) {
+        Ok(n) => word(IBig::from(n)),
+        Err(pleon_abi::kernel::Bad::Overflow) => match pleon_abi::kernel::split(bytes) {
+            Ok((neg, radix, digits)) => word(from_digits(neg, radix, digits)),
+            Err(_) => unreachable!("an overflowing literal has digits"),
+        },
+        Err(pleon_abi::kernel::Bad::Invalid) => {
+            unsafe { crate::kernel::pleon_rt_integer_of_str(s, site, frame) };
+            1
+        }
+    }
+}
+
+/// # Safety
+/// `s` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_to_i_tagged(s: *const RString) -> u64 {
+    let bytes = unsafe { RString::bytes(s) };
+    let mut at = bytes
+        .iter()
+        .take_while(|&&b| crate::string::is_space(b))
+        .count();
+    let neg = match bytes.get(at) {
+        Some(b'-') => {
+            at += 1;
+            true
+        }
+        Some(b'+') => {
+            at += 1;
+            false
+        }
+        _ => false,
+    };
+    let mut digits = Vec::new();
+    while let Some(&b) = bytes.get(at) {
+        match b {
+            b'0'..=b'9' => digits.push(b),
+            // Not two in a row, nor first: CRuby stops the number there.
+            b'_' if !digits.is_empty() && bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => {}
+            _ => break,
+        }
+        at += 1;
+    }
+    if digits.is_empty() {
+        return word(IBig::ZERO);
+    }
+    word(from_digits(neg, 10, &digits))
 }

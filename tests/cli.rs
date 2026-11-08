@@ -283,17 +283,31 @@ fn programs_under_promote_run_or_are_rejected() {
             continue;
         }
         let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
-        assert_eq!(
-            (text(&out.stdout), err, out.status.code()),
-            (
-                read(rb.with_extension("stdout")),
-                stderr.clone().unwrap_or_default(),
-                Some(exit_code(&rb, stderr.is_some()))
-            ),
-            "{}",
-            rel(&rb)
+        let got = (text(&out.stdout), err, out.status.code());
+        let snapshot = (
+            read(rb.with_extension("stdout")),
+            stderr.clone().unwrap_or_default(),
+            Some(exit_code(&rb, stderr.is_some())),
         );
+        let name = rb.file_stem().unwrap().to_str().unwrap();
+        if got != snapshot && DIVERGES.contains(&name) {
+            assert_eq!(got, ruby_output(&rb), "{}", rel(&rb));
+            continue;
+        }
+        assert_eq!(got, snapshot, "{}", rel(&rb));
     }
+}
+
+// Not the snapshot: promote grows an Integer where the snapshot raises.
+fn ruby_output(rb: &Path) -> (String, String, Option<i32>) {
+    let root_prefix = format!("{}/", root().display());
+    let out = Command::new("ruby")
+        .current_dir(root())
+        .arg(rel(rb))
+        .output()
+        .unwrap();
+    let err = text(&out.stderr).replace(&root_prefix, "");
+    (text(&out.stdout), err, out.status.code())
 }
 
 // Not a snapshot: how deep the stack gets, and so the elided frame count,
