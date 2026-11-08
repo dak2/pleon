@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ruby_rbs::node::{
     AttrIvarName, AttributeKind, AttributeVisibility, MethodDefinitionKind, MethodDefinitionNode,
@@ -15,6 +16,17 @@ use crate::diag::Diagnostic;
 use crate::front;
 
 pub mod rbs_core;
+
+// Not a field of `Env`: `Ty::repr` has no context, and one build has one mode.
+static INT_PROMOTE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_int_promote(on: bool) {
+    INT_PROMOTE.store(on, Ordering::Relaxed);
+}
+
+pub fn int_promote() -> bool {
+    INT_PROMOTE.load(Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassId(pub u32);
@@ -1707,7 +1719,7 @@ fn union(
     if let Ty::Union(m) = &ty {
         // Not a member without a boxed form: the union could not hold it.
         if m.iter()
-            .any(|t| t.slot_repr().is_some_and(|r| Boxed::of(r).is_none()))
+            .any(|t| *t != Ty::Int && t.slot_repr().is_some_and(|r| Boxed::of(r).is_none()))
         {
             let msg = format!("`{}` is not supported", env.ruby_name(&ty));
             return Err((location(node), msg));
@@ -1902,6 +1914,19 @@ impl Ty {
         }
     }
 
+    pub fn mentions_int(&self) -> bool {
+        match self {
+            Ty::Int => true,
+            Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) | Ty::Tuple(args) => {
+                args.iter().any(Ty::mentions_int)
+            }
+            Ty::Array(elem) | Ty::Range(elem) => elem.mentions_int(),
+            Ty::Hash(kv) => kv.0.mentions_int() || kv.1.mentions_int(),
+            Ty::Proc(sig) => sig.params.iter().any(Ty::mentions_int) || sig.ret.mentions_int(),
+            _ => false,
+        }
+    }
+
     pub fn has_var(&self) -> bool {
         match self {
             Ty::Var(_) => true,
@@ -1938,6 +1963,7 @@ impl Ty {
 
     pub fn repr(&self) -> Repr {
         match self {
+            Ty::Int if int_promote() => Repr::Tagged,
             Ty::Int | Ty::Class(_) => Repr::I64,
             Ty::Float => Repr::F64,
             Ty::Bool => Repr::I8,
@@ -1961,6 +1987,7 @@ impl Ty {
             ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED,
         };
         match self {
+            Ty::Int if int_promote() => Some(ELEM_TAGGED),
             Ty::Int => Some(ELEM_INT),
             Ty::Float => Some(ELEM_FLOAT),
             Ty::Bool => Some(ELEM_BOOL),
@@ -2001,6 +2028,7 @@ impl Ty {
             Ty::Symbol => pleon_abi::KEY_SYMBOL,
             Ty::String => pleon_abi::KEY_STRING,
             Ty::Tuple(_) => pleon_abi::KEY_TUPLE,
+            Ty::Int if int_promote() => pleon_abi::KEY_INTEGER,
             _ => pleon_abi::KEY_INT,
         }
     }
@@ -2090,7 +2118,7 @@ impl Ty {
                 || matches!(t, Ty::Class(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || procs > 1
                 || tuples > 1
-                || t.slot_repr().is_some_and(|r| Boxed::of(r).is_none())
+                || *t != Ty::Int && t.slot_repr().is_some_and(|r| Boxed::of(r).is_none())
                 // Not Float with any member but Integer: only numeric calls
                 // know how to take the union apart, and no nil arm reads it.
                 || *t == Ty::Float && m.iter().any(|o| !matches!(o, Ty::Int | Ty::Float))

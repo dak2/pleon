@@ -1,0 +1,7 @@
+tests/promote/unsupported.rb:2:6: error: `/` on an Integer is not supported with `int-overflow = "promote"` yet
+tests/promote/unsupported.rb:3:6: error: `%` on an Integer is not supported with `int-overflow = "promote"` yet
+tests/promote/unsupported.rb:4:1: error: `times` with an Integer is not supported with `int-overflow = "promote"` yet
+tests/promote/unsupported.rb:5:6: error: `sum` with an Integer is not supported with `int-overflow = "promote"` yet
+tests/promote/unsupported.rb:5:7: error: `Range[Integer]` is not supported with `int-overflow = "promote"` yet
+tests/promote/unsupported.rb:6:6: error: an Integer literal outside 63 bits is not supported with `int-overflow = "promote"` yet
+tests/promote/unsupported.rb:7:6: error: `to_f` on an Integer is not supported with `int-overflow = "promote"` yet

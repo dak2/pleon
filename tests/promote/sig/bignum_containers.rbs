@@ -1,0 +1,7 @@
+class Acc
+  @total: Integer
+
+  def initialize: () -> void
+  def add: (Integer n) -> Integer
+  def total: () -> Integer
+end

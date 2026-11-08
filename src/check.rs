@@ -207,6 +207,10 @@ impl MethodId {
         MethodId(Self::FIRST_EXTERN + index as u32)
     }
 
+    pub fn is_builtin(self) -> bool {
+        self.0 < Self::FIRST_DEF
+    }
+
     pub fn def_index(self) -> Option<usize> {
         (self.0 < Self::FIRST_EXTERN)
             .then(|| self.0.checked_sub(Self::FIRST_DEF))
@@ -328,6 +332,7 @@ impl MethodId {
 }
 
 pub const PUTS_INT: u32 = 0;
+pub const PRINT_INT: u32 = 0;
 pub const PUTS_BOOL: u32 = 1;
 pub const PUTS_STRING: u32 = 2;
 pub const PUTS_ARRAY: u32 = 3;
@@ -616,7 +621,7 @@ const BUILTINS: &[Builtin] = &[
     puts(Ty::Bool, PUTS_BOOL, RuntimeFn::PutsBool),
     puts(Ty::String, PUTS_STRING, RuntimeFn::PutsStr),
     puts(Ty::Float, PUTS_FLOAT, RuntimeFn::PutsF64),
-    print(Ty::Int, 0, RuntimeFn::PrintI64),
+    print(Ty::Int, PRINT_INT, RuntimeFn::PrintI64),
     print(Ty::String, 1, RuntimeFn::PrintStr),
     print(Ty::Float, 2, RuntimeFn::PrintF64),
     print(Ty::Bool, 3, RuntimeFn::PrintBool),
@@ -1461,6 +1466,12 @@ impl Checking<'_, '_> {
 
     pub fn finish(self) -> Result<Checked, Vec<Diagnostic>> {
         let mut cx = self.0;
+        if crate::types::int_promote() {
+            let diags = cx.promote_gate();
+            if !diags.is_empty() {
+                return Err(diags);
+            }
+        }
         cx.interface();
         Ok(cx.checked)
     }
@@ -1669,7 +1680,153 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
     assert!(previous.is_none(), "NodeId collision at {id:?}");
 }
 
+// Not every builtin: under `int-overflow = "promote"` these lower an Integer
+// operand or result as a tagged word, or read it only as an index CRuby
+// converts with NUM2LONG; the rest still assume a raw i64.
+pub fn promote_supports(method: MethodId, overload: u32) -> bool {
+    use MethodId as M;
+    let int_op = builtin_for(method, overload).is_some_and(|b| b.receiver == Some(Ty::Int));
+    if int_op && overload != WITH_SAME {
+        return false;
+    }
+    !method.is_builtin()
+        || matches!(
+            method,
+            M::INTEGER_ADD
+                | M::INTEGER_SUB
+                | M::INTEGER_MUL
+                | M::INTEGER_NEG
+                | M::INTEGER_ABS
+                | M::INTEGER_LT
+                | M::INTEGER_LE
+                | M::INTEGER_GT
+                | M::INTEGER_GE
+                | M::INTEGER_EQ
+                | M::INTEGER_NE
+                | M::INTEGER_SUCC
+                | M::INTEGER_PRED
+                | M::INTEGER_ZERO
+                | M::INTEGER_TO_I
+                | M::INTEGER_TO_S
+                | M::KERNEL_PUTS
+                | M::KERNEL_PRINT
+                | M::KERNEL_P
+                | M::INSPECT
+                | M::ARRAY_NEW
+                | M::ARRAY_FETCH
+                | M::ARRAY_SET
+                | M::ARRAY_AT
+                | M::ARRAY_FIRST
+                | M::ARRAY_LAST
+                | M::ARRAY_PUSH
+                | M::ARRAY_SIZE
+                | M::ARRAY_EMPTY
+                | M::ARRAY_POP
+                | M::ARRAY_SHIFT
+                | M::ARRAY_DUP
+                | M::ARRAY_EACH
+                | M::ARRAY_MAP
+                | M::ARRAY_SELECT
+                | M::ARRAY_REVERSE_BANG
+                | M::STRING_LENGTH
+                | M::STRING_BYTESIZE
+                | M::STRING_AT
+                | M::STRING_GETBYTE
+                | M::STRING_GETBYTE_FETCH
+                | M::STRING_CMP
+                | M::HASH_AT
+                | M::HASH_SET
+                | M::HASH_FETCH
+                | M::HASH_KEY_P
+                | M::HASH_SIZE
+                | M::HASH_EMPTY
+                | M::HASH_DELETE
+                | M::HASH_KEYS
+                | M::HASH_VALUES
+                | M::HASH_EACH
+                | M::HASH_EACH_KEY
+                | M::HASH_EACH_VALUE
+                | M::TUPLE_AT
+                | M::TUPLE_SIZE
+                | M::TUPLE_TO_A
+                | M::NIL_P
+                | M::IS_A
+                | M::PROC_CALL
+                | M::OBJECT_CLASS
+        )
+}
+
 impl<'a, 'u> Checker<'a, 'u> {
+    fn promote_gate(&self) -> Vec<Diagnostic> {
+        let tables = std::iter::once(&self.checked.table).chain(
+            (self.checked.shared.instances.iter()).filter_map(|i| i.body.as_ref().map(|b| &*b.1)),
+        );
+        let mut call_args = CallArgs::default();
+        call_args.visit(&self.unit.ast.node());
+        let call_args = call_args.0;
+        let int_op = |method, overload| {
+            builtin_for(method, overload).is_some_and(|b| b.receiver == Some(Ty::Int))
+                || matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO)
+        };
+        let named = |id: &NodeId, method, overload| match builtin_for(method, overload) {
+            Some(b) if int_op(method, overload) => format!("`{}` on an Integer", b.name),
+            _ => match call_args.get(id) {
+                Some((name, _)) => format!("`{name}` with an Integer"),
+                None => "this method with an Integer".to_string(),
+            },
+        };
+        let mut at: Vec<(u32, String)> = Vec::new();
+        for table in tables {
+            for (id, r) in &table.calls {
+                let mentions = int_op(r.method, r.overload)
+                    || r.sig.params.iter().any(Ty::mentions_int)
+                    || r.sig.ret.mentions_int()
+                    || call_args.get(id).is_some_and(|(_, ids)| {
+                        ids.iter()
+                            .any(|a| table.node_types.get(a).is_some_and(Ty::mentions_int))
+                    });
+                if mentions && !promote_supports(r.method, r.overload) {
+                    at.push((id.start, named(id, r.method, r.overload)));
+                }
+            }
+            let tests = (table.whens.iter().map(|(id, &eq)| (id, eq))).chain(
+                table.pats.iter().filter_map(|(id, (pat, _))| match pat {
+                    Pat::Value { eq, .. } => Some((id, *eq)),
+                    _ => None,
+                }),
+            );
+            for (id, (method, overload)) in tests {
+                if method == MethodId::RANGE_INCLUDE {
+                    at.push((id.start, "`Range[Integer]`".to_string()));
+                } else if int_op(method, overload) && !promote_supports(method, overload) {
+                    at.push((id.start, named(id, method, overload)));
+                }
+            }
+            for (id, ty) in &table.node_types {
+                if matches!(ty, Ty::Range(_)) {
+                    at.push((id.start, "`Range[Integer]`".to_string()));
+                }
+            }
+        }
+        let mut literals = BigLiterals::default();
+        literals.visit(&self.unit.ast.node());
+        let literal = "an Integer literal outside 63 bits";
+        at.extend(
+            literals
+                .0
+                .into_iter()
+                .map(|start| (start, literal.to_string())),
+        );
+        at.sort_unstable();
+        at.dedup_by_key(|a| a.0);
+        (at.into_iter())
+            .map(|(start, what)| {
+                let msg = format!("{what} is not supported with `int-overflow = \"promote\"` yet");
+                self.unit.error_offset(start, msg)
+            })
+            .collect()
+    }
+
     fn defined_class(&self, node: &Node<'_>, name: &str) -> Option<ClassId> {
         let c = self.env.class_named(name)?;
         let &(_, start) = self.classes.get(&c)?;
@@ -9159,6 +9316,34 @@ impl<'pr> Visit<'pr> for Captures {
         _: &ruby_prism::InstanceVariableTargetNode<'pr>,
     ) {
         self.use_self();
+    }
+}
+
+#[derive(Default)]
+struct CallArgs(FxHashMap<NodeId, (String, SmallVec<[NodeId; 3]>)>);
+
+impl<'pr> Visit<'pr> for CallArgs {
+    fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        let ids = (node.receiver().into_iter())
+            .chain(front::arg_values(node))
+            .map(|n| NodeId::of(&n))
+            .collect();
+        let name = String::from_utf8_lossy(node.name().as_slice()).into_owned();
+        self.0.insert(NodeId::of(&node.as_node()), (name, ids));
+        ruby_prism::visit_call_node(self, node);
+    }
+}
+
+#[derive(Default)]
+struct BigLiterals(Vec<u32>);
+
+impl<'pr> Visit<'pr> for BigLiterals {
+    fn visit_integer_node(&mut self, node: &ruby_prism::IntegerNode<'pr>) {
+        let fits = front::integer_value(node)
+            .is_some_and(|n| (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(&n));
+        if !fits {
+            self.0.push(NodeId::of(&node.as_node()).start);
+        }
     }
 }
 

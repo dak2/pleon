@@ -59,6 +59,9 @@ pub unsafe extern "C" fn pleon_rt_integer_of(
     }
     let obj = value as usize as *const Header;
     unsafe {
+        if crate::bignum::is_big(obj) {
+            return crate::bignum::pleon_rt_int_to_long(value, site, frame);
+        }
         if (*obj).class_id == CLASS_INTEGER {
             return (*obj.cast::<RInteger>()).value;
         }

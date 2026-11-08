@@ -230,6 +230,9 @@ impl Codegen {
         if let Some(di) = &unit.di {
             di.builder.finalize();
         }
+        if crate::types::int_promote() {
+            unit.require_promote_glue();
+        }
         Ok(unit)
     }
 
@@ -247,6 +250,11 @@ impl Codegen {
         unit.define_metas(&program.metas);
         unit.define_gvars(&program.gvars);
         unit.define_message_overrides(program.message_overrides.as_ref());
+        if crate::types::int_promote() {
+            let g = unit.module.add_global(ctx.i8_type(), None, PROMOTE_ABI);
+            g.set_initializer(&ctx.i8_type().const_zero());
+            g.set_constant(true);
+        }
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -317,6 +325,10 @@ impl Codegen {
         unit.write(Artifact::Object, out)
     }
 }
+
+// Not checked at run time: a unit built for tagged Integers linked with a
+// raw-Integer glue would misread every Integer, so the link fails instead.
+const PROMOTE_ABI: &str = "pleon_abi_int_promote";
 
 fn call_entry(symbol: &str) -> String {
     let (section, symbol) = match cfg!(target_os = "macos") {
@@ -1185,6 +1197,19 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g.set_alignment(align_of::<u64>() as u32);
         self.gvar_slots.insert(name.clone(), g);
         g
+    }
+
+    fn require_promote_glue(&mut self) {
+        let ctx = self.ctx;
+        let abi = self.module.add_global(ctx.i8_type(), None, PROMOTE_ABI);
+        let used = self
+            .ptr()
+            .into_pointer_type()
+            .const_array(&[abi.as_pointer_value()]);
+        let g = self.module.add_global(used.get_type(), None, "llvm.used");
+        g.set_linkage(Linkage::Appending);
+        g.set_section(Some("llvm.metadata"));
+        g.set_initializer(&used);
     }
 
     fn define_gvars(&mut self, names: &[std::sync::Arc<str>]) {
@@ -2355,6 +2380,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = bd.build_int_z_extend(set, ctx.i8_type(), "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::Retag { dst, val } => {
+                let v = self.int(*val)?;
+                self.set(*dst, v);
+            }
             Inst::BNot { dst, a } => {
                 let a = self.int(*a)?;
                 let one = ctx.i8_type().const_int(1, false);
@@ -3385,16 +3414,24 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(slow);
-        let f = self.unit.runtime(RuntimeFn::BoxInt);
+        let promote = crate::types::int_promote();
+        let f = self.unit.runtime(if promote {
+            RuntimeFn::IntFromI64
+        } else {
+            RuntimeFn::BoxInt
+        });
         let bd = self.b();
         let boxed = bd.build_call(f, &[n.into()], "").map_err(err)?;
         let boxed = boxed
             .try_as_basic_value()
             .basic()
             .ok_or("box_int returned void")?;
-        let boxed = bd
-            .build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
-            .map_err(err)?;
+        let boxed = if promote {
+            boxed.into_int_value()
+        } else {
+            bd.build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
+                .map_err(err)?
+        };
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(join);
         let phi = bd.build_phi(i64t, "").map_err(err)?;

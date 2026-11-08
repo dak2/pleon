@@ -124,6 +124,8 @@ pub use trace::NativeFrame;
 
 mod inspect;
 
+mod bignum;
+
 mod string;
 
 pub mod kernel;
@@ -1073,6 +1075,12 @@ unsafe fn puts_tagged(out: &mut Stdout, value: u64) {
             // SAFETY: the word is a live object of a printable member.
             unsafe {
                 match (*obj).class_id {
+                    CLASS_INTEGER if bignum::is_big(obj) => {
+                        let mut line = Vec::new();
+                        bignum::write_decimal(&mut line, v);
+                        line.push(b'\n');
+                        out.write_all(&line);
+                    }
                     CLASS_INTEGER => write_i64_line(out, (*obj.cast::<RInteger>()).value),
                     CLASS_FLOAT => write_f64_line(out, (*obj.cast::<RFloat>()).value),
                     CLASS_STRING | CLASS_SYMBOL => out.write_line(RString::bytes(obj.cast())),

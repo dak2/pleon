@@ -23,7 +23,12 @@ $ echo 'puts 9223372036854775807 + 1' > overflow.rb
 $ pleon run overflow.rb
 overflow.rb:1:in 'Integer#+': integer overflow (RangeError)
 	from overflow.rb:1:in '<main>'
+$ echo 'puts 4611686018427387903 * 4' > big.rb
+$ pleon run --int-overflow promote big.rb
+18446744073709551612
 ```
+
+`--int-overflow promote` (or `int-overflow = "promote"` under `[package]` in `pleon.toml`) makes Integer grow into a Bignum as in CRuby. So far it covers `+ - * -@ abs succ pred`, comparisons, `==`, Hash keys, `to_s`, `puts`, `p`, `print` and interpolation; any other Integer operation is a compile error under it.
 
 What exists today:
 

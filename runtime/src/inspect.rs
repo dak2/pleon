@@ -4,9 +4,9 @@ use crate::prelude::*;
 use crate::{
     ByteSink, CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE,
     CLASS_STRING, CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT,
-    ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLONUM_MASK, Header, KEY_INT, KEY_SHIFT,
-    KEY_TUPLE, RArray, RFloat, RHash, RInteger, RString, StringObj, TAG_FALSE, TAG_FLONUM, TAG_INT,
-    TAG_NIL, TAG_TRUE, format_float, from_flonum,
+    ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLONUM_MASK, Header, KEY_INT, KEY_INTEGER,
+    KEY_SHIFT, KEY_TUPLE, RArray, RFloat, RHash, RInteger, RString, StringObj, TAG_FALSE,
+    TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE, format_float, from_flonum,
 };
 
 const INITIAL_CAPACITY: usize = 64;
@@ -74,6 +74,9 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
         match (*obj).class_id {
             CLASS_STRING => string(out, RString::bytes(obj.cast())),
             CLASS_SYMBOL => symbol(out, RString::bytes(obj.cast())),
+            CLASS_INTEGER if crate::bignum::is_big(obj) => {
+                crate::bignum::write_decimal(out, obj as usize as u64);
+            }
             CLASS_INTEGER => {
                 let v = (*obj.cast::<RInteger>()).value;
                 out.extend_from_slice(itoa::Buffer::new().format(v).as_bytes());
@@ -174,6 +177,10 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
             match key {
                 KEY_INT => {
                     word(out, pair[0], ELEM_INT);
+                    out.extend_from_slice(b" => ");
+                }
+                KEY_INTEGER => {
+                    word(out, pair[0], ELEM_TAGGED);
                     out.extend_from_slice(b" => ");
                 }
                 KEY_TUPLE => {
