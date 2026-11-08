@@ -120,7 +120,7 @@ b12:
 b13:
   v70 = exc.class
   v71 = const 111
-  v72 = const 38
+  v72 = const 42
   v73 = isub.wrap v70, v71
   v74 = icmp.ult v73, v72
   br v74, b14, b15

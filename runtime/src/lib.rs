@@ -128,6 +128,8 @@ mod string;
 
 pub mod kernel;
 
+pub mod io;
+
 use exc::{
     KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_RANGE, KIND_ZERO_DIVISION, raise_kind,
 };
@@ -1096,6 +1098,7 @@ fn write_i64_line(out: &mut Stdout, value: i64) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_shutdown() {
+    io::flush_open_files();
     with_stdout(Stdout::flush);
 }
 

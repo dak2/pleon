@@ -131,6 +131,11 @@ pub enum RuntimeFn {
     ArrayReverse,
     StrAt,
     WriteStr,
+    FileOpen,
+    FileDelete,
+    IoWrite,
+    IoGets,
+    IoClose,
     ClockGettime,
     ClockId,
     FloatRound,
@@ -160,7 +165,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 109;
+    pub const COUNT: usize = 114;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -247,6 +252,11 @@ impl RuntimeFn {
             RuntimeFn::ArrayReverse => "pleon_rt_array_reverse",
             RuntimeFn::StrAt => "pleon_rt_str_at",
             RuntimeFn::WriteStr => "pleon_rt_write_str",
+            RuntimeFn::FileOpen => "pleon_rt_file_open",
+            RuntimeFn::FileDelete => "pleon_rt_file_delete",
+            RuntimeFn::IoWrite => "pleon_rt_io_write",
+            RuntimeFn::IoGets => "pleon_rt_io_gets",
+            RuntimeFn::IoClose => "pleon_rt_io_close",
             RuntimeFn::ClockGettime => "pleon_rt_clock_gettime",
             RuntimeFn::ClockId => "pleon_rt_clock_id",
             RuntimeFn::FloatRound => "pleon_rt_float_round",
@@ -288,6 +298,11 @@ impl RuntimeFn {
             }
             RuntimeFn::ArrayEq => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::WriteStr => sig(&[I64, Ptr, I8], None),
+            RuntimeFn::FileOpen => sig(&[Ptr, Ptr, Ptr], None).site(),
+            RuntimeFn::FileDelete => sig(&[Ptr], Some(I64)).site(),
+            RuntimeFn::IoWrite => sig(&[Ptr, Ptr, I8], None).site(),
+            RuntimeFn::IoGets => sig(&[Ptr], Some(Ptr)).site(),
+            RuntimeFn::IoClose => sig(&[Ptr], None),
             RuntimeFn::ClockGettime => sig(&[I64], Some(F64)).site(),
             RuntimeFn::ClockId => sig(&[I64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::FloatRound => sig(&[F64, I64], Some(F64)).effects(Effects::Pure),
@@ -411,6 +426,7 @@ impl RuntimeFn {
                 | RuntimeFn::PutcStr
                 | RuntimeFn::IntChr
                 | RuntimeFn::WriteStr
+                | RuntimeFn::IoClose
                 | RuntimeFn::ClockGettime
                 | RuntimeFn::ClockId
                 | RuntimeFn::FloatRound
@@ -541,6 +557,9 @@ impl RuntimeFn {
             RuntimeFn::InspectRest => &[0, 1],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::WriteStr => &[1],
+            RuntimeFn::FileOpen => &[0, 1, 2],
+            RuntimeFn::IoWrite => &[0, 1],
+            RuntimeFn::FileDelete | RuntimeFn::IoGets | RuntimeFn::IoClose => &[0],
             RuntimeFn::ArraySortBy => &[0, 1],
             RuntimeFn::RaiseKind => &[1],
             _ => &[],
@@ -3906,10 +3925,15 @@ impl Clause {
     }
 }
 
+enum Ensure<'pr> {
+    Node(ruby_prism::EnsureNode<'pr>),
+    Close(Value),
+}
+
 // A `rescue` or an `ensure` around the code being lowered.
 struct Handler<'pr> {
     clauses: Option<SmallVec<[Clause; 2]>>,
-    ensure: Option<ruby_prism::EnsureNode<'pr>>,
+    ensure: Option<Ensure<'pr>>,
     // Where the `ensure` is written, for a `return` from a block it yields to.
     scope: Option<HandlerScope>,
     base: usize,
@@ -4415,8 +4439,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.set_errinfo(prev);
                 continue;
             }
-            let Some(body) = self.handlers[i].ensure.as_ref().map(|e| e.statements()) else {
-                continue;
+            let body = match &self.handlers[i].ensure {
+                Some(Ensure::Node(e)) => e.statements(),
+                Some(Ensure::Close(file)) => {
+                    let file = *file;
+                    self.io_close(file);
+                    continue;
+                }
+                None => continue,
             };
             let inner = self.handlers.split_off(i);
             let scope = inner[0].scope.as_ref().expect("an ensure keeps its scope");
@@ -4482,9 +4512,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn handler(
         &self,
         clauses: Option<SmallVec<[Clause; 2]>>,
-        ensure: Option<ruby_prism::EnsureNode<'pr>>,
+        ensure: Option<Ensure<'pr>>,
     ) -> Handler<'pr> {
-        let scope = ensure.is_some().then(|| HandlerScope {
+        let scope = matches!(ensure, Some(Ensure::Node(_))).then(|| HandlerScope {
             index: self.index.clone(),
             self_val: self.self_val,
             ctx: self.ctx,
@@ -4524,7 +4554,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let retry = front::retries(begin).then(|| self.retry_header(node, ensured));
         let retries = retry.is_some();
         if let Some(e) = ensure {
-            let h = self.handler(None, Some(e));
+            let h = self.handler(None, Some(Ensure::Node(e)));
             self.handlers.push(h);
         }
         let mut clauses: SmallVec<[ruby_prism::RescueNode<'pr>; 2]> = SmallVec::new();
@@ -5006,6 +5036,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (MethodId::RANGE_EACH, _) => &["Range#each"],
             (MethodId::RANGE_STEP, _) => &["Range#step"],
             (MethodId::ARRAY_NEW, _) => &["Array#initialize", "Array.new"],
+            (MethodId::FILE_OPEN_BLOCK, _) => &["IO.open"],
+            (MethodId::IO_EACH_LINE, _) => &["IO#each_line"],
             _ => &[],
         };
         self.scope.block(self.iterator_outer(call, labels))
@@ -5037,6 +5069,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let resolved = self.table.calls.get(&NodeId::of(node));
             match resolved.map(|r| r.method) {
                 Some(MethodId::ARRAY_NEW) => Labels::Fixed(&["Array#initialize", "Array.new"]),
+                Some(MethodId::FILE_OPEN | MethodId::FILE_OPEN_BLOCK) => {
+                    match call.name().as_slice() {
+                        b"new" => Labels::Fixed(&["File#initialize", "IO.new"]),
+                        _ => Labels::Fixed(&["File#initialize", "IO.open"]),
+                    }
+                }
+                Some(MethodId::FILE_DELETE) => Labels::Fixed(&["File.delete"]),
+                Some(MethodId::IO_WRITE) => match call.name().as_slice() {
+                    b"puts" => Labels::Fixed(&["IO#write", "IO#puts"]),
+                    _ => Labels::Fixed(&["IO#write", "IO#print"]),
+                },
+                Some(MethodId::IO_GETS) => Labels::Fixed(&["IO#gets"]),
+                Some(MethodId::IO_EACH_LINE) => Labels::Fixed(&["IO#each_line"]),
+                Some(MethodId::IO_CLOSE) => Labels::None,
                 Some(MethodId::MATH) => {
                     let f = resolved.map_or(0, |r| r.overload >> 2);
                     Labels::Fixed(std::slice::from_ref(&front::MATH_LABELS[f as usize]))
@@ -5692,7 +5738,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::math_fn(&call).is_some() => None,
-            Some(_) if front::is_clock_gettime(&call) || front::stream_write(&call).is_some() => {
+            Some(_)
+                if front::is_clock_gettime(&call)
+                    || front::stream_write(&call).is_some()
+                    || front::file_call(&call).is_some() =>
+            {
                 None
             }
             Some(r) => self.expr(&r),
@@ -6230,6 +6280,46 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let sink = self.push_sink(node);
         let scope = self.block_scope(node, method, false);
+        if method == MethodId::FILE_OPEN_BLOCK {
+            let class_id = table.calls[&NodeId::of(node)].overload;
+            let file = self.file_open(class_id, operands);
+            let h = self.handler(None, Some(Ensure::Close(file)));
+            self.handlers.push(h);
+            let v = self.run_block(block, &[Some(file)], ret.value_repr(), sink, &scope);
+            let h = self.handlers.pop().expect("pushed above");
+            if self.live {
+                self.io_close(file);
+            }
+            if !h.arms.is_empty() {
+                let after = (self.cur, std::mem::take(&mut self.vars), self.live);
+                self.join(h.arms, None);
+                self.io_close(file);
+                self.land(self.handlers.len());
+                (self.cur, self.vars, self.live) = after;
+            }
+            let v = self.widen_ret(v, ret, node);
+            return self.close_sink(v, repr);
+        }
+        if method == MethodId::IO_EACH_LINE {
+            let line = std::cell::Cell::new(None);
+            self.looped(
+                &Assigned::of(block, self.blk()),
+                None,
+                |cx, _| {
+                    let l = cx.io_gets(recv);
+                    line.set(Some(l));
+                    let nil = cx.value(Repr::I8, |dst| Inst::IsNil { dst, val: l });
+                    let (done, body) = cx.split(nil);
+                    (body, done)
+                },
+                |cx, _| {
+                    cx.run_block(block, &[line.get()], None, sink, &scope);
+                    (None, None)
+                },
+            );
+            let v = self.widen_ret(Some(recv), ret, node);
+            return self.close_sink(v, repr);
+        }
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
             let (start, end, op, last) = if method == MethodId::INTEGER_TIMES {
                 let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
@@ -6413,6 +6503,53 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             max: field(RANGE_MAX),
             obj: Some(obj),
         }
+    }
+
+    fn file_open(&mut self, class_id: u32, operands: &[Value]) -> Value {
+        let mode = match operands.get(1) {
+            Some(&m) => m,
+            None => self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val: b"r".as_slice().into(),
+            }),
+        };
+        let size = i64::from(pleon_abi::IO_STATE_OFFSET) + 8;
+        let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
+        let class = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(class_id),
+        });
+        let pointers: Arc<[u32]> = Arc::from([]);
+        let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
+        let file = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::Alloc,
+            args: smallvec![size, class, class_desc],
+        });
+        let args = self.sited(smallvec![file, operands[0], mode]);
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::FileOpen,
+            args,
+        });
+        file
+    }
+
+    fn io_close(&mut self, io: Value) {
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::IoClose,
+            args: smallvec![io],
+        });
+    }
+
+    fn io_gets(&mut self, io: Value) -> Value {
+        let args = self.sited(smallvec![io]);
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::IoGets,
+            args,
+        })
     }
 
     fn closure(&mut self, node: &Node<'pr>) -> Value {
@@ -8090,6 +8227,31 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::PutcI64,
                     args: smallvec![byte],
                 });
+                return None;
+            }
+            MethodId::FILE_OPEN => return Some(self.file_open(overload, operands)),
+            MethodId::FILE_DELETE => {
+                let args = self.sited(smallvec![operands[0]]);
+                return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FileDelete,
+                    args,
+                }));
+            }
+            MethodId::IO_WRITE => {
+                let line = overload & 1 == 1;
+                let line = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: line });
+                let args = self.sited(smallvec![operands[0], operands[1], line]);
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::IoWrite,
+                    args,
+                });
+                return None;
+            }
+            MethodId::IO_GETS => return Some(self.io_gets(operands[0])),
+            MethodId::IO_CLOSE => {
+                self.io_close(operands[0]);
                 return None;
             }
             MethodId::STREAM_WRITE => {
@@ -11090,6 +11252,8 @@ fn unparenthesized<'pr>(node: Node<'pr>) -> Node<'pr> {
 fn reads_string(func: RuntimeFn, i: usize) -> bool {
     match func {
         RuntimeFn::StrAppend | RuntimeFn::RaiseKind => i == 1,
+        RuntimeFn::IoWrite => i == 1,
+        RuntimeFn::FileOpen => i >= 1,
         RuntimeFn::StrEq
         | RuntimeFn::StrConcat
         | RuntimeFn::StrLength
@@ -11102,6 +11266,7 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::PrintStr
         | RuntimeFn::PutcStr
         | RuntimeFn::WriteStr
+        | RuntimeFn::FileDelete
         | RuntimeFn::IntegerOfStr
         | RuntimeFn::HashFindObj
         | RuntimeFn::HashInsertStr
@@ -11239,6 +11404,11 @@ pub mod tests {
         RuntimeFn::ArrayReverse,
         RuntimeFn::StrAt,
         RuntimeFn::WriteStr,
+        RuntimeFn::FileOpen,
+        RuntimeFn::FileDelete,
+        RuntimeFn::IoWrite,
+        RuntimeFn::IoGets,
+        RuntimeFn::IoClose,
         RuntimeFn::ClockGettime,
         RuntimeFn::ClockId,
         RuntimeFn::FloatRound,

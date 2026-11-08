@@ -64,7 +64,7 @@ b12:
 b13:
   v30 = exc.class
   v31 = const 111
-  v32 = const 38
+  v32 = const 42
   v33 = isub.wrap v30, v31
   v34 = icmp.ult v33, v32
   br v34, b14, b15

@@ -1,0 +1,5 @@
+class Object
+  private
+
+  def write_and_return: (String path) -> Integer
+end
