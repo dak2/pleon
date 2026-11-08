@@ -5,9 +5,9 @@ use alloc::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, rea
 
 use crate::prelude::*;
 use crate::{
-    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_SHIFT, KEY_STRING,
-    KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site, StringObj, capacity_overflow,
-    gc,
+    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_INTEGER, KEY_SHIFT,
+    KEY_STRING, KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site, StringObj,
+    capacity_overflow, gc,
 };
 
 // Not inherent: `RHash` is defined in pleon-abi.
@@ -37,6 +37,7 @@ impl Table for RHash {
             match self.key_kind() {
                 KEY_STRING => string_hash(key),
                 KEY_TUPLE => tuple_hash(key as usize as *const Header),
+                KEY_INTEGER => crate::bignum::hash(key, mix),
                 _ => mix(key),
             }
         }
@@ -50,6 +51,7 @@ impl Table for RHash {
                 match self.key_kind() {
                     KEY_STRING => string_eq(a, b),
                     KEY_TUPLE => tuple_eq(a as usize as *const Header, b as usize as *const Header),
+                    KEY_INTEGER => crate::bignum::pleon_rt_int_eq(a, b),
                     _ => false,
                 }
             }
@@ -216,7 +218,7 @@ pub unsafe fn objects(h: *const RHash, mut mark: impl FnMut(*mut Header)) {
     unsafe {
         let h = &*h;
         // Not symbols: they are static.
-        let keys = matches!(h.key_kind(), KEY_STRING | KEY_TUPLE);
+        let keys = matches!(h.key_kind(), KEY_STRING | KEY_TUPLE | KEY_INTEGER);
         let elem = (h.header.flags >> ELEM_SHIFT) & 0xff;
         let values = crate::holds_objects(elem);
         for at in 0..h.len as usize {
@@ -404,6 +406,11 @@ pub unsafe extern "C" fn pleon_rt_key_error(
             KEY_TUPLE => {
                 let mut out = Vec::new();
                 crate::inspect::object(&mut out, key as usize as *const Header);
+                String::from_utf8_lossy(&out).into_owned()
+            }
+            KEY_INTEGER => {
+                let mut out = Vec::new();
+                crate::bignum::write_decimal(&mut out, key);
                 String::from_utf8_lossy(&out).into_owned()
             }
             _ => (key as i64).to_string(),

@@ -38,7 +38,7 @@ use smallvec::SmallVec;
 
 use crate::mir::{
     self, BitOp, BlockId, Boxed, CmpOp, Effects, FOp, FUn, Function, Inst, RuntimeFn, Site, SiteId,
-    Test, Value, Vtable,
+    Test, Value, ValueSet, Vtable,
 };
 use crate::types::Repr;
 
@@ -230,6 +230,9 @@ impl Codegen {
         if let Some(di) = &unit.di {
             di.builder.finalize();
         }
+        if crate::types::int_promote() {
+            unit.require_promote_glue();
+        }
         Ok(unit)
     }
 
@@ -247,6 +250,11 @@ impl Codegen {
         unit.define_metas(&program.metas);
         unit.define_gvars(&program.gvars);
         unit.define_message_overrides(program.message_overrides.as_ref());
+        if crate::types::int_promote() {
+            let g = unit.module.add_global(ctx.i8_type(), None, PROMOTE_ABI);
+            g.set_initializer(&ctx.i8_type().const_zero());
+            g.set_constant(true);
+        }
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -317,6 +325,10 @@ impl Codegen {
         unit.write(Artifact::Object, out)
     }
 }
+
+// Not checked at run time: a unit built for tagged Integers linked with a
+// raw-Integer glue would misread every Integer, so the link fails instead.
+const PROMOTE_ABI: &str = "pleon_abi_int_promote";
 
 fn call_entry(symbol: &str) -> String {
     let (section, symbol) = match cfg!(target_os = "macos") {
@@ -628,7 +640,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                 ctx.get_kind_id("range"),
                 ctx.metadata_node(&[
                     ctx.i64_type().const_zero().into(),
-                    ctx.i64_type().const_int(i64::MAX as u64, false).into(),
+                    ctx.i64_type()
+                        .const_int(pleon_abi::FIXNUM_MAX as u64 + 1, false)
+                        .into(),
                 ]),
             ),
             frame_address: None,
@@ -1187,6 +1201,19 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
+    fn require_promote_glue(&mut self) {
+        let ctx = self.ctx;
+        let abi = self.module.add_global(ctx.i8_type(), None, PROMOTE_ABI);
+        let used = self
+            .ptr()
+            .into_pointer_type()
+            .const_array(&[abi.as_pointer_value()]);
+        let g = self.module.add_global(used.get_type(), None, "llvm.used");
+        g.set_linkage(Linkage::Appending);
+        g.set_section(Some("llvm.metadata"));
+        g.set_initializer(&used);
+    }
+
     fn define_gvars(&mut self, names: &[std::sync::Arc<str>]) {
         let i64t = self.ctx.i64_type();
         let slots: Vec<_> = (names.iter())
@@ -1633,6 +1660,7 @@ struct FnCx<'u, 'ctx, 'm> {
     slots: Vec<Option<u32>>,
     frame: Option<(PointerValue<'ctx>, StructType<'ctx>)>,
     prev_top: Option<PointerValue<'ctx>>,
+    deferred_roots: Vec<ValueSet>,
     unlinked: Vec<bool>,
     at: usize,
     sites: Vec<Option<GlobalValue<'ctx>>>,
@@ -1658,6 +1686,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             blocks: vec![None; f.blocks.len()],
             values: vec![None; f.value_reprs.len()],
             slots: Vec::new(),
+            deferred_roots: Vec::new(),
             frame: None,
             prev_top: None,
             unlinked: vec![false; f.blocks.len()],
@@ -1722,6 +1751,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             let link = self.unit.ctx.append_basic_block(self.func, "link");
             self.b().position_at_end(link);
             self.link_frame()?;
+            self.root_deferred(id)?;
             self.b().build_unconditional_branch(bb).map_err(err)?;
             self.b().position_at_end(from);
             (from, target) = (link, link);
@@ -1820,7 +1850,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     // Not a frame per call site: one per function, zeroed at entry, links
     // every root slot into the collector's chain until the function returns.
     fn push_frame(&mut self, order: &[u32]) -> Result<(), String> {
-        let roots = self.f.gc_roots();
+        let (roots, live_in) = self.f.gc_roots_and_live_in();
         let mut n = 0;
         self.slots = (roots.iter().enumerate())
             .map(|(v, &r)| {
@@ -1847,6 +1877,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         self.frame = Some((frame, ty));
         self.prev_top = Some(prev.into_pointer_value());
         self.unlinked = self.frameless_prefix(order);
+        if crate::types::int_promote() {
+            self.deferred_roots = live_in;
+        }
         if !self.unlinked[0] {
             self.link_frame()?;
         }
@@ -1876,18 +1909,32 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(())
     }
 
+    // Not stored where defined: a prefix has no safepoint, so a root that is
+    // live into the first linked block is stored on the edge that links.
+    fn root_deferred(&self, target: BlockId) -> Result<(), String> {
+        for v in (self.deferred_roots.get(target.0 as usize))
+            .into_iter()
+            .flat_map(ValueSet::iter)
+        {
+            self.store_root(Value(v))?;
+        }
+        Ok(())
+    }
+
     // Not the entry alone: a base case that returns before its first call or
     // raise then pays for no frame. Only blocks that nothing outside the
     // prefix enters qualify, so each edge out of it links the frame.
     fn frameless_prefix(&self, order: &[u32]) -> Vec<bool> {
         let blocks = &self.f.blocks;
         let mut prefix = vec![false; blocks.len()];
+        let promote = crate::types::int_promote();
         for &i in order {
             let b = &blocks[i as usize];
             let roots = |v: &Value| matches!(self.slots.get(v.0 as usize), Some(Some(_)));
             prefix[i as usize] = b.insts.iter().all(Inst::frame_free)
-                && !b.params.iter().any(roots)
-                && !b.insts.iter().filter_map(Inst::dst).any(|d| roots(&d));
+                && (promote
+                    || !b.params.iter().any(roots)
+                        && !b.insts.iter().filter_map(Inst::dst).any(|d| roots(&d)));
         }
         let mut changed = true;
         while changed {
@@ -1945,6 +1992,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     }
 
     fn root(&self, v: Value) -> Result<(), String> {
+        if self.unlinked[self.at] && crate::types::int_promote() {
+            return Ok(());
+        }
+        self.store_root(v)
+    }
+
+    fn store_root(&self, v: Value) -> Result<(), String> {
         let (Some((frame, ty)), Some(&Some(slot))) = (self.frame, self.slots.get(v.0 as usize))
         else {
             return Ok(());
@@ -2238,6 +2292,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     BitOp::And => bd.build_and(a, b, ""),
                     BitOp::Or => bd.build_or(a, b, ""),
                     BitOp::Xor => bd.build_xor(a, b, ""),
+                    BitOp::Sar => bd.build_right_shift(a, b, true, ""),
                 }
                 .map_err(err)?;
                 self.set(*dst, v);
@@ -2353,6 +2408,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .build_int_compare(IntPredicate::NE, and, i64t.const_zero(), "")
                     .map_err(err)?;
                 let v = bd.build_int_z_extend(set, ctx.i8_type(), "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::Retag { dst, val } => {
+                let v = self.int(*val)?;
                 self.set(*dst, v);
             }
             Inst::BNot { dst, a } => {
@@ -2688,7 +2747,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                         }
                     }
                     false => {
-                        self.call(f, *dst, args)?;
+                        let call = self.call(f, *dst, args)?;
+                        self.narrow_result(*func, call)?;
                     }
                 }
             }
@@ -3378,23 +3438,35 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let fits = bd
             .build_int_compare(IntPredicate::EQ, back, n, "")
             .map_err(err)?;
-        bd.build_conditional_branch(fits, fast, slow).map_err(err)?;
+        let br = (bd.build_conditional_branch(fits, fast, slow)).map_err(err)?;
+        if crate::types::int_promote() {
+            self.set_weights(br, EXC_WEIGHT, 1)?;
+        }
+        let bd = self.b();
         bd.position_at_end(fast);
         let tagged = bd
             .build_or(shifted, i64t.const_int(TAG_INT, false), "")
             .map_err(err)?;
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(slow);
-        let f = self.unit.runtime(RuntimeFn::BoxInt);
+        let promote = crate::types::int_promote();
+        let f = self.unit.runtime(if promote {
+            RuntimeFn::IntFromI64
+        } else {
+            RuntimeFn::BoxInt
+        });
         let bd = self.b();
         let boxed = bd.build_call(f, &[n.into()], "").map_err(err)?;
         let boxed = boxed
             .try_as_basic_value()
             .basic()
             .ok_or("box_int returned void")?;
-        let boxed = bd
-            .build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
-            .map_err(err)?;
+        let boxed = if promote {
+            boxed.into_int_value()
+        } else {
+            bd.build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
+                .map_err(err)?
+        };
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(join);
         let phi = bd.build_phi(i64t, "").map_err(err)?;
@@ -3805,6 +3877,26 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(call)
     }
 
+    fn narrow_result(&self, func: RuntimeFn, call: CallSiteValue<'ctx>) -> Result<(), String> {
+        let (Some((lo, hi)), Some(ret)) = (func.ret_range(), func.ret()) else {
+            return Ok(());
+        };
+        let ty = (self.unit.ty(ret))
+            .ok_or("a ranged result")?
+            .into_int_type();
+        let ctx = self.unit.ctx;
+        let range = ctx.metadata_node(&[
+            ty.const_int(lo as u64, true).into(),
+            ty.const_int(hi as u64, true).into(),
+        ]);
+        let value = call.try_as_basic_value().basic();
+        if let Some(inst) = value.and_then(|v| v.as_instruction_value()) {
+            inst.set_metadata(range, ctx.get_kind_id("range"))
+                .map_err(err)?;
+        }
+        Ok(())
+    }
+
     fn int_ovf(
         &mut self,
         op: OverflowOp,
@@ -3834,9 +3926,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let ovf = self.edge(on_ovf, &[])?;
         let here = self.b().get_insert_block().ok_or("no insert block")?;
         let cont = self.unit.ctx.insert_basic_block_after(here, "cont");
-        self.b()
+        let br = (self.b())
             .build_conditional_branch(of, ovf, cont)
             .map_err(err)?;
+        if crate::types::int_promote() && self.f.cold.contains(&on_ovf) {
+            self.set_weights(br, 1, EXC_WEIGHT)?;
+        }
         self.b().position_at_end(cont);
         Ok(())
     }

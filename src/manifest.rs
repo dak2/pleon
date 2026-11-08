@@ -20,6 +20,16 @@ struct Package {
     version: Option<String>,
     entry: Option<PathBuf>,
     sig: Option<PathBuf>,
+    #[serde(rename = "int-overflow")]
+    int_overflow: Option<IntOverflow>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum IntOverflow {
+    #[default]
+    Raise,
+    Promote,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +37,7 @@ pub struct Manifest {
     pub name: Option<String>,
     pub entry: Option<PathBuf>,
     pub sig: PathBuf,
+    pub int_overflow: IntOverflow,
 }
 
 impl Default for Manifest {
@@ -35,6 +46,7 @@ impl Default for Manifest {
             name: None,
             entry: None,
             sig: PathBuf::from("sig"),
+            int_overflow: IntOverflow::Raise,
         }
     }
 }
@@ -81,6 +93,7 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
         version: _,
         entry,
         sig,
+        int_overflow,
     } = raw.package;
     if let Some(n) = name.as_deref().filter(|n| !is_name(n)) {
         return Err(format!("package name `{n}` must be letters, digits, `-` or `_`").into());
@@ -95,6 +108,7 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
         name,
         entry,
         sig: sig.unwrap_or_else(|| PathBuf::from("sig")),
+        int_overflow: int_overflow.unwrap_or_default(),
     })
 }
 
@@ -131,6 +145,10 @@ mod tests {
         assert_eq!(m.name.as_deref(), Some("app"));
         assert_eq!(m.entry, Some(PathBuf::from("bin/app.rb")));
         assert_eq!(m.sig, PathBuf::from("types"));
+        assert_eq!(m.int_overflow, IntOverflow::Raise);
+        let m = parse("[package]\nint-overflow = \"promote\"\n").unwrap();
+        assert_eq!(m.int_overflow, IntOverflow::Promote);
+        assert!(parse("[package]\nint-overflow = \"wrap\"\n").is_err());
     }
 
     #[test]

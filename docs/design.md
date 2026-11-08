@@ -319,7 +319,7 @@ The runtime is a Rust `staticlib`, prebuilt per target and shipped with the comp
 - **Range:** `Range[Integer]` only. A range is an object of three words: its first value, its `last`, and the last value it holds (`last - 1` for `a...b`), so loops and `include?` compare against one bound. A range literal used directly as a receiver or a `when` value lowers to its ends and is never allocated.
 - **Closures:** A lambda compiles to a function that takes its closure first. The closure is an object holding that function's address, `self` when the lambda is in a class's method, and one cell per captured local. A cell is a one-slot object created where the local's scope starts (a method, block body or lambda), so every iteration of a block gets its own, and the scope reads and writes the local through it.
 - **Passed blocks:** A method with `&blk` is inlined like one that yields, and `blk.call` is a `yield`. `&blk` or `&` passes the block on, so the inner method's `yield` runs it in the outer caller's scope; `&f` yields to the lambda through its function pointer, and `&:name` calls `name` on the yielded value.
-- **Bignum:** Linked only with `--int-overflow=promote`. Uses a pure-Rust bignum crate, no C library dependency.
+- **Bignum:** Always part of the runtime, but only code built with `--int-overflow=promote` can reach it. Uses a pure-Rust bignum crate, no C library dependency.
 - **Exceptions:** Manages exception objects, the pending exception slot and backtraces (from the sites above).
 - **I/O:** `puts`, `print`, `gets`, `File`, `ARGV` and `ENV` through libc.
 

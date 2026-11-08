@@ -38,6 +38,9 @@ pub const FLAG_FROZEN: u32 = 8;
 // Not owned: `ptr` is static bytes another String or a literal holds, so the
 // first write copies them.
 pub const FLAG_SHARED: u32 = 16;
+// Not an `RInteger`: under `int-overflow = "promote"` a `CLASS_INTEGER`
+// object is a Bignum, which keeps its digits in the runtime's own layout.
+pub const FLAG_BIG: u32 = 32;
 
 // Not a type descriptor per array: element types are monomorphized, so the
 // kind is all `puts` and the collector need to walk the slots.
@@ -77,10 +80,17 @@ pub const KEY_INT: u32 = 0;
 pub const KEY_SYMBOL: u32 = 1;
 pub const KEY_STRING: u32 = 2;
 pub const KEY_TUPLE: u32 = 3;
+// Not `KEY_INT`: a tagged Integer under promote, so a Bignum key hashes and
+// compares by value.
+pub const KEY_INTEGER: u32 = 4;
 
 // Not packed by element size: one 8-byte slot per element keeps the layout
 // independent of the element type, and each slot holds its value at its start.
 pub const ELEM_SLOT: usize = 8;
+
+// Not all of i64: a tagged fixnum is `(n << 1) | 1`, 63 bits as in CRuby.
+pub const FIXNUM_MAX: i64 = (1 << 62) - 1;
+pub const FIXNUM_MIN: i64 = -(1 << 62);
 
 // Not CRuby's `Qnil`: nil is 0, so zeroed memory and a nil nullable
 // pointer read as nil.
