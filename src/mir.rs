@@ -6529,36 +6529,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let v = self.widen_ret(Some(recv), ret, node);
             return self.close_sink(v, repr);
         }
-        // Not a raw counter compared with raw ends: under promote an end may
-        // be a Bignum, so each yielded value is the start plus the count.
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO)
             && crate::types::int_promote()
         {
             let (start, end, cmp) = if method == MethodId::INTEGER_TIMES {
-                (None, recv, MethodId::INTEGER_LT)
+                (self.tagged_int(0), recv, MethodId::INTEGER_LT)
             } else {
-                (Some(recv), operands[1], MethodId::INTEGER_LE)
+                (recv, operands[1], MethodId::INTEGER_LE)
             };
-            let at = |cx: &mut Self, k| {
-                let k = cx.int_tag(k);
-                match start {
-                    Some(s) => cx.promote_integer(MethodId::INTEGER_ADD, &[s, k]),
-                    None => Some(k),
-                }
-                .expect("+ lowers")
-            };
-            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-            self.counted_loop(
+            self.tagged_loop(
                 &Assigned::of(block, self.blk()),
-                zero,
+                start,
                 None,
-                |cx, k| {
-                    let v = at(cx, k);
+                |cx, v| {
                     cx.promote_integer(cmp, &[v, end])
                         .expect("comparison lowers")
                 },
-                |cx, k| {
-                    let v = at(cx, k);
+                |cx, v| {
                     cx.run_block(block, &[Some(v)], None, sink, &scope);
                 },
             );
@@ -7059,21 +7046,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 b: max,
             })
         };
-        // Not a raw counter from the first end: under promote either end may
-        // be a Bignum, so each value is the first end plus count times step.
         let promoted = crate::types::int_promote();
-        let at = |cx: &mut Self, k: Value| {
-            let k = cx.int_tag(k);
-            let k = match (method, args.first()) {
-                (MethodId::RANGE_STEP, Some(&step)) => {
-                    cx.promote_integer(MethodId::INTEGER_MUL, &[k, step])
-                }
-                _ => Some(k),
-            }
-            .expect("* lowers");
-            cx.promote_integer(MethodId::INTEGER_ADD, &[parts.first, k])
-                .expect("+ lowers")
-        };
         if promoted && method == MethodId::RANGE_STEP {
             let step = args[0];
             let zero = self.tagged_int(0);
@@ -7103,18 +7076,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.cur = e;
         }
         if promoted {
-            let count = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-            self.counted_loop(
+            let step = match method {
+                MethodId::RANGE_STEP => args.first().copied(),
+                _ => None,
+            };
+            self.tagged_loop(
                 &Assigned::of(block, self.blk()),
-                count,
-                None,
-                |cx, k| {
-                    let v = at(cx, k);
+                parts.first,
+                step,
+                |cx, v| {
                     cx.promote_integer(MethodId::INTEGER_LE, &[v, max])
                         .expect("<= lowers")
                 },
-                |cx, k| {
-                    let i = at(cx, k);
+                |cx, i| {
                     let value = match method {
                         MethodId::ARRAY_MAP => match ret {
                             Ty::Array(e) => e.value_repr(),
@@ -12071,6 +12045,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         );
     }
 
+    // Not a raw counter: under promote either end may be a Bignum, and a
+    // tagged counter compared with the end lets ranges prove it a fixnum
+    // when the end is one.
+    fn tagged_loop(
+        &mut self,
+        assigned: &Assigned<'_>,
+        start: Value,
+        step: Option<Value>,
+        cond: impl FnOnce(&mut Self, Value) -> Value,
+        body: impl FnOnce(&mut Self, Value),
+    ) {
+        self.looped(
+            assigned,
+            Some(start),
+            |cx, v| {
+                let c = cond(cx, v.expect("counted"));
+                cx.split(c)
+            },
+            |cx, v| {
+                let v = v.expect("counted");
+                body(cx, v);
+                if !cx.live {
+                    return (None, None);
+                }
+                let step = step.unwrap_or_else(|| cx.tagged_int(1));
+                let next = cx.promote_integer(MethodId::INTEGER_ADD, &[v, step]);
+                (Some(next.expect("+ lowers")), None)
+            },
+        );
+    }
+
     // Carries the assigned locals, and the counter when `start` is given,
     // through the header. `body` returns the next counter once the body ends
     // live, and a condition that leaves the loop instead of continuing.
@@ -12083,8 +12088,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     ) {
         let header = self.f.new_block();
         let carried = self.carry(assigned, header);
-        let counter = start.map(|_| {
-            let i = self.f.new_value(Repr::I64);
+        let counter = start.map(|s| {
+            let i = self.f.new_value(self.f.repr(s));
             self.f.block_mut(header).params.insert(0, i);
             i
         });

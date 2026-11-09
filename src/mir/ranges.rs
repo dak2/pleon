@@ -244,6 +244,7 @@ struct Analysis<'f> {
     by_key: FxHashMap<Key, Vec<u32>>,
     keys: FxHashMap<Value, Key>,
     fixed: FxHashMap<Value, Vec<u32>>,
+    boxed: FxHashMap<Value, Value>,
     thresholds: Vec<i64>,
     bytes: FxHashSet<Value>,
 }
@@ -316,14 +317,27 @@ impl Analysis<'_> {
         let Some(gs) = self.by_key.get(&k) else {
             return r;
         };
+        // Not only the operand itself: a raw counter boxed for the loop test
+        // is compared as its tag word `2x + 1`.
+        let side = |o: Value| match self.key(o) {
+            ko if ko == k => Some(false),
+            Key::Word(t) if self.boxed.get(&t).is_some_and(|&x| Key::Int(x) == k) => Some(true),
+            _ => None,
+        };
+        let unword = |c: Range| {
+            let lo = (c.lo as i128 - 1).div_euclid(2)
+                + i128::from((c.lo as i128 - 1).rem_euclid(2) != 0);
+            let hi = (c.hi as i128 - 1).div_euclid(2);
+            Range::clamp(Some((lo, hi)))
+        };
         for &g in gs {
             let g = &self.guards[g as usize];
             if !self.dom.dominates(g.target, block) || !self.active(g) {
                 continue;
             }
             let (ra, rb) = (self.range(g.a), self.range(g.b));
-            if k == self.key(g.a) {
-                r = r.meet(match g.op {
+            if let Some(word) = side(g.a) {
+                let c = match g.op {
                     CmpOp::Lt => Range::new(i64::MIN, rb.hi.saturating_sub(1)),
                     CmpOp::Le => Range::new(i64::MIN, rb.hi),
                     CmpOp::Gt => Range::new(rb.lo.saturating_add(1), i64::MAX),
@@ -331,17 +345,19 @@ impl Analysis<'_> {
                     CmpOp::Eq => rb,
                     CmpOp::Ult if rb.nonneg() => Range::new(0, rb.hi.saturating_sub(1)),
                     CmpOp::Ne | CmpOp::Ult => Range::FULL,
-                });
+                };
+                r = r.meet(if word { unword(c) } else { c });
             }
-            if k == self.key(g.b) {
-                r = r.meet(match g.op {
+            if let Some(word) = side(g.b) {
+                let c = match g.op {
                     CmpOp::Lt => Range::new(ra.lo.saturating_add(1), i64::MAX),
                     CmpOp::Le => Range::new(ra.lo, i64::MAX),
                     CmpOp::Gt => Range::new(i64::MIN, ra.hi.saturating_sub(1)),
                     CmpOp::Ge => Range::new(i64::MIN, ra.hi),
                     CmpOp::Eq => ra,
                     CmpOp::Ne | CmpOp::Ult => Range::FULL,
-                });
+                };
+                r = r.meet(if word { unword(c) } else { c });
             }
         }
         r
@@ -722,11 +738,36 @@ impl Function {
             })
             .collect();
         let key = |v: Value| keys.get(&v).copied().unwrap_or(Key::Int(v));
+        let boxed: FxHashMap<Value, Value> = match crate::types::int_promote() {
+            true => (self.blocks.iter())
+                .flat_map(|b| &b.insts)
+                .filter_map(|inst| match *inst {
+                    Inst::Box {
+                        dst,
+                        val,
+                        from: Boxed::Int,
+                    } => Some((dst, val)),
+                    _ => None,
+                })
+                .collect(),
+            false => FxHashMap::default(),
+        };
         let mut by_key: FxHashMap<Key, Vec<u32>> = FxHashMap::default();
         for (i, g) in guards.iter().enumerate() {
-            by_key.entry(key(g.a)).or_default().push(i as u32);
-            if key(g.b) != key(g.a) {
-                by_key.entry(key(g.b)).or_default().push(i as u32);
+            let mut ks = vec![key(g.a), key(g.b)];
+            for k in [key(g.a), key(g.b)] {
+                if let Key::Word(t) = k
+                    && let Some(&x) = boxed.get(&t)
+                {
+                    ks.push(Key::Int(x));
+                }
+            }
+            ks.dedup();
+            for k in ks {
+                let list = by_key.entry(k).or_default();
+                if list.last() != Some(&(i as u32)) {
+                    list.push(i as u32);
+                }
             }
         }
         let mut thresholds: Vec<i64> = (self.blocks.iter())
@@ -776,6 +817,7 @@ impl Function {
             by_key,
             keys,
             fixed,
+            boxed,
             thresholds,
             bytes,
         };
