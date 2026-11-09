@@ -24,7 +24,7 @@ b5:
   v7 = const 0
   v8 = const 0
   v9 = icmp.eq v7, v8
-  br v9, b6, b8
+  jump b6
 b6:
   v10 = const s2
   call.runtime zero_division(v10)

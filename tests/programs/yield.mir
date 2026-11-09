@@ -76,7 +76,7 @@ b12:
   v42 = const 2
   v43 = const 0
   v44 = icmp.eq v42, v43
-  br v44, b14, b15
+  jump b15
 b13:
   v52 = const -1
   jump b21(v52)

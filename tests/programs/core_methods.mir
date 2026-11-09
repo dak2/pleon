@@ -49,7 +49,7 @@ b0:
   v43 = const -7
   v44 = const -9223372036854775808
   v45 = icmp.eq v43, v44
-  br v45, b9, b10
+  jump b10
 b1:
   v14 = const s0
   call.runtime integer_overflow(v14)
@@ -96,7 +96,7 @@ b10:
   v52 = const 7
   v53 = const -9223372036854775808
   v54 = icmp.eq v52, v53
-  br v54, b11, b12
+  jump b12
 b11:
   v55 = const s9
   call.runtime integer_overflow(v55)
@@ -152,7 +152,7 @@ b12:
   v101 = const 0
   v102 = const 0
   v103 = icmp.slt v100, v102
-  br v103, b19, b20
+  jump b20
 b13:
   v76 = const s10
   call.runtime integer_overflow(v76)
@@ -199,7 +199,7 @@ b23:
   v112 = const 4
   v113 = const 0
   v114 = icmp.slt v112, v113
-  br v114, b24, b25
+  jump b25
 b24:
   v115 = const s17
   call.runtime negative_size(v115)
@@ -225,7 +225,7 @@ b28:
   v126 = const 2
   v127 = const 0
   v128 = icmp.slt v126, v127
-  br v128, b30, b31
+  jump b31
 b29:
   v119 = const s18
   call.runtime integer_overflow(v119)
@@ -262,7 +262,7 @@ b34:
   v146 = const 5
   v147 = const 0
   v148 = icmp.slt v146, v147
-  br v148, b35, b36
+  jump b36
 b35:
   v149 = const s20
   call.runtime negative_size(v149)
@@ -305,7 +305,7 @@ b44(v163: Ptr):
   v166 = const 0
   v167 = const 0
   v168 = icmp.slt v165, v167
-  br v168, b45, b46
+  jump b46
 b45:
   v169 = const s21
   call.runtime negative_size(v169)
@@ -364,7 +364,7 @@ b52:
   v203 = array.len v170
   v204 = const 0
   v205 = icmp.slt v202, v204
-  br v205, b55, b56
+  jump b56
 b53:
   v192 = const s23
   call.runtime integer_overflow(v192)
@@ -500,7 +500,7 @@ b75:
 b76:
   v278 = const 0
   v279 = icmp.slt v269, v278
-  br v279, b77, b78
+  jump b78
 b77:
   v280 = iadd.nsw v269, v275
   v281 = icmp.ult v280, v275
@@ -521,7 +521,7 @@ b81:
   v286 = array.len v268
   v287 = const 0
   v288 = icmp.slt v285, v287
-  br v288, b82, b83
+  jump b83
 b82:
   v289 = iadd.nsw v285, v286
   jump b84(v289)

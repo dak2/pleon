@@ -1806,6 +1806,8 @@ pub struct Function {
     pub rescue: bool,
     pub cold: FxHashSet<BlockId>,
     pub nuw: FxHashSet<Value>,
+    // Not rooted or heap-boxed: a proven fixnum is only a tag.
+    pub fixnums: FxHashSet<Value>,
     pub quiet_callees: Arc<[bool]>,
 }
 
@@ -2347,12 +2349,13 @@ impl Function {
                         .unwrap_or(false),
                     _ => false,
                 };
-                if quiet || !may_collect(inst) {
+                let tag_only = matches!(inst, Inst::Box { dst, .. } if self.fixnums.contains(dst));
+                if quiet || tag_only || !may_collect(inst) {
                     return;
                 }
                 for v in live.iter() {
                     // Not rooted: static objects never move or die, as the GC is non-moving.
-                    if statics.contains(v) {
+                    if statics.contains(v) || self.fixnums.contains(&Value(v)) {
                         continue;
                     }
                     if self.value_reprs[v as usize].pointers() > 0 {
@@ -3163,6 +3166,7 @@ impl fmt::Display for Function {
             for inst in &block.insts {
                 match inst.dst() {
                     Some(d) if self.nuw.contains(&d) => writeln!(f, "  {inst} nuw")?,
+                    Some(d) if self.fixnums.contains(&d) => writeln!(f, "  {inst} fixnum")?,
                     _ => writeln!(f, "  {inst}")?,
                 }
             }

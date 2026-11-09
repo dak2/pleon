@@ -61,10 +61,10 @@ b3:
   v34 = const -9007199254740992
   v35 = const 9007199254740992
   v37 = icmp.sge v33, v34
-  br v37, b4, b6
+  jump b4
 b4:
   v38 = icmp.sle v33, v35
-  br v38, b5, b6
+  jump b5
 b5:
   v39 = itof v33
   v40 = fcmp.oeq v39, v32
@@ -85,10 +85,10 @@ b9:
   v47 = const -9007199254740992
   v48 = const 9007199254740992
   v50 = icmp.sge v46, v47
-  br v50, b10, b12
+  jump b10
 b10:
   v51 = icmp.sle v46, v48
-  br v51, b11, b12
+  jump b11
 b11:
   v52 = itof v46
   v53 = fcmp.oeq v52, v32
@@ -159,10 +159,10 @@ b28(v79: Ptr):
   v82 = const -9007199254740992
   v83 = const 9007199254740992
   v85 = icmp.sge v80, v82
-  br v85, b29, b31
+  jump b29
 b29:
   v86 = icmp.sle v80, v83
-  br v86, b30, b31
+  jump b30
 b30:
   v87 = itof v80
   v88 = fcmp.oeq v87, v81
@@ -186,10 +186,10 @@ b35:
   v96 = const -9007199254740992
   v97 = const 9007199254740992
   v99 = icmp.sge v94, v96
-  br v99, b36, b38
+  jump b36
 b36:
   v100 = icmp.sle v94, v97
-  br v100, b37, b38
+  jump b37
 b37:
   v101 = itof v94
   v102 = fcmp.oeq v101, v95
@@ -206,7 +206,7 @@ b40:
 b41:
   v106 = const 1
   v107 = icmp.eq v94, v106
-  br v107, b42, b43
+  jump b42
 b42:
   jump b44
 b43:

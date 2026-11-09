@@ -133,7 +133,7 @@ b10:
 b11:
   v91 = const 0
   v92 = icmp.slt v77, v91
-  br v92, b12, b13
+  jump b13
 b12:
   v93 = iadd.nsw v77, v88
   v94 = icmp.ult v93, v88
@@ -613,7 +613,7 @@ b72:
   v432 = tuple (v430, v431)
   v433 = box.ptr v429
   v434 = const 5
-  v435 = box.int v434
+  v435 = box.int v434 fixnum
   v436 = const 2
   v437 = const 5
   v438 = call.runtime array_new(v436, v437)
@@ -780,7 +780,7 @@ b96:
 b97:
   v505 = const 0
   v506 = icmp.slt v496, v505
-  br v506, b98, b99
+  jump b99
 b98:
   v507 = iadd.nsw v496, v502
   v508 = icmp.ult v507, v502

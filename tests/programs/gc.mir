@@ -161,7 +161,7 @@ b2:
   v18 = const 10
   v19 = const 0
   v20 = icmp.eq v18, v19
-  br v20, b5, b6
+  jump b6
 b3:
   ret v3
 b4:

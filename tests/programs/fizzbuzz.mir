@@ -10,7 +10,7 @@ b2:
   v4 = const 15
   v5 = const 0
   v6 = icmp.eq v4, v5
-  br v6, b4, b5
+  jump b5
 b3:
   ret
 b4:
@@ -34,7 +34,7 @@ b8:
   v13 = const 3
   v14 = const 0
   v15 = icmp.eq v13, v14
-  br v15, b9, b10
+  jump b10
 b9:
   v16 = const s1
   call.runtime zero_division(v16)
@@ -56,7 +56,7 @@ b13:
   v22 = const 5
   v23 = const 0
   v24 = icmp.eq v22, v23
-  br v24, b14, b15
+  jump b15
 b14:
   v25 = const s2
   call.runtime zero_division(v25)

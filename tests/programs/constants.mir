@@ -19,7 +19,7 @@ b0:
   v12 = const 0
   v13 = const 0
   v14 = icmp.slt v0, v13
-  br v14, b2, b3
+  jump b3
 b1:
   v10 = const s0
   call.runtime integer_overflow(v10)

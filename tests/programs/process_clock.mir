@@ -263,7 +263,7 @@ b34:
   v191 = const 2
   v192 = const 0
   v193 = icmp.eq v191, v192
-  br v193, b36, b37
+  jump b37
 b35:
   v199 = call.runtime array_sort_by(v186, v181)
   jump b39(v199)

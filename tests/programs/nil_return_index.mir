@@ -127,7 +127,7 @@ b2:
   v7 = array.len v0
   v8 = const 0
   v9 = icmp.slt v4, v8
-  br v9, b4, b5
+  jump b5
 b3:
   ret v3
 b4:

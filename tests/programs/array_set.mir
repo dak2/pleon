@@ -26,7 +26,7 @@ b3:
 b4:
   v11 = const 0
   v12 = icmp.slt v6, v11
-  br v12, b5, b6
+  jump b6
 b5:
   v13 = iadd.nsw v6, v8
   v14 = icmp.ult v13, v8
@@ -53,14 +53,14 @@ b10:
   jump b18
 b11:
   v22 = icmp.eq v18, v20
-  br v22, b12, b13
+  jump b13
 b12:
   array.push v5, v19
   jump b17
 b13:
   v23 = const 0
   v24 = icmp.slt v18, v23
-  br v24, b14, b15
+  jump b14
 b14:
   v25 = iadd.nsw v18, v20
   v26 = icmp.ult v25, v20
@@ -94,7 +94,7 @@ b21:
 b22:
   v35 = const 0
   v36 = icmp.slt v30, v35
-  br v36, b23, b24
+  jump b24
 b23:
   v37 = iadd.nsw v30, v32
   v38 = icmp.ult v37, v32
@@ -158,10 +158,10 @@ b30(v51: Tagged):
   v67 = isnil v66
   call.runtime puts_bool(v67)
   v68 = const 1
-  v69 = box.int v68
+  v69 = box.int v68 fixnum
   v70 = const nil
   v71 = const 3
-  v72 = box.int v71
+  v72 = box.int v71 fixnum
   v73 = const 3
   v74 = const 5
   v75 = call.runtime array_new(v73, v74)
@@ -170,7 +170,7 @@ b30(v51: Tagged):
   array.init v75, 2, v72
   v76 = const 5
   v77 = const 6
-  v78 = box.int v77
+  v78 = box.int v77 fixnum
   v79 = array.len v75
   v80 = icmp.ult v76, v79
   br v80, b31, b32
@@ -186,7 +186,7 @@ b33:
 b34:
   v82 = const 0
   v83 = icmp.slt v76, v82
-  br v83, b35, b36
+  jump b36
 b35:
   v84 = iadd.nsw v76, v79
   v85 = icmp.ult v84, v79
@@ -223,7 +223,7 @@ b42:
   v105 = array.len v75
   v106 = const 0
   v107 = icmp.slt v104, v106
-  br v107, b47, b48
+  jump b48
 b43:
   v98 = unbox.int v96
   v100 = iadd.ovf v92, v98 else b45
@@ -293,7 +293,7 @@ b55:
 b56:
   v134 = const 0
   v135 = icmp.slt v128, v134
-  br v135, b57, b58
+  jump b58
 b57:
   v136 = iadd.nsw v128, v131
   v137 = icmp.ult v136, v131
@@ -328,7 +328,7 @@ b64:
 b65:
   v147 = const 0
   v148 = icmp.slt v141, v147
-  br v148, b66, b67
+  jump b67
 b66:
   v149 = iadd.nsw v141, v144
   v150 = icmp.ult v149, v144
@@ -384,7 +384,7 @@ b73:
 b74:
   v174 = const 0
   v175 = icmp.slt v169, v174
-  br v175, b75, b76
+  jump b76
 b75:
   v176 = iadd.nsw v169, v171
   v177 = icmp.ult v176, v171
@@ -571,7 +571,7 @@ b8:
 b9:
   v21 = const 0
   v22 = icmp.slt v7, v21
-  br v22, b10, b11
+  jump b11
 b10:
   v23 = iadd.nsw v7, v18
   v24 = icmp.ult v23, v18
@@ -662,14 +662,14 @@ b6:
   jump b14
 b7:
   v13 = icmp.eq v7, v11
-  br v13, b8, b9
+  jump b9
 b8:
   array.push v0, v10
   jump b13
 b9:
   v14 = const 0
   v15 = icmp.slt v7, v14
-  br v15, b10, b11
+  jump b10
 b10:
   v16 = iadd.nsw v7, v11
   v17 = icmp.ult v16, v11

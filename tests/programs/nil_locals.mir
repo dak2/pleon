@@ -100,7 +100,7 @@ b7:
   v20 = array.len v0
   v21 = const 0
   v22 = icmp.slt v4, v21
-  br v22, b9, b10
+  jump b10
 b8:
   jump b15(v3)
 b9:
@@ -135,7 +135,7 @@ s2: tests/programs/nil_locals.rb:6 Integer#+ < tests/programs/nil_locals.rb:6 Ob
 fn local_last {
 b0(v0: Ptr):
   v1 = const 0
-  v2 = box.int v1
+  v2 = box.int v1 fixnum
   v3 = const 0
   jump b1(v2, v3)
 b1(v4: Tagged, v5: I64):
@@ -146,7 +146,7 @@ b2:
   v8 = array.len v0
   v9 = const 0
   v10 = icmp.slt v5, v9
-  br v10, b4, b5
+  jump b5
 b3:
   ret v4
 b4:

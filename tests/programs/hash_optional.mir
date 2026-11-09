@@ -13,7 +13,7 @@ b2:
   v7 = const 50
   v8 = const 0
   v9 = icmp.eq v7, v8
-  br v9, b4, b5
+  jump b5
 b3:
   v30 = const 1
   v31 = const 1280
@@ -51,7 +51,7 @@ b5:
   v13 = const 3
   v14 = const 0
   v15 = icmp.eq v13, v14
-  br v15, b4, b7
+  jump b7
 b6:
   v11 = const s0
   call.runtime integer_overflow(v11)
