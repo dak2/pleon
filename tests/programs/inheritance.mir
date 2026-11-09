@@ -51,7 +51,7 @@ b2:
   v34 = call.vtable [2](v32)
   v36 = iadd.ovf v28, v34 else b4
   v37 = const 1
-  v38 = iadd.nsw v29, v37
+  v38 = iadd.nsw v29, v37 nuw
   jump b1(v38, v36)
 b3:
   call.runtime puts_i64(v28)
@@ -90,7 +90,7 @@ b6:
   v57 = call f16(v56)
   call.runtime puts_str(v57)
   v58 = const 1
-  v59 = iadd.nsw v53, v58
+  v59 = iadd.nsw v53, v58 nuw
   jump b5(v59)
 b7:
   v60 = const 2

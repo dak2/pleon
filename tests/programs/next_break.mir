@@ -9,7 +9,7 @@ b1(v2: I64, v3: I64):
   br v5, b2, b3
 b2:
   v6 = const 1
-  v8 = iadd.nsw v2, v6
+  v8 = iadd.nsw v2, v6 nuw
   v9 = const 2
   v10 = const 0
   v11 = icmp.eq v9, v10
@@ -98,7 +98,7 @@ b26:
   unreachable
 b27:
   v39 = const 1
-  v40 = iadd.nsw v33, v39
+  v40 = iadd.nsw v33, v39 nuw
   jump b19(v40, v32)
 b28(v41: I64):
   call.runtime puts_i64(v41)
@@ -177,7 +177,7 @@ b39:
 b40(v69: I64):
   array.push v51, v69
   v70 = const 1
-  v71 = iadd.nsw v53, v70
+  v71 = iadd.nsw v53, v70 nuw
   jump b29(v71)
 b41(v83: I64):
   v84 = array.len v78
@@ -219,7 +219,7 @@ b49:
   jump b50
 b50:
   v93 = const 1
-  v94 = iadd.nsw v83, v93
+  v94 = iadd.nsw v83, v93 nuw
   jump b41(v94)
 b51(v102: I64):
   v103 = array.len v100
@@ -240,7 +240,7 @@ b56:
   unreachable
 b57:
   v108 = const 1
-  v109 = iadd.nsw v102, v108
+  v109 = iadd.nsw v102, v108 nuw
   jump b51(v109)
 b58:
   v110 = const 10
@@ -257,7 +257,7 @@ b61:
   jump b67(v110)
 b62:
   v116 = const 100
-  v118 = imul.ovf v112, v116 else b64
+  v118 = imul.nsw v112, v116 nuw
   jump b67(v118)
 b63:
   jump b66
@@ -269,7 +269,7 @@ b65:
   unreachable
 b66:
   v119 = const 1
-  v120 = iadd.nsw v112, v119
+  v120 = iadd.nsw v112, v119 nuw
   jump b59(v120)
 b67(v121: I64):
   call.runtime puts_i64(v121)
@@ -312,7 +312,7 @@ b73:
 b74:
   array.push v130, v135
   v142 = const 1
-  v143 = iadd.nsw v132, v142
+  v143 = iadd.nsw v132, v142 nuw
   jump b68(v143)
 b75(v144: Ptr):
   call.runtime puts_array(v144)
@@ -424,11 +424,11 @@ b90:
   unreachable
 b91(v161: I64):
   v162 = const 1
-  v163 = iadd.nsw v154, v162
+  v163 = iadd.nsw v154, v162 nuw
   jump b79(v163, v161)
 b92:
   v164 = const 1
-  v165 = iadd.nsw v149, v164
+  v165 = iadd.nsw v149, v164 nuw
   jump b76(v165, v153)
 b93(v204: I64):
   v205 = array.len v199
@@ -497,7 +497,7 @@ b2:
   site.set s1
   call.indirect v8(v1, v7)
   v9 = const 1
-  v11 = iadd.nsw v4, v9
+  v11 = iadd.nsw v4, v9 nuw
   jump b1(v3, v11)
 b3:
   ret
@@ -538,7 +538,7 @@ b7:
 b8:
   v16 = iadd.ovf v6, v11 else b9
   v17 = const 1
-  v19 = iadd.nsw v8, v17
+  v19 = iadd.nsw v8, v17 nuw
   jump b1(v4, v5, v16, v7, v19)
 b9:
   v15 = const s2
@@ -587,7 +587,7 @@ b7:
   jump b8
 b8:
   v14 = const 1
-  v16 = iadd.nsw v4, v14
+  v16 = iadd.nsw v4, v14 nuw
   jump b1(v2, v3, v16)
 b9:
   v15 = const s1
@@ -612,7 +612,7 @@ b2:
   site.set s1
   call.indirect v9(v1, v8)
   v10 = const 1
-  v12 = iadd.nsw v5, v10
+  v12 = iadd.nsw v5, v10 nuw
   jump b1(v3, v4, v12)
 b3:
   jump b5
@@ -656,7 +656,7 @@ b7:
   unreachable
 b8:
   v14 = const 1
-  v16 = iadd.nsw v5, v14
+  v16 = iadd.nsw v5, v14 nuw
   jump b1(v2, v3, v4, v16)
 b9:
   v15 = const s2

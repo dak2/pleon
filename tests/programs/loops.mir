@@ -40,14 +40,14 @@ b9(v18: I64, v19: I64):
   v20 = icmp.slt v19, v13
   br v20, b10, b11
 b10:
-  v22 = imul.ovf v13, v19 else b12
+  v22 = imul.nsw v13, v19 nuw
   v24 = iadd.ovf v18, v22 else b13
   v25 = const 1
-  v27 = iadd.nsw v19, v25
+  v27 = iadd.nsw v19, v25 nuw
   jump b9(v24, v27)
 b11:
   v28 = const 1
-  v30 = iadd.nsw v13, v28
+  v30 = iadd.nsw v13, v28 nuw
   jump b6(v30, v18)
 b12:
   v21 = const s2
@@ -71,7 +71,7 @@ b16(v32: I64):
   br v34, b17, b18
 b17:
   v35 = const 2
-  v37 = imul.ovf v32, v35 else b19
+  v37 = imul.nsw v32, v35 nuw
   jump b16(v37)
 b18:
   call.runtime puts_i64(v32)

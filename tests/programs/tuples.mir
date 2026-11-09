@@ -474,7 +474,7 @@ b47:
   v306 = call.runtime strbuf_finish(v305)
   call.runtime puts_str(v306)
   v307 = const 1
-  v308 = iadd.nsw v294, v307
+  v308 = iadd.nsw v294, v307 nuw
   jump b46(v308)
 b48:
   v309 = const 0
@@ -494,7 +494,7 @@ b50:
   v322 = imul.ovf v320, v312 else b52
   v324 = iadd.ovf v311, v322 else b53
   v325 = const 1
-  v326 = iadd.nsw v312, v325
+  v326 = iadd.nsw v312, v325 nuw
   jump b49(v326, v324)
 b51:
   call.runtime puts_i64(v311)
@@ -853,7 +853,7 @@ b76:
   ivar.set v582, 24, v578
   array.push v567, v582
   v583 = const 1
-  v584 = iadd.nsw v570, v583
+  v584 = iadd.nsw v570, v583 nuw
   jump b75(v584)
 b77:
   v585 = array.len v567

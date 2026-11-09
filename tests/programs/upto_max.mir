@@ -13,7 +13,7 @@ b2:
   call.runtime puts_i64(v4)
   v9 = icmp.eq v4, v2
   v10 = const 1
-  v11 = iadd.nsw v4, v10
+  v11 = iadd.nsw v4, v10 nuw
   br v9, b5, b6
 b3:
   jump b7(v3)

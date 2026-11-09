@@ -204,7 +204,7 @@ b6(v13: Ptr):
   v136 = const 1
   v137 = const 3
   v138 = const 1
-  v140 = isub.ovf v137, v138 else b7
+  v140 = isub.nsw v137, v138 nuw
   v141 = const 40
   v142 = const 6
   v143 = const class []
@@ -226,7 +226,7 @@ b6(v13: Ptr):
   v152 = const 5
   call.runtime puts_i64(v152)
   v153 = const 1
-  v155 = iadd.ovf v152, v153 else b8
+  v155 = iadd.nsw v152, v153 nuw
   call.runtime puts_i64(v155)
   v156 = const 7
   v157 = call.runtime int_to_s(v156)

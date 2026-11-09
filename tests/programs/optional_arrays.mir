@@ -472,7 +472,7 @@ b97:
   jump b103(v245)
 b98:
   v251 = const 10
-  v253 = imul.ovf v247, v251 else b100
+  v253 = imul.nsw v247, v251
   jump b103(v253)
 b99:
   jump b102
@@ -484,7 +484,7 @@ b101:
   unreachable
 b102:
   v254 = const 1
-  v255 = iadd.nsw v247, v254
+  v255 = iadd.nsw v247, v254 nuw
   jump b95(v255)
 b103(v256: I64):
   call.runtime puts_i64(v256)
@@ -511,7 +511,7 @@ b109:
   unreachable
 b110:
   v263 = const 1
-  v264 = iadd.nsw v259, v263
+  v264 = iadd.nsw v259, v263 nuw
   jump b104(v264)
 b111(v376: I64, v377: I8):
   call.runtime puts_bool(v377)
@@ -947,7 +947,7 @@ b8:
 b9(v15: Tagged):
   call.runtime puts_tagged(v15)
   v16 = const 1
-  v17 = iadd.nsw v4, v16
+  v17 = iadd.nsw v4, v16 nuw
   jump b1(v17, v2, v3)
 b10:
   ret

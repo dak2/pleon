@@ -3,7 +3,7 @@ b0:
   v0 = const "4"
   v2 = const 4
   v3 = const 2
-  v5 = imul.ovf v2, v3 else b1
+  v5 = imul.nsw v2, v3 nuw
   v6 = const 8
   v7 = const 1
   v8 = const 0

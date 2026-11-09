@@ -47,7 +47,7 @@ b2:
   site.set s6
   v32 = call f3(v12, v24)
   v33 = const 1
-  v35 = iadd.nsw v14, v33
+  v35 = iadd.nsw v14, v33 nuw
   jump b1(v35)
 b3:
   site.set s8
@@ -84,7 +84,7 @@ b6:
   array.init v58, 1, v55
   array.push v43, v58
   v59 = const 1
-  v61 = iadd.nsw v45, v59
+  v61 = iadd.nsw v45, v59 nuw
   jump b5(v61)
 b7:
   v62 = const 19
@@ -188,7 +188,7 @@ b9:
   jump b10
 b10:
   v26 = const 1
-  v28 = iadd.nsw v5, v26
+  v28 = iadd.nsw v5, v26 nuw
   jump b1(v28)
 b11:
   v27 = const s2

@@ -12,7 +12,7 @@ b1(v4: I64):
 b2:
   array.push v2, v4
   v7 = const 1
-  v9 = iadd.nsw v4, v7
+  v9 = iadd.nsw v4, v7 nuw
   jump b1(v9)
 b3:
   v10 = const 0
@@ -62,7 +62,7 @@ b11:
 b12:
   v29 = iadd.ovf v12, v64 else b13
   v30 = const 1
-  v32 = iadd.nsw v13, v30
+  v32 = iadd.nsw v13, v30 nuw
   jump b5(v29, v32)
 b13:
   v28 = const s1

@@ -25,7 +25,7 @@ b2:
   v17 = array.fetch v9, v16 at s1
   array.push v15, v17
   v18 = const 2
-  v20 = iadd.ovf v10, v18 else b4
+  v20 = iadd.nsw v10, v18 nuw
   v21 = const 32
   v22 = const 69
   v23 = const class [0]
@@ -34,7 +34,7 @@ b2:
   call f4(v24, v20)
   array.push v15, v24
   v25 = const 1
-  v27 = iadd.nsw v10, v25
+  v27 = iadd.nsw v10, v25 nuw
   jump b1(v15, v27)
 b3:
   v28 = const 0

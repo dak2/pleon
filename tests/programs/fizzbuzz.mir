@@ -83,7 +83,7 @@ b20:
   jump b21
 b21:
   v31 = const 1
-  v33 = iadd.ovf v1, v31 else b22
+  v33 = iadd.nsw v1, v31 nuw
   jump b1(v33)
 b22:
   v32 = const s3

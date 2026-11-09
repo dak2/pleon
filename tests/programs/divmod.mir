@@ -124,7 +124,7 @@ b23:
   call.runtime puts_i64(v53)
   v54 = const -9223372036854775807
   v55 = const 1
-  v57 = isub.ovf v54, v55 else b25
+  v57 = isub.nsw v54, v55
   v58 = const -1
   v59 = const 0
   v60 = icmp.eq v58, v59

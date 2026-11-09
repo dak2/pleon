@@ -197,7 +197,7 @@ b51(v97: I64):
   v104 = const "1_000"
   v106 = const 1000
   v107 = const 7
-  v109 = iadd.ovf v106, v107 else b54
+  v109 = iadd.nsw v106, v107 nuw
   call.runtime puts_i64(v109)
   v110 = call.runtime argv()
   v111 = array.len v110

@@ -1,0 +1,30 @@
+fn main {
+b0:
+  v0 = const 1
+  call.runtime puts_i64(v0)
+  v1 = const 9223372036854775806
+  site.set s0
+  v2 = call f1(v1)
+  call.runtime puts_i64(v2)
+  ret
+s0: tests/programs/overflow_guarded.rb:9 <main>
+}
+fn og_count {
+b0(v0: I64):
+  jump b1(v0)
+b1(v1: I64):
+  v2 = const 9223372036854775807
+  v3 = icmp.sle v1, v2
+  br v3, b2, b3
+b2:
+  v4 = const 1
+  v6 = iadd.ovf v1, v4 else b4
+  jump b1(v6)
+b3:
+  ret v1
+b4:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+s0: tests/programs/overflow_guarded.rb:3 Integer#+ < tests/programs/overflow_guarded.rb:3 Object#og_count
+}

@@ -11,10 +11,10 @@ b1(v4: I64):
   br v6, b2, b3
 b2:
   v7 = const 2
-  v9 = imul.ovf v4, v7 else b4
+  v9 = imul.nsw v4, v7 nuw
   array.push v2, v9
   v10 = const 1
-  v12 = iadd.nsw v4, v10
+  v12 = iadd.nsw v4, v10 nuw
   jump b1(v12)
 b3:
   call.runtime puts_array(v2)
@@ -112,7 +112,7 @@ b14:
   v60 = array.fetch v57, v59 at s5
   v61 = const 2
   v62 = const 1
-  v64 = iadd.ovf v61, v62 else b15
+  v64 = iadd.nsw v61, v62 nuw
   call.runtime puts_i64(v64)
   v65 = const 0
   v66 = const 0
@@ -131,7 +131,7 @@ b17:
   v72 = array.get v67, v69
   v73 = const 0
   v74 = const 1
-  v75 = iadd.nsw v69, v74
+  v75 = iadd.nsw v69, v74 nuw
   jump b16(v75)
 b18:
   v76 = array.len v67
@@ -187,7 +187,7 @@ b2:
   v7 = array.get v0, v4
   v9 = iadd.ovf v3, v7 else b4
   v10 = const 1
-  v11 = iadd.nsw v4, v10
+  v11 = iadd.nsw v4, v10 nuw
   jump b1(v11, v9)
 b3:
   ret v3

@@ -72,7 +72,7 @@ b2:
   v59 = array.get v48, v56
   array.push v51, v59
   v60 = const 1
-  v61 = iadd.nsw v56, v60
+  v61 = iadd.nsw v56, v60 nuw
   jump b1(v61, v53, v54, v55)
 b3:
   v62 = call.runtime array_sort_by(v55, v51)
@@ -130,7 +130,7 @@ b12:
   v99 = array.get v87, v96
   array.push v90, v99
   v100 = const 1
-  v101 = iadd.nsw v96, v100
+  v101 = iadd.nsw v96, v100 nuw
   jump b11(v101, v92, v93, v94, v95)
 b13:
   v102 = call.runtime array_sort_by(v95, v90)
@@ -172,7 +172,7 @@ b19:
   v129 = array.get v117, v126
   array.push v120, v129
   v130 = const 1
-  v131 = iadd.nsw v126, v130
+  v131 = iadd.nsw v126, v130 nuw
   jump b18(v131, v122, v123, v124, v125)
 b20:
   v132 = call.runtime array_sort_by(v125, v120)
@@ -215,7 +215,7 @@ b26:
   v160 = isub.ovf v158, v157 else b28
   array.push v148, v160
   v161 = const 1
-  v162 = iadd.nsw v154, v161
+  v162 = iadd.nsw v154, v161 nuw
   jump b25(v162, v150, v151, v152, v153)
 b27:
   v163 = call.runtime array_sort_by(v153, v148)
@@ -275,7 +275,7 @@ b37:
   v196 = imod.floor v190, v191
   array.push v181, v196
   v197 = const 1
-  v198 = iadd.nsw v187, v197
+  v198 = iadd.nsw v187, v197 nuw
   jump b33(v198, v183, v184, v185, v186)
 b38:
   v195 = const s4

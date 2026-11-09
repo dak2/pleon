@@ -11,7 +11,7 @@ b2:
   v7 = iadd.ovf v3, v4 else b4
   v8 = icmp.eq v4, v2
   v9 = const 1
-  v10 = iadd.nsw v4, v9
+  v10 = iadd.nsw v4, v9 nuw
   br v8, b5, b6
 b3:
   jump b7(v3)
@@ -28,7 +28,7 @@ b7(v11: I64):
   v12 = const 0
   v13 = const 3
   v14 = const 1
-  v16 = isub.ovf v13, v14 else b8
+  v16 = isub.nsw v13, v14 nuw
   jump b9(v12)
 b8:
   v15 = const s1
@@ -41,7 +41,7 @@ b10:
   call.runtime puts_i64(v17)
   v19 = icmp.eq v17, v16
   v20 = const 1
-  v21 = iadd.nsw v17, v20
+  v21 = iadd.nsw v17, v20 nuw
   br v19, b12, b13
 b11:
   jump b14
@@ -93,7 +93,7 @@ b26:
   call.runtime puts_i64(v36)
   v38 = isub.wrap v30, v36
   v39 = icmp.ult v38, v31
-  v40 = iadd.nsw v36, v31
+  v40 = iadd.nsw v36, v31 nuw
   br v39, b28, b29
 b27:
   jump b30
@@ -182,7 +182,7 @@ b41(v83: I8):
   v88 = const 2
   v89 = const 5
   v90 = const 1
-  v92 = isub.ovf v89, v90 else b42
+  v92 = isub.nsw v89, v90 nuw
   v93 = const 40
   v94 = const 6
   v95 = const class []
@@ -265,9 +265,9 @@ b51:
   v139 = const 0
   jump b54(v139)
 b52:
-  v141 = isub.ovf v137, v136 else b53
+  v141 = isub.nsw v137, v136 nuw
   v142 = const 1
-  v143 = iadd.ovf v141, v142 else b53
+  v143 = iadd.nsw v141, v142 nuw
   jump b54(v143)
 b53:
   v140 = const s10
@@ -281,11 +281,11 @@ b55(v147: I64):
   v148 = icmp.sle v147, v137
   br v148, b56, b57
 b56:
-  v150 = imul.ovf v147, v147 else b58
+  v150 = imul.nsw v147, v147 nuw
   array.push v146, v150
   v151 = icmp.eq v147, v137
   v152 = const 1
-  v153 = iadd.nsw v147, v152
+  v153 = iadd.nsw v147, v152 nuw
   br v151, b59, b60
 b57:
   jump b61
@@ -306,7 +306,7 @@ b61:
   v156 = const 1
   v157 = const 4
   v158 = const 1
-  v160 = isub.ovf v157, v158 else b62
+  v160 = isub.nsw v157, v158 nuw
   v161 = const s13
   v162 = call.runtime range_sum(v156, v160, v161)
   call.runtime puts_i64(v162)
@@ -335,7 +335,7 @@ b61:
   v176 = const 1
   v177 = const 100
   v178 = const 1
-  v180 = isub.ovf v177, v178 else b63
+  v180 = isub.nsw v177, v178 nuw
   v181 = const 40
   v182 = const 6
   v183 = const class []
@@ -381,7 +381,7 @@ b64(v199: I64):
 b65:
   v201 = icmp.eq v199, v198
   v202 = const 1
-  v203 = iadd.nsw v199, v202
+  v203 = iadd.nsw v199, v202 nuw
   br v201, b67, b68
 b66:
   jump b69
@@ -408,7 +408,7 @@ b70(v213: I64):
   v214 = icmp.sle v213, v212
   br v214, b71, b72
 b71:
-  v216 = imul.ovf v213, v213 else b73
+  v216 = imul.nsw v213, v213 nuw
   v217 = const 50
   v218 = icmp.sgt v216, v217
   br v218, b74, b75
@@ -428,7 +428,7 @@ b76:
 b77:
   v219 = icmp.eq v213, v212
   v220 = const 1
-  v221 = iadd.nsw v213, v220
+  v221 = iadd.nsw v213, v220 nuw
   br v219, b78, b79
 b78:
   jump b80
@@ -439,7 +439,7 @@ b80:
 b81:
   v222 = const 9223372036854775807
   v223 = const 1
-  v225 = isub.ovf v222, v223 else b82
+  v225 = isub.nsw v222, v223 nuw
   v226 = const 5
   v227 = const 0
   v228 = icmp.sle v226, v227
@@ -466,7 +466,7 @@ b88:
   call.runtime puts_i64(v231)
   v233 = isub.wrap v222, v231
   v234 = icmp.ult v233, v226
-  v235 = iadd.nsw v231, v226
+  v235 = iadd.nsw v231, v226 nuw
   br v234, b90, b91
 b89:
   jump b92
@@ -478,7 +478,7 @@ b92:
   jump b93
 b93:
   v236 = const 10
-  v238 = isub.ovf v222, v236 else b94
+  v238 = isub.nsw v222, v236 nuw
   v239 = const 4
   v240 = const 0
   v241 = icmp.sle v239, v240
@@ -505,7 +505,7 @@ b100:
   call.runtime puts_i64(v244)
   v246 = isub.wrap v222, v244
   v247 = icmp.ult v246, v239
-  v248 = iadd.nsw v244, v239
+  v248 = iadd.nsw v244, v239 nuw
   br v247, b102, b103
 b101:
   jump b104
@@ -619,7 +619,7 @@ b5:
   v9 = const 70
   v10 = const 90
   v11 = const 1
-  v13 = isub.ovf v10, v11 else b6
+  v13 = isub.nsw v10, v11 nuw
   v14 = icmp.sle v9, v0
   br v14, b7, b8
 b6:
@@ -707,7 +707,7 @@ b2:
   v7 = array.get v0, v4
   v9 = iadd.ovf v3, v7 else b4
   v10 = const 1
-  v11 = iadd.nsw v4, v10
+  v11 = iadd.nsw v4, v10 nuw
   jump b1(v11, v9)
 b3:
   ret v3

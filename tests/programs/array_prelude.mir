@@ -67,7 +67,7 @@ b6:
   unreachable
 b7(v43: I64):
   v44 = const 1
-  v45 = iadd.nsw v34, v44
+  v45 = iadd.nsw v34, v44 nuw
   jump b1(v45, v29, v30, v31, v32, v43)
 b8(v46: I64):
   call.runtime puts_i64(v46)
@@ -97,7 +97,7 @@ b14:
   unreachable
 b15(v63: I64):
   v64 = const 1
-  v65 = iadd.nsw v54, v64
+  v65 = iadd.nsw v54, v64 nuw
   jump b9(v65, v49, v50, v51, v52, v63)
 b16(v66: I64):
   call.runtime puts_i64(v66)
@@ -117,7 +117,7 @@ b18:
   v81 = imul.ovf v78, v79 else b20
   v83 = iadd.ovf v74, v81 else b21
   v84 = const 1
-  v85 = iadd.nsw v75, v84
+  v85 = iadd.nsw v75, v84 nuw
   jump b17(v85, v70, v71, v72, v73, v83)
 b19:
   jump b22(v74)
@@ -143,7 +143,7 @@ b24:
   v98 = call.runtime str_length(v97)
   v100 = iadd.ovf v93, v98 else b26
   v101 = const 1
-  v102 = iadd.nsw v94, v101
+  v102 = iadd.nsw v94, v101 nuw
   jump b23(v102, v89, v90, v91, v92, v100)
 b25:
   jump b27(v93)
@@ -176,7 +176,7 @@ b33:
   unreachable
 b34:
   v116 = const 1
-  v117 = iadd.nsw v109, v116
+  v117 = iadd.nsw v109, v116 nuw
   jump b28(v117, v105, v106, v107, v108)
 b35(v119: I8):
   call.runtime puts_bool(v119)
@@ -203,7 +203,7 @@ b41:
   unreachable
 b42:
   v132 = const 1
-  v133 = iadd.nsw v125, v132
+  v133 = iadd.nsw v125, v132 nuw
   jump b36(v133, v121, v122, v123, v124)
 b43(v135: I8):
   call.runtime puts_bool(v135)
@@ -230,7 +230,7 @@ b49:
   unreachable
 b50:
   v148 = const 1
-  v149 = iadd.nsw v141, v148
+  v149 = iadd.nsw v141, v148 nuw
   jump b44(v149, v137, v138, v139, v140)
 b51(v151: I8):
   call.runtime puts_bool(v151)
@@ -260,7 +260,7 @@ b58:
   v166 = const 1
   v168 = iadd.ovf v158, v166 else b59
   v169 = const 1
-  v170 = iadd.nsw v159, v169
+  v170 = iadd.nsw v159, v169 nuw
   jump b52(v170, v154, v155, v156, v157, v168)
 b59:
   v167 = const s8
@@ -295,7 +295,7 @@ b67:
   v188 = const 1
   v190 = iadd.ovf v180, v188 else b68
   v191 = const 1
-  v192 = iadd.nsw v181, v191
+  v192 = iadd.nsw v181, v191 nuw
   jump b61(v192, v176, v177, v178, v179, v190)
 b68:
   v189 = const s9
@@ -375,12 +375,12 @@ b10:
   unreachable
 b11(v34: I64):
   v35 = const 1
-  v36 = iadd.nsw v22, v35
+  v36 = iadd.nsw v22, v35 nuw
   jump b4(v36, v14, v15, v16, v17, v18, v19, v20, v34)
 b12(v37: I64):
   v39 = iadd.ovf v7, v37 else b13
   v40 = const 1
-  v41 = iadd.nsw v8, v40
+  v41 = iadd.nsw v8, v40 nuw
   jump b1(v41, v14, v15, v16, v39)
 b13:
   v38 = const s2
@@ -407,7 +407,7 @@ b2:
   v7 = array.get v0, v4
   v9 = iadd.ovf v3, v7 else b4
   v10 = const 1
-  v11 = iadd.nsw v4, v10
+  v11 = iadd.nsw v4, v10 nuw
   jump b1(v11, v9)
 b3:
   ret v3
@@ -449,7 +449,7 @@ b6:
   unreachable
 b7(v13: I64):
   v14 = const 1
-  v15 = iadd.nsw v5, v14
+  v15 = iadd.nsw v5, v14 nuw
   jump b1(v15, v13)
 s0: tests/programs/array_prelude.rb:24 Array#count
 }
@@ -480,7 +480,7 @@ b6:
   unreachable
 b7(v13: I64):
   v14 = const 1
-  v15 = iadd.nsw v5, v14
+  v15 = iadd.nsw v5, v14 nuw
   jump b1(v15, v13)
 s0: tests/programs/array_prelude.rb:24 Array#count
 }
@@ -513,7 +513,7 @@ b6:
   unreachable
 b7(v15: I64):
   v16 = const 1
-  v17 = iadd.nsw v6, v16
+  v17 = iadd.nsw v6, v16 nuw
   jump b1(v17, v4, v15)
 s0: tests/programs/array_prelude.rb:29 Array#count
 }
@@ -546,7 +546,7 @@ b6:
   unreachable
 b7(v15: I64):
   v16 = const 1
-  v17 = iadd.nsw v6, v16
+  v17 = iadd.nsw v6, v16 nuw
   jump b1(v17, v4, v15)
 s0: tests/programs/array_prelude.rb:29 Array#count
 }
@@ -566,7 +566,7 @@ b2:
   v11 = call.indirect v10(v1, v9)
   v13 = iadd.ovf v5, v11 else b4
   v14 = const 1
-  v15 = iadd.nsw v6, v14
+  v15 = iadd.nsw v6, v14 nuw
   jump b1(v15, v4, v13)
 b3:
   ret v5
@@ -592,7 +592,7 @@ b2:
   v11 = call.indirect v10(v1, v9)
   v13 = iadd.ovf v5, v11 else b4
   v14 = const 1
-  v15 = iadd.nsw v6, v14
+  v15 = iadd.nsw v6, v14 nuw
   jump b1(v15, v4, v13)
 b3:
   ret v5
@@ -721,7 +721,7 @@ b7:
   v13 = const 1
   v15 = iadd.ovf v5, v13 else b8
   v16 = const 1
-  v17 = iadd.nsw v6, v16
+  v17 = iadd.nsw v6, v16 nuw
   jump b1(v17, v4, v15)
 b8:
   v14 = const s0

@@ -21,7 +21,7 @@ b2:
   v13 = imul.ovf v10, v11 else b4
   call.runtime puts_i64(v13)
   v14 = const 1
-  v15 = iadd.nsw v7, v14
+  v15 = iadd.nsw v7, v14 nuw
   jump b1(v15)
 b3:
   v16 = array.len v5
@@ -43,7 +43,7 @@ b6:
   v26 = iadd.ovf v23, v24 else b8
   array.push v18, v26
   v27 = const 1
-  v28 = iadd.nsw v20, v27
+  v28 = iadd.nsw v20, v27 nuw
   jump b5(v28)
 b7:
   call.runtime puts_array(v18)
@@ -62,7 +62,7 @@ b10:
   v35 = iadd.ovf v33, v30 else b12
   call.runtime puts_i64(v35)
   v36 = const 1
-  v37 = iadd.nsw v30, v36
+  v37 = iadd.nsw v30, v36 nuw
   jump b9(v37)
 b11:
   v38 = const 0
@@ -94,7 +94,7 @@ b16:
   jump b17
 b17:
   v50 = const 1
-  v51 = iadd.nsw v42, v50
+  v51 = iadd.nsw v42, v50 nuw
   jump b13(v51)
 s0: tests/programs/numbered_params.rb:2 Integer#* < tests/programs/numbered_params.rb:2 block in <main> < tests/programs/numbered_params.rb:2 Array#each < tests/programs/numbered_params.rb:2 <main>
 s1: tests/programs/numbered_params.rb:3 Integer#+ < tests/programs/numbered_params.rb:3 block in <main> < tests/programs/numbered_params.rb:3 Array#map < tests/programs/numbered_params.rb:3 <main>

@@ -125,7 +125,7 @@ b23:
   jump b24
 b24:
   v67 = const 1
-  v69 = iadd.nsw v18, v67
+  v69 = iadd.nsw v18, v67 nuw
   jump b1(v69, v30)
 b25:
   v68 = const s5
@@ -145,7 +145,7 @@ b27:
   v81 = call.runtime str_concat(v79, v80)
   call.runtime puts_str(v81)
   v82 = const 1
-  v83 = iadd.nsw v71, v82
+  v83 = iadd.nsw v71, v82 nuw
   jump b26(v83)
 b28:
   v84 = const "x"

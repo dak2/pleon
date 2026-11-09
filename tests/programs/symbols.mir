@@ -24,7 +24,7 @@ b2:
   v15 = call.runtime alloc(v12, v13, v14)
   call f2(v15, v11)
   v16 = const 1
-  v17 = iadd.nsw v8, v16
+  v17 = iadd.nsw v8, v16 nuw
   jump b1(v17, v15)
 b3:
   v18 = const :"hello"

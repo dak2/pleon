@@ -213,8 +213,8 @@ b31(v122: Tagged):
   v129 = const 1
   v130 = const 2
   v131 = const 3
-  v133 = iadd.ovf v129, v130 else b32
-  v134 = iadd.ovf v133, v131 else b32
+  v133 = iadd.nsw v129, v130 nuw
+  v134 = iadd.nsw v133, v131 nuw
   call.runtime puts_i64(v134)
   v135 = const 1
   v136 = const 2
@@ -622,7 +622,7 @@ b118:
   v341 = iadd.ovf v336, v339 else b121
   v342 = iadd.ovf v332, v341 else b121
   v343 = const 1
-  v344 = iadd.nsw v333, v343
+  v344 = iadd.nsw v333, v343 nuw
   jump b117(v344, v342)
 b119:
   call.runtime puts_i64(v332)
@@ -645,7 +645,7 @@ b122(v351: I64, v349: I64, v350: I64):
 b123:
   v354 = iadd.ovf v349, v350 else b125
   v355 = const 1
-  v356 = iadd.nsw v351, v355
+  v356 = iadd.nsw v351, v355 nuw
   jump b122(v356, v350, v354)
 b124:
   call.runtime puts_i64(v349)

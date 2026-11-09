@@ -126,15 +126,15 @@ b12:
   call.runtime puts_bool(v73)
   v74 = const 41
   v75 = const 1
-  v77 = iadd.ovf v74, v75 else b13
+  v77 = iadd.nsw v74, v75 nuw
   call.runtime puts_i64(v77)
   v78 = const 41
   v79 = const 1
-  v81 = iadd.ovf v78, v79 else b14
+  v81 = iadd.nsw v78, v79 nuw
   call.runtime puts_i64(v81)
   v82 = const 43
   v83 = const 1
-  v85 = isub.ovf v82, v83 else b15
+  v85 = isub.nsw v82, v83 nuw
   call.runtime puts_i64(v85)
   v86 = const 1
   v87 = const 4
@@ -191,7 +191,7 @@ b21(v107: I64):
 b22:
   data.set v106, v107, v101
   v109 = const 1
-  v110 = iadd.nsw v107, v109
+  v110 = iadd.nsw v107, v109 nuw
   jump b21(v110)
 b23:
   call.runtime puts_array(v105)
@@ -211,13 +211,13 @@ b26(v117: I64):
   v118 = icmp.slt v117, v112
   br v118, b27, b28
 b27:
-  v120 = imul.ovf v117, v117 else b29
+  v120 = imul.nsw v117, v117 nuw
   array.set v116, v117, v120
   v121 = const 1
-  v122 = iadd.nsw v117, v121
+  v122 = iadd.nsw v117, v121 nuw
   array.setlen v116, v122
   v123 = const 1
-  v124 = iadd.nsw v117, v123
+  v124 = iadd.nsw v117, v123 nuw
   jump b26(v124)
 b28:
   call.runtime puts_array(v116)
@@ -246,10 +246,10 @@ b33:
   v136 = call.runtime str_concat(v133, v135)
   array.set v130, v131, v136
   v137 = const 1
-  v138 = iadd.nsw v131, v137
+  v138 = iadd.nsw v131, v137 nuw
   array.setlen v130, v138
   v139 = const 1
-  v140 = iadd.nsw v131, v139
+  v140 = iadd.nsw v131, v139 nuw
   jump b32(v140)
 b34:
   call.runtime puts_array(v130)
@@ -293,10 +293,10 @@ b42:
 b43:
   array.set v150, v151, v151
   v159 = const 1
-  v160 = iadd.nsw v151, v159
+  v160 = iadd.nsw v151, v159 nuw
   array.setlen v150, v160
   v161 = const 1
-  v162 = iadd.nsw v151, v161
+  v162 = iadd.nsw v151, v161 nuw
   jump b37(v162)
 b44(v163: Ptr):
   call.runtime puts_array(v163)
@@ -320,7 +320,7 @@ b47(v172: I64):
 b48:
   data.set v171, v172, v166
   v174 = const 1
-  v175 = iadd.nsw v172, v174
+  v175 = iadd.nsw v172, v174 nuw
   jump b47(v175)
 b49:
   v176 = const 0
@@ -350,7 +350,7 @@ b51:
   v193 = iadd.ovf v190, v191 else b53
   array.set v170, v189, v193
   v194 = const 1
-  v195 = iadd.nsw v185, v194
+  v195 = iadd.nsw v185, v194 nuw
   jump b50(v195)
 b52:
   call.runtime puts_array(v170)

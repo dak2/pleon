@@ -113,7 +113,7 @@ fn every_expected_file_has_a_source() {
 // Not compared past stdout: these raise where Ruby goes on, since Integer
 // overflows instead of promoting to Bignum (S5) and an index out of bounds
 // raises instead of giving or padding with nil.
-const DIVERGES: [&str; 23] = [
+const DIVERGES: [&str; 24] = [
     "abs_min",
     "array_set_pad",
     "bt_hash_op_write",
@@ -129,6 +129,7 @@ const DIVERGES: [&str; 23] = [
     "nil_return_index",
     "overflow",
     "overflow_div",
+    "overflow_guarded",
     "overflow_mul",
     "overflow_neg",
     "overflow_shift",
@@ -662,7 +663,7 @@ fn build_emits_mir_and_llvm_ir() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("sum.rb"), "puts 1 + 2\n").unwrap();
     for (kind, file, needle) in [
-        ("mir", "sum.mir", "iadd.ovf"),
+        ("mir", "sum.mir", "iadd.nsw"),
         ("llvm-ir", "sum.ll", "define"),
     ] {
         let out = pleon()

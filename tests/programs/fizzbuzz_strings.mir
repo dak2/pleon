@@ -11,7 +11,7 @@ b2:
   v4 = call f1(v1)
   call.runtime puts_str(v4)
   v5 = const 1
-  v7 = iadd.ovf v1, v5 else b4
+  v7 = iadd.nsw v1, v5 nuw
   jump b1(v7)
 b3:
   ret

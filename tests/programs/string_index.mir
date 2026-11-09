@@ -85,7 +85,7 @@ b7:
 b8:
   v59 = call.runtime str_concat(v43, v53)
   v60 = const 1
-  v62 = iadd.nsw v44, v60
+  v62 = iadd.nsw v44, v60 nuw
   jump b1(v59, v62)
 b9:
   v61 = const s2
@@ -99,7 +99,7 @@ b11:
   v70 = const "あい"
   v72 = call.runtime str_concat(v66, v70)
   v73 = const 1
-  v75 = iadd.nsw v67, v73
+  v75 = iadd.nsw v67, v73 nuw
   jump b10(v72, v75)
 b12:
   v76 = const 0

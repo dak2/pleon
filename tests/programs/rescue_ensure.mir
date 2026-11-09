@@ -146,7 +146,7 @@ b29:
   jump b30
 b30:
   v62 = const 1
-  v63 = iadd.nsw v38, v62
+  v63 = iadd.nsw v38, v62 nuw
   jump b18(v63)
 b31:
   v64 = const 0
@@ -157,7 +157,7 @@ b32(v65: I64):
   br v67, b33, b34
 b33:
   v68 = const 1
-  v70 = iadd.nsw v65, v68
+  v70 = iadd.nsw v65, v68 nuw
   v71 = const 1
   v72 = icmp.eq v70, v71
   br v72, b37, b38

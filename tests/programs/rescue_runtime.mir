@@ -277,7 +277,7 @@ b61:
   unreachable
 b62(v125: I64):
   v126 = const 1
-  v127 = iadd.nsw v110, v126
+  v127 = iadd.nsw v110, v126 nuw
   jump b49(v127, v125)
 s0: tests/programs/rescue_runtime.rb:8 <main>
 s1: tests/programs/rescue_runtime.rb:9 <main>

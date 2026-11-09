@@ -236,7 +236,7 @@ b45:
   unreachable
 b46(v101: I64):
   v102 = const 1
-  v103 = iadd.nsw v93, v102
+  v103 = iadd.nsw v93, v102 nuw
   jump b40(v103, v101)
 b47:
   v108 = iadd.nsw v104, v105
@@ -540,10 +540,10 @@ b1(v7: I64):
   br v8, b2, b3
 b2:
   v9 = const 1
-  v11 = isub.ovf v7, v9 else b4
+  v11 = isub.nsw v7, v9 nuw
   v12 = array.fetch v5, v11 at s1
   v13 = const 2
-  v14 = isub.ovf v7, v13 else b4
+  v14 = isub.nsw v7, v13 nuw
   v15 = array.fetch v5, v14 at s1
   v17 = iadd.ovf v12, v15 else b5
   v18 = array.len v5
@@ -628,7 +628,7 @@ b6:
   unreachable
 b7(v12: I64):
   v13 = const 1
-  v14 = iadd.nsw v4, v13
+  v14 = iadd.nsw v4, v13 nuw
   jump b1(v14, v12)
 s0: tests/programs/array_set.rb:27 Integer#+ < tests/programs/array_set.rb:27 block in Object#count_known < tests/programs/array_set.rb:27 Array#each < tests/programs/array_set.rb:27 Object#count_known
 }
@@ -641,7 +641,7 @@ b1(v3: I64):
   br v4, b2, b3
 b2:
   v5 = const 0
-  v7 = isub.ovf v5, v3 else b4
+  v7 = isub.nsw v5, v3
   v8 = const 100
   v10 = imul.ovf v3, v8 else b5
   v11 = array.len v0
