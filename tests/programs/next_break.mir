@@ -13,7 +13,7 @@ b2:
   v9 = const 2
   v10 = const 0
   v11 = icmp.eq v9, v10
-  br v11, b5, b6
+  jump b6
 b3:
   jump b18(v2)
 b4:
@@ -127,7 +127,7 @@ b30:
   v57 = const 2
   v58 = const 0
   v59 = icmp.eq v57, v58
-  br v59, b32, b33
+  jump b33
 b31:
   call.runtime puts_array(v51)
   v72 = const 1

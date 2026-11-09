@@ -81,7 +81,7 @@ b10:
 b11:
   v43 = const 0
   v44 = icmp.slt v34, v43
-  br v44, b12, b13
+  jump b13
 b12:
   v45 = iadd.nsw v34, v40
   v46 = icmp.ult v45, v40

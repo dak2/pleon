@@ -6,7 +6,7 @@ b0:
   jump b1(v1, v0)
 b1(v4: I64, v3: I64):
   v5 = icmp.sle v4, v2
-  br v5, b2, b3
+  jump b2
 b2:
   v6 = const 1
   v8 = iadd.ovf v3, v6 else b4
@@ -32,7 +32,7 @@ b7(v12: I64):
   jump b8(v13, v12)
 b8(v16: I64, v15: I64):
   v17 = icmp.sle v16, v14
-  br v17, b9, b10
+  jump b10
 b9:
   v18 = const 100
   v20 = iadd.ovf v15, v18 else b11

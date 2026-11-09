@@ -11,7 +11,7 @@ b0:
   v5 = call f2(v4)
   call.runtime puts_i64(v5)
   v6 = const 41
-  v7 = box.int v6
+  v7 = box.int v6 fixnum
   site.set s2
   v8 = call f3(v7)
   call.runtime puts_str(v8)
@@ -40,15 +40,15 @@ b0:
   v22 = call f4(v21)
   call.runtime puts_i64(v22)
   v23 = const 1
-  v24 = box.int v23
+  v24 = box.int v23 fixnum
   v25 = const 2
-  v26 = box.int v25
+  v26 = box.int v25 fixnum
   site.set s8
   v27 = call f5(v24, v26)
   call.runtime puts_i64(v27)
   v28 = const nil
   v29 = const 2
-  v30 = box.int v29
+  v30 = box.int v29 fixnum
   site.set s9
   v31 = call f5(v28, v30)
   call.runtime puts_i64(v31)
@@ -156,10 +156,10 @@ b9:
 b10(v90: Ptr):
   call.runtime puts_str(v90)
   v91 = const 5
-  v92 = box.int v91
+  v92 = box.int v91 fixnum
   v93 = unbox.int v92
   v94 = const 1
-  v96 = iadd.ovf v93, v94 else b11
+  v96 = iadd.nsw v93, v94 nuw
   call.runtime puts_i64(v96)
   v97 = const nil
   v98 = isnil v97
@@ -225,14 +225,14 @@ b26:
   v120 = const nil
   call.runtime puts_tagged(v120)
   v121 = const 5
-  v122 = box.int v121
+  v122 = box.int v121 fixnum
   v123 = unbox.int v122
   v124 = const 1
-  v126 = iadd.ovf v123, v124 else b27
-  v127 = box.int v126
+  v126 = iadd.nsw v123, v124 nuw
+  v127 = box.int v126 fixnum
   v128 = unbox.int v127
   v129 = const 1
-  v131 = iadd.ovf v128, v129 else b28
+  v131 = iadd.nsw v128, v129 nuw
   call.runtime puts_i64(v131)
   v132 = const 3
   site.set s25
@@ -251,7 +251,7 @@ b29(v134: Tagged):
   br v135, b30, b31
 b30:
   v136 = const 1
-  v137 = box.int v136
+  v137 = box.int v136 fixnum
   jump b29(v137)
 b31:
   v138 = unbox.int v134

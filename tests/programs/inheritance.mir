@@ -106,7 +106,7 @@ b7:
   v67 = array.len v25
   v68 = const 0
   v69 = icmp.slt v66, v68
-  br v69, b8, b9
+  jump b9
 b8:
   v70 = iadd.nsw v66, v67
   jump b10(v70)
@@ -242,7 +242,7 @@ b0(v0: Ptr):
   v5 = const 2
   v6 = const 0
   v7 = icmp.eq v5, v6
-  br v7, b2, b3
+  jump b3
 b1:
   v3 = const s0
   call.runtime integer_overflow(v3)

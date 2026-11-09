@@ -60,7 +60,7 @@ b8:
 b9:
   v30 = const 0
   v31 = icmp.slt v25, v30
-  br v31, b10, b11
+  jump b11
 b10:
   v32 = iadd.nsw v25, v27
   v33 = icmp.ult v32, v27

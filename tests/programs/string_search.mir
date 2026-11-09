@@ -34,7 +34,7 @@ b0:
   v37 = array.len v34
   v38 = const 0
   v39 = icmp.slt v36, v38
-  br v39, b1, b2
+  jump b2
 b1:
   v40 = iadd.nsw v36, v37
   jump b3(v40)

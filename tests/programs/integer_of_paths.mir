@@ -20,7 +20,7 @@ b0:
   v17 = array.len v6
   v18 = const 0
   v19 = icmp.slt v16, v18
-  br v19, b4, b5
+  jump b5
 b1:
   v14 = const s0
   call.runtime integer_overflow(v14)
@@ -63,7 +63,7 @@ b14(v31: I64):
   v33 = array.len v6
   v34 = const 0
   v35 = icmp.slt v32, v34
-  br v35, b15, b16
+  jump b16
 b15:
   v36 = iadd.nsw v32, v33
   jump b17(v36)
@@ -100,7 +100,7 @@ b25(v48: I64):
   v52 = array.len v6
   v53 = const 0
   v54 = icmp.slt v51, v53
-  br v54, b28, b29
+  jump b29
 b26:
   v49 = const s2
   call.runtime integer_overflow(v49)
@@ -143,7 +143,7 @@ b38(v66: I64):
   v71 = array.len v6
   v72 = const 0
   v73 = icmp.slt v70, v72
-  br v73, b41, b42
+  jump b42
 b39:
   v68 = const s4
   call.runtime integer_overflow(v68)
@@ -184,7 +184,7 @@ b51(v85: I64):
   v87 = array.len v6
   v88 = const 0
   v89 = icmp.slt v86, v88
-  br v89, b52, b53
+  jump b53
 b52:
   v90 = iadd.nsw v86, v87
   jump b54(v90)
@@ -229,7 +229,7 @@ b65(v105: I64):
   v107 = array.len v6
   v108 = const 0
   v109 = icmp.slt v106, v108
-  br v109, b66, b67
+  jump b67
 b66:
   v110 = iadd.nsw v106, v107
   jump b68(v110)
@@ -300,7 +300,7 @@ b86:
   v139 = array.len v6
   v140 = const 0
   v141 = icmp.slt v138, v140
-  br v141, b87, b88
+  jump b88
 b87:
   v142 = iadd.nsw v138, v139
   jump b89(v142)
@@ -360,7 +360,7 @@ b104:
   v168 = array.len v6
   v169 = const 0
   v170 = icmp.slt v165, v169
-  br v170, b106, b107
+  jump b107
 b105:
   call.runtime puts_i64(v164)
   v197 = call.runtime argv()

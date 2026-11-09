@@ -48,7 +48,7 @@ b0:
   v27 = const 5
   v28 = const 0
   v29 = icmp.eq v27, v28
-  br v29, b1, b2
+  jump b2
 b1:
   v30 = const s3
   call.runtime zero_division(v30)
@@ -65,7 +65,7 @@ b2:
   v38 = const 2
   v39 = const 0
   v40 = icmp.eq v38, v39
-  br v40, b4, b5
+  jump b5
 b3:
   v31 = const s3
   call.runtime integer_overflow(v31)
@@ -86,7 +86,7 @@ b5:
   v49 = const -2
   v50 = const 0
   v51 = icmp.eq v49, v50
-  br v51, b7, b8
+  jump b8
 b6:
   v42 = const s4
   call.runtime integer_overflow(v42)
@@ -862,7 +862,7 @@ b77:
   v587 = array.len v567
   v588 = const 0
   v589 = icmp.slt v586, v588
-  br v589, b78, b79
+  jump b79
 b78:
   v590 = iadd.nsw v586, v587
   jump b80(v590)

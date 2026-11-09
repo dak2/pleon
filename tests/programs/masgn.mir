@@ -99,7 +99,7 @@ b10(v48: Tagged):
   v60 = array.len v56
   v61 = const 0
   v62 = icmp.slt v59, v61
-  br v62, b11, b12
+  jump b12
 b11:
   v63 = iadd.nsw v59, v60
   jump b13(v63)
@@ -182,7 +182,7 @@ b25(v110: Tagged):
   v113 = array.len v102
   v114 = const 0
   v115 = icmp.slt v112, v114
-  br v115, b26, b27
+  jump b27
 b26:
   v116 = iadd.nsw v112, v113
   jump b28(v116)
@@ -231,7 +231,7 @@ b31(v122: Tagged):
   v143 = array.len v140
   v144 = const 0
   v145 = icmp.slt v142, v144
-  br v145, b33, b34
+  jump b34
 b32:
   v132 = const s2
   call.runtime integer_overflow(v132)
@@ -377,7 +377,7 @@ b59:
 b60:
   v219 = const 0
   v220 = icmp.slt v211, v219
-  br v220, b61, b62
+  jump b62
 b61:
   v221 = iadd.nsw v211, v216
   v222 = icmp.ult v221, v216
@@ -409,7 +409,7 @@ b68:
 b69:
   v229 = const 0
   v230 = icmp.slt v212, v229
-  br v230, b70, b71
+  jump b71
 b70:
   v231 = iadd.nsw v212, v226
   v232 = icmp.ult v231, v226
@@ -430,7 +430,7 @@ b74:
   v237 = array.len v210
   v238 = const 0
   v239 = icmp.slt v236, v238
-  br v239, b75, b76
+  jump b76
 b75:
   v240 = iadd.nsw v236, v237
   jump b77(v240)
@@ -452,7 +452,7 @@ b80(v246: Tagged):
   v248 = array.len v210
   v249 = const 0
   v250 = icmp.slt v247, v249
-  br v250, b81, b82
+  jump b82
 b81:
   v251 = iadd.nsw v247, v248
   jump b83(v251)
@@ -489,7 +489,7 @@ b89:
 b90:
   v265 = const 0
   v266 = icmp.slt v258, v265
-  br v266, b91, b92
+  jump b92
 b91:
   v267 = iadd.nsw v258, v262
   v268 = icmp.ult v267, v262
@@ -521,7 +521,7 @@ b98:
 b99:
   v275 = const 0
   v276 = icmp.slt v259, v275
-  br v276, b100, b101
+  jump b101
 b100:
   v277 = iadd.nsw v259, v272
   v278 = icmp.ult v277, v272
@@ -542,7 +542,7 @@ b104:
   v283 = array.len v210
   v284 = const 0
   v285 = icmp.slt v282, v284
-  br v285, b105, b106
+  jump b106
 b105:
   v286 = iadd.nsw v282, v283
   jump b107(v286)

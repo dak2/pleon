@@ -13,7 +13,7 @@ b0:
   v7 = array.len v5
   v8 = const 0
   v9 = icmp.slt v6, v8
-  br v9, b1, b2
+  jump b2
 b1:
   v10 = iadd.nsw v6, v7
   jump b3(v10)
@@ -35,7 +35,7 @@ b6(v16: Tagged):
   v18 = array.len v5
   v19 = const 0
   v20 = icmp.slt v17, v19
-  br v20, b7, b8
+  jump b8
 b7:
   v21 = iadd.nsw v17, v18
   jump b9(v21)
@@ -57,7 +57,7 @@ b12(v27: Tagged):
   v29 = array.len v5
   v30 = const 0
   v31 = icmp.slt v28, v30
-  br v31, b13, b14
+  jump b14
 b13:
   v32 = iadd.nsw v28, v29
   jump b15(v32)
@@ -79,7 +79,7 @@ b18(v38: Tagged):
   v40 = array.len v5
   v41 = const 0
   v42 = icmp.slt v39, v41
-  br v42, b19, b20
+  jump b19
 b19:
   v43 = iadd.nsw v39, v40
   jump b21(v43)
@@ -101,7 +101,7 @@ b24(v49: Tagged):
   v51 = array.len v5
   v52 = const 0
   v53 = icmp.slt v50, v52
-  br v53, b25, b26
+  jump b25
 b25:
   v54 = iadd.nsw v50, v51
   jump b27(v54)
@@ -123,7 +123,7 @@ b30(v60: Tagged):
   v62 = array.len v5
   v63 = const 0
   v64 = icmp.slt v61, v63
-  br v64, b31, b32
+  jump b31
 b31:
   v65 = iadd.nsw v61, v62
   jump b33(v65)
@@ -282,7 +282,7 @@ b61(v142: Tagged):
   v151 = array.len v149
   v152 = const 0
   v153 = icmp.slt v150, v152
-  br v153, b62, b63
+  jump b63
 b62:
   v154 = iadd.nsw v150, v151
   jump b64(v154)
@@ -311,7 +311,7 @@ b70:
   v163 = array.len v149
   v164 = const 0
   v165 = icmp.slt v162, v164
-  br v165, b71, b72
+  jump b72
 b71:
   v166 = iadd.nsw v162, v163
   jump b73(v166)
@@ -340,7 +340,7 @@ b76(v171: Ptr):
   v179 = array.len v177
   v180 = const 0
   v181 = icmp.slt v178, v180
-  br v181, b77, b78
+  jump b78
 b77:
   v182 = iadd.nsw v178, v179
   jump b79(v182)
@@ -362,7 +362,7 @@ b82(v188: Tagged):
   v190 = array.len v177
   v191 = const 0
   v192 = icmp.slt v189, v191
-  br v192, b83, b84
+  jump b84
 b83:
   v193 = iadd.nsw v189, v190
   jump b85(v193)
@@ -467,12 +467,12 @@ b95(v247: I64):
 b96:
   v249 = const 7
   v250 = icmp.eq v247, v249
-  br v250, b98, b99
+  jump b99
 b97:
   jump b103(v245)
 b98:
   v251 = const 10
-  v253 = imul.nsw v247, v251
+  v253 = imul.ovf v247, v251 else b100
   jump b103(v253)
 b99:
   jump b102
@@ -554,7 +554,7 @@ b111(v376: I64, v377: I8):
   jump b112(v291)
 b112(v292: I64):
   v293 = icmp.slt v292, v290
-  br v293, b113, b114
+  jump b113
 b113:
   v294 = const "s"
   v295 = call.runtime str_lit(v294)
@@ -589,7 +589,7 @@ b116(v298: Tagged):
   v313 = array.len v311
   v314 = const 0
   v315 = icmp.slt v312, v314
-  br v315, b117, b118
+  jump b118
 b117:
   v316 = iadd.nsw v312, v313
   jump b119(v316)
@@ -619,7 +619,7 @@ b125:
   v325 = array.len v311
   v326 = const 0
   v327 = icmp.slt v324, v326
-  br v327, b126, b127
+  jump b127
 b126:
   v328 = iadd.nsw v324, v325
   jump b128(v328)

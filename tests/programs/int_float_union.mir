@@ -1,7 +1,7 @@
 fn main {
 b0:
   v0 = const 3
-  v1 = box.int v0
+  v1 = box.int v0 fixnum
   site.set s0
   v2 = call f1(v1)
   call.runtime puts_i64(v2)
@@ -11,7 +11,7 @@ b0:
   v5 = call f1(v4)
   call.runtime puts_i64(v5)
   v6 = const 7
-  v7 = box.int v6
+  v7 = box.int v6 fixnum
   site.set s2
   v8 = call f2(v7)
   call.runtime puts_tagged(v8)
@@ -21,7 +21,7 @@ b0:
   v11 = call f2(v10)
   call.runtime puts_tagged(v11)
   v12 = const 1
-  v13 = box.int v12
+  v13 = box.int v12 fixnum
   v14 = const 0
   jump b1(v13, v14)
 b1(v15: Tagged, v16: I64):
@@ -37,10 +37,10 @@ b3:
   v22 = const -9007199254740992
   v23 = const 9007199254740992
   v25 = icmp.sge v17, v22
-  br v25, b4, b6
+  jump b4
 b4:
   v26 = icmp.sle v17, v23
-  br v26, b5, b6
+  jump b5
 b5:
   v27 = itof v17
   v28 = fcmp.ogt v27, v21
@@ -91,10 +91,10 @@ b16:
   v50 = const -9007199254740992
   v51 = const 9007199254740992
   v53 = icmp.sge v45, v50
-  br v53, b17, b19
+  jump b17
 b17:
   v54 = icmp.sle v45, v51
-  br v54, b18, b19
+  jump b18
 b18:
   v55 = itof v45
   v56 = fcmp.olt v55, v49
@@ -109,7 +109,7 @@ b20(v52: I8):
 b21(v60: I8):
   call.runtime puts_bool(v60)
   v61 = const 2
-  v62 = box.int v61
+  v62 = box.int v61 fixnum
   v63 = const 1
   v64 = icmp.sgt v16, v63
   br v64, b22, b23
@@ -127,7 +127,7 @@ b24(v70: Tagged):
   v71 = call f2(v70)
   call.runtime puts_tagged(v71)
   v72 = const 2
-  v73 = box.int v72
+  v73 = box.int v72 fixnum
   site.set s6
   v74 = call f2(v73)
   v75 = const 1e100
@@ -160,7 +160,7 @@ b27(v82: F64):
   v93 = box.float v92
   v94 = const 0
   v95 = icmp.slt v16, v94
-  br v95, b28, b29
+  jump b29
 b28:
   v96 = const 1
   v97 = box.int v96
@@ -202,7 +202,7 @@ b35:
   jump b40
 b36:
   v116 = const true
-  br v116, b37, b38
+  jump b37
 b37:
   v117 = const "float"
   call.runtime puts_str(v117)
@@ -242,7 +242,7 @@ b46(v124: I8):
 b47(v134: I8):
   call.runtime puts_bool(v134)
   v135 = const 1
-  v136 = box.int v135
+  v136 = box.int v135 fixnum
   v137 = const 0
   v138 = icmp.sgt v16, v137
   br v138, b48, b49
@@ -275,7 +275,7 @@ b53:
 b54(v152: Tagged):
   call.runtime puts_tagged(v152)
   v153 = const 1
-  v154 = box.int v153
+  v154 = box.int v153 fixnum
   v155 = const 0
   v156 = icmp.sgt v16, v155
   br v156, b55, b56
@@ -290,7 +290,7 @@ b56:
 b57(v161: Tagged):
   call.runtime puts_tagged(v161)
   v162 = const 1
-  v163 = box.int v162
+  v163 = box.int v162 fixnum
   v164 = const 0
   v165 = icmp.sgt v16, v164
   br v165, b58, b59
@@ -305,7 +305,7 @@ b59:
 b60(v170: Tagged):
   call.runtime puts_tagged(v170)
   v171 = const 1
-  v172 = box.int v171
+  v172 = box.int v171 fixnum
   v173 = const 0
   v174 = icmp.sgt v16, v173
   br v174, b61, b62
@@ -318,7 +318,7 @@ b62:
 b63:
   v177 = unbox.int v170
   v179 = imul.nsw v177, v175
-  v180 = box.int v179
+  v180 = box.int v179 fixnum
   jump b66(v180)
 b64:
   v181 = unbox.float v170

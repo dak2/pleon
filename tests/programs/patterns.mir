@@ -1,22 +1,22 @@
 fn main {
 b0:
   v0 = const -3
-  v1 = box.int v0
+  v1 = box.int v0 fixnum
   site.set s0
   v2 = call f6(v1)
   call.runtime puts_str(v2)
   v3 = const 0
-  v4 = box.int v3
+  v4 = box.int v3 fixnum
   site.set s1
   v5 = call f6(v4)
   call.runtime puts_str(v5)
   v6 = const 7
-  v7 = box.int v6
+  v7 = box.int v6 fixnum
   site.set s2
   v8 = call f6(v7)
   call.runtime puts_str(v8)
   v9 = const 42
-  v10 = box.int v9
+  v10 = box.int v9 fixnum
   site.set s3
   v11 = call f6(v10)
   call.runtime puts_str(v11)
@@ -277,7 +277,7 @@ b31:
   entry.setvalue v167, v165
   v168 = const :"level"
   v169 = const 3
-  v170 = box.int v169
+  v170 = box.int v169 fixnum
   v171 = call.runtime hash_insert_obj(v161, v168)
   v172 = hash.entry v161, v171
   entry.setvalue v172, v170
@@ -511,7 +511,7 @@ b73:
   v303 = const 3
   v304 = const 3
   v305 = icmp.eq v304, v303
-  br v305, b74, b75
+  jump b74
 b74:
   v306 = const "at limit"
   call.runtime puts_str(v306)
@@ -529,7 +529,7 @@ b78:
   v311 = const 2
   v313 = imul.nsw v303, v311 nuw
   v314 = icmp.eq v310, v313
-  br v314, b80, b81
+  jump b81
 b79:
   v312 = const s18
   call.runtime integer_overflow(v312)
@@ -553,7 +553,7 @@ b83:
   jump b84
 b84:
   v321 = const true
-  br v321, b85, b86
+  jump b85
 b85:
   v322 = const "yes"
   call.runtime puts_str(v322)
@@ -675,7 +675,7 @@ b111:
   v389 = const 10
   v390 = icmp.sgt v388, v389
   v391 = bnot v390
-  br v391, b113, b114
+  jump b113
 b112:
   v378 = call.runtime inspect_obj(v374)
   v379 = const "key not found: "
@@ -716,7 +716,7 @@ b118(v397: I64):
   ivar.set v407, 24, v403
   v408 = box.ptr v407
   v409 = const 5
-  v410 = box.int v409
+  v410 = box.int v409 fixnum
   v411 = const 2
   v412 = const 5
   v413 = call.runtime array_new(v411, v412)
@@ -914,7 +914,7 @@ b155:
   v516 = const 7
   v517 = const 1
   v518 = icmp.eq v516, v517
-  br v518, b156, b157
+  jump b157
 b156:
   jump b159
 b157:
@@ -948,7 +948,7 @@ b161:
   ivar.set v536, 24, v532
   v537 = box.ptr v536
   v538 = const 5
-  v539 = box.int v538
+  v539 = box.int v538 fixnum
   v540 = const 2
   v541 = const 5
   v542 = call.runtime array_new(v540, v541)

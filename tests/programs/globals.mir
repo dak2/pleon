@@ -1,7 +1,7 @@
 fn main {
 b0:
   v0 = const 0
-  v1 = box.int v0
+  v1 = box.int v0 fixnum
   gvar.set $count, v1
   site.set s0
   v2 = call f1()
@@ -53,7 +53,7 @@ b6:
   v31 = iadd.ovf v28, v29 else b7
   call.runtime puts_i64(v31)
   v32 = const 7
-  v33 = box.int v32
+  v33 = box.int v32 fixnum
   gvar.set $count, v33
   call.runtime puts_i64(v32)
   ret

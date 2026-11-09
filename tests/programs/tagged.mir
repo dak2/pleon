@@ -163,7 +163,7 @@ b2:
   v5 = icmp.eq v2, v0
   br v5, b4, b5
 b3:
-  v10 = box.int v2
+  v10 = box.int v2 fixnum
   ret v10
 b4:
   v6 = const nil
