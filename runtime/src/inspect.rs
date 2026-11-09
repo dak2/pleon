@@ -86,6 +86,13 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
             }
             CLASS_ARRAY => array(out, obj.cast()),
             CLASS_HASH => hash(out, obj.cast()),
+            CLASS_RANGE if crate::bignum::has_tagged_ends(obj) => {
+                let slots = obj.add(1).cast::<u64>();
+                let (first, last, held) = (*slots, *slots.add(1), *slots.add(2));
+                crate::bignum::write_decimal(out, first);
+                out.extend_from_slice(if held == last { b".." } else { b"..." });
+                crate::bignum::write_decimal(out, last);
+            }
             CLASS_RANGE => {
                 let slots = obj.add(1).cast::<i64>();
                 let (first, last, held) = (*slots, *slots.add(1), *slots.add(2));

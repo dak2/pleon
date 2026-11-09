@@ -42,6 +42,10 @@ pub const FLAG_SHARED: u32 = 16;
 // object is a Bignum, which keeps its digits in the runtime's own layout.
 pub const FLAG_BIG: u32 = 32;
 
+pub const BIT_AND: i64 = 0;
+pub const BIT_OR: i64 = 1;
+pub const BIT_XOR: i64 = 2;
+
 // Not a type descriptor per array: element types are monomorphized, so the
 // kind is all `puts` and the collector need to walk the slots.
 pub const ELEM_SHIFT: u32 = 8;

@@ -1703,7 +1703,12 @@ pub enum Promote {
     Pow,
     Shl,
     Shr,
-    IndexArg(usize),
+    And,
+    Or,
+    Xor,
+    Invert,
+    Even,
+    Odd,
     Pass,
 }
 
@@ -1756,14 +1761,12 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         M::INTEGER_POW => Promote::Pow,
         M::INTEGER_SHL => Promote::Shl,
         M::INTEGER_SHR => Promote::Shr,
-        M::ARRAY_FETCH
-        | M::ARRAY_SET
-        | M::ARRAY_AT
-        | M::ARRAY_FIRST
-        | M::ARRAY_LAST
-        | M::STRING_AT
-        | M::STRING_GETBYTE
-        | M::STRING_GETBYTE_FETCH => Promote::IndexArg(1),
+        M::INTEGER_AND => Promote::And,
+        M::INTEGER_OR => Promote::Or,
+        M::INTEGER_XOR => Promote::Xor,
+        M::INTEGER_INVERT => Promote::Invert,
+        M::INTEGER_EVEN => Promote::Even,
+        M::INTEGER_ODD => Promote::Odd,
         M::INTEGER_DIVMOD
         | M::INTEGER_TIMES
         | M::INTEGER_UPTO
@@ -1786,6 +1789,41 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::FLOAT_CEIL
         | M::FLOAT_ROUND
         | M::MATH
+        | M::INTEGER_CHR
+        | M::FLOAT_ROUND_DIGITS
+        | M::RANGE_INCLUDE
+        | M::RANGE_FIRST
+        | M::RANGE_LAST
+        | M::RANGE_SIZE
+        | M::RANGE_EXCLUDE_END
+        | M::RANGE_TO_A
+        | M::RANGE_SUM
+        | M::RANGE_EACH
+        | M::RANGE_STEP
+        | M::ARRAY_EQ
+        | M::ARRAY_NE
+        | M::ARRAY_EACH_WITH_INDEX
+        | M::ARRAY_SORT_BY
+        | M::ARRAY_FETCH
+        | M::ARRAY_SET
+        | M::ARRAY_AT
+        | M::ARRAY_FIRST
+        | M::ARRAY_LAST
+        | M::TUPLE_EQ
+        | M::STRING_AT
+        | M::STRING_GETBYTE
+        | M::STRING_GETBYTE_FETCH
+        | M::STRING_SLICE
+        | M::STRING_INDEX
+        | M::STRING_SETBYTE
+        | M::STRING_MUL
+        | M::STRING_APPEND
+        | M::STRING_BYTES
+        | M::KERNEL_PUTC
+        | M::KERNEL_PRINTF
+        | M::SYSTEM_EXIT_STATUS
+        | M::FILE_DELETE
+        | M::PROCESS_CLOCK_GETTIME
         | M::KERNEL_PUTS
         | M::KERNEL_PRINT
         | M::KERNEL_P
@@ -1869,15 +1907,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }),
             );
             for (id, (method, overload)) in tests {
-                if method == MethodId::RANGE_INCLUDE {
-                    at.push((id.start, "`Range[Integer]`".to_string()));
-                } else if int_op(method, overload) && promote_kind(method, overload).is_none() {
+                if int_op(method, overload) && promote_kind(method, overload).is_none() {
                     at.push((id.start, named(id, method, overload)));
-                }
-            }
-            for (id, ty) in &table.node_types {
-                if matches!(ty, Ty::Range(_)) {
-                    at.push((id.start, "`Range[Integer]`".to_string()));
                 }
             }
         }
