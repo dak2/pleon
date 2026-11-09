@@ -737,6 +737,42 @@ fn promote_folds_the_fixnum_test_of_a_loaded_ivar() {
 }
 
 #[test]
+fn promote_hands_the_later_slow_blocks_over_through_one_continuation_call() {
+    let mir = fixnum_loads_mir();
+    let cont = mir
+        .lines()
+        .filter(|l| l.starts_with("fn "))
+        .position(|l| l.starts_with("fn _PLEONcont$Fx.I.attr "))
+        .unwrap();
+    let body = mir_fn(mir, "_PLEONFx.I.attr");
+    let calls = body.matches(&format!("call f{cont}(")).count();
+    assert_eq!(calls, 2, "{body}");
+}
+
+#[test]
+fn promote_calls_the_continuation_directly_from_the_loop_condition() {
+    let mir = fixnum_loads_mir();
+    let cont = mir
+        .lines()
+        .filter(|l| l.starts_with("fn "))
+        .position(|l| l.starts_with("fn _PLEONcont$unit$loads$2e$rb "))
+        .unwrap();
+    let body = mir_fn(mir, "_PLEONunit$loads$2e$rb");
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let direct = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| Some((i, l.strip_suffix(" = const 0")?)))
+        .filter(|&(i, v)| {
+            let rest = &lines[i + 1..];
+            let call = rest.iter().take_while(|l| !l.starts_with("ret")).last();
+            call.is_some_and(|l| l.starts_with(&format!("call f{cont}({v},")))
+        })
+        .count();
+    assert_eq!(direct, 1, "{body}");
+}
+
+#[test]
 fn promote_keeps_the_xor_off_the_accumulator() {
     let mir = fixnum_loads_mir();
     for method in ["pre", "attr", "call"] {
