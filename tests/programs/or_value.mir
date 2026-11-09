@@ -64,7 +64,7 @@ b12(v32: I64):
   v39 = array.len v37
   v40 = const 0
   v41 = icmp.slt v38, v40
-  br v41, b13, b14
+  jump b14
 b13:
   v42 = iadd.nsw v38, v39
   jump b15(v42)
@@ -94,7 +94,7 @@ b21(v51: Ptr):
   v53 = array.len v37
   v54 = const 0
   v55 = icmp.slt v52, v54
-  br v55, b22, b23
+  jump b23
 b22:
   v56 = iadd.nsw v52, v53
   jump b24(v56)
@@ -124,7 +124,7 @@ b30(v65: Ptr):
   v67 = array.len v37
   v68 = const 0
   v69 = icmp.slt v66, v68
-  br v69, b31, b32
+  jump b32
 b31:
   v70 = iadd.nsw v66, v67
   jump b33(v70)
@@ -144,7 +144,7 @@ b36(v75: Ptr):
   br v76, b37, b38
 b37:
   v77 = const 3
-  v78 = box.int v77
+  v78 = box.int v77 fixnum
   jump b39(v78)
 b38:
   v79 = box.ptr v75
@@ -155,7 +155,7 @@ b39(v80: Tagged):
   v82 = array.len v37
   v83 = const 0
   v84 = icmp.slt v81, v83
-  br v84, b40, b41
+  jump b41
 b40:
   v85 = iadd.nsw v81, v82
   jump b42(v85)
@@ -207,7 +207,7 @@ b51(v97: I64):
   v114 = array.len v112
   v115 = const 0
   v116 = icmp.slt v113, v115
-  br v116, b56, b57
+  jump b57
 b52:
   v99 = const s1
   call.runtime integer_overflow(v99)
@@ -275,7 +275,7 @@ b71:
   v140 = array.len v37
   v141 = const 0
   v142 = icmp.slt v139, v141
-  br v142, b72, b73
+  jump b73
 b72:
   v143 = iadd.nsw v139, v140
   jump b74(v143)

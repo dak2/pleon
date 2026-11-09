@@ -32,7 +32,7 @@ b2:
   v22 = array.len v12
   v23 = const 0
   v24 = icmp.slt v18, v23
-  br v24, b4, b5
+  jump b5
 b3:
   v70 = const 0
   jump b26(v70)

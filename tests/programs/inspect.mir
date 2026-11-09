@@ -11,7 +11,7 @@ b0:
   v5 = call.runtime float_to_s(v4)
   call.runtime puts_str(v5)
   v6 = const true
-  br v6, b1, b2
+  jump b1
 b1:
   v7 = const "true"
   jump b3(v7)
@@ -21,7 +21,7 @@ b2:
 b3(v9: Ptr):
   call.runtime puts_str(v9)
   v10 = const false
-  br v10, b4, b5
+  jump b5
 b4:
   v11 = const "true"
   jump b6(v11)
@@ -271,7 +271,7 @@ b11(v171: Tagged):
   v178 = array.len v176
   v179 = const 0
   v180 = icmp.slt v177, v179
-  br v180, b12, b13
+  jump b13
 b12:
   v181 = iadd.nsw v177, v178
   jump b14(v181)
@@ -294,7 +294,7 @@ b17(v187: Tagged):
   v190 = array.len v176
   v191 = const 0
   v192 = icmp.slt v189, v191
-  br v192, b18, b19
+  jump b19
 b18:
   v193 = iadd.nsw v189, v190
   jump b20(v193)

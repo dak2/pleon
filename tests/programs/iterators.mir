@@ -120,7 +120,7 @@ b23:
   v64 = const 2
   v65 = const 0
   v66 = icmp.eq v64, v65
-  br v66, b25, b26
+  jump b26
 b24:
   call.runtime puts_array(v58)
   v74 = const 0

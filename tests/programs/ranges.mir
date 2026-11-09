@@ -55,7 +55,7 @@ b14:
   jump b15(v22)
 b15(v24: I64):
   v25 = icmp.sle v24, v23
-  br v25, b16, b17
+  jump b17
 b16:
   call.runtime puts_i64(v24)
   v26 = icmp.eq v24, v23
@@ -74,21 +74,21 @@ b20:
   v31 = const 3
   v32 = const 0
   v33 = icmp.sle v31, v32
-  br v33, b21, b22
+  jump b22
 b21:
   v34 = const s2
   call.runtime step_error(v31, v34)
   unreachable
 b22:
   v35 = icmp.sle v29, v30
-  br v35, b23, b24
+  jump b23
 b23:
   jump b25(v29)
 b24:
   jump b31
 b25(v36: I64):
   v37 = const true
-  br v37, b26, b27
+  jump b26
 b26:
   call.runtime puts_i64(v36)
   v38 = isub.wrap v30, v36
@@ -260,7 +260,7 @@ b50(v126: I64):
   v136 = const 1
   v137 = const 4
   v138 = icmp.slt v137, v136
-  br v138, b51, b52
+  jump b52
 b51:
   v139 = const 0
   jump b54(v139)
@@ -443,7 +443,7 @@ b81:
   v226 = const 5
   v227 = const 0
   v228 = icmp.sle v226, v227
-  br v228, b83, b84
+  jump b84
 b82:
   v224 = const s22
   call.runtime integer_overflow(v224)
@@ -454,14 +454,14 @@ b83:
   unreachable
 b84:
   v230 = icmp.sle v225, v222
-  br v230, b85, b86
+  jump b85
 b85:
   jump b87(v225)
 b86:
   jump b93
 b87(v231: I64):
   v232 = const true
-  br v232, b88, b89
+  jump b88
 b88:
   call.runtime puts_i64(v231)
   v233 = isub.wrap v222, v231
@@ -482,7 +482,7 @@ b93:
   v239 = const 4
   v240 = const 0
   v241 = icmp.sle v239, v240
-  br v241, b95, b96
+  jump b96
 b94:
   v237 = const s24
   call.runtime integer_overflow(v237)
@@ -493,14 +493,14 @@ b95:
   unreachable
 b96:
   v243 = icmp.sle v238, v222
-  br v243, b97, b98
+  jump b97
 b97:
   jump b99(v238)
 b98:
   jump b105
 b99(v244: I64):
   v245 = const true
-  br v245, b100, b101
+  jump b100
 b100:
   call.runtime puts_i64(v244)
   v246 = isub.wrap v222, v244

@@ -262,7 +262,7 @@ b28(v81: Tagged):
   v159 = call.runtime array_eq(v147, v158)
   call.runtime puts_bool(v159)
   v160 = const 1
-  v161 = box.int v160
+  v161 = box.int v160 fixnum
   v162 = const nil
   v163 = const 2
   v164 = const 5
@@ -270,7 +270,7 @@ b28(v81: Tagged):
   array.init v165, 0, v161
   array.init v165, 1, v162
   v166 = const 1
-  v167 = box.int v166
+  v167 = box.int v166 fixnum
   v168 = const nil
   v169 = const 2
   v170 = const 5
@@ -287,7 +287,7 @@ b29(v175: I64, v176: Tagged):
   v178 = icmp.slt v175, v177
   br v178, b30, b31
 b30:
-  v179 = box.int v175
+  v179 = box.int v175 fixnum
   v180 = const 1
   v182 = iadd.nsw v175, v180 nuw
   jump b29(v182, v179)

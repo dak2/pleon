@@ -10,6 +10,49 @@ const ADD: fn(i128, i128) -> i128 = |x, y| x + y;
 const SUB: fn(i128, i128) -> i128 = |x, y| x - y;
 const MUL: fn(i128, i128) -> i128 = |x, y| x * y;
 
+// Not a range bound: a tagged word's low bit is what makes it a fixnum.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Parity {
+    Unreached,
+    Even,
+    Odd,
+    Any,
+}
+
+impl Parity {
+    fn of(n: i64) -> Self {
+        if n & 1 == 0 {
+            Parity::Even
+        } else {
+            Parity::Odd
+        }
+    }
+
+    fn join(self, o: Parity) -> Parity {
+        match (self, o) {
+            (Parity::Unreached, x) | (x, Parity::Unreached) => x,
+            (a, b) if a == b => a,
+            _ => Parity::Any,
+        }
+    }
+
+    fn known(self) -> Option<bool> {
+        match self {
+            Parity::Even => Some(false),
+            Parity::Odd => Some(true),
+            _ => None,
+        }
+    }
+
+    fn from_bit(odd: Option<bool>) -> Self {
+        match odd {
+            Some(true) => Parity::Odd,
+            Some(false) => Parity::Even,
+            None => Parity::Any,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Range {
     lo: i64,
@@ -44,6 +87,17 @@ impl Range {
 
     fn nonneg(self) -> bool {
         self.lo >= 0
+    }
+
+    fn fixnum(self) -> bool {
+        !self.is_empty() && self.lo >= pleon_abi::FIXNUM_MIN && self.hi <= pleon_abi::FIXNUM_MAX
+    }
+
+    fn truth(self) -> (bool, bool) {
+        if self.is_empty() {
+            return (false, false);
+        }
+        (self.lo != 0 || self.hi != 0, self.lo <= 0 && 0 <= self.hi)
     }
 
     fn clamp(wide: Option<(i128, i128)>) -> Range {
@@ -94,6 +148,27 @@ struct Guard {
     op: CmpOp,
     a: Value,
     b: Value,
+    // Not always the branch's own compare: a fast/slow join passes it as a
+    // block param, and it holds only while that edge is the one feasible entry.
+    via: Option<(u32, Edge)>,
+}
+
+type Edge = (u32, u32, u8);
+type Cmp = (CmpOp, Value, Value);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Int(Value),
+    Word(Value),
+}
+
+impl Key {
+    fn slot(self) -> usize {
+        match self {
+            Key::Int(v) => v.0 as usize * 2,
+            Key::Word(v) => v.0 as usize * 2 + 1,
+        }
+    }
 }
 
 fn negate(op: CmpOp) -> Option<CmpOp> {
@@ -113,43 +188,129 @@ struct Rewrites {
     proven: Vec<(usize, usize, Inst)>,
     nuw: Vec<Value>,
     plain_rem: Vec<Value>,
+    fixnums: Vec<Value>,
+}
+
+fn compare(op: CmpOp, a: Range, b: Range) -> Range {
+    if a.is_empty() || b.is_empty() {
+        return Range::EMPTY;
+    }
+    let decided = match op {
+        CmpOp::Lt => (a.hi < b.lo, a.lo >= b.hi),
+        CmpOp::Le => (a.hi <= b.lo, a.lo > b.hi),
+        CmpOp::Gt => (a.lo > b.hi, a.hi <= b.lo),
+        CmpOp::Ge => (a.lo >= b.hi, a.hi < b.lo),
+        CmpOp::Eq => (a.lo == a.hi && a == b, a.hi < b.lo || b.hi < a.lo),
+        CmpOp::Ne => (a.hi < b.lo || b.hi < a.lo, a.lo == a.hi && a == b),
+        CmpOp::Ult if a.nonneg() && b.nonneg() => (a.hi < b.lo, a.lo >= b.hi),
+        CmpOp::Ult => (false, false),
+    };
+    match decided {
+        (true, _) => Range::new(1, 1),
+        (_, true) => Range::new(0, 0),
+        _ => Range::new(0, 1),
+    }
+}
+
+fn arith_parity(a: Parity, b: Parity) -> Parity {
+    match (a.known(), b.known()) {
+        _ if a == Parity::Unreached || b == Parity::Unreached => Parity::Unreached,
+        (Some(x), Some(y)) => Parity::from_bit(Some(x ^ y)),
+        _ => Parity::Any,
+    }
 }
 
 struct Analysis<'f> {
     f: &'f Function,
     dom: Dominators,
     ranges: Vec<Range>,
+    parity: Vec<Parity>,
+    reach: Vec<bool>,
+    incoming: Vec<Vec<(Edge, &'f [Value])>>,
     guards: Vec<Guard>,
-    by_value: Vec<Vec<u32>>,
-    keys: Vec<Value>,
+    by_key: Vec<Vec<u32>>,
+    keys: Vec<Key>,
     thresholds: Vec<i64>,
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
     header: Vec<bool>,
-    incoming: Vec<Vec<(u32, &'f [Value])>>,
 }
 
 impl Analysis<'_> {
     fn tracked(&self, v: Value) -> bool {
-        self.f.repr(v) == Repr::I64
+        matches!(self.f.repr(v), Repr::I64 | Repr::I8 | Repr::Tagged)
     }
 
-    // Not each `unbox.int` alone: a nilable local unboxes once per use, and a
+    // Not each `unbox.int` or tag word alone: a local unboxes once per use, and a
     // guard on one use must reach the others.
-    fn key(&self, v: Value) -> Value {
+    fn key(&self, v: Value) -> Key {
         self.keys[v.0 as usize]
+    }
+
+    fn range(&self, v: Value) -> Range {
+        if self.tracked(v) {
+            self.ranges[v.0 as usize]
+        } else {
+            Range::FULL
+        }
+    }
+
+    fn par(&self, v: Value) -> Parity {
+        if self.tracked(v) {
+            self.parity[v.0 as usize]
+        } else {
+            Parity::Any
+        }
+    }
+
+    fn feasible(&self, edge: Edge) -> bool {
+        self.feasible_via(edge, true)
+    }
+
+    fn feasible_via(&self, (src, j, k): Edge, via: bool) -> bool {
+        if !self.reach[src as usize] {
+            return false;
+        }
+        let inst = &self.f.blocks[src as usize].insts[j as usize];
+        let at = |v| self.at_via(src, v, via);
+        match *inst {
+            Inst::Branch { cond, .. } => {
+                let (may_true, may_false) = at(cond).truth();
+                if k == 0 { may_true } else { may_false }
+            }
+            Inst::IAddOvf { a, b, .. } => !fits(Range::corners(at(a), at(b), |x, y| x + y)),
+            Inst::ISubOvf { a, b, .. } => !fits(Range::corners(at(a), at(b), |x, y| x - y)),
+            Inst::IMulOvf { a, b, .. } => !fits(Range::corners(at(a), at(b), |x, y| x * y)),
+            _ => true,
+        }
+    }
+
+    fn active(&self, g: &Guard) -> bool {
+        let Some((block, edge)) = g.via else {
+            return true;
+        };
+        let mut live = (self.incoming[block as usize].iter())
+            .map(|&(e, _)| e)
+            .filter(|&e| self.feasible_via(e, false));
+        live.next() == Some(edge) && live.next().is_none()
     }
 
     // Not the other operand refined too: one level keeps `at` linear in the guards on `v`.
     fn at(&self, block: u32, v: Value) -> Range {
-        let mut r = self.ranges[v.0 as usize];
+        self.at_via(block, v, true)
+    }
+
+    // Not `active` guards inside `active`: they would recurse through loop back
+    // edges, and ignoring them only widens a range.
+    fn at_via(&self, block: u32, v: Value, via: bool) -> Range {
+        let mut r = self.range(v);
         let k = self.key(v);
-        for &g in &self.by_value[k.0 as usize] {
-            let g = self.guards[g as usize];
-            if !self.dom.dominates(g.target, block) {
+        for &g in &self.by_key[k.slot()] {
+            let g = &self.guards[g as usize];
+            if !self.dom.dominates(g.target, block) || g.via.is_some() && !(via && self.active(g)) {
                 continue;
             }
-            let (ra, rb) = (self.ranges[g.a.0 as usize], self.ranges[g.b.0 as usize]);
+            let (ra, rb) = (self.range(g.a), self.range(g.b));
             if k == self.key(g.a) {
                 r = r.meet(match g.op {
                     CmpOp::Lt => Range::new(i64::MIN, rb.hi.saturating_sub(1)),
@@ -175,33 +336,53 @@ impl Analysis<'_> {
         r
     }
 
-    fn eval(&self, block: u32, inst: &Inst) -> Range {
+    fn eval(&self, block: u32, inst: &Inst) -> (Range, Parity) {
         let at = |v| self.at(block, v);
+        let any = |r: Range| {
+            let p = if r.is_empty() {
+                Parity::Unreached
+            } else if r.lo == r.hi {
+                Parity::of(r.lo)
+            } else {
+                Parity::Any
+            };
+            (r, p)
+        };
         match *inst {
-            Inst::ConstInt { val, .. } => Range::new(val, val),
-            Inst::IAddNsw { a, b, .. } | Inst::IAddOvf { a, b, .. } => {
-                Range::clamp(Range::corners(at(a), at(b), |x, y| x + y))
-            }
-            Inst::ISubNsw { a, b, .. } | Inst::ISubOvf { a, b, .. } => {
-                Range::clamp(Range::corners(at(a), at(b), |x, y| x - y))
-            }
+            Inst::ConstInt { val, .. } => any(Range::new(val, val)),
+            Inst::ConstBool { val, .. } => any(Range::new(val as i64, val as i64)),
+            Inst::IAddNsw { a, b, .. } | Inst::IAddOvf { a, b, .. } => (
+                Range::clamp(Range::corners(at(a), at(b), |x, y| x + y)),
+                arith_parity(self.par(a), self.par(b)),
+            ),
+            Inst::ISubNsw { a, b, .. } | Inst::ISubOvf { a, b, .. } => (
+                Range::clamp(Range::corners(at(a), at(b), |x, y| x - y)),
+                arith_parity(self.par(a), self.par(b)),
+            ),
             Inst::IMulNsw { a, b, .. } | Inst::IMulOvf { a, b, .. } => {
-                Range::clamp(Range::corners(at(a), at(b), |x, y| x * y))
+                let (pa, pb) = (self.par(a), self.par(b));
+                let p = match (pa.known(), pb.known()) {
+                    _ if pa == Parity::Unreached || pb == Parity::Unreached => Parity::Unreached,
+                    (Some(false), _) | (_, Some(false)) => Parity::Even,
+                    (Some(true), Some(true)) => Parity::Odd,
+                    _ => Parity::Any,
+                };
+                (Range::clamp(Range::corners(at(a), at(b), |x, y| x * y)), p)
             }
             Inst::IDivOvf { a, b, .. } => {
                 let (ra, rb) = (at(a), at(b));
-                if rb.lo > 0 || rb.hi < 0 {
+                any(if rb.lo > 0 || rb.hi < 0 {
                     Range::clamp(Range::corners(ra, rb, floor_div))
                 } else if ra.is_empty() || rb.is_empty() {
                     Range::EMPTY
                 } else {
                     let m = magnitude(ra);
                     Range::clamp(Some((-m, m)))
-                }
+                })
             }
             Inst::IMod { a, b, .. } => {
                 let (ra, rb) = (at(a), at(b));
-                if ra.is_empty() || rb.is_empty() {
+                any(if ra.is_empty() || rb.is_empty() {
                     Range::EMPTY
                 } else if rb.lo > 0 {
                     let hi = rb.hi - 1;
@@ -212,14 +393,21 @@ impl Analysis<'_> {
                 } else {
                     let m = magnitude(rb) - 1;
                     Range::clamp(Some((-m, m)))
-                }
+                })
             }
             Inst::IBit { op, a, b, .. } => {
                 let (ra, rb) = (at(a), at(b));
                 if ra.is_empty() || rb.is_empty() {
-                    return Range::EMPTY;
+                    return (Range::EMPTY, Parity::Unreached);
                 }
-                match op {
+                let (pa, pb) = (self.par(a).known(), self.par(b).known());
+                let one = Range::new(1, 1);
+                let r = match op {
+                    BitOp::And if ra == one && pb.is_some() || rb == one && pa.is_some() => {
+                        let odd = if ra == one { pb } else { pa };
+                        let bit = i64::from(odd == Some(true));
+                        Range::new(bit, bit)
+                    }
                     BitOp::And if ra.nonneg() && rb.nonneg() => Range::new(0, ra.hi.min(rb.hi)),
                     BitOp::And if ra.nonneg() => Range::new(0, ra.hi),
                     BitOp::And if rb.nonneg() => Range::new(0, rb.hi),
@@ -227,33 +415,82 @@ impl Analysis<'_> {
                         Range::new(0, below_pow2(ra.hi.max(rb.hi)))
                     }
                     _ => Range::FULL,
-                }
+                };
+                let p = match op {
+                    BitOp::And => match (pa, pb) {
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        (Some(true), Some(true)) => Some(true),
+                        _ => None,
+                    },
+                    BitOp::Or => match (pa, pb) {
+                        (Some(true), _) | (_, Some(true)) => Some(true),
+                        (Some(false), Some(false)) => Some(false),
+                        _ => None,
+                    },
+                    BitOp::Xor => pa.zip(pb).map(|(x, y)| x ^ y),
+                    BitOp::Sar => None,
+                };
+                (r, Parity::from_bit(p))
             }
             Inst::IShift {
                 left: false, a, b, ..
             } => {
                 let (ra, rb) = (at(a), at(b));
-                match rb {
+                any(match rb {
                     _ if ra.is_empty() || rb.is_empty() => Range::EMPTY,
                     Range { lo, hi } if lo == hi && (0..64).contains(&lo) => {
                         Range::new(ra.lo >> lo, ra.hi >> lo)
                     }
                     _ => Range::FULL,
+                })
+            }
+            Inst::ICmp { op, a, b, .. } => any(compare(op, at(a), at(b))),
+            Inst::BNot { a, .. } => {
+                let r = at(a);
+                any(if r.is_empty() {
+                    r
+                } else {
+                    Range::new(1 - r.hi.min(1), 1 - r.lo.max(0))
+                })
+            }
+            Inst::Select { a, b, .. } => (at(a).join(at(b)), self.par(a).join(self.par(b))),
+            Inst::Retag { dst, val } => {
+                let (to, from) = (self.f.repr(dst), self.f.repr(val));
+                let r = at(val);
+                match (to, from, self.par(val)) {
+                    _ if r.is_empty() => (Range::EMPTY, Parity::Unreached),
+                    (Repr::I64, Repr::Tagged, _) if r.fixnum() => {
+                        (Range::new(2 * r.lo + 1, 2 * r.hi + 1), Parity::Odd)
+                    }
+                    (Repr::Tagged, Repr::I64, Parity::Odd) => any(Range::new(
+                        r.lo.saturating_sub(1) >> 1,
+                        r.hi.saturating_sub(1) >> 1,
+                    )),
+                    _ => (Range::FULL, Parity::Any),
                 }
             }
-            Inst::Select { a, b, .. } => at(a).join(at(b)),
+            Inst::Box {
+                val,
+                from: Boxed::Int,
+                ..
+            } => any(at(val)),
             Inst::Unbox {
                 val,
                 to: Boxed::Int,
                 ..
-            } if self.bytes.contains(&val) => Range::new(0, 255),
-            Inst::ArrayLen { .. } | Inst::HashLen { .. } => Range::new(0, MAX_LEN),
-            Inst::CallRuntime { func, .. } => match func {
+            } if self.bytes.contains(&val) => any(Range::new(0, 255)),
+            Inst::Unbox {
+                val,
+                to: Boxed::Int,
+                ..
+            } => any(at(val)),
+            Inst::ArrayLen { .. } | Inst::HashLen { .. } => any(Range::new(0, MAX_LEN)),
+            Inst::CallRuntime { func, .. } => any(match func {
                 RuntimeFn::StrLength | RuntimeFn::StrBytesize => Range::new(0, MAX_LEN),
                 RuntimeFn::StrGetbyteFetch => Range::new(0, 255),
                 _ => Range::FULL,
-            },
-            _ => Range::FULL,
+            }),
+            _ => (Range::FULL, Parity::Any),
         }
     }
 
@@ -276,13 +513,17 @@ impl Analysis<'_> {
         Range::new(lo, hi)
     }
 
-    fn param_in(&self, block: u32, index: usize) -> Range {
-        (self.incoming[block as usize].iter()).fold(Range::EMPTY, |acc, &(src, args)| {
-            match args.get(index) {
-                Some(&arg) => acc.join(self.at(src, arg)),
-                None => acc,
+    fn param_in(&self, block: u32, index: usize) -> (Range, Parity) {
+        let mut acc = (Range::EMPTY, Parity::Unreached);
+        for &(edge, args) in &self.incoming[block as usize] {
+            if !self.feasible(edge) {
+                continue;
             }
-        })
+            if let Some(&arg) = args.get(index) {
+                acc = (acc.0.join(self.at(edge.0, arg)), acc.1.join(self.par(arg)));
+            }
+        }
+        acc
     }
 
     fn pass(&mut self, widen: bool) -> bool {
@@ -290,14 +531,22 @@ impl Analysis<'_> {
         let mut changed = false;
         for k in 0..self.order.len() {
             let b = self.order[k];
+            if b != 0 && !self.reach[b as usize] {
+                let entered = (self.incoming[b as usize].iter()).any(|&(e, _)| self.feasible(e));
+                if !entered {
+                    continue;
+                }
+                self.reach[b as usize] = true;
+                changed = true;
+            }
             let block = &f.blocks[b as usize];
             if b != 0 {
                 for (i, &p) in block.params.iter().enumerate() {
                     if !self.tracked(p) {
                         continue;
                     }
-                    let new = self.param_in(b, i);
-                    let old = self.ranges[p.0 as usize];
+                    let (new, par) = self.param_in(b, i);
+                    let (old, old_par) = (self.ranges[p.0 as usize], self.parity[p.0 as usize]);
                     let next = if widen && self.header[b as usize] {
                         self.widen(old, old.join(new))
                     } else if widen {
@@ -305,19 +554,23 @@ impl Analysis<'_> {
                     } else {
                         new
                     };
-                    changed |= next != old;
+                    let par = if widen { old_par.join(par) } else { par };
+                    changed |= next != old || par != old_par;
                     self.ranges[p.0 as usize] = next;
+                    self.parity[p.0 as usize] = par;
                 }
             }
             for inst in &block.insts {
                 let Some(dst) = inst.dst().filter(|&d| self.tracked(d)) else {
                     continue;
                 };
-                let new = self.eval(b, inst);
-                let old = self.ranges[dst.0 as usize];
+                let (new, par) = self.eval(b, inst);
+                let (old, old_par) = (self.ranges[dst.0 as usize], self.parity[dst.0 as usize]);
                 let next = if widen { old.join(new) } else { new };
-                changed |= next != old;
+                let par = if widen { old_par.join(par) } else { par };
+                changed |= next != old || par != old_par;
                 self.ranges[dst.0 as usize] = next;
+                self.parity[dst.0 as usize] = par;
             }
         }
         changed
@@ -338,8 +591,17 @@ impl Analysis<'_> {
     fn rewrites(&self) -> Rewrites {
         let mut out = Rewrites::default();
         for (i, block) in self.f.blocks.iter().enumerate() {
+            if !self.reach[i] {
+                continue;
+            }
             let at = |v| self.at(i as u32, v);
             for (j, inst) in block.insts.iter().enumerate() {
+                if let Some(dst) = inst.dst()
+                    && self.f.repr(dst) == Repr::Tagged
+                    && self.range(dst).fixnum()
+                {
+                    out.fixnums.push(dst);
+                }
                 let (dst, a, b, nsw, op) = match *inst {
                     Inst::IAddNsw { dst, a, b } => (dst, a, b, None, ADD),
                     Inst::ISubNsw { dst, a, b } => (dst, a, b, None, SUB),
@@ -359,6 +621,27 @@ impl Analysis<'_> {
                         }
                         continue;
                     }
+                    Inst::Branch {
+                        ref then_,
+                        ref else_,
+                        ..
+                    } => {
+                        let edge = |k| (i as u32, j as u32, k);
+                        let taken = match (self.feasible(edge(0)), self.feasible(edge(1))) {
+                            (true, false) => then_,
+                            (false, true) => else_,
+                            _ => continue,
+                        };
+                        out.proven.push((
+                            i,
+                            j,
+                            Inst::Jump {
+                                target: taken.0,
+                                args: taken.1.clone(),
+                            },
+                        ));
+                        continue;
+                    }
                     _ => continue,
                 };
                 if let Some(nsw) = nsw {
@@ -372,6 +655,10 @@ impl Analysis<'_> {
                     out.nuw.push(dst);
                 }
             }
+            out.fixnums.extend(
+                (block.params.iter())
+                    .filter(|&&p| self.f.repr(p) == Repr::Tagged && self.range(p).fixnum()),
+            );
         }
         out
     }
@@ -379,7 +666,8 @@ impl Analysis<'_> {
 
 impl Function {
     // Not LLVM's job: it cannot see that a loop bound is a length or that `% n`
-    // bounds an accumulator, so an `ovf` op it keeps also blocks vectorizing.
+    // bounds an accumulator, so an `ovf` op it keeps also blocks vectorizing,
+    // and a fixnum test it keeps leaves a collecting call in the loop.
     pub(super) fn eliminate_checks(&mut self) {
         let n = self.blocks.len();
         let edges = || {
@@ -388,12 +676,13 @@ impl Function {
                     .map(move |(t, _)| (i as u32, t.0))
             })
         };
-        if !self.blocks.iter().flat_map(|b| &b.insts).any(|i| {
+        let checks = |i: &Inst| {
             matches!(
                 i,
                 Inst::IAddOvf { .. } | Inst::ISubOvf { .. } | Inst::IMulOvf { .. }
-            )
-        }) {
+            ) || matches!(i, Inst::Retag { dst, .. } if self.repr(*dst) == Repr::Tagged)
+        };
+        if !self.blocks.iter().flat_map(|b| &b.insts).any(checks) {
             return;
         }
         let succ = Graph::from_edges(n, edges());
@@ -403,17 +692,17 @@ impl Function {
         for (_, t) in edges() {
             entries[t as usize] += 1;
         }
-        let mut incoming: Vec<Vec<(u32, &[Value])>> = vec![Vec::new(); n];
+        let mut incoming: Vec<Vec<(Edge, &[Value])>> = vec![Vec::new(); n];
         let mut header = vec![false; n];
         for (i, b) in self.blocks.iter().enumerate() {
-            for inst in &b.insts {
-                for (t, args) in inst.successors() {
-                    incoming[t.0 as usize].push((i as u32, args));
+            for (j, inst) in b.insts.iter().enumerate() {
+                for (k, (t, args)) in inst.successors().enumerate() {
+                    incoming[t.0 as usize].push(((i as u32, j as u32, k as u8), args));
                     header[t.0 as usize] |= dom.dominates(t.0, i as u32);
                 }
             }
         }
-        let defs: FxHashMap<Value, (CmpOp, Value, Value)> = (self.blocks.iter())
+        let defs: FxHashMap<Value, Cmp> = (self.blocks.iter())
             .flat_map(|b| &b.insts)
             .filter_map(|inst| match *inst {
                 Inst::ICmp { dst, op, a, b } if self.repr(a) == Repr::I64 => {
@@ -423,46 +712,63 @@ impl Function {
             })
             .collect();
         let mut guards = Vec::new();
-        for b in &self.blocks {
+        for (p, b) in self.blocks.iter().enumerate() {
             let Some(Inst::Branch { cond, then_, else_ }) = b.insts.last() else {
-                continue;
-            };
-            let Some(&(op, x, y)) = defs.get(cond) else {
                 continue;
             };
             if then_.0 == else_.0 {
                 continue;
             }
-            for (target, op) in [(then_.0, Some(op)), (else_.0, negate(op))] {
-                if let Some(op) = op
-                    && entries[target.0 as usize] == 1
-                {
-                    guards.push(Guard {
-                        target: target.0,
-                        op,
-                        a: x,
-                        b: y,
-                    });
+            let mut cmps: Vec<(Cmp, Option<(u32, Edge)>)> = Vec::new();
+            if let Some(&c) = defs.get(cond) {
+                cmps.push((c, None));
+            } else if let Some(i) = b.params.iter().position(|v| v == cond) {
+                for &(e, args) in &incoming[p] {
+                    if let Some(&c) = args.get(i).and_then(|a| defs.get(a)) {
+                        cmps.push((c, Some((p as u32, e))));
+                    }
+                }
+            }
+            for ((op, a, b), via) in cmps {
+                for (target, op) in [(then_.0, Some(op)), (else_.0, negate(op))] {
+                    if let Some(op) = op
+                        && entries[target.0 as usize] == 1
+                    {
+                        guards.push(Guard {
+                            target: target.0,
+                            op,
+                            a,
+                            b,
+                            via,
+                        });
+                    }
                 }
             }
         }
-        let mut keys: Vec<Value> = (0..self.value_reprs.len() as u32).map(Value).collect();
+        let mut keys: Vec<Key> = (0..self.value_reprs.len() as u32)
+            .map(|v| Key::Int(Value(v)))
+            .collect();
         for inst in self.blocks.iter().flat_map(|b| &b.insts) {
-            if let Inst::Unbox {
-                dst,
-                val,
-                to: Boxed::Int,
-            } = *inst
-            {
-                keys[dst.0 as usize] = val;
+            match *inst {
+                Inst::Unbox {
+                    dst,
+                    val,
+                    to: Boxed::Int,
+                } => keys[dst.0 as usize] = Key::Int(val),
+                Inst::Retag { dst, val }
+                    if self.repr(dst) == Repr::I64 && self.repr(val) == Repr::Tagged =>
+                {
+                    keys[dst.0 as usize] = Key::Word(val)
+                }
+                _ => {}
             }
         }
         let key = |v: Value| keys[v.0 as usize];
-        let mut by_value: Vec<Vec<u32>> = vec![Vec::new(); keys.len()];
+        let mut by_key: Vec<Vec<u32>> = vec![Vec::new(); keys.len() * 2];
         for (i, g) in guards.iter().enumerate() {
-            by_value[key(g.a).0 as usize].push(i as u32);
+            by_key[key(g.a).slot()].push(i as u32);
             if key(g.b) != key(g.a) {
-                by_value[key(g.b).0 as usize].push(i as u32);
+                by_key[key(g.b).slot()].push(i as u32);
             }
         }
         let mut thresholds: Vec<i64> = (self.blocks.iter())
@@ -473,12 +779,14 @@ impl Function {
             })
             .chain([
                 i64::MIN,
+                pleon_abi::FIXNUM_MIN,
                 -(1 << 31),
                 -1,
                 0,
                 1,
                 (1 << 31) - 1,
                 MAX_LEN,
+                pleon_abi::FIXNUM_MAX,
                 i64::MAX,
             ])
             .collect();
@@ -496,12 +804,17 @@ impl Function {
                 _ => None,
             })
             .collect();
+        let values = self.value_reprs.len();
+        let mut reach = vec![false; n];
+        reach[0] = true;
         let mut cx = Analysis {
             f: self,
             dom,
-            ranges: vec![Range::EMPTY; self.value_reprs.len()],
+            ranges: vec![Range::EMPTY; values],
+            parity: vec![Parity::Unreached; values],
+            reach,
             guards,
-            by_value,
+            by_key,
             keys,
             thresholds,
             bytes,
@@ -511,6 +824,7 @@ impl Function {
         };
         for &p in &self.blocks[0].params {
             cx.ranges[p.0 as usize] = Range::FULL;
+            cx.parity[p.0 as usize] = Parity::Any;
         }
         if !cx.solve() {
             return;
@@ -521,5 +835,6 @@ impl Function {
         }
         self.nuw.extend(rewrites.nuw);
         self.plain_rem.extend(rewrites.plain_rem);
+        self.fixnums.extend(rewrites.fixnums);
     }
 }

@@ -116,7 +116,7 @@ b23:
   v55 = const 0
   v56 = const 0
   v57 = icmp.eq v55, v56
-  br v57, b24, b26
+  jump b24
 b24:
   v58 = const s4
   jump b29

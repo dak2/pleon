@@ -22,7 +22,7 @@ b3(v10: Tagged):
   v13 = const 0
   v14 = const 0
   v15 = icmp.slt v12, v14
-  br v15, b4, b5
+  jump b5
 b4:
   v16 = const s0
   call.runtime negative_size(v16)
@@ -33,7 +33,7 @@ b5:
   jump b6(v14)
 b6(v19: I64):
   v20 = icmp.slt v19, v12
-  br v20, b7, b8
+  jump b8
 b7:
   data.set v18, v19, v13
   v21 = const 1

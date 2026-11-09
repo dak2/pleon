@@ -256,7 +256,7 @@ b57:
   unreachable
 b58:
   v175 = const true
-  br v175, b59, b60
+  jump b59
 b59:
   v176 = const 1
   v178 = iadd.ovf v167, v176 else b61

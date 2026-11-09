@@ -1843,6 +1843,8 @@ pub struct Function {
     pub cold: FxHashSet<BlockId>,
     pub nuw: FxHashSet<Value>,
     pub plain_rem: FxHashSet<Value>,
+    // Not rooted or heap-boxed: a proven fixnum is only a tag.
+    pub fixnums: FxHashSet<Value>,
     pub quiet_callees: Arc<[bool]>,
     int_joins: Vec<BlockId>,
     below_facts: Vec<BelowFact>,
@@ -2391,16 +2393,19 @@ impl Function {
         let n = self.value_reprs.len();
         let order = self.reverse_postorder();
         let live_in = self.live_in_sets(&order);
-        let mut statics = ValueSet::new(n);
+        let mut unrooted = ValueSet::new(n);
         for block in &self.blocks {
             for inst in &block.insts {
                 if let Inst::ConstStr { dst, .. }
                 | Inst::ConstSym { dst, .. }
                 | Inst::ConstMeta { dst, .. } = inst
                 {
-                    statics.insert(dst.0);
+                    unrooted.insert(dst.0);
                 }
             }
+        }
+        for v in &self.fixnums {
+            unrooted.insert(v.0);
         }
         let mut roots = vec![false; n];
         for &b in &order {
@@ -2413,12 +2418,13 @@ impl Function {
                         .unwrap_or(false),
                     _ => false,
                 };
-                if quiet || !may_collect(inst) {
+                let tag_only = matches!(inst, Inst::Box { dst, .. } if self.fixnums.contains(dst));
+                if quiet || tag_only || !may_collect(inst) {
                     return;
                 }
                 for v in live.iter() {
-                    // Not rooted: static objects never move or die, as the GC is non-moving.
-                    if statics.contains(v) {
+                    // Not rooted: static objects never move or die, as the GC is non-moving, and a fixnum is no object.
+                    if unrooted.contains(v) {
                         continue;
                     }
                     if self.value_reprs[v as usize].pointers() > 0 {
@@ -3490,6 +3496,7 @@ impl fmt::Display for Function {
                 match inst.dst() {
                     Some(d) if self.nuw.contains(&d) => writeln!(f, "  {inst} nuw")?,
                     Some(d) if self.plain_rem.contains(&d) => writeln!(f, "  {inst} plain")?,
+                    Some(d) if self.fixnums.contains(&d) => writeln!(f, "  {inst} fixnum")?,
                     _ => writeln!(f, "  {inst}")?,
                 }
             }

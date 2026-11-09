@@ -41,7 +41,7 @@ b7:
   v36 = array.len v2
   v37 = const 0
   v38 = icmp.slt v35, v37
-  br v38, b15, b16
+  jump b16
 b8:
   v19 = array.get v2, v17
   call.runtime array_shift(v2)
@@ -93,7 +93,7 @@ b20(v45: Tagged):
   v47 = array.len v2
   v48 = const 0
   v49 = icmp.slt v46, v48
-  br v49, b21, b22
+  jump b21
 b21:
   v50 = iadd.nsw v46, v47
   jump b23(v50)

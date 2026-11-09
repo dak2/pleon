@@ -2149,6 +2149,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             },
             Inst::Box { dst, val, from } => {
                 let v = match from {
+                    Boxed::Int if self.f.fixnums.contains(dst) => {
+                        let n = self.int(*val)?;
+                        let bd = self.b();
+                        let shifted = bd.build_int_nsw_add(n, n, "").map_err(err)?;
+                        bd.build_or(shifted, i64t.const_int(TAG_INT, false), "")
+                            .map_err(err)?
+                    }
                     Boxed::Int => self.box_int(*val)?,
                     Boxed::Float => self.box_float(*val)?,
                     Boxed::Bool => {

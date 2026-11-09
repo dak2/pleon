@@ -77,10 +77,10 @@ fn narrow_after_write {
 b0:
   v0 = const nil
   v1 = const 5
-  v2 = box.int v1
+  v2 = box.int v1 fixnum
   v3 = unbox.int v2
   v4 = const 1
-  v6 = iadd.ovf v3, v4 else b1
+  v6 = iadd.nsw v3, v4 nuw
   call.runtime puts_i64(v6)
   ret
 b1:
