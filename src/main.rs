@@ -153,7 +153,7 @@ fn main() -> ExitCode {
             .and_then(|program| {
                 let analysis = check_program(&program)?;
                 // Not left to codegen: `check` never reaches it.
-                lower_all(&program, &analysis)
+                lower_all(&program, &analysis, OptLevel::Debug)
                     .iter()
                     .try_for_each(|u| validate(u))?;
                 Ok(ExitCode::SUCCESS)
@@ -674,23 +674,33 @@ fn unit_key(
     h.finish()
 }
 
-fn lower(source: &Source, checked: &check::Checked, rescue: bool) -> Vec<mir::Function> {
+fn lower(
+    source: &Source,
+    checked: &check::Checked,
+    rescue: bool,
+    opt: OptLevel,
+) -> Vec<mir::Function> {
     let name = codegen::unit_symbol(&path_str(&source.rel));
-    mir::lower_unit(
+    let mut funcs = mir::lower_unit(
         &source.unit,
         checked,
         &name,
         &source.origin,
         rescue,
         method_symbol,
-    )
+    );
+    // Not in debug builds: a continuation doubles the code LLVM sees for little gain.
+    if opt == OptLevel::Release && types::int_promote() {
+        mir::speculate(&mut funcs);
+    }
+    funcs
 }
 
-fn lower_all(program: &Program, analysis: &Analysis) -> Vec<Vec<mir::Function>> {
+fn lower_all(program: &Program, analysis: &Analysis, opt: OptLevel) -> Vec<Vec<mir::Function>> {
     let rescue = analysis.program.shared.rescue;
     timing::stage("lower", || {
         (program.units.iter().zip(&analysis.checked))
-            .map(|(s, c)| lower(s, c, rescue))
+            .map(|(s, c)| lower(s, c, rescue, opt))
             .collect()
     })
 }
@@ -873,7 +883,7 @@ fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Fai
 
 fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
     let (program, analysis) = check_entry(target, output)?;
-    let units = lower_all(&program, &analysis);
+    let units = lower_all(&program, &analysis, opt);
     match kind {
         Emit::Mir => {
             units.iter().try_for_each(|u| validate(u))?;
@@ -938,7 +948,7 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
     }
     let lowered: Vec<Vec<mir::Function>> = timing::stage("lower", || {
         (todo.iter())
-            .map(|&(i, ..)| lower(&program.units[i], &analysis.checked[i], shared.rescue))
+            .map(|&(i, ..)| lower(&program.units[i], &analysis.checked[i], shared.rescue, opt))
             .collect()
     });
     for (&(i, ..), funcs) in todo.iter().zip(&lowered) {
