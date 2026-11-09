@@ -2156,6 +2156,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.int(*val)?;
                 let bd = self.b();
                 let out: BasicValueEnum = match to {
+                    // Not the RInteger branch under promote: MIR unboxes only a
+                    // tested fixnum there, and a non-fixnum word is a Bignum.
+                    Boxed::Int if crate::types::int_promote() => bd
+                        .build_right_shift(v, i64t.const_int(1, false), true, "")
+                        .map_err(err)?
+                        .into(),
                     Boxed::Int => self.unbox_int(v)?.into(),
                     Boxed::Float => self.unbox_float(v)?.into(),
                     Boxed::Bool => {
