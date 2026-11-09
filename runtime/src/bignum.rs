@@ -425,7 +425,7 @@ pub unsafe extern "C" fn pleon_rt_integer_of_str_tagged(
             Err(_) => unreachable!("an overflowing literal has digits"),
         },
         Err(pleon_abi::kernel::Bad::Invalid) => {
-            unsafe { crate::kernel::pleon_rt_integer_of_str(s, site, frame) };
+            crate::kernel::invalid_error(bytes, site, frame);
             1
         }
     }
@@ -524,12 +524,6 @@ pub unsafe extern "C" fn pleon_rt_str_bytes_tagged(s: *const RString) -> *mut cr
         (*arr).len = len as i64;
         arr
     }
-}
-
-// Not a flag: the generated descriptor already lists the slots the collector traces, and
-// only a promote Range has any.
-pub unsafe fn has_tagged_ends(obj: *const Header) -> bool {
-    unsafe { *(*obj).class != 0 }
 }
 
 fn range_count(first: &IBig, max: &IBig) -> IBig {

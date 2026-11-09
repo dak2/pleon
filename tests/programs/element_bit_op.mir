@@ -1,40 +1,97 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 2
-  v2 = const 2
-  v3 = const 0
-  v4 = call.runtime array_new(v2, v3)
-  array.init v4, 0, v0
-  array.init v4, 1, v1
-  v5 = const 0
-  v6 = array.fetch v4, v5 at s0
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
   v7 = const 1
-  v8 = array.len v4
-  v9 = icmp.ult v7, v8
-  br v9, b1(v7), b2
-b1(v10: I64):
-  v18 = array.get v4, v10
-  v19 = ior v6, v18
-  call.runtime puts_i64(v19)
-  v20 = const 2
-  v21 = array.fetch v4, v20 at s2
-  v22 = const 1
-  v23 = ior v21, v22
-  call.runtime puts_i64(v23)
-  ret
+  v8 = retag v7 fixnum
+  v9 = const 0
+  v10 = array.fetch v6, v9 at s0 fixnum
+  v11 = const 3
+  v12 = retag v11 fixnum
+  v13 = const 1
+  v14 = array.len v6
+  v15 = icmp.ult v13, v14
+  br v15, b1(v13), b2
+b1(v16: I64):
+  v24 = array.get v6, v16 fixnum
+  v25 = const 1
+  v26 = retag v10
+  v27 = const 1
+  v28 = retag v24
+  v29 = const 1
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b4
 b2:
-  v11 = const 0
-  v12 = isub.wrap v11, v8
-  v13 = isub.wrap v7, v12
-  v14 = icmp.ult v13, v8
-  br v14, b1(v13), b3
+  v17 = const 0
+  v18 = isub.wrap v17, v14
+  v19 = isub.wrap v13, v18
+  v20 = icmp.ult v19, v14
+  br v20, b1(v19), b3
 b3:
-  v15 = const 12
-  v16 = const "nil can't be coerced into Integer"
-  v17 = const s1
-  call.runtime raise_kind(v15, v16, v17)
+  v21 = const 12
+  v22 = const "nil can't be coerced into Integer"
+  v23 = const s1
+  call.runtime raise_kind(v21, v22, v23)
   unreachable
+b4:
+  v34 = retag v10
+  v35 = retag v24
+  v36 = ior v34, v35
+  v37 = retag v36 fixnum
+  v38 = const true
+  jump b6(v37, v38)
+b5:
+  v39 = const 1
+  v40 = call.runtime int_bits(v10, v24, v39)
+  v41 = const 1
+  v42 = retag v40
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b6(v40, v45)
+b6(v32: Tagged, v33: I8):
+  call.runtime puts_int_tagged(v32)
+  v46 = const 5
+  v47 = retag v46 fixnum
+  v48 = const 2
+  v49 = array.fetch v6, v48 at s2 fixnum
+  v50 = const 3
+  v51 = retag v50 fixnum
+  v52 = const 1
+  v53 = retag v49
+  v54 = const 1
+  v55 = retag v51
+  v56 = const 1
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  jump b7
+b7:
+  v61 = retag v49
+  v62 = retag v51
+  v63 = ior v61, v62
+  v64 = retag v63 fixnum
+  v65 = const true
+  jump b9(v64, v65)
+b8:
+  v66 = const 1
+  v67 = call.runtime int_bits(v49, v51, v66)
+  v68 = const 1
+  v69 = retag v67
+  v70 = iand v69, v68
+  v71 = const 0
+  v72 = icmp.ne v70, v71
+  jump b9(v67, v72)
+b9(v59: Tagged, v60: I8):
+  call.runtime puts_int_tagged(v59)
+  ret
 s0: tests/programs/element_bit_op.rb:2 Array#[] < tests/programs/element_bit_op.rb:2 <main>
 s1: tests/programs/element_bit_op.rb:2 <main>
 s2: tests/programs/element_bit_op.rb:3 Array#[] < tests/programs/element_bit_op.rb:3 <main>

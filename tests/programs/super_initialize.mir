@@ -1,14 +1,15 @@
 fn main {
 b0:
-  v0 = const 3
-  v1 = const 24
-  v2 = const 36
-  v3 = const class []
-  v4 = call.runtime alloc(v1, v2, v3)
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 24
+  v3 = const 38
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
-  call f2(v4, v0)
-  v5 = call f3(v4)
-  call.runtime puts_str(v5)
+  call f2(v5, v1)
+  v6 = call f3(v5)
+  call.runtime puts_str(v6)
   ret
 s0: tests/programs/super_initialize.rb:18 <main>
 }
@@ -19,7 +20,7 @@ b0(v0: Ptr):
   ret v2
 }
 fn Counted#initialize {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 16, v1
   ret
 }
@@ -33,7 +34,7 @@ b0(v0: Ptr):
   v5 = call.runtime strbuf_new(v4)
   call.runtime strbuf_push_str(v5, v1)
   call.runtime strbuf_push_str(v5, v2)
-  call.runtime strbuf_push_int(v5, v3)
+  call.runtime strbuf_push_int_tagged(v5, v3)
   v6 = call.runtime strbuf_finish(v5)
   ret v6
 s0: tests/programs/super_initialize.rb:14 Counted#show

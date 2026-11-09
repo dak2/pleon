@@ -1,24 +1,96 @@
 fn main {
 b0:
-  v0 = const 1000
-  v1 = const 1000
-  v3 = imul.nsw v0, v1 nuw
-  call.runtime puts_i64(v3)
-  v4 = const 16
-  v5 = const 3
-  v7 = iadd.nsw v4, v5 nuw
-  v8 = const 15
-  v9 = iadd.nsw v7, v8 nuw
-  call.runtime puts_i64(v9)
-  ret
+  v0 = const 2001
+  v1 = retag v0 fixnum
+  v2 = const 2001
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b2
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b3(v20, v21)
 b2:
-  v6 = const s1
-  call.runtime integer_overflow(v6)
-  unreachable
-s0: tests/programs/literals.rb:1 Integer#* < tests/programs/literals.rb:1 <main>
-s1: tests/programs/literals.rb:2 Integer#+ < tests/programs/literals.rb:2 <main>
+  v22 = call.runtime int_mul(v1, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b3(v22, v27)
+b3(v11: Tagged, v12: I8):
+  call.runtime puts_int_tagged(v11)
+  v28 = const 33
+  v29 = retag v28 fixnum
+  v30 = const 7
+  v31 = retag v30 fixnum
+  v32 = const 1
+  v33 = retag v29
+  v34 = iand v33, v32
+  v35 = retag v31
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b4
+b4:
+  v41 = retag v29
+  v42 = retag v31
+  v43 = const 1
+  v44 = ixor v42, v43
+  v45 = iadd.nsw v41, v44 nuw
+  v46 = retag v45 fixnum
+  v47 = const true
+  jump b6(v46, v47)
+b5:
+  v48 = call.runtime int_add(v29, v31)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b6(v48, v53)
+b6(v39: Tagged, v40: I8):
+  v54 = const 31
+  v55 = retag v54 fixnum
+  v56 = const 1
+  v57 = retag v55
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  v61 = const false
+  v62 = select v60, v40, v61
+  jump b7
+b7:
+  v65 = retag v39
+  v66 = retag v55
+  v67 = const 1
+  v68 = ixor v66, v67
+  v69 = iadd.nsw v65, v68 nuw
+  v70 = retag v69 fixnum
+  v71 = const true
+  jump b9(v70, v71)
+b8:
+  v72 = call.runtime int_add(v39, v55)
+  v73 = const 1
+  v74 = retag v72
+  v75 = iand v74, v73
+  v76 = const 0
+  v77 = icmp.ne v75, v76
+  jump b9(v72, v77)
+b9(v63: Tagged, v64: I8):
+  call.runtime puts_int_tagged(v63)
+  ret
 }

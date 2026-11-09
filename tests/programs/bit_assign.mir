@@ -1,27 +1,149 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 3
-  v3 = ishl.ovf v0, v1 else b1
-  v4 = const 4
-  v5 = ior v3, v4
-  call.runtime puts_i64(v5)
-  v6 = const 1
-  v8 = ishr.ovf v5, v6 else b2
-  v9 = const 5
-  v10 = iand v8, v9
-  v11 = const 7
-  v12 = ixor v10, v11
-  call.runtime puts_i64(v12)
-  ret
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = unbox.int v1
+  v14 = unbox.int v3
+  v15 = ishl.ovf v13, v14 else b2
+  v16 = box.int v15
+  v17 = const true
+  jump b3(v16, v17)
 b2:
-  v7 = const s1
-  call.runtime integer_overflow(v7)
-  unreachable
+  v18 = const 1
+  v19 = const s0
+  v20 = call.runtime int_shift(v1, v3, v18, v19)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  v26 = const 9
+  v27 = retag v26 fixnum
+  v28 = const 1
+  v29 = retag v27
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  v33 = const false
+  v34 = select v32, v12, v33
+  br v34, b4, b5
+b4:
+  v37 = retag v11
+  v38 = retag v27
+  v39 = ior v37, v38
+  v40 = retag v39 fixnum
+  v41 = const true
+  jump b6(v40, v41)
+b5:
+  v42 = const 1
+  v43 = call.runtime int_bits(v11, v27, v42)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b6(v43, v48)
+b6(v35: Tagged, v36: I8):
+  call.runtime puts_int_tagged(v35)
+  v49 = const 3
+  v50 = retag v49 fixnum
+  v51 = const 1
+  v52 = retag v50
+  v53 = iand v52, v51
+  v54 = const 0
+  v55 = icmp.ne v53, v54
+  v56 = const false
+  v57 = select v55, v36, v56
+  br v57, b7, b8
+b7:
+  v60 = unbox.int v35
+  v61 = unbox.int v50
+  v62 = ishr.ovf v60, v61 else b8
+  v63 = box.int v62 fixnum
+  v64 = const true
+  jump b9(v63, v64)
+b8:
+  v65 = const 0
+  v66 = const s1
+  v67 = call.runtime int_shift(v35, v50, v65, v66)
+  v68 = const 1
+  v69 = retag v67
+  v70 = iand v69, v68
+  v71 = const 0
+  v72 = icmp.ne v70, v71
+  jump b9(v67, v72)
+b9(v58: Tagged, v59: I8):
+  v73 = const 11
+  v74 = retag v73 fixnum
+  v75 = const 1
+  v76 = retag v74
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  v80 = const false
+  v81 = select v79, v59, v80
+  br v81, b10, b11
+b10:
+  v84 = retag v58
+  v85 = retag v74
+  v86 = iand v84, v85
+  v87 = retag v86
+  v88 = const true
+  jump b12(v87, v88)
+b11:
+  v89 = const 0
+  v90 = call.runtime int_bits(v58, v74, v89)
+  v91 = const 1
+  v92 = retag v90
+  v93 = iand v92, v91
+  v94 = const 0
+  v95 = icmp.ne v93, v94
+  jump b12(v90, v95)
+b12(v82: Tagged, v83: I8):
+  v96 = const 15
+  v97 = retag v96 fixnum
+  v98 = const 1
+  v99 = retag v97
+  v100 = iand v99, v98
+  v101 = const 0
+  v102 = icmp.ne v100, v101
+  v103 = const false
+  v104 = select v102, v83, v103
+  br v104, b13, b14
+b13:
+  v107 = retag v82
+  v108 = retag v97
+  v109 = ixor v107, v108
+  v110 = const 1
+  v111 = ior v109, v110
+  v112 = retag v111 fixnum
+  v113 = const true
+  jump b15(v112, v113)
+b14:
+  v114 = const 2
+  v115 = call.runtime int_bits(v82, v97, v114)
+  v116 = const 1
+  v117 = retag v115
+  v118 = iand v117, v116
+  v119 = const 0
+  v120 = icmp.ne v118, v119
+  jump b15(v115, v120)
+b15(v105: Tagged, v106: I8):
+  call.runtime puts_int_tagged(v105)
+  ret
 s0: tests/programs/bit_assign.rb:2 Integer#<< < tests/programs/bit_assign.rb:2 <main>
 s1: tests/programs/bit_assign.rb:5 Integer#>> < tests/programs/bit_assign.rb:5 <main>
 }

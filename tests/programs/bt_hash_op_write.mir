@@ -1,33 +1,61 @@
 fn main {
 b0:
   v0 = const 1
-  v1 = const 0
+  v1 = const 263424
   v2 = call.runtime hash_new(v0, v1)
-  v3 = const 1
-  v4 = const 2
-  v5 = call.runtime hash_insert(v2, v3)
-  v6 = hash.entry v2, v5
-  entry.setvalue v6, v4
-  v7 = const 3
-  v8 = call.runtime hash_find(v2, v7)
-  v9 = const 0
-  v10 = icmp.sge v8, v9
-  br v10, b1, b2
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = retag v4
+  v8 = call.runtime hash_insert(v2, v7)
+  v9 = hash.entry v2, v8
+  entry.setvalue v9, v6
+  v10 = const 7
+  v11 = retag v10 fixnum
+  v12 = retag v11
+  v13 = call.runtime hash_find(v2, v12)
+  v14 = const 0
+  v15 = icmp.sge v13, v14
+  br v15, b1, b2
 b1:
-  v12 = hash.entry v2, v8
-  v13 = entry.value v12
-  v14 = const 1
-  v16 = iadd.ovf v13, v14 else b3
-  entry.setvalue v12, v16
-  ret
+  v17 = hash.entry v2, v13
+  v18 = entry.value v17
+  v19 = const 3
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = retag v18
+  v23 = iand v22, v21
+  v24 = retag v20
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b3, b4
 b2:
-  v11 = const s0
-  call.runtime key_error(v2, v7, v11)
+  v16 = const s0
+  call.runtime key_error(v2, v12, v16)
   unreachable
 b3:
-  v15 = const s1
-  call.runtime integer_overflow(v15)
-  unreachable
+  v30 = retag v18
+  v31 = retag v20
+  v32 = const 1
+  v33 = ixor v31, v32
+  v34 = iadd.ovf v30, v33 else b4
+  v35 = retag v34
+  v36 = const true
+  jump b5(v35, v36)
+b4:
+  v37 = call.runtime int_add(v18, v20)
+  v38 = const 1
+  v39 = retag v37
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
+  jump b5(v37, v42)
+b5(v28: Tagged, v29: I8):
+  v43 = call.runtime hash_insert(v2, v12)
+  v44 = hash.entry v2, v43
+  entry.setvalue v44, v28
+  ret
 s0: tests/programs/bt_hash_op_write.rb:2 Hash#[] < tests/programs/bt_hash_op_write.rb:2 <main>
-s1: tests/programs/bt_hash_op_write.rb:2 Integer#+ < tests/programs/bt_hash_op_write.rb:2 <main>
 }

@@ -1,40 +1,73 @@
 fn main {
 b0:
-  v0 = const 1
+  v0 = const 3
+  v1 = retag v0 fixnum
   site.set s0
-  v1 = call f1(v0)
-  call.runtime puts_i64(v1)
-  v2 = const 0
+  v2 = call f1(v1)
+  call.runtime puts_int_tagged(v2)
+  v3 = const 1
+  v4 = retag v3 fixnum
   site.set s1
-  v3 = call f1(v2)
+  v5 = call f1(v4)
   ret
 s0: tests/programs/raise_last_expression.rb:6 <main>
 s1: tests/programs/raise_last_expression.rb:7 <main>
 }
 fn positive {
-b0(v0: I64):
-  v1 = const 0
-  v2 = icmp.sgt v0, v1
-  br v2, b1, b2
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  ret v0
+  v11 = retag v0
+  v12 = retag v2
+  v13 = icmp.sgt v11, v12
+  jump b9
 b2:
-  jump b4
+  v14 = call.runtime int_cmp(v0, v2)
+  v15 = const 0
+  v16 = icmp.sgt v14, v15
+  jump b10
 b3:
   unreachable
 b4:
-  v3 = const "not positive"
-  v5 = const 1
-  v6 = const 40
-  v7 = const 125
-  v8 = const class [0, 1, 2]
-  v9 = call.runtime alloc(v6, v7, v8)
-  ivar.set v9, 16, v3
-  v10 = const s0
-  call.runtime raise_object(v9, v10)
   unreachable
 b5:
   unreachable
+b6:
+  unreachable
+b7:
+  v17 = const "not positive"
+  v19 = const 1
+  v20 = const 40
+  v21 = const 130
+  v22 = const class [0, 1, 2]
+  v23 = call.runtime alloc(v20, v21, v22)
+  ivar.set v23, 16, v17
+  v24 = const s0
+  call.runtime raise_object(v23, v24)
+  unreachable
+b8:
+  unreachable
+b9:
+  br v13, b11, b13
+b10:
+  br v16, b12, b14
+b11:
+  ret v0
+b12:
+  ret v0
+b13:
+  jump b7
+b14:
+  jump b7
 s0: tests/programs/raise_last_expression.rb:3 Object#positive (highlighted)
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

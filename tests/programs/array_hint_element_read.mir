@@ -1,197 +1,283 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 32
-  v2 = const 69
-  v3 = const class [0]
-  v4 = call.runtime alloc(v1, v2, v3)
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 32
+  v3 = const 74
+  v4 = const class [0, 1]
+  v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
-  call f4(v4, v0)
-  v5 = const 1
-  v6 = const 4
-  v7 = call.runtime array_new(v5, v6)
-  array.init v7, 0, v4
-  v8 = const 0
-  jump b1(v7, v8)
-b1(v9: Ptr, v10: I64):
-  v11 = const 3
-  v12 = icmp.slt v10, v11
-  br v12, b2, b3
+  call f4(v5, v1)
+  v6 = const 1
+  v7 = const 4
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v5
+  v9 = const 1
+  v10 = retag v9 fixnum
+  jump b1(v8, v10)
+b1(v11: Ptr, v12: Tagged):
+  v13 = const 7
+  v14 = retag v13 fixnum
+  v15 = const 1
+  v16 = retag v12
+  v17 = iand v16, v15
+  v18 = retag v14
+  v19 = iand v18, v17
+  v20 = const 0
+  v21 = icmp.ne v19, v20
+  jump b2
 b2:
-  v13 = const 0
-  v14 = const 4
-  v15 = call.runtime array_new(v13, v14)
-  v16 = const 0
-  v17 = array.fetch v9, v16 at s1
-  array.push v15, v17
-  v18 = const 2
-  v20 = iadd.nsw v10, v18 nuw
-  v21 = const 32
-  v22 = const 69
-  v23 = const class [0]
-  v24 = call.runtime alloc(v21, v22, v23)
-  site.set s3
-  call f4(v24, v20)
-  array.push v15, v24
-  v25 = const 1
-  v27 = iadd.nsw v10, v25 nuw
-  jump b1(v15, v27)
+  v23 = retag v12
+  v24 = retag v14
+  v25 = icmp.slt v23, v24
+  jump b28
 b3:
-  v28 = const 0
-  v29 = array.len v9
-  v30 = icmp.ult v28, v29
-  br v30, b6(v28), b7
+  v26 = call.runtime int_cmp(v12, v14)
+  v27 = const 0
+  v28 = icmp.slt v26, v27
+  jump b29
 b4:
-  v19 = const s2
-  call.runtime integer_overflow(v19)
   unreachable
 b5:
-  v26 = const s4
-  call.runtime integer_overflow(v26)
-  unreachable
-b6(v31: I64):
-  v39 = array.get v9, v31
-  v40 = call f3(v39)
-  call.runtime puts_i64(v40)
-  v41 = const 1
-  v42 = array.len v9
-  v43 = icmp.ult v41, v42
-  br v43, b9(v41), b10
+  v29 = const 0
+  v30 = const 4
+  v31 = call.runtime array_new(v29, v30)
+  v32 = const 1
+  v33 = retag v32 fixnum
+  v34 = const 0
+  v35 = array.fetch v11, v34 at s1
+  array.push v31, v35
+  v36 = const 5
+  v37 = retag v36 fixnum
+  v38 = const 1
+  v39 = retag v12
+  v40 = iand v39, v38
+  v41 = retag v37
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b7
+b6:
+  v88 = const 1
+  v89 = retag v88 fixnum
+  v90 = const 0
+  v91 = array.len v11
+  v92 = icmp.ult v90, v91
+  br v92, b13(v90), b14
 b7:
-  v32 = const 0
-  v33 = isub.wrap v32, v29
-  v34 = isub.wrap v28, v33
-  v35 = icmp.ult v34, v29
-  br v35, b6(v34), b8
+  v47 = retag v12
+  v48 = retag v37
+  v49 = const 1
+  v50 = ixor v48, v49
+  v51 = iadd.nsw v47, v50 nuw
+  v52 = retag v51 fixnum
+  v53 = const true
+  jump b9(v52, v53)
 b8:
-  v36 = const 11
-  v37 = const "undefined method 'weight' for nil"
-  v38 = const s6
-  call.runtime raise_kind(v36, v37, v38)
-  unreachable
-b9(v44: I64):
-  v52 = array.get v9, v44
-  v53 = call f3(v52)
-  call.runtime puts_i64(v53)
-  v54 = array.len v9
-  call.runtime puts_i64(v54)
+  v54 = call.runtime int_add(v12, v37)
   v55 = const 1
-  v56 = const 132096
-  v57 = call.runtime hash_new(v55, v56)
-  v58 = const "a"
-  v59 = const 7
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b9(v54, v59)
+b9(v45: Tagged, v46: I8):
   v60 = const 32
-  v61 = const 69
-  v62 = const class [0]
+  v61 = const 74
+  v62 = const class [0, 1]
   v63 = call.runtime alloc(v60, v61, v62)
-  site.set s9
-  call f4(v63, v59)
-  v64 = call.runtime hash_insert_str(v57, v58)
-  v65 = hash.entry v57, v64
-  entry.setvalue v65, v63
-  v66 = const 5
-  v67 = const 32
-  v68 = const 69
-  v69 = const class [0]
-  v70 = call.runtime alloc(v67, v68, v69)
-  site.set s10
-  call f4(v70, v66)
-  v71 = const 1
-  v72 = const 4
-  v73 = call.runtime array_new(v71, v72)
-  array.init v73, 0, v70
-  v74 = const 0
-  v75 = const 4
-  v76 = call.runtime array_new(v74, v75)
-  v77 = const "a"
-  v78 = call.runtime str_lit(v77)
-  v79 = call.runtime hash_find_obj(v57, v78)
-  v80 = const 0
-  v81 = icmp.sge v79, v80
-  br v81, b12, b13
+  site.set s2
+  call f4(v63, v45)
+  array.push v31, v63
+  v64 = const 3
+  v65 = retag v64 fixnum
+  v66 = const 1
+  v67 = retag v12
+  v68 = iand v67, v66
+  v69 = retag v65
+  v70 = iand v69, v68
+  v71 = const 0
+  v72 = icmp.ne v70, v71
+  jump b10
 b10:
-  v45 = const 0
-  v46 = isub.wrap v45, v42
-  v47 = isub.wrap v41, v46
-  v48 = icmp.ult v47, v42
-  br v48, b9(v47), b11
+  v75 = retag v12
+  v76 = retag v65
+  v77 = const 1
+  v78 = ixor v76, v77
+  v79 = iadd.nsw v75, v78 nuw
+  v80 = retag v79 fixnum
+  v81 = const true
+  jump b30
 b11:
-  v49 = const 11
-  v50 = const "undefined method 'weight' for nil"
-  v51 = const s8
-  call.runtime raise_kind(v49, v50, v51)
-  unreachable
-b12:
-  v82 = hash.entry v57, v79
-  v83 = entry.value v82
-  jump b14(v83)
-b13:
-  v84 = const s11
-  call.runtime key_error_obj(v57, v78, v84)
-  unreachable
-b14(v85: Ptr):
-  array.push v76, v85
+  v82 = call.runtime int_add(v12, v65)
+  v83 = const 1
+  v84 = retag v82
+  v85 = iand v84, v83
   v86 = const 0
-  v87 = array.fetch v73, v86 at s12
-  array.push v76, v87
-  v88 = const 0
-  v89 = array.len v76
-  v90 = icmp.ult v88, v89
-  br v90, b15(v88), b16
-b15(v91: I64):
-  v99 = array.get v76, v91
-  v100 = call f3(v99)
-  call.runtime puts_i64(v100)
-  v101 = const 1
-  v102 = array.len v76
-  v103 = icmp.ult v101, v102
-  br v103, b18(v101), b19
-b16:
-  v92 = const 0
-  v93 = isub.wrap v92, v89
-  v94 = isub.wrap v88, v93
-  v95 = icmp.ult v94, v89
-  br v95, b15(v94), b17
+  v87 = icmp.ne v85, v86
+  jump b31
+b12:
+  unreachable
+b13(v93: I64):
+  v101 = array.get v11, v93
+  v102 = call f3(v101)
+  call.runtime puts_int_tagged(v102)
+  v103 = const 3
+  v104 = retag v103 fixnum
+  v105 = const 1
+  v106 = array.len v11
+  v107 = icmp.ult v105, v106
+  br v107, b16(v105), b17
+b14:
+  v94 = const 0
+  v95 = isub.wrap v94, v91
+  v96 = isub.wrap v90, v95
+  v97 = icmp.ult v96, v91
+  br v97, b13(v96), b15
+b15:
+  v98 = const 11
+  v99 = const "undefined method 'weight' for nil"
+  v100 = const s4
+  call.runtime raise_kind(v98, v99, v100)
+  unreachable
+b16(v108: I64):
+  v116 = array.get v11, v108
+  v117 = call f3(v116)
+  call.runtime puts_int_tagged(v117)
+  v118 = array.len v11
+  v119 = box.int v118 fixnum
+  call.runtime puts_int_tagged(v119)
+  v120 = const 1
+  v121 = const 132096
+  v122 = call.runtime hash_new(v120, v121)
+  v123 = const "a"
+  v124 = const 15
+  v125 = retag v124 fixnum
+  v126 = const 32
+  v127 = const 74
+  v128 = const class [0, 1]
+  v129 = call.runtime alloc(v126, v127, v128)
+  site.set s7
+  call f4(v129, v125)
+  v130 = call.runtime hash_insert_str(v122, v123)
+  v131 = hash.entry v122, v130
+  entry.setvalue v131, v129
+  v132 = const 11
+  v133 = retag v132 fixnum
+  v134 = const 32
+  v135 = const 74
+  v136 = const class [0, 1]
+  v137 = call.runtime alloc(v134, v135, v136)
+  site.set s8
+  call f4(v137, v133)
+  v138 = const 1
+  v139 = const 4
+  v140 = call.runtime array_new(v138, v139)
+  array.init v140, 0, v137
+  v141 = const 0
+  v142 = const 4
+  v143 = call.runtime array_new(v141, v142)
+  v144 = const "a"
+  v145 = call.runtime str_lit(v144)
+  v146 = call.runtime hash_find_obj(v122, v145)
+  v147 = const 0
+  v148 = icmp.sge v146, v147
+  br v148, b19, b20
 b17:
-  v96 = const 11
-  v97 = const "undefined method 'weight' for nil"
-  v98 = const s14
-  call.runtime raise_kind(v96, v97, v98)
+  v109 = const 0
+  v110 = isub.wrap v109, v106
+  v111 = isub.wrap v105, v110
+  v112 = icmp.ult v111, v106
+  br v112, b16(v111), b18
+b18:
+  v113 = const 11
+  v114 = const "undefined method 'weight' for nil"
+  v115 = const s6
+  call.runtime raise_kind(v113, v114, v115)
   unreachable
-b18(v104: I64):
-  v112 = array.get v76, v104
-  v113 = call f3(v112)
-  call.runtime puts_i64(v113)
-  ret
 b19:
-  v105 = const 0
-  v106 = isub.wrap v105, v102
-  v107 = isub.wrap v101, v106
-  v108 = icmp.ult v107, v102
-  br v108, b18(v107), b20
+  v149 = hash.entry v122, v146
+  v150 = entry.value v149
+  jump b21(v150)
 b20:
-  v109 = const 11
-  v110 = const "undefined method 'weight' for nil"
-  v111 = const s16
-  call.runtime raise_kind(v109, v110, v111)
+  v151 = const s9
+  call.runtime key_error_obj(v122, v145, v151)
   unreachable
+b21(v152: Ptr):
+  array.push v143, v152
+  v153 = const 1
+  v154 = retag v153 fixnum
+  v155 = const 0
+  v156 = array.fetch v140, v155 at s10
+  array.push v143, v156
+  v157 = const 1
+  v158 = retag v157 fixnum
+  v159 = const 0
+  v160 = array.len v143
+  v161 = icmp.ult v159, v160
+  br v161, b22(v159), b23
+b22(v162: I64):
+  v170 = array.get v143, v162
+  v171 = call f3(v170)
+  call.runtime puts_int_tagged(v171)
+  v172 = const 3
+  v173 = retag v172 fixnum
+  v174 = const 1
+  v175 = array.len v143
+  v176 = icmp.ult v174, v175
+  br v176, b25(v174), b26
+b23:
+  v163 = const 0
+  v164 = isub.wrap v163, v160
+  v165 = isub.wrap v159, v164
+  v166 = icmp.ult v165, v160
+  br v166, b22(v165), b24
+b24:
+  v167 = const 11
+  v168 = const "undefined method 'weight' for nil"
+  v169 = const s12
+  call.runtime raise_kind(v167, v168, v169)
+  unreachable
+b25(v177: I64):
+  v185 = array.get v143, v177
+  v186 = call f3(v185)
+  call.runtime puts_int_tagged(v186)
+  ret
+b26:
+  v178 = const 0
+  v179 = isub.wrap v178, v175
+  v180 = isub.wrap v174, v179
+  v181 = icmp.ult v180, v175
+  br v181, b25(v180), b27
+b27:
+  v182 = const 11
+  v183 = const "undefined method 'weight' for nil"
+  v184 = const s14
+  call.runtime raise_kind(v182, v183, v184)
+  unreachable
+b28:
+  br v25, b5, b6
+b29:
+  br v28, b5, b6
+b30:
+  jump b1(v31, v80)
+b31:
+  jump b1(v31, v82)
 s0: tests/programs/array_hint_element_read.rb:11 <main>
 s1: tests/programs/array_hint_element_read.rb:15 Array#[] < tests/programs/array_hint_element_read.rb:15 <main>
-s2: tests/programs/array_hint_element_read.rb:16 Integer#+ < tests/programs/array_hint_element_read.rb:16 <main>
-s3: tests/programs/array_hint_element_read.rb:16 <main>
-s4: tests/programs/array_hint_element_read.rb:18 Integer#+ < tests/programs/array_hint_element_read.rb:18 <main>
-s5: tests/programs/array_hint_element_read.rb:20 Array#[] < tests/programs/array_hint_element_read.rb:20 <main>
-s6: tests/programs/array_hint_element_read.rb:20 <main>
-s7: tests/programs/array_hint_element_read.rb:21 Array#[] < tests/programs/array_hint_element_read.rb:21 <main>
-s8: tests/programs/array_hint_element_read.rb:21 <main>
-s9: tests/programs/array_hint_element_read.rb:24 <main>
-s10: tests/programs/array_hint_element_read.rb:25 <main>
-s11: tests/programs/array_hint_element_read.rb:27 Hash#[] < tests/programs/array_hint_element_read.rb:27 <main>
-s12: tests/programs/array_hint_element_read.rb:28 Array#[] < tests/programs/array_hint_element_read.rb:28 <main>
-s13: tests/programs/array_hint_element_read.rb:30 Array#[] < tests/programs/array_hint_element_read.rb:30 <main>
-s14: tests/programs/array_hint_element_read.rb:30 <main>
-s15: tests/programs/array_hint_element_read.rb:31 Array#[] < tests/programs/array_hint_element_read.rb:31 <main>
-s16: tests/programs/array_hint_element_read.rb:31 <main>
+s2: tests/programs/array_hint_element_read.rb:16 <main>
+s3: tests/programs/array_hint_element_read.rb:20 Array#[] < tests/programs/array_hint_element_read.rb:20 <main>
+s4: tests/programs/array_hint_element_read.rb:20 <main>
+s5: tests/programs/array_hint_element_read.rb:21 Array#[] < tests/programs/array_hint_element_read.rb:21 <main>
+s6: tests/programs/array_hint_element_read.rb:21 <main>
+s7: tests/programs/array_hint_element_read.rb:24 <main>
+s8: tests/programs/array_hint_element_read.rb:25 <main>
+s9: tests/programs/array_hint_element_read.rb:27 Hash#[] < tests/programs/array_hint_element_read.rb:27 <main>
+s10: tests/programs/array_hint_element_read.rb:28 Array#[] < tests/programs/array_hint_element_read.rb:28 <main>
+s11: tests/programs/array_hint_element_read.rb:30 Array#[] < tests/programs/array_hint_element_read.rb:30 <main>
+s12: tests/programs/array_hint_element_read.rb:30 <main>
+s13: tests/programs/array_hint_element_read.rb:31 Array#[] < tests/programs/array_hint_element_read.rb:31 <main>
+s14: tests/programs/array_hint_element_read.rb:31 <main>
 }
 fn Box#item {
 b0(v0: Ptr):
@@ -209,7 +295,7 @@ b0(v0: Ptr):
   ret v1
 }
 fn Box#initialize {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 24, v1
   v2 = const nil
   ivar.set v0, 16, v2

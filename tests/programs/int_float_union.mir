@@ -1,17 +1,17 @@
 fn main {
 b0:
-  v0 = const 3
-  v1 = box.int v0 fixnum
+  v0 = const 7
+  v1 = retag v0 fixnum
   site.set s0
   v2 = call f1(v1)
-  call.runtime puts_i64(v2)
+  call.runtime puts_int_tagged(v2)
   v3 = const 0.04
   v4 = box.float v3
   site.set s1
   v5 = call f1(v4)
-  call.runtime puts_i64(v5)
-  v6 = const 7
-  v7 = box.int v6 fixnum
+  call.runtime puts_int_tagged(v5)
+  v6 = const 15
+  v7 = retag v6 fixnum
   site.set s2
   v8 = call f2(v7)
   call.runtime puts_tagged(v8)
@@ -20,409 +20,952 @@ b0:
   site.set s3
   v11 = call f2(v10)
   call.runtime puts_tagged(v11)
-  v12 = const 1
-  v13 = box.int v12 fixnum
-  v14 = const 0
-  jump b1(v13, v14)
-b1(v15: Tagged, v16: I64):
-  v17 = const 3
-  v18 = is.int v15
-  br v18, b2, b3
+  v12 = const 3
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v14 fixnum
+  jump b1(v13, v15)
+b1(v16: Tagged, v17: Tagged):
+  v18 = const 7
+  v19 = retag v18 fixnum
+  v20 = is.int v16
+  br v20, b2, b3
 b2:
-  v19 = unbox.int v15
-  v20 = icmp.slt v19, v17
-  jump b8(v20)
+  v21 = const 1
+  v22 = retag v16
+  v23 = iand v22, v21
+  v24 = retag v19
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b4, b5
 b3:
-  v21 = unbox.float v15
-  v22 = const -9007199254740992
-  v23 = const 9007199254740992
-  v25 = icmp.sge v17, v22
-  jump b4
+  v35 = unbox.float v16
+  v36 = const 1
+  v37 = retag v19
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  jump b7
 b4:
-  v26 = icmp.sle v17, v23
-  jump b5
+  v29 = retag v16
+  v30 = retag v19
+  v31 = icmp.slt v29, v30
+  jump b127
 b5:
-  v27 = itof v17
-  v28 = fcmp.ogt v27, v21
-  jump b7(v28)
+  v32 = call.runtime int_cmp(v16, v19)
+  v33 = const 0
+  v34 = icmp.slt v32, v33
+  jump b128
 b6:
-  v29 = call.runtime int_float_cmp(v17, v21)
-  v30 = const 1
-  v31 = icmp.eq v29, v30
-  jump b7(v31)
-b7(v24: I8):
-  jump b8(v24)
-b8(v32: I8):
-  br v32, b9, b10
+  unreachable
+b7:
+  v42 = unbox.int v19
+  v43 = const -9007199254740992
+  v44 = const 9007199254740992
+  v46 = icmp.sge v42, v43
+  jump b10
+b8:
+  v53 = call.runtime int_float_cmp_tagged(v19, v35)
+  v54 = const 1
+  v55 = icmp.eq v53, v54
+  jump b129
 b9:
-  v33 = const 0.5
-  v34 = is.int v15
-  br v34, b11, b12
+  unreachable
 b10:
-  call.runtime puts_i64(v16)
-  call.runtime puts_tagged(v15)
-  v45 = const 2
-  v46 = is.int v15
-  br v46, b15, b16
+  v47 = icmp.sle v42, v44
+  jump b11
 b11:
-  v35 = unbox.int v15
-  v36 = itof v35
-  v37 = fadd v36, v33
-  jump b13(v37)
+  v48 = itof v42
+  v49 = fcmp.ogt v48, v35
+  jump b13(v49)
 b12:
-  v38 = unbox.float v15
-  v39 = fadd v38, v33
-  jump b13(v39)
-b13(v40: F64):
-  v41 = box.float v40
-  v42 = const 1
-  v44 = iadd.ovf v16, v42 else b14
-  jump b1(v41, v44)
-b14:
-  v43 = const s4
-  call.runtime integer_overflow(v43)
-  unreachable
+  v50 = call.runtime int_float_cmp(v42, v35)
+  v51 = const 1
+  v52 = icmp.eq v50, v51
+  jump b13(v52)
+b13(v45: I8):
+  jump b130
+b14(v56: I8):
+  br v56, b15, b16
 b15:
-  v47 = unbox.int v15
-  v48 = icmp.sgt v47, v45
-  jump b21(v48)
+  v57 = const 0.5
+  v58 = is.int v16
+  br v58, b17, b18
 b16:
-  v49 = unbox.float v15
-  v50 = const -9007199254740992
-  v51 = const 9007199254740992
-  v53 = icmp.sge v45, v50
-  jump b17
+  call.runtime puts_int_tagged(v17)
+  call.runtime puts_tagged(v16)
+  v97 = const 5
+  v98 = retag v97 fixnum
+  v99 = is.int v16
+  br v99, b26, b27
 b17:
-  v54 = icmp.sle v45, v51
-  jump b18
+  v59 = const 1
+  v60 = retag v16
+  v61 = iand v60, v59
+  v62 = const 0
+  v63 = icmp.ne v61, v62
+  br v63, b19, b20
 b18:
-  v55 = itof v45
-  v56 = fcmp.olt v55, v49
-  jump b20(v56)
+  v69 = unbox.float v16
+  v70 = fadd v69, v57
+  jump b22(v70)
 b19:
-  v57 = call.runtime int_float_cmp(v45, v49)
-  v58 = const -1
-  v59 = icmp.eq v57, v58
-  jump b20(v59)
-b20(v52: I8):
-  jump b21(v52)
-b21(v60: I8):
-  call.runtime puts_bool(v60)
-  v61 = const 2
-  v62 = box.int v61 fixnum
-  v63 = const 1
-  v64 = icmp.sgt v16, v63
-  br v64, b22, b23
-b22:
-  v65 = unbox.int v62
-  v66 = const 0.25
-  v67 = itof v65
-  v68 = fsub v67, v66
-  v69 = box.float v68
-  jump b24(v69)
+  v65 = unbox.int v16
+  v66 = itof v65
+  jump b21(v66)
+b20:
+  v67 = call.runtime int_to_f(v16)
+  jump b21(v67)
+b21(v64: F64):
+  v68 = fadd v64, v57
+  jump b22(v68)
+b22(v71: F64):
+  v72 = box.float v71
+  v73 = const 3
+  v74 = retag v73 fixnum
+  v75 = const 1
+  v76 = retag v17
+  v77 = iand v76, v75
+  v78 = retag v74
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  br v81, b23, b24
 b23:
-  jump b24(v62)
-b24(v70: Tagged):
-  site.set s5
-  v71 = call f2(v70)
-  call.runtime puts_tagged(v71)
-  v72 = const 2
-  v73 = box.int v72 fixnum
-  site.set s6
-  v74 = call f2(v73)
-  v75 = const 1e100
-  v76 = is.int v15
-  br v76, b25, b26
+  v84 = retag v17
+  v85 = retag v74
+  v86 = const 1
+  v87 = ixor v85, v86
+  v88 = iadd.ovf v84, v87 else b24
+  v89 = retag v88
+  v90 = const true
+  jump b131
+b24:
+  v91 = call.runtime int_add(v17, v74)
+  v92 = const 1
+  v93 = retag v91
+  v94 = iand v93, v92
+  v95 = const 0
+  v96 = icmp.ne v94, v95
+  jump b132
 b25:
-  v77 = unbox.int v15
-  v78 = itof v77
-  v79 = fmul v78, v75
-  jump b27(v79)
+  unreachable
 b26:
-  v80 = unbox.float v15
-  v81 = fmul v80, v75
-  jump b27(v81)
-b27(v82: F64):
-  v83 = tuple (v70, v74, v82)
-  v84 = v83.0
-  v85 = v83.1
-  v86 = v83.2
-  v87 = const 40
-  v88 = const 9
-  v89 = const shape [5, 5, 6]
-  v90 = call.runtime alloc(v87, v88, v89)
-  ivar.set v90, 16, v84
-  ivar.set v90, 24, v85
-  ivar.set v90, 32, v86
-  v91 = call.runtime inspect_obj(v90)
-  call.runtime puts_str(v91)
-  v92 = const 1e300
-  v93 = box.float v92
-  v94 = const 0
-  v95 = icmp.slt v16, v94
-  jump b29
+  v100 = const 1
+  v101 = retag v16
+  v102 = iand v101, v100
+  v103 = retag v98
+  v104 = iand v103, v102
+  v105 = const 0
+  v106 = icmp.ne v104, v105
+  br v106, b28, b29
+b27:
+  v114 = unbox.float v16
+  v115 = const 1
+  v116 = retag v98
+  v117 = iand v116, v115
+  v118 = const 0
+  v119 = icmp.ne v117, v118
+  jump b31
 b28:
-  v96 = const 1
-  v97 = box.int v96
-  jump b30(v97)
+  v108 = retag v16
+  v109 = retag v98
+  v110 = icmp.sgt v108, v109
+  jump b133
 b29:
-  jump b30(v93)
-b30(v98: Tagged):
-  call.runtime puts_tagged(v98)
-  v99 = const 10
-  v100 = is.int v98
-  br v100, b31, b32
+  v111 = call.runtime int_cmp(v16, v98)
+  v112 = const 0
+  v113 = icmp.sgt v111, v112
+  jump b134
+b30:
+  unreachable
 b31:
-  v101 = unbox.int v98
-  v103 = imul.ovf v101, v99 else b33
-  v104 = box.int v103
-  jump b34(v104)
-b32:
-  v105 = unbox.float v98
-  v106 = itof v99
-  v107 = fmul v105, v106
-  v108 = box.float v107
-  jump b34(v108)
-b33:
-  v102 = const s7
-  call.runtime integer_overflow(v102)
-  unreachable
-b34(v109: Tagged):
-  call.runtime puts_tagged(v109)
-  v110 = is.int v98
-  v111 = bnot v110
-  call.runtime puts_bool(v111)
-  v112 = is.int v70
-  call.runtime puts_bool(v112)
-  v113 = is.int v70
-  br v113, b35, b36
-b35:
-  v114 = const "int"
-  call.runtime puts_str(v114)
-  jump b40
-b36:
-  v116 = const true
-  jump b37
-b37:
-  v117 = const "float"
-  call.runtime puts_str(v117)
-  jump b39
-b38:
-  unreachable
-b39:
-  jump b40
-b40:
-  v119 = const 1.75
-  v120 = is.int v70
-  br v120, b41, b42
-b41:
-  v121 = unbox.int v70
+  v121 = unbox.int v98
   v122 = const -9007199254740992
   v123 = const 9007199254740992
   v125 = icmp.sge v121, v122
-  br v125, b43, b45
-b42:
-  v132 = unbox.float v70
-  v133 = fcmp.oeq v132, v119
-  jump b47(v133)
-b43:
+  jump b34
+b32:
+  v132 = call.runtime int_float_cmp_tagged(v98, v114)
+  v133 = const -1
+  v134 = icmp.eq v132, v133
+  jump b135
+b33:
+  unreachable
+b34:
   v126 = icmp.sle v121, v123
-  br v126, b44, b45
-b44:
+  jump b35
+b35:
   v127 = itof v121
-  v128 = fcmp.oeq v127, v119
-  jump b46(v128)
-b45:
-  v129 = call.runtime int_float_cmp(v121, v119)
-  v130 = const 0
+  v128 = fcmp.olt v127, v114
+  jump b37(v128)
+b36:
+  v129 = call.runtime int_float_cmp(v121, v114)
+  v130 = const -1
   v131 = icmp.eq v129, v130
-  jump b46(v131)
-b46(v124: I8):
-  jump b47(v124)
-b47(v134: I8):
-  call.runtime puts_bool(v134)
-  v135 = const 1
-  v136 = box.int v135 fixnum
-  v137 = const 0
-  v138 = icmp.sgt v16, v137
-  br v138, b48, b49
+  jump b37(v131)
+b37(v124: I8):
+  jump b136
+b38(v135: I8):
+  call.runtime puts_bool(v135)
+  v136 = const 5
+  v137 = retag v136 fixnum
+  v138 = const 3
+  v139 = retag v138 fixnum
+  v140 = const 1
+  v141 = retag v17
+  v142 = iand v141, v140
+  v143 = retag v139
+  v144 = iand v143, v142
+  v145 = const 0
+  v146 = icmp.ne v144, v145
+  br v146, b39, b40
+b39:
+  v148 = retag v17
+  v149 = retag v139
+  v150 = icmp.sgt v148, v149
+  jump b137
+b40:
+  v151 = call.runtime int_cmp(v17, v139)
+  v152 = const 0
+  v153 = icmp.sgt v151, v152
+  jump b138
+b41:
+  unreachable
+b42:
+  v154 = const 0.25
+  v155 = const 1
+  v156 = retag v137
+  v157 = iand v156, v155
+  v158 = const 0
+  v159 = icmp.ne v157, v158
+  jump b44
+b43:
+  unreachable
+b44:
+  v161 = unbox.int v137
+  v162 = itof v161
+  jump b46(v162)
+b45:
+  v163 = call.runtime int_to_f(v137)
+  jump b46(v163)
+b46(v160: F64):
+  v164 = fsub v160, v154
+  v165 = box.float v164
+  jump b47(v165)
+b47(v166: Tagged):
+  site.set s4
+  v167 = call f2(v166)
+  call.runtime puts_tagged(v167)
+  v168 = const 5
+  v169 = retag v168 fixnum
+  site.set s5
+  v170 = call f2(v169)
+  v171 = const 1e100
+  v172 = is.int v16
+  br v172, b48, b49
 b48:
-  v139 = const 0.0
-  v140 = box.float v139
-  jump b50(v140)
+  v173 = const 1
+  v174 = retag v16
+  v175 = iand v174, v173
+  v176 = const 0
+  v177 = icmp.ne v175, v176
+  br v177, b50, b51
 b49:
-  jump b50(v136)
-b50(v141: Tagged):
-  call.runtime puts_tagged(v141)
-  v142 = const 1
-  v143 = is.int v141
-  br v143, b51, b52
+  v183 = unbox.float v16
+  v184 = fmul v183, v171
+  jump b53(v184)
+b50:
+  v179 = unbox.int v16
+  v180 = itof v179
+  jump b52(v180)
 b51:
-  v144 = unbox.int v141
-  v146 = iadd.ovf v144, v142 else b53
-  v147 = box.int v146
-  jump b54(v147)
-b52:
-  v148 = unbox.float v141
-  v149 = itof v142
-  v150 = fadd v148, v149
-  v151 = box.float v150
-  jump b54(v151)
-b53:
-  v145 = const s8
-  call.runtime integer_overflow(v145)
-  unreachable
-b54(v152: Tagged):
-  call.runtime puts_tagged(v152)
-  v153 = const 1
-  v154 = box.int v153 fixnum
-  v155 = const 0
-  v156 = icmp.sgt v16, v155
-  br v156, b55, b56
+  v181 = call.runtime int_to_f(v16)
+  jump b52(v181)
+b52(v178: F64):
+  v182 = fmul v178, v171
+  jump b53(v182)
+b53(v185: F64):
+  v186 = tuple (v166, v170, v185)
+  v187 = v186.0
+  v188 = v186.1
+  v189 = v186.2
+  v190 = const 40
+  v191 = const 9
+  v192 = const shape [5, 5, 6]
+  v193 = call.runtime alloc(v190, v191, v192)
+  ivar.set v193, 16, v187
+  ivar.set v193, 24, v188
+  ivar.set v193, 32, v189
+  v194 = call.runtime inspect_obj(v193)
+  call.runtime puts_str(v194)
+  v195 = const 1e300
+  v196 = box.float v195
+  v197 = const 1
+  v198 = retag v197 fixnum
+  v199 = const 1
+  v200 = retag v17
+  v201 = iand v200, v199
+  v202 = retag v198
+  v203 = iand v202, v201
+  v204 = const 0
+  v205 = icmp.ne v203, v204
+  br v205, b54, b55
+b54:
+  v207 = retag v17
+  v208 = retag v198
+  v209 = icmp.slt v207, v208
+  jump b139
 b55:
-  v157 = const 0.0
-  v158 = const -1.0
-  v159 = fmul v157, v158
-  v160 = box.float v159
-  jump b57(v160)
+  v210 = call.runtime int_cmp(v17, v198)
+  v211 = const 0
+  v212 = icmp.slt v210, v211
+  jump b140
 b56:
-  jump b57(v154)
-b57(v161: Tagged):
-  call.runtime puts_tagged(v161)
-  v162 = const 1
-  v163 = box.int v162 fixnum
-  v164 = const 0
-  v165 = icmp.sgt v16, v164
-  br v165, b58, b59
-b58:
-  v166 = const 1e300
-  v167 = const 1e300
-  v168 = fmul v166, v167
-  v169 = box.float v168
-  jump b60(v169)
-b59:
-  jump b60(v163)
-b60(v170: Tagged):
-  call.runtime puts_tagged(v170)
-  v171 = const 1
-  v172 = box.int v171 fixnum
-  v173 = const 0
-  v174 = icmp.sgt v16, v173
-  br v174, b61, b62
-b61:
-  v175 = const 0
-  v176 = is.int v170
-  br v176, b63, b64
-b62:
-  jump b67(v172)
-b63:
-  v177 = unbox.int v170
-  v179 = imul.nsw v177, v175
-  v180 = box.int v179 fixnum
-  jump b66(v180)
-b64:
-  v181 = unbox.float v170
-  v182 = itof v175
-  v183 = fmul v181, v182
-  v184 = box.float v183
-  jump b66(v184)
-b65:
-  v178 = const s9
-  call.runtime integer_overflow(v178)
   unreachable
-b66(v185: Tagged):
-  jump b67(v185)
-b67(v186: Tagged):
-  call.runtime puts_tagged(v186)
+b57:
+  v213 = const 3
+  v214 = retag v213 fixnum
+  jump b59(v214)
+b58:
+  unreachable
+b59(v215: Tagged):
+  call.runtime puts_tagged(v215)
+  v216 = const 21
+  v217 = retag v216 fixnum
+  v218 = is.int v215
+  br v218, b60, b61
+b60:
+  v219 = const 1
+  v220 = retag v215
+  v221 = iand v220, v219
+  v222 = retag v217
+  v223 = iand v222, v221
+  v224 = const 0
+  v225 = icmp.ne v223, v224
+  br v225, b62, b63
+b61:
+  v243 = unbox.float v215
+  v244 = const 1
+  v245 = retag v217
+  v246 = iand v245, v244
+  v247 = const 0
+  v248 = icmp.ne v246, v247
+  jump b65
+b62:
+  v228 = retag v215
+  v229 = retag v217
+  v230 = const 1
+  v231 = ixor v229, v230
+  v232 = isar v228, v230
+  v233 = imul.ovf v232, v231 else b63
+  v234 = ior v233, v230
+  v235 = retag v234 fixnum
+  v236 = const true
+  jump b141
+b63:
+  v237 = call.runtime int_mul(v215, v217)
+  v238 = const 1
+  v239 = retag v237
+  v240 = iand v239, v238
+  v241 = const 0
+  v242 = icmp.ne v240, v241
+  jump b142
+b64:
+  unreachable
+b65:
+  v250 = unbox.int v217
+  v251 = itof v250
+  jump b67(v251)
+b66:
+  v252 = call.runtime int_to_f(v217)
+  jump b67(v252)
+b67(v249: F64):
+  v253 = fmul v243, v249
+  v254 = box.float v253
+  jump b68(v254)
+b68(v255: Tagged):
+  call.runtime puts_tagged(v255)
+  v256 = is.int v215
+  v257 = bnot v256
+  call.runtime puts_bool(v257)
+  v258 = is.int v166
+  call.runtime puts_bool(v258)
+  v259 = is.int v166
+  br v259, b69, b70
+b69:
+  v260 = const "int"
+  call.runtime puts_str(v260)
+  jump b74
+b70:
+  v262 = const true
+  jump b71
+b71:
+  v263 = const "float"
+  call.runtime puts_str(v263)
+  jump b73
+b72:
+  unreachable
+b73:
+  jump b74
+b74:
+  v265 = const 1.75
+  v266 = is.int v166
+  br v266, b75, b76
+b75:
+  v267 = const 1
+  v268 = retag v166
+  v269 = iand v268, v267
+  v270 = const 0
+  v271 = icmp.ne v269, v270
+  br v271, b77, b78
+b76:
+  v287 = unbox.float v166
+  v288 = fcmp.oeq v287, v265
+  jump b84(v288)
+b77:
+  v273 = unbox.int v166
+  v274 = const -9007199254740992
+  v275 = const 9007199254740992
+  v277 = icmp.sge v273, v274
+  br v277, b80, b82
+b78:
+  v284 = call.runtime int_float_cmp_tagged(v166, v265)
+  v285 = const 0
+  v286 = icmp.eq v284, v285
+  jump b143
+b79:
+  unreachable
+b80:
+  v278 = icmp.sle v273, v275
+  br v278, b81, b82
+b81:
+  v279 = itof v273
+  v280 = fcmp.oeq v279, v265
+  jump b83(v280)
+b82:
+  v281 = call.runtime int_float_cmp(v273, v265)
+  v282 = const 0
+  v283 = icmp.eq v281, v282
+  jump b83(v283)
+b83(v276: I8):
+  jump b144
+b84(v289: I8):
+  call.runtime puts_bool(v289)
+  v290 = const 3
+  v291 = retag v290 fixnum
+  v292 = const 1
+  v293 = retag v292 fixnum
+  v294 = const 1
+  v295 = retag v17
+  v296 = iand v295, v294
+  v297 = retag v293
+  v298 = iand v297, v296
+  v299 = const 0
+  v300 = icmp.ne v298, v299
+  br v300, b85, b86
+b85:
+  v302 = retag v17
+  v303 = retag v293
+  v304 = icmp.sgt v302, v303
+  jump b145
+b86:
+  v305 = call.runtime int_cmp(v17, v293)
+  v306 = const 0
+  v307 = icmp.sgt v305, v306
+  jump b146
+b87:
+  unreachable
+b88:
+  v308 = const 0.0
+  v309 = box.float v308
+  jump b90(v309)
+b89:
+  unreachable
+b90(v310: Tagged):
+  call.runtime puts_tagged(v310)
+  v311 = const 3
+  v312 = retag v311 fixnum
+  v313 = is.int v310
+  br v313, b91, b92
+b91:
+  v314 = const 1
+  v315 = retag v310
+  v316 = iand v315, v314
+  v317 = retag v312
+  v318 = iand v317, v316
+  v319 = const 0
+  v320 = icmp.ne v318, v319
+  br v320, b93, b94
+b92:
+  v336 = unbox.float v310
+  v337 = const 1
+  v338 = retag v312
+  v339 = iand v338, v337
+  v340 = const 0
+  v341 = icmp.ne v339, v340
+  jump b96
+b93:
+  v323 = retag v310
+  v324 = retag v312
+  v325 = const 1
+  v326 = ixor v324, v325
+  v327 = iadd.ovf v323, v326 else b94
+  v328 = retag v327
+  v329 = const true
+  jump b147
+b94:
+  v330 = call.runtime int_add(v310, v312)
+  v331 = const 1
+  v332 = retag v330
+  v333 = iand v332, v331
+  v334 = const 0
+  v335 = icmp.ne v333, v334
+  jump b148
+b95:
+  unreachable
+b96:
+  v343 = unbox.int v312
+  v344 = itof v343
+  jump b98(v344)
+b97:
+  v345 = call.runtime int_to_f(v312)
+  jump b98(v345)
+b98(v342: F64):
+  v346 = fadd v336, v342
+  v347 = box.float v346
+  jump b99(v347)
+b99(v348: Tagged):
+  call.runtime puts_tagged(v348)
+  v349 = const 3
+  v350 = retag v349 fixnum
+  v351 = const 1
+  v352 = retag v351 fixnum
+  v353 = const 1
+  v354 = retag v17
+  v355 = iand v354, v353
+  v356 = retag v352
+  v357 = iand v356, v355
+  v358 = const 0
+  v359 = icmp.ne v357, v358
+  br v359, b100, b101
+b100:
+  v361 = retag v17
+  v362 = retag v352
+  v363 = icmp.sgt v361, v362
+  jump b149
+b101:
+  v364 = call.runtime int_cmp(v17, v352)
+  v365 = const 0
+  v366 = icmp.sgt v364, v365
+  jump b150
+b102:
+  unreachable
+b103:
+  v367 = const 0.0
+  v368 = const -1.0
+  v369 = fmul v367, v368
+  v370 = box.float v369
+  jump b105(v370)
+b104:
+  unreachable
+b105(v371: Tagged):
+  call.runtime puts_tagged(v371)
+  v372 = const 3
+  v373 = retag v372 fixnum
+  v374 = const 1
+  v375 = retag v374 fixnum
+  v376 = const 1
+  v377 = retag v17
+  v378 = iand v377, v376
+  v379 = retag v375
+  v380 = iand v379, v378
+  v381 = const 0
+  v382 = icmp.ne v380, v381
+  br v382, b106, b107
+b106:
+  v384 = retag v17
+  v385 = retag v375
+  v386 = icmp.sgt v384, v385
+  jump b151
+b107:
+  v387 = call.runtime int_cmp(v17, v375)
+  v388 = const 0
+  v389 = icmp.sgt v387, v388
+  jump b152
+b108:
+  unreachable
+b109:
+  v390 = const 1e300
+  v391 = const 1e300
+  v392 = fmul v390, v391
+  v393 = box.float v392
+  jump b111(v393)
+b110:
+  unreachable
+b111(v394: Tagged):
+  call.runtime puts_tagged(v394)
+  v395 = const 3
+  v396 = retag v395 fixnum
+  v397 = const 1
+  v398 = retag v397 fixnum
+  v399 = const 1
+  v400 = retag v17
+  v401 = iand v400, v399
+  v402 = retag v398
+  v403 = iand v402, v401
+  v404 = const 0
+  v405 = icmp.ne v403, v404
+  br v405, b112, b113
+b112:
+  v407 = retag v17
+  v408 = retag v398
+  v409 = icmp.sgt v407, v408
+  jump b153
+b113:
+  v410 = call.runtime int_cmp(v17, v398)
+  v411 = const 0
+  v412 = icmp.sgt v410, v411
+  jump b154
+b114:
+  unreachable
+b115:
+  v413 = const 1
+  v414 = retag v413 fixnum
+  v415 = is.int v394
+  br v415, b117, b118
+b116:
+  unreachable
+b117:
+  v416 = const 1
+  v417 = retag v394
+  v418 = iand v417, v416
+  v419 = retag v414
+  v420 = iand v419, v418
+  v421 = const 0
+  v422 = icmp.ne v420, v421
+  br v422, b119, b120
+b118:
+  v440 = unbox.float v394
+  v441 = const 1
+  v442 = retag v414
+  v443 = iand v442, v441
+  v444 = const 0
+  v445 = icmp.ne v443, v444
+  jump b122
+b119:
+  v425 = retag v394
+  v426 = retag v414
+  v427 = const 1
+  v428 = ixor v426, v427
+  v429 = isar v425, v427
+  v430 = imul.nsw v429, v428
+  v431 = ior v430, v427
+  v432 = retag v431 fixnum
+  v433 = const true
+  jump b155
+b120:
+  v434 = call.runtime int_mul(v394, v414)
+  v435 = const 1
+  v436 = retag v434
+  v437 = iand v436, v435
+  v438 = const 0
+  v439 = icmp.ne v437, v438
+  jump b156
+b121:
+  unreachable
+b122:
+  v447 = unbox.int v414
+  v448 = itof v447
+  jump b124(v448)
+b123:
+  v449 = call.runtime int_to_f(v414)
+  jump b124(v449)
+b124(v446: F64):
+  v450 = fmul v440, v446
+  v451 = box.float v450
+  jump b169
+b125:
+  unreachable
+b126(v453: Tagged):
+  call.runtime puts_tagged(v453)
   ret
+b127:
+  jump b14(v31)
+b128:
+  jump b14(v34)
+b129:
+  jump b14(v55)
+b130:
+  jump b14(v45)
+b131:
+  jump b1(v72, v89)
+b132:
+  jump b1(v72, v91)
+b133:
+  jump b38(v110)
+b134:
+  jump b38(v113)
+b135:
+  jump b38(v134)
+b136:
+  jump b38(v124)
+b137:
+  br v150, b42, b157
+b138:
+  br v153, b42, b158
+b139:
+  br v209, b57, b159
+b140:
+  br v212, b57, b160
+b141:
+  jump b68(v235)
+b142:
+  jump b68(v237)
+b143:
+  jump b84(v286)
+b144:
+  jump b84(v276)
+b145:
+  br v304, b88, b161
+b146:
+  br v307, b88, b162
+b147:
+  jump b99(v328)
+b148:
+  jump b99(v330)
+b149:
+  br v363, b103, b163
+b150:
+  br v366, b103, b164
+b151:
+  br v386, b109, b165
+b152:
+  br v389, b109, b166
+b153:
+  br v409, b115, b167
+b154:
+  br v412, b115, b168
+b155:
+  jump b170
+b156:
+  jump b171
+b157:
+  jump b47(v137)
+b158:
+  jump b47(v137)
+b159:
+  jump b59(v196)
+b160:
+  jump b59(v196)
+b161:
+  jump b90(v291)
+b162:
+  jump b90(v291)
+b163:
+  jump b105(v350)
+b164:
+  jump b105(v350)
+b165:
+  jump b111(v373)
+b166:
+  jump b111(v373)
+b167:
+  jump b126(v396)
+b168:
+  jump b126(v396)
+b169:
+  jump b126(v451)
+b170:
+  jump b126(v432)
+b171:
+  jump b126(v434)
 s0: tests/programs/int_float_union.rb:9 <main>
 s1: tests/programs/int_float_union.rb:10 <main>
 s2: tests/programs/int_float_union.rb:11 <main>
 s3: tests/programs/int_float_union.rb:12 <main>
-s4: tests/programs/int_float_union.rb:18 Integer#+ < tests/programs/int_float_union.rb:18 <main>
-s5: tests/programs/int_float_union.rb:26 <main>
-s6: tests/programs/int_float_union.rb:27 <main>
-s7: tests/programs/int_float_union.rb:31 <main>
-s8: tests/programs/int_float_union.rb:42 <main>
-s9: tests/programs/int_float_union.rb:50 <main>
+s4: tests/programs/int_float_union.rb:26 <main>
+s5: tests/programs/int_float_union.rb:27 <main>
 }
 fn scaled {
 b0(v0: Tagged):
-  v1 = const 100
-  v2 = is.int v0
-  br v2, b1, b2
+  v1 = const 201
+  v2 = retag v1 fixnum
+  v3 = is.int v0
+  br v3, b1, b2
 b1:
-  v3 = unbox.int v0
-  v5 = imul.ovf v3, v1 else b3
-  v6 = box.int v5
-  jump b4(v6)
+  v4 = const 1
+  v5 = retag v0
+  v6 = iand v5, v4
+  v7 = retag v2
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b3, b4
 b2:
-  v7 = unbox.float v0
-  v8 = itof v1
-  v9 = fmul v7, v8
-  v10 = box.float v9
-  jump b4(v10)
+  v28 = unbox.float v0
+  v29 = const 1
+  v30 = retag v2
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b6
 b3:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  unreachable
-b4(v11: Tagged):
-  v12 = is.int v11
-  br v12, b5, b6
+  v13 = retag v0
+  v14 = retag v2
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b4
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b17
+b4:
+  v22 = call.runtime int_mul(v0, v2)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b18
 b5:
-  v13 = unbox.int v11
-  jump b11(v13)
-b6:
-  v14 = unbox.float v11
-  v15 = const -9.223372036854776e18
-  v16 = const 9.223372036854776e18
-  v18 = fcmp.oge v14, v15
-  br v18, b8, b7
-b7:
-  v21 = const s0
-  call.runtime float_to_i_error(v14, v21)
   unreachable
-b8:
-  v19 = fcmp.olt v14, v16
-  br v19, b9, b7
-b9:
-  v20 = ftoi v14
-  jump b10(v20)
-b10(v17: I64):
-  jump b11(v17)
-b11(v22: I64):
-  ret v22
+b6:
+  v35 = unbox.int v2
+  v36 = itof v35
+  jump b8(v36)
+b7:
+  v37 = call.runtime int_to_f(v2)
+  jump b8(v37)
+b8(v34: F64):
+  v38 = fmul v28, v34
+  v39 = box.float v38
+  jump b9(v39)
+b9(v40: Tagged):
+  v41 = is.int v40
+  br v41, b10, b11
+b10:
+  jump b16(v40)
+b11:
+  v42 = unbox.float v40
+  v43 = const -9.223372036854776e18
+  v44 = const 9.223372036854776e18
+  v46 = fcmp.oge v42, v43
+  br v46, b13, b12
+b12:
+  v50 = const s0
+  v51 = call.runtime float_to_int(v42, v50)
+  jump b15(v51)
+b13:
+  v47 = fcmp.olt v42, v44
+  br v47, b14, b12
+b14:
+  v48 = ftoi v42
+  v49 = box.int v48
+  jump b15(v49)
+b15(v45: Tagged):
+  jump b16(v45)
+b16(v52: Tagged):
+  ret v52
+b17:
+  jump b9(v20)
+b18:
+  jump b9(v22)
 s0: tests/programs/int_float_union.rb:2 Object#scaled
 }
 fn half {
 b0(v0: Tagged):
-  v1 = const 2
-  v2 = is.int v0
-  br v2, b1, b2
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = is.int v0
+  br v3, b1, b2
 b1:
-  v3 = unbox.int v0
-  v4 = const 0
-  v5 = icmp.eq v1, v4
-  br v5, b3, b4
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v2
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b3
 b2:
-  v10 = unbox.float v0
-  v11 = itof v1
-  v12 = fdiv v10, v11
-  v13 = box.float v12
-  jump b6(v13)
+  v39 = unbox.float v0
+  v40 = const 1
+  v41 = retag v2
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b11
 b3:
-  v6 = const s0
-  call.runtime zero_division(v6)
-  unreachable
+  v14 = retag v2
+  v15 = retag v5
+  v16 = icmp.eq v14, v15
+  jump b15
 b4:
-  v8 = idiv.floor.ovf v3, v1 else b5
-  v9 = box.int v8
-  jump b6(v9)
+  v17 = call.runtime int_eq(v2, v5)
+  jump b16
 b5:
-  v7 = const s0
-  call.runtime integer_overflow(v7)
   unreachable
-b6(v14: Tagged):
-  ret v14
+b6:
+  v18 = const s0
+  call.runtime zero_division(v18)
+  unreachable
+b7:
+  v19 = const 1
+  v20 = retag v0
+  v21 = iand v20, v19
+  v22 = retag v2
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  br v25, b8, b9
+b8:
+  v28 = unbox.int v0
+  v29 = unbox.int v2
+  v30 = idiv.floor.ovf v28, v29 else b9
+  v31 = box.int v30 fixnum
+  v32 = const true
+  jump b17
+b9:
+  v33 = call.runtime int_div(v0, v2)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b18
+b10:
+  unreachable
+b11:
+  v46 = unbox.int v2
+  v47 = itof v46
+  jump b13(v47)
+b12:
+  v48 = call.runtime int_to_f(v2)
+  jump b13(v48)
+b13(v45: F64):
+  v49 = fdiv v39, v45
+  v50 = box.float v49
+  jump b19
+b14:
+  unreachable
+b15:
+  jump b7
+b16:
+  jump b7
+b17:
+  jump b20
+b18:
+  jump b21
+b19:
+  ret v50
+b20:
+  ret v31
+b21:
+  ret v33
 s0: tests/programs/int_float_union.rb:6 Object#half
 }

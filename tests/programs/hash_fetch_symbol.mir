@@ -1,45 +1,47 @@
 fn main {
 b0:
   v0 = const 1
-  v1 = const 65536
+  v1 = const 66816
   v2 = call.runtime hash_new(v0, v1)
   v3 = const :"alice"
-  v4 = const 30
-  v5 = call.runtime hash_insert_obj(v2, v3)
-  v6 = hash.entry v2, v5
-  entry.setvalue v6, v4
-  v7 = const :"alice"
-  v8 = call.runtime hash_find_obj(v2, v7)
-  v9 = const 0
-  v10 = icmp.sge v8, v9
-  br v10, b1, b2
+  v4 = const 61
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"alice"
+  v9 = call.runtime hash_find_obj(v2, v8)
+  v10 = const 0
+  v11 = icmp.sge v9, v10
+  br v11, b1, b2
 b1:
-  v11 = hash.entry v2, v8
-  v12 = entry.value v11
-  jump b3(v12)
+  v12 = hash.entry v2, v9
+  v13 = entry.value v12
+  jump b3(v13)
 b2:
-  v13 = const s0
-  call.runtime key_error_obj(v2, v7, v13)
+  v14 = const s0
+  call.runtime key_error_obj(v2, v8, v14)
   unreachable
-b3(v14: I64):
-  call.runtime puts_i64(v14)
-  v15 = const :"zz"
-  v16 = call.runtime hash_find_obj(v2, v15)
-  v17 = const 0
-  v18 = icmp.sge v16, v17
-  br v18, b4, b5
+b3(v15: Tagged):
+  call.runtime puts_int_tagged(v15)
+  v16 = const :"zz"
+  v17 = call.runtime hash_find_obj(v2, v16)
+  v18 = const 0
+  v19 = icmp.sge v17, v18
+  br v19, b4, b5
 b4:
-  v19 = hash.entry v2, v16
-  v20 = entry.value v19
-  jump b6(v20)
+  v20 = hash.entry v2, v17
+  v21 = entry.value v20
+  jump b6(v21)
 b5:
-  v21 = const s1
-  call.runtime key_error_obj(v2, v15, v21)
+  v22 = const s1
+  call.runtime key_error_obj(v2, v16, v22)
   unreachable
-b6(v22: I64):
-  call.runtime puts_i64(v22)
-  v23 = const 1
-  call.runtime puts_i64(v23)
+b6(v23: Tagged):
+  call.runtime puts_int_tagged(v23)
+  v24 = const 3
+  v25 = retag v24 fixnum
+  call.runtime puts_int_tagged(v25)
   ret
 s0: tests/programs/hash_fetch_symbol.rb:2 Hash#fetch < tests/programs/hash_fetch_symbol.rb:2 <main>
 s1: tests/programs/hash_fetch_symbol.rb:3 Hash#fetch < tests/programs/hash_fetch_symbol.rb:3 <main>

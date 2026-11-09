@@ -3,7 +3,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use ruby_rbs::node::{
     AttrIvarName, AttributeKind, AttributeVisibility, MethodDefinitionKind, MethodDefinitionNode,
@@ -16,17 +15,6 @@ use crate::diag::Diagnostic;
 use crate::front;
 
 pub mod rbs_core;
-
-// Not a field of `Env`: `Ty::repr` has no context, and one build has one mode.
-static INT_PROMOTE: AtomicBool = AtomicBool::new(false);
-
-pub fn set_int_promote(on: bool) {
-    INT_PROMOTE.store(on, Ordering::Relaxed);
-}
-
-pub fn int_promote() -> bool {
-    INT_PROMOTE.load(Ordering::Relaxed)
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClassId(pub u32);
@@ -1963,8 +1951,8 @@ impl Ty {
 
     pub fn repr(&self) -> Repr {
         match self {
-            Ty::Int if int_promote() => Repr::Tagged,
-            Ty::Int | Ty::Class(_) => Repr::I64,
+            Ty::Int => Repr::Tagged,
+            Ty::Class(_) => Repr::I64,
             Ty::Float => Repr::F64,
             Ty::Bool => Repr::I8,
             Ty::Nil => Repr::None,
@@ -1983,12 +1971,9 @@ impl Ty {
     }
 
     pub fn array_elem_kind(&self) -> Option<u32> {
-        use pleon_abi::{
-            ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED,
-        };
+        use pleon_abi::{ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_OBJECT, ELEM_STRING, ELEM_TAGGED};
         match self {
-            Ty::Int if int_promote() => Some(ELEM_TAGGED),
-            Ty::Int => Some(ELEM_INT),
+            Ty::Int => Some(ELEM_TAGGED),
             Ty::Float => Some(ELEM_FLOAT),
             Ty::Bool => Some(ELEM_BOOL),
             // Not an element kind of its own: a symbol is a static string.
@@ -2028,8 +2013,8 @@ impl Ty {
             Ty::Symbol => pleon_abi::KEY_SYMBOL,
             Ty::String => pleon_abi::KEY_STRING,
             Ty::Tuple(_) => pleon_abi::KEY_TUPLE,
-            Ty::Int if int_promote() => pleon_abi::KEY_INTEGER,
-            _ => pleon_abi::KEY_INT,
+            Ty::Int => pleon_abi::KEY_INTEGER,
+            _ => unreachable!("`hashable` admits only Int, Symbol, String and Tuple"),
         }
     }
 
@@ -2311,7 +2296,7 @@ mod tests {
             .collect();
         assert_eq!(offsets, [(&b"@x"[..], Some(16)), (&b"@y"[..], Some(24))]);
         assert_eq!(env.class(b).own_ivars, 1);
-        assert_eq!(&*env.class(d).pointers, [1]);
+        assert_eq!(&*env.class(d).pointers, [0, 1]);
     }
 
     #[test]
@@ -2604,7 +2589,7 @@ end
 
     #[test]
     fn scalar_types_are_unboxed() {
-        assert_eq!(Ty::Int.repr(), Repr::I64);
+        assert_eq!(Ty::Int.repr(), Repr::Tagged);
         assert_eq!(Ty::Float.repr(), Repr::F64);
     }
 
@@ -2655,7 +2640,7 @@ end
             load("class P\n  @a: Integer?\n  @b: P?\n  @c: Integer\n  @d: bool | String\nend\n");
         assert!(diags.is_empty(), "{diags:?}");
         let p = env.class(env.class_named("P").unwrap());
-        assert_eq!(&*p.pointers, [0, 1, 3]);
+        assert_eq!(&*p.pointers, [0, 1, 2, 3]);
     }
 
     #[test]

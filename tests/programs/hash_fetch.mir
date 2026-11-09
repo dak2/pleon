@@ -1,50 +1,61 @@
 fn main {
 b0:
   v0 = const 2
-  v1 = const 0
+  v1 = const 263424
   v2 = call.runtime hash_new(v0, v1)
-  v3 = const 1
-  v4 = const 10
-  v5 = call.runtime hash_insert(v2, v3)
-  v6 = hash.entry v2, v5
-  entry.setvalue v6, v4
-  v7 = const 2
-  v8 = const 20
-  v9 = call.runtime hash_insert(v2, v7)
-  v10 = hash.entry v2, v9
-  entry.setvalue v10, v8
-  v11 = const 2
-  v12 = call.runtime hash_find(v2, v11)
-  v13 = const 0
-  v14 = icmp.sge v12, v13
-  br v14, b1, b2
-b1:
-  v15 = hash.entry v2, v12
-  v16 = entry.value v15
-  jump b3(v16)
-b2:
-  v17 = const s0
-  call.runtime key_error(v2, v11, v17)
-  unreachable
-b3(v18: I64):
-  call.runtime puts_i64(v18)
-  v19 = const 3
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 21
+  v6 = retag v5 fixnum
+  v7 = retag v4
+  v8 = call.runtime hash_insert(v2, v7)
+  v9 = hash.entry v2, v8
+  entry.setvalue v9, v6
+  v10 = const 5
+  v11 = retag v10 fixnum
+  v12 = const 41
+  v13 = retag v12 fixnum
+  v14 = retag v11
+  v15 = call.runtime hash_insert(v2, v14)
+  v16 = hash.entry v2, v15
+  entry.setvalue v16, v13
+  v17 = const 5
+  v18 = retag v17 fixnum
+  v19 = retag v18
   v20 = call.runtime hash_find(v2, v19)
   v21 = const 0
   v22 = icmp.sge v20, v21
-  br v22, b4, b5
-b4:
+  br v22, b1, b2
+b1:
   v23 = hash.entry v2, v20
   v24 = entry.value v23
-  jump b6(v24)
-b5:
-  v25 = const s1
+  jump b3(v24)
+b2:
+  v25 = const s0
   call.runtime key_error(v2, v19, v25)
   unreachable
-b6(v26: I64):
-  call.runtime puts_i64(v26)
-  v27 = const 1
-  call.runtime puts_i64(v27)
+b3(v26: Tagged):
+  call.runtime puts_int_tagged(v26)
+  v27 = const 7
+  v28 = retag v27 fixnum
+  v29 = retag v28
+  v30 = call.runtime hash_find(v2, v29)
+  v31 = const 0
+  v32 = icmp.sge v30, v31
+  br v32, b4, b5
+b4:
+  v33 = hash.entry v2, v30
+  v34 = entry.value v33
+  jump b6(v34)
+b5:
+  v35 = const s1
+  call.runtime key_error(v2, v29, v35)
+  unreachable
+b6(v36: Tagged):
+  call.runtime puts_int_tagged(v36)
+  v37 = const 3
+  v38 = retag v37 fixnum
+  call.runtime puts_int_tagged(v38)
   ret
 s0: tests/programs/hash_fetch.rb:2 Hash#fetch < tests/programs/hash_fetch.rb:2 <main>
 s1: tests/programs/hash_fetch.rb:3 Hash#fetch < tests/programs/hash_fetch.rb:3 <main>

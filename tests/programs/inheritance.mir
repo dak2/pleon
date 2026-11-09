@@ -3,136 +3,168 @@ b0:
   v0 = const "dot"
   v1 = call.runtime str_lit(v0)
   v2 = const 24
-  v3 = const 40
+  v3 = const 45
   v4 = const class [0]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
   call f2(v5, v1)
-  v6 = const 2
-  v7 = const 3
-  v8 = const 40
-  v9 = const 41
-  v10 = const class [0]
-  v11 = call.runtime alloc(v8, v9, v10)
-  call f8(v11, v6, v7)
-  v12 = const 4
-  v13 = const 40
-  v14 = const 42
-  v15 = const class [0]
-  v16 = call.runtime alloc(v13, v14, v15)
-  call f11(v16, v12)
-  v17 = const 6
-  v18 = const 5
-  v19 = const 40
-  v20 = const 43
-  v21 = const class [0]
-  v22 = call.runtime alloc(v19, v20, v21)
-  call f13(v22, v17, v18)
-  v23 = const 4
-  v24 = const 4
-  v25 = call.runtime array_new(v23, v24)
-  array.init v25, 0, v5
-  array.init v25, 1, v11
-  array.init v25, 2, v16
-  array.init v25, 3, v22
-  v26 = const 0
-  v27 = const 0
-  jump b1(v27, v26)
-b1(v29: I64, v28: I64):
-  v30 = array.len v25
-  v31 = icmp.slt v29, v30
-  br v31, b2, b3
+  v6 = const 5
+  v7 = retag v6 fixnum
+  v8 = const 7
+  v9 = retag v8 fixnum
+  v10 = const 40
+  v11 = const 46
+  v12 = const class [0, 1, 2]
+  v13 = call.runtime alloc(v10, v11, v12)
+  call f8(v13, v7, v9)
+  v14 = const 9
+  v15 = retag v14 fixnum
+  v16 = const 40
+  v17 = const 47
+  v18 = const class [0, 1, 2]
+  v19 = call.runtime alloc(v16, v17, v18)
+  call f11(v19, v15)
+  v20 = const 13
+  v21 = retag v20 fixnum
+  v22 = const 11
+  v23 = retag v22 fixnum
+  v24 = const 40
+  v25 = const 48
+  v26 = const class [0, 1, 2]
+  v27 = call.runtime alloc(v24, v25, v26)
+  call f13(v27, v21, v23)
+  v28 = const 4
+  v29 = const 4
+  v30 = call.runtime array_new(v28, v29)
+  array.init v30, 0, v5
+  array.init v30, 1, v13
+  array.init v30, 2, v19
+  array.init v30, 3, v27
+  v31 = const 1
+  v32 = retag v31 fixnum
+  v33 = const 0
+  jump b1(v33, v32)
+b1(v35: I64, v34: Tagged):
+  v36 = array.len v30
+  v37 = icmp.slt v35, v36
+  br v37, b2, b3
 b2:
-  v32 = array.get v25, v29
+  v38 = array.get v30, v35
   site.set s1
-  v33 = call.vtable [3](v32)
-  call.runtime puts_str(v33)
+  v39 = call.vtable [3](v38)
+  call.runtime puts_str(v39)
   site.set s2
-  v34 = call.vtable [2](v32)
-  v36 = iadd.ovf v28, v34 else b4
-  v37 = const 1
-  v38 = iadd.nsw v29, v37 nuw
-  jump b1(v38, v36)
+  v40 = call.vtable [2](v38)
+  v41 = const 1
+  v42 = retag v34
+  v43 = iand v42, v41
+  v44 = retag v40
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  br v47, b4, b5
 b3:
-  call.runtime puts_i64(v28)
-  v39 = const 3
-  v40 = const 40
-  v41 = const 42
-  v42 = const class [0]
-  v43 = call.runtime alloc(v40, v41, v42)
+  call.runtime puts_int_tagged(v34)
+  v65 = const 7
+  v66 = retag v65 fixnum
+  v67 = const 40
+  v68 = const 47
+  v69 = const class [0, 1, 2]
+  v70 = call.runtime alloc(v67, v68, v69)
+  site.set s3
+  call f11(v70, v66)
+  v71 = call f10(v70)
+  call.runtime puts_int_tagged(v71)
+  v72 = const 3
+  v73 = retag v72 fixnum
+  v74 = const 15
+  v75 = retag v74 fixnum
+  v76 = const 40
+  v77 = const 46
+  v78 = const class [0, 1, 2]
+  v79 = call.runtime alloc(v76, v77, v78)
   site.set s4
-  call f11(v43, v39)
-  v44 = call f10(v43)
-  call.runtime puts_i64(v44)
-  v45 = const 1
-  v46 = const 7
-  v47 = const 40
-  v48 = const 41
-  v49 = const class [0]
-  v50 = call.runtime alloc(v47, v48, v49)
-  site.set s5
-  call f8(v50, v45, v46)
-  v51 = call f9(v50)
-  call.runtime puts_i64(v51)
-  v52 = const 0
-  jump b5(v52)
+  call f8(v79, v73, v75)
+  v80 = call f9(v79)
+  call.runtime puts_int_tagged(v80)
+  v81 = const 0
+  jump b7(v81)
 b4:
-  v35 = const s3
-  call.runtime integer_overflow(v35)
-  unreachable
-b5(v53: I64):
-  v54 = array.len v25
-  v55 = icmp.slt v53, v54
-  br v55, b6, b7
-b6:
-  v56 = array.get v25, v53
-  site.set s6
-  v57 = call f16(v56)
-  call.runtime puts_str(v57)
+  v50 = retag v34
+  v51 = retag v40
+  v52 = const 1
+  v53 = ixor v51, v52
+  v54 = iadd.ovf v50, v53 else b5
+  v55 = retag v54
+  v56 = const true
+  jump b6(v55, v56)
+b5:
+  v57 = call.runtime int_add(v34, v40)
   v58 = const 1
-  v59 = iadd.nsw v53, v58 nuw
-  jump b5(v59)
-b7:
-  v60 = const 2
-  v61 = const 40
-  v62 = const 42
-  v63 = const class [0]
-  v64 = call.runtime alloc(v61, v62, v63)
-  site.set s7
-  call f11(v64, v60)
-  v65 = const true
-  call.runtime puts_bool(v65)
-  v66 = const 1
-  v67 = array.len v25
-  v68 = const 0
-  v69 = icmp.slt v66, v68
-  jump b9
+  v59 = retag v57
+  v60 = iand v59, v58
+  v61 = const 0
+  v62 = icmp.ne v60, v61
+  jump b6(v57, v62)
+b6(v48: Tagged, v49: I8):
+  v63 = const 1
+  v64 = iadd.nsw v35, v63 nuw
+  jump b1(v64, v48)
+b7(v82: I64):
+  v83 = array.len v30
+  v84 = icmp.slt v82, v83
+  br v84, b8, b9
 b8:
-  v70 = iadd.nsw v66, v67
-  jump b10(v70)
+  v85 = array.get v30, v82
+  site.set s5
+  v86 = call f16(v85)
+  call.runtime puts_str(v86)
+  v87 = const 1
+  v88 = iadd.nsw v82, v87 nuw
+  jump b7(v88)
 b9:
-  jump b10(v66)
-b10(v71: I64):
-  v72 = icmp.ult v71, v67
-  br v72, b11, b12
+  v89 = const 5
+  v90 = retag v89 fixnum
+  v91 = const 40
+  v92 = const 47
+  v93 = const class [0, 1, 2]
+  v94 = call.runtime alloc(v91, v92, v93)
+  site.set s6
+  call f11(v94, v90)
+  v95 = const true
+  call.runtime puts_bool(v95)
+  v96 = const 3
+  v97 = retag v96 fixnum
+  v98 = const 1
+  v99 = array.len v30
+  v100 = const 0
+  v101 = icmp.slt v98, v100
+  jump b11
+b10:
+  v102 = iadd.nsw v98, v99
+  jump b12(v102)
 b11:
-  v73 = array.get v25, v71
-  jump b13(v73)
-b12:
-  v74 = const nil
-  jump b13(v74)
-b13(v75: Ptr):
-  v76 = is.class v75, 42
-  call.runtime puts_bool(v76)
+  jump b12(v98)
+b12(v103: I64):
+  v104 = icmp.ult v103, v99
+  br v104, b13, b14
+b13:
+  v105 = array.get v30, v103
+  jump b15(v105)
+b14:
+  v106 = const nil
+  jump b15(v106)
+b15(v107: Ptr):
+  v108 = is.class v107, 47
+  call.runtime puts_bool(v108)
   ret
 s0: tests/programs/inheritance.rb:73 <main>
 s1: tests/programs/inheritance.rb:76 block in <main> < tests/programs/inheritance.rb:75 Array#each < tests/programs/inheritance.rb:75 <main>
 s2: tests/programs/inheritance.rb:77 block in <main> < tests/programs/inheritance.rb:75 Array#each < tests/programs/inheritance.rb:75 <main>
-s3: tests/programs/inheritance.rb:77 Integer#+ < tests/programs/inheritance.rb:77 block in <main> < tests/programs/inheritance.rb:75 Array#each < tests/programs/inheritance.rb:75 <main>
-s4: tests/programs/inheritance.rb:80 <main>
-s5: tests/programs/inheritance.rb:81 <main>
-s6: tests/programs/inheritance.rb:82 block in <main> < tests/programs/inheritance.rb:82 Array#each < tests/programs/inheritance.rb:82 <main>
-s7: tests/programs/inheritance.rb:83 <main>
+s3: tests/programs/inheritance.rb:80 <main>
+s4: tests/programs/inheritance.rb:81 <main>
+s5: tests/programs/inheritance.rb:82 block in <main> < tests/programs/inheritance.rb:82 Array#each < tests/programs/inheritance.rb:82 <main>
+s6: tests/programs/inheritance.rb:83 <main>
 }
 fn Shape#name {
 b0(v0: Ptr):
@@ -146,8 +178,9 @@ b0(v0: Ptr, v1: Ptr):
 }
 fn Shape#area {
 b0(v0: Ptr):
-  v1 = const 0
-  ret v1
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ret v2
 }
 fn Shape#describe {
 b0(v0: Ptr):
@@ -159,15 +192,16 @@ b0(v0: Ptr):
   v5 = call.runtime strbuf_new(v4)
   call.runtime strbuf_push_str(v5, v1)
   call.runtime strbuf_push_str(v5, v2)
-  call.runtime strbuf_push_int(v5, v3)
+  call.runtime strbuf_push_int_tagged(v5, v3)
   v6 = call.runtime strbuf_finish(v5)
   ret v6
 s0: tests/programs/inheritance.rb:13 Shape#describe
 }
 fn Shape#sides {
 b0(v0: Ptr):
-  v1 = const 0
-  ret v1
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ret v2
 }
 fn Rect#w {
 b0(v0: Ptr):
@@ -180,7 +214,7 @@ b0(v0: Ptr):
   ret v1
 }
 fn Rect#initialize {
-b0(v0: Ptr, v1: I64, v2: I64):
+b0(v0: Ptr, v1: Tagged, v2: Tagged):
   ivar.set v0, 24, v1
   ivar.set v0, 32, v2
   v3 = const "rect"
@@ -194,21 +228,48 @@ fn Rect#area {
 b0(v0: Ptr):
   v1 = call f6(v0)
   v2 = call f7(v0)
-  v4 = imul.ovf v1, v2 else b1
-  ret v4
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b4
+b2:
+  v21 = call.runtime int_mul(v1, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b5
+b3:
   unreachable
-s0: tests/programs/inheritance.rb:31 Integer#* < tests/programs/inheritance.rb:31 Rect#area
+b4:
+  ret v19
+b5:
+  ret v21
 }
 fn Rect#sides {
 b0(v0: Ptr):
-  v1 = const 4
-  ret v1
+  v1 = const 9
+  v2 = retag v1 fixnum
+  ret v2
 }
 fn Square#initialize {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   site.set s0
   call f8(v0, v1, v1)
   ret
@@ -224,7 +285,7 @@ b0(v0: Ptr):
 s0: tests/programs/inheritance.rb:45 Square#describe
 }
 fn Tri#initialize {
-b0(v0: Ptr, v1: I64, v2: I64):
+b0(v0: Ptr, v1: Tagged, v2: Tagged):
   ivar.set v0, 24, v1
   ivar.set v0, 32, v2
   v3 = const "tri"
@@ -238,46 +299,138 @@ fn Tri#area {
 b0(v0: Ptr):
   v1 = ivar.get v0, 24
   v2 = ivar.get v0, 32
-  v4 = imul.ovf v1, v2 else b1
-  v5 = const 2
-  v6 = const 0
-  v7 = icmp.eq v5, v6
-  jump b3
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
-  unreachable
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b3(v19, v20)
 b2:
-  v8 = const s1
-  call.runtime zero_division(v8)
-  unreachable
-b3:
-  v10 = idiv.floor.ovf v4, v5 else b4
-  ret v10
+  v21 = call.runtime int_mul(v1, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b3(v21, v26)
+b3(v10: Tagged, v11: I8):
+  v27 = const 5
+  v28 = retag v27 fixnum
+  v29 = const 1
+  v30 = retag v29 fixnum
+  v31 = const 1
+  v32 = retag v28
+  v33 = iand v32, v31
+  v34 = retag v30
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b4
 b4:
-  v9 = const s1
-  call.runtime integer_overflow(v9)
+  v39 = retag v28
+  v40 = retag v30
+  v41 = icmp.eq v39, v40
+  jump b12
+b5:
+  v42 = call.runtime int_eq(v28, v30)
+  jump b13
+b6:
   unreachable
-s0: tests/programs/inheritance.rb:57 Integer#* < tests/programs/inheritance.rb:57 Tri#area
-s1: tests/programs/inheritance.rb:57 Integer#/ < tests/programs/inheritance.rb:57 Tri#area
+b7:
+  v43 = const s0
+  call.runtime zero_division(v43)
+  unreachable
+b8:
+  v44 = const 1
+  v45 = retag v28
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  v49 = const false
+  v50 = select v48, v11, v49
+  br v50, b9, b10
+b9:
+  v53 = unbox.int v10
+  v54 = unbox.int v28
+  v55 = idiv.floor.ovf v53, v54 else b10
+  v56 = box.int v55 fixnum
+  v57 = const true
+  jump b14
+b10:
+  v58 = call.runtime int_div(v10, v28)
+  v59 = const 1
+  v60 = retag v58
+  v61 = iand v60, v59
+  v62 = const 0
+  v63 = icmp.ne v61, v62
+  jump b15
+b11:
+  unreachable
+b12:
+  jump b8
+b13:
+  jump b8
+b14:
+  ret v56
+b15:
+  ret v58
+s0: tests/programs/inheritance.rb:57 Integer#/ < tests/programs/inheritance.rb:57 Tri#area
 }
 fn Tri#sides {
 b0(v0: Ptr):
   site.set s0
   v1 = call f5(v0)
-  v2 = const 3
-  v4 = iadd.ovf v1, v2 else b1
-  ret v4
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
 b1:
-  v3 = const s1
-  call.runtime integer_overflow(v3)
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
   unreachable
+b4:
+  ret v18
+b5:
+  ret v20
 s0: tests/programs/inheritance.rb:61 Tri#sides
-s1: tests/programs/inheritance.rb:61 Integer#+ < tests/programs/inheritance.rb:61 Tri#sides
 }
 fn shape_kind {
 b0(v0: Ptr):
-  v1 = is.class v0, 41..43
+  v1 = is.class v0, 46..48
   br v1, b1, b2
 b1:
   v2 = const "rect-like "
@@ -285,7 +438,7 @@ b1:
   v4 = const 10
   v5 = call.runtime strbuf_new(v4)
   call.runtime strbuf_push_str(v5, v2)
-  call.runtime strbuf_push_int(v5, v3)
+  call.runtime strbuf_push_int_tagged(v5, v3)
   v6 = call.runtime strbuf_finish(v5)
   jump b3(v6)
 b2:

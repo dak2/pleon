@@ -1,21 +1,77 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 1
-  v2 = const 0
-  v3 = call.runtime array_new(v1, v2)
-  array.init v3, 0, v0
-  v4 = const 5
-  v5 = array.index v3, v4 at s0
-  v6 = array.get v3, v5
-  v7 = const 1
-  v9 = iadd.ovf v6, v7 else b1
-  array.set v3, v5, v9
-  ret
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 11
+  v6 = retag v5 fixnum
+  v7 = const 5
+  v8 = array.index v4, v7 at s0
+  v9 = array.get v4, v8
+  v10 = const 3
+  v11 = retag v10 fixnum
+  v12 = const 1
+  v13 = retag v9
+  v14 = iand v13, v12
+  v15 = retag v11
+  v16 = iand v14, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b1, b2
 b1:
-  v8 = const s1
-  call.runtime integer_overflow(v8)
-  unreachable
+  v21 = retag v9
+  v22 = retag v11
+  v23 = const 1
+  v24 = ixor v22, v23
+  v25 = iadd.ovf v21, v24 else b2
+  v26 = retag v25
+  v27 = const true
+  jump b3(v26, v27)
+b2:
+  v28 = call.runtime int_add(v9, v11)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b3(v28, v33)
+b3(v19: Tagged, v20: I8):
+  v34 = array.len v4
+  v35 = icmp.ult v7, v34
+  br v35, b4, b5
+b4:
+  array.set v4, v7, v19
+  jump b12
+b5:
+  v36 = icmp.eq v7, v34
+  br v36, b6, b7
+b6:
+  array.push v4, v19
+  jump b11
+b7:
+  v37 = const 0
+  v38 = icmp.slt v7, v37
+  jump b9
+b8:
+  v39 = iadd.nsw v7, v34
+  v40 = icmp.ult v39, v34
+  br v40, b10, b9
+b9:
+  v41 = const 0
+  v42 = const s1
+  v43 = call.runtime array_slot(v4, v7, v41, v42)
+  slot.set v43, v19
+  jump b11
+b10:
+  array.set v4, v39, v19
+  jump b11
+b11:
+  jump b12
+b12:
+  ret
 s0: tests/programs/bt_index_op_write.rb:2 Array#[] < tests/programs/bt_index_op_write.rb:2 <main>
 s1: tests/programs/bt_index_op_write.rb:2 Integer#+ < tests/programs/bt_index_op_write.rb:2 <main>
 }

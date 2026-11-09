@@ -1,42 +1,47 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 2
-  v2 = const 2
-  v3 = const 0
-  v4 = call.runtime array_new(v2, v3)
-  array.init v4, 0, v0
-  array.init v4, 1, v1
-  v5 = const -3
-  v6 = const 0
-  v7 = array.len v4
-  v8 = icmp.ult v5, v7
-  br v8, b1, b2
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const -5
+  v8 = retag v7 fixnum
+  v9 = const 1
+  v10 = retag v9 fixnum
+  v11 = const -3
+  v12 = array.len v6
+  v13 = icmp.ult v11, v12
+  br v13, b1, b2
 b1:
-  array.set v4, v5, v6
+  array.set v6, v11, v10
   jump b9
 b2:
-  v9 = icmp.eq v5, v7
-  br v9, b3, b4
+  v14 = icmp.eq v11, v12
+  jump b4
 b3:
-  array.push v4, v6
+  array.push v6, v10
   jump b8
 b4:
-  v10 = const 0
-  v11 = icmp.slt v5, v10
-  br v11, b5, b6
+  v15 = const 0
+  v16 = icmp.slt v11, v15
+  jump b5
 b5:
-  v12 = iadd.nsw v5, v7
-  v13 = icmp.ult v12, v7
-  br v13, b7, b6
+  v17 = iadd.nsw v11, v12
+  v18 = icmp.ult v17, v12
+  br v18, b7, b6
 b6:
-  v14 = const 0
-  v15 = const s0
-  v16 = call.runtime array_slot(v4, v5, v14, v15)
-  slot.set v16, v6
+  v19 = const 0
+  v20 = const s0
+  v21 = call.runtime array_slot(v6, v11, v19, v20)
+  slot.set v21, v10
   jump b8
 b7:
-  array.set v4, v12, v6
+  array.set v6, v17, v10
   jump b8
 b8:
   jump b9

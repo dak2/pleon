@@ -5,24 +5,26 @@ b0:
   v2 = call.runtime array_new(v0, v1)
   call.runtime puts_array(v2)
   v3 = const 0
-  v4 = const 0
+  v4 = const 5
   v5 = call.runtime array_new(v3, v4)
   call.runtime puts_array(v5)
-  v6 = const 1
-  v7 = const 1
-  v8 = const 0
-  v9 = call.runtime array_new(v7, v8)
-  array.init v9, 0, v6
-  v10 = const 0
+  v6 = const 3
+  v7 = retag v6 fixnum
+  v8 = const 1
+  v9 = const 5
+  v10 = call.runtime array_new(v8, v9)
+  array.init v10, 0, v7
   v11 = const 0
-  v12 = call.runtime array_new(v10, v11)
-  v13 = const 2
-  v14 = const 3
-  v15 = call.runtime array_new(v13, v14)
-  array.init v15, 0, v9
-  array.init v15, 1, v12
-  call.runtime puts_array(v15)
-  v16 = const 1
-  call.runtime puts_i64(v16)
+  v12 = const 5
+  v13 = call.runtime array_new(v11, v12)
+  v14 = const 2
+  v15 = const 3
+  v16 = call.runtime array_new(v14, v15)
+  array.init v16, 0, v10
+  array.init v16, 1, v13
+  call.runtime puts_array(v16)
+  v17 = const 3
+  v18 = retag v17 fixnum
+  call.runtime puts_int_tagged(v18)
   ret
 }

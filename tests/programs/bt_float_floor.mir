@@ -9,16 +9,17 @@ b0:
   v7 = fcmp.oge v3, v4
   br v7, b2, b1
 b1:
-  v10 = const s0
-  call.runtime float_to_i_error(v3, v10)
-  unreachable
+  v11 = const s0
+  v12 = call.runtime float_to_int(v3, v11)
+  jump b4(v12)
 b2:
   v8 = fcmp.olt v3, v5
   br v8, b3, b1
 b3:
   v9 = ftoi v3
-  jump b4(v9)
-b4(v6: I64):
+  v10 = box.int v9
+  jump b4(v10)
+b4(v6: Tagged):
   ret
 s0: tests/programs/bt_float_floor.rb:2 Float#floor < tests/programs/bt_float_floor.rb:2 <main>
 }

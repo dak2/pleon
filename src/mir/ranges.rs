@@ -266,9 +266,6 @@ pub(super) fn fixnum_test(
 
 // Not an array passed to another function: a callee may store a Bignum.
 fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
-    if !crate::types::int_promote() {
-        return (FxHashSet::default(), Vec::new());
-    }
     let news: Vec<(Value, Value)> = (f.blocks.iter())
         .flat_map(|b| &b.insts)
         .filter_map(|i| match *i {

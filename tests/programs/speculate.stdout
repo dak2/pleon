@@ -1,7 +1,7 @@
 4611686018427387903
 x=4611686018427387910
-tests/promote/speculate.rb:8:in 'Object#sp_cross'
-tests/promote/speculate.rb:51:in '<main>'
+tests/programs/speculate.rb:8:in 'Object#sp_cross'
+tests/programs/speculate.rb:51:in '<main>'
 big 4611686018427387945
 ensure 4611686018427387945
 4611686018427387945

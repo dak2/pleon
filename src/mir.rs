@@ -69,9 +69,7 @@ pub enum RuntimeFn {
     IntToS,
     StrBufNew,
     StrBufPushStr,
-    StrBufPushInt,
     StrBufFinish,
-    IntegerOverflow,
     ZeroDivision,
     Alloc,
     ArrayNew,
@@ -79,12 +77,10 @@ pub enum RuntimeFn {
     ArrayGrow,
     IndexError,
     PutsArray,
-    BoxInt,
     BoxFloat,
     PutsTagged,
     PutsF64,
     FloatToS,
-    FloatToIError,
     IntFloatCmp,
     StrBufPushFloat,
     SymToS,
@@ -98,8 +94,6 @@ pub enum RuntimeFn {
     HashValues,
     KeyError,
     KeyErrorObj,
-    RangeToA,
-    RangeSum,
     StepError,
     ArraySlot,
     NegativeSize,
@@ -125,10 +119,7 @@ pub enum RuntimeFn {
     InspectRest,
     RaiseKind,
     Argv,
-    IntegerOf,
-    IntegerOfStr,
     GcRoot,
-    PrintI64,
     PrintStr,
     PrintF64,
     PrintBool,
@@ -164,13 +155,11 @@ pub enum RuntimeFn {
     StrGetbyteFetch,
     StrSetbyte,
     StrSlice,
-    StrBytes,
     StrMul,
     StrCmp,
     StrIndex,
     StrSplit,
     StrStrip,
-    StrToI,
     StrAffix,
     IntAdd,
     IntSub,
@@ -204,7 +193,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 143;
+    pub const COUNT: usize = 132;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -219,9 +208,7 @@ impl RuntimeFn {
             RuntimeFn::IntToS => "pleon_rt_int_to_s",
             RuntimeFn::StrBufNew => "pleon_rt_strbuf_new",
             RuntimeFn::StrBufPushStr => "pleon_rt_strbuf_push_str",
-            RuntimeFn::StrBufPushInt => "pleon_rt_strbuf_push_int",
             RuntimeFn::StrBufFinish => "pleon_rt_strbuf_finish",
-            RuntimeFn::IntegerOverflow => "pleon_rt_integer_overflow",
             RuntimeFn::ZeroDivision => "pleon_rt_zero_division",
             RuntimeFn::Alloc => "pleon_rt_alloc",
             RuntimeFn::ArrayNew => "pleon_rt_array_new",
@@ -229,12 +216,10 @@ impl RuntimeFn {
             RuntimeFn::ArrayGrow => "pleon_rt_array_grow",
             RuntimeFn::IndexError => "pleon_rt_index_error",
             RuntimeFn::PutsArray => "pleon_rt_puts_array",
-            RuntimeFn::BoxInt => "pleon_rt_box_int",
             RuntimeFn::BoxFloat => "pleon_rt_box_float",
             RuntimeFn::PutsTagged => "pleon_rt_puts_tagged",
             RuntimeFn::PutsF64 => "pleon_rt_puts_f64",
             RuntimeFn::FloatToS => "pleon_rt_float_to_s",
-            RuntimeFn::FloatToIError => "pleon_rt_float_to_i_error",
             RuntimeFn::IntFloatCmp => "pleon_rt_int_float_cmp",
             RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
             RuntimeFn::SymToS => "pleon_rt_sym_to_s",
@@ -248,8 +233,6 @@ impl RuntimeFn {
             RuntimeFn::HashValues => "pleon_rt_hash_values",
             RuntimeFn::KeyError => "pleon_rt_key_error",
             RuntimeFn::KeyErrorObj => "pleon_rt_key_error_obj",
-            RuntimeFn::RangeToA => "pleon_rt_range_to_a",
-            RuntimeFn::RangeSum => "pleon_rt_range_sum",
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
             RuntimeFn::NegativeSize => "pleon_rt_negative_size",
@@ -275,7 +258,6 @@ impl RuntimeFn {
             RuntimeFn::InspectRest => "pleon_rt_inspect_rest",
             RuntimeFn::RaiseKind => "pleon_rt_raise_kind",
             RuntimeFn::Argv => "pleon_rt_argv",
-            RuntimeFn::IntegerOf => "pleon_rt_integer_of",
             RuntimeFn::IntAdd => "pleon_rt_int_add",
             RuntimeFn::IntSub => "pleon_rt_int_sub",
             RuntimeFn::IntMul => "pleon_rt_int_mul",
@@ -306,9 +288,7 @@ impl RuntimeFn {
             RuntimeFn::RangeToATagged => "pleon_rt_range_to_a_tagged",
             RuntimeFn::RangeSumTagged => "pleon_rt_range_sum_tagged",
 
-            RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
             RuntimeFn::GcRoot => "pleon_rt_gc_root",
-            RuntimeFn::PrintI64 => "pleon_rt_print_i64",
             RuntimeFn::PrintStr => "pleon_rt_print_str",
             RuntimeFn::PrintF64 => "pleon_rt_print_f64",
             RuntimeFn::PrintBool => "pleon_rt_print_bool",
@@ -344,13 +324,11 @@ impl RuntimeFn {
             RuntimeFn::StrGetbyteFetch => "pleon_rt_str_getbyte_fetch",
             RuntimeFn::StrSetbyte => "pleon_rt_str_setbyte",
             RuntimeFn::StrSlice => "pleon_rt_str_slice",
-            RuntimeFn::StrBytes => "pleon_rt_str_bytes",
             RuntimeFn::StrMul => "pleon_rt_str_mul",
             RuntimeFn::StrCmp => "pleon_rt_str_cmp",
             RuntimeFn::StrIndex => "pleon_rt_str_index",
             RuntimeFn::StrSplit => "pleon_rt_str_split",
             RuntimeFn::StrStrip => "pleon_rt_str_strip",
-            RuntimeFn::StrToI => "pleon_rt_str_to_i",
             RuntimeFn::StrAffix => "pleon_rt_str_affix",
         }
     }
@@ -389,20 +367,16 @@ impl RuntimeFn {
             RuntimeFn::StrGetbyteFetch => sig(&[Ptr, I64], Some(I64)).site(),
             RuntimeFn::StrSetbyte => sig(&[Ptr, I64, I64], None).site(),
             RuntimeFn::StrSlice => sig(&[Ptr, I64, I64], Some(Ptr)),
-            RuntimeFn::StrBytes => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::StrMul => sig(&[Ptr, I64], Some(Ptr)).site(),
             RuntimeFn::StrCmp => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::StrIndex => sig(&[Ptr, Ptr, I64], Some(Tagged)).effects(Effects::ReadOnly),
             RuntimeFn::StrSplit => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::StrStrip => sig(&[Ptr, I64], Some(Ptr)),
-            RuntimeFn::StrToI => sig(&[Ptr], Some(I64)).site(),
             RuntimeFn::StrAffix => sig(&[Ptr, Ptr, I64], Some(I8)).effects(Effects::ReadOnly),
-            RuntimeFn::IntegerOverflow | RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => {
-                sig(&[], None).raises()
-            }
+            RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => sig(&[], None).raises(),
             RuntimeFn::PutsF64 => sig(&[F64], None).effects(Effects::Output),
             RuntimeFn::PrintF64 => sig(&[F64], None).effects(Effects::Output),
-            RuntimeFn::PrintI64 | RuntimeFn::PutcI64 => sig(&[I64], None).effects(Effects::Output),
+            RuntimeFn::PutcI64 => sig(&[I64], None).effects(Effects::Output),
             RuntimeFn::PrintStr | RuntimeFn::PutcStr => {
                 sig(&[Ptr], None).effects(Effects::OutputStr)
             }
@@ -410,11 +384,9 @@ impl RuntimeFn {
             RuntimeFn::ChrError => sig(&[I64], None).raises(),
             RuntimeFn::StrAt => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
-            RuntimeFn::FloatToIError => sig(&[F64], None).raises(),
             RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::StrBufPushFloat => sig(&[Raw, F64], None),
             RuntimeFn::PutsI64 => sig(&[I64], None).effects(Effects::Output),
-            RuntimeFn::BoxInt => sig(&[I64], Some(Ptr)),
             RuntimeFn::BoxFloat => sig(&[F64], Some(Ptr)),
             RuntimeFn::StepError => sig(&[I64], None).raises(),
             RuntimeFn::PutsTagged => sig(&[Tagged], None),
@@ -426,7 +398,6 @@ impl RuntimeFn {
             RuntimeFn::ArrayGrow => sig(&[Ptr], Some(Raw)),
             RuntimeFn::StrBufFinish => sig(&[Raw], Some(Ptr)),
             RuntimeFn::StrBufPushStr => sig(&[Raw, Ptr], None),
-            RuntimeFn::StrBufPushInt => sig(&[Raw, I64], None),
             RuntimeFn::StrConcat => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::StrEq => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::IntToS => sig(&[I64], Some(Ptr)),
@@ -435,8 +406,6 @@ impl RuntimeFn {
                 sig(&[I64, I64], Some(Ptr))
             }
             RuntimeFn::IndexError => sig(&[I64, I64], None).raises(),
-            RuntimeFn::RangeToA => sig(&[I64, I64], Some(Ptr)).site(),
-            RuntimeFn::RangeSum => sig(&[I64, I64], Some(I64)).site(),
             RuntimeFn::Alloc => sig(&[I64, I64, Raw], Some(Ptr)),
             RuntimeFn::ArraySlot => sig(&[Ptr, I64, I64], Some(Raw)).site(),
             RuntimeFn::HashFind => sig(&[Ptr, I64], Some(I64)).effects(Effects::ReadOnly),
@@ -468,7 +437,6 @@ impl RuntimeFn {
             RuntimeFn::NoMatch => sig(&[Ptr, Ptr, I64], None).raises(),
             RuntimeFn::RaiseKind => sig(&[I64, Ptr], None).raises(),
             RuntimeFn::Argv => sig(&[], Some(Ptr)).effects(Effects::ReadOnly),
-            RuntimeFn::IntegerOf => sig(&[Tagged], Some(I64)).site(),
             RuntimeFn::IntAdd => sig(&[Tagged, Tagged], Some(Tagged)),
             RuntimeFn::IntSub => sig(&[Tagged, Tagged], Some(Tagged)),
             RuntimeFn::IntMul => sig(&[Tagged, Tagged], Some(Tagged)),
@@ -501,7 +469,6 @@ impl RuntimeFn {
             RuntimeFn::RangeToATagged => sig(&[Tagged, Tagged], Some(Ptr)).site(),
             RuntimeFn::RangeSumTagged => sig(&[Tagged, Tagged], Some(Tagged)),
 
-            RuntimeFn::IntegerOfStr => sig(&[Ptr], Some(I64)).site(),
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
         }
     }
@@ -519,7 +486,6 @@ impl RuntimeFn {
                 | RuntimeFn::PutsStr
                 | RuntimeFn::PutsArray
                 | RuntimeFn::PutsTagged
-                | RuntimeFn::PrintI64
                 | RuntimeFn::PrintStr
                 | RuntimeFn::PrintF64
                 | RuntimeFn::PrintBool
@@ -535,17 +501,14 @@ impl RuntimeFn {
                 | RuntimeFn::StrLength
                 | RuntimeFn::StrBufNew
                 | RuntimeFn::StrBufPushStr
-                | RuntimeFn::StrBufPushInt
                 | RuntimeFn::ArrayGrow
                 | RuntimeFn::ArraySlot
                 | RuntimeFn::ArrayShift
                 | RuntimeFn::ArrayEq
                 | RuntimeFn::ArrayReverse
-                | RuntimeFn::IntegerOverflow
                 | RuntimeFn::ZeroDivision
                 | RuntimeFn::IndexError
                 | RuntimeFn::PutsF64
-                | RuntimeFn::FloatToIError
                 | RuntimeFn::IntFloatCmp
                 | RuntimeFn::StrBufPushFloat
                 | RuntimeFn::HashFind
@@ -557,8 +520,6 @@ impl RuntimeFn {
                 | RuntimeFn::KeyErrorObj
                 | RuntimeFn::NoMatch
                 | RuntimeFn::RaiseKind
-                | RuntimeFn::IntegerOf
-                | RuntimeFn::IntegerOfStr
                 | RuntimeFn::IntCmp
                 | RuntimeFn::IntEq
                 | RuntimeFn::IntToLong
@@ -574,7 +535,6 @@ impl RuntimeFn {
                 | RuntimeFn::ExcRestore
                 | RuntimeFn::ErrinfoGet
                 | RuntimeFn::ErrinfoSet
-                | RuntimeFn::RangeSum
                 | RuntimeFn::StepError
                 | RuntimeFn::ChrError
                 | RuntimeFn::NegativeSize
@@ -588,7 +548,6 @@ impl RuntimeFn {
                 | RuntimeFn::StrSetbyte
                 | RuntimeFn::StrCmp
                 | RuntimeFn::StrIndex
-                | RuntimeFn::StrToI
                 | RuntimeFn::StrAffix
         )
     }
@@ -602,14 +561,12 @@ impl RuntimeFn {
                 | RuntimeFn::Alloc
                 | RuntimeFn::ArrayNew
                 | RuntimeFn::ArrayWithCapacity
-                | RuntimeFn::BoxInt
                 | RuntimeFn::BoxFloat
                 | RuntimeFn::FloatToS
                 | RuntimeFn::SymToS
                 | RuntimeFn::HashNew
                 | RuntimeFn::HashKeys
                 | RuntimeFn::HashValues
-                | RuntimeFn::RangeToA
                 | RuntimeFn::ClassName
                 | RuntimeFn::ExcWithMessage
                 | RuntimeFn::ArraySlice
@@ -619,7 +576,6 @@ impl RuntimeFn {
                 | RuntimeFn::InspectRest
                 | RuntimeFn::StrConcat
                 | RuntimeFn::StrDup
-                | RuntimeFn::StrBytes
                 | RuntimeFn::StrBytesTagged
                 | RuntimeFn::RangeToATagged
                 | RuntimeFn::StrSplit
@@ -651,7 +607,6 @@ impl RuntimeFn {
             | RuntimeFn::StrAt
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage
-            | RuntimeFn::IntegerOfStr
             | RuntimeFn::StrDup
             | RuntimeFn::StrUplus
             | RuntimeFn::StrUminus
@@ -663,11 +618,9 @@ impl RuntimeFn {
             | RuntimeFn::StrGetbyteFetch
             | RuntimeFn::StrSetbyte
             | RuntimeFn::StrSlice
-            | RuntimeFn::StrBytes
             | RuntimeFn::StrBytesTagged
             | RuntimeFn::StrMul
             | RuntimeFn::StrStrip
-            | RuntimeFn::StrToI
             | RuntimeFn::StrToITagged
             | RuntimeFn::IntegerOfStrTagged
             | RuntimeFn::IntFromDecimal => &[0],
@@ -684,10 +637,7 @@ impl RuntimeFn {
     }
 
     pub fn allocates(self) -> bool {
-        matches!(
-            self,
-            RuntimeFn::Alloc | RuntimeFn::BoxInt | RuntimeFn::BoxFloat
-        )
+        matches!(self, RuntimeFn::Alloc | RuntimeFn::BoxFloat)
     }
 
     pub fn returns_slot(self) -> bool {
@@ -752,7 +702,7 @@ impl RuntimeFn {
     fn raised(self) -> Option<usize> {
         use pleon_abi::exc::*;
         Some(match self {
-            RuntimeFn::IntegerOverflow | RuntimeFn::ChrError => KIND_RANGE,
+            RuntimeFn::ChrError => KIND_RANGE,
             RuntimeFn::ZeroDivision => KIND_ZERO_DIVISION,
             RuntimeFn::IndexError => KIND_INDEX,
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
@@ -1039,8 +989,6 @@ impl FUn {
 pub enum Test {
     Truthy,
     Int,
-    // Not `Int`: a boxed Integer is not a tagged one.
-    Fixnum,
     Bool,
     // A class ID in `lo..hi`: a class and its subclasses.
     Class(u32, u32),
@@ -3508,7 +3456,6 @@ impl fmt::Display for Inst {
             Inst::Test { val, test, .. } => match test {
                 Test::Truthy => write!(f, "truthy {val}"),
                 Test::Int => write!(f, "is.int {val}"),
-                Test::Fixnum => write!(f, "is.fixnum {val}"),
                 Test::Bool => write!(f, "is.bool {val}"),
                 Test::Class(c, end) if *end == c + 1 => write!(f, "is.class {val}, {c}"),
                 Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
@@ -3830,10 +3777,8 @@ pub fn lower_unit(
     }
     funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
-    if crate::types::int_promote() {
-        funcs.iter_mut().for_each(Function::bound_steps);
-        funcs.iter_mut().for_each(Function::thread_joins);
-    }
+    funcs.iter_mut().for_each(Function::bound_steps);
+    funcs.iter_mut().for_each(Function::thread_joins);
     funcs.iter_mut().for_each(Function::borrow_static_strings);
     if rescue {
         drop_exc_checks(&mut funcs);
@@ -4303,6 +4248,16 @@ fn exit_fn(exit: front::Exit) -> RuntimeFn {
     }
 }
 
+fn fixnum_args(call: &ruby_prism::CallNode<'_>) -> bool {
+    call.arguments().is_some_and(|args| {
+        args.arguments().iter().all(|a| {
+            a.as_integer_node()
+                .and_then(|i| front::integer_value(&i))
+                .is_some_and(|n| (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(&n))
+        })
+    })
+}
+
 // Whether code run while an exception is handled may observe `$!`: it reads
 // it, raises (the new exception's cause), or calls what might do either.
 fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
@@ -4312,8 +4267,9 @@ fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
             if self.1 {
                 return;
             }
-            let quiet =
-                (self.0.calls.get(&NodeId::of(&node.as_node()))).is_some_and(|r| r.method.quiet());
+            let quiet = (self.0.calls.get(&NodeId::of(&node.as_node()))).is_some_and(|r| {
+                r.method.quiet() || r.method.quiet_on_fixnum() && fixnum_args(node)
+            });
             self.1 |= !quiet || front::is_raise(node);
             ruby_prism::visit_call_node(self, node);
         }
@@ -4741,6 +4697,7 @@ struct Lower<'a, 'pr> {
     fixnum_flags: FxHashMap<Value, Value>,
     chr_bytes: FxHashMap<Value, Value>,
     tagged_from: FxHashMap<Value, Value>,
+    fixnum_consts: FxHashMap<Value, i64>,
     shared: &'a UnitTable,
     defs: &'a [Option<front::Method<'pr>>],
     frames: Vec<Frame<'a, 'pr>>,
@@ -4763,7 +4720,6 @@ struct Lower<'a, 'pr> {
     vars: Vec<Var>,
     live: bool,
     self_val: Option<Value>,
-    no_pointers: Arc<[u32]>,
     range_pointers: Arc<[u32]>,
     rescue: bool,
     handlers: Vec<Handler<'pr>>,
@@ -4807,6 +4763,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             ctx: None,
             chr_bytes: FxHashMap::default(),
             tagged_from: FxHashMap::default(),
+            fixnum_consts: FxHashMap::default(),
             jumps: Vec::new(),
             sinks: Vec::new(),
             f,
@@ -4825,7 +4782,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             vars: Vec::new(),
             live: true,
             self_val: None,
-            no_pointers: Arc::from([]),
             range_pointers: Arc::from([0, 1, 2]),
             rescue: unit.rescue,
             handlers: Vec::new(),
@@ -5542,10 +5498,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         b
     }
 
-    fn ovf_block(&mut self) -> BlockId {
-        self.raise_block(RuntimeFn::IntegerOverflow, None)
-    }
-
     fn zero_div_block(&mut self) -> BlockId {
         self.raise_block(RuntimeFn::ZeroDivision, None)
     }
@@ -5907,7 +5859,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let mut v = self.expr_inner(node);
         self.at = outer;
         if let Some(raw) = v.filter(|&v| self.f.repr(v) == Repr::I64) {
-            if crate::types::int_promote() && *self.ty(node) == Ty::Int {
+            if *self.ty(node) == Ty::Int {
                 v = Some(self.int_tag(raw));
             }
         }
@@ -6027,14 +5979,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(int) = node.as_integer_node() {
             let fits = front::integer_value(&int)
                 .filter(|n| (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(n));
-            if crate::types::int_promote() && fits.is_none() {
+            if fits.is_none() {
                 return Some(self.big_literal(&int));
             }
             let val = front::integer_value(&int).expect("validated literal");
-            if crate::types::int_promote() {
-                return Some(self.tagged_int(val));
-            }
-            return Some(self.node_value(node, |dst| Inst::ConstInt { dst, val }));
+            return Some(self.tagged_int(val));
         }
         if let Some(float) = node.as_float_node() {
             let val = float.value();
@@ -6088,10 +6037,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             && let Some(&lit) = self.table.literal_consts.get(&NodeId::of(node))
         {
             return Some(match lit {
-                check::Literal::Int(val) if crate::types::int_promote() => self.tagged_int(val),
-                check::Literal::Int(val) => {
-                    self.node_value(node, |dst| Inst::ConstInt { dst, val })
-                }
+                check::Literal::Int(val) => self.tagged_int(val),
                 check::Literal::Float(val) => {
                     self.node_value(node, |dst| Inst::ConstFloat { dst, val })
                 }
@@ -6475,8 +6421,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 .ok()
                 .and_then(crate::check::nil_conversion)
             {
-                Some(Ty::Int) if crate::types::int_promote() => self.tagged_int(0),
-                Some(Ty::Int) => self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+                Some(Ty::Int) => self.tagged_int(0),
                 Some(Ty::Float) => self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 }),
                 Some(_) => self.value(Repr::Ptr, |dst| Inst::ConstStr {
                     dst,
@@ -6562,7 +6507,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 pleon_abi::CLASS_INTEGER => (Boxed::Int, Repr::I64),
                 _ => (Boxed::Float, Repr::F64),
             };
-            let promoted = to == Boxed::Int && crate::types::int_promote();
+            let promoted = to == Boxed::Int;
             operands[0] = match promoted {
                 true => recv,
                 false => self.value(repr, |dst| Inst::Unbox { dst, val: recv, to }),
@@ -6990,9 +6935,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let v = self.widen_ret(Some(recv), ret, node);
             return self.close_sink(v, repr);
         }
-        if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO)
-            && crate::types::int_promote()
-        {
+        if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
             let (start, end, cmp) = if method == MethodId::INTEGER_TIMES {
                 (self.tagged_int(0), recv, CmpOp::Lt)
             } else {
@@ -7132,7 +7075,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     _ => None,
                 };
                 let index = match method {
-                    MethodId::ARRAY_EACH_WITH_INDEX if crate::types::int_promote() => cx.int_tag(i),
+                    MethodId::ARRAY_EACH_WITH_INDEX => cx.int_tag(i),
                     _ => i,
                 };
                 let v = cx.run_block(block, &[Some(x), Some(index)], value, sink, &scope);
@@ -7171,25 +7114,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     .expect("checked Integer end")
             };
             let (first, last) = (end(r.left()), end(r.right()));
-            let max = if crate::types::int_promote() {
-                match r.is_exclude_end() {
-                    true => {
-                        let one = self.tagged_int(1);
-                        self.promote_integer(Promote::Arith(RuntimeFn::IntSub), &[last, one])
-                    }
-                    false => last,
+            let max = match r.is_exclude_end() {
+                true => {
+                    let one = self.tagged_int(1);
+                    self.promote_integer(Promote::Arith(RuntimeFn::IntSub), &[last, one])
                 }
-            } else if r.is_exclude_end() {
-                let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
-                let on_ovf = self.ovf_block();
-                self.value(Repr::I64, |dst| Inst::ISubOvf {
-                    dst,
-                    a: last,
-                    b: one,
-                    on_ovf,
-                })
-            } else {
-                last
+                false => last,
             };
             return RangeParts {
                 first,
@@ -7300,12 +7230,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
         let class = i64::from(pleon_abi::CLASS_RANGE);
         let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
-        // Not `no_pointers`: under promote the ends are tagged words the
-        // collector must trace, and the descriptor is what tells inspect so.
-        let pointers = match crate::types::int_promote() {
-            true => self.range_pointers.clone(),
-            false => self.no_pointers.clone(),
-        };
+        // Not an empty pointer map: the ends are tagged words the collector must
+        // trace, and the descriptor is what tells inspect so.
+        let pointers = self.range_pointers.clone();
         let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
         let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
             dst: Some(dst),
@@ -7325,26 +7252,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not a branch-free `&&`: MIR has no bitwise ops on bools, and LLVM
     // turns this diamond into a `select` anyway.
     fn range_include(&mut self, parts: RangeParts, x: Value) -> Value {
-        if crate::types::int_promote() {
-            let le = |cx: &mut Self, a, b| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[a, b]);
-            let above = le(self, parts.first, x);
-            return self.choose(
-                above,
-                Repr::I8,
-                |cx| le(cx, x, parts.max),
-                |cx| cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
-            );
-        }
-        let op = CmpOp::Le;
-        let (a, b) = (parts.first, x);
-        let above = self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
+        let le = |cx: &mut Self, a, b| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[a, b]);
+        let above = le(self, parts.first, x);
         self.choose(
             above,
             Repr::I8,
-            |cx| {
-                let (a, b) = (x, parts.max);
-                cx.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b })
-            },
+            |cx| le(cx, x, parts.max),
             |cx| cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
         )
     }
@@ -7368,92 +7281,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn range_size(&mut self, parts: RangeParts) -> Value {
-        if crate::types::int_promote() {
-            let (max, first) = (parts.max, parts.first);
-            let op = |cx: &mut Self, m, a, b| cx.promote_integer(m, &[a, b]);
-            let empty = op(self, Promote::Cmp(CmpOp::Lt), max, first);
-            return self.choose(
-                empty,
-                Repr::Tagged,
-                |cx| cx.tagged_int(0),
-                |cx| {
-                    let d = op(cx, Promote::Arith(RuntimeFn::IntSub), max, first);
-                    let one = cx.tagged_int(1);
-                    op(cx, Promote::Arith(RuntimeFn::IntAdd), d, one)
-                },
-            );
-        }
-        let (a, b) = (parts.max, parts.first);
-        let empty = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Lt,
-            a,
-            b,
-        });
+        let (max, first) = (parts.max, parts.first);
+        let op = |cx: &mut Self, m, a, b| cx.promote_integer(m, &[a, b]);
+        let empty = op(self, Promote::Cmp(CmpOp::Lt), max, first);
         self.choose(
             empty,
-            Repr::I64,
-            |cx| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+            Repr::Tagged,
+            |cx| cx.tagged_int(0),
             |cx| {
-                let on_ovf = cx.ovf_block();
-                let d = cx.value(Repr::I64, |dst| Inst::ISubOvf { dst, a, b, on_ovf });
-                let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
-                cx.value(Repr::I64, |dst| Inst::IAddOvf {
-                    dst,
-                    a: d,
-                    b: one,
-                    on_ovf,
-                })
+                let d = op(cx, Promote::Arith(RuntimeFn::IntSub), max, first);
+                let one = cx.tagged_int(1);
+                op(cx, Promote::Arith(RuntimeFn::IntAdd), d, one)
             },
         )
     }
 
     fn range_call(&mut self, method: MethodId, parts: RangeParts, args: &[Value]) -> Value {
         let ends = smallvec![parts.first, parts.max];
-        if crate::types::int_promote() {
-            match method {
-                MethodId::RANGE_EXCLUDE_END => {
-                    let (a, b) = (self.int_word(parts.last), self.int_word(parts.max));
-                    let op = CmpOp::Ne;
-                    return self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
-                }
-                MethodId::RANGE_TO_A => {
-                    let args = self.sited(ends);
-                    return self.int_runtime(RuntimeFn::RangeToATagged, &args);
-                }
-                MethodId::RANGE_SUM => {
-                    return self.int_runtime(RuntimeFn::RangeSumTagged, &ends);
-                }
-                _ => {}
-            }
-        }
         match method {
             MethodId::RANGE_INCLUDE => self.range_include(parts, args[0]),
             MethodId::RANGE_FIRST => parts.first,
             MethodId::RANGE_LAST => parts.last,
             MethodId::RANGE_SIZE => self.range_size(parts),
-            MethodId::RANGE_EXCLUDE_END => self.value(Repr::I8, |dst| Inst::ICmp {
-                dst,
-                op: CmpOp::Ne,
-                a: parts.last,
-                b: parts.max,
-            }),
+            MethodId::RANGE_EXCLUDE_END => {
+                let (a, b) = (self.int_word(parts.last), self.int_word(parts.max));
+                let op = CmpOp::Ne;
+                self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b })
+            }
             MethodId::RANGE_TO_A => {
                 let args = self.sited(ends);
-                self.value(Repr::Ptr, |dst| Inst::CallRuntime {
-                    dst: Some(dst),
-                    func: RuntimeFn::RangeToA,
-                    args,
-                })
+                self.int_runtime(RuntimeFn::RangeToATagged, &args)
             }
-            MethodId::RANGE_SUM => {
-                let args = self.sited(ends);
-                self.value(Repr::I64, |dst| Inst::CallRuntime {
-                    dst: Some(dst),
-                    func: RuntimeFn::RangeSum,
-                    args,
-                })
-            }
+            MethodId::RANGE_SUM => self.int_runtime(RuntimeFn::RangeSumTagged, &ends),
             _ => unreachable!("checked Range method {method:?}"),
         }
     }
@@ -7494,16 +7353,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => None,
         };
         let max = parts.max;
-        let within = |cx: &mut Self, i| {
-            cx.value(Repr::I8, |dst| Inst::ICmp {
-                dst,
-                op: CmpOp::Le,
-                a: i,
-                b: max,
-            })
-        };
-        let promoted = crate::types::int_promote();
-        if promoted && method == MethodId::RANGE_STEP {
+        if method == MethodId::RANGE_STEP {
             let step = args[0];
             let zero = self.tagged_int(0);
             let bad = self.promote_integer(Promote::Cmp(CmpOp::Le), &[step, zero]);
@@ -7531,145 +7381,51 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.push(Inst::Unreachable);
             self.cur = e;
         }
-        if promoted {
-            let step = (method == MethodId::RANGE_STEP).then(|| args[0]);
-            self.tagged_loop(
-                &Assigned::of(block, self.blk()),
-                parts.first,
-                step,
-                |cx, v| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[v, max]),
-                |cx, i| {
-                    let value = match method {
-                        MethodId::ARRAY_MAP => match ret {
-                            Ty::Array(e) => e.value_repr(),
-                            _ => None,
-                        },
-                        MethodId::ARRAY_SELECT => Some(Repr::I8),
+        let step = match method {
+            MethodId::RANGE_STEP => args.first().copied(),
+            _ => None,
+        };
+        self.tagged_loop(
+            &Assigned::of(block, self.blk()),
+            parts.first,
+            step,
+            |cx, v| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[v, max]),
+            |cx, i| {
+                let value = match method {
+                    MethodId::ARRAY_MAP => match ret {
+                        Ty::Array(e) => e.value_repr(),
                         _ => None,
-                    };
-                    let v = cx.run_block(block, &[Some(i)], value, sink, &scope);
-                    if !cx.live {
-                        return;
+                    },
+                    MethodId::ARRAY_SELECT => Some(Repr::I8),
+                    _ => None,
+                };
+                let v = cx.run_block(block, &[Some(i)], value, sink, &scope);
+                if !cx.live {
+                    return;
+                }
+                match (method, result) {
+                    (MethodId::ARRAY_MAP, Some(arr)) => {
+                        let val = v.expect("checked storable block value");
+                        let val = match ret {
+                            Ty::Array(e) => cx.slot_word(val, e),
+                            _ => val,
+                        };
+                        cx.push(Inst::ArrayPush { arr, val });
                     }
-                    match (method, result) {
-                        (MethodId::ARRAY_MAP, Some(arr)) => {
-                            let val = v.expect("checked storable block value");
-                            let val = match ret {
-                                Ty::Array(e) => cx.slot_word(val, e),
-                                _ => val,
-                            };
-                            cx.push(Inst::ArrayPush { arr, val });
-                        }
-                        (MethodId::ARRAY_SELECT, Some(arr)) => {
-                            let (keep, cont) = cx.split(v.expect("checked bool block value"));
-                            cx.cur = keep;
-                            cx.push(Inst::ArrayPush { arr, val: i });
-                            cx.push(Inst::Jump {
-                                target: cont,
-                                args: smallvec![],
-                            });
-                            cx.cur = cont;
-                        }
-                        _ => {}
+                    (MethodId::ARRAY_SELECT, Some(arr)) => {
+                        let (keep, cont) = cx.split(v.expect("checked bool block value"));
+                        cx.cur = keep;
+                        cx.push(Inst::ArrayPush { arr, val: i });
+                        cx.push(Inst::Jump {
+                            target: cont,
+                            args: smallvec![],
+                        });
+                        cx.cur = cont;
                     }
-                },
-            );
-        } else if method == MethodId::RANGE_STEP {
-            let step = args[0];
-            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-            let bad = self.value(Repr::I8, |dst| Inst::ICmp {
-                dst,
-                op: CmpOp::Le,
-                a: step,
-                b: zero,
-            });
-            let (t, e) = self.split(bad);
-            self.cur = t;
-            let note = self.args_note(node);
-            let site = self.raise_site(note);
-            let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
-            self.push(Inst::CallRuntime {
-                dst: None,
-                func: RuntimeFn::StepError,
-                args: smallvec![step, site],
-            });
-            self.push(Inst::Unreachable);
-            self.cur = e;
-            let nonempty = within(self, parts.first);
-            let (enter, skip) = self.split(nonempty);
-            let before = self.vars.clone();
-            self.cur = enter;
-            self.looped(
-                &Assigned::of(block, self.blk()),
-                Some(parts.first),
-                |cx, _| {
-                    let always = cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
-                    cx.split(always)
-                },
-                |cx, i| {
-                    let i = i.expect("counted");
-                    cx.run_block(block, &[Some(i)], None, sink, &scope);
-                    if !cx.live {
-                        return (None, None);
-                    }
-                    let left = cx.value(Repr::I64, |dst| Inst::ISubWrap { dst, a: max, b: i });
-                    let stop = cx.value(Repr::I8, |dst| Inst::ICmp {
-                        dst,
-                        op: CmpOp::Ult,
-                        a: left,
-                        b: step,
-                    });
-                    let next = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: step });
-                    (Some(next), Some(stop))
-                },
-            );
-            let ran = self.arm(None, before);
-            self.cur = skip;
-            let empty = self.arm(None, Vec::new());
-            self.join([ran, empty], None);
-        } else {
-            self.counted_loop(
-                &Assigned::of(block, self.blk()),
-                parts.first,
-                Some(max),
-                within,
-                |cx, i| {
-                    let value = match method {
-                        MethodId::ARRAY_MAP => match ret {
-                            Ty::Array(e) => e.value_repr(),
-                            _ => None,
-                        },
-                        MethodId::ARRAY_SELECT => Some(Repr::I8),
-                        _ => None,
-                    };
-                    let v = cx.run_block(block, &[Some(i)], value, sink, &scope);
-                    if !cx.live {
-                        return;
-                    }
-                    match (method, result) {
-                        (MethodId::ARRAY_MAP, Some(arr)) => {
-                            let val = v.expect("checked storable block value");
-                            let val = match ret {
-                                Ty::Array(e) => cx.slot_word(val, e),
-                                _ => val,
-                            };
-                            cx.push(Inst::ArrayPush { arr, val });
-                        }
-                        (MethodId::ARRAY_SELECT, Some(arr)) => {
-                            let (keep, cont) = cx.split(v.expect("checked bool block value"));
-                            cx.cur = keep;
-                            cx.push(Inst::ArrayPush { arr, val: i });
-                            cx.push(Inst::Jump {
-                                target: cont,
-                                args: smallvec![],
-                            });
-                            cx.cur = cont;
-                        }
-                        _ => {}
-                    }
-                },
-            );
-        }
+                    _ => {}
+                }
+            },
+        );
         let value = match result {
             Some(arr) => Some(arr),
             None if self.live && table.kept_ranges.contains(&NodeId::of(node)) => {
@@ -7924,10 +7680,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             },
             |cx, i| match (&block, sink, data) {
                 (Some(b), Some(sink), _) => {
-                    let index = match crate::types::int_promote() {
-                        true => cx.int_tag(i),
-                        false => i,
-                    };
+                    let index = cx.int_tag(i);
                     let val = cx.run_block(b, &[Some(index)], elem_repr, sink, &scope);
                     if cx.live {
                         let val = val.expect("checked element with a value");
@@ -8192,8 +7945,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     self.puts_tuple(v, ty);
                     continue;
                 }
-                Ty::Int if crate::types::int_promote() => RuntimeFn::PutsIntTagged,
-                Ty::Int => RuntimeFn::PutsI64,
+                Ty::Int => RuntimeFn::PutsIntTagged,
                 Ty::Bool => RuntimeFn::PutsBool,
                 Ty::Float => RuntimeFn::PutsF64,
                 Ty::String | Ty::Symbol => RuntimeFn::PutsStr,
@@ -8251,10 +8003,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn value_eq(&mut self, a: Value, b: Value, ty: &Ty) -> Value {
         match ty {
-            Ty::Int if crate::types::int_promote() => {
-                self.promote_integer(Promote::Cmp(CmpOp::Eq), &[a, b])
-            }
-            Ty::Int | Ty::Symbol => self.value(Repr::I8, |dst| Inst::ICmp {
+            Ty::Int => self.promote_integer(Promote::Cmp(CmpOp::Eq), &[a, b]),
+            Ty::Symbol => self.value(Repr::I8, |dst| Inst::ICmp {
                 dst,
                 op: CmpOp::Eq,
                 a,
@@ -8301,8 +8051,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
         };
         match ty {
-            Ty::Int if crate::types::int_promote() => call(self, RuntimeFn::IntToSTagged, v),
-            Ty::Int => call(self, RuntimeFn::IntToS, v),
+            Ty::Int => call(self, RuntimeFn::IntToSTagged, v),
             Ty::Float => call(self, RuntimeFn::FloatToS, v),
             Ty::Class(_) => self.class_name(v),
             Ty::Bool => {
@@ -8575,18 +8324,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let slot = table.virtuals.get(&NodeId::of(node)).copied();
             return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
-        let raw_ops: SmallVec<[Value; 4]>;
         let given = operands;
-        let operands = if crate::types::int_promote() {
-            let kind = check::promote_kind(method, overload);
-            if let Some(v) = self.promote_call(node, method, overload, kind, operands) {
-                return v;
-            }
-            raw_ops = self.raw_indices(method, overload, operands);
-            &raw_ops[..]
-        } else {
-            operands
-        };
+        let kind = check::promote_kind(method, overload);
+        if let Some(v) = self.promote_call(node, method, overload, kind, operands) {
+            return v;
+        }
+        let raw_ops = self.raw_indices(method, overload, operands);
+        let operands = &raw_ops[..];
         let chr_byte = operands
             .first()
             .and_then(|v| self.chr_bytes.get(v))
@@ -8669,10 +8413,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     return Some(self.tuple_new(ty, operands));
                 }
                 let x = operands.first().copied();
-                let (func, arg) = match x {
-                    Some(v) if matches!(self.ty(node), Ty::Int) => (RuntimeFn::PutsI64, v),
-                    _ => (RuntimeFn::PutsStr, self.inspect(x, self.ty(node))),
-                };
+                let (func, arg) = (RuntimeFn::PutsStr, self.inspect(x, self.ty(node)));
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func,
@@ -8734,14 +8475,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     self.push(Inst::ArrayInit { arr, index, val });
                 }
                 return Some(arr);
-            }
-            MethodId::INTEGER_DIVMOD => {
-                let (a, b) = (operands[0], operands[1]);
-                self.check_nonzero(b);
-                let on_ovf = self.ovf_block();
-                let q = self.value(Repr::I64, |dst| Inst::IDivOvf { dst, a, b, on_ovf });
-                let m = self.value(Repr::I64, |dst| Inst::IMod { dst, a, b });
-                return Some(self.tuple_new(self.ty(node), &[q, m]));
             }
             MethodId::CLASS_EQ => {
                 let op = if overload == 0 { CmpOp::Eq } else { CmpOp::Ne };
@@ -8919,10 +8652,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::STRING_BYTESIZE | MethodId::STRING_BYTES | MethodId::STRING_GETBYTE => {
                 let (func, repr) = match method {
                     MethodId::STRING_BYTESIZE => (RuntimeFn::StrBytesize, Repr::I64),
-                    MethodId::STRING_BYTES if crate::types::int_promote() => {
-                        (RuntimeFn::StrBytesTagged, Repr::Ptr)
-                    }
-                    MethodId::STRING_BYTES => (RuntimeFn::StrBytes, Repr::Ptr),
+                    MethodId::STRING_BYTES => (RuntimeFn::StrBytesTagged, Repr::Ptr),
                     _ => (RuntimeFn::StrGetbyte, Repr::Tagged),
                 };
                 let args: Args = operands.iter().copied().collect();
@@ -8999,17 +8729,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return Some(self.str_lit(part));
             }
-            MethodId::STRING_TO_I if crate::types::int_promote() => {
+            MethodId::STRING_TO_I => {
                 let args: Args = smallvec![operands[0]];
                 return Some(self.int_runtime(RuntimeFn::StrToITagged, &args));
-            }
-            MethodId::STRING_TO_I => {
-                let args = self.sited(smallvec![operands[0]]);
-                return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
-                    dst: Some(dst),
-                    func: RuntimeFn::StrToI,
-                    args,
-                }));
             }
             MethodId::STRING_START_WITH | MethodId::STRING_END_WITH => {
                 let val = i64::from(method == MethodId::STRING_END_WITH);
@@ -9213,46 +8935,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let a = operands[0];
             return Some(self.node_value(node, |dst| Inst::BNot { dst, a }));
         }
-        if let Some(v) = self.integer(method, operands) {
-            return Some(v);
-        }
         if let Some(v) = self.numeric(method, overload, operands) {
             self.contract_mul_add(node, v, operands);
             return Some(v);
         }
-        if method == MethodId::INTEGER_POW {
-            return Some(self.int_pow(operands[0], operands[1]));
-        }
-        if method == MethodId::INTEGER_NEG {
-            let a = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-            let (b, on_ovf) = (operands[0], self.ovf_block());
-            return Some(self.value(Repr::I64, |dst| Inst::ISubOvf { dst, a, b, on_ovf }));
-        }
         let (a, b) = (operands[0], operands[1]);
-        let cmp = match method {
-            MethodId::INTEGER_EQ | MethodId::SYMBOL_EQ => Some(CmpOp::Eq),
-            MethodId::INTEGER_NE | MethodId::SYMBOL_NE => Some(CmpOp::Ne),
-            MethodId::INTEGER_LT => Some(CmpOp::Lt),
-            MethodId::INTEGER_LE => Some(CmpOp::Le),
-            MethodId::INTEGER_GT => Some(CmpOp::Gt),
-            MethodId::INTEGER_GE => Some(CmpOp::Ge),
-            _ => None,
-        };
-        if let Some(op) = cmp {
-            return Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }));
-        }
-        if matches!(method, MethodId::INTEGER_DIV | MethodId::INTEGER_MOD) {
-            self.check_nonzero(b);
-        }
-        let on_ovf = self.ovf_block();
-        Some(self.value(Repr::I64, |dst| match method {
-            MethodId::INTEGER_ADD => Inst::IAddOvf { dst, a, b, on_ovf },
-            MethodId::INTEGER_SUB => Inst::ISubOvf { dst, a, b, on_ovf },
-            MethodId::INTEGER_MUL => Inst::IMulOvf { dst, a, b, on_ovf },
-            MethodId::INTEGER_DIV => Inst::IDivOvf { dst, a, b, on_ovf },
-            MethodId::INTEGER_MOD => Inst::IMod { dst, a, b },
+        let op = match method {
+            MethodId::SYMBOL_EQ => CmpOp::Eq,
+            MethodId::SYMBOL_NE => CmpOp::Ne,
             m => unreachable!("no lowering for {m:?}"),
-        }))
+        };
+        Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }))
     }
 
     fn is_a(&mut self, node: &Node<'pr>, recv: Option<Value>) -> Value {
@@ -9341,10 +9034,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             [(v, Part::Str)] => v,
             [(v, part)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                 dst: Some(dst),
-                func: if part == Part::Int && crate::types::int_promote() {
+                func: if part == Part::Int {
                     RuntimeFn::IntToSTagged
-                } else if part == Part::Int {
-                    RuntimeFn::IntToS
                 } else {
                     RuntimeFn::FloatToS
                 },
@@ -9365,10 +9056,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         dst: None,
                         func: match part {
                             Part::Str => RuntimeFn::StrBufPushStr,
-                            Part::Int if crate::types::int_promote() => {
-                                RuntimeFn::StrBufPushIntTagged
-                            }
-                            Part::Int => RuntimeFn::StrBufPushInt,
+                            Part::Int => RuntimeFn::StrBufPushIntTagged,
                             Part::Float => RuntimeFn::StrBufPushFloat,
                         },
                         args: smallvec![buf, v],
@@ -9459,8 +9147,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::FLOAT_CEIL => (FUn::Ceil, true),
             MethodId::FLOAT_ROUND => (FUn::Round, true),
             MethodId::FLOAT_TO_I => return Some(self.float_to_int(ops[0])),
-            MethodId::INTEGER_TO_F => return Some(self.int_to_float(ops[0])),
-            MethodId::INTEGER_TO_I | MethodId::FLOAT_TO_F => return Some(ops[0]),
+            MethodId::FLOAT_TO_F => return Some(ops[0]),
             MethodId::MATH => return Some(self.math(ops, overload)),
             _ => return self.numeric_binary(method, overload, ops),
         };
@@ -9473,7 +9160,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     // Not every builtin: `check::promote_kind` admits only these with
-    // an Integer operand or result under promote.
+    // an Integer operand or result.
     fn promote_call(
         &mut self,
         node: &Node<'pr>,
@@ -9490,14 +9177,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         };
         match method {
-            MethodId::KERNEL_PUTS if overload == check::PUTS_INT => {
-                puts(self, RuntimeFn::PutsIntTagged, operands[0]);
-                Some(None)
-            }
-            MethodId::KERNEL_PRINT if overload == check::PRINT_INT => {
-                puts(self, RuntimeFn::PrintIntTagged, operands[0]);
-                Some(None)
-            }
             MethodId::INTEGER_DIVMOD if overload == check::WITH_SAME => {
                 let (a, b) = (operands[0], operands[1]);
                 let q = self.int_div_mod(Promote::Div, a, b);
@@ -9562,6 +9241,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     // Not NUM2LONG's message: CRuby checks a codepoint's range first.
     fn int_char(&mut self, v: Value) -> Value {
+        if let Some(raw) = self.fixnum_literal(v) {
+            return raw;
+        }
         let fixnum = self.int_fixnums(&[v]);
         self.int_paths(
             fixnum,
@@ -9580,6 +9262,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not NUM2LONG: `setbyte` keeps the low byte of any Integer.
     fn int_low_word(&mut self, v: Value) -> Value {
         if let Some(&raw) = self.tagged_from.get(&v) {
+            return raw;
+        }
+        if let Some(raw) = self.fixnum_literal(v) {
             return raw;
         }
         let fixnum = self.int_fixnums(&[v]);
@@ -9606,7 +9291,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let val = (n << 1) | 1;
         let word = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
-        self.value(Repr::Tagged, |dst| Inst::Retag { dst, val: word })
+        let tagged = self.value(Repr::Tagged, |dst| Inst::Retag { dst, val: word });
+        self.fixnum_consts.insert(tagged, n);
+        tagged
+    }
+
+    fn fixnum_literal(&mut self, v: Value) -> Option<Value> {
+        let val = *self.fixnum_consts.get(&v)?;
+        Some(self.value(Repr::I64, |dst| Inst::ConstInt { dst, val }))
     }
 
     fn int_word(&mut self, v: Value) -> Value {
@@ -9717,6 +9409,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // what CRuby's NUM2LONG raises.
     fn int_raw(&mut self, v: Value) -> Value {
         if let Some(&raw) = self.tagged_from.get(&v) {
+            return raw;
+        }
+        if let Some(raw) = self.fixnum_literal(v) {
             return raw;
         }
         let fixnum = self.int_fixnums(&[v]);
@@ -10093,69 +9788,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
-    fn integer(&mut self, method: MethodId, ops: &[Value]) -> Option<Value> {
-        let a = ops[0];
-        let int = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
-        let bit = |cx: &mut Self, op, a, b| cx.value(Repr::I64, |dst| Inst::IBit { dst, op, a, b });
-        let test = |cx: &mut Self, op, a, val| {
-            let b = int(cx, val);
-            cx.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b })
-        };
-        Some(match method {
-            MethodId::INTEGER_AND => bit(self, BitOp::And, a, ops[1]),
-            MethodId::INTEGER_OR => bit(self, BitOp::Or, a, ops[1]),
-            MethodId::INTEGER_XOR => bit(self, BitOp::Xor, a, ops[1]),
-            MethodId::INTEGER_INVERT => {
-                let ones = int(self, -1);
-                bit(self, BitOp::Xor, a, ones)
-            }
-            MethodId::INTEGER_SHL | MethodId::INTEGER_SHR => {
-                let (b, on_ovf) = (ops[1], self.ovf_block());
-                let left = method == MethodId::INTEGER_SHL;
-                self.value(Repr::I64, |dst| Inst::IShift {
-                    dst,
-                    left,
-                    a,
-                    b,
-                    on_ovf,
-                })
-            }
-            MethodId::INTEGER_ABS => {
-                let is_min = test(self, CmpOp::Eq, a, i64::MIN);
-                let on_ovf = self.ovf_block();
-                self.branch_to(is_min, on_ovf);
-                let negative = test(self, CmpOp::Lt, a, 0);
-                let zero = int(self, 0);
-                let negated = self.value(Repr::I64, |dst| Inst::ISubNsw { dst, a: zero, b: a });
-                self.value(Repr::I64, |dst| Inst::Select {
-                    dst,
-                    cond: negative,
-                    a: negated,
-                    b: a,
-                })
-            }
-            MethodId::INTEGER_EVEN | MethodId::INTEGER_ODD => {
-                let one = int(self, 1);
-                let low = bit(self, BitOp::And, a, one);
-                let op = if method == MethodId::INTEGER_EVEN {
-                    CmpOp::Eq
-                } else {
-                    CmpOp::Ne
-                };
-                test(self, op, low, 0)
-            }
-            MethodId::INTEGER_ZERO => test(self, CmpOp::Eq, a, 0),
-            MethodId::INTEGER_SUCC | MethodId::INTEGER_PRED => {
-                let (b, on_ovf) = (int(self, 1), self.ovf_block());
-                self.value(Repr::I64, |dst| match method {
-                    MethodId::INTEGER_SUCC => Inst::IAddOvf { dst, a, b, on_ovf },
-                    _ => Inst::ISubOvf { dst, a, b, on_ovf },
-                })
-            }
-            _ => return None,
-        })
-    }
-
     // Not `fptosi` alone: out of range or NaN it is poison, and Ruby raises there.
     fn float_to_int(&mut self, v: Value) -> Value {
         let lo = self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: -I64_END });
@@ -10166,9 +9798,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.f.new_block(),
             self.f.new_block(),
         );
-        let promote = crate::types::int_promote();
-        let repr = if promote { Repr::Tagged } else { Repr::I64 };
-        let result = self.f.new_value(repr);
+        let result = self.f.new_value(Repr::Tagged);
         self.f.push_param(join, result);
         let at_least = self.value(Repr::I8, |dst| Inst::FCmp {
             dst,
@@ -10194,31 +9824,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             else_: Box::new((slow, smallvec![])),
         });
         self.cur = fast;
-        let mut exact = self.value(Repr::I64, |dst| Inst::FToI { dst, a: v });
-        if promote {
-            exact = self.int_tag(exact);
-        }
+        let exact = self.value(Repr::I64, |dst| Inst::FToI { dst, a: v });
+        let exact = self.int_tag(exact);
         self.push(Inst::Jump {
             target: join,
             args: smallvec![exact],
         });
         self.cur = slow;
         let args = self.sited(smallvec![v]);
-        if promote {
-            let big = self.int_runtime(RuntimeFn::FloatToInt, &args);
-            self.push(Inst::Jump {
-                target: join,
-                args: smallvec![big],
-            });
-            self.cur = join;
-            return result;
-        }
-        self.push(Inst::CallRuntime {
-            dst: None,
-            func: RuntimeFn::FloatToIError,
-            args,
+        let big = self.int_runtime(RuntimeFn::FloatToInt, &args);
+        self.push(Inst::Jump {
+            target: join,
+            args: smallvec![big],
         });
-        self.push(Inst::Unreachable);
         self.cur = join;
         result
     }
@@ -10428,193 +10046,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         b
     }
 
-    // Not a runtime call: squaring in a loop lets LLVM unroll a constant
-    // exponent into multiplies.
-    fn int_pow(&mut self, a: Value, b: Value) -> Value {
-        let int = |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
-        let zero = int(self, 0);
-        let negative = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Lt,
-            a: b,
-            b: zero,
-        });
-        let (neg, head, done) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
-        let out = self.f.new_value(Repr::I64);
-        self.f.push_param(done, out);
-        let one = int(self, 1);
-        self.push(Inst::Branch {
-            cond: negative,
-            then_: Box::new((neg, smallvec![])),
-            else_: Box::new((head, smallvec![one, a, b])),
-        });
-        self.f.cold.insert(neg);
-        self.cur = neg;
-        let zero_base = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Eq,
-            a,
-            b: zero,
-        });
-        let zero_div = self.zero_div_block();
-        self.branch_to(zero_base, zero_div);
-        // Not a Rational: CRuby answers 1 and -1 with an Integer.
-        let (one_blk, minus_one_blk) = (self.f.new_block(), self.f.new_block());
-        let is_one = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Eq,
-            a,
-            b: one,
-        });
-        self.push(Inst::Branch {
-            cond: is_one,
-            then_: Box::new((one_blk, smallvec![])),
-            else_: Box::new((minus_one_blk, smallvec![])),
-        });
-        self.cur = one_blk;
-        self.push(Inst::Jump {
-            target: done,
-            args: smallvec![one],
-        });
-        self.cur = minus_one_blk;
-        let minus_one = int(self, -1);
-        let is_minus_one = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Eq,
-            a,
-            b: minus_one,
-        });
-        let (sign_blk, rational) = (self.f.new_block(), self.f.new_block());
-        self.push(Inst::Branch {
-            cond: is_minus_one,
-            then_: Box::new((sign_blk, smallvec![])),
-            else_: Box::new((rational, smallvec![])),
-        });
-        self.cur = sign_blk;
-        let parity = self.value(Repr::I64, |dst| Inst::IBit {
-            dst,
-            op: BitOp::And,
-            a: b,
-            b: one,
-        });
-        let odd = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Ne,
-            a: parity,
-            b: zero,
-        });
-        let sign = self.value(Repr::I64, |dst| Inst::Select {
-            dst,
-            cond: odd,
-            a: minus_one,
-            b: one,
-        });
-        self.push(Inst::Jump {
-            target: done,
-            args: smallvec![sign],
-        });
-        self.cur = rational;
-        let msg = "Integer ** a negative Integer is a Rational, which is not supported yet";
-        self.raise_message(&(pleon_abi::exc::KIND_RANGE, Cow::Borrowed(msg)));
-        self.push(Inst::Unreachable);
-        let (r, x, e) = (
-            self.f.new_value(Repr::I64),
-            self.f.new_value(Repr::I64),
-            self.f.new_value(Repr::I64),
-        );
-        for p in [r, x, e] {
-            self.f.push_param(head, p);
-        }
-        let step = self.f.new_block();
-        self.cur = head;
-        let zero = int(self, 0);
-        let finished = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Eq,
-            a: e,
-            b: zero,
-        });
-        self.push(Inst::Branch {
-            cond: finished,
-            then_: Box::new((done, smallvec![r])),
-            else_: Box::new((step, smallvec![])),
-        });
-        self.cur = step;
-        let one = int(self, 1);
-        let bit = self.value(Repr::I64, |dst| Inst::IBit {
-            dst,
-            op: BitOp::And,
-            a: e,
-            b: one,
-        });
-        let zero = int(self, 0);
-        let odd = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Ne,
-            a: bit,
-            b: zero,
-        });
-        let (mul, next) = (self.f.new_block(), self.f.new_block());
-        let r2 = self.f.new_value(Repr::I64);
-        self.f.push_param(next, r2);
-        self.push(Inst::Branch {
-            cond: odd,
-            then_: Box::new((mul, smallvec![])),
-            else_: Box::new((next, smallvec![r])),
-        });
-        self.cur = mul;
-        let on_ovf = self.ovf_block();
-        let product = self.value(Repr::I64, |dst| Inst::IMulOvf {
-            dst,
-            a: r,
-            b: x,
-            on_ovf,
-        });
-        self.push(Inst::Jump {
-            target: next,
-            args: smallvec![product],
-        });
-        self.cur = next;
-        let one = int(self, 1);
-        let on_ovf = self.ovf_block();
-        let e2 = self.value(Repr::I64, |dst| Inst::IShift {
-            dst,
-            left: false,
-            a: e,
-            b: one,
-            on_ovf,
-        });
-        let zero = int(self, 0);
-        let last = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Eq,
-            a: e2,
-            b: zero,
-        });
-        let square = self.f.new_block();
-        self.push(Inst::Branch {
-            cond: last,
-            then_: Box::new((done, smallvec![r2])),
-            else_: Box::new((square, smallvec![])),
-        });
-        self.cur = square;
-        // Not a false overflow: a later bit multiplies this square into the
-        // result, which is at least as large unless the base is 0 or ±1.
-        let on_ovf = self.ovf_block();
-        let x2 = self.value(Repr::I64, |dst| Inst::IMulOvf {
-            dst,
-            a: x,
-            b: x,
-            on_ovf,
-        });
-        self.push(Inst::Jump {
-            target: head,
-            args: smallvec![r2, x2, e2],
-        });
-        self.cur = done;
-        out
-    }
-
     fn int_float_cmp(&mut self, i: Value, f: Value, op: CmpOp) -> Value {
         if self.f.repr(i) == Repr::Tagged {
             let fixnum = self.int_fixnums(&[i]);
@@ -10791,23 +10222,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let ok = self.f.new_block();
         self.push(Inst::Branch {
             cond,
-            then_: Box::new((raise, smallvec![])),
-            else_: Box::new((ok, smallvec![])),
-        });
-        self.cur = ok;
-    }
-
-    fn check_nonzero(&mut self, b: Value) {
-        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-        let is_zero = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Eq,
-            a: b,
-            b: zero,
-        });
-        let (raise, ok) = (self.zero_div_block(), self.f.new_block());
-        self.push(Inst::Branch {
-            cond: is_zero,
             then_: Box::new((raise, smallvec![])),
             else_: Box::new((ok, smallvec![])),
         });
@@ -11446,8 +10860,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let vals: Vec<_> = args
             .map(|arg| {
                 let func = match self.ty(&arg) {
-                    Ty::Int if crate::types::int_promote() => RuntimeFn::PrintIntTagged,
-                    Ty::Int => RuntimeFn::PrintI64,
+                    Ty::Int => RuntimeFn::PrintIntTagged,
                     Ty::Float => RuntimeFn::PrintF64,
                     _ => RuntimeFn::PrintStr,
                 };
@@ -11474,21 +10887,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn integer_of_str(&mut self, val: Value) -> Value {
         let args = self.sited(smallvec![val]);
-        if crate::types::int_promote() {
-            return self.value(Repr::Tagged, |dst| Inst::CallRuntime {
-                dst: Some(dst),
-                func: RuntimeFn::IntegerOfStrTagged,
-                args,
-            });
-        }
-        self.value(Repr::I64, |dst| Inst::CallRuntime {
+        self.value(Repr::Tagged, |dst| Inst::CallRuntime {
             dst: Some(dst),
-            func: RuntimeFn::IntegerOfStr,
+            func: RuntimeFn::IntegerOfStrTagged,
             args,
         })
     }
 
-    // Not `Test::Int` then an unboxed String: under promote an Integer
+    // Not `Test::Int` then an unboxed String: an Integer
     // member is already the Integer word.
     fn integer_of_promoted(&mut self, val: Value) -> Value {
         let int = self.value(Repr::I8, |dst| Inst::Test {
@@ -11514,35 +10920,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn integer_of_tagged(&mut self, val: Value) -> Value {
-        if crate::types::int_promote() {
-            return self.integer_of_promoted(val);
-        }
-        let fixnum = self.value(Repr::I8, |dst| Inst::Test {
-            dst,
-            val,
-            test: Test::Fixnum,
-        });
-        let (t, e) = self.split(fixnum);
-        let (before, live) = (self.vars.clone(), self.live);
-        self.f.cold.insert(e);
-        self.cur = t;
-        let fast = self.value(Repr::I64, |dst| Inst::Unbox {
-            dst,
-            val,
-            to: Boxed::Int,
-        });
-        let fast = self.arm(Some(fast), before);
-        self.cur = e;
-        self.live = live;
-        let args = self.sited(smallvec![val]);
-        let slow = self.value(Repr::I64, |dst| Inst::CallRuntime {
-            dst: Some(dst),
-            func: RuntimeFn::IntegerOf,
-            args,
-        });
-        let slow = self.arm(Some(slow), Vec::new());
-        self.join([fast, slow], Some(Repr::I64))
-            .expect("Integer has a value")
+        self.integer_of_promoted(val)
     }
 
     // Not the join of the `||` first: that boxes each arm for the join to
@@ -11566,24 +10944,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => self.integer_of_tagged(v),
         };
         let lhs = self.arm(Some(v), Vec::new());
-        let repr = if crate::types::int_promote() {
-            Repr::Tagged
-        } else {
-            Repr::I64
-        };
-        self.join([rhs, lhs], Some(repr))
+        self.join([rhs, lhs], Some(Repr::Tagged))
             .expect("Integer has a value")
     }
 
     fn integer_of_arm(&mut self, node: &Node<'pr>) -> Value {
-        if crate::types::int_promote() {
-            let v = self.integer_of_arm_raw(node);
-            return match self.f.repr(v) {
-                Repr::I64 => self.int_tag(v),
-                _ => v,
-            };
+        let v = self.integer_of_arm_raw(node);
+        match self.f.repr(v) {
+            Repr::I64 => self.int_tag(v),
+            _ => v,
         }
-        self.integer_of_arm_raw(node)
     }
 
     fn integer_of_arm_raw(&mut self, node: &Node<'pr>) -> Value {
@@ -11594,27 +10964,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         match self.f.repr(v) {
             Repr::I64 => v,
             Repr::Ptr => self.integer_of_str(v),
-            _ => {
-                let f = &mut self.f;
-                let only_use = f.blocks.iter().flat_map(|b| &b.insts).all(|i| {
-                    matches!(i, Inst::Box { dst, .. } if *dst == v) || !i.uses().any(|u| u == v)
-                });
-                let insts = &mut f.block_mut(self.cur).insts;
-                let last_is_box = matches!(
-                    insts.last(),
-                    Some(Inst::Box { dst, from: Boxed::Int | Boxed::Ptr, .. }) if *dst == v
-                );
-                if !(only_use && last_is_box) || crate::types::int_promote() {
-                    return self.integer_of_tagged(v);
-                }
-                let Some(Inst::Box { val, from, .. }) = insts.pop() else {
-                    unreachable!("checked as a `Box`")
-                };
-                match from {
-                    Boxed::Int => val,
-                    _ => self.integer_of_str(val),
-                }
-            }
+            _ => self.integer_of_tagged(v),
         }
     }
 
@@ -12396,8 +11746,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 .expect("bool has a run-time value");
             return (eq, Some(b));
         }
-        let int_eq = eq == (MethodId::INTEGER_EQ, check::WITH_SAME);
-        if int_eq && !crate::types::int_promote() || matches!(eq, (MethodId::SYMBOL_EQ, _)) {
+        if matches!(eq, (MethodId::SYMBOL_EQ, _)) {
             let op = CmpOp::Eq;
             return (
                 self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }),
@@ -12443,8 +11792,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.range_include(parts, a);
         }
         let b = self.expr(cond).expect("checked `when` value has a value");
-        let int_eq = res == (MethodId::INTEGER_EQ, check::WITH_SAME);
-        if int_eq && !crate::types::int_promote() || matches!(res, (MethodId::SYMBOL_EQ, _)) {
+        if matches!(res, (MethodId::SYMBOL_EQ, _)) {
             let op = CmpOp::Eq;
             return self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
         }
@@ -12562,7 +11910,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         );
     }
 
-    // Not a raw counter: under promote either end may be a Bignum, and a
+    // Not a raw counter: either end may be a Bignum, and a
     // tagged counter compared with the end lets ranges prove it a fixnum
     // when the end is one.
     fn tagged_loop(
@@ -12754,11 +12102,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let v = self.call(sym, (res.method, res.overload), &operands);
                 match v {
                     Some(raw) if res.sig.ret == Ty::Int && self.f.repr(raw) == Repr::I64 => {
-                        Some(if crate::types::int_promote() {
-                            self.int_tag(raw)
-                        } else {
-                            raw
-                        })
+                        Some(self.int_tag(raw))
                     }
                     v => v,
                 }
@@ -12903,20 +12247,17 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::PutcStr
         | RuntimeFn::WriteStr
         | RuntimeFn::FileDelete
-        | RuntimeFn::IntegerOfStr
         | RuntimeFn::HashFindObj
         | RuntimeFn::HashInsertStr
         | RuntimeFn::StrBytesize
         | RuntimeFn::StrGetbyte
         | RuntimeFn::StrGetbyteFetch
         | RuntimeFn::StrSlice
-        | RuntimeFn::StrBytes
         | RuntimeFn::StrMul
         | RuntimeFn::StrCmp
         | RuntimeFn::StrIndex
         | RuntimeFn::StrSplit
         | RuntimeFn::StrStrip
-        | RuntimeFn::StrToI
         | RuntimeFn::StrAffix => true,
         _ => false,
     }
@@ -12968,9 +12309,7 @@ pub mod tests {
         RuntimeFn::IntToS,
         RuntimeFn::StrBufNew,
         RuntimeFn::StrBufPushStr,
-        RuntimeFn::StrBufPushInt,
         RuntimeFn::StrBufFinish,
-        RuntimeFn::IntegerOverflow,
         RuntimeFn::ZeroDivision,
         RuntimeFn::Alloc,
         RuntimeFn::ArrayNew,
@@ -12978,12 +12317,10 @@ pub mod tests {
         RuntimeFn::ArrayGrow,
         RuntimeFn::IndexError,
         RuntimeFn::PutsArray,
-        RuntimeFn::BoxInt,
         RuntimeFn::BoxFloat,
         RuntimeFn::PutsTagged,
         RuntimeFn::PutsF64,
         RuntimeFn::FloatToS,
-        RuntimeFn::FloatToIError,
         RuntimeFn::IntFloatCmp,
         RuntimeFn::StrBufPushFloat,
         RuntimeFn::SymToS,
@@ -12997,8 +12334,6 @@ pub mod tests {
         RuntimeFn::HashValues,
         RuntimeFn::KeyError,
         RuntimeFn::KeyErrorObj,
-        RuntimeFn::RangeToA,
-        RuntimeFn::RangeSum,
         RuntimeFn::StepError,
         RuntimeFn::ArraySlot,
         RuntimeFn::NegativeSize,
@@ -13025,9 +12360,6 @@ pub mod tests {
         RuntimeFn::RaiseKind,
         RuntimeFn::InspectRest,
         RuntimeFn::Argv,
-        RuntimeFn::IntegerOf,
-        RuntimeFn::IntegerOfStr,
-        RuntimeFn::PrintI64,
         RuntimeFn::PrintStr,
         RuntimeFn::PrintF64,
         RuntimeFn::PrintBool,
@@ -13063,13 +12395,11 @@ pub mod tests {
         RuntimeFn::StrGetbyteFetch,
         RuntimeFn::StrSetbyte,
         RuntimeFn::StrSlice,
-        RuntimeFn::StrBytes,
         RuntimeFn::StrMul,
         RuntimeFn::StrCmp,
         RuntimeFn::StrIndex,
         RuntimeFn::StrSplit,
         RuntimeFn::StrStrip,
-        RuntimeFn::StrToI,
         RuntimeFn::StrAffix,
         RuntimeFn::IntAdd,
         RuntimeFn::IntSub,
@@ -13124,18 +12454,15 @@ pub mod tests {
 
     #[test]
     fn quiet_methods_lower_to_nothing_that_can_raise_or_run_user_code() {
-        use crate::check::{self, MethodId as M};
+        use crate::check::MethodId as M;
         const SNIPPETS: &[(M, &str)] = &[
             (M::INTEGER_ADD, "1 + 2"),
             (M::INTEGER_SUB, "1 - 2"),
             (M::INTEGER_MUL, "2 * 3"),
             (M::KERNEL_PUTS, "puts 1"),
             (M::KERNEL_PRINT, "print 1"),
-            (M::KERNEL_PUTC, "putc 65"),
-            (M::STRING_AT, "\"ab\"[1]"),
             (M::KERNEL_PRINTF, "printf(\"%d\\n\", 1)"),
             (M::STREAM_WRITE, "$stderr.puts \"a\""),
-            (M::FLOAT_ROUND_DIGITS, "1.25.round(1)"),
             (M::INTEGER_LT, "1 < 2"),
             (M::INTEGER_LE, "1 <= 2"),
             (M::INTEGER_GT, "1 > 2"),
@@ -13168,7 +12495,6 @@ pub mod tests {
             (M::ARRAY_SELECT, "[1].select { |i| i > 0 }"),
             (M::NIL_P, "1.nil?"),
             (M::IS_A, "1.is_a?(Integer)"),
-            (M::ARRAY_AT, "[1][0]"),
             (M::ARRAY_FIRST, "[1].first"),
             (M::ARRAY_LAST, "[1].last"),
             (M::ARRAY_POP, "[1].pop"),
@@ -13237,31 +12563,90 @@ pub mod tests {
         assert!(untested.is_empty(), "no snippet for {untested:?}");
         for (method, src) in SNIPPETS {
             assert!(method.quiet(), "{method:?} is not quiet");
+            assert_lowers_to_nothing_that_can_raise(&env, *method, src);
+        }
+    }
+
+    fn assert_lowers_to_nothing_that_can_raise(
+        env: &crate::types::Env,
+        method: crate::check::MethodId,
+        src: &str,
+    ) {
+        use crate::check;
+        let unit = front::parse("q.rb", src.as_bytes()).unwrap();
+        let checked =
+            check::check_unit_with_core(&unit, env).unwrap_or_else(|d| panic!("{src}: {d:?}"));
+        assert!(
+            checked.table.calls.values().any(|r| r.method == method),
+            "{src} does not call {method:?}"
+        );
+        let funcs = lower_unit(
+            &unit,
+            &checked,
+            "main",
+            &Origin::main("q.rb"),
+            false,
+            |_, m| m.to_string(),
+        );
+        for inst in funcs.iter().flat_map(|f| &f.blocks).flat_map(|b| &b.insts) {
+            let bad = match inst {
+                Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
+                Inst::CallRuntime { func, .. } => func.may_raise(),
+                _ => false,
+            };
+            assert!(!bad, "{src} lowers to {inst:?}");
+        }
+    }
+
+    #[test]
+    fn quiet_on_fixnum_methods_lower_to_nothing_that_can_raise_given_fixnum_literals() {
+        use crate::check::{self, MethodId as M};
+        const SNIPPETS: &[(M, &str)] = &[
+            (M::KERNEL_PUTC, "putc 65"),
+            (M::STRING_AT, "\"ab\"[1]"),
+            (M::ARRAY_AT, "[1][0]"),
+            (M::FLOAT_ROUND_DIGITS, "1.25.round(1)"),
+        ];
+        let (env, diags) = crate::types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        assert!(diags.is_empty(), "{diags:?}");
+        let quiet = (0..1 << 16).map(M).filter(|m| m.quiet_on_fixnum());
+        let untested: Vec<_> = quiet
+            .filter(|m| !SNIPPETS.iter().any(|(s, _)| s == m))
+            .collect();
+        assert!(untested.is_empty(), "no snippet for {untested:?}");
+        for (method, src) in SNIPPETS {
+            assert!(
+                method.quiet_on_fixnum(),
+                "{method:?} is not quiet_on_fixnum"
+            );
+            assert_lowers_to_nothing_that_can_raise(&env, *method, src);
+            let unit = front::parse("q.rb", src.as_bytes()).unwrap();
+            let checked = check::check_unit_with_core(&unit, &env).unwrap();
+            assert!(
+                !needs_errinfo(&checked.table, Some(unit.ast.node())),
+                "{src} needs errinfo"
+            );
+        }
+    }
+
+    #[test]
+    fn quiet_on_fixnum_methods_need_errinfo_given_computed_arguments() {
+        use crate::check;
+        let (env, diags) = crate::types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        assert!(diags.is_empty(), "{diags:?}");
+        for src in [
+            "i = 65 + 1\nputc i",
+            "i = 1 + 1\n\"ab\"[i]",
+            "i = 0 + 1\n[1][i]",
+            "putc 4611686018427387904",
+        ] {
             let unit = front::parse("q.rb", src.as_bytes()).unwrap();
             let checked =
                 check::check_unit_with_core(&unit, &env).unwrap_or_else(|d| panic!("{src}: {d:?}"));
             assert!(
-                checked.table.calls.values().any(|r| r.method == *method),
-                "{src} does not call {method:?}"
+                needs_errinfo(&checked.table, Some(unit.ast.node())),
+                "{src} does not need errinfo"
             );
-            let funcs = lower_unit(
-                &unit,
-                &checked,
-                "main",
-                &Origin::main("q.rb"),
-                false,
-                |_, m| m.to_string(),
-            );
-            for inst in funcs.iter().flat_map(|f| &f.blocks).flat_map(|b| &b.insts) {
-                let bad = match inst {
-                    Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
-                    Inst::CallRuntime { func, .. } => {
-                        func.may_raise() && *func != RuntimeFn::IntegerOverflow
-                    }
-                    _ => false,
-                };
-                assert!(!bad, "{src} lowers to {inst:?}");
-            }
         }
     }
 
@@ -13301,7 +12686,7 @@ pub mod tests {
             },
             Inst::CallRuntime {
                 dst: None,
-                func: RuntimeFn::IntegerOverflow,
+                func: RuntimeFn::ZeroDivision,
                 args: smallvec![site],
             },
             Inst::Unreachable,
@@ -13382,7 +12767,7 @@ pub mod tests {
             "fn main {\n\
              b0:\n  v0 = const 1\n  v1 = const 2\n  v2 = iadd.ovf v0, v1 else b1\n  \
              call.runtime puts_i64(v2)\n  ret\n\
-             b1:\n  v3 = const s0\n  call.runtime integer_overflow(v3)\n  unreachable\ns0:\n}\n"
+             b1:\n  v3 = const s0\n  call.runtime zero_division(v3)\n  unreachable\ns0:\n}\n"
         );
     }
 

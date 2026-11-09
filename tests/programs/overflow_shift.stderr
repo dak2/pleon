@@ -1,2 +1,0 @@
-tests/programs/overflow_shift.rb:2:in 'Integer#<<': integer overflow (RangeError)
-	from tests/programs/overflow_shift.rb:2:in '<main>'

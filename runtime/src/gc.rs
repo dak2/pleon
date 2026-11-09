@@ -637,7 +637,8 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         collect_now();
         let before = live_objects();
-        let boxed = crate::pleon_rt_box_int(i64::MAX).cast::<Header>();
+        let boxed =
+            crate::bignum::word(dashu_int::IBig::from(i64::MAX) << 70) as usize as *mut Header;
         #[repr(C)]
         struct Slots {
             prev: *mut Frame,

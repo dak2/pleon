@@ -1,23 +1,66 @@
 fn main {
 b0:
-  v0 = const 0
-  v1 = const 1
-  call.runtime puts_i64(v1)
-  v2 = const 1
-  v3 = const 0
-  v4 = icmp.eq v0, v3
-  br v4, b1, b2
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const 3
+  v3 = retag v2 fixnum
+  call.runtime puts_int_tagged(v3)
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = const 1
+  v9 = retag v1
+  v10 = iand v9, v8
+  v11 = retag v7
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  jump b1
 b1:
-  v5 = const s0
-  call.runtime zero_division(v5)
-  unreachable
+  v16 = retag v1
+  v17 = retag v7
+  v18 = icmp.eq v16, v17
+  jump b9
 b2:
-  v7 = idiv.floor.ovf v2, v0 else b3
-  call.runtime puts_i64(v7)
-  ret
+  v19 = call.runtime int_eq(v1, v7)
+  jump b10
 b3:
-  v6 = const s0
-  call.runtime integer_overflow(v6)
   unreachable
+b4:
+  v20 = const s0
+  call.runtime zero_division(v20)
+  unreachable
+b5:
+  v21 = const 1
+  v22 = retag v5
+  v23 = iand v22, v21
+  v24 = retag v1
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b6, b7
+b6:
+  v30 = unbox.int v5
+  v31 = unbox.int v1
+  v32 = idiv.floor.ovf v30, v31 else b7
+  v33 = box.int v32
+  v34 = const true
+  jump b8(v33, v34)
+b7:
+  v35 = call.runtime int_div(v5, v1)
+  v36 = const 1
+  v37 = retag v35
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  jump b8(v35, v40)
+b8(v28: Tagged, v29: I8):
+  call.runtime puts_int_tagged(v28)
+  ret
+b9:
+  jump b4
+b10:
+  jump b4
 s0: tests/programs/zero_division.rb:3 Integer#/ < tests/programs/zero_division.rb:3 <main>
 }

@@ -7,10 +7,10 @@ b0:
 b1:
   jump b3
 b2:
-  jump b33
+  jump b36
 b3:
   v1 = exc.class
-  v2 = const 111
+  v2 = const 116
   v3 = const 42
   v4 = isub.wrap v1, v2
   v5 = icmp.ult v4, v3
@@ -33,100 +33,124 @@ b8:
   v11 = const "undefined method '[]' for nil"
   v12 = const s1
   call.runtime raise_kind(v10, v11, v12)
-  jump b32
+  jump b35
 b9:
-  v13 = const 0
-  v14 = array.len v8
+  v13 = const 1
+  v14 = retag v13 fixnum
   v15 = const 0
-  v16 = icmp.slt v13, v15
-  br v16, b11, b12
+  v16 = array.len v8
+  v17 = const 0
+  v18 = icmp.slt v15, v17
+  jump b12
 b10:
   unreachable
 b11:
-  v17 = iadd.nsw v13, v14
-  jump b13(v17)
+  v19 = iadd.nsw v15, v16
+  jump b13(v19)
 b12:
-  jump b13(v13)
-b13(v18: I64):
-  v19 = icmp.ult v18, v14
-  br v19, b14, b15
+  jump b13(v15)
+b13(v20: I64):
+  v21 = icmp.ult v20, v16
+  br v21, b14, b15
 b14:
-  v20 = array.get v8, v18
-  jump b16(v20)
+  v22 = array.get v8, v20
+  jump b16(v22)
 b15:
-  v21 = const nil
-  jump b16(v21)
-b16(v22: Ptr):
-  v23 = box.ptr v22
-  call.runtime puts_tagged(v23)
-  v24 = call.runtime exc_backtrace(v6)
-  v25 = isnil v24
-  br v25, b17, b18
+  v23 = const nil
+  jump b16(v23)
+b16(v24: Ptr):
+  v25 = box.ptr v24
+  call.runtime puts_tagged(v25)
+  v26 = call.runtime exc_backtrace(v6)
+  v27 = isnil v26
+  br v27, b17, b18
 b17:
-  v26 = const 11
-  v27 = const "undefined method '[]' for nil"
-  v28 = const s2
-  call.runtime raise_kind(v26, v27, v28)
-  jump b32
+  v28 = const 11
+  v29 = const "undefined method '[]' for nil"
+  v30 = const s2
+  call.runtime raise_kind(v28, v29, v30)
+  jump b35
 b18:
-  v29 = const 1
-  v30 = array.len v24
-  v31 = const 0
-  v32 = icmp.slt v29, v31
-  br v32, b20, b21
+  v31 = const 3
+  v32 = retag v31 fixnum
+  v33 = const 1
+  v34 = array.len v26
+  v35 = const 0
+  v36 = icmp.slt v33, v35
+  jump b21
 b19:
   unreachable
 b20:
-  v33 = iadd.nsw v29, v30
-  jump b22(v33)
+  v37 = iadd.nsw v33, v34
+  jump b22(v37)
 b21:
-  jump b22(v29)
-b22(v34: I64):
-  v35 = icmp.ult v34, v30
-  br v35, b23, b24
+  jump b22(v33)
+b22(v38: I64):
+  v39 = icmp.ult v38, v34
+  br v39, b23, b24
 b23:
-  v36 = array.get v24, v34
-  jump b25(v36)
+  v40 = array.get v26, v38
+  jump b25(v40)
 b24:
-  v37 = const nil
-  jump b25(v37)
-b25(v38: Ptr):
-  v39 = box.ptr v38
-  call.runtime puts_tagged(v39)
-  v40 = call.runtime exc_backtrace(v6)
-  v41 = isnil v40
-  br v41, b26, b27
+  v41 = const nil
+  jump b25(v41)
+b25(v42: Ptr):
+  v43 = box.ptr v42
+  call.runtime puts_tagged(v43)
+  v44 = call.runtime exc_backtrace(v6)
+  v45 = isnil v44
+  br v45, b26, b27
 b26:
-  v42 = const 11
-  v43 = const "undefined method 'each' for nil"
-  v44 = const s3
-  call.runtime raise_kind(v42, v43, v44)
-  jump b32
+  v46 = const 11
+  v47 = const "undefined method 'each' for nil"
+  v48 = const s3
+  call.runtime raise_kind(v46, v47, v48)
+  jump b35
 b27:
-  v45 = const 0
-  jump b29(v45)
+  v49 = const 0
+  jump b29(v49)
 b28:
   unreachable
-b29(v46: I64):
-  v47 = array.len v40
-  v48 = icmp.slt v46, v47
-  br v48, b30, b31
+b29(v50: I64):
+  v51 = array.len v44
+  v52 = icmp.slt v50, v51
+  br v52, b30, b31
 b30:
-  v49 = array.get v40, v46
-  v50 = call.runtime str_length(v49)
-  v51 = const 0
-  v52 = icmp.sgt v50, v51
-  call.runtime puts_bool(v52)
-  v53 = const 1
-  v54 = iadd.nsw v46, v53
-  jump b29(v54)
+  v53 = array.get v44, v50
+  v54 = call.runtime str_length(v53)
+  v55 = box.int v54 fixnum
+  v56 = const 1
+  v57 = retag v56 fixnum
+  v58 = const 1
+  v59 = retag v55
+  v60 = iand v59, v58
+  v61 = retag v57
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  jump b32
 b31:
   call.runtime errinfo_set(v7)
-  jump b33
+  jump b36
 b32:
+  v66 = retag v55
+  v67 = retag v57
+  v68 = icmp.sgt v66, v67
+  jump b34(v68)
+b33:
+  v69 = call.runtime int_cmp(v55, v57)
+  v70 = const 0
+  v71 = icmp.sgt v69, v70
+  jump b34(v71)
+b34(v65: I8):
+  call.runtime puts_bool(v65)
+  v72 = const 1
+  v73 = iadd.nsw v50, v72 nuw
+  jump b29(v73)
+b35:
   call.runtime errinfo_set(v7)
   jump b6
-b33:
+b36:
   ret
 s0: tests/programs/backtrace_index.rb:6 <main>
 s1: tests/programs/backtrace_index.rb:8 Array#[] < tests/programs/backtrace_index.rb:8 <main>
@@ -138,7 +162,7 @@ b0:
   v0 = const "bad"
   v2 = const 1
   v3 = const 40
-  v4 = const 125
+  v4 = const 130
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0

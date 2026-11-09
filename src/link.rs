@@ -476,7 +476,7 @@ mod tests {
             },
             Inst::CallRuntime {
                 dst: None,
-                func: RuntimeFn::IntegerOverflow,
+                func: RuntimeFn::ZeroDivision,
                 args: smallvec![site],
             },
             Inst::Unreachable,
@@ -494,6 +494,7 @@ mod tests {
         }
     }
 
+    // Not RangeError: Integers promote, so the edge raises a marker error.
     fn assert_overflows(make: impl Fn(&str) -> Function) {
         for opt in BOTH {
             let out = build_and_run(&make, opt);
@@ -501,7 +502,7 @@ mod tests {
             assert_eq!(out.stdout, b"", "{opt:?}");
             assert_eq!(
                 String::from_utf8_lossy(&out.stderr),
-                "integer overflow (RangeError)\n",
+                "divided by 0 (ZeroDivisionError)\n",
                 "{opt:?}"
             );
         }
@@ -519,12 +520,12 @@ mod tests {
     }
 
     #[test]
-    fn overflow_raises() {
+    fn overflow_takes_the_overflow_edge() {
         assert_overflows(puts_op(add, i64::MAX, 1));
     }
 
     #[test]
-    fn sub_and_mul_overflow_raise() {
+    fn sub_and_mul_overflow_take_the_overflow_edge() {
         assert_overflows(puts_op(sub, i64::MIN, 1));
         assert_overflows(puts_op(mul, i64::MAX, 2));
     }
@@ -535,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn overflow_inside_a_loop_raises() {
+    fn overflow_inside_a_loop_takes_the_overflow_edge() {
         assert_overflows(|name| {
             let mut f = puts_countdown_sum(name, 5);
             let Inst::ConstInt { dst, .. } = f.blocks[0].insts[1] else {

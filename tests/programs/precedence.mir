@@ -1,27 +1,93 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 2
-  v2 = const 3
-  v4 = imul.nsw v1, v2 nuw
-  v6 = iadd.nsw v0, v4 nuw
-  v7 = const 4
-  v9 = isub.nsw v6, v7 nuw
-  call.runtime puts_i64(v9)
-  ret
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 7
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b1
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
-  unreachable
+  v15 = retag v3
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = isar v15, v17
+  v20 = imul.ovf v19, v18 else b2
+  v21 = ior v20, v17
+  v22 = retag v21 fixnum
+  v23 = const true
+  jump b3(v22, v23)
 b2:
-  v5 = const s1
-  call.runtime integer_overflow(v5)
-  unreachable
-b3:
-  v8 = const s2
-  call.runtime integer_overflow(v8)
-  unreachable
-s0: tests/programs/precedence.rb:1 Integer#* < tests/programs/precedence.rb:1 <main>
-s1: tests/programs/precedence.rb:1 Integer#+ < tests/programs/precedence.rb:1 <main>
-s2: tests/programs/precedence.rb:1 Integer#- < tests/programs/precedence.rb:1 <main>
+  v24 = call.runtime int_mul(v3, v5)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b3(v24, v29)
+b3(v13: Tagged, v14: I8):
+  v30 = const 1
+  v31 = retag v1
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  v35 = const false
+  v36 = select v34, v14, v35
+  br v36, b4, b5
+b4:
+  v39 = retag v1
+  v40 = retag v13
+  v41 = const 1
+  v42 = ixor v40, v41
+  v43 = iadd.ovf v39, v42 else b5
+  v44 = retag v43
+  v45 = const true
+  jump b6(v44, v45)
+b5:
+  v46 = call.runtime int_add(v1, v13)
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b6(v46, v51)
+b6(v37: Tagged, v38: I8):
+  v52 = const 9
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = retag v53
+  v56 = iand v55, v54
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  v59 = const false
+  v60 = select v58, v38, v59
+  br v60, b7, b8
+b7:
+  v63 = retag v37
+  v64 = retag v53
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = isub.ovf v63, v66 else b8
+  v68 = retag v67
+  v69 = const true
+  jump b9(v68, v69)
+b8:
+  v70 = call.runtime int_sub(v37, v53)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b9(v70, v75)
+b9(v61: Tagged, v62: I8):
+  call.runtime puts_int_tagged(v61)
+  ret
 }

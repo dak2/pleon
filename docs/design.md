@@ -115,7 +115,7 @@ enum Ty {
 
 | RBS type | Run-time representation | Notes |
 | --- | --- | --- |
-| `Integer` | i64 | Add, sub and mul are overflow-checked. Raises by default; `--int-overflow=promote` uses tagged values and promotes to Bignum |
+| `Integer` | Tagged word: `(n << 1) \| 1` or a Bignum pointer | Ops test the tag and overflow and fall back to Bignum, as in CRuby. Range analysis drops the tests it proves |
 | `Float` | f64 | Like clang's `-ffp-contract=on`, a multiply written as an operand of an add or subtract may fuse into one FMA, so the last bit can differ from CRuby |
 | `bool` / `true` / `false` | i8 | |
 | `nil` alone | None (constant) | |
@@ -123,7 +123,7 @@ enum Ty {
 | Class instance | Pointer to object | Subclasses may appear, so calls go through the vtable |
 | Union | Tagged value (64-bit) | Calls branch on class ID |
 | Interface | Tagged value | Implementing classes are enumerable in the closed world, so calls become branches |
-| Generic `Array[T]` | Monomorphized per type argument | `Array[Integer]` is a contiguous region of i64 |
+| Generic `Array[T]` | Monomorphized per type argument | `Array[Integer]` is a region of tagged words |
 | Generic method `[T]` | One function per set of type arguments | The body is checked once with `T` opaque, then again for each instance with `T` replaced, which only fails if the first check was wrong |
 | `untyped` | None | Not compiled. Any `untyped` left after local inference is an error in Strict mode |
 
@@ -141,7 +141,7 @@ enum Ty {
 
 The type checker is a mandatory stage of the compiler. It checks that each method body matches its RBS declaration, and only what passes is handed to code generation as "settled types". Because declarations become checked contracts, other files can rely on declarations alone without seeing implementations, which is what makes per-file separate compilation and incremental builds work.
 
-Code generation trusts the type table and emits no run-time type checks, so the checker must be sound: an accepted program never holds a value of a type other than the recorded one. A checker bug shows up as memory corruption, not a Ruby exception. Run-time checks remain only for what types cannot rule out: integer overflow, `nil` before assignment, array bounds and division by zero.
+Code generation trusts the type table and emits no run-time type checks, so the checker must be sound: an accepted program never holds a value of a type other than the recorded one. A checker bug shows up as memory corruption, not a Ruby exception. Run-time checks remain only for what types cannot rule out: `nil` before assignment, array bounds and division by zero.
 
 **Structure**
 
@@ -163,7 +163,7 @@ These rules close holes that passing the checker alone does not. If any one is m
 | S2 | An instance variable is `nil` before assignment | Check that `initialize` assigns it on every path; otherwise treat it as `T?` |
 | S3 | An `untyped` value flows into a typed variable | Strict mode rejects any `untyped` left after local inference. There is no run-time boundary check |
 | S4 | Core RBS describes CRuby's behavior | Ship an overriding core RBS and keep it consistent with the own runtime through differential tests |
-| S5 | RBS `Integer` includes Bignum | Represent as i64 and raise on overflow (default). Never silently produce a wrong value |
+| S5 | RBS `Integer` includes Bignum | Tagged fixnum promoting to Bignum. Release builds run the proven fixnum path and hand slow paths to an out-of-line continuation |
 | S6 | FFI declarations cannot check the C side | Mark them as unsafe boundaries and warn in diagnostics |
 
 **Incremental checking**
@@ -190,7 +190,7 @@ The pipeline is "AST + type table → HIR → MIR → LLVM IR", and MIR is intro
 
 | Category | Instructions |
 | --- | --- |
-| Constants and arithmetic | `const`, `iadd.ovf` (branches to an exception block on overflow), `fadd`, `icmp`, `fcmp` |
+| Constants and arithmetic | `const`, `iadd.ovf` (branches to the Bignum path when the result leaves 63 bits), `fadd`, `icmp`, `fcmp` |
 | Calls | `call.static` (direct), `call.vtable` (slot number), `call.switch` (branch on class ID), `call.runtime` |
 | Objects | `alloc` (class ID), `ivar.get` / `ivar.set` (fixed offset), `class_id` |
 | Representation | `box`, `unbox` (only for checked types) |
@@ -211,22 +211,30 @@ end
 The block passed to `Array[Integer]#each` has a known callee, so it is inlined into a simple loop.
 
 ```
-fn sum(xs: ref<Array[i64]>) -> i64 {
+fn sum(xs: ref<Array[Integer]>) -> Integer {
 b0(xs):
   len = call.runtime array_len(xs)
-  jump b1(0, 0)
-b1(i: i64, total: i64):
+  jump b1(0, 1)
+b1(i: i64, total: Integer):
   c = icmp.slt i, len
   branch c, b2(i, total), b3(total)
-b2(i: i64, total: i64):
-  x = call.runtime array_i64_get(xs, i)
-  t2 = iadd.ovf total, x -> b_ovf
+b2(i: i64, total: Integer):
+  x = array.get xs, i
+  m = iand total, x
+  bit = iand m, 1
+  both = icmp.ne bit, 0
+  branch both, b4, b5
+b4:
+  t2 = iadd.ovf total, x else b5
+  jump b6(t2)
+b5:
+  t3 = call.runtime int_add(total, x)
+  jump b6(t3)
+b6(t4: Integer):
   i2 = iadd i, 1
-  jump b1(i2, t2)
-b3(total: i64):
+  jump b1(i2, t4)
+b3(total: Integer):
   return total
-b_ovf:
-  raise IntegerOverflow
 }
 ```
 
@@ -238,10 +246,10 @@ MIR is where performance is won. No backend knows "this is a Ruby block" or "thi
 | --- | --- | --- | --- | --- |
 | 1 | Block inlining | Lowers `yield` with a known callee (`each`, `map`, `times`, ...) into a simple loop | Callee and block types are known, so expansion is unambiguous | M2 |
 | 2 | Devirtualization | Turns calls on classes without subclasses into direct calls without the vtable | The class hierarchy is fixed from RBS, so the target is known in the closed world | M2 |
-| 3 | Unboxing and monomorphization | Makes `Array[Integer]` a contiguous i64 region, specializes generics per type argument | Types come from declarations rather than inference, so they never widen to poly | M1 (numbers), M3 (generics) |
+| 3 | Unboxing and monomorphization | Keeps `Array[Integer]` as tagged words without per-element boxing, specializes generics per type argument | Types come from declarations rather than inference, so they never widen to poly | M1 (numbers), M3 (generics) |
 | 4 | Small method inlining | Inlines short methods within a unit. Across units only in release builds, using cached MIR | Combined with devirtualization, more calls qualify | M2 (within unit), M3 (across units) |
 | 5 | Escape analysis | Places objects and closure environments that do not escape the method on the stack | Object layout is fixed from RBS | M3 |
-| 6 | Check elimination | Removes checks on additions that cannot overflow and array accesses known in range, via range analysis | Integer is known to be i64 | M3 |
+| 6 | Check elimination | Removes checks on additions that cannot overflow and array accesses known in range, via range analysis | An Integer is a tagged word, and a fixnum test or a range proves the fast path | M3 |
 | 7 | Constant folding, dead code elimination, loop-invariant code motion | General optimizations. Hoists non-mutating calls such as `array_len` out of loops | Side effects of a call are known from its resolved method | From M1 on |
 
 Register allocation, instruction selection and generic optimizations (GVN, LICM, vectorization, unrolling) are LLVM's job, so MIR does not reimplement them.
@@ -314,12 +322,12 @@ The runtime is a Rust `staticlib`, prebuilt per target and shipped with the comp
 - **String:** UTF-8 bytes with length, capacity and a frozen flag. Literals live in read-only memory and are copied only when mutated.
 - **Symbol:** A static string object with its own class ID, one global per name (`linkonce_odr`), so the linker keeps one per program and `==` compares addresses. Not an immediate ID: a symbol then prints and interpolates like a string, and units need no shared ID table.
 - **Symbol, dynamic:** Not reachable by address identity alone: a future `String#to_sym` cannot find the static globals. The extension is a runtime intern table seeded from the static symbols, which then need registering (a dedicated section or a per-unit table). Not keyed by address: it varies between runs.
-- **Array:** Monomorphized per element type. `Array[Integer]` is a contiguous region of i64, `Array[Float]` of f64, objects of pointers, unions of tagged values. `[]=` stores inline when the index is inside the array; a negative index, an append or a gap goes to the runtime, which pads with nil only for an element type that holds nil.
+- **Array:** Monomorphized per element type. `Array[Integer]` is a region of tagged words, `Array[Float]` of f64, objects of pointers, unions of tagged values. `[]=` stores inline when the index is inside the array; a negative index, an append or a gap goes to the runtime, which pads with nil only for an element type that holds nil.
 - **Hash:** Insertion-ordered open addressing: an entry array of key and value words in insertion order, and an index of entry numbers at most half full. Keys are Integer (hashed by value), Symbol (by address) or String (by bytes), recorded in the header next to the value's element kind; user-defined `hash` / `eql?` keys come later. Lookups and inserts are runtime calls that return an entry number; generated code loads and stores the value word itself, so values stay unboxed. Deleting compacts the entries.
 - **Range:** `Range[Integer]` only. A range is an object of three words: its first value, its `last`, and the last value it holds (`last - 1` for `a...b`), so loops and `include?` compare against one bound. A range literal used directly as a receiver or a `when` value lowers to its ends and is never allocated.
 - **Closures:** A lambda compiles to a function that takes its closure first. The closure is an object holding that function's address, `self` when the lambda is in a class's method, and one cell per captured local. A cell is a one-slot object created where the local's scope starts (a method, block body or lambda), so every iteration of a block gets its own, and the scope reads and writes the local through it.
 - **Passed blocks:** A method with `&blk` is inlined like one that yields, and `blk.call` is a `yield`. `&blk` or `&` passes the block on, so the inner method's `yield` runs it in the outer caller's scope; `&f` yields to the lambda through its function pointer, and `&:name` calls `name` on the yielded value.
-- **Bignum:** Always part of the runtime, but only code built with `--int-overflow=promote` can reach it. Uses a pure-Rust bignum crate, no C library dependency.
+- **Bignum:** Uses a pure-Rust bignum crate, no C library dependency.
 - **Exceptions:** Manages exception objects, the pending exception slot and backtraces (from the sites above).
 - **I/O:** `puts`, `print`, `gets`, `File`, `ARGV` and `ENV` through libc.
 
@@ -406,7 +414,7 @@ Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a pr
 **M0 exit criteria.** M0 accepts integer literals, `+ - *`, parentheses and `puts` with one Integer, with no RBS. It is done when:
 
 - `pleon run` on `puts 1 + 2` prints `3`.
-- `puts 9223372036854775807 + 1` exits non-zero with an overflow error.
+- `puts 9223372036854775807 + 1` prints `9223372036854775808`, as Ruby does.
 - Differential tests against `ruby` pass in CI on macOS arm64 and Linux x86_64, for both debug and `--release`.
 - The README Status table is updated.
 

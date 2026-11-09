@@ -5,74 +5,138 @@ b0:
   v4 = call.runtime str_concat(v0, v2)
   call.runtime puts_str(v4)
   v5 = call.runtime str_length(v4)
-  call.runtime puts_i64(v5)
-  v6 = const "héllo"
-  v8 = call.runtime str_length(v6)
-  call.runtime puts_i64(v8)
-  v9 = const "abc"
-  v11 = call.runtime str_eq(v0, v9)
-  call.runtime puts_bool(v11)
-  v12 = const "abc"
-  v14 = call.runtime str_eq(v0, v12)
-  v15 = bnot v14
-  call.runtime puts_bool(v15)
-  v16 = const "Pleon"
-  v17 = call.runtime str_lit(v16)
+  v6 = box.int v5 fixnum
+  call.runtime puts_int_tagged(v6)
+  v7 = const "héllo"
+  v9 = call.runtime str_length(v7)
+  v10 = box.int v9 fixnum
+  call.runtime puts_int_tagged(v10)
+  v11 = const "abc"
+  v13 = call.runtime str_eq(v0, v11)
+  call.runtime puts_bool(v13)
+  v14 = const "abc"
+  v16 = call.runtime str_eq(v0, v14)
+  v17 = bnot v16
+  call.runtime puts_bool(v17)
+  v18 = const "Pleon"
+  v19 = call.runtime str_lit(v18)
   site.set s0
-  v18 = call f1(v17)
-  call.runtime puts_str(v18)
-  v19 = const 42
-  v20 = const "n = "
-  v21 = const ", s = "
-  v22 = const 10
-  v23 = call.runtime strbuf_new(v22)
-  call.runtime strbuf_push_str(v23, v20)
-  call.runtime strbuf_push_int(v23, v19)
-  call.runtime strbuf_push_str(v23, v21)
-  call.runtime strbuf_push_str(v23, v0)
-  v24 = call.runtime strbuf_finish(v23)
-  call.runtime puts_str(v24)
-  v25 = const 0
-  v27 = isub.nsw v25, v19
-  v28 = const 2
-  v30 = imul.nsw v19, v28 nuw
+  v20 = call f1(v19)
+  call.runtime puts_str(v20)
+  v21 = const 85
+  v22 = retag v21 fixnum
+  v23 = const "n = "
+  v24 = const ", s = "
+  v25 = const 10
+  v26 = call.runtime strbuf_new(v25)
+  call.runtime strbuf_push_str(v26, v23)
+  call.runtime strbuf_push_int_tagged(v26, v22)
+  call.runtime strbuf_push_str(v26, v24)
+  call.runtime strbuf_push_str(v26, v0)
+  v27 = call.runtime strbuf_finish(v26)
+  call.runtime puts_str(v27)
+  v28 = const 1
+  v29 = retag v22
+  v30 = iand v29, v28
   v31 = const 0
-  v32 = call.runtime strbuf_new(v31)
-  call.runtime strbuf_push_int(v32, v27)
-  call.runtime strbuf_push_int(v32, v30)
-  v33 = call.runtime strbuf_finish(v32)
-  call.runtime puts_str(v33)
-  v34 = const ""
-  call.runtime puts_str(v34)
-  v36 = const "line\n"
-  call.runtime puts_str(v36)
-  v38 = const "tab\there"
-  call.runtime puts_str(v38)
-  v40 = const ""
-  v42 = call.runtime str_length(v40)
-  call.runtime puts_i64(v42)
-  v43 = const -9223372036854775807
-  v44 = const 1
-  v46 = isub.nsw v43, v44
-  v47 = call.runtime int_to_s(v46)
-  call.runtime puts_str(v47)
-  ret
+  v32 = icmp.ne v30, v31
+  jump b1
 b1:
-  v26 = const s1
-  call.runtime integer_overflow(v26)
-  unreachable
+  v35 = retag v22
+  v36 = const 2
+  v37 = isub.nsw v36, v35
+  v38 = retag v37 fixnum
+  v39 = const true
+  jump b3(v38, v39)
 b2:
-  v29 = const s2
-  call.runtime integer_overflow(v29)
-  unreachable
-b3:
-  v45 = const s3
-  call.runtime integer_overflow(v45)
-  unreachable
+  v40 = call.runtime int_neg(v22)
+  v41 = const 1
+  v42 = retag v40
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b3(v40, v45)
+b3(v33: Tagged, v34: I8):
+  v46 = const 5
+  v47 = retag v46 fixnum
+  v48 = const 1
+  v49 = retag v22
+  v50 = iand v49, v48
+  v51 = retag v47
+  v52 = iand v51, v50
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  jump b4
+b4:
+  v57 = retag v22
+  v58 = retag v47
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = isar v57, v59
+  v62 = imul.ovf v61, v60 else b5
+  v63 = ior v62, v59
+  v64 = retag v63 fixnum
+  v65 = const true
+  jump b6(v64, v65)
+b5:
+  v66 = call.runtime int_mul(v22, v47)
+  v67 = const 1
+  v68 = retag v66
+  v69 = iand v68, v67
+  v70 = const 0
+  v71 = icmp.ne v69, v70
+  jump b6(v66, v71)
+b6(v55: Tagged, v56: I8):
+  v72 = const 0
+  v73 = call.runtime strbuf_new(v72)
+  call.runtime strbuf_push_int_tagged(v73, v33)
+  call.runtime strbuf_push_int_tagged(v73, v55)
+  v74 = call.runtime strbuf_finish(v73)
+  call.runtime puts_str(v74)
+  v75 = const ""
+  call.runtime puts_str(v75)
+  v77 = const "line\n"
+  call.runtime puts_str(v77)
+  v79 = const "tab\there"
+  call.runtime puts_str(v79)
+  v81 = const ""
+  v83 = call.runtime str_length(v81)
+  v84 = box.int v83 fixnum
+  call.runtime puts_int_tagged(v84)
+  v85 = const "-9223372036854775807"
+  v86 = call.runtime int_from_decimal(v85)
+  v87 = const 3
+  v88 = retag v87 fixnum
+  v89 = const 1
+  v90 = retag v86
+  v91 = iand v90, v89
+  v92 = retag v88
+  v93 = iand v92, v91
+  v94 = const 0
+  v95 = icmp.ne v93, v94
+  br v95, b7, b8
+b7:
+  v98 = retag v86
+  v99 = retag v88
+  v100 = const 1
+  v101 = ixor v99, v100
+  v102 = isub.ovf v98, v101 else b8
+  v103 = retag v102
+  v104 = const true
+  jump b9(v103, v104)
+b8:
+  v105 = call.runtime int_sub(v86, v88)
+  v106 = const 1
+  v107 = retag v105
+  v108 = iand v107, v106
+  v109 = const 0
+  v110 = icmp.ne v108, v109
+  jump b9(v105, v110)
+b9(v96: Tagged, v97: I8):
+  v111 = call.runtime int_to_s_tagged(v96)
+  call.runtime puts_str(v111)
+  ret
 s0: tests/programs/strings.rb:12 <main>
-s1: tests/programs/strings.rb:15 Integer#-@ < tests/programs/strings.rb:15 <main>
-s2: tests/programs/strings.rb:15 Integer#* < tests/programs/strings.rb:15 <main>
-s3: tests/programs/strings.rb:21 Integer#- < tests/programs/strings.rb:21 <main>
 }
 fn greet {
 b0(v0: Ptr):

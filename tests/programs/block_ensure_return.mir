@@ -2,12 +2,11 @@ fn main {
 b0:
   site.set s0
   v0 = call f2()
-  v1 = exc.pending
-  br v1, b1, b2
+  jump b2
 b1:
   jump b3
 b2:
-  call.runtime puts_i64(v0)
+  call.runtime puts_int_tagged(v0)
   ret
 b3:
   ret
@@ -15,54 +14,56 @@ s0: tests/programs/block_ensure_return.rb:17 <main>
 }
 fn guarded {
 b0(v0: Ptr):
-  v1 = const 1
-  v2 = closure.get v0, 16
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = closure.get v0, 16
   site.set s0
-  call.indirect v2(v0, v1)
-  v3 = exc.pending
-  br v3, b1, b2
+  call.indirect v3(v0, v2)
+  v4 = exc.pending
+  br v4, b1, b2
 b1:
   jump b5
 b2:
-  v4 = const 2
-  v5 = closure.get v0, 16
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = closure.get v0, 16
   site.set s1
-  call.indirect v5(v0, v4)
-  v6 = exc.pending
-  br v6, b3, b4
+  call.indirect v7(v0, v6)
+  v8 = exc.pending
+  br v8, b3, b4
 b3:
   jump b5
 b4:
   jump b13
 b5:
-  v7 = exc.class
-  v8 = const 111
-  v9 = const 42
-  v10 = isub.wrap v7, v8
-  v11 = icmp.ult v10, v9
-  br v11, b6, b7
+  v9 = exc.class
+  v10 = const 116
+  v11 = const 42
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b6, b7
 b6:
-  v12 = call.runtime exc_take()
+  v14 = call.runtime exc_take()
   jump b9
 b7:
   jump b8
 b8:
   ret
 b9:
-  v13 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v12)
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v14)
   site.set s2
-  v14 = call.vtable [11](v12)
-  v15 = exc.pending
-  br v15, b10, b11
+  v16 = call.vtable [11](v14)
+  v17 = exc.pending
+  br v17, b10, b11
 b10:
   jump b12
 b11:
-  call.runtime puts_str(v14)
-  call.runtime errinfo_set(v13)
+  call.runtime puts_str(v16)
+  call.runtime errinfo_set(v15)
   jump b13
 b12:
-  call.runtime errinfo_set(v13)
+  call.runtime errinfo_set(v15)
   jump b8
 b13:
   ret
@@ -72,97 +73,154 @@ s2: tests/programs/block_ensure_return.rb:5 Object#guarded
 }
 fn ret_find {
 b0:
-  v0 = const 1
-  v1 = const 2
-  v2 = icmp.eq v0, v1
-  jump b2
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v3 = const 7
-  v5 = imul.ovf v0, v3 else b3
-  call.runtime puts_i64(v0)
-  ret v5
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.eq v12, v13
+  jump b25
 b2:
-  jump b6
+  v15 = call.runtime int_eq(v1, v3)
+  jump b26
 b3:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  jump b8
-b4:
   unreachable
+b4:
+  v16 = const 15
+  v17 = retag v16
+  v18 = const 1
+  v19 = retag v1
+  v20 = iand v19, v18
+  v21 = retag v17
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  br v24, b6, b7
 b5:
   unreachable
 b6:
-  jump b7
+  v27 = retag v1
+  v28 = retag v17
+  v29 = const 1
+  v30 = ixor v28, v29
+  v31 = isar v27, v29
+  v32 = imul.ovf v31, v30 else b7
+  v33 = ior v32, v29
+  v34 = retag v33
+  v35 = const true
+  jump b8(v34, v35)
 b7:
-  call.runtime puts_i64(v0)
-  v8 = const 2
-  v9 = const 2
-  v10 = icmp.eq v8, v9
-  jump b9
-b8:
-  call.runtime puts_i64(v0)
-  jump b17
+  v36 = call.runtime int_mul(v1, v17)
+  v37 = const 1
+  v38 = retag v36
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b8(v36, v41)
+b8(v25: Tagged, v26: I8):
+  call.runtime puts_int_tagged(v1)
+  ret v25
 b9:
-  v11 = const 7
-  v13 = imul.nsw v8, v11 nuw
-  call.runtime puts_i64(v8)
-  ret v13
+  unreachable
 b10:
-  jump b14
+  unreachable
 b11:
-  v12 = const s1
-  call.runtime integer_overflow(v12)
-  jump b16
+  call.runtime puts_int_tagged(v1)
+  v42 = const 5
+  v43 = retag v42 fixnum
+  v44 = const 5
+  v45 = retag v44 fixnum
+  v46 = const 1
+  v47 = retag v43
+  v48 = iand v47, v46
+  v49 = retag v45
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  jump b12
 b12:
-  unreachable
+  v54 = retag v43
+  v55 = retag v45
+  v56 = icmp.eq v54, v55
+  jump b27
 b13:
-  unreachable
+  v57 = call.runtime int_eq(v43, v45)
+  jump b28
 b14:
-  jump b15
+  unreachable
 b15:
-  call.runtime puts_i64(v8)
-  jump b25
-b16:
-  call.runtime puts_i64(v8)
+  v58 = const 15
+  v59 = retag v58 fixnum
+  v60 = const 1
+  v61 = retag v43
+  v62 = iand v61, v60
+  v63 = retag v59
+  v64 = iand v63, v62
+  v65 = const 0
+  v66 = icmp.ne v64, v65
   jump b17
-b17:
-  v16 = exc.class
-  v17 = const 111
-  v18 = const 42
-  v19 = isub.wrap v16, v17
-  v20 = icmp.ult v19, v18
-  br v20, b18, b19
-b18:
-  v21 = call.runtime exc_take()
+b16:
   jump b21
-b19:
-  jump b20
+b17:
+  v69 = retag v43
+  v70 = retag v59
+  v71 = const 1
+  v72 = ixor v70, v71
+  v73 = isar v69, v71
+  v74 = imul.ovf v73, v72 else b18
+  v75 = ior v74, v71
+  v76 = retag v75 fixnum
+  v77 = const true
+  jump b19(v76, v77)
+b18:
+  v78 = call.runtime int_mul(v43, v59)
+  v79 = const 1
+  v80 = retag v78
+  v81 = iand v80, v79
+  v82 = const 0
+  v83 = icmp.ne v81, v82
+  jump b19(v78, v83)
+b19(v67: Tagged, v68: I8):
+  call.runtime puts_int_tagged(v43)
+  ret v67
 b20:
-  v22 = const 0
-  ret v22
+  unreachable
 b21:
-  v23 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v21)
-  site.set s2
-  v24 = call.vtable [11](v21)
-  v25 = exc.pending
-  br v25, b22, b23
+  jump b22
 b22:
-  jump b24
+  call.runtime puts_int_tagged(v43)
+  jump b23
 b23:
-  call.runtime puts_str(v24)
-  call.runtime errinfo_set(v23)
-  jump b25
+  jump b24
 b24:
-  call.runtime errinfo_set(v23)
-  jump b20
+  v84 = const 1
+  v85 = retag v84
+  ret v85
 b25:
-  jump b26
+  jump b29
 b26:
-  v26 = const 0
-  ret v26
-s0: tests/programs/block_ensure_return.rb:10 Integer#* < tests/programs/block_ensure_return.rb:10 block in Object#ret_find < tests/programs/block_ensure_return.rb:2 Object#guarded < tests/programs/block_ensure_return.rb:9 Object#ret_find
-s1: tests/programs/block_ensure_return.rb:10 Integer#* < tests/programs/block_ensure_return.rb:10 block in Object#ret_find < tests/programs/block_ensure_return.rb:3 Object#guarded < tests/programs/block_ensure_return.rb:9 Object#ret_find
-s2: tests/programs/block_ensure_return.rb:5 Object#guarded < tests/programs/block_ensure_return.rb:9 Object#ret_find
+  jump b30
+b27:
+  jump b15
+b28:
+  jump b15
+b29:
+  jump b31
+b30:
+  jump b32
+b31:
+  jump b11
+b32:
+  jump b11
 }
 extern fn Exception#message(Ptr) -> Ptr

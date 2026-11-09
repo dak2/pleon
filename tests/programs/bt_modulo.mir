@@ -1,21 +1,63 @@
 fn main {
 b0:
-  v0 = const 0
-  v1 = const 5
-  v2 = const 0
-  v3 = icmp.eq v0, v2
-  br v3, b1, b2
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const 11
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v1
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b1
 b1:
-  v4 = const s0
-  call.runtime zero_division(v4)
-  unreachable
+  v14 = retag v1
+  v15 = retag v5
+  v16 = icmp.eq v14, v15
+  jump b9
 b2:
-  v6 = imod.floor v1, v0
-  call.runtime puts_i64(v6)
-  ret
+  v17 = call.runtime int_eq(v1, v5)
+  jump b10
 b3:
-  v5 = const s0
-  call.runtime integer_overflow(v5)
   unreachable
+b4:
+  v18 = const s0
+  call.runtime zero_division(v18)
+  unreachable
+b5:
+  v19 = const 1
+  v20 = retag v3
+  v21 = iand v20, v19
+  v22 = retag v1
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  br v25, b6, b7
+b6:
+  v28 = unbox.int v3
+  v29 = unbox.int v1
+  v30 = imod.floor v28, v29
+  v31 = box.int v30
+  v32 = const true
+  jump b8(v31, v32)
+b7:
+  v33 = call.runtime int_mod(v3, v1)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b8(v33, v38)
+b8(v26: Tagged, v27: I8):
+  call.runtime puts_int_tagged(v26)
+  ret
+b9:
+  jump b4
+b10:
+  jump b4
 s0: tests/programs/bt_modulo.rb:2 Integer#% < tests/programs/bt_modulo.rb:2 <main>
 }

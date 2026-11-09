@@ -1,53 +1,139 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 1
-  v2 = const 0
-  v3 = icmp.eq v0, v2
-  br v3, b1, b2
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v1
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b1
 b1:
-  v4 = const s0
-  call.runtime zero_division(v4)
-  unreachable
+  v14 = retag v1
+  v15 = retag v5
+  v16 = icmp.eq v14, v15
+  jump b18
 b2:
-  v6 = idiv.floor.ovf v1, v0 else b3
-  call.runtime puts_i64(v6)
-  v7 = const 0
-  v8 = const 1
-  v9 = const 0
-  v10 = icmp.eq v7, v9
-  br v10, b4, b5
+  v17 = call.runtime int_eq(v1, v5)
+  jump b19
 b3:
-  v5 = const s0
-  call.runtime integer_overflow(v5)
   unreachable
 b4:
-  v11 = const s1
-  call.runtime zero_division(v11)
+  v18 = const s0
+  call.runtime zero_division(v18)
   unreachable
 b5:
-  v13 = idiv.floor.ovf v8, v7 else b6
-  call.runtime puts_i64(v13)
-  jump b7
+  v19 = const 1
+  v20 = retag v3
+  v21 = iand v20, v19
+  v22 = retag v1
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b6
 b6:
-  v12 = const s1
-  call.runtime integer_overflow(v12)
-  unreachable
+  v28 = unbox.int v3
+  v29 = unbox.int v1
+  v30 = idiv.floor.ovf v28, v29 else b7
+  v31 = box.int v30 fixnum
+  v32 = const true
+  jump b8(v31, v32)
 b7:
+  v33 = call.runtime int_div(v3, v1)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b8(v33, v38)
+b8(v26: Tagged, v27: I8):
+  call.runtime puts_int_tagged(v26)
+  v39 = const 1
+  v40 = retag v39 fixnum
+  v41 = const 3
+  v42 = retag v41 fixnum
+  v43 = const 1
+  v44 = retag v43 fixnum
+  v45 = const 1
+  v46 = retag v40
+  v47 = iand v46, v45
+  v48 = retag v44
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b9
+b9:
+  v53 = retag v40
+  v54 = retag v44
+  v55 = icmp.eq v53, v54
+  jump b20
+b10:
+  v56 = call.runtime int_eq(v40, v44)
+  jump b21
+b11:
+  unreachable
+b12:
+  v57 = const s1
+  call.runtime zero_division(v57)
+  unreachable
+b13:
+  v58 = const 1
+  v59 = retag v42
+  v60 = iand v59, v58
+  v61 = retag v40
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  br v64, b14, b15
+b14:
+  v67 = unbox.int v42
+  v68 = unbox.int v40
+  v69 = idiv.floor.ovf v67, v68 else b15
+  v70 = box.int v69
+  v71 = const true
+  jump b16(v70, v71)
+b15:
+  v72 = call.runtime int_div(v42, v40)
+  v73 = const 1
+  v74 = retag v72
+  v75 = iand v74, v73
+  v76 = const 0
+  v77 = icmp.ne v75, v76
+  jump b16(v72, v77)
+b16(v65: Tagged, v66: I8):
+  call.runtime puts_int_tagged(v65)
+  jump b17
+b17:
   ret
+b18:
+  jump b5
+b19:
+  jump b5
+b20:
+  jump b12
+b21:
+  jump b12
 s0: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:2 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
 s1: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:3 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
 }
 fn bt_twice {
 b0(v0: Ptr):
-  v1 = const 1
-  v2 = closure.get v0, 16
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = closure.get v0, 16
   site.set s0
-  call.indirect v2(v0, v1)
-  v3 = const 0
-  v4 = closure.get v0, 16
+  call.indirect v3(v0, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = closure.get v0, 16
   site.set s1
-  call.indirect v4(v0, v3)
+  call.indirect v6(v0, v5)
   ret
 s0: tests/programs/bt_yield.rb:2 Object#bt_twice
 s1: tests/programs/bt_yield.rb:3 Object#bt_twice

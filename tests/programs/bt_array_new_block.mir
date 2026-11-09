@@ -1,44 +1,88 @@
 fn main {
 b0:
-  v0 = const 0
-  v1 = const 2
-  v2 = const 0
-  v3 = icmp.slt v1, v2
-  br v3, b1, b2
+  v0 = const 5
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 2
+  v4 = const 0
+  v5 = icmp.slt v3, v4
+  jump b2
 b1:
-  v4 = const s0
-  call.runtime negative_size(v4)
+  v6 = const s0
+  call.runtime negative_size(v6)
   unreachable
 b2:
-  v5 = call.runtime array_with_capacity(v1, v0)
-  jump b3(v2)
-b3(v6: I64):
-  v7 = icmp.slt v6, v1
-  br v7, b4, b5
+  v7 = call.runtime array_with_capacity(v3, v0)
+  jump b3(v4)
+b3(v8: I64):
+  v9 = icmp.slt v8, v3
+  jump b4
 b4:
-  v8 = const 1
-  v9 = const 0
-  v10 = icmp.eq v6, v9
-  br v10, b6, b7
+  v10 = box.int v8 fixnum
+  v11 = const 3
+  v12 = retag v11 fixnum
+  v13 = const 1
+  v14 = retag v13 fixnum
+  v15 = const 1
+  v16 = retag v10
+  v17 = iand v16, v15
+  v18 = retag v14
+  v19 = iand v18, v17
+  v20 = const 0
+  v21 = icmp.ne v19, v20
+  jump b6
 b5:
   ret
 b6:
-  v11 = const s1
-  call.runtime zero_division(v11)
-  unreachable
+  v23 = retag v10
+  v24 = retag v14
+  v25 = icmp.eq v23, v24
+  jump b14
 b7:
-  v13 = idiv.floor.ovf v8, v6 else b8
-  array.set v5, v6, v13
-  v14 = const 1
-  v15 = iadd.nsw v6, v14
-  array.setlen v5, v15
-  v16 = const 1
-  v17 = iadd.nsw v6, v16
-  jump b3(v17)
+  v26 = call.runtime int_eq(v10, v14)
+  jump b15
 b8:
-  v12 = const s1
-  call.runtime integer_overflow(v12)
   unreachable
+b9:
+  v27 = const s1
+  call.runtime zero_division(v27)
+  unreachable
+b10:
+  v28 = const 1
+  v29 = retag v12
+  v30 = iand v29, v28
+  v31 = retag v10
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  br v34, b11, b12
+b11:
+  v37 = unbox.int v12
+  v38 = unbox.int v10
+  v39 = idiv.floor.ovf v37, v38 else b12
+  v40 = box.int v39
+  v41 = const true
+  jump b13(v40, v41)
+b12:
+  v42 = call.runtime int_div(v12, v10)
+  v43 = const 1
+  v44 = retag v42
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  jump b13(v42, v47)
+b13(v35: Tagged, v36: I8):
+  array.set v7, v8, v35
+  v48 = const 1
+  v49 = iadd.nsw v8, v48
+  array.setlen v7, v49
+  v50 = const 1
+  v51 = iadd.nsw v8, v50
+  jump b3(v51)
+b14:
+  jump b9
+b15:
+  jump b9
 s0: tests/programs/bt_array_new_block.rb:1 Array#initialize < tests/programs/bt_array_new_block.rb:1 Array.new < tests/programs/bt_array_new_block.rb:1 <main> (highlighted)
 s1: tests/programs/bt_array_new_block.rb:1 Integer#/ < tests/programs/bt_array_new_block.rb:1 block in <main> < tests/programs/bt_array_new_block.rb:1 Array#initialize < tests/programs/bt_array_new_block.rb:1 Array.new < tests/programs/bt_array_new_block.rb:1 <main>
 }

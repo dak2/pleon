@@ -1,22 +1,30 @@
 fn main {
 b0:
-  v0 = const 10
-  v1 = const 20
-  v2 = const 30
-  v3 = const 3
-  v4 = const 0
-  v5 = call.runtime array_new(v3, v4)
-  array.init v5, 0, v0
-  array.init v5, 1, v1
-  array.init v5, 2, v2
-  v6 = const -3
-  v7 = array.fetch v5, v6 at s0
-  call.runtime puts_i64(v7)
-  v8 = const 3
-  v9 = array.fetch v5, v8 at s1
-  call.runtime puts_i64(v9)
-  v10 = const 1
-  call.runtime puts_i64(v10)
+  v0 = const 21
+  v1 = retag v0 fixnum
+  v2 = const 41
+  v3 = retag v2 fixnum
+  v4 = const 61
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = const -5
+  v10 = retag v9 fixnum
+  v11 = const -3
+  v12 = array.fetch v8, v11 at s0 fixnum
+  call.runtime puts_int_tagged(v12)
+  v13 = const 7
+  v14 = retag v13 fixnum
+  v15 = const 3
+  v16 = array.fetch v8, v15 at s1 fixnum
+  call.runtime puts_int_tagged(v16)
+  v17 = const 3
+  v18 = retag v17 fixnum
+  call.runtime puts_int_tagged(v18)
   ret
 s0: tests/programs/array_fetch.rb:2 Array#fetch < tests/programs/array_fetch.rb:2 <main>
 s1: tests/programs/array_fetch.rb:3 Array#fetch < tests/programs/array_fetch.rb:3 <main>

@@ -2,300 +2,378 @@ fn main {
 b0:
   v0 = const 1
   v1 = call.runtime clock_id(v0)
-  v2 = const s0
-  v3 = call.runtime clock_gettime(v1, v2)
-  v4 = const 1
-  v5 = call.runtime clock_id(v4)
-  v6 = const s1
-  v7 = call.runtime clock_gettime(v5, v6)
-  v8 = fcmp.oge v7, v3
-  call.runtime puts_bool(v8)
-  v9 = const "to stderr"
-  v11 = const 2
-  v12 = const true
-  call.runtime write_str(v11, v9, v12)
-  v13 = const "to stdout"
-  v15 = const 1
-  v16 = const true
-  call.runtime write_str(v15, v13, v16)
-  v17 = const "a"
-  v19 = const 1
-  v20 = const false
-  call.runtime write_str(v19, v17, v20)
-  v21 = const "b\n"
-  v23 = const 1
-  v24 = const false
-  call.runtime write_str(v23, v21, v24)
-  v25 = const 1.25
-  v26 = const 1
-  v27 = call.runtime float_round(v25, v26)
-  call.runtime puts_f64(v27)
-  v28 = const 2.675
-  v29 = const 2
-  v30 = call.runtime float_round(v28, v29)
-  call.runtime puts_f64(v30)
-  v31 = const -1.25
-  v32 = const 1
-  v33 = call.runtime float_round(v31, v32)
-  call.runtime puts_f64(v33)
-  v34 = const 3.14159
-  v35 = const 3
-  v36 = call.runtime float_round(v34, v35)
+  v2 = box.int v1
+  v3 = const s0
+  v4 = call.runtime clock_gettime(v1, v3)
+  v5 = const 1
+  v6 = call.runtime clock_id(v5)
+  v7 = box.int v6
+  v8 = const s1
+  v9 = call.runtime clock_gettime(v6, v8)
+  v10 = fcmp.oge v9, v4
+  call.runtime puts_bool(v10)
+  v11 = const "to stderr"
+  v13 = const 2
+  v14 = const true
+  call.runtime write_str(v13, v11, v14)
+  v15 = const "to stdout"
+  v17 = const 1
+  v18 = const true
+  call.runtime write_str(v17, v15, v18)
+  v19 = const "a"
+  v21 = const 1
+  v22 = const false
+  call.runtime write_str(v21, v19, v22)
+  v23 = const "b\n"
+  v25 = const 1
+  v26 = const false
+  call.runtime write_str(v25, v23, v26)
+  v27 = const 1.25
+  v28 = const 3
+  v29 = retag v28 fixnum
+  v30 = const 1
+  v31 = call.runtime float_round(v27, v30)
+  call.runtime puts_f64(v31)
+  v32 = const 2.675
+  v33 = const 5
+  v34 = retag v33 fixnum
+  v35 = const 2
+  v36 = call.runtime float_round(v32, v35)
   call.runtime puts_f64(v36)
-  v37 = const 1e20
-  v38 = const 2
-  v39 = call.runtime float_round(v37, v38)
-  call.runtime puts_f64(v39)
-  v40 = const 0.000123456
-  v41 = const 5
-  v42 = call.runtime float_round(v40, v41)
-  call.runtime puts_f64(v42)
-  v43 = const 3
-  v44 = const 1
-  v45 = const 2
-  v46 = const 3
-  v47 = const 0
-  v48 = call.runtime array_new(v46, v47)
-  array.init v48, 0, v43
-  array.init v48, 1, v44
-  array.init v48, 2, v45
-  v49 = array.len v48
-  v50 = const 0
-  v51 = call.runtime array_with_capacity(v49, v50)
-  v52 = const 0
-  jump b1(v52, v3, v7, v48)
-b1(v56: I64, v53: F64, v54: F64, v55: Ptr):
-  v57 = array.len v48
-  v58 = icmp.slt v56, v57
-  br v58, b2, b3
+  v37 = const -1.25
+  v38 = const 3
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = call.runtime float_round(v37, v40)
+  call.runtime puts_f64(v41)
+  v42 = const 3.14159
+  v43 = const 7
+  v44 = retag v43 fixnum
+  v45 = const 3
+  v46 = call.runtime float_round(v42, v45)
+  call.runtime puts_f64(v46)
+  v47 = const 1e20
+  v48 = const 5
+  v49 = retag v48 fixnum
+  v50 = const 2
+  v51 = call.runtime float_round(v47, v50)
+  call.runtime puts_f64(v51)
+  v52 = const 0.000123456
+  v53 = const 11
+  v54 = retag v53 fixnum
+  v55 = const 5
+  v56 = call.runtime float_round(v52, v55)
+  call.runtime puts_f64(v56)
+  v57 = const 7
+  v58 = retag v57 fixnum
+  v59 = const 3
+  v60 = retag v59 fixnum
+  v61 = const 5
+  v62 = retag v61 fixnum
+  v63 = const 3
+  v64 = const 5
+  v65 = call.runtime array_new(v63, v64)
+  array.init v65, 0, v58
+  array.init v65, 1, v60
+  array.init v65, 2, v62
+  v66 = array.len v65
+  v67 = const 5
+  v68 = call.runtime array_with_capacity(v66, v67)
+  v69 = const 0
+  jump b1(v69, v4, v9, v65)
+b1(v73: I64, v70: F64, v71: F64, v72: Ptr):
+  v74 = array.len v65
+  v75 = icmp.slt v73, v74
+  br v75, b2, b3
 b2:
-  v59 = array.get v48, v56
-  array.push v51, v59
-  v60 = const 1
-  v61 = iadd.nsw v56, v60 nuw
-  jump b1(v61, v53, v54, v55)
+  v76 = array.get v65, v73
+  array.push v68, v76
+  v77 = const 1
+  v78 = iadd.nsw v73, v77 nuw
+  jump b1(v78, v70, v71, v72)
 b3:
-  v62 = call.runtime array_sort_by(v55, v51)
-  jump b4(v62)
-b4(v63: Ptr):
-  v64 = array.len v63
-  v65 = const 0
-  v66 = icmp.ult v65, v64
-  br v66, b5, b6
+  v79 = call.runtime array_sort_by(v72, v68)
+  jump b4(v79)
+b4(v80: Ptr):
+  v81 = array.len v80
+  v82 = const 0
+  v83 = icmp.ult v82, v81
+  br v83, b5, b6
 b5:
-  v67 = array.get v63, v65
-  v68 = box.int v67
-  jump b7(v68)
+  v84 = array.get v80, v82
+  jump b7(v84)
 b6:
-  v69 = const nil
-  jump b7(v69)
-b7(v70: Tagged):
-  call.runtime puts_tagged(v70)
-  v71 = array.len v63
-  v72 = const -1
-  v73 = iadd.nsw v71, v72
-  v74 = icmp.ult v73, v71
-  br v74, b8, b9
+  v85 = const nil
+  jump b7(v85)
+b7(v86: Tagged):
+  call.runtime puts_tagged(v86)
+  v87 = array.len v80
+  v88 = const -1
+  v89 = iadd.nsw v87, v88
+  v90 = icmp.ult v89, v87
+  br v90, b8, b9
 b8:
-  v75 = array.get v63, v73
-  v76 = box.int v75
-  jump b10(v76)
+  v91 = array.get v80, v89
+  jump b10(v91)
 b9:
-  v77 = const nil
-  jump b10(v77)
-b10(v78: Tagged):
-  call.runtime puts_tagged(v78)
-  v79 = const "bb"
-  v80 = call.runtime str_lit(v79)
-  v81 = const "a"
-  v82 = call.runtime str_lit(v81)
-  v83 = const "ccc"
-  v84 = call.runtime str_lit(v83)
-  v85 = const 3
-  v86 = const 2
-  v87 = call.runtime array_new(v85, v86)
-  array.init v87, 0, v80
-  array.init v87, 1, v82
-  array.init v87, 2, v84
-  v88 = array.len v87
-  v89 = const 2
-  v90 = call.runtime array_with_capacity(v88, v89)
-  v91 = const 0
-  jump b11(v91, v53, v54, v63, v87)
-b11(v96: I64, v92: F64, v93: F64, v94: Ptr, v95: Ptr):
-  v97 = array.len v87
-  v98 = icmp.slt v96, v97
-  br v98, b12, b13
+  v92 = const nil
+  jump b10(v92)
+b10(v93: Tagged):
+  call.runtime puts_tagged(v93)
+  v94 = const "bb"
+  v95 = call.runtime str_lit(v94)
+  v96 = const "a"
+  v97 = call.runtime str_lit(v96)
+  v98 = const "ccc"
+  v99 = call.runtime str_lit(v98)
+  v100 = const 3
+  v101 = const 2
+  v102 = call.runtime array_new(v100, v101)
+  array.init v102, 0, v95
+  array.init v102, 1, v97
+  array.init v102, 2, v99
+  v103 = array.len v102
+  v104 = const 2
+  v105 = call.runtime array_with_capacity(v103, v104)
+  v106 = const 0
+  jump b11(v106, v70, v71, v80, v102)
+b11(v111: I64, v107: F64, v108: F64, v109: Ptr, v110: Ptr):
+  v112 = array.len v102
+  v113 = icmp.slt v111, v112
+  br v113, b12, b13
 b12:
-  v99 = array.get v87, v96
-  array.push v90, v99
-  v100 = const 1
-  v101 = iadd.nsw v96, v100 nuw
-  jump b11(v101, v92, v93, v94, v95)
+  v114 = array.get v102, v111
+  array.push v105, v114
+  v115 = const 1
+  v116 = iadd.nsw v111, v115 nuw
+  jump b11(v116, v107, v108, v109, v110)
 b13:
-  v102 = call.runtime array_sort_by(v95, v90)
-  jump b14(v102)
-b14(v103: Ptr):
-  v104 = array.len v103
-  v105 = const -1
-  v106 = iadd.nsw v104, v105
-  v107 = icmp.ult v106, v104
-  br v107, b15, b16
+  v117 = call.runtime array_sort_by(v110, v105)
+  jump b14(v117)
+b14(v118: Ptr):
+  v119 = array.len v118
+  v120 = const -1
+  v121 = iadd.nsw v119, v120
+  v122 = icmp.ult v121, v119
+  br v122, b15, b16
 b15:
-  v108 = array.get v103, v106
-  jump b17(v108)
+  v123 = array.get v118, v121
+  jump b17(v123)
 b16:
-  v109 = const nil
-  jump b17(v109)
-b17(v110: Ptr):
-  v111 = box.ptr v110
-  call.runtime puts_tagged(v111)
-  v112 = const 1.5
-  v113 = const -2.0
-  v114 = const 0.5
-  v115 = const 3
-  v116 = const 6
-  v117 = call.runtime array_new(v115, v116)
-  array.init v117, 0, v112
-  array.init v117, 1, v113
-  array.init v117, 2, v114
-  v118 = array.len v117
-  v119 = const 6
-  v120 = call.runtime array_with_capacity(v118, v119)
-  v121 = const 0
-  jump b18(v121, v92, v93, v94, v117)
-b18(v126: I64, v122: F64, v123: F64, v124: Ptr, v125: Ptr):
-  v127 = array.len v117
-  v128 = icmp.slt v126, v127
-  br v128, b19, b20
+  v124 = const nil
+  jump b17(v124)
+b17(v125: Ptr):
+  v126 = box.ptr v125
+  call.runtime puts_tagged(v126)
+  v127 = const 1.5
+  v128 = const -2.0
+  v129 = const 0.5
+  v130 = const 3
+  v131 = const 6
+  v132 = call.runtime array_new(v130, v131)
+  array.init v132, 0, v127
+  array.init v132, 1, v128
+  array.init v132, 2, v129
+  v133 = array.len v132
+  v134 = const 6
+  v135 = call.runtime array_with_capacity(v133, v134)
+  v136 = const 0
+  jump b18(v136, v107, v108, v109, v132)
+b18(v141: I64, v137: F64, v138: F64, v139: Ptr, v140: Ptr):
+  v142 = array.len v132
+  v143 = icmp.slt v141, v142
+  br v143, b19, b20
 b19:
-  v129 = array.get v117, v126
-  array.push v120, v129
-  v130 = const 1
-  v131 = iadd.nsw v126, v130 nuw
-  jump b18(v131, v122, v123, v124, v125)
+  v144 = array.get v132, v141
+  array.push v135, v144
+  v145 = const 1
+  v146 = iadd.nsw v141, v145 nuw
+  jump b18(v146, v137, v138, v139, v140)
 b20:
-  v132 = call.runtime array_sort_by(v125, v120)
-  jump b21(v132)
-b21(v133: Ptr):
-  v134 = array.len v133
-  v135 = const 0
-  v136 = icmp.ult v135, v134
-  br v136, b22, b23
+  v147 = call.runtime array_sort_by(v140, v135)
+  jump b21(v147)
+b21(v148: Ptr):
+  v149 = array.len v148
+  v150 = const 0
+  v151 = icmp.ult v150, v149
+  br v151, b22, b23
 b22:
-  v137 = array.get v133, v135
-  jump b24(v137)
+  v152 = array.get v148, v150
+  jump b24(v152)
 b23:
-  v138 = const s2
-  call.runtime index_error(v135, v134, v138)
+  v153 = const s2
+  call.runtime index_error(v150, v149, v153)
   unreachable
-b24(v139: F64):
-  call.runtime puts_f64(v139)
-  v140 = const 3
-  v141 = const 1
-  v142 = const 2
-  v143 = const 3
-  v144 = const 0
-  v145 = call.runtime array_new(v143, v144)
-  array.init v145, 0, v140
-  array.init v145, 1, v141
-  array.init v145, 2, v142
-  v146 = array.len v145
-  v147 = const 0
-  v148 = call.runtime array_with_capacity(v146, v147)
-  v149 = const 0
-  jump b25(v149, v122, v123, v124, v145)
-b25(v154: I64, v150: F64, v151: F64, v152: Ptr, v153: Ptr):
-  v155 = array.len v145
-  v156 = icmp.slt v154, v155
-  br v156, b26, b27
+b24(v154: F64):
+  call.runtime puts_f64(v154)
+  v155 = const 7
+  v156 = retag v155 fixnum
+  v157 = const 3
+  v158 = retag v157 fixnum
+  v159 = const 5
+  v160 = retag v159 fixnum
+  v161 = const 3
+  v162 = const 5
+  v163 = call.runtime array_new(v161, v162)
+  array.init v163, 0, v156
+  array.init v163, 1, v158
+  array.init v163, 2, v160
+  v164 = array.len v163
+  v165 = const 5
+  v166 = call.runtime array_with_capacity(v164, v165)
+  v167 = const 0
+  jump b25(v167, v137, v138, v139, v163)
+b25(v172: I64, v168: F64, v169: F64, v170: Ptr, v171: Ptr):
+  v173 = array.len v163
+  v174 = icmp.slt v172, v173
+  br v174, b26, b27
 b26:
-  v157 = array.get v145, v154
-  v158 = const 0
-  v160 = isub.ovf v158, v157 else b28
-  array.push v148, v160
-  v161 = const 1
-  v162 = iadd.nsw v154, v161 nuw
-  jump b25(v162, v150, v151, v152, v153)
+  v175 = array.get v163, v172
+  v176 = const 1
+  v177 = retag v175
+  v178 = iand v177, v176
+  v179 = const 0
+  v180 = icmp.ne v178, v179
+  br v180, b28, b29
 b27:
-  v163 = call.runtime array_sort_by(v153, v148)
-  jump b29(v163)
+  v196 = call.runtime array_sort_by(v171, v166)
+  jump b31(v196)
 b28:
-  v159 = const s3
-  call.runtime integer_overflow(v159)
-  unreachable
-b29(v164: Ptr):
-  v165 = array.len v164
-  v166 = const 0
-  v167 = icmp.ult v166, v165
-  br v167, b30, b31
-b30:
-  v168 = array.get v164, v166
-  v169 = box.int v168
-  jump b32(v169)
-b31:
-  v170 = const nil
-  jump b32(v170)
-b32(v171: Tagged):
-  call.runtime puts_tagged(v171)
-  v172 = const 4
-  v173 = const 2
-  v174 = const 4
-  v175 = const 1
-  v176 = const 4
-  v177 = const 0
-  v178 = call.runtime array_new(v176, v177)
-  array.init v178, 0, v172
-  array.init v178, 1, v173
-  array.init v178, 2, v174
-  array.init v178, 3, v175
-  v179 = array.len v178
-  v180 = const 0
-  v181 = call.runtime array_with_capacity(v179, v180)
-  v182 = const 0
-  jump b33(v182, v150, v151, v152, v178)
-b33(v187: I64, v183: F64, v184: F64, v185: Ptr, v186: Ptr):
-  v188 = array.len v178
-  v189 = icmp.slt v187, v188
-  br v189, b34, b35
-b34:
-  v190 = array.get v178, v187
-  v191 = const 2
+  v183 = retag v175
+  v184 = const 2
+  v185 = isub.ovf v184, v183 else b29
+  v186 = retag v185
+  v187 = const true
+  jump b30(v186, v187)
+b29:
+  v188 = call.runtime int_neg(v175)
+  v189 = const 1
+  v190 = retag v188
+  v191 = iand v190, v189
   v192 = const 0
-  v193 = icmp.eq v191, v192
-  jump b37
-b35:
-  v199 = call.runtime array_sort_by(v186, v181)
-  jump b39(v199)
+  v193 = icmp.ne v191, v192
+  jump b30(v188, v193)
+b30(v181: Tagged, v182: I8):
+  array.push v166, v181
+  v194 = const 1
+  v195 = iadd.nsw v172, v194 nuw
+  jump b25(v195, v168, v169, v170, v171)
+b31(v197: Ptr):
+  v198 = array.len v197
+  v199 = const 0
+  v200 = icmp.ult v199, v198
+  br v200, b32, b33
+b32:
+  v201 = array.get v197, v199
+  jump b34(v201)
+b33:
+  v202 = const nil
+  jump b34(v202)
+b34(v203: Tagged):
+  call.runtime puts_tagged(v203)
+  v204 = const 9
+  v205 = retag v204 fixnum
+  v206 = const 5
+  v207 = retag v206 fixnum
+  v208 = const 9
+  v209 = retag v208 fixnum
+  v210 = const 3
+  v211 = retag v210 fixnum
+  v212 = const 4
+  v213 = const 5
+  v214 = call.runtime array_new(v212, v213)
+  array.init v214, 0, v205
+  array.init v214, 1, v207
+  array.init v214, 2, v209
+  array.init v214, 3, v211
+  v215 = array.len v214
+  v216 = const 5
+  v217 = call.runtime array_with_capacity(v215, v216)
+  v218 = const 0
+  jump b35(v218, v168, v169, v170, v214)
+b35(v223: I64, v219: F64, v220: F64, v221: Ptr, v222: Ptr):
+  v224 = array.len v214
+  v225 = icmp.slt v223, v224
+  br v225, b36, b37
 b36:
-  v194 = const s4
-  call.runtime zero_division(v194)
-  unreachable
+  v226 = array.get v214, v223
+  v227 = const 5
+  v228 = retag v227 fixnum
+  v229 = const 1
+  v230 = retag v229 fixnum
+  v231 = const 1
+  v232 = retag v228
+  v233 = iand v232, v231
+  v234 = retag v230
+  v235 = iand v234, v233
+  v236 = const 0
+  v237 = icmp.ne v235, v236
+  jump b38
 b37:
-  v196 = imod.floor v190, v191
-  array.push v181, v196
-  v197 = const 1
-  v198 = iadd.nsw v187, v197 nuw
-  jump b33(v198, v183, v184, v185, v186)
+  v266 = call.runtime array_sort_by(v222, v217)
+  jump b46(v266)
 b38:
-  v195 = const s4
-  call.runtime integer_overflow(v195)
+  v239 = retag v228
+  v240 = retag v230
+  v241 = icmp.eq v239, v240
+  jump b47
+b39:
+  v242 = call.runtime int_eq(v228, v230)
+  jump b48
+b40:
   unreachable
-b39(v200: Ptr):
-  v201 = array.len v200
-  call.runtime puts_i64(v201)
+b41:
+  v243 = const s3
+  call.runtime zero_division(v243)
+  unreachable
+b42:
+  v244 = const 1
+  v245 = retag v226
+  v246 = iand v245, v244
+  v247 = retag v228
+  v248 = iand v247, v246
+  v249 = const 0
+  v250 = icmp.ne v248, v249
+  br v250, b43, b44
+b43:
+  v253 = unbox.int v226
+  v254 = unbox.int v228
+  v255 = imod.floor v253, v254
+  v256 = box.int v255 fixnum
+  v257 = const true
+  jump b45(v256, v257)
+b44:
+  v258 = call.runtime int_mod(v226, v228)
+  v259 = const 1
+  v260 = retag v258
+  v261 = iand v260, v259
+  v262 = const 0
+  v263 = icmp.ne v261, v262
+  jump b45(v258, v263)
+b45(v251: Tagged, v252: I8):
+  array.push v217, v251
+  v264 = const 1
+  v265 = iadd.nsw v223, v264 nuw
+  jump b35(v265, v219, v220, v221, v222)
+b46(v267: Ptr):
+  v268 = array.len v267
+  v269 = box.int v268 fixnum
+  call.runtime puts_int_tagged(v269)
   ret
+b47:
+  jump b42
+b48:
+  jump b42
 s0: tests/programs/process_clock.rb:1 Process.clock_gettime < tests/programs/process_clock.rb:1 <main>
 s1: tests/programs/process_clock.rb:2 Process.clock_gettime < tests/programs/process_clock.rb:2 <main>
 s2: tests/programs/process_clock.rb:18 Array#first < tests/programs/process_clock.rb:18 <main>
-s3: tests/programs/process_clock.rb:19 Integer#-@ < tests/programs/process_clock.rb:19 block in <main> < tests/programs/process_clock.rb:19 Array#sort_by < tests/programs/process_clock.rb:19 <main>
-s4: tests/programs/process_clock.rb:20 Integer#% < tests/programs/process_clock.rb:20 block in <main> < tests/programs/process_clock.rb:20 Array#sort_by < tests/programs/process_clock.rb:20 <main>
+s3: tests/programs/process_clock.rb:20 Integer#% < tests/programs/process_clock.rb:20 block in <main> < tests/programs/process_clock.rb:20 Array#sort_by < tests/programs/process_clock.rb:20 <main>
 }
 extern fn __array_sort_by()
 fn __array_sort_by[Integer, Integer] {
 b0(v0: Ptr, v1: Ptr):
   v2 = array.len v0
-  v3 = const 0
+  v3 = const 5
   v4 = call.runtime array_with_capacity(v2, v3)
   v5 = const 0
   jump b1(v5, v0)

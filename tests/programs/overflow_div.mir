@@ -1,28 +1,91 @@
 fn main {
 b0:
-  v0 = const -9223372036854775807
-  v1 = const 1
-  v3 = isub.nsw v0, v1
-  v4 = const -1
-  v5 = const 0
-  v6 = icmp.eq v4, v5
-  jump b3
+  v0 = const "-9223372036854775807"
+  v1 = call.runtime int_from_decimal(v0)
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isub.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b3(v18, v19)
 b2:
-  v7 = const s1
-  call.runtime zero_division(v7)
-  unreachable
-b3:
-  v9 = idiv.floor.ovf v3, v4 else b4
-  call.runtime puts_i64(v9)
-  ret
+  v20 = call.runtime int_sub(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  v26 = const -1
+  v27 = retag v26 fixnum
+  v28 = const 1
+  v29 = retag v28 fixnum
+  v30 = const 1
+  v31 = retag v27
+  v32 = iand v31, v30
+  v33 = retag v29
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  jump b4
 b4:
-  v8 = const s1
-  call.runtime integer_overflow(v8)
+  v38 = retag v27
+  v39 = retag v29
+  v40 = icmp.eq v38, v39
+  jump b12
+b5:
+  v41 = call.runtime int_eq(v27, v29)
+  jump b13
+b6:
   unreachable
-s0: tests/programs/overflow_div.rb:1 Integer#- < tests/programs/overflow_div.rb:1 <main>
-s1: tests/programs/overflow_div.rb:2 Integer#/ < tests/programs/overflow_div.rb:2 <main>
+b7:
+  v42 = const s0
+  call.runtime zero_division(v42)
+  unreachable
+b8:
+  v43 = const 1
+  v44 = retag v27
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  v48 = const false
+  v49 = select v47, v12, v48
+  br v49, b9, b10
+b9:
+  v52 = unbox.int v11
+  v53 = unbox.int v27
+  v54 = idiv.floor.ovf v52, v53 else b10
+  v55 = box.int v54
+  v56 = const true
+  jump b11(v55, v56)
+b10:
+  v57 = call.runtime int_div(v11, v27)
+  v58 = const 1
+  v59 = retag v57
+  v60 = iand v59, v58
+  v61 = const 0
+  v62 = icmp.ne v60, v61
+  jump b11(v57, v62)
+b11(v50: Tagged, v51: I8):
+  call.runtime puts_int_tagged(v50)
+  ret
+b12:
+  jump b8
+b13:
+  jump b8
+s0: tests/programs/overflow_div.rb:2 Integer#/ < tests/programs/overflow_div.rb:2 <main>
 }

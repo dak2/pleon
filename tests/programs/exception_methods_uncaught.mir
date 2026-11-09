@@ -3,7 +3,7 @@ b0:
   v0 = const "a"
   v1 = call.runtime str_lit(v0)
   v2 = const 48
-  v3 = const 113
+  v3 = const 118
   v4 = const class [0, 1, 2, 3]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -21,7 +21,7 @@ b4:
   unreachable
 b5:
   v8 = exc.class
-  v9 = const 111
+  v9 = const 116
   v10 = const 42
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
@@ -78,7 +78,7 @@ b17:
   v27 = const "ignored"
   v29 = const 1
   v30 = const 40
-  v31 = const 114
+  v31 = const 119
   v32 = const class [0, 1, 2]
   v33 = call.runtime alloc(v30, v31, v32)
   ivar.set v33, 16, v27
@@ -91,7 +91,7 @@ b19:
   unreachable
 b20:
   v35 = exc.class
-  v36 = const 111
+  v36 = const 116
   v37 = const 42
   v38 = isub.wrap v35, v36
   v39 = icmp.ult v38, v37
@@ -122,7 +122,7 @@ b27:
   v45 = call.runtime str_lit(v44)
   v46 = const 1
   v47 = const 40
-  v48 = const 142
+  v48 = const 147
   v49 = const class [0, 1, 2]
   v50 = call.runtime alloc(v47, v48, v49)
   ivar.set v50, 16, v45
@@ -135,168 +135,170 @@ b27:
   call.runtime puts_bool(v54)
   v55 = call.runtime exc_message(v50)
   v56 = call.runtime str_length(v55)
-  call.runtime puts_i64(v56)
-  v57 = const nil
-  v58 = const 0
-  v59 = const 40
-  v60 = const 111
-  v61 = const class [0, 1, 2]
-  v62 = call.runtime alloc(v59, v60, v61)
-  ivar.set v62, 16, v57
+  v57 = box.int v56
+  call.runtime puts_int_tagged(v57)
+  v58 = const nil
+  v59 = const 0
+  v60 = const 40
+  v61 = const 116
+  v62 = const class [0, 1, 2]
+  v63 = call.runtime alloc(v60, v61, v62)
+  ivar.set v63, 16, v58
   site.set s6
-  v63 = call.vtable [11](v62)
-  v64 = exc.pending
-  br v64, b28, b29
+  v64 = call.vtable [11](v63)
+  v65 = exc.pending
+  br v65, b28, b29
 b28:
   jump b8
 b29:
-  call.runtime puts_str(v63)
-  v65 = const "first"
-  v67 = const 1
-  v68 = const 40
-  v69 = const 125
-  v70 = const class [0, 1, 2]
-  v71 = call.runtime alloc(v68, v69, v70)
-  ivar.set v71, 16, v65
-  v72 = const s7
-  call.runtime raise_object(v71, v72)
+  call.runtime puts_str(v64)
+  v66 = const "first"
+  v68 = const 1
+  v69 = const 40
+  v70 = const 130
+  v71 = const class [0, 1, 2]
+  v72 = call.runtime alloc(v69, v70, v71)
+  ivar.set v72, 16, v66
+  v73 = const s7
+  call.runtime raise_object(v72, v73)
   jump b32
 b30:
   unreachable
 b31:
   unreachable
 b32:
-  v73 = exc.class
-  v74 = const 111
-  v75 = const 42
-  v76 = isub.wrap v73, v74
-  v77 = icmp.ult v76, v75
-  br v77, b33, b34
+  v74 = exc.class
+  v75 = const 116
+  v76 = const 42
+  v77 = isub.wrap v74, v75
+  v78 = icmp.ult v77, v76
+  br v78, b33, b34
 b33:
-  v78 = call.runtime exc_take()
+  v79 = call.runtime exc_take()
   jump b35
 b34:
   jump b8
 b35:
-  v79 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v78)
-  v80 = const "second"
-  v81 = call.runtime str_lit(v80)
-  v82 = call.runtime exc_with_message(v78, v81)
-  v83 = const s8
-  call.runtime raise_object(v82, v83)
+  v80 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v79)
+  v81 = const "second"
+  v82 = call.runtime str_lit(v81)
+  v83 = call.runtime exc_with_message(v79, v82)
+  v84 = const s8
+  call.runtime raise_object(v83, v84)
   jump b38
 b36:
   unreachable
 b37:
   unreachable
 b38:
-  v84 = exc.class
-  v85 = const 111
-  v86 = const 42
-  v87 = isub.wrap v84, v85
-  v88 = icmp.ult v87, v86
-  br v88, b39, b40
+  v85 = exc.class
+  v86 = const 116
+  v87 = const 42
+  v88 = isub.wrap v85, v86
+  v89 = icmp.ult v88, v87
+  br v89, b39, b40
 b39:
-  v89 = call.runtime exc_take()
+  v90 = call.runtime exc_take()
   jump b41
 b40:
-  jump b48(v78)
+  jump b48(v79)
 b41:
-  v90 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v89)
+  v91 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v90)
   site.set s9
-  v91 = call.vtable [11](v89)
-  v92 = exc.pending
-  br v92, b42, b43
+  v92 = call.vtable [11](v90)
+  v93 = exc.pending
+  br v93, b42, b43
 b42:
   jump b46
 b43:
-  call.runtime puts_str(v91)
+  call.runtime puts_str(v92)
   site.set s10
-  v93 = call.vtable [11](v78)
-  v94 = exc.pending
-  br v94, b44, b45
+  v94 = call.vtable [11](v79)
+  v95 = exc.pending
+  br v95, b44, b45
 b44:
   jump b46
 b45:
-  call.runtime puts_str(v93)
-  v95 = class.of v89
-  call.runtime puts_class(v95)
-  call.runtime errinfo_set(v90)
+  call.runtime puts_str(v94)
+  v96 = class.of v90
+  call.runtime puts_class(v96)
+  call.runtime errinfo_set(v91)
   jump b47
 b46:
-  call.runtime errinfo_set(v90)
-  jump b48(v89)
+  call.runtime errinfo_set(v91)
+  jump b48(v90)
 b47:
-  call.runtime errinfo_set(v79)
+  call.runtime errinfo_set(v80)
   jump b49
-b48(v96: Ptr):
-  call.runtime errinfo_set(v79)
+b48(v97: Ptr):
+  call.runtime errinfo_set(v80)
   jump b8
 b49:
   site.set s11
   call f4()
-  v97 = exc.pending
-  br v97, b50, b51
+  v98 = exc.pending
+  br v98, b50, b51
 b50:
   jump b52
 b51:
   jump b62(v50)
 b52:
-  v98 = exc.class
-  v99 = const 111
-  v100 = const 42
-  v101 = isub.wrap v98, v99
-  v102 = icmp.ult v101, v100
-  br v102, b53, b54
+  v99 = exc.class
+  v100 = const 116
+  v101 = const 42
+  v102 = isub.wrap v99, v100
+  v103 = icmp.ult v102, v101
+  br v103, b53, b54
 b53:
-  v103 = call.runtime exc_take()
+  v104 = call.runtime exc_take()
   jump b55
 b54:
   jump b8
 b55:
-  v104 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v103)
-  v105 = call.runtime exc_backtrace(v103)
-  v106 = truthy v105
-  br v106, b56, b57
+  v105 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v104)
+  v106 = call.runtime exc_backtrace(v104)
+  v107 = truthy v106
+  br v107, b56, b57
 b56:
-  v107 = array.len v105
-  call.runtime puts_i64(v107)
+  v108 = array.len v106
+  v109 = box.int v108
+  call.runtime puts_int_tagged(v109)
   jump b58
 b57:
   jump b58
 b58:
-  v108 = const -1
-  v109 = const s12
-  v110 = call.runtime exc_full_message(v103, v108, v109)
-  v111 = exc.pending
-  br v111, b59, b60
+  v110 = const -1
+  v111 = const s12
+  v112 = call.runtime exc_full_message(v104, v110, v111)
+  v113 = exc.pending
+  br v113, b59, b60
 b59:
   jump b61
 b60:
-  call.runtime puts_str(v110)
-  call.runtime errinfo_set(v104)
-  jump b62(v103)
+  call.runtime puts_str(v112)
+  call.runtime errinfo_set(v105)
+  jump b62(v104)
 b61:
-  call.runtime errinfo_set(v104)
+  call.runtime errinfo_set(v105)
   jump b8
-b62(v112: Ptr):
-  v113 = const "z"
-  v114 = call.runtime str_lit(v113)
-  v115 = const 48
-  v116 = const 113
-  v117 = const class [0, 1, 2, 3]
-  v118 = call.runtime alloc(v115, v116, v117)
+b62(v114: Ptr):
+  v115 = const "z"
+  v116 = call.runtime str_lit(v115)
+  v117 = const 48
+  v118 = const 118
+  v119 = const class [0, 1, 2, 3]
+  v120 = call.runtime alloc(v117, v118, v119)
   site.set s13
-  call f1(v118, v114)
+  call f1(v120, v116)
   jump b64
 b63:
   jump b8
 b64:
-  v120 = const s13
-  call.runtime raise_object(v118, v120)
+  v122 = const s13
+  call.runtime raise_object(v120, v122)
   jump b8
 b65:
   unreachable
@@ -375,7 +377,7 @@ b0:
   v0 = const "deep"
   v2 = const 1
   v3 = const 40
-  v4 = const 142
+  v4 = const 147
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0

@@ -1,63 +1,200 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 3
-  v2 = const 0
-  v3 = const 0
-  v4 = call.runtime array_new(v2, v3)
-  jump b1(v0)
-b1(v5: I64):
-  v6 = icmp.sle v5, v1
-  br v6, b2, b3
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 0
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  jump b1(v1)
+b1(v7: Tagged):
+  v8 = const 1
+  v9 = retag v7
+  v10 = iand v9, v8
+  v11 = retag v3
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  jump b2
 b2:
-  v7 = const 2
-  v9 = isub.nsw v5, v7
-  site.set s1
-  v10 = call f1(v9)
-  v11 = const 0
-  v12 = icmp.sgt v10, v11
-  br v12, b5, b6
+  v16 = retag v7
+  v17 = retag v3
+  v18 = icmp.sle v16, v17
+  jump b18
 b3:
-  jump b9
+  v19 = call.runtime int_cmp(v7, v3)
+  v20 = const 0
+  v21 = icmp.sle v19, v20
+  jump b19
 b4:
-  v8 = const s0
-  call.runtime integer_overflow(v8)
   unreachable
 b5:
-  array.push v4, v5
-  jump b6
+  v22 = const 5
+  v23 = retag v22 fixnum
+  v24 = const 1
+  v25 = retag v7
+  v26 = iand v25, v24
+  v27 = retag v23
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  jump b7
 b6:
-  v13 = icmp.eq v5, v1
-  v14 = const 1
-  v15 = iadd.nsw v5, v14 nuw
-  br v13, b7, b8
-b7:
-  jump b9
-b8:
-  jump b1(v15)
-b9:
-  v16 = array.len v4
-  call.runtime puts_i64(v16)
+  v87 = array.len v6
+  v88 = box.int v87 fixnum
+  call.runtime puts_int_tagged(v88)
   ret
-s0: tests/programs/bt_range_select.rb:5 Integer#- < tests/programs/bt_range_select.rb:5 block in <main> < tests/programs/bt_range_select.rb:5 Range#each < tests/programs/bt_range_select.rb:5 Enumerable#select < tests/programs/bt_range_select.rb:5 <main>
-s1: tests/programs/bt_range_select.rb:5 block in <main> < tests/programs/bt_range_select.rb:5 Range#each < tests/programs/bt_range_select.rb:5 Enumerable#select < tests/programs/bt_range_select.rb:5 <main>
+b7:
+  v33 = retag v7
+  v34 = retag v23
+  v35 = const 1
+  v36 = ixor v34, v35
+  v37 = isub.nsw v33, v36
+  v38 = retag v37 fixnum
+  v39 = const true
+  jump b9(v38, v39)
+b8:
+  v40 = call.runtime int_sub(v7, v23)
+  v41 = const 1
+  v42 = retag v40
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b9(v40, v45)
+b9(v31: Tagged, v32: I8):
+  site.set s0
+  v46 = call f1(v31)
+  v47 = const 1
+  v48 = retag v47 fixnum
+  v49 = const 1
+  v50 = retag v46
+  v51 = iand v50, v49
+  v52 = retag v48
+  v53 = iand v51, v51
+  v54 = const 0
+  v55 = icmp.ne v53, v54
+  br v55, b10, b11
+b10:
+  v57 = retag v46
+  v58 = retag v48
+  v59 = icmp.sgt v57, v58
+  jump b20
+b11:
+  v60 = call.runtime int_cmp(v46, v48)
+  v61 = const 0
+  v62 = icmp.sgt v60, v61
+  jump b21
+b12:
+  unreachable
+b13:
+  array.push v6, v7
+  jump b14
+b14:
+  v63 = const 3
+  v64 = retag v63 fixnum
+  v65 = const 1
+  v66 = retag v7
+  v67 = iand v66, v65
+  v68 = retag v64
+  v69 = iand v68, v67
+  v70 = const 0
+  v71 = icmp.ne v69, v70
+  jump b15
+b15:
+  v74 = retag v7
+  v75 = retag v64
+  v76 = const 1
+  v77 = ixor v75, v76
+  v78 = iadd.nsw v74, v77 nuw
+  v79 = retag v78 fixnum
+  v80 = const true
+  jump b22
+b16:
+  v81 = call.runtime int_add(v7, v64)
+  v82 = const 1
+  v83 = retag v81
+  v84 = iand v83, v82
+  v85 = const 0
+  v86 = icmp.ne v84, v85
+  jump b23
+b17:
+  unreachable
+b18:
+  br v18, b5, b6
+b19:
+  br v21, b5, b6
+b20:
+  br v59, b13, b14
+b21:
+  br v62, b13, b14
+b22:
+  jump b1(v79)
+b23:
+  jump b1(v81)
+s0: tests/programs/bt_range_select.rb:5 block in <main> < tests/programs/bt_range_select.rb:5 Range#each < tests/programs/bt_range_select.rb:5 Enumerable#select < tests/programs/bt_range_select.rb:5 <main>
 }
 fn bt_inverse {
-b0(v0: I64):
-  v1 = const 1
-  v2 = const 0
-  v3 = icmp.eq v0, v2
-  br v3, b1, b2
+b0(v0: Tagged):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v0
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b1, b2
 b1:
-  v4 = const s0
-  call.runtime zero_division(v4)
-  unreachable
+  v13 = retag v0
+  v14 = retag v4
+  v15 = icmp.eq v13, v14
+  jump b9
 b2:
-  v6 = idiv.floor.ovf v1, v0 else b3
-  ret v6
+  v16 = call.runtime int_eq(v0, v4)
+  jump b10
 b3:
-  v5 = const s0
-  call.runtime integer_overflow(v5)
   unreachable
+b4:
+  v17 = const s0
+  call.runtime zero_division(v17)
+  unreachable
+b5:
+  v18 = const 1
+  v19 = retag v2
+  v20 = iand v19, v18
+  v21 = retag v0
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  br v24, b6, b7
+b6:
+  v27 = unbox.int v2
+  v28 = unbox.int v0
+  v29 = idiv.floor.ovf v27, v28 else b7
+  v30 = box.int v29 fixnum
+  v31 = const true
+  jump b11
+b7:
+  v32 = call.runtime int_div(v2, v0)
+  v33 = const 1
+  v34 = retag v32
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b12
+b8:
+  unreachable
+b9:
+  br v15, b4, b5
+b10:
+  br v16, b4, b5
+b11:
+  ret v30
+b12:
+  ret v32
 s0: tests/programs/bt_range_select.rb:2 Integer#/ < tests/programs/bt_range_select.rb:2 Object#bt_inverse
 }

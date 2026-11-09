@@ -11,7 +11,7 @@ b2:
   unreachable
 b3:
   v3 = exc.class
-  v4 = const 109
+  v4 = const 114
   v5 = const 1
   v6 = isub.wrap v3, v4
   v7 = icmp.ult v6, v5
@@ -25,17 +25,18 @@ b6:
   ret
 b7:
   v9 = ivar.get v8, 40
-  call.runtime puts_i64(v9)
-  v10 = call.runtime exc_message(v8)
-  call.runtime puts_str(v10)
+  v10 = box.int v9
+  call.runtime puts_int_tagged(v10)
+  v11 = call.runtime exc_message(v8)
+  call.runtime puts_str(v11)
   jump b8
 b8:
-  v11 = const "out"
-  call.runtime puts_str(v11)
-  v13 = const "really"
-  v14 = call.runtime str_lit(v13)
-  v15 = const s1
-  call.runtime abort(v14, v15)
+  v12 = const "out"
+  call.runtime puts_str(v12)
+  v14 = const "really"
+  v15 = call.runtime str_lit(v14)
+  v16 = const s1
+  call.runtime abort(v15, v16)
   jump b6
 b9:
   unreachable

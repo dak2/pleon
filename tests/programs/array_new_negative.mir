@@ -1,37 +1,73 @@
 fn main {
 b0:
-  v0 = const 2
-  v1 = const 3
-  v3 = isub.nsw v0, v1
-  v4 = const 0
-  v5 = const 0
-  v6 = const 0
-  v7 = icmp.slt v3, v6
-  jump b2
+  v0 = const 5
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isub.nsw v13, v16
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b3(v18, v19)
 b2:
-  v8 = const s1
-  call.runtime negative_size(v8)
-  unreachable
-b3:
-  v9 = call.runtime array_new(v3, v4)
-  v10 = array.data v9
-  jump b4(v6)
-b4(v11: I64):
-  v12 = icmp.slt v11, v3
-  br v12, b5, b6
+  v20 = call.runtime int_sub(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  v26 = const 5
+  v27 = const 1
+  v28 = retag v27 fixnum
+  jump b4
+b4:
+  v30 = retag v11
+  v31 = const 1
+  v32 = isar v30, v31
+  jump b6(v32)
 b5:
-  data.set v10, v11, v5
-  v13 = const 1
-  v14 = iadd.nsw v11, v13
-  jump b4(v14)
-b6:
-  v15 = array.len v9
-  call.runtime puts_i64(v15)
+  v33 = const s0
+  v34 = call.runtime int_to_long(v11, v33)
+  jump b6(v34)
+b6(v29: I64):
+  v35 = const 0
+  v36 = icmp.slt v29, v35
+  br v36, b7, b8
+b7:
+  v37 = const s1
+  call.runtime negative_size(v37)
+  unreachable
+b8:
+  v38 = call.runtime array_new(v29, v26)
+  v39 = array.data v38
+  jump b9(v35)
+b9(v40: I64):
+  v41 = icmp.slt v40, v29
+  br v41, b10, b11
+b10:
+  data.set v39, v40, v28
+  v42 = const 1
+  v43 = iadd.nsw v40, v42 nuw
+  jump b9(v43)
+b11:
+  v44 = array.len v38
+  v45 = box.int v44 fixnum
+  call.runtime puts_int_tagged(v45)
   ret
-s0: tests/programs/array_new_negative.rb:1 Integer#- < tests/programs/array_new_negative.rb:1 <main>
+s0: tests/programs/array_new_negative.rb:2 Array#initialize < tests/programs/array_new_negative.rb:2 Array.new < tests/programs/array_new_negative.rb:2 <main>
 s1: tests/programs/array_new_negative.rb:2 Array#initialize < tests/programs/array_new_negative.rb:2 Array.new < tests/programs/array_new_negative.rb:2 <main> (highlighted)
 }

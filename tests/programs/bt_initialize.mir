@@ -1,32 +1,74 @@
 fn main {
 b0:
-  v0 = const 0
-  v1 = const 24
-  v2 = const 22
-  v3 = const class []
-  v4 = call.runtime alloc(v1, v2, v3)
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const 24
+  v3 = const 22
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
-  call f1(v4, v0)
+  call f1(v5, v1)
   ret
 s0: tests/programs/bt_initialize.rb:7 <main>
 }
 fn BtInit#initialize {
-b0(v0: Ptr, v1: I64):
-  v2 = const 1
-  v3 = const 0
-  v4 = icmp.eq v1, v3
-  br v4, b1, b2
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v1
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  br v12, b1, b2
 b1:
-  v5 = const s0
-  call.runtime zero_division(v5)
-  unreachable
+  v14 = retag v1
+  v15 = retag v5
+  v16 = icmp.eq v14, v15
+  jump b9
 b2:
-  v7 = idiv.floor.ovf v2, v1 else b3
-  ivar.set v0, 16, v7
-  ret
+  v17 = call.runtime int_eq(v1, v5)
+  jump b10
 b3:
-  v6 = const s0
-  call.runtime integer_overflow(v6)
   unreachable
+b4:
+  v18 = const s0
+  call.runtime zero_division(v18)
+  unreachable
+b5:
+  v19 = const 1
+  v20 = retag v3
+  v21 = iand v20, v19
+  v22 = retag v1
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  br v25, b6, b7
+b6:
+  v28 = unbox.int v3
+  v29 = unbox.int v1
+  v30 = idiv.floor.ovf v28, v29 else b7
+  v31 = box.int v30 fixnum
+  v32 = const true
+  jump b8(v31, v32)
+b7:
+  v33 = call.runtime int_div(v3, v1)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b8(v33, v38)
+b8(v26: Tagged, v27: I8):
+  ivar.set v0, 16, v26
+  ret
+b9:
+  br v16, b4, b5
+b10:
+  br v17, b4, b5
 s0: tests/programs/bt_initialize.rb:3 Integer#/ < tests/programs/bt_initialize.rb:3 BtInit#initialize
 }

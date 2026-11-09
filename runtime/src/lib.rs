@@ -492,7 +492,7 @@ pub(crate) unsafe fn class_size(class_id: u32) -> usize {
 /// # Safety
 /// `exception` must be an instance of a class below `Exception` whose first
 /// instance variable is its message, and `site` and `frame` as for
-/// `pleon_rt_integer_overflow`.
+/// `raise_kind`.
 // Not the class name for an empty message: only a missing one defaults to it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_raise_object(
@@ -903,7 +903,7 @@ pub unsafe extern "C" fn pleon_rt_array_grow(arr: *mut RArray) -> *mut u64 {
 /// append, or a gap that `pad` (nonzero for a nilable element) fills with nil.
 ///
 /// # Safety
-/// `arr` must be a live array; `site` and `frame` as for `pleon_rt_integer_overflow`.
+/// `arr` must be a live array; `site` and `frame` as for `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_array_slot(
     arr: *mut RArray,
@@ -951,7 +951,7 @@ pub unsafe extern "C" fn pleon_rt_array_slot(
 }
 
 /// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
+/// `site` and `frame` as for `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_index_error(
     index: i64,
@@ -1027,27 +1027,6 @@ unsafe fn puts_array(out: &mut Stdout, arr: *const RArray) {
     }
 }
 
-// Not called for every tagged Integer: generated code tags those that fit
-// in 63 bits inline.
-#[unsafe(no_mangle)]
-pub extern "C" fn pleon_rt_box_int(value: i64) -> *mut RInteger {
-    let obj = gc::alloc(Layout::new::<RInteger>(), false, &[])
-        .as_ptr()
-        .cast::<RInteger>();
-    // SAFETY: `obj` is a fresh allocation sized for an `RInteger`.
-    unsafe {
-        obj.write(RInteger {
-            header: Header {
-                class_id: CLASS_INTEGER,
-                flags: 0,
-                class: core::ptr::null(),
-            },
-            value,
-        });
-    }
-    obj
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_box_float(value: f64) -> *mut RFloat {
     let obj = gc::alloc(Layout::new::<RFloat>(), false, &[])
@@ -1088,11 +1067,11 @@ unsafe fn puts_tagged(out: &mut Stdout, value: u64) {
             // SAFETY: the word is a live object of a printable member.
             unsafe {
                 match (*obj).class_id {
-                    CLASS_INTEGER if bignum::is_big(obj) => {
+                    CLASS_INTEGER => {
+                        debug_assert!(bignum::is_big(obj));
                         bignum::write_decimal_to(out, v);
                         out.write_all(b"\n");
                     }
-                    CLASS_INTEGER => write_i64_line(out, (*obj.cast::<RInteger>()).value),
                     CLASS_FLOAT => write_f64_line(out, (*obj.cast::<RFloat>()).value),
                     CLASS_STRING | CLASS_SYMBOL => out.write_line(RString::bytes(obj.cast())),
                     CLASS_ARRAY => puts_array(out, obj.cast()),
@@ -1232,15 +1211,6 @@ pub unsafe extern "C" fn pleon_rt_strbuf_push_str(buf: *mut StrBuf, s: *const RS
 }
 
 /// # Safety
-/// `buf` must come from `pleon_rt_strbuf_new` and not be finished.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_strbuf_push_int(buf: *mut StrBuf, value: i64) {
-    let mut digits = itoa::Buffer::new();
-    // SAFETY: generated code passes a live builder.
-    unsafe { (*buf).0.extend_from_slice(digits.format(value).as_bytes()) };
-}
-
-/// # Safety
 /// `buf` must come from `pleon_rt_strbuf_new` and not be used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RString {
@@ -1250,7 +1220,7 @@ pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RStrin
 }
 
 /// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
+/// `site` and `frame` as for `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_zero_division(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes its site and frame.
@@ -1408,29 +1378,6 @@ pub unsafe extern "C" fn pleon_rt_strbuf_push_float(buf: *mut StrBuf, value: f64
 
 const I64_END: f64 = 9_223_372_036_854_775_808.0;
 
-/// The error of a Float outside i64 turned into an Integer.
-///
-/// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
-// Not Bignum outside i64: like Integer arithmetic, it raises instead (S5).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_float_to_i_error(
-    value: f64,
-    site: *const Site,
-    frame: *const NativeFrame,
-) {
-    // SAFETY: the caller passes its site and frame.
-    unsafe {
-        if value.is_nan() || value.is_infinite() {
-            let shown = format_float(value);
-            let shown = String::from_utf8_lossy(shown.as_bytes());
-            raise_kind(site, frame, KIND_FLOAT_DOMAIN, format_args!("{shown}"))
-        } else {
-            raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow"))
-        }
-    }
-}
-
 // Not `i as f64`: Integers above 2**53 would round to equal a nearby Float.
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
@@ -1455,57 +1402,8 @@ pub extern "C" fn pleon_rt_int_float_cmp(i: i64, f: f64) -> i64 {
     }
 }
 
-// Not a value the caller may use: after a raise it only tests for one.
-fn overflow(site: *const Site, frame: *const NativeFrame) -> i64 {
-    // SAFETY: callers pass the site and frame generated code gave them.
-    unsafe { pleon_rt_integer_overflow(site, frame) };
-    0
-}
-
-// Not a Ruby error: Pleon integers are 64-bit, and a larger count would not fit.
-fn range_len(first: i64, max: i64, site: *const Site, frame: *const NativeFrame) -> i64 {
-    let len = (i128::from(max) - i128::from(first) + 1).max(0);
-    i64::try_from(len).unwrap_or_else(|_| overflow(site, frame))
-}
-
 /// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_range_to_a(
-    first: i64,
-    max: i64,
-    site: *const Site,
-    frame: *const NativeFrame,
-) -> *mut RArray {
-    let len = range_len(first, max, site, frame);
-    let arr = array_with_capacity(len, i64::from(ELEM_INT));
-    // SAFETY: `arr` is a fresh array with room for `len` slots.
-    unsafe {
-        let slots = core::slice::from_raw_parts_mut((*arr).ptr, len as usize);
-        for (slot, at) in slots.iter_mut().zip(0..) {
-            *slot = (first + at) as u64;
-        }
-        (*arr).len = len;
-    }
-    arr
-}
-
-/// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_range_sum(
-    first: i64,
-    max: i64,
-    site: *const Site,
-    frame: *const NativeFrame,
-) -> i64 {
-    let len = i128::from(range_len(first, max, site, frame));
-    let sum = (i128::from(first) + i128::from(max)) * len / 2;
-    i64::try_from(sum).unwrap_or_else(|_| overflow(site, frame))
-}
-
-/// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
+/// `site` and `frame` as for `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_step_error(
     step: i64,
@@ -1525,7 +1423,7 @@ pub unsafe extern "C" fn pleon_rt_step_error(
 }
 
 /// # Safety
-/// `site` and `frame` as for `pleon_rt_integer_overflow`.
+/// `site` and `frame` as for `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const NativeFrame) {
     // SAFETY: the caller passes its site and frame.
@@ -1537,15 +1435,6 @@ pub unsafe extern "C" fn pleon_rt_negative_size(site: *const Site, frame: *const
             format_args!("negative array size"),
         )
     }
-}
-
-/// # Safety
-/// `site` must be null or the raise's compiler-emitted site, and `frame`
-/// null or the raising function's frame pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_integer_overflow(site: *const Site, frame: *const NativeFrame) {
-    // SAFETY: the caller passes its site and frame.
-    unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow")) }
 }
 
 #[cfg(test)]
@@ -1568,30 +1457,6 @@ mod tests {
 
     const NO_SITE: *const Site = core::ptr::null();
     const NO_FRAME: *const NativeFrame = core::ptr::null();
-
-    fn range_sum(first: i64, max: i64) -> i64 {
-        // SAFETY: no site and no frame are allowed.
-        unsafe { pleon_rt_range_sum(first, max, NO_SITE, NO_FRAME) }
-    }
-
-    #[test]
-    fn ranges_sum_and_count_without_overflowing_on_the_way() {
-        assert_eq!(range_sum(1, 100), 5050);
-        assert_eq!(range_sum(5, 4), 0);
-        assert_eq!(range_sum(-3, 3), 0);
-        assert_eq!(range_sum(i64::MAX - 1, i64::MAX - 1), i64::MAX - 1);
-        assert_eq!(range_len(i64::MIN, i64::MIN + 2, NO_SITE, NO_FRAME), 3);
-        assert_eq!(range_len(3, 1, NO_SITE, NO_FRAME), 0);
-    }
-
-    #[test]
-    fn range_to_a_stops_at_the_i64_bound() {
-        let arr = unsafe { pleon_rt_range_to_a(i64::MAX - 1, i64::MAX, NO_SITE, NO_FRAME) };
-        // SAFETY: `arr` is a live array returned above.
-        let (len, slots) = unsafe { ((*arr).len, core::slice::from_raw_parts((*arr).ptr, 2)) };
-        assert_eq!(len, 2);
-        assert_eq!(slots, [(i64::MAX - 1) as u64, i64::MAX as u64]);
-    }
 
     #[test]
     fn floats_format_like_ruby() {
@@ -1693,11 +1558,10 @@ mod tests {
         // SAFETY: the builder and strings are live; the builder is finished once.
         let s = unsafe {
             pleon_rt_strbuf_push_str(buf, a);
-            pleon_rt_strbuf_push_int(buf, i64::MIN);
             pleon_rt_strbuf_push_str(buf, b);
             pleon_rt_strbuf_finish(buf)
         };
-        assert_eq!(text(s), "x=-9223372036854775808ç");
+        assert_eq!(text(s), "x=ç");
     }
 
     #[test]

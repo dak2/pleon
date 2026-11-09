@@ -14,33 +14,34 @@ s0: tests/programs/block_rescue_uncaught.rb:9 <main>
 }
 fn bru_m {
 b0:
-  v0 = const 1
-  v1 = const 1
-  v2 = const 0
-  v3 = call.runtime array_new(v1, v2)
-  array.init v3, 0, v0
-  v4 = const 0
-  jump b1(v4)
-b1(v5: I64):
-  v6 = array.len v3
-  v7 = icmp.slt v5, v6
-  br v7, b2, b3
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 0
+  jump b1(v5)
+b1(v6: I64):
+  v7 = array.len v4
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
 b2:
-  v8 = array.get v3, v5
-  v9 = const "a "
-  v10 = const 2
-  v11 = call.runtime strbuf_new(v10)
-  call.runtime strbuf_push_str(v11, v9)
-  call.runtime strbuf_push_int(v11, v8)
-  v12 = call.runtime strbuf_finish(v11)
-  v13 = const 1
-  v14 = const 40
-  v15 = const 142
-  v16 = const class [0, 1, 2]
-  v17 = call.runtime alloc(v14, v15, v16)
-  ivar.set v17, 16, v12
-  v18 = const s0
-  call.runtime raise_object(v17, v18)
+  v9 = array.get v4, v6 fixnum
+  v10 = const "a "
+  v11 = const 2
+  v12 = call.runtime strbuf_new(v11)
+  call.runtime strbuf_push_str(v12, v10)
+  call.runtime strbuf_push_int_tagged(v12, v9)
+  v13 = call.runtime strbuf_finish(v12)
+  v14 = const 1
+  v15 = const 40
+  v16 = const 147
+  v17 = const class [0, 1, 2]
+  v18 = call.runtime alloc(v15, v16, v17)
+  ivar.set v18, 16, v13
+  v19 = const s0
+  call.runtime raise_object(v18, v19)
   jump b6
 b3:
   ret
@@ -49,38 +50,38 @@ b4:
 b5:
   unreachable
 b6:
-  v19 = exc.class
-  v20 = const 111
-  v21 = const 42
-  v22 = isub.wrap v19, v20
-  v23 = icmp.ult v22, v21
-  br v23, b7, b8
+  v20 = exc.class
+  v21 = const 116
+  v22 = const 42
+  v23 = isub.wrap v20, v21
+  v24 = icmp.ult v23, v22
+  br v24, b7, b8
 b7:
-  v24 = call.runtime exc_take()
+  v25 = call.runtime exc_take()
   jump b10
 b8:
   jump b9
 b9:
   ret
 b10:
-  v25 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v24)
-  v26 = const "b"
-  v28 = const 1
-  v29 = const 40
-  v30 = const 142
-  v31 = const class [0, 1, 2]
-  v32 = call.runtime alloc(v29, v30, v31)
-  ivar.set v32, 16, v26
-  v33 = const s1
-  call.runtime raise_object(v32, v33)
+  v26 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v25)
+  v27 = const "b"
+  v29 = const 1
+  v30 = const 40
+  v31 = const 147
+  v32 = const class [0, 1, 2]
+  v33 = call.runtime alloc(v30, v31, v32)
+  ivar.set v33, 16, v27
+  v34 = const s1
+  call.runtime raise_object(v33, v34)
   jump b13
 b11:
   unreachable
 b12:
   unreachable
 b13:
-  call.runtime errinfo_set(v25)
+  call.runtime errinfo_set(v26)
   jump b9
 b14:
   unreachable

@@ -792,11 +792,8 @@ impl<'u> Validator<'_, 'u> {
         if node.as_constant_path_node().is_some() && process_clock(node).is_some() {
             return;
         }
-        if let Some(int) = node.as_integer_node() {
-            if integer_value(&int).is_none() && !crate::types::int_promote() {
-                self.error(node, "integer literal does not fit in 64 bits");
-            }
-        } else if node.as_true_node().is_some()
+        if node.as_integer_node().is_some()
+            || node.as_true_node().is_some()
             || node.as_false_node().is_some()
             || node.as_nil_node().is_some()
             || node.as_float_node().is_some()

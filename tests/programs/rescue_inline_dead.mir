@@ -3,7 +3,7 @@ b0:
   v0 = const "boom"
   v2 = const 1
   v3 = const 40
-  v4 = const 142
+  v4 = const 147
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -24,7 +24,7 @@ b5:
   unreachable
 b6:
   v12 = exc.class
-  v13 = const 111
+  v13 = const 116
   v14 = const 42
   v15 = isub.wrap v12, v13
   v16 = icmp.ult v15, v14
@@ -55,12 +55,13 @@ b13:
 b14:
   v21 = const "blk"
   call.runtime puts_str(v21)
-  v23 = const 1
-  jump b16(v23)
+  v23 = const 3
+  v24 = retag v23 fixnum
+  jump b16(v24)
 b15:
   unreachable
-b16(v24: I64):
-  call.runtime puts_i64(v24)
+b16(v25: Tagged):
+  call.runtime puts_int_tagged(v25)
   ret
 s0: tests/programs/rescue_inline_dead.rb:13 block in <main> < tests/programs/rescue_inline_dead.rb:2 Object#rx_with_log < tests/programs/rescue_inline_dead.rb:13 <main>
 s1: tests/programs/rescue_inline_dead.rb:15 <main>
@@ -98,10 +99,11 @@ b0(v0: Ptr):
 b1:
   jump b3
 b2:
-  v4 = const 1
-  ret v4
+  v4 = const 3
+  v5 = retag v4 fixnum
+  ret v5
 b3:
-  v3 = const 0
+  v3 = const nil
   ret v3
 b4:
   unreachable

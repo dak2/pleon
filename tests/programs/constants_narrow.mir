@@ -1,121 +1,209 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 1
-  v2 = const 0
-  v3 = call.runtime array_new(v1, v2)
-  array.init v3, 0, v0
-  v4 = array.len v3
-  v5 = const 0
-  v6 = icmp.ult v5, v4
-  br v6, b1, b2
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = array.len v4
+  v6 = const 0
+  v7 = icmp.ult v6, v5
+  br v7, b1, b2
 b1:
-  v7 = array.get v3, v5
-  v8 = box.int v7
+  v8 = array.get v4, v6 fixnum
   jump b3(v8)
 b2:
   v9 = const nil
   jump b3(v9)
 b3(v10: Tagged):
-  v11 = const 0
-  v12 = const 0
-  v13 = const 0
-  v14 = const 0
-  v15 = icmp.slt v12, v14
+  v11 = const 5
+  v12 = const 1
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v14 fixnum
+  v16 = const 0
+  v17 = const 0
+  v18 = icmp.slt v16, v17
   jump b5
 b4:
-  v16 = const s0
-  call.runtime negative_size(v16)
+  v19 = const s0
+  call.runtime negative_size(v19)
   unreachable
 b5:
-  v17 = call.runtime array_new(v12, v11)
-  v18 = array.data v17
-  jump b6(v14)
-b6(v19: I64):
-  v20 = icmp.slt v19, v12
+  v20 = call.runtime array_new(v16, v11)
+  v21 = array.data v20
+  jump b6(v17)
+b6(v22: I64):
+  v23 = icmp.slt v22, v16
   jump b8
 b7:
-  data.set v18, v19, v13
-  v21 = const 1
-  v22 = iadd.nsw v19, v21
-  jump b6(v22)
+  data.set v21, v22, v15
+  v24 = const 1
+  v25 = iadd.nsw v22, v24
+  jump b6(v25)
 b8:
-  v23 = array.len v17
-  v24 = const 0
-  v25 = icmp.ult v24, v23
-  br v25, b9, b10
+  v26 = array.len v20
+  v27 = const 0
+  v28 = icmp.ult v27, v26
+  br v28, b9, b10
 b9:
-  v26 = array.get v17, v24
-  v54 = const false
-  jump b11(v26, v54)
+  v29 = array.get v20, v27 fixnum
+  jump b11(v29)
 b10:
-  v55 = const 0
-  v56 = const true
-  jump b11(v55, v56)
-b11(v52: I64, v53: I8):
-  v30 = truthy v10
-  br v30, b12, b13
+  v30 = const nil
+  jump b11(v30)
+b11(v31: Tagged):
+  v32 = truthy v10
+  br v32, b12, b13
 b12:
-  v31 = unbox.int v10
-  v32 = const 1
-  v34 = iadd.ovf v31, v32 else b14
-  call.runtime puts_i64(v34)
-  jump b15
+  v33 = const 3
+  v34 = retag v33 fixnum
+  v35 = const 1
+  v36 = retag v10
+  v37 = iand v36, v35
+  v38 = retag v34
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  br v41, b14, b15
 b13:
-  jump b15
+  jump b17
 b14:
-  v33 = const s1
-  call.runtime integer_overflow(v33)
-  unreachable
+  v44 = retag v10
+  v45 = retag v34
+  v46 = const 1
+  v47 = ixor v45, v46
+  v48 = iadd.ovf v44, v47 else b15
+  v49 = retag v48
+  v50 = const true
+  jump b16(v49, v50)
 b15:
-  br v53, b16, b17
-b16:
-  jump b19
+  v51 = call.runtime int_add(v10, v34)
+  v52 = const 1
+  v53 = retag v51
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  jump b16(v51, v56)
+b16(v42: Tagged, v43: I8):
+  call.runtime puts_int_tagged(v42)
+  jump b17
 b17:
-  v37 = const 1
-  v39 = iadd.ovf v52, v37 else b18
-  call.runtime puts_i64(v39)
-  jump b19
+  v57 = isnil v31
+  br v57, b18, b19
 b18:
-  v38 = const s2
-  call.runtime integer_overflow(v38)
-  unreachable
+  jump b23
 b19:
-  br v53, b20, b21
+  v58 = const 3
+  v59 = retag v58 fixnum
+  v60 = const 1
+  v61 = retag v31
+  v62 = iand v61, v60
+  v63 = retag v59
+  v64 = iand v63, v62
+  v65 = const 0
+  v66 = icmp.ne v64, v65
+  br v66, b20, b21
 b20:
-  v41 = const "none"
-  call.runtime puts_str(v41)
-  jump b22
+  v69 = retag v31
+  v70 = retag v59
+  v71 = const 1
+  v72 = ixor v70, v71
+  v73 = iadd.ovf v69, v72 else b21
+  v74 = retag v73
+  v75 = const true
+  jump b22(v74, v75)
 b21:
-  jump b22
-b22:
-  v43 = truthy v10
-  br v43, b23, b24
+  v76 = call.runtime int_add(v31, v59)
+  v77 = const 1
+  v78 = retag v76
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  jump b22(v76, v81)
+b22(v67: Tagged, v68: I8):
+  call.runtime puts_int_tagged(v67)
+  jump b23
 b23:
-  v44 = unbox.int v10
-  v45 = const 0
-  v46 = icmp.sgt v44, v45
-  jump b25(v46)
+  v82 = isnil v31
+  br v82, b24, b25
 b24:
-  jump b25(v43)
-b25(v47: I8):
-  br v47, b26, b27
+  v83 = const "none"
+  call.runtime puts_str(v83)
+  jump b26
+b25:
+  jump b26
 b26:
-  v48 = unbox.int v10
-  v49 = const 10
-  v51 = imul.ovf v48, v49 else b28
-  call.runtime puts_i64(v51)
-  jump b29
+  v85 = truthy v10
+  br v85, b27, b28
 b27:
-  jump b29
+  v86 = const 1
+  v87 = retag v86 fixnum
+  v88 = const 1
+  v89 = retag v10
+  v90 = iand v89, v88
+  v91 = retag v87
+  v92 = iand v91, v90
+  v93 = const 0
+  v94 = icmp.ne v92, v93
+  br v94, b29, b30
 b28:
-  v50 = const s3
-  call.runtime integer_overflow(v50)
-  unreachable
+  jump b32(v85)
 b29:
+  v96 = retag v10
+  v97 = retag v87
+  v98 = icmp.sgt v96, v97
+  jump b39
+b30:
+  v99 = call.runtime int_cmp(v10, v87)
+  v100 = const 0
+  v101 = icmp.sgt v99, v100
+  jump b40
+b31:
+  unreachable
+b32(v102: I8):
+  br v102, b33, b34
+b33:
+  v103 = const 21
+  v104 = retag v103 fixnum
+  v105 = const 1
+  v106 = retag v10
+  v107 = iand v106, v105
+  v108 = retag v104
+  v109 = iand v108, v107
+  v110 = const 0
+  v111 = icmp.ne v109, v110
+  br v111, b35, b36
+b34:
+  jump b38
+b35:
+  v114 = retag v10
+  v115 = retag v104
+  v116 = const 1
+  v117 = ixor v115, v116
+  v118 = isar v114, v116
+  v119 = imul.ovf v118, v117 else b36
+  v120 = ior v119, v116
+  v121 = retag v120 fixnum
+  v122 = const true
+  jump b37(v121, v122)
+b36:
+  v123 = call.runtime int_mul(v10, v104)
+  v124 = const 1
+  v125 = retag v123
+  v126 = iand v125, v124
+  v127 = const 0
+  v128 = icmp.ne v126, v127
+  jump b37(v123, v128)
+b37(v112: Tagged, v113: I8):
+  call.runtime puts_int_tagged(v112)
+  jump b38
+b38:
   ret
+b39:
+  jump b32(v98)
+b40:
+  jump b32(v101)
 s0: tests/programs/constants_narrow.rb:2 Array#initialize < tests/programs/constants_narrow.rb:2 Array.new < tests/programs/constants_narrow.rb:2 <main> (highlighted)
-s1: tests/programs/constants_narrow.rb:4 Integer#+ < tests/programs/constants_narrow.rb:4 <main>
-s2: tests/programs/constants_narrow.rb:7 Integer#+ < tests/programs/constants_narrow.rb:7 <main>
-s3: tests/programs/constants_narrow.rb:11 Integer#* < tests/programs/constants_narrow.rb:11 <main>
 }

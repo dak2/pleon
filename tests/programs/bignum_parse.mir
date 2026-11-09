@@ -1,0 +1,315 @@
+fn main {
+b0:
+  v0 = const "123456789012345678901234567890"
+  v1 = call.runtime str_lit(v0)
+  v2 = const s0
+  v3 = call.runtime integer_of_str_tagged(v1, v2)
+  v4 = exc.pending
+  br v4, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_int_tagged(v3)
+  v5 = const "-0x1_0000_0000_0000_0000"
+  v6 = call.runtime str_lit(v5)
+  v7 = const s1
+  v8 = call.runtime integer_of_str_tagged(v6, v7)
+  v9 = exc.pending
+  br v9, b4, b5
+b3:
+  ret
+b4:
+  jump b3
+b5:
+  call.runtime puts_int_tagged(v8)
+  v10 = const "  -12_345_678_901_234_567_890  "
+  v11 = call.runtime str_lit(v10)
+  v12 = const s2
+  v13 = call.runtime integer_of_str_tagged(v11, v12)
+  v14 = exc.pending
+  br v14, b6, b7
+b6:
+  jump b3
+b7:
+  call.runtime puts_int_tagged(v13)
+  v15 = const "0b1111111111111111111111111111111111111111111111111111111111111111111111"
+  v16 = call.runtime str_lit(v15)
+  v17 = const s3
+  v18 = call.runtime integer_of_str_tagged(v16, v17)
+  v19 = exc.pending
+  br v19, b8, b9
+b8:
+  jump b3
+b9:
+  call.runtime puts_int_tagged(v18)
+  v20 = const "0o777777777777777777777777777777"
+  v21 = call.runtime str_lit(v20)
+  v22 = const s4
+  v23 = call.runtime integer_of_str_tagged(v21, v22)
+  v24 = exc.pending
+  br v24, b10, b11
+b10:
+  jump b3
+b11:
+  call.runtime puts_int_tagged(v23)
+  v25 = const "0777777777777777777777777777777"
+  v26 = call.runtime str_lit(v25)
+  v27 = const s5
+  v28 = call.runtime integer_of_str_tagged(v26, v27)
+  v29 = exc.pending
+  br v29, b12, b13
+b12:
+  jump b3
+b13:
+  call.runtime puts_int_tagged(v28)
+  v30 = const "42"
+  v32 = const 42
+  v33 = box.int v32 fixnum
+  call.runtime puts_int_tagged(v33)
+  v34 = const 9223372036854775807
+  v35 = retag v34 fixnum
+  v36 = const 5
+  v37 = retag v36 fixnum
+  v38 = const 1
+  v39 = retag v35
+  v40 = iand v39, v38
+  v41 = retag v37
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b14
+b14:
+  v47 = retag v35
+  v48 = retag v37
+  v49 = const 1
+  v50 = ixor v48, v49
+  v51 = isar v47, v49
+  v52 = imul.ovf v51, v50 else b15
+  v53 = ior v52, v49
+  v54 = retag v53 fixnum
+  v55 = const true
+  jump b16(v54, v55)
+b15:
+  v56 = call.runtime int_mul(v35, v37)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b16(v56, v61)
+b16(v45: Tagged, v46: I8):
+  call.runtime puts_int_tagged(v45)
+  v62 = const "1__0"
+  v63 = call.runtime str_lit(v62)
+  v64 = const s6
+  v65 = call.runtime integer_of_str_tagged(v63, v64)
+  v66 = exc.pending
+  br v66, b17, b18
+b17:
+  jump b19
+b18:
+  call.runtime puts_int_tagged(v65)
+  jump b23
+b19:
+  v67 = exc.class
+  v68 = const 130
+  v69 = const 2
+  v70 = isub.wrap v67, v68
+  v71 = icmp.ult v70, v69
+  br v71, b20, b21
+b20:
+  v72 = call.runtime exc_take()
+  jump b22
+b21:
+  jump b3
+b22:
+  v73 = call.runtime exc_message(v72)
+  call.runtime puts_str(v73)
+  jump b23
+b23:
+  v74 = const "99999999999999999999x"
+  v75 = call.runtime str_lit(v74)
+  v76 = const s7
+  v77 = call.runtime integer_of_str_tagged(v75, v76)
+  v78 = exc.pending
+  br v78, b24, b25
+b24:
+  jump b26
+b25:
+  call.runtime puts_int_tagged(v77)
+  jump b30
+b26:
+  v79 = exc.class
+  v80 = const 130
+  v81 = const 2
+  v82 = isub.wrap v79, v80
+  v83 = icmp.ult v82, v81
+  br v83, b27, b28
+b27:
+  v84 = call.runtime exc_take()
+  jump b29
+b28:
+  jump b3
+b29:
+  v85 = call.runtime exc_message(v84)
+  call.runtime puts_str(v85)
+  jump b30
+b30:
+  v86 = const "99999999999999999999abc"
+  v87 = call.runtime str_lit(v86)
+  v88 = call.runtime str_to_i_tagged(v87)
+  call.runtime puts_int_tagged(v88)
+  v89 = const "  -123456789012345678901234567890"
+  v90 = call.runtime str_lit(v89)
+  v91 = call.runtime str_to_i_tagged(v90)
+  call.runtime puts_int_tagged(v91)
+  v92 = const "1_000_000_000_000_000_000_000"
+  v93 = call.runtime str_lit(v92)
+  v94 = call.runtime str_to_i_tagged(v93)
+  call.runtime puts_int_tagged(v94)
+  v95 = const "-0x10"
+  v96 = call.runtime str_lit(v95)
+  v97 = call.runtime str_to_i_tagged(v96)
+  call.runtime puts_int_tagged(v97)
+  v98 = const "abc"
+  v99 = call.runtime str_lit(v98)
+  v100 = call.runtime str_to_i_tagged(v99)
+  call.runtime puts_int_tagged(v100)
+  v101 = const "123456789012345678901234567890"
+  v102 = call.runtime int_from_decimal(v101)
+  call.runtime puts_int_tagged(v102)
+  v103 = const "-98765432109876543210987654321"
+  v104 = call.runtime int_from_decimal(v103)
+  call.runtime puts_int_tagged(v104)
+  v105 = const "18446744073709551616"
+  v106 = call.runtime int_from_decimal(v105)
+  call.runtime puts_int_tagged(v106)
+  v107 = const "123456789012345678901234567890"
+  v108 = call.runtime int_from_decimal(v107)
+  v109 = const "123456789012345678901234567889"
+  v110 = call.runtime int_from_decimal(v109)
+  v111 = const 1
+  v112 = retag v108
+  v113 = iand v112, v111
+  v114 = retag v110
+  v115 = iand v114, v113
+  v116 = const 0
+  v117 = icmp.ne v115, v116
+  br v117, b31, b32
+b31:
+  v120 = retag v108
+  v121 = retag v110
+  v122 = const 1
+  v123 = ixor v121, v122
+  v124 = isub.ovf v120, v123 else b32
+  v125 = retag v124
+  v126 = const true
+  jump b33(v125, v126)
+b32:
+  v127 = call.runtime int_sub(v108, v110)
+  v128 = const 1
+  v129 = retag v127
+  v130 = iand v129, v128
+  v131 = const 0
+  v132 = icmp.ne v130, v131
+  jump b33(v127, v132)
+b33(v118: Tagged, v119: I8):
+  call.runtime puts_int_tagged(v118)
+  v133 = call.runtime argv()
+  v134 = const 1
+  v135 = retag v134 fixnum
+  v136 = const 0
+  v137 = array.len v133
+  v138 = const 0
+  v139 = icmp.slt v136, v138
+  jump b35
+b34:
+  v140 = iadd.nsw v136, v137
+  jump b36(v140)
+b35:
+  jump b36(v136)
+b36(v141: I64):
+  v142 = icmp.ult v141, v137
+  br v142, b37, b38
+b37:
+  v143 = array.get v133, v141
+  jump b39(v143)
+b38:
+  v144 = const nil
+  jump b39(v144)
+b39(v145: Ptr):
+  v146 = isnil v145
+  br v146, b40, b41
+b40:
+  v147 = const "340282366920938463463374607431768211456"
+  v148 = call.runtime int_from_decimal(v147)
+  v149 = is.int v148
+  br v149, b42, b43
+b41:
+  v155 = const s8
+  v156 = call.runtime integer_of_str_tagged(v145, v155)
+  v157 = exc.pending
+  br v157, b47, b48
+b42:
+  jump b46(v148)
+b43:
+  v150 = unbox.ptr v148
+  v151 = const s8
+  v152 = call.runtime integer_of_str_tagged(v150, v151)
+  v153 = exc.pending
+  br v153, b44, b45
+b44:
+  jump b3
+b45:
+  jump b46(v152)
+b46(v154: Tagged):
+  jump b49(v154)
+b47:
+  jump b3
+b48:
+  jump b49(v156)
+b49(v158: Tagged):
+  call.runtime puts_int_tagged(v158)
+  v159 = const "9223372036854775807"
+  v160 = call.runtime str_lit(v159)
+  v161 = call.runtime str_to_i_tagged(v160)
+  call.runtime puts_int_tagged(v161)
+  v162 = const "-9223372036854775808"
+  v163 = call.runtime str_lit(v162)
+  v164 = call.runtime str_to_i_tagged(v163)
+  call.runtime puts_int_tagged(v164)
+  v165 = const "9223372036854775808"
+  v166 = call.runtime str_lit(v165)
+  v167 = call.runtime str_to_i_tagged(v166)
+  call.runtime puts_int_tagged(v167)
+  v168 = const "-9223372036854775809"
+  v169 = call.runtime str_lit(v168)
+  v170 = call.runtime str_to_i_tagged(v169)
+  call.runtime puts_int_tagged(v170)
+  v171 = const ""
+  v172 = call.runtime str_lit(v171)
+  v173 = call.runtime str_to_i_tagged(v172)
+  call.runtime puts_int_tagged(v173)
+  v174 = const "_1"
+  v175 = call.runtime str_lit(v174)
+  v176 = call.runtime str_to_i_tagged(v175)
+  call.runtime puts_int_tagged(v176)
+  v177 = const "1_000"
+  v178 = call.runtime str_lit(v177)
+  v179 = call.runtime str_to_i_tagged(v178)
+  call.runtime puts_int_tagged(v179)
+  v180 = const "-0"
+  v181 = call.runtime str_lit(v180)
+  v182 = call.runtime str_to_i_tagged(v181)
+  call.runtime puts_int_tagged(v182)
+  ret
+s0: tests/programs/bignum_parse.rb:1 <main>
+s1: tests/programs/bignum_parse.rb:2 <main>
+s2: tests/programs/bignum_parse.rb:3 <main>
+s3: tests/programs/bignum_parse.rb:4 <main>
+s4: tests/programs/bignum_parse.rb:5 <main>
+s5: tests/programs/bignum_parse.rb:6 <main>
+s6: tests/programs/bignum_parse.rb:10 <main>
+s7: tests/programs/bignum_parse.rb:15 <main>
+s8: tests/programs/bignum_parse.rb:28 <main>
+}

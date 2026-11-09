@@ -5,8 +5,8 @@ use pleon_abi::{STRIP_LEFT, STRIP_RIGHT};
 use crate::exc::{KIND_ARGUMENT, KIND_FROZEN, KIND_INDEX, KIND_RANGE, raise_kind};
 use crate::prelude::*;
 use crate::{
-    CLASS_STRING, ELEM_INT, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header, NativeFrame,
-    RString, Site, StringObj, capacity_overflow, gc,
+    CLASS_STRING, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header, NativeFrame, RString,
+    Site, StringObj, capacity_overflow, gc,
 };
 
 const MIN_CAP: usize = 16;
@@ -556,63 +556,6 @@ pub unsafe extern "C" fn pleon_rt_str_strip(s: *const RString, side: i64) -> *co
 }
 
 /// # Safety
-/// `s` must be a live String; `site` and `frame` as for `raise_at`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_str_to_i(
-    s: *const RString,
-    site: *const Site,
-    frame: *const NativeFrame,
-) -> i64 {
-    let bytes = unsafe { RString::bytes(s) };
-    let mut at = 0;
-    while at < bytes.len() && is_space(bytes[at]) {
-        at += 1;
-    }
-    let neg = match bytes.get(at) {
-        Some(b'-') => {
-            at += 1;
-            true
-        }
-        Some(b'+') => {
-            at += 1;
-            false
-        }
-        _ => false,
-    };
-    let mut n: i64 = 0;
-    let mut digit_before = false;
-    while let Some(&b) = bytes.get(at) {
-        let d = match b {
-            b'0'..=b'9' => i64::from(b - b'0'),
-            // Not two in a row, nor first: CRuby stops the number there.
-            b'_' if digit_before && bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => {
-                at += 1;
-                continue;
-            }
-            _ => break,
-        };
-        // Not negated at the end: `i64::MIN` has no positive twin.
-        let next = n.checked_mul(10).and_then(|m| {
-            if neg {
-                m.checked_sub(d)
-            } else {
-                m.checked_add(d)
-            }
-        });
-        match next {
-            Some(v) => n = v,
-            None => {
-                unsafe { raise_kind(site, frame, KIND_RANGE, format_args!("integer overflow")) };
-                return 0;
-            }
-        }
-        digit_before = true;
-        at += 1;
-    }
-    n
-}
-
-/// # Safety
 /// `s` and `t` must be live Strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_str_affix(s: *const RString, t: *const RString, end: i64) -> u8 {
@@ -623,23 +566,6 @@ pub unsafe extern "C" fn pleon_rt_str_affix(s: *const RString, t: *const RString
         0 => bytes.starts_with(affix) && lead(bytes.get(affix.len())),
         _ => bytes.ends_with(affix) && lead(bytes.get(bytes.len() - affix.len())),
     })
-}
-
-/// # Safety
-/// `s` must be a live String.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_str_bytes(s: *const RString) -> *mut crate::RArray {
-    unsafe {
-        let len = (*s).len;
-        let arr = crate::array_pinned(len as i64, i64::from(ELEM_INT), &[s.cast()]);
-        let bytes = RString::bytes(s);
-        let slots = core::slice::from_raw_parts_mut((*arr).ptr, len);
-        for (slot, &b) in slots.iter_mut().zip(bytes) {
-            *slot = u64::from(b);
-        }
-        (*arr).len = len as i64;
-        arr
-    }
 }
 
 /// # Safety

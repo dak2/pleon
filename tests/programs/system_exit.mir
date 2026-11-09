@@ -1,129 +1,136 @@
 fn main {
 b0:
-  v0 = const 3
-  v1 = const s0
-  call.runtime exit(v0, v1)
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 3
+  v3 = const s0
+  call.runtime exit(v2, v3)
   jump b3
 b1:
   unreachable
 b2:
   unreachable
 b3:
-  v2 = exc.class
-  v3 = const 111
-  v4 = const 42
-  v5 = isub.wrap v2, v3
-  v6 = icmp.ult v5, v4
-  br v6, b4, b5
+  v4 = exc.class
+  v5 = const 116
+  v6 = const 42
+  v7 = isub.wrap v4, v5
+  v8 = icmp.ult v7, v6
+  br v8, b4, b5
 b4:
-  v7 = call.runtime exc_take()
+  v9 = call.runtime exc_take()
   jump b9
 b5:
-  v8 = const 109
-  v9 = const 1
-  v10 = isub.wrap v2, v8
-  v11 = icmp.ult v10, v9
-  br v11, b6, b7
+  v10 = const 114
+  v11 = const 1
+  v12 = isub.wrap v4, v10
+  v13 = icmp.ult v12, v11
+  br v13, b6, b7
 b6:
-  v12 = call.runtime exc_take()
+  v14 = call.runtime exc_take()
   jump b13
 b7:
   jump b8
 b8:
   ret
 b9:
-  v13 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v7)
-  v14 = const "bare rescue: "
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v9)
+  v16 = const "bare rescue: "
   site.set s1
-  v15 = call.vtable [11](v7)
-  v16 = exc.pending
-  br v16, b10, b11
+  v17 = call.vtable [11](v9)
+  v18 = exc.pending
+  br v18, b10, b11
 b10:
   jump b12
 b11:
-  v17 = const 13
-  v18 = call.runtime strbuf_new(v17)
-  call.runtime strbuf_push_str(v18, v14)
-  call.runtime strbuf_push_str(v18, v15)
-  v19 = call.runtime strbuf_finish(v18)
-  call.runtime puts_str(v19)
-  call.runtime errinfo_set(v13)
+  v19 = const 13
+  v20 = call.runtime strbuf_new(v19)
+  call.runtime strbuf_push_str(v20, v16)
+  call.runtime strbuf_push_str(v20, v17)
+  v21 = call.runtime strbuf_finish(v20)
+  call.runtime puts_str(v21)
+  call.runtime errinfo_set(v15)
   jump b14
 b12:
-  call.runtime errinfo_set(v13)
+  call.runtime errinfo_set(v15)
   jump b8
 b13:
-  v20 = ivar.get v12, 40
-  call.runtime puts_i64(v20)
-  v21 = ivar.get v12, 40
-  v22 = const 0
-  v23 = icmp.eq v21, v22
-  call.runtime puts_bool(v23)
-  v24 = call.runtime exc_message(v12)
-  call.runtime puts_str(v24)
+  v22 = ivar.get v14, 40
+  v23 = box.int v22
+  call.runtime puts_int_tagged(v23)
+  v24 = ivar.get v14, 40
+  v25 = const 0
+  v26 = icmp.eq v24, v25
+  call.runtime puts_bool(v26)
+  v27 = call.runtime exc_message(v14)
+  call.runtime puts_str(v27)
   jump b14
 b14:
-  v25 = const 0
-  v26 = const s2
-  call.runtime exit(v25, v26)
+  v28 = const 0
+  v29 = const s2
+  call.runtime exit(v28, v29)
   jump b17
 b15:
   unreachable
 b16:
   unreachable
 b17:
-  v27 = exc.class
-  v28 = const 109
-  v29 = const 1
-  v30 = isub.wrap v27, v28
-  v31 = icmp.ult v30, v29
-  br v31, b18, b19
+  v30 = exc.class
+  v31 = const 114
+  v32 = const 1
+  v33 = isub.wrap v30, v31
+  v34 = icmp.ult v33, v32
+  br v34, b18, b19
 b18:
-  v32 = call.runtime exc_take()
+  v35 = call.runtime exc_take()
   jump b20
 b19:
   jump b8
 b20:
-  v33 = ivar.get v32, 40
-  call.runtime puts_i64(v33)
-  v34 = ivar.get v32, 40
-  v35 = const 0
-  v36 = icmp.eq v34, v35
-  call.runtime puts_bool(v36)
+  v36 = ivar.get v35, 40
+  v37 = box.int v36
+  call.runtime puts_int_tagged(v37)
+  v38 = ivar.get v35, 40
+  v39 = const 0
+  v40 = icmp.eq v38, v39
+  call.runtime puts_bool(v40)
   jump b21
 b21:
-  v37 = const false
-  v38 = const 0
-  v39 = const 1
-  v40 = select v37, v38, v39
-  v41 = const s3
-  call.runtime exit(v40, v41)
+  v41 = const false
+  v42 = const 0
+  v43 = const 1
+  v44 = select v41, v42, v43
+  v45 = const s3
+  call.runtime exit(v44, v45)
   jump b24
 b22:
   unreachable
 b23:
   unreachable
 b24:
-  v42 = exc.class
-  v43 = const 109
-  v44 = const 1
-  v45 = isub.wrap v42, v43
-  v46 = icmp.ult v45, v44
-  br v46, b25, b26
+  v46 = exc.class
+  v47 = const 114
+  v48 = const 1
+  v49 = isub.wrap v46, v47
+  v50 = icmp.ult v49, v48
+  br v50, b25, b26
 b25:
-  v47 = call.runtime exc_take()
+  v51 = call.runtime exc_take()
   jump b27
 b26:
   jump b8
 b27:
-  v48 = ivar.get v47, 40
-  call.runtime puts_i64(v48)
+  v52 = ivar.get v51, 40
+  v53 = box.int v52
+  call.runtime puts_int_tagged(v53)
   jump b28
 b28:
-  v49 = const 2
-  v50 = const s4
-  call.runtime exit(v49, v50)
+  v54 = const 5
+  v55 = retag v54 fixnum
+  v56 = const 2
+  v57 = const s4
+  call.runtime exit(v56, v57)
   jump b32
 b29:
   unreachable
@@ -132,60 +139,63 @@ b30:
 b31:
   unreachable
 b32:
-  v53 = const "ensure ran"
-  call.runtime puts_str(v53)
+  v60 = const "ensure ran"
+  call.runtime puts_str(v60)
   jump b33
 b33:
-  v55 = exc.class
-  v56 = const 109
-  v57 = const 1
-  v58 = isub.wrap v55, v56
-  v59 = icmp.ult v58, v57
-  br v59, b34, b35
+  v62 = exc.class
+  v63 = const 114
+  v64 = const 1
+  v65 = isub.wrap v62, v63
+  v66 = icmp.ult v65, v64
+  br v66, b34, b35
 b34:
   exc.clear
   jump b36
 b35:
   jump b8
 b36:
-  v60 = const "caught"
-  call.runtime puts_str(v60)
+  v67 = const "caught"
+  call.runtime puts_str(v67)
   jump b37
 b37:
-  v62 = const nil
-  v63 = const 0
-  v64 = const 48
-  v65 = const 109
-  v66 = const class [0, 1, 2]
-  v67 = call.runtime alloc(v64, v65, v66)
-  ivar.set v67, 16, v62
-  v68 = const 0
-  ivar.set v67, 40, v68
-  v69 = ivar.get v67, 40
-  call.runtime puts_i64(v69)
-  v70 = ivar.get v67, 40
-  v71 = const 0
-  v72 = icmp.eq v70, v71
-  call.runtime puts_bool(v72)
-  v73 = call.runtime exc_message(v67)
-  call.runtime puts_str(v73)
-  v74 = const "bye"
-  v75 = call.runtime str_lit(v74)
-  v76 = const 1
-  v77 = const 48
-  v78 = const 109
-  v79 = const class [0, 1, 2]
-  v80 = call.runtime alloc(v77, v78, v79)
-  ivar.set v80, 16, v75
-  v81 = const 0
-  ivar.set v80, 40, v81
-  v82 = call.runtime exc_message(v80)
-  call.runtime puts_str(v82)
-  v83 = const "leaving"
-  call.runtime puts_str(v83)
-  v85 = const 3
-  v86 = const s5
-  call.runtime exit(v85, v86)
+  v69 = const nil
+  v70 = const 0
+  v71 = const 48
+  v72 = const 114
+  v73 = const class [0, 1, 2, 3]
+  v74 = call.runtime alloc(v71, v72, v73)
+  ivar.set v74, 16, v69
+  v75 = const 0
+  ivar.set v74, 40, v75
+  v76 = ivar.get v74, 40
+  v77 = box.int v76
+  call.runtime puts_int_tagged(v77)
+  v78 = ivar.get v74, 40
+  v79 = const 0
+  v80 = icmp.eq v78, v79
+  call.runtime puts_bool(v80)
+  v81 = call.runtime exc_message(v74)
+  call.runtime puts_str(v81)
+  v82 = const "bye"
+  v83 = call.runtime str_lit(v82)
+  v84 = const 1
+  v85 = const 48
+  v86 = const 114
+  v87 = const class [0, 1, 2, 3]
+  v88 = call.runtime alloc(v85, v86, v87)
+  ivar.set v88, 16, v83
+  v89 = const 0
+  ivar.set v88, 40, v89
+  v90 = call.runtime exc_message(v88)
+  call.runtime puts_str(v90)
+  v91 = const "leaving"
+  call.runtime puts_str(v91)
+  v93 = const 7
+  v94 = retag v93 fixnum
+  v95 = const 3
+  v96 = const s5
+  call.runtime exit(v95, v96)
   jump b41
 b38:
   unreachable
@@ -194,8 +204,8 @@ b39:
 b40:
   unreachable
 b41:
-  v89 = const "last ensure"
-  call.runtime puts_str(v89)
+  v99 = const "last ensure"
+  call.runtime puts_str(v99)
   jump b8
 s0: tests/programs/system_exit.rb:2 <main>
 s1: tests/programs/system_exit.rb:4 <main>
