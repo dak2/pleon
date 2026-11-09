@@ -817,7 +817,12 @@ unsafe fn tagged_eq(p: u64, q: u64) -> bool {
     if !is_object(p) || !is_object(q) {
         return false;
     }
-    // SAFETY: the checker admits only Strings as tagged objects here.
+    let (a, b) = (p as *const Header, q as *const Header);
+    if bignum::is_big(a) && bignum::is_big(b) {
+        // SAFETY: both are live Bignums.
+        return unsafe { bignum::pleon_rt_int_eq(p, q) };
+    }
+    // SAFETY: the checker admits only Strings and Bignums as tagged objects here.
     unsafe { RString::bytes(p as *const RString) == RString::bytes(q as *const RString) }
 }
 
@@ -853,6 +858,8 @@ pub unsafe extern "C" fn pleon_rt_array_sort_by(
         ELEM_STRING => order.sort_by(|a, b| unsafe {
             RString::bytes(a.0 as *const RString).cmp(RString::bytes(b.0 as *const RString))
         }),
+        // SAFETY: tagged keys here are Integers.
+        ELEM_TAGGED => order.sort_by(|a, b| unsafe { bignum::pleon_rt_int_cmp(a.0, b.0).cmp(&0) }),
         _ => order.sort_by_key(|p| p.0 as i64),
     }
     // SAFETY: `src` is live.

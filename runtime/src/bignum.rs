@@ -7,9 +7,9 @@ use dashu_int::{IBig, Sign};
 
 use crate::prelude::*;
 use crate::{
-    CLASS_INTEGER, FIXNUM_MAX, FIXNUM_MIN, FLAG_BIG, FLAG_FROZEN, Header, KIND_ARGUMENT,
-    KIND_FLOAT_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION, NativeFrame, RString, Site, StrBuf,
-    StringObj, TAG_INT, gc, raise_kind, with_stdout,
+    CLASS_INTEGER, CLASS_RANGE, ELEM_TAGGED, FIXNUM_MAX, FIXNUM_MIN, FLAG_BIG, FLAG_FROZEN, Header,
+    KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION, NativeFrame, RANGE_SIZE,
+    RString, Site, StrBuf, StringObj, TAG_INT, gc, raise_kind, with_stdout,
 };
 
 #[repr(C)]
@@ -53,10 +53,14 @@ unsafe fn with<R>(word: u64, f: impl FnOnce(&IBig) -> R) -> R {
 // Not left as a Bignum when it fits: CRuby normalizes, and `==`, Hash keys
 // and the inline fast paths rely on a fixnum being one word.
 pub fn word(value: IBig) -> u64 {
+    word_pinned(value, &[])
+}
+
+fn word_pinned(value: IBig, pins: &[*const Header]) -> u64 {
     if let Some(w) = i64::try_from(&value).ok().and_then(tag) {
         return w;
     }
-    let obj = gc::alloc(Layout::new::<RBignum>(), false, &[])
+    let obj = gc::alloc(Layout::new::<RBignum>(), false, pins)
         .as_ptr()
         .cast::<RBignum>();
     // SAFETY: `obj` is a fresh allocation sized for an `RBignum`.
@@ -492,4 +496,141 @@ pub unsafe extern "C" fn pleon_rt_str_to_i_tagged(s: *const RString) -> u64 {
         return word(IBig::ZERO);
     }
     word(from_digits(neg, 10, &digits))
+}
+
+// Not dashu's bit ops on magnitudes: Ruby's `& | ^` act on two's complement.
+fn bits(a: &IBig, b: &IBig, op: i64) -> IBig {
+    match op {
+        0 => a & b,
+        1 => a | b,
+        _ => a ^ b,
+    }
+}
+
+/// # Safety
+/// `a` and `b` must be tagged Integers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_bits(a: u64, b: u64, op: i64) -> u64 {
+    word(unsafe { with(a, |a| with(b, |b| bits(a, b, op))) })
+}
+
+/// # Safety
+/// `a` must be a tagged Integer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_low_word(a: u64) -> i64 {
+    match fixnum(a) {
+        Some(n) => n,
+        None => {
+            let (sign, words) = unsafe { big(a) }.as_sign_words();
+            let low = words.first().copied().unwrap_or(0) as i64;
+            if sign == Sign::Negative {
+                low.wrapping_neg()
+            } else {
+                low
+            }
+        }
+    }
+}
+
+/// # Safety
+/// `a` must be a tagged Integer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_even(a: u64) -> bool {
+    match fixnum(a) {
+        Some(n) => n & 1 == 0,
+        None => even(unsafe { big(a) }),
+    }
+}
+
+/// # Safety
+/// `s` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_bytes_tagged(s: *const RString) -> *mut crate::RArray {
+    unsafe {
+        let len = (*s).len;
+        let arr = crate::array_pinned(len as i64, i64::from(ELEM_TAGGED), &[s.cast()]);
+        let slots = core::slice::from_raw_parts_mut((*arr).ptr, len);
+        for (slot, &b) in slots.iter_mut().zip(RString::bytes(s)) {
+            *slot = (u64::from(b) << 1) | 1;
+        }
+        (*arr).len = len as i64;
+        arr
+    }
+}
+
+// Not the generated layout's descriptor: a Range made here holds tagged
+// ends, which the collector must trace.
+static RANGE_SLOTS: [u32; 4] = [3, 0, 1, 2];
+
+/// # Safety
+/// `first`, `last` and `max` must be tagged Integers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_range_new_tagged(first: u64, last: u64, max: u64) -> *mut Header {
+    let pins = [first, last, max].map(|w| w as usize as *const Header);
+    let pins: Vec<*const Header> = pins
+        .into_iter()
+        .filter(|&p| crate::is_object(p as u64))
+        .collect();
+    let layout = Layout::from_size_align(RANGE_SIZE as usize, 8).expect("a Range layout");
+    let obj = gc::alloc(layout, false, &pins).as_ptr();
+    unsafe {
+        obj.write(Header {
+            class_id: CLASS_RANGE,
+            flags: FLAG_BIG,
+            class: RANGE_SLOTS.as_ptr(),
+        });
+        let slots = obj.add(1).cast::<u64>();
+        slots.write(first);
+        slots.add(1).write(last);
+        slots.add(2).write(max);
+    }
+    obj
+}
+
+/// # Safety
+/// `obj` must be a live Range.
+pub unsafe fn has_tagged_ends(obj: *const Header) -> bool {
+    unsafe { (*obj).flags & FLAG_BIG != 0 }
+}
+
+fn range_count(first: &IBig, max: &IBig) -> IBig {
+    let n = max - first + IBig::ONE;
+    if n < IBig::ZERO { IBig::ZERO } else { n }
+}
+
+/// # Safety
+/// `first` and `max` must be tagged Integers; `site` and `frame` as for `pleon_rt_integer_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_range_to_a_tagged(
+    first: u64,
+    max: u64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *mut crate::RArray {
+    let (x, m) = unsafe { (with(first, IBig::clone), with(max, IBig::clone)) };
+    let Ok(len) = i64::try_from(&range_count(&x, &m)) else {
+        let msg = format_args!("bignum too big to convert into 'long'");
+        unsafe { raise_kind(site, frame, KIND_RANGE, msg) };
+        return core::ptr::null_mut();
+    };
+    let arr = crate::array_pinned(len, i64::from(ELEM_TAGGED), &[]);
+    let mut at = x;
+    for i in 0..len as usize {
+        let w = word_pinned(at.clone(), &[arr.cast()]);
+        unsafe {
+            *(*arr).ptr.add(i) = w;
+            (*arr).len = i as i64 + 1;
+        }
+        at += IBig::ONE;
+    }
+    arr
+}
+
+/// # Safety
+/// `first` and `max` must be tagged Integers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_range_sum_tagged(first: u64, max: u64) -> u64 {
+    let (x, m) = unsafe { (with(first, IBig::clone), with(max, IBig::clone)) };
+    let n = range_count(&x, &m);
+    word((x + m) * n / IBig::from(2))
 }

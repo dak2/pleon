@@ -1,0 +1,25 @@
+el
+3
+Hello
+HEllo
+ababab
+xhi
+h
+[97, 98]
+A
+18446744073709551616 and -18446744073709551616
+bignum too big to convert into 'long'
+bignum too big to convert into 'long'
+bignum too big to convert into 'long'
+bignum too big to convert into 'long'
+bignum out of char range
+bignum out of char range
+-1 out of char range
+300 out of char range
+bignum too big to convert into 'long'
+true
+true
+[18446744073709551618, 18446744073709551617, 18446744073709551616, 3]
+18446744073709551616
+18446744073709551618
+true

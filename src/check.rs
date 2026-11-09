@@ -1749,7 +1749,39 @@ pub fn promote_supports(method: MethodId, overload: u32) -> bool {
                 | M::FLOAT_FLOOR
                 | M::FLOAT_CEIL
                 | M::FLOAT_ROUND
+                | M::FLOAT_ROUND_DIGITS
                 | M::MATH
+                | M::INTEGER_AND
+                | M::INTEGER_OR
+                | M::INTEGER_XOR
+                | M::INTEGER_INVERT
+                | M::INTEGER_EVEN
+                | M::INTEGER_ODD
+                | M::INTEGER_CHR
+                | M::RANGE_INCLUDE
+                | M::RANGE_FIRST
+                | M::RANGE_LAST
+                | M::RANGE_SIZE
+                | M::RANGE_EXCLUDE_END
+                | M::RANGE_TO_A
+                | M::RANGE_SUM
+                | M::RANGE_EACH
+                | M::RANGE_STEP
+                | M::ARRAY_EQ
+                | M::ARRAY_NE
+                | M::ARRAY_EACH_WITH_INDEX
+                | M::ARRAY_SORT_BY
+                | M::TUPLE_EQ
+                | M::STRING_SLICE
+                | M::STRING_INDEX
+                | M::STRING_SETBYTE
+                | M::STRING_MUL
+                | M::STRING_APPEND
+                | M::STRING_BYTES
+                | M::KERNEL_PUTC
+                | M::KERNEL_PRINTF
+                | M::SYSTEM_EXIT_STATUS
+                | M::FILE_DELETE
                 | M::KERNEL_PUTS
                 | M::KERNEL_PRINT
                 | M::KERNEL_P
@@ -1838,15 +1870,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }),
             );
             for (id, (method, overload)) in tests {
-                if method == MethodId::RANGE_INCLUDE {
-                    at.push((id.start, "`Range[Integer]`".to_string()));
-                } else if int_op(method, overload) && !promote_supports(method, overload) {
+                if int_op(method, overload) && !promote_supports(method, overload) {
                     at.push((id.start, named(id, method, overload)));
-                }
-            }
-            for (id, ty) in &table.node_types {
-                if matches!(ty, Ty::Range(_)) {
-                    at.push((id.start, "`Range[Integer]`".to_string()));
                 }
             }
         }
