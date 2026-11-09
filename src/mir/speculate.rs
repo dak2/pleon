@@ -5,7 +5,7 @@ use smallvec::{SmallVec, smallvec};
 
 use super::{
     Args, BitOp, Block, BlockId, CmpOp, Dominators, FuncId, Function, Graph, Inst, RuntimeFn,
-    SiteId, Value,
+    SiteId, SlowCheck, Value,
 };
 use crate::types::Repr;
 
@@ -214,6 +214,7 @@ fn handoff(f: &mut Function, func: FuncId, ins: &[Value]) -> BlockId {
     b.insts.extend([
         Inst::SetSite { site: SiteId::NONE },
         Inst::CallStatic { dst, func, args },
+        Inst::SlowMark,
         Inst::Return { value: dst },
     ]);
     f.cold.insert(block);
@@ -251,6 +252,7 @@ fn transfer(
             f.blocks[s].insts.extend([
                 Inst::SetSite { site: SiteId::NONE },
                 Inst::CallStatic { dst, func, args },
+                Inst::SlowMark,
                 Inst::Return { value: dst },
             ]);
         }
@@ -259,7 +261,12 @@ fn transfer(
 
 // Not the guards in the body: a recursive call whose args are proven fixnums
 // would test them again on every call.
-fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[Value]) {
+fn specialize(
+    funcs: &mut Vec<Function>,
+    fi: usize,
+    entry: &[Value],
+    guards: &[Value],
+) -> Option<FuncId> {
     let mut body = std::mem::take(&mut funcs[fi]);
     for &v in guards.iter().filter(|v| !entry.contains(v)) {
         guard(&mut body, v);
@@ -280,7 +287,7 @@ fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[V
     };
     let Some(cont) = cont else {
         funcs[fi] = body;
-        return;
+        return None;
     };
     let (fix, cont_id) = (FuncId(funcs.len() as u32), FuncId(funcs.len() as u32 + 1));
     body.handoff = Some(cont_id);
@@ -350,10 +357,13 @@ fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[V
         args.push(a);
     }
     ret(&mut w, fail.0 as usize, cont_id, args);
+    let at = w.blocks[fail.0 as usize].insts.len() - 1;
+    w.blocks[fail.0 as usize].insts.insert(at, Inst::SlowMark);
     debug_assert!(w.validate().is_ok() && body.validate().is_ok() && cont.validate().is_ok());
     funcs[fi] = w;
     funcs.push(body);
     funcs.push(cont);
+    Some(cont_id)
 }
 
 fn hand_over(live: &[super::ValueSet], slow: &[u32]) -> Vec<Value> {
@@ -668,6 +678,7 @@ fn continuation(
         ]);
         at = next.0 as usize;
     }
+    strip_checks(&mut c, |_| false);
     Some(c)
 }
 
@@ -735,88 +746,353 @@ fn cyclic_blocks(graph: &Graph) -> Vec<bool> {
 // hands the live values to `f$cont`, which finishes the call in tagged code,
 // so the loop LLVM sees is the raise-mode loop with an exit.
 pub fn speculate(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
-    for fi in 0..funcs.len() {
-        let f = &funcs[fi];
-        if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
-            continue;
+    let mut flaggers: FxHashSet<u32> = FxHashSet::default();
+    let mut quiet: FxHashSet<u32> = FxHashSet::default();
+    let mut heapy: FxHashSet<u32> = FxHashSet::default();
+    let no_flaggers: FxHashSet<u32> = FxHashSet::default();
+    for fi in callees_first(funcs) {
+        let touches = touches_heap(&funcs[fi], &heapy);
+        if touches {
+            heapy.insert(fi as u32);
         }
-        let top_level = top_level_def(f);
-        let graph = graph_of(f);
-        let order = super::reverse_postorder(&graph);
-        let mut slow = reachable_slow(f, &order);
-        if slow.is_empty() {
-            continue;
-        }
-        let dom = Dominators::cooper_harvey_kennedy(&graph);
-        if grows(f, &dom) {
-            continue;
-        }
-        let recursive = (f.blocks.iter())
-            .flat_map(|b| &b.insts)
-            .any(|i| matches!(i, Inst::CallStatic { func, .. } if func.0 as usize == fi));
-        let guards = match recursive {
-            true => entry_guards(f, fi),
-            false => Vec::new(),
-        };
-        let entry: Vec<Value> = (guards.iter().copied())
-            .filter(|v| f.params().contains(v))
-            .collect();
-        // Not in a function that is not recursive: once LLVM inlines it, a
-        // param test it cannot fold hides constant args from its range proofs.
-        let entered = recursive && !entry.is_empty();
-        if !entered && !top_level {
-            let cyclic = cyclic_blocks(&graph);
-            slow.retain(|&b| cyclic[b as usize]);
-            if slow.is_empty() {
-                continue;
+        let mut cont = None;
+        let watched = if touches { &flaggers } else { &no_flaggers };
+        if let Some(checked) = with_checks(&funcs[fi], watched) {
+            let plain = std::mem::replace(&mut funcs[fi], checked);
+            cont = speculate_one(funcs, fi);
+            match cont {
+                Some(c) => {
+                    hoist_flag_save(&mut funcs[fi], &flaggers, &quiet);
+                    debug_assert!(funcs[fi].validate().is_ok());
+                    funcs[c.0 as usize].cont_loop = true;
+                }
+                None => funcs[fi] = plain,
             }
         }
-        let live = f.live_in_sets(&order);
-        let ins = hand_over(&live, &slow);
-        // Not handed over: an object allocated here would escape into the
-        // continuation's arguments, and LLVM could no longer remove it or
-        // forward its fields.
-        let fresh = (f.blocks.iter()).flat_map(|b| &b.insts).any(|i| match i {
+        if cont.is_none() {
+            cont = speculate_one(funcs, fi);
+        }
+        if cont.is_some() || calls_any(&funcs[fi], &flaggers) {
+            flaggers.insert(fi as u32);
+        } else if raises_nothing(&funcs[fi], &quiet) {
+            quiet.insert(fi as u32);
+        }
+    }
+    slow_copies(funcs, exported);
+}
+
+fn speculate_one(funcs: &mut Vec<Function>, fi: usize) -> Option<FuncId> {
+    let f = &funcs[fi];
+    if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
+        return None;
+    }
+    let top_level = top_level_def(f);
+    let graph = graph_of(f);
+    let order = super::reverse_postorder(&graph);
+    let mut slow = reachable_slow(f, &order);
+    if slow.is_empty() {
+        return None;
+    }
+    let dom = Dominators::cooper_harvey_kennedy(&graph);
+    if grows(f, &dom) {
+        return None;
+    }
+    let cyclic = cyclic_blocks(&graph);
+    let recursive = (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .any(|i| matches!(i, Inst::CallStatic { func, .. } if func.0 as usize == fi));
+    let guards = match recursive {
+        true => entry_guards(f, fi),
+        false => Vec::new(),
+    };
+    let entry: Vec<Value> = (guards.iter().copied())
+        .filter(|v| f.params().contains(v))
+        .collect();
+    // Not in a function that is not recursive: once LLVM inlines it, a
+    // param test it cannot fold hides constant args from its range proofs.
+    let entered = recursive && !entry.is_empty();
+    if !entered && !top_level {
+        slow.retain(|&b| cyclic[b as usize]);
+        if slow.is_empty() {
+            return None;
+        }
+    }
+    let live = f.live_in_sets(&order);
+    let ins = hand_over(&live, &slow);
+    // Not handed over: an object allocated here would escape into the
+    // continuation's arguments, and LLVM could no longer remove it or
+    // forward its fields. Not every allocation: one made once, before this
+    // function's loop, costs nothing to keep.
+    let loops = cyclic.contains(&true);
+    let fresh = (f.blocks.iter().enumerate()).any(|(b, block)| {
+        block.insts.iter().any(|i| match i {
             Inst::CallRuntime {
                 dst: Some(d),
                 func: RuntimeFn::Alloc,
                 ..
-            } => ins.binary_search_by_key(&d.0, |v| v.0).is_ok(),
+            } => ins.binary_search_by_key(&d.0, |v| v.0).is_ok() && (cyclic[b] || !loops),
             _ => false,
-        });
-        let objects = !top_level && ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
-        if fresh || !worth_it(f, &dom) && (objects || recursive && !entered) {
-            continue;
-        }
-        if !ins.iter().all(|&v| plain(f.repr(v))) {
-            continue;
-        }
-        if entered {
-            specialize(funcs, fi, &entry, &guards);
-            continue;
-        }
-        let Some(cont) = continuation(f, &graph, &slow, &live, &ins) else {
-            continue;
-        };
-        let func = FuncId(funcs.len() as u32);
-        let f = &mut funcs[fi];
-        f.handoff = Some(func);
-        let shared = match slow.len() {
-            0..=2 => None,
-            _ => Some(Handoff::Shared(handoff(f, func, &ins))),
-        };
-        for (k, &s) in slow.iter().enumerate() {
-            let to = match (k, shared) {
-                (0, _) | (_, None) => Handoff::Call(func),
-                (_, Some(to)) => to,
-            };
-            transfer(f, s as usize, k, to, &ins, &live[s as usize]);
-        }
-        f.eliminate_checks();
-        debug_assert!(f.validate().is_ok() && cont.validate().is_ok());
-        funcs.push(cont);
+        })
+    });
+    let objects = !top_level && ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
+    if fresh || !worth_it(f, &dom) && (objects || recursive && !entered) {
+        return None;
     }
-    slow_copies(funcs, exported);
+    if !ins.iter().all(|&v| plain(f.repr(v))) {
+        return None;
+    }
+    if entered {
+        return specialize(funcs, fi, &entry, &guards);
+    }
+    let cont = continuation(f, &graph, &slow, &live, &ins)?;
+    let func = FuncId(funcs.len() as u32);
+    let f = &mut funcs[fi];
+    f.handoff = Some(func);
+    let shared = match slow.len() {
+        0..=2 => None,
+        _ => Some(Handoff::Shared(handoff(f, func, &ins))),
+    };
+    for (k, &s) in slow.iter().enumerate() {
+        let to = match (k, shared) {
+            (0, _) | (_, None) => Handoff::Call(func),
+            (_, Some(to)) => to,
+        };
+        transfer(f, s as usize, k, to, &ins, &live[s as usize]);
+    }
+    strip_checks(f, |s| slow.contains(&s.0));
+    f.eliminate_checks();
+    debug_assert!(f.validate().is_ok() && cont.validate().is_ok());
+    funcs.push(cont);
+    Some(func)
+}
+
+// Not a callee that reaches an external, dynamic or not yet seen function:
+// the flag may be raised there.
+fn raises_nothing(f: &Function, quiet: &FxHashSet<u32>) -> bool {
+    !f.external
+        && (f.blocks.iter()).flat_map(|b| &b.insts).all(|i| match i {
+            Inst::CallVtable { .. } | Inst::CallIndirect { .. } => false,
+            Inst::CallStatic { func, .. } => quiet.contains(&func.0) || f.handoff == Some(*func),
+            _ => true,
+        })
+}
+
+fn calls_any(f: &Function, set: &FxHashSet<u32>) -> bool {
+    (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .any(|i| matches!(i, Inst::CallStatic { func, .. } if set.contains(&func.0)))
+}
+
+fn static_callees(f: &Function, n: usize) -> Vec<usize> {
+    (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| match i {
+            Inst::CallStatic { func, .. } if (func.0 as usize) < n => Some(func.0 as usize),
+            _ => None,
+        })
+        .collect()
+}
+
+// Not index order: a caller tests the flag only after callees known to set it.
+fn callees_first(funcs: &[Function]) -> Vec<usize> {
+    let n = funcs.len();
+    let mut seen = vec![false; n];
+    let mut out = Vec::with_capacity(n);
+    for root in 0..n {
+        if std::mem::replace(&mut seen[root], true) {
+            continue;
+        }
+        let mut stack = vec![(root, static_callees(&funcs[root], n), 0usize)];
+        while let Some((f, callees, next)) = stack.last_mut() {
+            match callees.get(*next).copied() {
+                Some(g) => {
+                    *next += 1;
+                    if !std::mem::replace(&mut seen[g], true) {
+                        stack.push((g, static_callees(&funcs[g], n), 0));
+                    }
+                }
+                None => {
+                    out.push(*f);
+                    stack.pop();
+                }
+            }
+        }
+    }
+    out
+}
+
+// Not a loop that only calls arithmetic: it gains nothing from leaving and
+// would spend the rest of its iterations in `f$cont` after one overflow.
+fn touches_heap(f: &Function, heapy: &FxHashSet<u32>) -> bool {
+    (f.blocks.iter()).flat_map(|b| &b.insts).any(|i| match i {
+        Inst::IvarGet { .. } | Inst::IvarSet { .. } => true,
+        Inst::CallStatic { func, .. } => heapy.contains(&func.0),
+        _ => false,
+    })
+}
+
+// Not left to return into this loop: a callee whose continuation ran may have
+// written any field, so a call on that path would keep LLVM from forwarding
+// stores across the loop.
+// Not a bare clear: it would erase a mark an outer caller still needs, so the
+// flag is put back when the call did not raise it.
+fn with_checks(f: &Function, flaggers: &FxHashSet<u32>) -> Option<Function> {
+    if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
+        return None;
+    }
+    if flaggers.is_empty() {
+        return None;
+    }
+    let mut cyclic = cyclic_blocks(&graph_of(f));
+    let is_flagger =
+        |i: &Inst| matches!(i, Inst::CallStatic { func, .. } if flaggers.contains(&func.0));
+    let any = (f.blocks.iter().enumerate()).any(|(b, blk)| {
+        cyclic[b]
+            && blk
+                .insts
+                .iter()
+                .position(is_flagger)
+                .is_some_and(|j| j + 1 < blk.insts.len())
+    });
+    if !any {
+        return None;
+    }
+    let mut g = f.clone();
+    let mut added = false;
+    let mut b = 0;
+    while b < g.blocks.len() {
+        let at = g.blocks[b].insts.iter().position(is_flagger);
+        let Some(j) = at.filter(|&j| cyclic[b] && j + 1 < g.blocks[b].insts.len()) else {
+            b += 1;
+            continue;
+        };
+        let rest_insts = g.blocks[b].insts.split_off(j + 1);
+        let (rest, slow, fast) = (g.new_block(), g.new_block(), g.new_block());
+        cyclic.extend([cyclic[b], false, false]);
+        g.blocks[rest.0 as usize].insts = rest_insts;
+        let (saved, ran, not) = (
+            g.new_value(Repr::I8),
+            g.new_value(Repr::I8),
+            g.new_value(Repr::I8),
+        );
+        g.blocks[b]
+            .insts
+            .splice(j..j, [Inst::SlowRan { dst: saved }, Inst::SlowClear]);
+        g.blocks[b].insts.extend([
+            Inst::SlowRan { dst: ran },
+            Inst::BNot { dst: not, a: ran },
+            Inst::Branch {
+                cond: not,
+                then_: Box::new((fast, Args::new())),
+                else_: Box::new((slow, Args::new())),
+            },
+        ]);
+        // Not a branch on `saved`: the fast path is reached only when the call
+        // left the flag clear, so `saved` is what it held before.
+        g.blocks[fast.0 as usize].insts = vec![
+            Inst::SlowSet { value: saved },
+            Inst::Jump {
+                target: rest,
+                args: Args::new(),
+            },
+        ];
+        g.blocks[slow.0 as usize].insts = vec![Inst::Jump {
+            target: rest,
+            args: Args::new(),
+        }];
+        g.int_slow.insert(slow);
+        g.slow_checks.push(SlowCheck {
+            block: BlockId(b as u32),
+            fast,
+            slow,
+            saved,
+            cond: not,
+        });
+        g.cold.insert(slow);
+        if g.cold.contains(&BlockId(b as u32)) {
+            g.cold.insert(rest);
+        }
+        added = true;
+        b += 1;
+    }
+    added.then_some(g)
+}
+
+fn strip_checks(f: &mut Function, keep: impl Fn(BlockId) -> bool) {
+    for c in std::mem::take(&mut f.slow_checks) {
+        if keep(c.slow) {
+            f.slow_checks.push(c);
+            continue;
+        }
+        f.blocks[c.fast.0 as usize]
+            .insts
+            .retain(|i| !matches!(i, Inst::SlowSet { .. }));
+        let insts = &mut f.blocks[c.block.0 as usize].insts;
+        insts.retain(|i| {
+            !matches!(i, Inst::SlowRan { .. } | Inst::SlowClear)
+                && !matches!(i, Inst::BNot { dst, .. } if *dst == c.cond)
+        });
+        *insts.last_mut().unwrap() = Inst::Jump {
+            target: c.fast,
+            args: Args::new(),
+        };
+        f.int_slow.remove(&c.slow);
+    }
+}
+
+// Not a save and clear per call: it leaves a store in every iteration, since a
+// runtime call may read the flag. Not hoisted when any other call could raise
+// it unseen: that mark would be dropped or read by a later check.
+fn hoist_flag_save(f: &mut Function, flaggers: &FxHashSet<u32>, quiet: &FxHashSet<u32>) {
+    if f.slow_checks.is_empty() {
+        return;
+    }
+    let graph = graph_of(f);
+    if (0..graph.len() as u32).any(|b| graph.edges(b).contains(&0)) {
+        return;
+    }
+    let mut checked = vec![false; f.blocks.len()];
+    for c in &f.slow_checks {
+        checked[c.block.0 as usize] = true;
+    }
+    for (b, block) in f.blocks.iter().enumerate() {
+        let mut flagged = 0;
+        for inst in &block.insts {
+            match inst {
+                Inst::CallVtable { .. } | Inst::CallIndirect { .. } => return,
+                Inst::CallStatic { func, .. } if flaggers.contains(&func.0) => flagged += 1,
+                Inst::CallStatic { func, .. }
+                    if !quiet.contains(&func.0) && f.handoff != Some(*func) =>
+                {
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if flagged != checked[b] as usize {
+            return;
+        }
+    }
+    let saved = f.new_value(Repr::I8);
+    for c in std::mem::take(&mut f.slow_checks) {
+        f.blocks[c.block.0 as usize].insts.retain(|i| {
+            !matches!(i, Inst::SlowRan { dst } if *dst == c.saved) && !matches!(i, Inst::SlowClear)
+        });
+        f.blocks[c.fast.0 as usize]
+            .insts
+            .retain(|i| !matches!(i, Inst::SlowSet { .. }));
+    }
+    for block in &mut f.blocks {
+        let hands_off = block.insts.iter().any(|i| matches!(i, Inst::SlowMark));
+        if let (false, Some(last)) = (hands_off, block.insts.len().checked_sub(1)) {
+            if matches!(block.insts[last], Inst::Return { .. }) {
+                block.insts.insert(last, Inst::SlowSet { value: saved });
+            }
+        }
+    }
+    f.blocks[0]
+        .insts
+        .splice(0..0, [Inst::SlowRan { dst: saved }, Inst::SlowClear]);
 }
 
 // Not calls from slow code into the fast functions: a second caller costs a

@@ -137,7 +137,7 @@ b5:
   jump b4(v94)
 b6:
   v95 = const 24
-  v96 = const 64
+  v96 = const 70
   v97 = const class [0]
   v98 = call.runtime alloc(v95, v96, v97)
   site.set s9

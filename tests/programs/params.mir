@@ -106,7 +106,7 @@ b0:
   v77 = const nil
   v78 = const 0
   v79 = const 32
-  v80 = const 80
+  v80 = const 86
   v81 = const class [0, 1]
   v82 = call.runtime alloc(v79, v80, v81)
   site.set s13
@@ -118,7 +118,7 @@ b0:
   v86 = const nil
   v87 = const 2
   v88 = const 32
-  v89 = const 80
+  v89 = const 86
   v90 = const class [0, 1]
   v91 = call.runtime alloc(v88, v89, v90)
   site.set s14
@@ -131,7 +131,7 @@ b0:
   v96 = retag v95 fixnum
   v97 = const 3
   v98 = const 32
-  v99 = const 80
+  v99 = const 86
   v100 = const class [0, 1]
   v101 = call.runtime alloc(v98, v99, v100)
   site.set s15
@@ -146,7 +146,7 @@ b0:
   v108 = const nil
   v109 = const 0
   v110 = const 32
-  v111 = const 80
+  v111 = const 86
   v112 = const class [0, 1]
   v113 = call.runtime alloc(v110, v111, v112)
   site.set s16
@@ -162,7 +162,7 @@ b0:
   v121 = const nil
   v122 = const 0
   v123 = const 32
-  v124 = const 80
+  v124 = const 86
   v125 = const class [0, 1]
   v126 = call.runtime alloc(v123, v124, v125)
   site.set s17
@@ -808,7 +808,7 @@ b11:
 b12(v41: Tagged, v42: I8):
   v56 = const 3
   v57 = const 32
-  v58 = const 80
+  v58 = const 86
   v59 = const class [0, 1]
   v60 = call.runtime alloc(v57, v58, v59)
   site.set s0

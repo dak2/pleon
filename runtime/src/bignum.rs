@@ -17,6 +17,11 @@ pub struct RBignum {
     value: IBig,
 }
 
+// Not thread-local: generated code reads and writes it with plain accesses.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static pleon_rt_slow_ran: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
 #[inline]
 fn fixnum(word: u64) -> Option<i64> {
     (word & TAG_INT != 0).then_some(word as i64 >> 1)

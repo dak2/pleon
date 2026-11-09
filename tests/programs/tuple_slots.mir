@@ -610,7 +610,7 @@ b71:
   v430 = retag v429 fixnum
   v431 = tuple (v428, v430)
   v432 = const 32
-  v433 = const 96
+  v433 = const 102
   v434 = const class [0, 1]
   v435 = call.runtime alloc(v432, v433, v434)
   site.set s5

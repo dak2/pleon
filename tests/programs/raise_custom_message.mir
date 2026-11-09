@@ -6,7 +6,7 @@ b0:
   v3 = call.runtime str_lit(v2)
   v4 = const 1
   v5 = const 40
-  v6 = const 122
+  v6 = const 128
   v7 = const class [0, 1, 2]
   v8 = call.runtime alloc(v5, v6, v7)
   site.set s0

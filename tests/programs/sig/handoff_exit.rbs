@@ -1,0 +1,16 @@
+class HxAcc
+  attr_accessor step: Integer
+  def initialize: () -> void
+  def run: (Integer start, Integer n) -> Integer
+end
+
+class Object
+  def hx_bump: (Integer x) -> Integer
+  def hx_outer: (Integer n) -> Integer
+end
+
+class HxCell
+  attr_accessor v: Integer
+  def initialize: () -> void
+  def sq: () -> Integer
+end

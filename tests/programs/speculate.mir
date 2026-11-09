@@ -24,7 +24,7 @@ b5:
   jump b10
 b6:
   v8 = exc.class
-  v9 = const 130
+  v9 = const 136
   v10 = const 2
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
@@ -296,7 +296,7 @@ b16:
   v88 = call.runtime strbuf_finish(v87)
   v89 = const 1
   v90 = const 40
-  v91 = const 130
+  v91 = const 136
   v92 = const class [0, 1, 2]
   v93 = call.runtime alloc(v90, v91, v92)
   ivar.set v93, 16, v88
@@ -450,7 +450,7 @@ b16:
   v86 = call.runtime strbuf_finish(v85)
   v87 = const 1
   v88 = const 40
-  v89 = const 147
+  v89 = const 153
   v90 = const class [0, 1, 2]
   v91 = call.runtime alloc(v88, v89, v90)
   ivar.set v91, 16, v86
@@ -467,7 +467,7 @@ b20:
   unreachable
 b21:
   v93 = exc.class
-  v94 = const 116
+  v94 = const 122
   v95 = const 42
   v96 = isub.wrap v93, v94
   v97 = icmp.ult v96, v95

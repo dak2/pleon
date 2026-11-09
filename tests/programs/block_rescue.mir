@@ -88,7 +88,7 @@ b12(v38: Tagged, v39: I8):
   jump b18
 b13:
   v51 = exc.class
-  v52 = const 151
+  v52 = const 157
   v53 = const 1
   v54 = isub.wrap v51, v52
   v55 = icmp.ult v54, v53
@@ -673,7 +673,7 @@ b0(v0: Ptr):
   v1 = const "in lambda"
   v3 = const 1
   v4 = const 40
-  v5 = const 147
+  v5 = const 153
   v6 = const class [0, 1, 2]
   v7 = call.runtime alloc(v4, v5, v6)
   ivar.set v7, 16, v1
@@ -686,7 +686,7 @@ b2:
   unreachable
 b3:
   v9 = exc.class
-  v10 = const 116
+  v10 = const 122
   v11 = const 42
   v12 = isub.wrap v9, v10
   v13 = icmp.ult v12, v11
