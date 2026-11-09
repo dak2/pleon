@@ -684,19 +684,32 @@ fn fixnum_loads_mir() -> &'static str {
 }
 
 fn build_fixnum_loads_mir() -> String {
-    let dir = std::env::temp_dir().join(format!("pleon-fold-{}", std::process::id()));
+    promote_mir("fixnum_loads", "loads")
+}
+
+fn speculate_defs_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("speculate_defs", "defs"))
+}
+
+fn promote_mir(test: &str, entry: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{test}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("sig")).unwrap();
-    std::fs::copy("tests/promote/fixnum_loads.rb", dir.join("loads.rb")).unwrap();
     std::fs::copy(
-        "tests/promote/sig/fixnum_loads.rbs",
-        dir.join("sig/fixnum_loads.rbs"),
+        format!("tests/promote/{test}.rb"),
+        dir.join(format!("{entry}.rb")),
+    )
+    .unwrap();
+    std::fs::copy(
+        format!("tests/promote/sig/{test}.rbs"),
+        dir.join(format!("sig/{test}.rbs")),
     )
     .unwrap();
     let out = pleon()
         .current_dir(&dir)
         .args([
             "build",
-            "loads.rb",
+            &format!("{entry}.rb"),
             "--int-overflow",
             "promote",
             "--release",
@@ -706,7 +719,7 @@ fn build_fixnum_loads_mir() -> String {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let mir = read(dir.join("loads.mir"));
+    let mir = read(dir.join(format!("{entry}.mir")));
     std::fs::remove_dir_all(&dir).unwrap();
     mir
 }
@@ -1041,4 +1054,15 @@ fn struct_and_data_classes() {
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn promote_speculates_a_top_level_def_that_takes_an_array_without_a_loop() {
+    let mir = speculate_defs_mir();
+    for name in ["sd_next", "sd_sum"] {
+        assert!(
+            mir.contains(&format!("fn _PLEONcont$Object.I.{name} ")),
+            "{name}: {mir}"
+        );
+    }
 }

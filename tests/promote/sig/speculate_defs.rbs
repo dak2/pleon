@@ -1,0 +1,4 @@
+class Object
+  def sd_next: (Array[Integer] cells, Integer i) -> Integer
+  def sd_sum: (Array[Integer] cells, Integer n) -> Integer
+end

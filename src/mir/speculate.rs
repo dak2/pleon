@@ -102,7 +102,7 @@ fn grows(f: &Function, dom: &Dominators) -> bool {
 // once LLVM inlines it into a loop, where handing over `self` would make the
 // caller's object escape. Top-level code is never inlined, so any loop counts.
 fn worth_it(f: &Function, dom: &Dominators) -> bool {
-    let unit = f.name.starts_with(crate::codegen::UNIT_PREFIX);
+    let unit = unit(f);
     f.blocks.iter().enumerate().any(|(i, b)| {
         (b.insts.iter().flat_map(|inst| inst.successors())).any(|(h, _)| {
             dom.dominates(h.0, i as u32)
@@ -111,6 +111,18 @@ fn worth_it(f: &Function, dom: &Dominators) -> bool {
                         .any(|&p| f.repr(p) == Repr::Tagged && !f.fixnums.contains(&p)))
         })
     })
+}
+
+fn unit(f: &Function) -> bool {
+    f.name.starts_with(crate::codegen::UNIT_PREFIX)
+}
+
+// Not only loops' slow paths: a top-level `def` hands any pointer to `f$cont`,
+// which the slow path already roots in its GC frame, so speculating costs no
+// escape; and a loopless `cell_get` is inlined into its caller's loop, where
+// its slow path would merge back.
+fn top_level_def(f: &Function) -> bool {
+    f.name.starts_with(crate::codegen::TOP_LEVEL_DEF_PREFIX)
 }
 
 fn dummy(f: &mut Function, block: usize, repr: Repr) -> Value {
@@ -724,6 +736,7 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
             continue;
         }
+        let top_level = top_level_def(f);
         let graph = graph_of(f);
         let order = super::reverse_postorder(&graph);
         let mut slow = reachable_slow(f, &order);
@@ -747,7 +760,7 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         // Not in a function that is not recursive: once LLVM inlines it, a
         // param test it cannot fold hides constant args from its range proofs.
         let entered = recursive && !entry.is_empty();
-        if !entered {
+        if !entered && !top_level {
             let cyclic = cyclic_blocks(&graph);
             slow.retain(|&b| cyclic[b as usize]);
             if slow.is_empty() {
@@ -767,7 +780,7 @@ pub fn speculate(funcs: &mut Vec<Function>) {
             } => ins.binary_search_by_key(&d.0, |v| v.0).is_ok(),
             _ => false,
         });
-        let objects = ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
+        let objects = !top_level && ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
         if fresh || !worth_it(f, &dom) && (objects || recursive && !entered) {
             continue;
         }
