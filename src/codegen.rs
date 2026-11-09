@@ -53,7 +53,7 @@ pub fn method_symbol(class: &str, method: &str, singleton: bool) -> String {
     format!("_PLEON{}.{}.{}", escape(class), sep, escape(method))
 }
 
-const UNIT_PREFIX: &str = "_PLEONunit$";
+pub(crate) const UNIT_PREFIX: &str = "_PLEONunit$";
 
 const MEMORY_NONE: u64 = 0;
 const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
