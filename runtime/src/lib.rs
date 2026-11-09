@@ -124,6 +124,8 @@ pub use trace::NativeFrame;
 
 mod inspect;
 
+mod bignum;
+
 mod string;
 
 pub mod kernel;
@@ -145,6 +147,13 @@ const STDOUT_CAP: usize = 8192;
 struct Stdout {
     buf: [u8; STDOUT_CAP],
     len: usize,
+}
+
+impl core::fmt::Write for Stdout {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.write_all(s.as_bytes());
+        Ok(())
+    }
 }
 
 impl Stdout {
@@ -1073,6 +1082,10 @@ unsafe fn puts_tagged(out: &mut Stdout, value: u64) {
             // SAFETY: the word is a live object of a printable member.
             unsafe {
                 match (*obj).class_id {
+                    CLASS_INTEGER if bignum::is_big(obj) => {
+                        bignum::write_decimal_to(out, v);
+                        out.write_all(b"\n");
+                    }
                     CLASS_INTEGER => write_i64_line(out, (*obj.cast::<RInteger>()).value),
                     CLASS_FLOAT => write_f64_line(out, (*obj.cast::<RFloat>()).value),
                     CLASS_STRING | CLASS_SYMBOL => out.write_line(RString::bytes(obj.cast())),

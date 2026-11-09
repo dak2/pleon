@@ -477,6 +477,7 @@ unsafe fn owned_bytes(obj: *mut Header) -> usize {
             }
             CLASS_HASH => crate::hash::owned_bytes(obj.cast()),
             CLASS_STRING => (*obj.cast::<crate::RString>()).cap,
+            CLASS_INTEGER if crate::bignum::is_big(obj) => crate::bignum::owned_bytes(obj),
             _ => 0,
         }
     }
@@ -499,6 +500,9 @@ unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
         }
         if (*obj).class_id == CLASS_STRING {
             crate::string::free(obj.cast());
+        }
+        if crate::bignum::is_big(obj) {
+            crate::bignum::drop_big(obj);
         }
         // Not left as is under stress: a use after free then reads garbage
         // and fails the test instead of passing by luck.

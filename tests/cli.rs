@@ -107,6 +107,9 @@ fn every_expected_file_has_a_source() {
         assert_no_orphans("tests/programs", ext);
     }
     assert_no_orphans("tests/diagnostics", "stderr");
+    for ext in ["stdout", "stderr"] {
+        assert_no_orphans("tests/promote", ext);
+    }
 }
 
 // Not compared past stdout: these raise where Ruby goes on, since Integer
@@ -201,6 +204,95 @@ fn run_prints_what_snapshots_say() {
                 rel(&rb)
             );
         }
+    }
+}
+
+fn pleon_promote(rb: &Path, mode: Mode) -> Output {
+    let mut cmd = pleon();
+    cmd.args(["run", "--int-overflow", "promote"]);
+    if mode.release {
+        cmd.arg("--release");
+    }
+    if mode.gc_stress {
+        cmd.env("PLEON_GC_STRESS", "1");
+    }
+    cmd.arg(rel(rb)).output().unwrap()
+}
+
+const PROMOTE_UNSUPPORTED: &str = "is not supported with `int-overflow = \"promote\"` yet";
+
+#[test]
+fn promote_prints_what_ruby_prints() {
+    for rb in files("tests/promote", "rb") {
+        if let Ok(stderr) = std::fs::read_to_string(rb.with_extension("stderr")) {
+            let out = pleon()
+                .args(["check", "--int-overflow", "promote"])
+                .arg(rel(&rb))
+                .output()
+                .unwrap();
+            assert_eq!((text(&out.stderr), out.status.code()), (stderr, Some(1)));
+            continue;
+        }
+        let stdout = read(rb.with_extension("stdout"));
+        for mode in MODES {
+            let out = pleon_promote(&rb, mode);
+            assert_eq!(
+                (text(&out.stdout), text(&out.stderr), out.status.code()),
+                (stdout.clone(), String::new(), Some(0)),
+                "{} {mode:?}",
+                rel(&rb)
+            );
+        }
+    }
+}
+
+#[test]
+fn promote_snapshots_match_ruby() {
+    let version = Command::new("ruby").arg("--version").output();
+    if !version.is_ok_and(|v| text(&v.stdout).starts_with(RUBY)) {
+        assert!(std::env::var_os("CI").is_none(), "{RUBY} is required in CI");
+        return;
+    }
+    for rb in files("tests/promote", "rb") {
+        let Ok(stdout) = std::fs::read_to_string(rb.with_extension("stdout")) else {
+            continue;
+        };
+        let out = Command::new("ruby")
+            .current_dir(root())
+            .arg(rel(&rb))
+            .output()
+            .unwrap();
+        assert_eq!(text(&out.stdout), stdout, "{}", rel(&rb));
+    }
+}
+
+// Not compared with Ruby: a program promote accepts must print what its
+// snapshot says, and one it rejects must fail only for promote.
+#[test]
+fn programs_under_promote_run_or_are_rejected() {
+    let root_prefix = format!("{}/", root().display());
+    let mode = MODES[0];
+    for rb in files("tests/programs", "rb") {
+        let out = pleon_promote(&rb, mode);
+        let err = text(&out.stderr).replace(&root_prefix, "");
+        let rejected = out.status.code() == Some(1)
+            && out.stdout.is_empty()
+            && !err.is_empty()
+            && err.lines().all(|l| l.contains(PROMOTE_UNSUPPORTED));
+        if rejected {
+            continue;
+        }
+        let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
+        assert_eq!(
+            (text(&out.stdout), err, out.status.code()),
+            (
+                read(rb.with_extension("stdout")),
+                stderr.clone().unwrap_or_default(),
+                Some(exit_code(&rb, stderr.is_some()))
+            ),
+            "{}",
+            rel(&rb)
+        );
     }
 }
 
@@ -581,6 +673,36 @@ fn build_emits_mir_and_llvm_ir() {
         assert!(read(dir.join(file)).contains(needle), "{kind}");
     }
     assert!(!dir.join("sum").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn int_overflow_flag_overrides_the_manifest() {
+    let dir = std::env::temp_dir().join(format!("pleon-int-overflow-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("big.rb"), "puts 4611686018427387903 * 4\n").unwrap();
+    let run = |manifest: Option<&str>, flag: Option<&str>| {
+        let toml = dir.join("pleon.toml");
+        match manifest {
+            Some(m) => {
+                std::fs::write(&toml, format!("[package]\nint-overflow = \"{m}\"\n")).unwrap()
+            }
+            None => drop(std::fs::remove_file(&toml)),
+        }
+        let mut cmd = pleon();
+        cmd.current_dir(&dir).args(["run", "big.rb"]);
+        if let Some(f) = flag {
+            cmd.args(["--int-overflow", f]);
+        }
+        let out = cmd.output().unwrap();
+        (text(&out.stdout), out.status.code())
+    };
+    let promoted = ("18446744073709551612\n".to_string(), Some(0));
+    let raised = (String::new(), Some(1));
+    assert_eq!(run(None, None), raised);
+    assert_eq!(run(Some("promote"), None), promoted);
+    assert_eq!(run(Some("promote"), Some("raise")), raised);
+    assert_eq!(run(Some("raise"), Some("promote")), promoted);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
