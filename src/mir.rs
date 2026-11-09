@@ -1913,6 +1913,8 @@ pub struct Function {
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
     pub int_slow: FxHashSet<BlockId>,
+    // Not checked here: the entry that calls this body has tested them.
+    pub assume_fixnum: Vec<Value>,
     // Not optimized or inlined: it runs only after an Integer leaves the fixnum range.
     pub cont: bool,
     pub quiet_callees: Arc<[bool]>,

@@ -56,3 +56,26 @@ end
 p sp_rescue(10)
 p sp_nested(40)
 p sp_mul(50)
+
+def sp_tak(x, y, z)
+  if y < x
+    sp_tak(sp_tak(x - 1, y, z), sp_tak(y - 1, z, x), sp_tak(z - 1, x, y))
+  else
+    z
+  end
+end
+
+def sp_fib(n)
+  n < 2 ? n : sp_fib(n - 1) + sp_fib(n - 2)
+end
+
+def sp_fact(n)
+  n < 2 ? 1 : n * sp_fact(n - 1)
+end
+
+p sp_tak(12, 6, 0)
+p sp_tak(4611686018427387906, 4611686018427387904, 4611686018427387903)
+p sp_fib(20)
+p sp_fib(4611686018427387904 - 4611686018427387900)
+p sp_fact(25)
+p sp_fib(-3)

@@ -157,6 +157,321 @@ fn slow_only(f: &Function) -> Function {
     }
 }
 
+fn live_blocks(f: &Function) -> Vec<bool> {
+    let mut reach = vec![false; f.blocks.len()];
+    f.reverse_postorder()
+        .into_iter()
+        .for_each(|b| reach[b as usize] = true);
+    reach
+}
+
+fn plain(r: Repr) -> bool {
+    matches!(
+        r,
+        Repr::I64 | Repr::I8 | Repr::F64 | Repr::Ptr | Repr::Tagged
+    )
+}
+
+fn transfer(
+    f: &mut Function,
+    s: usize,
+    k: usize,
+    func: FuncId,
+    ins: &[Value],
+    live: &super::ValueSet,
+) {
+    f.blocks[s] = Block::default();
+    let kv = f.new_value(Repr::I64);
+    f.blocks[s].insts.push(Inst::ConstInt {
+        dst: kv,
+        val: k as i64,
+    });
+    let mut args: Args = smallvec![kv];
+    for &v in ins {
+        let a = match live.contains(v.0) {
+            true => v,
+            false => dummy(f, s, f.repr(v)),
+        };
+        args.push(a);
+    }
+    let dst = f.ret.map(|r| f.new_value(r));
+    f.blocks[s].insts.extend([
+        Inst::SetSite { site: SiteId::NONE },
+        Inst::CallStatic { dst, func, args },
+        Inst::Return { value: dst },
+    ]);
+}
+
+// Not the guards in the body: a recursive call whose args are proven fixnums
+// would test them again on every call. The body becomes `_PLEONfix$f`, which
+// assumes them; `f` keeps the ABI, tests them and calls it, or `f$cont` at
+// its entry when one is a Bignum.
+fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[Value]) {
+    let mut body = std::mem::take(&mut funcs[fi]);
+    for &v in guards.iter().filter(|v| !entry.contains(v)) {
+        guard(&mut body, v);
+    }
+    let live_b = live_blocks(&body);
+    let mut slow: Vec<u32> = (body.int_slow.iter())
+        .map(|b| b.0)
+        .filter(|&b| live_b[b as usize] && body.blocks[b as usize].params.is_empty())
+        .collect();
+    slow.sort_unstable();
+    let (g, live, mut ins) = hand_over(&body, &slow);
+    ins.extend(body.params().iter().copied());
+    ins.sort_unstable_by_key(|v| v.0);
+    ins.dedup();
+    let mut entries = vec![0];
+    entries.extend(&slow);
+    let cont = match ins.iter().all(|&v| plain(body.repr(v))) {
+        true => continuation(&g, &entries, &live, &ins),
+        false => None,
+    };
+    let Some(cont) = cont else {
+        funcs[fi] = body;
+        return;
+    };
+    let (fix, cont_id) = (FuncId(funcs.len() as u32), FuncId(funcs.len() as u32 + 1));
+    for (k, &s) in slow.iter().enumerate() {
+        transfer(
+            &mut body,
+            s as usize,
+            k + 1,
+            cont_id,
+            &ins,
+            &live[s as usize],
+        );
+    }
+    let name = body.name.clone();
+    body.name = format!("_PLEONfix${}", name.trim_start_matches("_PLEON"));
+    body.assume_fixnum = entry.to_vec();
+    body.eliminate_checks();
+    let params = body.params().to_vec();
+    let at: Vec<usize> = (params.iter().enumerate())
+        .filter(|(_, p)| entry.contains(p))
+        .map(|(i, _)| i)
+        .collect();
+    for inst in body.blocks.iter_mut().flat_map(|b| &mut b.insts) {
+        if let Inst::CallStatic { func, args, .. } = inst
+            && func.0 as usize == fi
+            && at
+                .iter()
+                .all(|&i| args.get(i).is_some_and(|a| body.fixnums.contains(a)))
+        {
+            *func = fix;
+        }
+    }
+
+    let mut w = Function::new(name);
+    w.ret = body.ret;
+    w.rescue = body.rescue;
+    w.quiet_callees = body.quiet_callees.clone();
+    let wp: Vec<Value> = params.iter().map(|&p| w.param(body.repr(p))).collect();
+    let fail = w.new_block();
+    let mut cur = 0usize;
+    for &i in &at {
+        let next = w.new_block();
+        let word = w.new_value(Repr::I64);
+        let one = w.new_value(Repr::I64);
+        let low = w.new_value(Repr::I64);
+        let zero = w.new_value(Repr::I64);
+        let ok = w.new_value(Repr::I8);
+        w.blocks[cur].insts.extend([
+            Inst::Retag {
+                dst: word,
+                val: wp[i],
+            },
+            Inst::ConstInt { dst: one, val: 1 },
+            Inst::IBit {
+                dst: low,
+                op: BitOp::And,
+                a: word,
+                b: one,
+            },
+            Inst::ConstInt { dst: zero, val: 0 },
+            Inst::ICmp {
+                dst: ok,
+                op: CmpOp::Ne,
+                a: low,
+                b: zero,
+            },
+            Inst::Branch {
+                cond: ok,
+                then_: Box::new((next, Args::new())),
+                else_: Box::new((fail, Args::new())),
+            },
+        ]);
+        cur = next.0 as usize;
+    }
+    w.cold.insert(fail);
+    let ret = |w: &mut Function, block: usize, func: FuncId, args: Args| {
+        let dst = w.ret.map(|r| w.new_value(r));
+        w.blocks[block].insts.extend([
+            Inst::SetSite { site: SiteId::NONE },
+            Inst::CallStatic { dst, func, args },
+            Inst::Return { value: dst },
+        ]);
+    };
+    ret(&mut w, cur, fix, wp.iter().copied().collect());
+    let kv = w.new_value(Repr::I64);
+    w.blocks[fail.0 as usize]
+        .insts
+        .push(Inst::ConstInt { dst: kv, val: 0 });
+    let mut args: Args = smallvec![kv];
+    for &v in &ins {
+        let a = match params.iter().position(|&p| p == v) {
+            Some(i) => wp[i],
+            None => dummy(&mut w, fail.0 as usize, body.repr(v)),
+        };
+        args.push(a);
+    }
+    ret(&mut w, fail.0 as usize, cont_id, args);
+    funcs[fi] = w;
+    funcs.push(body);
+    funcs.push(cont);
+}
+
+fn hand_over(f: &Function, slow: &[u32]) -> (Function, Vec<super::ValueSet>, Vec<Value>) {
+    let g = slow_only(f);
+    let live = g.live_ins();
+    let mut ins: Vec<Value> = (slow.iter())
+        .flat_map(|&s| live[s as usize].iter().map(Value))
+        .collect();
+    ins.sort_unstable_by_key(|v| v.0);
+    ins.dedup();
+    (g, live, ins)
+}
+
+// Not every Integer: a param or a recursive call's result tested once where
+// it is defined stays a fixnum after, so it needs no root and no test per use.
+// A result passed on as a tested param is tested where it is made, so it is
+// not rooted across the calls that follow.
+// A nil-tested value is left alone: it would leave for `f$cont` on every nil.
+fn entry_guards(f: &Function, fi: usize) -> Vec<Value> {
+    let defs: FxHashMap<Value, &Inst> = (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| Some((i.dst()?, i)))
+        .collect();
+    let mut tested: Vec<Value> = (f.blocks.iter())
+        .filter_map(|b| match b.insts.last() {
+            Some(Inst::Branch { cond, .. }) => super::ranges::fixnum_test(&defs, *cond),
+            _ => None,
+        })
+        .flatten()
+        .filter(|&v| f.repr(v) == Repr::Tagged)
+        .collect();
+    tested.sort_unstable_by_key(|v| v.0);
+    tested.dedup();
+    let nil_tested = |v: Value| {
+        (f.blocks.iter())
+            .flat_map(|b| &b.insts)
+            .any(|i| matches!(i, Inst::IsNil { val, .. } | Inst::Test { val, .. } if *val == v))
+    };
+    let from_entry = |v: Value| {
+        f.params().contains(&v)
+            || matches!(defs.get(&v), Some(&&Inst::CallStatic { func, .. }) if func.0 as usize == fi)
+    };
+    let mut out: Vec<Value> = (tested.into_iter())
+        .filter(|&v| from_entry(v) && !nil_tested(v))
+        .collect();
+    let params = f.params();
+    let guarded: Vec<usize> = (params.iter().enumerate())
+        .filter(|(_, p)| out.contains(p))
+        .map(|(i, _)| i)
+        .collect();
+    for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        if let Inst::CallStatic { func, args, .. } = inst
+            && func.0 as usize == fi
+        {
+            for &i in &guarded {
+                if let Some(&a) = args.get(i)
+                    && from_entry(a)
+                    && !params.contains(&a)
+                    && !out.contains(&a)
+                    && !nil_tested(a)
+                {
+                    out.push(a);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn guard(f: &mut Function, v: Value) {
+    let (b, split) = match f.params().contains(&v) {
+        true => (0, 0),
+        false => {
+            let Some(at) = f.blocks.iter().enumerate().find_map(|(b, blk)| {
+                let j = blk.insts.iter().position(|i| i.dst() == Some(v))?;
+                Some((b, j + 1))
+            }) else {
+                return;
+            };
+            at
+        }
+    };
+    let rest = f.blocks[b].insts.split_off(split);
+    let (r, slow) = (f.new_block(), f.new_block());
+    let word = f.new_value(Repr::I64);
+    let one = f.new_value(Repr::I64);
+    let low = f.new_value(Repr::I64);
+    let zero = f.new_value(Repr::I64);
+    let fix = f.new_value(Repr::I8);
+    f.blocks[b].insts.extend([
+        Inst::Retag { dst: word, val: v },
+        Inst::ConstInt { dst: one, val: 1 },
+        Inst::IBit {
+            dst: low,
+            op: BitOp::And,
+            a: word,
+            b: one,
+        },
+        Inst::ConstInt { dst: zero, val: 0 },
+        Inst::ICmp {
+            dst: fix,
+            op: CmpOp::Ne,
+            a: low,
+            b: zero,
+        },
+        Inst::Branch {
+            cond: fix,
+            then_: Box::new((r, Args::new())),
+            else_: Box::new((slow, Args::new())),
+        },
+    ]);
+    f.blocks[slow.0 as usize].insts.push(Inst::Jump {
+        target: r,
+        args: Args::new(),
+    });
+    f.int_slow.insert(slow);
+    f.cold.insert(slow);
+    let (w, fixnum) = (f.new_value(Repr::I64), f.new_value(Repr::Tagged));
+    let mut insts = vec![
+        Inst::Retag { dst: w, val: v },
+        Inst::Retag {
+            dst: fixnum,
+            val: w,
+        },
+    ];
+    insts.extend(rest);
+    f.blocks[r.0 as usize].insts = insts;
+    for (i, blk) in f.blocks.iter_mut().enumerate() {
+        let skip = match i {
+            _ if i == b => blk.insts.len(),
+            _ if i == r.0 as usize => 1,
+            _ => 0,
+        };
+        for inst in blk.insts.iter_mut().skip(skip) {
+            inst.for_each_use_mut(|u| {
+                if *u == v {
+                    *u = fixnum;
+                }
+            });
+        }
+    }
+}
+
 // Not one continuation per slow block: each would copy the rest of the function.
 fn continuation(
     f: &Function,
@@ -308,7 +623,8 @@ fn continuation(
     }
     let mut at = 0usize;
     for (k, &s) in slow.iter().enumerate() {
-        let args: Option<Args> = (outer[s as usize].iter())
+        let args: Option<Args> = (f.blocks[s as usize].params.iter())
+            .chain(&outer[s as usize])
             .map(|v| entry_env.get(v).copied())
             .collect();
         let args = args?;
@@ -370,14 +686,7 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         if grows(f, &dom) {
             continue;
         }
-        let g = slow_only(f);
-        let live = g.live_ins();
-        let mut ins: Vec<Value> = slow
-            .iter()
-            .flat_map(|&s| live[s as usize].iter().map(Value))
-            .collect();
-        ins.sort_unstable_by_key(|v| v.0);
-        ins.dedup();
+        let (_, _, ins) = hand_over(f, &slow);
         // Not handed over: an object allocated here would escape into the
         // continuation's arguments, and LLVM could no longer remove it.
         let fresh = (f.blocks.iter()).flat_map(|b| &b.insts).any(|i| match i {
@@ -389,18 +698,34 @@ pub fn speculate(funcs: &mut Vec<Function>) {
             _ => false,
         });
         let objects = ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
-        let recursive = (f.blocks.iter())
-            .flat_map(|b| &b.insts)
-            .any(|i| matches!(i, Inst::CallStatic { func, .. } if func.0 as usize == fi));
-        if fresh || !carries_int(f, &dom) && (objects || recursive) {
+        if fresh || !carries_int(f, &dom) && objects {
             continue;
         }
-        let plain = |r: Repr| {
-            matches!(
-                r,
-                Repr::I64 | Repr::I8 | Repr::F64 | Repr::Ptr | Repr::Tagged
-            )
-        };
+        if !ins.iter().all(|&v| plain(f.repr(v))) {
+            continue;
+        }
+        let guards = entry_guards(&funcs[fi], fi);
+        let entry: Vec<Value> = (guards.iter().copied())
+            .filter(|v| funcs[fi].params().contains(v))
+            .collect();
+        let recursive = (funcs[fi].blocks.iter())
+            .flat_map(|b| &b.insts)
+            .any(|i| matches!(i, Inst::CallStatic { func, .. } if func.0 as usize == fi));
+        // Not in a function that is not recursive: once LLVM inlines it, a
+        // param test it cannot fold hides constant args from its range proofs.
+        if recursive && !entry.is_empty() {
+            specialize(funcs, fi, &entry, &guards);
+            continue;
+        }
+
+        let f = &funcs[fi];
+        let live_b = live_blocks(f);
+        let mut slow: Vec<u32> = (f.int_slow.iter())
+            .map(|b| b.0)
+            .filter(|&b| live_b[b as usize] && f.blocks[b as usize].params.is_empty())
+            .collect();
+        slow.sort_unstable();
+        let (g, live, ins) = hand_over(f, &slow);
         if !ins.iter().all(|&v| plain(f.repr(v))) {
             continue;
         }
@@ -409,29 +734,8 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         };
         let func = FuncId(funcs.len() as u32);
         let f = &mut funcs[fi];
-        let ret = f.ret;
         for (k, &s) in slow.iter().enumerate() {
-            let s = s as usize;
-            f.blocks[s] = Block::default();
-            let kv = f.new_value(Repr::I64);
-            f.blocks[s].insts.push(Inst::ConstInt {
-                dst: kv,
-                val: k as i64,
-            });
-            let mut args: Args = smallvec![kv];
-            for &v in &ins {
-                let a = match live[s].contains(v.0) {
-                    true => v,
-                    false => dummy(f, s, f.repr(v)),
-                };
-                args.push(a);
-            }
-            let dst = ret.map(|r| f.new_value(r));
-            f.blocks[s].insts.extend([
-                Inst::SetSite { site: SiteId::NONE },
-                Inst::CallStatic { dst, func, args },
-                Inst::Return { value: dst },
-            ]);
+            transfer(f, s as usize, k, func, &ins, &live[s as usize]);
         }
         f.eliminate_checks();
         funcs.push(cont);
