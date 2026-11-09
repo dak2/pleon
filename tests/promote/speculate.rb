@@ -1,0 +1,58 @@
+def sp_cross(n)
+  x = 4611686018427387900
+  i = 0
+  while i < n
+    x = x + 1
+    i += 1
+  end
+  raise ArgumentError, "x=#{x}" if x > 4611686018427387905
+  x
+end
+
+def sp_rescue(n)
+  s = 4611686018427387900
+  begin
+    n.times { |i| s = s + i }
+    raise "big #{s}" if s > 4611686018427387903
+  rescue => e
+    puts e.message
+  ensure
+    puts "ensure #{s}"
+  end
+  s
+end
+
+def sp_nested(n)
+  t = 0
+  a = 0
+  while a < n
+    b = 0
+    while b < n
+      t = t + 4611686018427387
+      b += 1
+    end
+    a += 1
+  end
+  t
+end
+
+def sp_mul(k)
+  q = 1
+  j = 0
+  while j < k
+    q = q * 3
+    j += 1
+  end
+  q
+end
+
+p sp_cross(3)
+begin
+  sp_cross(10)
+rescue ArgumentError => e
+  puts e.message
+  puts e.backtrace
+end
+p sp_rescue(10)
+p sp_nested(40)
+p sp_mul(50)
