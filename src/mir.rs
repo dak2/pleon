@@ -1955,6 +1955,9 @@ pub struct Function {
     pub assume_fixnum: Vec<Value>,
     // Not inlined: it runs only after an Integer leaves the fixnum range.
     pub cont: bool,
+    // Not an escape: what is handed to this function never comes back.
+    pub handoff: Option<FuncId>,
+    pub handoff_blocks: FxHashSet<BlockId>,
     pub quiet_callees: Arc<[bool]>,
     int_joins: Vec<BlockId>,
     below_facts: Vec<BelowFact>,
@@ -3145,6 +3148,9 @@ impl Function {
             }
             if self.cold.contains(&block) {
                 self.cold.insert(copy);
+            }
+            if self.handoff_blocks.contains(&block) {
+                self.handoff_blocks.insert(copy);
             }
             match &mut self.blocks[p].insts[i] {
                 Inst::Jump { target, args } => {

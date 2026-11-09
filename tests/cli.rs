@@ -693,7 +693,11 @@ fn speculate_defs_mir() -> &'static str {
 }
 
 fn promote_mir(test: &str, entry: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("pleon-{test}-{}", std::process::id()));
+    mir_with(test, entry, "promote")
+}
+
+fn mir_with(test: &str, entry: &str, overflow: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{test}-{overflow}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("sig")).unwrap();
     std::fs::copy(
         format!("tests/promote/{test}.rb"),
@@ -711,7 +715,7 @@ fn promote_mir(test: &str, entry: &str) -> String {
             "build",
             &format!("{entry}.rb"),
             "--int-overflow",
-            "promote",
+            overflow,
             "--release",
             "--emit",
             "mir",
@@ -727,6 +731,74 @@ fn promote_mir(test: &str, entry: &str) -> String {
 fn mir_fn<'a>(mir: &'a str, name: &str) -> &'a str {
     let body = mir.split(&format!("fn {name} ")).nth(1).unwrap();
     body.split("\nfn ").next().unwrap()
+}
+
+fn fixnum_arrays_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("fixnum_arrays", "arrays"))
+}
+
+fn fixnum_gets(mir: &str, name: &str) -> usize {
+    (mir_fn(mir, name).lines())
+        .filter(|l| l.contains("= array.get ") && l.ends_with(" fixnum"))
+        .count()
+}
+
+#[test]
+fn promote_treats_loads_from_a_local_fixnum_array_as_fixnums() {
+    let mir = fixnum_arrays_mir();
+    let body = mir_fn(mir, "_PLEONObject.I.fa_const");
+    assert_eq!(fixnum_gets(mir, "_PLEONObject.I.fa_const"), 1, "{body}");
+    let load = body.split("array.get").nth(1).unwrap();
+    let tested = load.split("\nb").next().unwrap();
+    assert!(
+        tested.contains("\n  jump ") && !tested.contains("\n  br "),
+        "{tested}"
+    );
+}
+
+#[test]
+fn promote_treats_loads_in_nested_times_loops_as_fixnums_despite_the_hand_off() {
+    let mir = fixnum_arrays_mir();
+    let name = "_PLEONunit$arrays$2e$rb";
+    assert!(fixnum_gets(mir, name) > 0, "{}", mir_fn(mir, name));
+}
+
+#[test]
+fn promote_drops_the_tag_test_of_a_loaded_fixnum_in_an_inner_times_loop() {
+    let mir = promote_mir("fixnum_times", "times");
+    let body = mir_fn(&mir, "_PLEONObject.I.ft_sum");
+    let slow: Vec<&str> = (body.split("\nb").skip(1))
+        .filter(|b| b.contains("= call f"))
+        .filter_map(|b| b.split([':', '(']).next())
+        .collect();
+    assert!(!slow.is_empty(), "{body}");
+    let branches_to_slow = body.lines().any(|l| {
+        l.trim_start().starts_with("br ")
+            && slow
+                .iter()
+                .any(|s| l.ends_with(&format!(", b{s}")) || l.contains(&format!(", b{s},")))
+    });
+    assert!(!branches_to_slow, "{body}");
+}
+
+#[test]
+fn promote_keeps_loads_from_arrays_that_may_hold_more_than_fixnums_tagged() {
+    let mir = fixnum_arrays_mir();
+    for name in [
+        "mixed", "passed", "aliased", "closure", "padded", "nilable", "returned",
+    ] {
+        let name = format!("_PLEONObject.I.fa_{name}");
+        let body = mir_fn(mir, &name);
+        assert_eq!(fixnum_gets(mir, &name), 0, "{body}");
+    }
+}
+
+#[test]
+fn raise_keeps_loads_from_tagged_arrays_unproven() {
+    let mir = mir_with("fixnum_arrays", "arrays", "raise");
+    let loads = mir.lines().filter(|l| l.contains("= array.get "));
+    assert!(loads.clone().count() > 0 && loads.filter(|l| l.ends_with(" fixnum")).count() == 0);
 }
 
 #[test]

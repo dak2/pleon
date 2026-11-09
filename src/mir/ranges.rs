@@ -1,6 +1,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
+use pleon_abi::ELEM_TAGGED;
+
 use super::{BitOp, Boxed, CmpOp, Dominators, Function, Graph, Inst, RuntimeFn, Value};
 use crate::types::Repr;
 
@@ -262,6 +264,116 @@ pub(super) fn fixnum_test(
     (one && !out.is_empty()).then_some(out)
 }
 
+// Not an array passed to another function: a callee may store a Bignum.
+fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
+    if !crate::types::int_promote() {
+        return (FxHashSet::default(), Vec::new());
+    }
+    let news: Vec<(Value, Value)> = (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| match *i {
+            Inst::CallRuntime {
+                dst: Some(d),
+                func: RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity,
+                ref args,
+            } => Some((d, *args.get(1)?)),
+            _ => None,
+        })
+        .collect();
+    if news.is_empty() {
+        return (FxHashSet::default(), Vec::new());
+    }
+    let mut consts: FxHashMap<Value, i64> = FxHashMap::default();
+    let mut via: FxHashMap<Value, Value> = FxHashMap::default();
+    for i in f.blocks.iter().flat_map(|b| &b.insts) {
+        match *i {
+            Inst::ConstInt { dst, val } => {
+                consts.insert(dst, val);
+            }
+            Inst::ArrayData { dst, arr } => {
+                via.insert(dst, arr);
+            }
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::ArraySlot,
+                ref args,
+            } => {
+                if let Some(&arr) = args.first() {
+                    via.insert(dst, arr);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut cands: FxHashSet<Value> = (news.iter())
+        .filter(|(_, k)| consts.get(k) == Some(&i64::from(ELEM_TAGGED)))
+        .map(|&(d, _)| d)
+        .collect();
+    if cands.is_empty() {
+        return (cands, Vec::new());
+    }
+    let owner = |v: Value| via.get(&v).copied().unwrap_or(v);
+    let mut stores = Vec::new();
+    let mut escaped = Vec::new();
+    for (b, block) in f.blocks.iter().enumerate() {
+        for inst in &block.insts {
+            let (held, stored): (SmallVec<[Value; 2]>, Option<(Value, Value)>) = match *inst {
+                Inst::ArrayLen { arr, .. }
+                | Inst::ArrayGet { arr, .. }
+                | Inst::ArrayFetch { arr, .. }
+                | Inst::ArrayIndex { arr, .. }
+                | Inst::ArrayData { arr, .. }
+                | Inst::ArraySetLen { arr, .. } => (smallvec![arr], None),
+                Inst::ArraySet { arr, val, .. }
+                | Inst::ArrayPush { arr, val }
+                | Inst::ArrayInit { arr, val, .. } => (smallvec![arr], Some((arr, val))),
+                Inst::DataSet { data, val, .. } => (smallvec![data], Some((data, val))),
+                Inst::SlotSet { slot, val } => (smallvec![slot], Some((slot, val))),
+                // Not held when it pads: the runtime fills the gap with nil.
+                Inst::CallRuntime {
+                    func: RuntimeFn::ArraySlot,
+                    ref args,
+                    ..
+                } if args.get(2).and_then(|p| consts.get(p)) != Some(&0) => (SmallVec::new(), None),
+                Inst::CallRuntime {
+                    func: RuntimeFn::ArraySlot | RuntimeFn::ArrayGrow,
+                    ref args,
+                    ..
+                } => (args.iter().take(1).copied().collect(), None),
+                _ => (SmallVec::new(), None),
+            };
+            if let Some((at, val)) = stored
+                && cands.contains(&owner(at))
+            {
+                // Not left to the solver: such a store is bad in every pass, and each
+                // dropped candidate would restart the fixpoint.
+                let never_fixnum = !matches!(f.repr(val), Repr::I64 | Repr::I8 | Repr::Tagged)
+                    || consts.get(&val).is_some_and(|c| {
+                        !(pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(c)
+                    });
+                match never_fixnum {
+                    true => escaped.push(owner(at)),
+                    false => stores.push((owner(at), b as u32, val)),
+                }
+            }
+            let handoff = match inst {
+                Inst::Jump { target, .. } => f.handoff_blocks.contains(target),
+                Inst::CallStatic { func, .. } => f.handoff == Some(*func),
+                _ => false,
+            };
+            for u in inst.uses() {
+                if !handoff && !held.contains(&u) && cands.contains(&owner(u)) {
+                    escaped.push(owner(u));
+                }
+            }
+        }
+    }
+    for arr in escaped {
+        cands.remove(&arr);
+    }
+    (cands, stores)
+}
+
 struct Analysis<'f> {
     f: &'f Function,
     dom: Dominators,
@@ -274,6 +386,7 @@ struct Analysis<'f> {
     keys: Vec<Key>,
     fixed: FxHashMap<Value, Vec<u32>>,
     foldable: FxHashSet<Value>,
+    fix_arrays: FxHashSet<Value>,
     thresholds: Vec<i64>,
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
@@ -503,7 +616,11 @@ impl Analysis<'_> {
                     Range::new(1 - r.hi.min(1), 1 - r.lo.max(0))
                 })
             }
-            Inst::Select { a, b, .. } => (at(a).join(at(b)), self.par(a).join(self.par(b))),
+            Inst::Select { cond, a, b, .. } => match at(cond) {
+                Range { lo: 1, hi: 1 } => (at(a), self.par(a)),
+                Range { lo: 0, hi: 0 } => (at(b), self.par(b)),
+                _ => (at(a).join(at(b)), self.par(a).join(self.par(b))),
+            },
             Inst::Retag { dst, val } => {
                 let (to, from) = (self.f.repr(dst), self.f.repr(val));
                 let r = at(val);
@@ -534,6 +651,14 @@ impl Analysis<'_> {
                 to: Boxed::Int,
                 ..
             } => any(at(val)),
+            Inst::ArrayGet { arr, .. } | Inst::ArrayFetch { arr, .. }
+                if self.fix_arrays.contains(&arr) =>
+            {
+                (
+                    Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX),
+                    Parity::Any,
+                )
+            }
             Inst::ArrayLen { .. } | Inst::HashLen { .. } => any(Range::new(0, MAX_LEN)),
             Inst::CallRuntime { func, .. } => any(match func {
                 RuntimeFn::StrLength | RuntimeFn::StrBytesize => Range::new(0, MAX_LEN),
@@ -804,6 +929,7 @@ impl Function {
                 .filter_map(|i| Some((i.dst()?, i)))
                 .collect(),
         };
+        let (fix_arrays, stores) = fixnum_arrays(self);
         let mut foldable: FxHashSet<Value> = FxHashSet::default();
         let mut ands = Vec::new();
         let mut fixed: FxHashMap<Value, Vec<u32>> = FxHashMap::default();
@@ -813,12 +939,26 @@ impl Function {
                 && entries[then_.0.0 as usize] == 1
                 && let Some(vs) = {
                     ands.clear();
-                    fixnum_test(&all, *cond, Some(&mut ands))
+                    // Not the select itself: with a false else arm a taken branch
+                    // implies its condition, which is where the tag test sits.
+                    let tested = match all.get(cond) {
+                        Some(&&Inst::Select { cond: c, b, .. })
+                            if matches!(
+                                all.get(&b),
+                                Some(&&Inst::ConstBool { val: false, .. })
+                            ) =>
+                        {
+                            c
+                        }
+                        _ => *cond,
+                    };
+                    fixnum_test(&all, tested, Some(&mut ands))
                 }
             {
-                // Not every tested value: refining params, array loads and
-                // arithmetic too reshapes code LLVM had already proven
-                // (fannkuch +7%, matmul keeps its slow paths once inlined).
+                // Not every tested value: refining params, array loads (bar a
+                // local fixnum array's, proven by range) and arithmetic too
+                // reshapes code LLVM had already proven (fannkuch +7%, matmul
+                // keeps its slow paths once inlined).
                 let loaded = |v: Value| {
                     matches!(
                         all.get(&v),
@@ -829,7 +969,14 @@ impl Function {
                         )
                     )
                 };
-                if vs.iter().any(|&v| loaded(v)) {
+                let from_fixnum_array = |v: Value| {
+                    matches!(
+                        all.get(&v),
+                        Some(Inst::ArrayGet { arr, .. } | Inst::ArrayFetch { arr, .. })
+                            if fix_arrays.contains(arr)
+                    )
+                };
+                if vs.iter().any(|&v| loaded(v) || from_fixnum_array(v)) {
                     foldable.extend(ands.iter().copied());
                 }
                 for v in vs
@@ -934,35 +1081,52 @@ impl Function {
             })
             .collect();
         let values = self.value_reprs.len();
-        let mut reach = vec![false; n];
-        reach[0] = true;
         let mut cx = Analysis {
             f: self,
             dom,
             ranges: vec![Range::EMPTY; values],
             parity: vec![Parity::Unreached; values],
-            reach,
+            reach: vec![false; n],
             guards,
             by_key,
             keys,
             fixed,
             foldable,
+            fix_arrays,
             thresholds,
             bytes,
             order,
             header,
             incoming,
         };
-        for &p in &self.blocks[0].params {
-            let fixnum = self.assume_fixnum.contains(&p);
-            cx.ranges[p.0 as usize] = match fixnum {
-                true => Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX),
-                false => Range::FULL,
-            };
-            cx.parity[p.0 as usize] = Parity::Any;
-        }
-        if !cx.solve() {
-            return;
+        loop {
+            cx.reach[0] = true;
+            for &p in &self.blocks[0].params {
+                let fixnum = self.assume_fixnum.contains(&p);
+                cx.ranges[p.0 as usize] = match fixnum {
+                    true => Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX),
+                    false => Range::FULL,
+                };
+                cx.parity[p.0 as usize] = Parity::Any;
+            }
+            if !cx.solve() {
+                return;
+            }
+            let bad: Vec<Value> = (stores.iter())
+                .filter(|&&(arr, b, v)| {
+                    cx.fix_arrays.contains(&arr) && cx.reach[b as usize] && !cx.at(b, v).fixnum()
+                })
+                .map(|&(arr, ..)| arr)
+                .collect();
+            if bad.is_empty() {
+                break;
+            }
+            for arr in bad {
+                cx.fix_arrays.remove(&arr);
+            }
+            cx.ranges.fill(Range::EMPTY);
+            cx.parity.fill(Parity::Unreached);
+            cx.reach.fill(false);
         }
         let rewrites = cx.rewrites();
         for (i, j, inst) in rewrites.proven {
