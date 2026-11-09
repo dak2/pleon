@@ -1782,6 +1782,7 @@ pub fn promote_supports(method: MethodId, overload: u32) -> bool {
                 | M::KERNEL_PRINTF
                 | M::SYSTEM_EXIT_STATUS
                 | M::FILE_DELETE
+                | M::PROCESS_CLOCK_GETTIME
                 | M::KERNEL_PUTS
                 | M::KERNEL_PRINT
                 | M::KERNEL_P

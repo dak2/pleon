@@ -69,3 +69,4 @@ p [b + 2, b, b + 1, 3].sort_by { |x| -x }
 t1 = [b, "a"] #: [Integer, String]
 t2 = [b * 1, "a"] #: [Integer, String]
 puts t1 == t2
+puts Process.clock_gettime(Process::CLOCK_MONOTONIC) > 0

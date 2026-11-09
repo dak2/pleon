@@ -9035,6 +9035,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             M::STRING_INDEX => (&[2], &[], &[]),
             M::STRING_SETBYTE => (&[1], &[], &[2]),
             M::FLOAT_ROUND_DIGITS => (&[1], &[], &[]),
+            M::PROCESS_CLOCK_GETTIME => (&[0], &[], &[]),
             M::KERNEL_PUTC if overload == check::PUTC_INT => (&[0], &[], &[]),
             M::STRING_APPEND if overload == check::APPEND_CODEPOINT => (&[], &[1], &[]),
             M::INTEGER_CHR => (&[], &[0], &[]),

@@ -107,9 +107,7 @@ fn every_expected_file_has_a_source() {
         assert_no_orphans("tests/programs", ext);
     }
     assert_no_orphans("tests/diagnostics", "stderr");
-    for ext in ["stdout", "stderr"] {
-        assert_no_orphans("tests/promote", ext);
-    }
+    assert_no_orphans("tests/promote", "stdout");
 }
 
 // Not compared past stdout: these raise where Ruby goes on, since Integer
@@ -224,15 +222,6 @@ const PROMOTE_UNSUPPORTED: &str = "is not supported with `int-overflow = \"promo
 #[test]
 fn promote_prints_what_ruby_prints() {
     for rb in files("tests/promote", "rb") {
-        if let Ok(stderr) = std::fs::read_to_string(rb.with_extension("stderr")) {
-            let out = pleon()
-                .args(["check", "--int-overflow", "promote"])
-                .arg(rel(&rb))
-                .output()
-                .unwrap();
-            assert_eq!((text(&out.stderr), out.status.code()), (stderr, Some(1)));
-            continue;
-        }
         let stdout = read(rb.with_extension("stdout"));
         for mode in MODES {
             let out = pleon_promote(&rb, mode);
@@ -254,9 +243,7 @@ fn promote_snapshots_match_ruby() {
         return;
     }
     for rb in files("tests/promote", "rb") {
-        let Ok(stdout) = std::fs::read_to_string(rb.with_extension("stdout")) else {
-            continue;
-        };
+        let stdout = read(rb.with_extension("stdout"));
         let out = Command::new("ruby")
             .current_dir(root())
             .arg(rel(&rb))
