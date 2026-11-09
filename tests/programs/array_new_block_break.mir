@@ -16,13 +16,13 @@ b3(v6: I64):
   v7 = icmp.slt v6, v1
   br v7, b4, b5
 b4:
-  v9 = imul.ovf v6, v6 else b6
+  v9 = imul.nsw v6, v6 nuw
   array.set v5, v6, v9
   v10 = const 1
-  v11 = iadd.nsw v6, v10
+  v11 = iadd.nsw v6, v10 nuw
   array.setlen v5, v11
   v12 = const 1
-  v13 = iadd.nsw v6, v12
+  v13 = iadd.nsw v6, v12 nuw
   jump b3(v13)
 b5:
   call.runtime puts_array(v5)
@@ -51,10 +51,10 @@ b10:
   v25 = call.runtime str_concat(v22, v24)
   array.set v19, v20, v25
   v26 = const 1
-  v27 = iadd.nsw v20, v26
+  v27 = iadd.nsw v20, v26 nuw
   array.setlen v19, v27
   v28 = const 1
-  v29 = iadd.nsw v20, v28
+  v29 = iadd.nsw v20, v28 nuw
   jump b9(v29)
 b11:
   call.runtime puts_array(v19)
@@ -79,7 +79,7 @@ b14(v39: I64):
 b15:
   data.set v38, v39, v33
   v41 = const 1
-  v42 = iadd.nsw v39, v41
+  v42 = iadd.nsw v39, v41 nuw
   jump b14(v42)
 b16:
   call.runtime puts_array(v37)
@@ -101,7 +101,7 @@ b19(v49: I64):
 b20:
   v51 = const 0
   v52 = const 1
-  v54 = iadd.nsw v49, v52
+  v54 = iadd.nsw v49, v52 nuw
   v55 = const 0
   v56 = icmp.slt v54, v55
   br v56, b23, b24
@@ -133,15 +133,15 @@ b25(v60: I64):
 b26:
   data.set v59, v60, v49
   v62 = const 1
-  v63 = iadd.nsw v60, v62
+  v63 = iadd.nsw v60, v62 nuw
   jump b25(v63)
 b27:
   array.set v48, v49, v58
   v64 = const 1
-  v65 = iadd.nsw v49, v64
+  v65 = iadd.nsw v49, v64 nuw
   array.setlen v48, v65
   v66 = const 1
-  v67 = iadd.nsw v49, v66
+  v67 = iadd.nsw v49, v66 nuw
   jump b19(v67)
 b28:
   v75 = const s8
@@ -174,10 +174,10 @@ b36:
 b37:
   array.set v76, v78, v78
   v85 = const 1
-  v86 = iadd.nsw v78, v85
+  v86 = iadd.nsw v78, v85 nuw
   array.setlen v76, v86
   v87 = const 1
-  v88 = iadd.nsw v78, v87
+  v88 = iadd.nsw v78, v87 nuw
   jump b30(v88, v82)
 b38(v89: I64):
   call.runtime puts_i64(v89)

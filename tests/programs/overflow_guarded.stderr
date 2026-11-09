@@ -1,0 +1,3 @@
+tests/programs/overflow_guarded.rb:3:in 'Integer#+': integer overflow (RangeError)
+	from tests/programs/overflow_guarded.rb:3:in 'Object#og_count'
+	from tests/programs/overflow_guarded.rb:9:in '<main>'

@@ -9,7 +9,7 @@ b1(v2: I64):
 b2:
   v4 = const 2
   v5 = const 1
-  v7 = isub.ovf v5, v2 else b4
+  v7 = isub.nsw v5, v2
   v8 = const 0
   v9 = icmp.eq v7, v8
   br v9, b5, b6
@@ -27,7 +27,7 @@ b6:
   v12 = idiv.floor.ovf v4, v7 else b7
   call.runtime puts_i64(v12)
   v13 = const 1
-  v14 = iadd.nsw v2, v13
+  v14 = iadd.nsw v2, v13 nuw
   jump b1(v14)
 b7:
   v11 = const s1

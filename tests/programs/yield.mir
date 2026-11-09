@@ -20,7 +20,7 @@ b2:
   v13 = array.fetch v9, v10 at s0
   v15 = iadd.ovf v8, v13 else b4
   v16 = const 1
-  v18 = iadd.nsw v10, v16
+  v18 = iadd.nsw v10, v16 nuw
   jump b1(v15, v9, v18)
 b3:
   jump b6
@@ -42,9 +42,9 @@ b6:
 b7:
   v21 = const 5
   v22 = const 1
-  v24 = iadd.ovf v21, v22 else b8
+  v24 = iadd.nsw v21, v22 nuw
   v25 = const 2
-  v27 = imul.ovf v24, v25 else b9
+  v27 = imul.nsw v24, v25 nuw
   jump b10(v27)
 b8:
   v23 = const s3
@@ -101,7 +101,7 @@ b19:
   unreachable
 b20:
   v50 = const 1
-  v51 = iadd.nsw v38, v50
+  v51 = iadd.nsw v38, v50 nuw
   jump b11(v51, v36, v37)
 b21(v53: I64):
   call.runtime puts_i64(v53)
@@ -134,7 +134,7 @@ b27:
   unreachable
 b28:
   v68 = const 1
-  v69 = iadd.nsw v62, v68
+  v69 = iadd.nsw v62, v68 nuw
   jump b22(v69, v60, v61)
 b29(v71: I64):
   call.runtime puts_i64(v71)
@@ -157,7 +157,7 @@ b31:
   v87 = iadd.ovf v84, v85 else b33
   call.runtime puts_i64(v87)
   v88 = const 1
-  v90 = iadd.nsw v81, v88
+  v90 = iadd.nsw v81, v88 nuw
   jump b30(v78, v79, v80, v90)
 b32:
   jump b35
@@ -222,7 +222,7 @@ b38:
   v124 = call.runtime strbuf_finish(v123)
   array.push v116, v124
   v125 = const 1
-  v126 = iadd.nsw v117, v125
+  v126 = iadd.nsw v117, v125 nuw
   jump b37(v126, v114, v115, v116)
 b39:
   jump b40(v107)
@@ -260,7 +260,7 @@ b2:
   site.set s1
   call.indirect v8(v1, v7)
   v9 = const 1
-  v11 = iadd.nsw v4, v9
+  v11 = iadd.nsw v4, v9 nuw
   jump b1(v3, v11)
 b3:
   ret
@@ -346,7 +346,7 @@ b2:
   site.set s2
   call.indirect v12(v1, v11)
   v13 = const 1
-  v15 = iadd.nsw v5, v13
+  v15 = iadd.nsw v5, v13 nuw
   jump b1(v3, v4, v15)
 b3:
   jump b6
@@ -394,7 +394,7 @@ b7:
   unreachable
 b8:
   v13 = const 1
-  v15 = iadd.nsw v4, v13
+  v15 = iadd.nsw v4, v13 nuw
   jump b1(v2, v3, v15)
 b9:
   v14 = const s2
@@ -456,7 +456,7 @@ b2:
   v8 = array.get v2, v5
   v10 = iadd.ovf v4, v8 else b4
   v11 = const 1
-  v12 = iadd.nsw v5, v11
+  v12 = iadd.nsw v5, v11 nuw
   jump b1(v12, v10)
 b3:
   jump b5(v0)

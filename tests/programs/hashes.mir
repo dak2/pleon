@@ -90,7 +90,7 @@ b11:
   v57 = call.runtime strbuf_finish(v56)
   call.runtime puts_str(v57)
   v58 = const 1
-  v59 = iadd.nsw v48, v58
+  v59 = iadd.nsw v48, v58 nuw
   jump b10(v59)
 b12:
   v60 = const :"bob"
@@ -143,7 +143,7 @@ b20:
   v88 = entry.key v87
   call.runtime puts_str(v88)
   v89 = const 1
-  v90 = iadd.nsw v84, v89
+  v90 = iadd.nsw v84, v89 nuw
   jump b19(v90)
 b21:
   v91 = const 0
@@ -159,7 +159,7 @@ b23:
   v99 = iadd.ovf v96, v97 else b25
   call.runtime puts_i64(v99)
   v100 = const 1
-  v101 = iadd.nsw v92, v100
+  v101 = iadd.nsw v92, v100 nuw
   jump b22(v101)
 b24:
   v102 = const 0
@@ -176,12 +176,12 @@ b26(v106: I64):
   v108 = icmp.slt v106, v107
   br v108, b27, b28
 b27:
-  v110 = imul.ovf v106, v106 else b29
+  v110 = imul.nsw v106, v106 nuw
   v111 = call.runtime hash_insert(v104, v106)
   v112 = hash.entry v104, v111
   entry.setvalue v112, v110
   v113 = const 1
-  v115 = iadd.nsw v106, v113
+  v115 = iadd.nsw v106, v113 nuw
   jump b26(v115)
 b28:
   v116 = hash.len v104
@@ -236,7 +236,7 @@ b38:
   v141 = entry.value v140
   v143 = iadd.ovf v136, v141 else b40
   v144 = const 1
-  v145 = iadd.nsw v137, v144
+  v145 = iadd.nsw v137, v144 nuw
   jump b37(v145, v143)
 b39:
   call.runtime puts_i64(v136)

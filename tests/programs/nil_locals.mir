@@ -122,7 +122,7 @@ b14(v29: Tagged):
   jump b15(v29)
 b15(v30: Tagged):
   v31 = const 1
-  v33 = iadd.nsw v4, v31
+  v33 = iadd.nsw v4, v31 nuw
   jump b1(v30, v33)
 b16:
   v32 = const s2
@@ -166,7 +166,7 @@ b8:
   jump b9(v16)
 b9(v17: Tagged):
   v18 = const 1
-  v20 = iadd.nsw v5, v18
+  v20 = iadd.nsw v5, v18 nuw
   jump b1(v17, v20)
 b10:
   v19 = const s0

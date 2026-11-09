@@ -31,7 +31,7 @@ b7:
   jump b10(v11)
 b8:
   v14 = const 5
-  v16 = iadd.ovf v11, v14 else b9
+  v16 = iadd.nsw v11, v14 nuw
   jump b10(v16)
 b9:
   v15 = const s0
@@ -72,7 +72,7 @@ b18:
   jump b19
 b19:
   v31 = const 0
-  v33 = isub.ovf v31, v0 else b20
+  v33 = isub.nsw v31, v0
   call.runtime puts_i64(v33)
   ret
 b20:

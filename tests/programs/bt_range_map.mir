@@ -8,9 +8,9 @@ b1:
   v3 = const 0
   jump b4(v3)
 b2:
-  v5 = isub.ovf v1, v0 else b3
+  v5 = isub.nsw v1, v0 nuw
   v6 = const 1
-  v7 = iadd.ovf v5, v6 else b3
+  v7 = iadd.nsw v5, v6 nuw
   jump b4(v7)
 b3:
   v4 = const s0
@@ -26,7 +26,7 @@ b5(v11: I64):
 b6:
   v13 = const 6
   v14 = const 2
-  v16 = isub.ovf v14, v11 else b8
+  v16 = isub.nsw v14, v11 nuw
   v17 = const 0
   v18 = icmp.eq v16, v17
   br v18, b9, b10
@@ -45,7 +45,7 @@ b10:
   array.push v10, v21
   v22 = icmp.eq v11, v1
   v23 = const 1
-  v24 = iadd.nsw v11, v23
+  v24 = iadd.nsw v11, v23 nuw
   br v22, b12, b13
 b11:
   v20 = const s2

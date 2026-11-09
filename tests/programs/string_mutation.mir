@@ -438,7 +438,7 @@ b4:
   jump b6
 b5:
   v11 = const 1
-  v13 = iadd.nsw v6, v11
+  v13 = iadd.nsw v6, v11 nuw
   jump b1(v13)
 b6:
   v10 = const nil

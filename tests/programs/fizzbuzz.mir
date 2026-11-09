@@ -18,7 +18,7 @@ b4:
   call.runtime zero_division(v7)
   unreachable
 b5:
-  v9 = imod.floor v1, v4
+  v9 = imod.floor v1, v4 plain
   v10 = const 0
   v11 = icmp.eq v9, v10
   br v11, b7, b8
@@ -40,7 +40,7 @@ b9:
   call.runtime zero_division(v16)
   unreachable
 b10:
-  v18 = imod.floor v1, v13
+  v18 = imod.floor v1, v13 plain
   v19 = const 0
   v20 = icmp.eq v18, v19
   br v20, b12, b13
@@ -62,7 +62,7 @@ b14:
   call.runtime zero_division(v25)
   unreachable
 b15:
-  v27 = imod.floor v1, v22
+  v27 = imod.floor v1, v22 plain
   v28 = const 0
   v29 = icmp.eq v27, v28
   br v29, b17, b18
@@ -83,7 +83,7 @@ b20:
   jump b21
 b21:
   v31 = const 1
-  v33 = iadd.ovf v1, v31 else b22
+  v33 = iadd.nsw v1, v31 nuw
   jump b1(v33)
 b22:
   v32 = const s3

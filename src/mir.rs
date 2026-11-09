@@ -17,6 +17,8 @@ use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
 use crate::types::{MethodDecl, Params, Repr, Ty};
 
+mod ranges;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(pub u32);
 
@@ -1141,6 +1143,11 @@ pub enum Inst {
         a: Value,
         b: Value,
     },
+    IMulNsw {
+        dst: Value,
+        a: Value,
+        b: Value,
+    },
     ISubWrap {
         dst: Value,
         a: Value,
@@ -1515,6 +1522,7 @@ macro_rules! operands {
             | Inst::ArrayInit { arr: a, val: b, .. }
             | Inst::IAddNsw { a, b, .. }
             | Inst::ISubNsw { a, b, .. }
+            | Inst::IMulNsw { a, b, .. }
             | Inst::ISubWrap { a, b, .. }
             | Inst::IAddOvf { a, b, .. }
             | Inst::ISubOvf { a, b, .. }
@@ -1588,6 +1596,7 @@ impl Inst {
                 | Inst::Test { .. }
                 | Inst::IAddNsw { .. }
                 | Inst::ISubNsw { .. }
+                | Inst::IMulNsw { .. }
                 | Inst::ISubWrap { .. }
                 | Inst::Select { .. }
                 | Inst::IAddOvf { .. }
@@ -1663,6 +1672,7 @@ impl Inst {
             | Inst::Test { dst, .. }
             | Inst::IAddNsw { dst, .. }
             | Inst::ISubNsw { dst, .. }
+            | Inst::IMulNsw { dst, .. }
             | Inst::ISubWrap { dst, .. }
             | Inst::Select { dst, .. }
             | Inst::ArrayData { dst, .. }
@@ -1831,6 +1841,8 @@ pub struct Function {
     // Whether raises return to look for a `rescue`, rather than exit.
     pub rescue: bool,
     pub cold: FxHashSet<BlockId>,
+    pub nuw: FxHashSet<Value>,
+    pub plain_rem: FxHashSet<Value>,
     pub quiet_callees: Arc<[bool]>,
     int_joins: Vec<BlockId>,
     below_facts: Vec<BelowFact>,
@@ -2109,6 +2121,7 @@ impl Function {
             }
             Inst::IAddNsw { dst, a, b }
             | Inst::ISubNsw { dst, a, b }
+            | Inst::IMulNsw { dst, a, b }
             | Inst::ISubWrap { dst, a, b }
             | Inst::IAddOvf { dst, a, b, .. }
             | Inst::ISubOvf { dst, a, b, .. }
@@ -2739,73 +2752,6 @@ impl Function {
         }
     }
 
-    // Not any bound: `i < n` leaves `i + 1 <= n`, so only a step of one cannot overflow.
-    fn eliminate_checks(&mut self) {
-        let mut ones = FxHashSet::default();
-        let mut below = FxHashMap::default();
-        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
-            match *inst {
-                Inst::ConstInt { dst, val: 1 } => {
-                    ones.insert(dst);
-                }
-                Inst::ICmp {
-                    dst,
-                    op: CmpOp::Lt,
-                    a,
-                    ..
-                } if self.repr(a) == Repr::I64 => {
-                    below.insert(dst, a);
-                }
-                Inst::ICmp {
-                    dst,
-                    op: CmpOp::Gt,
-                    b,
-                    ..
-                } if self.repr(b) == Repr::I64 => {
-                    below.insert(dst, b);
-                }
-                _ => {}
-            }
-        }
-        let n = self.blocks.len();
-        let edges = || {
-            self.blocks.iter().enumerate().flat_map(|(i, b)| {
-                (b.insts.iter().flat_map(|inst| inst.successors()))
-                    .map(move |(t, _)| (i as u32, t.0))
-            })
-        };
-        let mut entries = vec![0u32; n];
-        for (_, t) in edges() {
-            entries[t as usize] += 1;
-        }
-        let guards: Vec<(u32, Value)> = (self.blocks.iter())
-            .filter_map(|b| match b.insts.last()? {
-                Inst::Branch { cond, then_, else_ }
-                    if then_.0 != else_.0 && entries[then_.0.0 as usize] == 1 =>
-                {
-                    Some((then_.0.0, *below.get(cond)?))
-                }
-                _ => None,
-            })
-            .collect();
-        if guards.is_empty() {
-            return;
-        }
-        let dom = Dominators::cooper_harvey_kennedy(&Graph::from_edges(n, edges()));
-        for (x, block) in self.blocks.iter_mut().enumerate() {
-            for inst in &mut block.insts {
-                if let Inst::IAddOvf { dst, a, b, .. } = *inst {
-                    let guarded = guards
-                        .iter()
-                        .any(|&(t, i)| i == a && dom.dominates(t, x as u32));
-                    if guarded && ones.contains(&b) {
-                        *inst = Inst::IAddNsw { dst, a, b };
-                    }
-                }
-            }
-        }
-    }
-
     // Not a bound on `+ 1` alone: only the taken edge of a fixnum `i < n`
     // leaves `i + 1 <= n`, so the step trusts a flag that the bignum compare
     // never sets, and falls back to the runtime otherwise.
@@ -3409,6 +3355,7 @@ impl fmt::Display for Inst {
             },
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
             Inst::ISubNsw { a, b, .. } => write!(f, "isub.nsw {a}, {b}"),
+            Inst::IMulNsw { a, b, .. } => write!(f, "imul.nsw {a}, {b}"),
             Inst::ISubWrap { a, b, .. } => write!(f, "isub.wrap {a}, {b}"),
             Inst::Select { cond, a, b, .. } => write!(f, "select {cond}, {a}, {b}"),
             Inst::ArrayData { arr, .. } => write!(f, "array.data {arr}"),
@@ -3540,7 +3487,11 @@ impl fmt::Display for Function {
             }
             writeln!(f, ":")?;
             for inst in &block.insts {
-                writeln!(f, "  {inst}")?;
+                match inst.dst() {
+                    Some(d) if self.nuw.contains(&d) => writeln!(f, "  {inst} nuw")?,
+                    Some(d) if self.plain_rem.contains(&d) => writeln!(f, "  {inst} plain")?,
+                    _ => writeln!(f, "  {inst}")?,
+                }
             }
         }
         for (i, site) in self.sites.iter().enumerate() {

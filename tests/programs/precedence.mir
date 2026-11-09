@@ -3,10 +3,10 @@ b0:
   v0 = const 1
   v1 = const 2
   v2 = const 3
-  v4 = imul.ovf v1, v2 else b1
-  v6 = iadd.ovf v0, v4 else b2
+  v4 = imul.nsw v1, v2 nuw
+  v6 = iadd.nsw v0, v4 nuw
   v7 = const 4
-  v9 = isub.ovf v6, v7 else b3
+  v9 = isub.nsw v6, v7 nuw
   call.runtime puts_i64(v9)
   ret
 b1:

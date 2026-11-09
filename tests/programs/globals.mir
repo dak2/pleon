@@ -25,7 +25,7 @@ b1(v12: I64):
 b2:
   v15 = call.runtime int_to_s(v12)
   v16 = const 1
-  v18 = iadd.nsw v12, v16
+  v18 = iadd.nsw v12, v16 nuw
   jump b1(v18)
 b3:
   v19 = gvar.get $name

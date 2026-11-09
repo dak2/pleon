@@ -61,7 +61,7 @@ fn brv_always {
 b0:
   v0 = const 1
   v1 = const 10
-  v3 = imul.ovf v0, v1 else b1
+  v3 = imul.nsw v0, v1 nuw
   ret v3
 b1:
   v2 = const s0

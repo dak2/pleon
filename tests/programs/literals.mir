@@ -2,13 +2,13 @@ fn main {
 b0:
   v0 = const 1000
   v1 = const 1000
-  v3 = imul.ovf v0, v1 else b1
+  v3 = imul.nsw v0, v1 nuw
   call.runtime puts_i64(v3)
   v4 = const 16
   v5 = const 3
-  v7 = iadd.ovf v4, v5 else b2
+  v7 = iadd.nsw v4, v5 nuw
   v8 = const 15
-  v9 = iadd.ovf v7, v8 else b2
+  v9 = iadd.nsw v7, v8 nuw
   call.runtime puts_i64(v9)
   ret
 b1:

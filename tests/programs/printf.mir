@@ -12,10 +12,10 @@ b0:
   call.runtime print_str(v4)
   v5 = const 16
   v6 = const 1
-  v8 = iadd.ovf v5, v6 else b1
+  v8 = iadd.nsw v5, v6 nuw
   v9 = const 1
-  v10 = iadd.ovf v5, v9 else b1
-  v12 = imul.ovf v5, v10 else b2
+  v10 = iadd.nsw v5, v9 nuw
+  v12 = imul.nsw v5, v10 nuw
   call.runtime print_i64(v5)
   v13 = const " x "
   call.runtime print_str(v13)

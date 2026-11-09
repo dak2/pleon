@@ -86,7 +86,7 @@ b14:
   jump b15(v43)
 b15(v44: Tagged):
   v45 = const 1
-  v47 = iadd.nsw v35, v45
+  v47 = iadd.nsw v35, v45 nuw
   jump b10(v47)
 b16:
   v46 = const s1
@@ -289,7 +289,7 @@ b29(v175: I64, v176: Tagged):
 b30:
   v179 = box.int v175
   v180 = const 1
-  v182 = iadd.nsw v175, v180
+  v182 = iadd.nsw v175, v180 nuw
   jump b29(v182, v179)
 b31:
   call.runtime puts_tagged(v176)

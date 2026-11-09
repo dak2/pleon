@@ -317,7 +317,7 @@ b62:
   jump b67(v172)
 b63:
   v177 = unbox.int v170
-  v179 = imul.ovf v177, v175 else b65
+  v179 = imul.nsw v177, v175
   v180 = box.int v179
   jump b66(v180)
 b64:

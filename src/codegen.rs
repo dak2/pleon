@@ -1716,6 +1716,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(self.get(v)?.into_int_value())
     }
 
+    fn nuw(&self, dst: Value, v: IntValue<'ctx>) -> Result<(), String> {
+        if let Some(i) = v.as_instruction().filter(|_| self.f.nuw.contains(&dst)) {
+            i.set_no_unsigned_wrap_flag(true)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     fn set(&mut self, dst: Value, v: impl Into<BasicValueEnum<'ctx>>) {
         self.values[dst.0 as usize] = Some(v.into());
     }
@@ -2215,11 +2223,19 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Inst::IAddNsw { dst, a, b } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let v = self.b().build_int_nsw_add(a, b, "").map_err(err)?;
+                self.nuw(*dst, v)?;
                 self.set(*dst, v);
             }
             Inst::ISubNsw { dst, a, b } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let v = self.b().build_int_nsw_sub(a, b, "").map_err(err)?;
+                self.nuw(*dst, v)?;
+                self.set(*dst, v);
+            }
+            Inst::IMulNsw { dst, a, b } => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let v = self.b().build_int_nsw_mul(a, b, "").map_err(err)?;
+                self.nuw(*dst, v)?;
                 self.set(*dst, v);
             }
             Inst::Select { dst, cond, a, b } => {
@@ -2262,6 +2278,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let bd = self.b();
                 let adjust = bd.build_int_z_extend(adjust, i64t, "").map_err(err)?;
                 let v = bd.build_int_sub(q, adjust, "").map_err(err)?;
+                self.set(*dst, v);
+            }
+            Inst::IMod { dst, a, b } if self.f.plain_rem.contains(dst) => {
+                let (a, b) = (self.int(*a)?, self.int(*b)?);
+                let v = self.b().build_int_unsigned_rem(a, b, "").map_err(err)?;
                 self.set(*dst, v);
             }
             Inst::IMod { dst, a, b } => {
