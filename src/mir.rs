@@ -18,6 +18,9 @@ pub use crate::types::Boxed;
 use crate::types::{MethodDecl, Params, Repr, Ty};
 
 mod ranges;
+mod speculate;
+
+pub use speculate::speculate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(pub u32);
@@ -30,6 +33,11 @@ pub struct FuncId(pub u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SiteId(pub u32);
+
+impl SiteId {
+    // Not a frame: a call under it is left out of backtraces.
+    pub const NONE: SiteId = SiteId(u32::MAX);
+}
 
 // One `file:line:in 'label'` of a backtrace.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1737,6 +1745,101 @@ impl Inst {
         }
     }
 
+    fn dst_mut(&mut self) -> Option<&mut Value> {
+        match self {
+            Inst::ConstInt { dst, .. }
+            | Inst::ConstBool { dst, .. }
+            | Inst::ConstStr { dst, .. }
+            | Inst::ConstSym { dst, .. }
+            | Inst::ConstAddr { dst, .. }
+            | Inst::ConstGet { dst, .. }
+            | Inst::GvarGet { dst, .. }
+            | Inst::ConstFloat { dst, .. }
+            | Inst::ConstClass { dst, .. }
+            | Inst::ConstMeta { dst, .. }
+            | Inst::ConstShape { dst, .. }
+            | Inst::ConstFn { dst, .. }
+            | Inst::ConstSite { dst, .. }
+            | Inst::ExcPending { dst }
+            | Inst::ExcClass { dst }
+            | Inst::ConstNil { dst }
+            | Inst::TupleMake { dst, .. }
+            | Inst::TupleGet { dst, .. }
+            | Inst::Box { dst, .. }
+            | Inst::IsNil { dst, .. }
+            | Inst::ClassOf { dst, .. }
+            | Inst::Unbox { dst, .. }
+            | Inst::Test { dst, .. }
+            | Inst::IAddNsw { dst, .. }
+            | Inst::ISubNsw { dst, .. }
+            | Inst::IMulNsw { dst, .. }
+            | Inst::ISubWrap { dst, .. }
+            | Inst::Select { dst, .. }
+            | Inst::ArrayData { dst, .. }
+            | Inst::IAddOvf { dst, .. }
+            | Inst::ISubOvf { dst, .. }
+            | Inst::IMulOvf { dst, .. }
+            | Inst::IDivOvf { dst, .. }
+            | Inst::IMod { dst, .. }
+            | Inst::IBit { dst, .. }
+            | Inst::IShift { dst, .. }
+            | Inst::ICmp { dst, .. }
+            | Inst::BNot { dst, .. }
+            | Inst::Retag { dst, .. }
+            | Inst::HasBit { dst, .. }
+            | Inst::FBin { dst, .. }
+            | Inst::FCmp { dst, .. }
+            | Inst::FUnary { dst, .. }
+            | Inst::IToF { dst, .. }
+            | Inst::FToI { dst, .. }
+            | Inst::IvarGet { dst, .. }
+            | Inst::ClosureGet { dst, .. }
+            | Inst::ArrayFetch { dst, .. }
+            | Inst::ArrayGet { dst, .. }
+            | Inst::ArrayIndex { dst, .. }
+            | Inst::HashLen { dst, .. }
+            | Inst::HashEntry { dst, .. }
+            | Inst::EntryGet { dst, .. }
+            | Inst::ArrayLen { dst, .. } => Some(dst),
+            Inst::CallStatic { dst, .. }
+            | Inst::CallVtable { dst, .. }
+            | Inst::CallIndirect { dst, .. }
+            | Inst::CallRuntime { dst, .. } => dst.as_mut(),
+            Inst::IvarSet { .. }
+            | Inst::ClosureSet { .. }
+            | Inst::ArrayPush { .. }
+            | Inst::ArraySet { .. }
+            | Inst::DataSet { .. }
+            | Inst::SlotSet { .. }
+            | Inst::GvarSet { .. }
+            | Inst::ArraySetLen { .. }
+            | Inst::EntrySet { .. }
+            | Inst::ArrayInit { .. }
+            | Inst::SetSite { .. }
+            | Inst::ExcClear
+            | Inst::Jump { .. }
+            | Inst::Branch { .. }
+            | Inst::Return { .. }
+            | Inst::Unreachable => None,
+        }
+    }
+
+    fn targets_mut(&mut self, mut f: impl FnMut(&mut BlockId)) {
+        match self {
+            Inst::IAddOvf { on_ovf, .. }
+            | Inst::ISubOvf { on_ovf, .. }
+            | Inst::IMulOvf { on_ovf, .. }
+            | Inst::IDivOvf { on_ovf, .. }
+            | Inst::IShift { on_ovf, .. } => f(on_ovf),
+            Inst::Jump { target, .. } => f(target),
+            Inst::Branch { then_, else_, .. } => {
+                f(&mut then_.0);
+                f(&mut else_.0);
+            }
+            _ => {}
+        }
+    }
+
     pub fn may_resize(&self) -> bool {
         match self {
             Inst::CallStatic { .. }
@@ -1778,6 +1881,7 @@ impl Inst {
 
     pub fn site(&self) -> Option<SiteId> {
         match self {
+            Inst::SetSite { site } if *site == SiteId::NONE => None,
             Inst::SetSite { site }
             | Inst::ConstSite { site, .. }
             | Inst::ArrayFetch { site, .. }
@@ -1845,6 +1949,9 @@ pub struct Function {
     pub plain_rem: FxHashSet<Value>,
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
+    pub int_slow: FxHashSet<BlockId>,
+    // Not inlined: it runs only after an Integer leaves the fixnum range.
+    pub cont: bool,
     pub quiet_callees: Arc<[bool]>,
     int_joins: Vec<BlockId>,
     below_facts: Vec<BelowFact>,
@@ -3450,6 +3557,7 @@ impl fmt::Display for Inst {
                 write!(f, ", ")?;
                 target(f, else_.0, &else_.1)
             }
+            Inst::SetSite { site } if *site == SiteId::NONE => write!(f, "site.set none"),
             Inst::SetSite { site } => write!(f, "site.set s{}", site.0),
             Inst::ExcPending { .. } => write!(f, "exc.pending"),
             Inst::ExcClass { .. } => write!(f, "exc.class"),
@@ -9548,6 +9656,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         self.f.cold.insert(slow_b);
         self.f.int_joins.push(join);
+        self.f.int_slow.insert(slow_b);
         self.push(Inst::Branch {
             cond: fixnums,
             then_: Box::new((fast_b, smallvec![])),

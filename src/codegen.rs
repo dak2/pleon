@@ -1606,6 +1606,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if !f.name.starts_with(UNIT_PREFIX) && !exported.contains(&f.name) {
             func.set_linkage(Linkage::Internal);
         }
+        if f.cont {
+            for attr in ["cold", "noinline", "optnone"] {
+                self.add_value_attr(func, AttributeLoc::Function, attr, 0);
+            }
+        }
         self.keep_frame_pointer(func);
         // Not one shared .text on ELF: `--gc-sections` can only drop whole
         // sections. Mach-O dead-strips per symbol already.
@@ -2780,7 +2785,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     }
                 }
             }
-            Inst::SetSite { site } => self.locate(site.0 + 1),
+            Inst::SetSite { site } => self.locate(site.0.wrapping_add(1)),
             Inst::ConstSite { dst, site } => {
                 let p = self.site(*site)?;
                 self.set(*dst, p);

@@ -1,0 +1,6 @@
+class Object
+  def sp_cross: (Integer n) -> Integer
+  def sp_rescue: (Integer n) -> Integer
+  def sp_nested: (Integer n) -> Integer
+  def sp_mul: (Integer k) -> Integer
+end
