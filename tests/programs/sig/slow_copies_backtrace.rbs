@@ -1,0 +1,4 @@
+class Object
+  def scb_inner: (Array[Integer] a, Integer i) -> Integer
+  def scb_helper: (Array[Integer] a, Integer i) -> Integer
+end

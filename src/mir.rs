@@ -1874,13 +1874,13 @@ impl Inst {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Block {
     pub params: Args,
     pub insts: Vec<Inst>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Function {
     pub name: String,
     pub blocks: Vec<Block>,
