@@ -185,10 +185,16 @@ pub enum RuntimeFn {
     IntFromDecimal,
     IntegerOfStrTagged,
     StrToITagged,
+    IntBits,
+    IntLowWord,
+    IntEven,
+    StrBytesTagged,
+    RangeToATagged,
+    RangeSumTagged,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 137;
+    pub const COUNT: usize = 143;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -283,6 +289,12 @@ impl RuntimeFn {
             RuntimeFn::IntFromDecimal => "pleon_rt_int_from_decimal",
             RuntimeFn::IntegerOfStrTagged => "pleon_rt_integer_of_str_tagged",
             RuntimeFn::StrToITagged => "pleon_rt_str_to_i_tagged",
+            RuntimeFn::IntBits => "pleon_rt_int_bits",
+            RuntimeFn::IntLowWord => "pleon_rt_int_low_word",
+            RuntimeFn::IntEven => "pleon_rt_int_even",
+            RuntimeFn::StrBytesTagged => "pleon_rt_str_bytes_tagged",
+            RuntimeFn::RangeToATagged => "pleon_rt_range_to_a_tagged",
+            RuntimeFn::RangeSumTagged => "pleon_rt_range_sum_tagged",
 
             RuntimeFn::IntegerOfStr => "pleon_rt_integer_of_str",
             RuntimeFn::GcRoot => "pleon_rt_gc_root",
@@ -472,6 +484,12 @@ impl RuntimeFn {
             RuntimeFn::IntFromDecimal => sig(&[Ptr], Some(Tagged)),
             RuntimeFn::IntegerOfStrTagged => sig(&[Ptr], Some(Tagged)).site(),
             RuntimeFn::StrToITagged => sig(&[Ptr], Some(Tagged)),
+            RuntimeFn::IntBits => sig(&[Tagged, Tagged, I64], Some(Tagged)),
+            RuntimeFn::IntLowWord => sig(&[Tagged], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::IntEven => sig(&[Tagged], Some(I8)).effects(Effects::ReadOnly),
+            RuntimeFn::StrBytesTagged => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::RangeToATagged => sig(&[Tagged, Tagged], Some(Ptr)).site(),
+            RuntimeFn::RangeSumTagged => sig(&[Tagged, Tagged], Some(Tagged)),
 
             RuntimeFn::IntegerOfStr => sig(&[Ptr], Some(I64)).site(),
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
@@ -539,6 +557,8 @@ impl RuntimeFn {
                 | RuntimeFn::StrBufPushIntTagged
                 | RuntimeFn::IntToF
                 | RuntimeFn::IntFloatCmpTagged
+                | RuntimeFn::IntLowWord
+                | RuntimeFn::IntEven
                 | RuntimeFn::Argv
                 | RuntimeFn::RaiseObject
                 | RuntimeFn::ExcRestore
@@ -590,6 +610,8 @@ impl RuntimeFn {
                 | RuntimeFn::StrConcat
                 | RuntimeFn::StrDup
                 | RuntimeFn::StrBytes
+                | RuntimeFn::StrBytesTagged
+                | RuntimeFn::RangeToATagged
                 | RuntimeFn::StrSplit
         )
     }
@@ -632,6 +654,7 @@ impl RuntimeFn {
             | RuntimeFn::StrSetbyte
             | RuntimeFn::StrSlice
             | RuntimeFn::StrBytes
+            | RuntimeFn::StrBytesTagged
             | RuntimeFn::StrMul
             | RuntimeFn::StrStrip
             | RuntimeFn::StrToI
@@ -690,7 +713,7 @@ impl RuntimeFn {
     pub fn ret_range(self) -> Option<(i64, i64)> {
         match self {
             RuntimeFn::IntCmp => Some((-1, 2)),
-            RuntimeFn::IntEq => Some((0, 2)),
+            RuntimeFn::IntEq | RuntimeFn::IntEven => Some((0, 2)),
             _ => None,
         }
     }
@@ -4604,6 +4627,7 @@ struct Lower<'a, 'pr> {
     class_consts: FxHashMap<Value, &'a str>,
     fixnum_flags: FxHashMap<Value, Value>,
     chr_bytes: FxHashMap<Value, Value>,
+    tagged_from: FxHashMap<Value, Value>,
     shared: &'a UnitTable,
     defs: &'a [Option<front::Method<'pr>>],
     frames: Vec<Frame<'a, 'pr>>,
@@ -4627,6 +4651,7 @@ struct Lower<'a, 'pr> {
     live: bool,
     self_val: Option<Value>,
     no_pointers: Arc<[u32]>,
+    range_pointers: Arc<[u32]>,
     rescue: bool,
     handlers: Vec<Handler<'pr>>,
     retries: Vec<Retry>,
@@ -4639,6 +4664,12 @@ struct Lower<'a, 'pr> {
     boxes: FxHashMap<Value, Value>,
     const_gets: FxHashMap<Box<[u8]>, Value>,
     gvar_names: FxHashMap<Box<[u8]>, Arc<str>>,
+}
+
+enum Narrow {
+    Long,
+    Char,
+    LowWord,
 }
 
 impl<'a, 'pr> Lower<'a, 'pr> {
@@ -4662,6 +4693,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             frames: Vec::new(),
             ctx: None,
             chr_bytes: FxHashMap::default(),
+            tagged_from: FxHashMap::default(),
             jumps: Vec::new(),
             sinks: Vec::new(),
             f,
@@ -4681,6 +4713,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             live: true,
             self_val: None,
             no_pointers: Arc::from([]),
+            range_pointers: Arc::from([0, 1, 2]),
             rescue: unit.rescue,
             handlers: Vec::new(),
             retries: Vec::new(),
@@ -6998,7 +7031,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     MethodId::ARRAY_SELECT => Some(Repr::I8),
                     _ => None,
                 };
-                let v = cx.run_block(block, &[Some(x), Some(i)], value, sink, &scope);
+                let index = match method {
+                    MethodId::ARRAY_EACH_WITH_INDEX if crate::types::int_promote() => cx.int_tag(i),
+                    _ => i,
+                };
+                let v = cx.run_block(block, &[Some(x), Some(index)], value, sink, &scope);
                 if !cx.live {
                     return;
                 }
@@ -7034,7 +7071,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     .expect("checked Integer end")
             };
             let (first, last) = (end(r.left()), end(r.right()));
-            let max = if r.is_exclude_end() {
+            let max = if crate::types::int_promote() {
+                match r.is_exclude_end() {
+                    true => {
+                        let one = self.tagged_int(1);
+                        self.promote_integer(Promote::Arith(RuntimeFn::IntSub), &[last, one])
+                    }
+                    false => last,
+                }
+            } else if r.is_exclude_end() {
                 let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
                 let on_ovf = self.ovf_block();
                 self.value(Repr::I64, |dst| Inst::ISubOvf {
@@ -7054,7 +7099,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             };
         }
         let obj = self.expr(node).expect("checked range value");
-        let mut field = |offset| self.value(Repr::I64, |dst| Inst::IvarGet { dst, obj, offset });
+        let repr = Ty::Int.repr();
+        let mut field = |offset| self.value(repr, |dst| Inst::IvarGet { dst, obj, offset });
         RangeParts {
             first: field(RANGE_FIRST),
             last: field(RANGE_LAST),
@@ -7154,7 +7200,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let size = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: size });
         let class = i64::from(pleon_abi::CLASS_RANGE);
         let class = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: class });
-        let pointers = self.no_pointers.clone();
+        // Not `no_pointers`: under promote the ends are tagged words the
+        // collector must trace, and the descriptor is what tells inspect so.
+        let pointers = match crate::types::int_promote() {
+            true => self.range_pointers.clone(),
+            false => self.no_pointers.clone(),
+        };
         let class_desc = self.value(Repr::Raw, |dst| Inst::ConstClass { dst, pointers });
         let obj = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
             dst: Some(dst),
@@ -7174,6 +7225,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not a branch-free `&&`: MIR has no bitwise ops on bools, and LLVM
     // turns this diamond into a `select` anyway.
     fn range_include(&mut self, parts: RangeParts, x: Value) -> Value {
+        if crate::types::int_promote() {
+            let le = |cx: &mut Self, a, b| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[a, b]);
+            let above = le(self, parts.first, x);
+            return self.choose(
+                above,
+                Repr::I8,
+                |cx| le(cx, x, parts.max),
+                |cx| cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+            );
+        }
         let op = CmpOp::Le;
         let (a, b) = (parts.first, x);
         let above = self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
@@ -7207,6 +7268,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn range_size(&mut self, parts: RangeParts) -> Value {
+        if crate::types::int_promote() {
+            let (max, first) = (parts.max, parts.first);
+            let op = |cx: &mut Self, m, a, b| cx.promote_integer(m, &[a, b]);
+            let empty = op(self, Promote::Cmp(CmpOp::Lt), max, first);
+            return self.choose(
+                empty,
+                Repr::Tagged,
+                |cx| cx.tagged_int(0),
+                |cx| {
+                    let d = op(cx, Promote::Arith(RuntimeFn::IntSub), max, first);
+                    let one = cx.tagged_int(1);
+                    op(cx, Promote::Arith(RuntimeFn::IntAdd), d, one)
+                },
+            );
+        }
         let (a, b) = (parts.max, parts.first);
         let empty = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -7234,6 +7310,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn range_call(&mut self, method: MethodId, parts: RangeParts, args: &[Value]) -> Value {
         let ends = smallvec![parts.first, parts.max];
+        if crate::types::int_promote() {
+            match method {
+                MethodId::RANGE_EXCLUDE_END => {
+                    let (a, b) = (self.int_word(parts.last), self.int_word(parts.max));
+                    let op = CmpOp::Ne;
+                    return self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
+                }
+                MethodId::RANGE_TO_A => {
+                    let args = self.sited(ends);
+                    return self.int_runtime(RuntimeFn::RangeToATagged, &args);
+                }
+                MethodId::RANGE_SUM => {
+                    return self.int_runtime(RuntimeFn::RangeSumTagged, &ends);
+                }
+                _ => {}
+            }
+        }
         match method {
             MethodId::RANGE_INCLUDE => self.range_include(parts, args[0]),
             MethodId::RANGE_FIRST => parts.first,
@@ -7282,7 +7375,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT, Ty::Array(e)) => {
                 let kind = i64::from(e.array_elem_kind().expect("checked storable element"));
                 let (func, cap) = if method == MethodId::ARRAY_MAP {
-                    (RuntimeFn::ArrayWithCapacity, self.range_size(parts))
+                    let mut cap = self.range_size(parts);
+                    if self.f.repr(cap) == Repr::Tagged {
+                        cap = self.int_raw(cap);
+                    }
+                    (RuntimeFn::ArrayWithCapacity, cap)
                 } else {
                     let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
                     (RuntimeFn::ArrayNew, zero)
@@ -7305,7 +7402,90 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 b: max,
             })
         };
-        if method == MethodId::RANGE_STEP {
+        let promoted = crate::types::int_promote();
+        if promoted && method == MethodId::RANGE_STEP {
+            let step = args[0];
+            let zero = self.tagged_int(0);
+            let bad = self.promote_integer(Promote::Cmp(CmpOp::Le), &[step, zero]);
+            let (t, e) = self.split(bad);
+            self.cur = t;
+            let is_zero = self.promote_integer(Promote::Cmp(CmpOp::Eq), &[step, zero]);
+            let (zero, minus) = (
+                self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+                self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: -1 }),
+            );
+            let why = self.value(Repr::I64, |dst| Inst::Select {
+                dst,
+                cond: is_zero,
+                a: zero,
+                b: minus,
+            });
+            let note = self.args_note(node);
+            let site = self.raise_site(note);
+            let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::StepError,
+                args: smallvec![why, site],
+            });
+            self.push(Inst::Unreachable);
+            self.cur = e;
+        }
+        if promoted {
+            // Not a raw counter: under promote either end may be a Bignum, so the
+            // counter is a tagged Integer that steps with the same inline add.
+            let inc = match method {
+                MethodId::RANGE_STEP => args[0],
+                _ => self.tagged_int(1),
+            };
+            self.looped(
+                &Assigned::of(block, self.blk()),
+                Some(parts.first),
+                |cx, i| {
+                    let c =
+                        cx.promote_integer(Promote::Cmp(CmpOp::Le), &[i.expect("counted"), max]);
+                    cx.split(c)
+                },
+                |cx, i| {
+                    let i = i.expect("counted");
+                    let value = match method {
+                        MethodId::ARRAY_MAP => match ret {
+                            Ty::Array(e) => e.value_repr(),
+                            _ => None,
+                        },
+                        MethodId::ARRAY_SELECT => Some(Repr::I8),
+                        _ => None,
+                    };
+                    let v = cx.run_block(block, &[Some(i)], value, sink, &scope);
+                    if !cx.live {
+                        return (None, None);
+                    }
+                    match (method, result) {
+                        (MethodId::ARRAY_MAP, Some(arr)) => {
+                            let val = v.expect("checked storable block value");
+                            let val = match ret {
+                                Ty::Array(e) => cx.slot_word(val, e),
+                                _ => val,
+                            };
+                            cx.push(Inst::ArrayPush { arr, val });
+                        }
+                        (MethodId::ARRAY_SELECT, Some(arr)) => {
+                            let (keep, cont) = cx.split(v.expect("checked bool block value"));
+                            cx.cur = keep;
+                            cx.push(Inst::ArrayPush { arr, val: i });
+                            cx.push(Inst::Jump {
+                                target: cont,
+                                args: smallvec![],
+                            });
+                            cx.cur = cont;
+                        }
+                        _ => {}
+                    }
+                    let next = cx.promote_integer(Promote::Arith(RuntimeFn::IntAdd), &[i, inc]);
+                    (Some(next), None)
+                },
+            );
+        } else if method == MethodId::RANGE_STEP {
             let step = args[0];
             let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
             let bad = self.value(Repr::I8, |dst| Inst::ICmp {
@@ -7923,6 +8103,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     self.puts_tuple(v, ty);
                     continue;
                 }
+                Ty::Int if crate::types::int_promote() => RuntimeFn::PutsIntTagged,
                 Ty::Int => RuntimeFn::PutsI64,
                 Ty::Bool => RuntimeFn::PutsBool,
                 Ty::Float => RuntimeFn::PutsF64,
@@ -7981,6 +8162,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn value_eq(&mut self, a: Value, b: Value, ty: &Ty) -> Value {
         match ty {
+            Ty::Int if crate::types::int_promote() => {
+                self.promote_integer(Promote::Cmp(CmpOp::Eq), &[a, b])
+            }
             Ty::Int | Ty::Symbol => self.value(Repr::I8, |dst| Inst::ICmp {
                 dst,
                 op: CmpOp::Eq,
@@ -8303,12 +8487,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
         let raw_ops: SmallVec<[Value; 4]>;
+        let given = operands;
         let operands = if crate::types::int_promote() {
             let kind = check::promote_kind(method, overload);
             if let Some(v) = self.promote_call(node, method, overload, kind, operands) {
                 return v;
             }
-            raw_ops = self.raw_indices(kind, operands);
+            raw_ops = self.raw_indices(method, overload, operands);
             &raw_ops[..]
         } else {
             operands
@@ -8645,6 +8830,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::STRING_BYTESIZE | MethodId::STRING_BYTES | MethodId::STRING_GETBYTE => {
                 let (func, repr) = match method {
                     MethodId::STRING_BYTESIZE => (RuntimeFn::StrBytesize, Repr::I64),
+                    MethodId::STRING_BYTES if crate::types::int_promote() => {
+                        (RuntimeFn::StrBytesTagged, Repr::Ptr)
+                    }
                     MethodId::STRING_BYTES => (RuntimeFn::StrBytes, Repr::Ptr),
                     _ => (RuntimeFn::StrGetbyte, Repr::Tagged),
                 };
@@ -8680,7 +8868,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::StrSetbyte,
                     args,
                 });
-                return Some(operands[2]);
+                return Some(given[2]);
             }
             MethodId::STRING_SLICE => {
                 let part = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -9232,21 +9420,86 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(Some(operands[0]))
             }
             _ => match kind {
-                Some(Promote::IndexArg(_) | Promote::Pass) | None => None,
+                Some(Promote::Pass) | None => None,
                 Some(kind) => Some(Some(self.promote_integer(kind, operands))),
             },
         }
     }
 
-    fn raw_indices(&mut self, kind: Option<Promote>, operands: &[Value]) -> SmallVec<[Value; 4]> {
+    fn raw_indices(
+        &mut self,
+        method: MethodId,
+        overload: u32,
+        operands: &[Value],
+    ) -> SmallVec<[Value; 4]> {
+        use MethodId as M;
         let mut ops: SmallVec<[Value; 4]> = operands.iter().copied().collect();
-        if let Some(Promote::IndexArg(at)) = kind
-            && let Some(i) = ops.get_mut(at)
-            && self.f.repr(*i) == Repr::Tagged
-        {
-            *i = self.int_raw(*i);
+        let (longs, chars, words): (&[usize], &[usize], &[usize]) = match method {
+            M::ARRAY_FETCH | M::ARRAY_SET | M::ARRAY_AT | M::ARRAY_FIRST | M::ARRAY_LAST => {
+                (&[1], &[], &[])
+            }
+            M::STRING_AT | M::STRING_GETBYTE | M::STRING_GETBYTE_FETCH | M::STRING_MUL => {
+                (&[1], &[], &[])
+            }
+            M::STRING_SLICE => (&[1, 2], &[], &[]),
+            M::STRING_INDEX => (&[2], &[], &[]),
+            M::STRING_SETBYTE => (&[1], &[], &[2]),
+            M::FLOAT_ROUND_DIGITS => (&[1], &[], &[]),
+            M::PROCESS_CLOCK_GETTIME => (&[0], &[], &[]),
+            M::KERNEL_PUTC if overload == check::PUTC_INT => (&[0], &[], &[]),
+            M::STRING_APPEND if overload == check::APPEND_CODEPOINT => (&[], &[1], &[]),
+            M::INTEGER_CHR => (&[], &[0], &[]),
+            _ => (&[], &[], &[]),
+        };
+        for (positions, narrow) in [
+            (longs, Narrow::Long),
+            (chars, Narrow::Char),
+            (words, Narrow::LowWord),
+        ] {
+            for &i in positions {
+                let Some(v) = ops.get_mut(i).filter(|v| self.f.repr(**v) == Repr::Tagged) else {
+                    continue;
+                };
+                let x = *v;
+                *v = match narrow {
+                    Narrow::Long => self.int_raw(x),
+                    Narrow::Char => self.int_char(x),
+                    Narrow::LowWord => self.int_low_word(x),
+                };
+            }
         }
         ops
+    }
+
+    // Not NUM2LONG's message: CRuby checks a codepoint's range first.
+    fn int_char(&mut self, v: Value) -> Value {
+        let fixnum = self.int_fixnums(&[v]);
+        self.int_paths(
+            fixnum,
+            Repr::I64,
+            |cx, _| cx.fixnum_value(v),
+            |cx| {
+                let msg = Cow::Borrowed("bignum out of char range");
+                cx.raise_message(&(pleon_abi::exc::KIND_RANGE, msg));
+                cx.push(Inst::Unreachable);
+                cx.cur = cx.f.new_block();
+                cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 })
+            },
+        )
+    }
+
+    // Not NUM2LONG: `setbyte` keeps the low byte of any Integer.
+    fn int_low_word(&mut self, v: Value) -> Value {
+        if let Some(&raw) = self.tagged_from.get(&v) {
+            return raw;
+        }
+        let fixnum = self.int_fixnums(&[v]);
+        self.int_paths(
+            fixnum,
+            Repr::I64,
+            |cx, _| cx.fixnum_value(v),
+            |cx| cx.int_runtime(RuntimeFn::IntLowWord, &[v]),
+        )
     }
 
     // Not a static object: a Bignum keeps its digits in the runtime's own
@@ -9373,15 +9626,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not a RangeError of its own: a Bignum where a C long is needed raises
     // what CRuby's NUM2LONG raises.
     fn int_raw(&mut self, v: Value) -> Value {
+        if let Some(&raw) = self.tagged_from.get(&v) {
+            return raw;
+        }
         let fixnum = self.int_fixnums(&[v]);
         self.int_paths(
             fixnum,
             Repr::I64,
-            |cx, _| {
-                let word = cx.int_word(v);
-                let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
-                cx.int_shr(word, one)
-            },
+            |cx, _| cx.fixnum_value(v),
             |cx| {
                 let args = cx.sited(smallvec![v]);
                 cx.value(Repr::I64, |dst| Inst::CallRuntime {
@@ -9391,6 +9643,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 })
             },
         )
+    }
+
+    fn fixnum_value(&mut self, v: Value) -> Value {
+        let word = self.int_word(v);
+        let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+        self.int_shr(word, one)
     }
 
     fn int_shr(&mut self, a: Value, b: Value) -> Value {
@@ -9403,11 +9661,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn int_tag(&mut self, v: Value) -> Value {
-        self.value(Repr::Tagged, |dst| Inst::Box {
+        let tagged = self.value(Repr::Tagged, |dst| Inst::Box {
             dst,
             val: v,
             from: Boxed::Int,
-        })
+        });
+        self.tagged_from.insert(tagged, v);
+        tagged
     }
 
     // Not for a Bignum: only where a fixnum test dominates it.
@@ -9633,6 +9893,73 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Promote::ToS => self.int_runtime(RuntimeFn::IntToSTagged, &[a]),
             Promote::ToF => self.int_to_float(a),
             Promote::Div | Promote::Mod => self.int_div_mod(kind, a, ops[1]),
+            Promote::And | Promote::Or | Promote::Xor | Promote::Invert => {
+                let (b, op) = match kind {
+                    Promote::And => (ops[1], pleon_abi::BIT_AND),
+                    Promote::Or => (ops[1], pleon_abi::BIT_OR),
+                    Promote::Xor => (ops[1], pleon_abi::BIT_XOR),
+                    _ => (self.tagged_int(-1), pleon_abi::BIT_XOR),
+                };
+                let fixnums = self.int_fixnums(&[a, b]);
+                self.int_paths(
+                    fixnums,
+                    Repr::Tagged,
+                    |cx, _| {
+                        let (x, y) = (cx.int_word(a), cx.int_word(b));
+                        let bit = |cx: &mut Self, op, a, b| {
+                            cx.value(Repr::I64, |dst| Inst::IBit { dst, op, a, b })
+                        };
+                        let r = match (kind, op) {
+                            (Promote::Invert, _) => {
+                                let flip =
+                                    cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: -2 });
+                                bit(cx, BitOp::Xor, x, flip)
+                            }
+                            (_, pleon_abi::BIT_AND) => bit(cx, BitOp::And, x, y),
+                            (_, pleon_abi::BIT_OR) => bit(cx, BitOp::Or, x, y),
+                            _ => {
+                                let r = bit(cx, BitOp::Xor, x, y);
+                                let one = one(cx);
+                                bit(cx, BitOp::Or, r, one)
+                            }
+                        };
+                        cx.value(Repr::Tagged, |dst| Inst::Retag { dst, val: r })
+                    },
+                    |cx| {
+                        let op = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: op });
+                        cx.int_runtime(RuntimeFn::IntBits, &[a, b, op])
+                    },
+                )
+            }
+            Promote::Even | Promote::Odd => {
+                let fixnum = self.int_fixnums(&[a]);
+                let even = self.int_paths(
+                    fixnum,
+                    Repr::I8,
+                    |cx, _| {
+                        let x = cx.int_word(a);
+                        let two = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 2 });
+                        let low = cx.value(Repr::I64, |dst| Inst::IBit {
+                            dst,
+                            op: BitOp::And,
+                            a: x,
+                            b: two,
+                        });
+                        let zero = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                        cx.value(Repr::I8, |dst| Inst::ICmp {
+                            dst,
+                            op: CmpOp::Eq,
+                            a: low,
+                            b: zero,
+                        })
+                    },
+                    |cx| cx.int_runtime(RuntimeFn::IntEven, &[a]),
+                );
+                match kind {
+                    Promote::Odd => self.value(Repr::I8, |dst| Inst::BNot { dst, a: even }),
+                    _ => even,
+                }
+            }
             Promote::Pow => {
                 let args = self.sited(smallvec![a, ops[1]]);
                 self.int_runtime(RuntimeFn::IntPow, &args)
@@ -9662,7 +9989,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     },
                 )
             }
-            Promote::IndexArg(_) | Promote::Pass => {
+            Promote::Pass => {
                 unreachable!("{kind:?} does no Integer work")
             }
         }
@@ -11019,6 +11346,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let vals: Vec<_> = args
             .map(|arg| {
                 let func = match self.ty(&arg) {
+                    Ty::Int if crate::types::int_promote() => RuntimeFn::PrintIntTagged,
                     Ty::Int => RuntimeFn::PrintI64,
                     Ty::Float => RuntimeFn::PrintF64,
                     _ => RuntimeFn::PrintStr,
@@ -12146,8 +12474,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     ) {
         let header = self.f.new_block();
         let carried = self.carry(assigned, header);
-        let counter = start.map(|_| {
-            let i = self.f.new_value(Repr::I64);
+        let counter = start.map(|start| {
+            let i = self.f.new_value(self.f.repr(start));
             self.f.block_mut(header).params.insert(0, i);
             i
         });
@@ -12292,7 +12620,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 if let Some(arms) = res.arms.as_deref() {
                     return self.union_call(sym, &arms.0, &operands);
                 }
-                self.call(sym, (res.method, res.overload), &operands)
+                let v = self.call(sym, (res.method, res.overload), &operands);
+                match v {
+                    Some(raw) if res.sig.ret == Ty::Int && self.f.repr(raw) == Repr::I64 => {
+                        Some(if crate::types::int_promote() {
+                            self.int_tag(raw)
+                        } else {
+                            raw
+                        })
+                    }
+                    v => v,
+                }
             }
         }
     }
@@ -12625,6 +12963,12 @@ pub mod tests {
         RuntimeFn::IntFromDecimal,
         RuntimeFn::IntegerOfStrTagged,
         RuntimeFn::StrToITagged,
+        RuntimeFn::IntBits,
+        RuntimeFn::IntLowWord,
+        RuntimeFn::IntEven,
+        RuntimeFn::StrBytesTagged,
+        RuntimeFn::RangeToATagged,
+        RuntimeFn::RangeSumTagged,
     ];
 
     #[test]
