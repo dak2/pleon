@@ -1,0 +1,5 @@
+class Object
+  def fa_grow: (Integer n) -> Array[Integer]
+  def fa_mixed: (Integer n) -> Integer
+  def fa_push: (Integer n) -> Integer
+end
