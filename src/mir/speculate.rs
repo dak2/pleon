@@ -708,7 +708,10 @@ pub fn speculate(funcs: &mut Vec<Function>) {
             } => ins.contains(d),
             _ => false,
         });
-        let objects = ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
+        // Not a top-level `def`: its `self` is the main object, and an array
+        // it is passed is not one LLVM would have removed anyway.
+        let method = !f.name.starts_with("_PLEONObject.");
+        let objects = method && ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
         if fresh || !worth_it(f, &dom) && objects {
             continue;
         }
