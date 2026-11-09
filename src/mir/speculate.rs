@@ -172,11 +172,32 @@ fn plain(r: Repr) -> bool {
     )
 }
 
+// Not a call per slow block: one shared call site keeps a small function
+// cheap enough for LLVM to inline (eval_a in spectral_norm).
+fn handoff(f: &mut Function, func: FuncId, ins: &[Value]) -> BlockId {
+    let block = f.new_block();
+    let kv = f.new_value(Repr::I64);
+    let mut args: Args = smallvec![kv];
+    for &v in ins {
+        args.push(f.new_value(f.repr(v)));
+    }
+    let dst = f.ret.map(|r| f.new_value(r));
+    let b = &mut f.blocks[block.0 as usize];
+    b.params = args.clone();
+    b.insts.extend([
+        Inst::SetSite { site: SiteId::NONE },
+        Inst::CallStatic { dst, func, args },
+        Inst::Return { value: dst },
+    ]);
+    f.cold.insert(block);
+    block
+}
+
 fn transfer(
     f: &mut Function,
     s: usize,
     k: usize,
-    func: FuncId,
+    hand: BlockId,
     ins: &[Value],
     live: &super::ValueSet,
 ) {
@@ -194,12 +215,7 @@ fn transfer(
         };
         args.push(a);
     }
-    let dst = f.ret.map(|r| f.new_value(r));
-    f.blocks[s].insts.extend([
-        Inst::SetSite { site: SiteId::NONE },
-        Inst::CallStatic { dst, func, args },
-        Inst::Return { value: dst },
-    ]);
+    f.blocks[s].insts.push(Inst::Jump { target: hand, args });
 }
 
 // Not the guards in the body: a recursive call whose args are proven fixnums
@@ -232,15 +248,9 @@ fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[V
         return;
     };
     let (fix, cont_id) = (FuncId(funcs.len() as u32), FuncId(funcs.len() as u32 + 1));
+    let hand = handoff(&mut body, cont_id, &ins);
     for (k, &s) in slow.iter().enumerate() {
-        transfer(
-            &mut body,
-            s as usize,
-            k + 1,
-            cont_id,
-            &ins,
-            &live[s as usize],
-        );
+        transfer(&mut body, s as usize, k + 1, hand, &ins, &live[s as usize]);
     }
     let name = body.name.clone();
     body.name = format!("_PLEONfix${}", name.trim_start_matches("_PLEON"));
@@ -735,8 +745,9 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         };
         let func = FuncId(funcs.len() as u32);
         let f = &mut funcs[fi];
+        let hand = handoff(f, func, &ins);
         for (k, &s) in slow.iter().enumerate() {
-            transfer(f, s as usize, k, func, &ins, &live[s as usize]);
+            transfer(f, s as usize, k, hand, &ins, &live[s as usize]);
         }
         f.eliminate_checks();
         funcs.push(cont);
