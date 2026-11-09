@@ -793,7 +793,7 @@ impl<'u> Validator<'_, 'u> {
             return;
         }
         if let Some(int) = node.as_integer_node() {
-            if integer_value(&int).is_none() {
+            if integer_value(&int).is_none() && !crate::types::int_promote() {
                 self.error(node, "integer literal does not fit in 64 bits");
             }
         } else if node.as_true_node().is_some()
@@ -2027,6 +2027,33 @@ pub fn is_a_class<'pr>(call: &CallNode<'pr>) -> Option<&'pr [u8]> {
         (1, Some(c)) => Some(c.name().as_slice()),
         _ => None,
     }
+}
+
+pub fn integer_decimal(node: &IntegerNode<'_>) -> String {
+    let value = node.value();
+    let (negative, digits) = value.to_u32_digits();
+    let mut digits = digits.to_vec();
+    let mut chunks = Vec::new();
+    while digits.iter().any(|&d| d != 0) {
+        let mut rem = 0u64;
+        for d in digits.iter_mut().rev() {
+            let cur = (rem << 32) | u64::from(*d);
+            *d = (cur / 1_000_000_000) as u32;
+            rem = cur % 1_000_000_000;
+        }
+        chunks.push(rem);
+    }
+    let mut out = String::from(if negative { "-" } else { "" });
+    match chunks.split_last() {
+        None => out.push('0'),
+        Some((top, rest)) => {
+            out.push_str(&top.to_string());
+            for c in rest.iter().rev() {
+                out.push_str(&format!("{c:09}"));
+            }
+        }
+    }
+    out
 }
 
 pub fn integer_value(node: &IntegerNode<'_>) -> Option<i64> {
