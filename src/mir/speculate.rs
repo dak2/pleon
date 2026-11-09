@@ -326,7 +326,7 @@ fn entry_guards(f: &Function, fi: usize) -> Vec<Value> {
         .collect();
     let mut tested: Vec<Value> = (f.blocks.iter())
         .filter_map(|b| match b.insts.last() {
-            Some(Inst::Branch { cond, .. }) => super::ranges::fixnum_test(&defs, *cond),
+            Some(Inst::Branch { cond, .. }) => super::ranges::fixnum_test(&defs, *cond, None),
             _ => None,
         })
         .flatten()
@@ -529,13 +529,11 @@ fn continuation(
             }
             false => FxHashMap::default(),
         };
-        let mut params = Args::new();
         for &p in block.params.iter().chain(&outer[b]) {
             let q = c.new_value(f.repr(p));
-            params.push(q);
+            c.push_param(map[b], q);
             env.insert(p, q);
         }
-        c.blocks[map[b].0 as usize].params = params;
         let mut insts = Vec::with_capacity(block.insts.len());
         for inst in &block.insts {
             let mut inst = inst.clone();
@@ -727,7 +725,8 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         let live = f.live_in_sets(&order);
         let ins = hand_over(&live, &slow);
         // Not handed over: an object allocated here would escape into the
-        // continuation's arguments, and LLVM could no longer remove it.
+        // continuation's arguments, and LLVM could no longer remove it or
+        // forward its fields.
         let fresh = (f.blocks.iter()).flat_map(|b| &b.insts).any(|i| match i {
             Inst::CallRuntime {
                 dst: Some(d),
