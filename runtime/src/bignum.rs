@@ -482,6 +482,25 @@ pub unsafe extern "C" fn pleon_rt_str_to_i_tagged(s: *const RString) -> u64 {
         }
         _ => false,
     };
+    // Not a digit buffer and an IBig per call: most numbers fit an i64.
+    let mut acc: Option<i64> = Some(0);
+    let mut j = at;
+    while let Some(&b) = bytes.get(j) {
+        match b {
+            b'0'..=b'9' => {
+                let d = i64::from(b - b'0');
+                acc = acc.and_then(|a| a.checked_mul(10)?.checked_add(if neg { -d } else { d }));
+            }
+            b'_' if j > at
+                && bytes[j - 1].is_ascii_digit()
+                && bytes.get(j + 1).is_some_and(u8::is_ascii_digit) => {}
+            _ => break,
+        }
+        j += 1;
+    }
+    if let Some(w) = acc.and_then(tag) {
+        return w;
+    }
     let mut digits = Vec::new();
     while let Some(&b) = bytes.get(at) {
         match b {
@@ -607,6 +626,16 @@ pub unsafe extern "C" fn pleon_rt_range_to_a_tagged(
     site: *const Site,
     frame: *const NativeFrame,
 ) -> *mut crate::RArray {
+    // Not through IBig for fixnum ends: every element would be a Bignum add.
+    if let (Some(a), Some(b)) = (fixnum(first), fixnum(max)) {
+        let len = (b - a + 1).max(0);
+        let arr = crate::array_pinned(len, i64::from(ELEM_TAGGED), &[]);
+        for i in 0..len {
+            unsafe { *(*arr).ptr.add(i as usize) = (((a + i) << 1) as u64) | TAG_INT };
+        }
+        unsafe { (*arr).len = len };
+        return arr;
+    }
     let (x, m) = unsafe { (with(first, IBig::clone), with(max, IBig::clone)) };
     let Ok(len) = i64::try_from(&range_count(&x, &m)) else {
         let msg = format_args!("bignum too big to convert into 'long'");
@@ -630,6 +659,10 @@ pub unsafe extern "C" fn pleon_rt_range_to_a_tagged(
 /// `first` and `max` must be tagged Integers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_range_sum_tagged(first: u64, max: u64) -> u64 {
+    if let (Some(a), Some(b)) = (fixnum(first), fixnum(max)) {
+        let n = (i128::from(b) - i128::from(a) + 1).max(0);
+        return word(IBig::from((i128::from(a) + i128::from(b)) * n / 2));
+    }
     let (x, m) = unsafe { (with(first, IBig::clone), with(max, IBig::clone)) };
     let n = range_count(&x, &m);
     word((x + m) * n / IBig::from(2))

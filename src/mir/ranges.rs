@@ -201,6 +201,27 @@ fn arith_parity(a: Parity, b: Parity) -> Parity {
     }
 }
 
+fn test_chain(defs: &FxHashMap<Value, &Inst>, cond: Value) -> Vec<Value> {
+    let Some(&&Inst::ICmp { a, .. }) = defs.get(&cond) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut stack = vec![a];
+    while let Some(x) = stack.pop() {
+        if let Some(&&Inst::IBit {
+            op: BitOp::And,
+            a,
+            b,
+            ..
+        }) = defs.get(&x)
+        {
+            out.push(x);
+            stack.extend([a, b]);
+        }
+    }
+    out
+}
+
 pub(super) fn fixnum_test(defs: &FxHashMap<Value, &Inst>, cond: Value) -> Option<Vec<Value>> {
     let &&Inst::ICmp {
         op: CmpOp::Ne,
@@ -658,6 +679,7 @@ impl Function {
             .flat_map(|b| &b.insts)
             .filter_map(|i| Some((i.dst()?, i)))
             .collect();
+        let mut foldable: FxHashSet<Value> = FxHashSet::default();
         let mut fixed: FxHashMap<Value, Vec<u32>> = FxHashMap::default();
         for b in &self.blocks {
             if let Some(Inst::Branch { cond, then_, else_ }) = b.insts.last()
@@ -665,15 +687,32 @@ impl Function {
                 && entries[then_.0.0 as usize] == 1
                 && let Some(vs) = fixnum_test(&all, *cond)
             {
-                // Not every tested value: refining params, loads and arithmetic
-                // too reshapes code LLVM had already proven (fannkuch +7%,
-                // matmul keeps its slow paths once inlined).
+                // Not every tested value: refining params, array loads and
+                // arithmetic too reshapes code LLVM had already proven
+                // (fannkuch +7%, matmul keeps its slow paths once inlined).
                 let entering = |v: Value| {
                     matches!(
                         all.get(&v),
-                        Some(Inst::CallStatic { .. } | Inst::CallVtable { .. })
+                        Some(
+                            Inst::CallStatic { .. }
+                                | Inst::CallVtable { .. }
+                                | Inst::IvarGet { .. }
+                        )
                     )
                 };
+                let loaded = |v: &Value| {
+                    matches!(
+                        all.get(v),
+                        Some(
+                            Inst::IvarGet { .. }
+                                | Inst::CallStatic { .. }
+                                | Inst::CallVtable { .. }
+                        )
+                    )
+                };
+                if vs.iter().any(loaded) {
+                    foldable.extend(test_chain(&all, *cond));
+                }
                 for v in vs
                     .into_iter()
                     .filter(|&v| self.repr(v) == Repr::Tagged && entering(v))
@@ -842,7 +881,21 @@ impl Function {
             for (j, inst) in b.insts.iter().enumerate() {
                 let at = |v| cx.at(i as u32, v);
                 let edge = (i as u32, j as u32, 0);
+                // Not left to LLVM: it cannot see that a tag word is odd, so a
+                // fixnum test that ANDs a proven fixnum into a loaded value stays
+                // loop-variant. Not every chain: with params left, matmul's
+                // inlined slow paths stayed (2.8 -> 5.2 ms).
+                let known = |d: Value| {
+                    let r = cx.range(d);
+                    (r.lo == r.hi).then_some(r.lo)
+                };
                 let rewrite = match *inst {
+                    Inst::IBit { dst, .. }
+                        if foldable.contains(&dst)
+                            && let Some(val) = known(dst) =>
+                    {
+                        Some(Inst::ConstInt { dst, val })
+                    }
                     Inst::IAddOvf { dst, a, b, .. } if !cx.feasible(edge) => {
                         Some(Inst::IAddNsw { dst, a, b })
                     }

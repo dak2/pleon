@@ -688,7 +688,8 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         }
         let (_, _, ins) = hand_over(f, &slow);
         // Not handed over: an object allocated here would escape into the
-        // continuation's arguments, and LLVM could no longer remove it.
+        // continuation's arguments, and LLVM could no longer remove it or
+        // forward its fields.
         let fresh = (f.blocks.iter()).flat_map(|b| &b.insts).any(|i| match i {
             Inst::CallRuntime {
                 dst: Some(d),

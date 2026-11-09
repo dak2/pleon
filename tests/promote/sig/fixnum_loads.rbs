@@ -1,0 +1,5 @@
+class Fl
+  @v: Integer
+  def initialize: (Integer v) -> void
+  def total: (Integer n) -> Integer
+end
