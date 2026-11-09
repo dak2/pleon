@@ -168,7 +168,7 @@ b1(v121: I64, v122: I64, v123: I64):
   br v124, b2, b3
 b2:
   call.runtime puts_i64(v123)
-  v126 = iadd.ovf v123, v122 else b4
+  v126 = iadd.nsw v123, v122 nuw
   jump b1(v121, v122, v126)
 b3:
   jump b5
@@ -186,7 +186,7 @@ b6(v130: I64, v131: I64, v132: I64):
   br v133, b7, b8
 b7:
   call.runtime puts_i64(v132)
-  v135 = iadd.ovf v132, v131 else b9
+  v135 = iadd.nsw v132, v131 nuw
   jump b6(v130, v131, v135)
 b8:
   jump b10

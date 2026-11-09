@@ -199,7 +199,7 @@ b18:
   v121 = const 0
   v122 = array.get v85, v121
   v123 = const 1
-  v124 = isub.nsw v118, v123
+  v124 = isub.nsw v118, v123 nuw
   v125 = array.get v85, v124
   v126 = array.len v85
   v127 = const 0
@@ -527,7 +527,7 @@ b77:
 b78:
   v310 = const 8
   v311 = const 2
-  v313 = imul.ovf v303, v311 else b79
+  v313 = imul.nsw v303, v311 nuw
   v314 = icmp.eq v310, v313
   br v314, b80, b81
 b79:
@@ -687,7 +687,7 @@ b112:
   unreachable
 b113:
   v392 = const 10
-  v394 = imul.ovf v388, v392 else b115
+  v394 = imul.nsw v388, v392 nuw
   jump b118(v394)
 b114:
   jump b116
@@ -795,7 +795,7 @@ b129:
   jump b130
 b130:
   v446 = const 1
-  v447 = iadd.nsw v415, v446
+  v447 = iadd.nsw v415, v446 nuw
   jump b119(v447)
 b131(v455: I64):
   v456 = array.len v453
@@ -835,7 +835,7 @@ b140:
   jump b141
 b141:
   v465 = const 1
-  v466 = iadd.nsw v455, v465
+  v466 = iadd.nsw v455, v465 nuw
   jump b131(v466)
 b142(v473: I64):
   v474 = array.len v471
@@ -880,7 +880,7 @@ b151:
   jump b152
 b152:
   v484 = const 1
-  v485 = iadd.nsw v473, v484
+  v485 = iadd.nsw v473, v484 nuw
   jump b142(v485)
 b153:
   v505 = const 0
@@ -980,7 +980,7 @@ b168:
   jump b169
 b169:
   v553 = const 1
-  v554 = iadd.nsw v544, v553
+  v554 = iadd.nsw v544, v553 nuw
   jump b162(v554)
 s0: tests/programs/patterns.rb:51 <main>
 s1: tests/programs/patterns.rb:52 <main>

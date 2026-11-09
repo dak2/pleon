@@ -215,7 +215,7 @@ fn big {
 b0:
   v0 = const 4611686018427387903
   v1 = const 1
-  v3 = iadd.ovf v0, v1 else b1
+  v3 = iadd.nsw v0, v1 nuw
   v4 = box.int v3
   ret v4
 b1:

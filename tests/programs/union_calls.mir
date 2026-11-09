@@ -24,7 +24,7 @@ b5:
 b6(v9: Ptr):
   v10 = const ": "
   v11 = const 1
-  v13 = iadd.nsw v1, v11
+  v13 = iadd.nsw v1, v11 nuw
   v14 = unbox.ptr v4
   v15 = is.class v4, 92
   br v15, b8, b9
@@ -49,7 +49,7 @@ b10(v18: Ptr):
   v21 = call.runtime strbuf_finish(v20)
   call.runtime puts_str(v21)
   v22 = const 1
-  v24 = iadd.nsw v1, v22
+  v24 = iadd.nsw v1, v22 nuw
   jump b1(v24)
 b11:
   v23 = const s3
@@ -121,7 +121,7 @@ b26(v51: Tagged):
 b27(v52: Tagged):
   call.runtime puts_tagged(v52)
   v53 = const 1
-  v55 = iadd.nsw v26, v53
+  v55 = iadd.nsw v26, v53 nuw
   jump b12(v55)
 b28:
   v54 = const s6
@@ -152,7 +152,7 @@ b34(v65: Ptr):
   v66 = const "me"
   v67 = call.runtime str_lit(v66)
   v68 = const 2
-  v70 = iadd.ovf v57, v68 else b35
+  v70 = iadd.nsw v57, v68 nuw
   v71 = const 1
   v72 = unbox.ptr v60
   v73 = is.class v60, 96
@@ -201,7 +201,7 @@ b43:
   jump b44
 b44:
   v88 = const 1
-  v90 = iadd.nsw v57, v88
+  v90 = iadd.nsw v57, v88 nuw
   jump b29(v90)
 b45:
   v89 = const s13

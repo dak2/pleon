@@ -22,7 +22,7 @@ b2:
   v18 = call.runtime str_concat(v14, v17)
   v19 = tuple (v16, v18)
   v20 = const 1
-  v21 = iadd.nsw v11, v20
+  v21 = iadd.nsw v11, v20 nuw
   jump b1(v21, v19)
 b3:
   v22 = v10.0
@@ -61,7 +61,7 @@ b6:
   v43 = call.runtime strbuf_finish(v42)
   array.push v35, v43
   v44 = const 1
-  v45 = iadd.nsw v38, v44
+  v45 = iadd.nsw v38, v44 nuw
   jump b5(v45)
 b7:
   v46 = v32.0
@@ -206,7 +206,7 @@ b24:
   ivar.set v133, 24, v129
   array.push v116, v133
   v134 = const 1
-  v135 = iadd.nsw v118, v134
+  v135 = iadd.nsw v118, v134 nuw
   jump b23(v135)
 b25:
   v136 = call.runtime inspect_obj(v116)
@@ -243,7 +243,7 @@ b29:
   jump b30
 b30:
   v152 = const 1
-  v153 = iadd.nsw v141, v152
+  v153 = iadd.nsw v141, v152 nuw
   jump b26(v153)
 b31:
   v159 = array.get v56, v157
@@ -402,7 +402,7 @@ b53:
   v263 = call.runtime inspect_obj(v259)
   call.runtime puts_str(v263)
   v264 = const 1
-  v265 = iadd.nsw v254, v264
+  v265 = iadd.nsw v254, v264 nuw
   jump b52(v265)
 b54:
   v266 = const 1
@@ -665,7 +665,7 @@ b80:
   jump b81
 b81:
   v416 = const 1
-  v417 = iadd.nsw v390, v416
+  v417 = iadd.nsw v390, v416 nuw
   jump b70(v417)
 b82(v440: I64):
   v441 = array.len v438
@@ -766,7 +766,7 @@ b92:
   jump b93
 b93:
   v471 = const 1
-  v472 = iadd.nsw v440, v471
+  v472 = iadd.nsw v440, v471 nuw
   jump b82(v472)
 b94:
   array.set v495, v496, v498

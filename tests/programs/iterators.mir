@@ -10,7 +10,7 @@ b1(v4: I64, v3: I64):
 b2:
   v7 = iadd.ovf v3, v4 else b4
   v8 = const 1
-  v9 = iadd.nsw v4, v8
+  v9 = iadd.nsw v4, v8 nuw
   jump b1(v9, v7)
 b3:
   call.runtime puts_i64(v3)
@@ -28,7 +28,7 @@ b6:
   call.runtime puts_i64(v12)
   v14 = icmp.eq v12, v11
   v15 = const 1
-  v16 = iadd.nsw v12, v15
+  v16 = iadd.nsw v12, v15 nuw
   br v14, b8, b9
 b7:
   jump b10
@@ -58,7 +58,7 @@ b12:
   v30 = imul.ovf v27, v28 else b14
   call.runtime puts_i64(v30)
   v31 = const 1
-  v32 = iadd.nsw v24, v31
+  v32 = iadd.nsw v24, v31 nuw
   jump b11(v32)
 b13:
   v33 = const 0
@@ -76,7 +76,7 @@ b16:
   v39 = iadd.ovf v37, v34 else b18
   call.runtime puts_i64(v39)
   v40 = const 1
-  v41 = iadd.nsw v34, v40
+  v41 = iadd.nsw v34, v40 nuw
   jump b15(v41)
 b17:
   v42 = array.len v22
@@ -102,7 +102,7 @@ b20:
   v53 = call.runtime strbuf_finish(v52)
   array.push v44, v53
   v54 = const 1
-  v55 = iadd.nsw v46, v54
+  v55 = iadd.nsw v46, v54 nuw
   jump b19(v55)
 b21:
   call.runtime puts_array(v44)
@@ -146,7 +146,7 @@ b28:
   jump b29
 b29:
   v72 = const 1
-  v73 = iadd.nsw v60, v72
+  v73 = iadd.nsw v60, v72 nuw
   jump b22(v73)
 b30(v78: I64):
   v79 = array.len v22
@@ -168,7 +168,7 @@ b33:
   jump b34
 b34:
   v84 = const 1
-  v85 = iadd.nsw v78, v84
+  v85 = iadd.nsw v78, v84 nuw
   jump b30(v85)
 b35(v90: I64, v89: I64):
   v91 = array.len v22
@@ -207,7 +207,7 @@ b41:
   v100 = const 1
   v102 = iadd.ovf v89, v100 else b42
   v103 = const 1
-  v104 = iadd.nsw v90, v103
+  v104 = iadd.nsw v90, v103 nuw
   jump b35(v104, v102)
 b42:
   v101 = const s5
@@ -221,7 +221,7 @@ b44:
   v115 = array.get v110, v112
   call.runtime puts_i64(v115)
   v116 = const 1
-  v117 = iadd.nsw v112, v116
+  v117 = iadd.nsw v112, v116 nuw
   jump b43(v117)
 b45:
   call.runtime puts_i64(v105)
@@ -267,14 +267,14 @@ b49(v127: I64, v126: I64):
   v128 = icmp.slt v127, v124
   br v128, b50, b51
 b50:
-  v130 = imul.ovf v122, v127 else b52
+  v130 = imul.nsw v122, v127 nuw
   v132 = iadd.ovf v126, v130 else b53
   v133 = const 1
-  v134 = iadd.nsw v127, v133
+  v134 = iadd.nsw v127, v133 nuw
   jump b49(v134, v132)
 b51:
   v135 = const 1
-  v136 = iadd.nsw v122, v135
+  v136 = iadd.nsw v122, v135 nuw
   jump b46(v136, v126)
 b52:
   v129 = const s6
@@ -289,7 +289,7 @@ b54(v152: I64):
   br v153, b55, b56
 b55:
   v154 = const 1
-  v155 = iadd.nsw v152, v154
+  v155 = iadd.nsw v152, v154 nuw
   jump b54(v155)
 b56:
   call.runtime puts_i64(v150)
@@ -324,7 +324,7 @@ b58:
   v176 = array.len v175
   array.push v170, v176
   v177 = const 1
-  v178 = iadd.nsw v172, v177
+  v178 = iadd.nsw v172, v177 nuw
   jump b57(v178)
 b59:
   call.runtime puts_array(v170)

@@ -155,7 +155,7 @@ b2:
   v6 = hash.entry v0, v5
   entry.setvalue v6, v2
   v7 = const 1
-  v9 = iadd.nsw v2, v7
+  v9 = iadd.nsw v2, v7 nuw
   jump b1(v9)
 b3:
   v10 = const 1

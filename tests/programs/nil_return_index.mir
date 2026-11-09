@@ -169,7 +169,7 @@ b15:
   unreachable
 b16(v26: I64):
   v27 = const 1
-  v29 = iadd.nsw v4, v27
+  v29 = iadd.nsw v4, v27 nuw
   jump b1(v26, v29)
 b17:
   v28 = const s1

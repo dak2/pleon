@@ -604,7 +604,7 @@ b134:
   v314 = icmp.ne v312, v313
   br v314, b135, b136(v306)
 b135:
-  v317 = imul.ovf v306, v307 else b137
+  v317 = imul.nsw v306, v307 nuw
   jump b136(v317)
 b136(v315: I64):
   v318 = const 1
@@ -625,7 +625,7 @@ b139:
 b140:
   unreachable
 b141:
-  v324 = imul.ovf v307, v307 else b142
+  v324 = imul.nsw v307, v307 nuw
   jump b124(v315, v324, v320)
 b142:
   v323 = const s12
@@ -735,7 +735,7 @@ b166:
   v368 = icmp.ne v366, v367
   br v368, b167, b168(v360)
 b167:
-  v371 = imul.ovf v360, v361 else b169
+  v371 = imul.nsw v360, v361 nuw
   jump b168(v371)
 b168(v369: I64):
   v372 = const 1
@@ -750,7 +750,7 @@ b169:
 b170:
   unreachable
 b171:
-  v376 = imul.ovf v361, v361 else b169
+  v376 = imul.nsw v361, v361 nuw
   jump b156(v369, v376, v373)
 b172:
   v383 = icmp.eq v377, v379
@@ -802,7 +802,7 @@ b183:
   v402 = icmp.ne v400, v401
   br v402, b184, b185(v394)
 b184:
-  v405 = imul.ovf v394, v395 else b186
+  v405 = imul.nsw v394, v395
   jump b185(v405)
 b185(v403: I64):
   v406 = const 1
@@ -817,7 +817,7 @@ b186:
 b187:
   unreachable
 b188:
-  v410 = imul.ovf v395, v395 else b186
+  v410 = imul.nsw v395, v395
   jump b173(v403, v410, v407)
 b189:
   v417 = icmp.eq v411, v413
@@ -864,7 +864,7 @@ b200:
   v436 = icmp.ne v434, v435
   br v436, b201, b202(v428)
 b201:
-  v439 = imul.ovf v428, v429 else b203
+  v439 = imul.nsw v428, v429
   jump b202(v439)
 b202(v437: I64):
   v440 = const 1
@@ -879,7 +879,7 @@ b203:
 b204:
   unreachable
 b205:
-  v444 = imul.ovf v429, v429 else b203
+  v444 = imul.nsw v429, v429
   jump b190(v437, v444, v441)
 s0: tests/programs/math_pow.rb:5 Math.log < tests/programs/math_pow.rb:5 <main>
 s1: tests/programs/math_pow.rb:6 Math.log2 < tests/programs/math_pow.rb:6 <main>

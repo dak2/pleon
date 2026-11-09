@@ -20,11 +20,11 @@ b3:
   unreachable
 b4:
   v3 = const 1
-  v5 = isub.ovf v0, v3 else b5
+  v5 = isub.nsw v0, v3 nuw
   site.set s1
   v6 = call f1(v5)
   v7 = const 2
-  v8 = isub.ovf v0, v7 else b5
+  v8 = isub.nsw v0, v7 nuw
   v9 = call f1(v8)
   v11 = iadd.ovf v6, v9 else b6
   ret v11

@@ -47,7 +47,7 @@ b4:
   call.runtime zero_division(v10)
   unreachable
 b5:
-  v12 = imod.floor v4, v7
+  v12 = imod.floor v4, v7 plain
   v13 = const 3
   v14 = const 0
   v15 = icmp.eq v13, v14
@@ -57,7 +57,7 @@ b6:
   call.runtime integer_overflow(v11)
   unreachable
 b7:
-  v16 = imod.floor v4, v13
+  v16 = imod.floor v4, v13 plain
   v17 = const 0
   v18 = icmp.eq v16, v17
   br v18, b8, b9
@@ -77,7 +77,7 @@ b10(v24: Ptr):
   v26 = hash.entry v2, v25
   entry.setvalue v26, v24
   v27 = const 1
-  v29 = iadd.nsw v4, v27
+  v29 = iadd.nsw v4, v27 nuw
   jump b1(v29)
 b11:
   v28 = const s1
@@ -199,7 +199,7 @@ b34:
   jump b35
 b35:
   v113 = const 1
-  v114 = iadd.nsw v106, v113
+  v114 = iadd.nsw v106, v113 nuw
   jump b30(v114)
 b36(v119: I64, v118: I64):
   v120 = hash.len v2
@@ -229,7 +229,7 @@ b41:
   unreachable
 b42(v128: I64):
   v129 = const 1
-  v130 = iadd.nsw v119, v129
+  v130 = iadd.nsw v119, v129 nuw
   jump b36(v130, v128)
 b43:
   v135 = hash.entry v2, v132

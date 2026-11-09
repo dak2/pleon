@@ -25,7 +25,7 @@ b2:
   v13 = call f1(v12)
   call.runtime puts_str(v13)
   v14 = const 1
-  v15 = iadd.nsw v9, v14
+  v15 = iadd.nsw v9, v14 nuw
   jump b1(v15)
 b3:
   v16 = const -5
@@ -258,7 +258,7 @@ b49(v129: I64):
   br v131, b50, b51
 b50:
   v132 = const 1
-  v134 = iadd.nsw v129, v132
+  v134 = iadd.nsw v129, v132 nuw
   v135 = const 3
   v136 = icmp.eq v134, v135
   br v136, b53, b54

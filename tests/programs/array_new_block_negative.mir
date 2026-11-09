@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const 2
   v1 = const 3
-  v3 = isub.ovf v0, v1 else b1
+  v3 = isub.nsw v0, v1
   v4 = const 0
   v5 = const 0
   v6 = icmp.slt v3, v5

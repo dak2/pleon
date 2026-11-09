@@ -4,7 +4,7 @@ b0:
   jump b1(v0)
 b1(v1: I64):
   v2 = const 1
-  v4 = iadd.ovf v1, v2 else b2
+  v4 = iadd.nsw v1, v2 nuw
   v5 = const "attempt "
   v6 = const 8
   v7 = call.runtime strbuf_new(v6)
@@ -74,7 +74,7 @@ b15:
   jump b16(v32)
 b16(v33: I64):
   v34 = const 1
-  v36 = iadd.ovf v33, v34 else b17
+  v36 = iadd.nsw v33, v34 nuw
   v37 = const 1
   v38 = const 2
   v39 = const 2

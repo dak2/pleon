@@ -129,7 +129,7 @@ b2:
   v8 = call.vtable [15](v7)
   v10 = iadd.ovf v3, v8 else b4
   v11 = const 1
-  v12 = iadd.nsw v4, v11
+  v12 = iadd.nsw v4, v11 nuw
   jump b1(v12, v10)
 b3:
   ret v3

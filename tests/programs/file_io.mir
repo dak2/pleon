@@ -73,7 +73,7 @@ b11:
   jump b17
 b12:
   v42 = const 1
-  v44 = iadd.nsw v20, v42
+  v44 = iadd.nsw v20, v42 nuw
   jump b4(v44)
 b13:
   v43 = const s4

@@ -1,0 +1,316 @@
+fn main {
+b0:
+  v0 = const 1000
+  site.set s0
+  v1 = call f1(v0)
+  call.runtime puts_i64(v1)
+  v2 = const 1
+  site.set s1
+  v3 = call f2(v2)
+  call.runtime puts_i64(v3)
+  v4 = const "hello, ranges"
+  v5 = call.runtime str_lit(v4)
+  site.set s2
+  v6 = call f3(v5)
+  call.runtime puts_i64(v6)
+  v7 = const -100
+  site.set s3
+  v8 = call f4(v7)
+  v9 = call.runtime inspect_obj(v8)
+  call.runtime puts_str(v9)
+  v10 = const 9223372036854775807
+  site.set s4
+  v11 = call f4(v10)
+  v12 = call.runtime inspect_obj(v11)
+  call.runtime puts_str(v12)
+  v13 = const 9
+  v14 = const 1
+  v15 = const 0
+  v16 = call.runtime array_new(v14, v15)
+  array.init v16, 0, v13
+  site.set s5
+  v17 = call f5(v16)
+  call.runtime puts_i64(v17)
+  v18 = const -9223372036854775807
+  v19 = const 1
+  v20 = const 0
+  v21 = call.runtime array_new(v19, v20)
+  array.init v21, 0, v18
+  site.set s6
+  v22 = call f5(v21)
+  call.runtime puts_i64(v22)
+  ret
+s0: tests/programs/int_ranges.rb:44 <main>
+s1: tests/programs/int_ranges.rb:45 <main>
+s2: tests/programs/int_ranges.rb:46 <main>
+s3: tests/programs/int_ranges.rb:47 <main>
+s4: tests/programs/int_ranges.rb:48 <main>
+s5: tests/programs/int_ranges.rb:49 <main>
+s6: tests/programs/int_ranges.rb:50 <main>
+}
+fn ir_lcg {
+b0(v0: I64):
+  v1 = const 12345
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: I64, v4: I64):
+  v5 = icmp.slt v4, v0
+  br v5, b2, b3
+b2:
+  v6 = const 1103515245
+  v8 = imul.nsw v3, v6 nuw
+  v9 = const 12345
+  v11 = iadd.nsw v8, v9 nuw
+  v12 = const 2147483648
+  v13 = const 0
+  v14 = icmp.eq v12, v13
+  br v14, b6, b7
+b3:
+  ret v3
+b4:
+  v7 = const s0
+  call.runtime integer_overflow(v7)
+  unreachable
+b5:
+  v10 = const s1
+  call.runtime integer_overflow(v10)
+  unreachable
+b6:
+  v15 = const s2
+  call.runtime zero_division(v15)
+  unreachable
+b7:
+  v17 = imod.floor v11, v12 plain
+  v18 = const 1
+  v20 = iadd.nsw v4, v18 nuw
+  jump b1(v17, v20)
+b8:
+  v16 = const s2
+  call.runtime integer_overflow(v16)
+  unreachable
+b9:
+  v19 = const s3
+  call.runtime integer_overflow(v19)
+  unreachable
+s0: tests/programs/int_ranges.rb:5 Integer#* < tests/programs/int_ranges.rb:5 Object#ir_lcg
+s1: tests/programs/int_ranges.rb:5 Integer#+ < tests/programs/int_ranges.rb:5 Object#ir_lcg
+s2: tests/programs/int_ranges.rb:5 Integer#% < tests/programs/int_ranges.rb:5 Object#ir_lcg
+s3: tests/programs/int_ranges.rb:6 Integer#+ < tests/programs/int_ranges.rb:6 Object#ir_lcg
+}
+fn ir_upto {
+b0(v0: I64):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: I64, v4: I64):
+  v5 = const 10
+  v6 = icmp.sle v4, v5
+  br v6, b2, b3
+b2:
+  v8 = imul.nsw v4, v4 nuw
+  v10 = iadd.ovf v3, v8 else b5
+  v11 = const 1
+  v13 = iadd.nsw v4, v11 nuw
+  jump b1(v10, v13)
+b3:
+  v15 = iadd.ovf v3, v0 else b7
+  ret v15
+b4:
+  v7 = const s0
+  call.runtime integer_overflow(v7)
+  unreachable
+b5:
+  v9 = const s1
+  call.runtime integer_overflow(v9)
+  unreachable
+b6:
+  v12 = const s2
+  call.runtime integer_overflow(v12)
+  unreachable
+b7:
+  v14 = const s3
+  call.runtime integer_overflow(v14)
+  unreachable
+s0: tests/programs/int_ranges.rb:15 Integer#* < tests/programs/int_ranges.rb:15 Object#ir_upto
+s1: tests/programs/int_ranges.rb:15 Integer#+ < tests/programs/int_ranges.rb:15 Object#ir_upto
+s2: tests/programs/int_ranges.rb:16 Integer#+ < tests/programs/int_ranges.rb:16 Object#ir_upto
+s3: tests/programs/int_ranges.rb:18 Integer#+ < tests/programs/int_ranges.rb:18 Object#ir_upto
+}
+fn ir_bytes {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 0
+  jump b1(v1, v2)
+b1(v3: I64, v4: I64):
+  v5 = call.runtime str_bytesize(v0)
+  v6 = icmp.slt v4, v5
+  br v6, b2, b3
+b2:
+  v7 = const 31
+  v9 = imul.nsw v3, v7 nuw
+  v10 = call.runtime str_getbyte(v0, v4)
+  v11 = isnil v10
+  br v11, b5, b6
+b3:
+  ret v3
+b4:
+  v8 = const s0
+  call.runtime integer_overflow(v8)
+  unreachable
+b5:
+  v12 = const 12
+  v13 = const "nil can't be coerced into Integer"
+  v14 = const s1
+  call.runtime raise_kind(v12, v13, v14)
+  unreachable
+b6:
+  v15 = unbox.int v10
+  v17 = iadd.nsw v9, v15 nuw
+  v18 = const 65535
+  v19 = iand v17, v18
+  v20 = const 1
+  v22 = iadd.nsw v4, v20 nuw
+  jump b1(v19, v22)
+b7:
+  v16 = const s2
+  call.runtime integer_overflow(v16)
+  unreachable
+b8:
+  v21 = const s3
+  call.runtime integer_overflow(v21)
+  unreachable
+s0: tests/programs/int_ranges.rb:25 Integer#* < tests/programs/int_ranges.rb:25 Object#ir_bytes
+s1: tests/programs/int_ranges.rb:25 String#getbyte < tests/programs/int_ranges.rb:25 Object#ir_bytes
+s2: tests/programs/int_ranges.rb:25 Integer#+ < tests/programs/int_ranges.rb:25 Object#ir_bytes
+s3: tests/programs/int_ranges.rb:26 Integer#+ < tests/programs/int_ranges.rb:26 Object#ir_bytes
+}
+fn ir_mods {
+b0(v0: I64):
+  v1 = const 7
+  v2 = const 0
+  v3 = icmp.eq v1, v2
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime zero_division(v4)
+  unreachable
+b2:
+  v6 = imod.floor v0, v1
+  v7 = const -7
+  v8 = const 0
+  v9 = icmp.eq v7, v8
+  br v9, b1, b4
+b3:
+  v5 = const s0
+  call.runtime integer_overflow(v5)
+  unreachable
+b4:
+  v10 = imod.floor v0, v7
+  v11 = const 255
+  v12 = iand v0, v11
+  v13 = const 2
+  v15 = imul.nsw v12, v13 nuw
+  v16 = const 3
+  v18 = ishr.ovf v0, v16 else b6
+  v19 = const 1
+  v21 = isub.nsw v18, v19
+  v22 = const 2
+  v23 = const 0
+  v24 = icmp.eq v22, v23
+  br v24, b8, b9
+b5:
+  v14 = const s1
+  call.runtime integer_overflow(v14)
+  unreachable
+b6:
+  v17 = const s2
+  call.runtime integer_overflow(v17)
+  unreachable
+b7:
+  v20 = const s3
+  call.runtime integer_overflow(v20)
+  unreachable
+b8:
+  v25 = const s4
+  call.runtime zero_division(v25)
+  unreachable
+b9:
+  v27 = idiv.floor.ovf v0, v22 else b10
+  v28 = const 5
+  v29 = const 0
+  v30 = call.runtime array_new(v28, v29)
+  array.init v30, 0, v6
+  array.init v30, 1, v10
+  array.init v30, 2, v15
+  array.init v30, 3, v21
+  array.init v30, 4, v27
+  ret v30
+b10:
+  v26 = const s4
+  call.runtime integer_overflow(v26)
+  unreachable
+s0: tests/programs/int_ranges.rb:32 Integer#% < tests/programs/int_ranges.rb:32 Object#ir_mods
+s1: tests/programs/int_ranges.rb:32 Integer#* < tests/programs/int_ranges.rb:32 Object#ir_mods
+s2: tests/programs/int_ranges.rb:32 Integer#>> < tests/programs/int_ranges.rb:32 Object#ir_mods
+s3: tests/programs/int_ranges.rb:32 Integer#- < tests/programs/int_ranges.rb:32 Object#ir_mods
+s4: tests/programs/int_ranges.rb:32 Integer#/ < tests/programs/int_ranges.rb:32 Object#ir_mods
+}
+fn ir_nilable {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = array.len v0
+  v3 = const 0
+  v4 = icmp.slt v1, v3
+  br v4, b1, b2
+b1:
+  v5 = iadd.nsw v1, v2
+  jump b3(v5)
+b2:
+  jump b3(v1)
+b3(v6: I64):
+  v7 = icmp.ult v6, v2
+  br v7, b4, b5
+b4:
+  v8 = array.get v0, v6
+  v31 = const false
+  jump b6(v8, v31)
+b5:
+  v32 = const 0
+  v33 = const true
+  jump b6(v32, v33)
+b6(v29: I64, v30: I8):
+  br v30, b7, b8
+b7:
+  v13 = const 11
+  v14 = const "undefined method '>=' for nil"
+  v15 = const s0
+  call.runtime raise_kind(v13, v14, v15)
+  unreachable
+b8:
+  v17 = const 4
+  v18 = icmp.sge v29, v17
+  br v18, b9, b10
+b9:
+  br v30, b11, b12
+b10:
+  v27 = const 0
+  jump b14(v27)
+b11:
+  v20 = const 11
+  v21 = const "undefined method '-' for nil"
+  v22 = const s1
+  call.runtime raise_kind(v20, v21, v22)
+  unreachable
+b12:
+  v24 = const 1
+  v26 = isub.nsw v29, v24 nuw
+  jump b14(v26)
+b13:
+  v25 = const s1
+  call.runtime integer_overflow(v25)
+  unreachable
+b14(v28: I64):
+  ret v28
+s0: tests/programs/int_ranges.rb:37 Integer#>= < tests/programs/int_ranges.rb:37 Object#ir_nilable
+s1: tests/programs/int_ranges.rb:38 Integer#- < tests/programs/int_ranges.rb:38 Object#ir_nilable
+}

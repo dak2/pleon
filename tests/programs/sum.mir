@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const 1
   v1 = const 2
-  v3 = iadd.ovf v0, v1 else b1
+  v3 = iadd.nsw v0, v1 nuw
   call.runtime puts_i64(v3)
   ret
 b1:

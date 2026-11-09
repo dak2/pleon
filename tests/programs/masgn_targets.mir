@@ -172,7 +172,7 @@ b2:
   v7 = array.get v0, v4
   v9 = iadd.ovf v3, v7 else b4
   v10 = const 1
-  v11 = iadd.nsw v4, v10
+  v11 = iadd.nsw v4, v10 nuw
   jump b1(v11, v9)
 b3:
   ret v3

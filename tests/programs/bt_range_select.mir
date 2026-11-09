@@ -11,7 +11,7 @@ b1(v5: I64):
   br v6, b2, b3
 b2:
   v7 = const 2
-  v9 = isub.ovf v5, v7 else b4
+  v9 = isub.nsw v5, v7
   site.set s1
   v10 = call f1(v9)
   v11 = const 0
@@ -29,7 +29,7 @@ b5:
 b6:
   v13 = icmp.eq v5, v1
   v14 = const 1
-  v15 = iadd.nsw v5, v14
+  v15 = iadd.nsw v5, v14 nuw
   br v13, b7, b8
 b7:
   jump b9

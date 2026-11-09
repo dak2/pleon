@@ -13,7 +13,7 @@ b0:
   slot.set v8, v7
   call.runtime gc_root(v8)
   v9 = const 2
-  v11 = imul.ovf v0, v9 else b1
+  v11 = imul.nsw v0, v9 nuw
   call.runtime puts_i64(v11)
   call.runtime puts_str(v1)
   v12 = const 0
@@ -35,13 +35,13 @@ b4(v17: I64):
   v18 = icmp.slt v17, v0
   br v18, b5, b6
 b5:
-  v20 = iadd.ovf v17, v0 else b7
+  v20 = iadd.nsw v17, v0 nuw
   array.set v16, v17, v20
   v21 = const 1
-  v22 = iadd.nsw v17, v21
+  v22 = iadd.nsw v17, v21 nuw
   array.setlen v16, v22
   v23 = const 1
-  v24 = iadd.nsw v17, v23
+  v24 = iadd.nsw v17, v23 nuw
   jump b4(v24)
 b6:
   call.runtime puts_array(v16)
@@ -56,10 +56,10 @@ b8(v26: I64):
   br v27, b9, b10
 b9:
   v28 = array.len v7
-  v30 = iadd.ovf v28, v26 else b11
+  v30 = iadd.nsw v28, v26 nuw
   call.runtime puts_i64(v30)
   v31 = const 1
-  v32 = iadd.nsw v26, v31
+  v32 = iadd.nsw v26, v31 nuw
   jump b8(v32)
 b10:
   v33 = const 0
@@ -75,7 +75,7 @@ b12(v35: I64, v36: I64):
 b13:
   v39 = iadd.ovf v35, v0 else b15
   v40 = const 1
-  v42 = iadd.nsw v36, v40
+  v42 = iadd.nsw v36, v40 nuw
   jump b12(v39, v42)
 b14:
   call.runtime puts_i64(v35)

@@ -346,7 +346,7 @@ b53:
 b54:
   v219 = unbox.int v214
   v220 = const 1
-  v222 = iadd.ovf v219, v220 else b56
+  v222 = iadd.nsw v219, v220 nuw
   jump b71
 b55:
   unreachable
@@ -473,7 +473,7 @@ b10:
   jump b6
 b11:
   v20 = const 1
-  v22 = iadd.nsw v4, v20
+  v22 = iadd.nsw v4, v20 nuw
   jump b1(v22)
 b12:
   v21 = const s2
