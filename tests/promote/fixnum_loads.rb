@@ -108,3 +108,12 @@ def step_first(n)
 end
 
 p step_first(10)
+
+pair = [Fx.new(3), Fx.new(2305843009213693952)]
+total = 0
+k = 0
+while k < 100
+  total = total + pair[k % 2].attr(pair[(k + 1) % 2], k)
+  k += 1
+end
+p total

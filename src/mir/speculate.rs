@@ -175,11 +175,42 @@ fn emit_fixnum_test(f: &mut Function, v: Value) -> ([Inst; 5], Value) {
     (insts, fix)
 }
 
+// Not a call per slow block: with two or more past the first, one shared call
+// site keeps the function's call count down. Not for the first, the loop
+// condition's: once inlined, a phi-fed counter hides its induction variable
+// from SCEV. Not for specialize: its self-recursive body
+// gains nothing from inlining and the phis cost registers.
+#[derive(Clone, Copy)]
+enum Handoff {
+    Shared(BlockId),
+    Call(FuncId),
+}
+
+fn handoff(f: &mut Function, func: FuncId, ins: &[Value]) -> BlockId {
+    let block = f.new_block();
+    let kv = f.new_value(Repr::I64);
+    let mut args = Args::with_capacity(ins.len() + 1);
+    args.push(kv);
+    for &v in ins {
+        args.push(f.new_value(f.repr(v)));
+    }
+    let dst = f.ret.map(|r| f.new_value(r));
+    let b = &mut f.blocks[block.0 as usize];
+    b.params = args.clone();
+    b.insts.extend([
+        Inst::SetSite { site: SiteId::NONE },
+        Inst::CallStatic { dst, func, args },
+        Inst::Return { value: dst },
+    ]);
+    f.cold.insert(block);
+    block
+}
+
 fn transfer(
     f: &mut Function,
     s: usize,
     k: usize,
-    func: FuncId,
+    to: Handoff,
     ins: &[Value],
     live: &super::ValueSet,
 ) {
@@ -189,7 +220,8 @@ fn transfer(
         dst: kv,
         val: k as i64,
     });
-    let mut args: Args = smallvec![kv];
+    let mut args = Args::with_capacity(ins.len() + 1);
+    args.push(kv);
     for &v in ins {
         let a = match live.contains(v.0) {
             true => v,
@@ -197,12 +229,17 @@ fn transfer(
         };
         args.push(a);
     }
-    let dst = f.ret.map(|r| f.new_value(r));
-    f.blocks[s].insts.extend([
-        Inst::SetSite { site: SiteId::NONE },
-        Inst::CallStatic { dst, func, args },
-        Inst::Return { value: dst },
-    ]);
+    match to {
+        Handoff::Shared(target) => f.blocks[s].insts.push(Inst::Jump { target, args }),
+        Handoff::Call(func) => {
+            let dst = f.ret.map(|r| f.new_value(r));
+            f.blocks[s].insts.extend([
+                Inst::SetSite { site: SiteId::NONE },
+                Inst::CallStatic { dst, func, args },
+                Inst::Return { value: dst },
+            ]);
+        }
+    }
 }
 
 // Not the guards in the body: a recursive call whose args are proven fixnums
@@ -232,14 +269,8 @@ fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[V
     };
     let (fix, cont_id) = (FuncId(funcs.len() as u32), FuncId(funcs.len() as u32 + 1));
     for (k, &s) in slow.iter().enumerate() {
-        transfer(
-            &mut body,
-            s as usize,
-            k + 1,
-            cont_id,
-            &ins,
-            &live[s as usize],
-        );
+        let to = Handoff::Call(cont_id);
+        transfer(&mut body, s as usize, k + 1, to, &ins, &live[s as usize]);
     }
     let name = body.name.clone();
     body.name = format!("_PLEONfix${}", name.trim_start_matches("_PLEON"));
@@ -293,7 +324,8 @@ fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[V
     w.blocks[fail.0 as usize]
         .insts
         .push(Inst::ConstInt { dst: kv, val: 0 });
-    let mut args: Args = smallvec![kv];
+    let mut args = Args::with_capacity(ins.len() + 1);
+    args.push(kv);
     for &v in &ins {
         let a = match params.iter().position(|&p| p == v) {
             Some(i) => wp[i],
@@ -751,8 +783,16 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         };
         let func = FuncId(funcs.len() as u32);
         let f = &mut funcs[fi];
+        let shared = match slow.len() {
+            0..=2 => None,
+            _ => Some(Handoff::Shared(handoff(f, func, &ins))),
+        };
         for (k, &s) in slow.iter().enumerate() {
-            transfer(f, s as usize, k, func, &ins, &live[s as usize]);
+            let to = match (k, shared) {
+                (0, _) | (_, None) => Handoff::Call(func),
+                (_, Some(to)) => to,
+            };
+            transfer(f, s as usize, k, to, &ins, &live[s as usize]);
         }
         f.eliminate_checks();
         debug_assert!(f.validate().is_ok() && cont.validate().is_ok());
