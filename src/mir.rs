@@ -1937,6 +1937,7 @@ pub struct Function {
     pub name: String,
     pub blocks: Vec<Block>,
     pub value_reprs: Vec<Repr>,
+    non_entry_param: Vec<bool>,
     pub ret: Option<Repr>,
     pub external: bool,
     pub closure_bytes: Option<u32>,
@@ -2004,7 +2005,7 @@ impl Function {
 
     fn param(&mut self, repr: Repr) -> Value {
         let v = self.new_value(repr);
-        self.blocks[0].params.push(v);
+        self.push_param(BlockId(0), v);
         v
     }
 
@@ -2018,7 +2019,39 @@ impl Function {
 
     pub fn new_value(&mut self, repr: Repr) -> Value {
         self.value_reprs.push(repr);
+        self.non_entry_param.push(false);
         Value(self.value_reprs.len() as u32 - 1)
+    }
+
+    pub fn push_param(&mut self, block: BlockId, v: Value) {
+        self.blocks[block.0 as usize].params.push(v);
+        self.mark_param(block, v);
+    }
+
+    fn insert_param(&mut self, block: BlockId, v: Value) {
+        self.blocks[block.0 as usize].params.insert(0, v);
+        self.mark_param(block, v);
+    }
+
+    fn mark_param(&mut self, block: BlockId, v: Value) {
+        if block.0 != 0 {
+            self.mark_non_entry(v);
+        }
+    }
+
+    fn mark_non_entry(&mut self, v: Value) {
+        let at = v.0 as usize;
+        if self.non_entry_param.len() <= at {
+            self.non_entry_param.resize(at + 1, false);
+        }
+        self.non_entry_param[at] = true;
+    }
+
+    pub fn is_non_entry_param(&self, v: Value) -> bool {
+        self.non_entry_param
+            .get(v.0 as usize)
+            .copied()
+            .unwrap_or(false)
     }
 
     pub fn new_block(&mut self) -> BlockId {
@@ -2703,6 +2736,7 @@ impl Function {
         }
         let mut split: Vec<Option<(Value, Value)>> = vec![None; n];
         let mut plan: Vec<Vec<(usize, Boxed)>> = vec![Vec::new(); self.blocks.len()];
+        let mut new_params = Vec::new();
         for (bi, block) in self.blocks.iter_mut().enumerate().skip(1) {
             let mut flags = SmallVec::<[Value; 2]>::new();
             for k in 0..block.params.len() {
@@ -2716,10 +2750,15 @@ impl Function {
                 self.value_reprs.push(Repr::I8);
                 block.params[k] = raw;
                 flags.push(nil);
+                new_params.push(raw);
+                new_params.push(nil);
                 split[p] = Some((raw, nil));
                 plan[bi].push((k, f));
             }
             block.params.extend(flags);
+        }
+        for v in new_params {
+            self.mark_non_entry(v);
         }
         for block in &mut self.blocks {
             let Some(term) = block.insts.last_mut() else {
@@ -2957,7 +2996,7 @@ impl Function {
     // Not set by the runtime compare: only the inline one proves two fixnums.
     fn add_fixnum_flag(&mut self, join: BlockId) -> Value {
         let flag = self.new_value(Repr::I8);
-        self.blocks[join.0 as usize].params.push(flag);
+        self.push_param(join, flag);
         for i in 0..self.blocks.len() {
             let cold = self.cold.contains(&BlockId(i as u32));
             let Some(Inst::Jump { target, .. }) = self.blocks[i].insts.last() else {
@@ -4051,7 +4090,7 @@ fn lower_def<'pr>(
     let mut cx = Lower::new(table, unit, scope, f);
     if has_class {
         let v = cx.f.new_value(Repr::Ptr);
-        cx.f.blocks[0].params.push(v);
+        cx.f.push_param(BlockId(0), v);
         cx.self_val = Some(v);
     }
     let vals: SmallVec<[Option<Value>; 4]> = (sig.params.iter())
@@ -9625,10 +9664,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     ) -> Value {
         let (fast_b, slow_b, join) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
         let result = self.f.new_value(repr);
-        self.f.block_mut(join).params.push(result);
+        self.f.push_param(join, result);
         let flag = (repr == Repr::Tagged).then(|| {
             let flag = self.f.new_value(Repr::I8);
-            self.f.block_mut(join).params.push(flag);
+            self.f.push_param(join, flag);
             self.fixnum_flags.insert(result, flag);
             flag
         });
@@ -9761,13 +9800,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let one = |cx: &mut Self| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
         let arith = |cx: &mut Self, func: RuntimeFn, b: Value| {
             let fixnums = cx.int_fixnums(&[a, b]);
+            // Not the XOR on the accumulator: `s + (v ^ 1)` is an add recurrence
+            // LLVM folds, `v + (s ^ 1)` is not.
+            let carried = |cx: &Self, v: Value| {
+                !cx.fixnum_flags.contains_key(&v) && cx.f.is_non_entry_param(v)
+            };
+            let flip_a = func == RuntimeFn::IntAdd && carried(cx, b) && !carried(cx, a);
             if func == RuntimeFn::IntAdd {
                 let block = cx.cur;
+                let (value, step) = if flip_a { (b, a) } else { (a, b) };
                 (cx.f.step_sites).push(StepSite {
                     block,
                     cond: fixnums,
-                    value: a,
-                    step: b,
+                    value,
+                    step,
                 });
             }
             cx.int_paths(
@@ -9775,6 +9821,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Repr::Tagged,
                 |cx, on_ovf| {
                     let (x, y) = (cx.int_word(a), cx.int_word(b));
+                    let (x, y) = if flip_a { (y, x) } else { (x, y) };
                     let one = one(cx);
                     let even = cx.value(Repr::I64, |dst| Inst::IBit {
                         dst,
@@ -10116,7 +10163,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let promote = crate::types::int_promote();
         let repr = if promote { Repr::Tagged } else { Repr::I64 };
         let result = self.f.new_value(repr);
-        self.f.block_mut(join).params.push(result);
+        self.f.push_param(join, result);
         let at_least = self.value(Repr::I8, |dst| Inst::FCmp {
             dst,
             op: CmpOp::Ge,
@@ -10388,7 +10435,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         let (neg, head, done) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
         let out = self.f.new_value(Repr::I64);
-        self.f.block_mut(done).params.push(out);
+        self.f.push_param(done, out);
         let one = int(self, 1);
         self.push(Inst::Branch {
             cond: negative,
@@ -10469,7 +10516,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.f.new_value(Repr::I64),
             self.f.new_value(Repr::I64),
         );
-        self.f.block_mut(head).params.extend([r, x, e]);
+        for p in [r, x, e] {
+            self.f.push_param(head, p);
+        }
         let step = self.f.new_block();
         self.cur = head;
         let zero = int(self, 0);
@@ -10501,7 +10550,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         let (mul, next) = (self.f.new_block(), self.f.new_block());
         let r2 = self.f.new_value(Repr::I64);
-        self.f.block_mut(next).params.push(r2);
+        self.f.push_param(next, r2);
         self.push(Inst::Branch {
             cond: odd,
             then_: Box::new((mul, smallvec![])),
@@ -10585,7 +10634,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.f.new_block(),
         );
         let result = self.f.new_value(Repr::I8);
-        self.f.block_mut(join).params.push(result);
+        self.f.push_param(join, result);
         let at_least = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
             op: CmpOp::Ge,
@@ -10681,7 +10730,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         let (hit, from_end, outside) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
         let at = self.f.new_value(Repr::I64);
-        self.f.block_mut(hit).params.push(at);
+        self.f.push_param(hit, at);
         self.push(Inst::Branch {
             cond: inside,
             then_: Box::new((hit, smallvec![index])),
@@ -12424,7 +12473,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 (first, arms.iter().all(|a| matches!(a.vars[i], Var::Val(_))))
             {
                 let p = self.f.new_value(self.f.repr(v));
-                self.f.block_mut(block).params.push(p);
+                self.f.push_param(block, p);
                 merged_vars.push(i);
                 Var::Val(p)
             } else {
@@ -12434,7 +12483,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let result = result.map(|r| {
             let p = self.f.new_value(r);
-            self.f.block_mut(block).params.push(p);
+            self.f.push_param(block, p);
             p
         });
         for arm in &arms {
@@ -12552,7 +12601,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let carried = self.carry(assigned, header);
         let counter = start.map(|start| {
             let i = self.f.new_value(self.f.repr(start));
-            self.f.block_mut(header).params.insert(0, i);
+            self.f.insert_param(header, i);
             i
         });
         let args = start
@@ -12577,7 +12626,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     .iter()
                     .map(|&(_, v)| {
                         let p = self.f.new_value(self.f.repr(v));
-                        self.f.block_mut(join).params.push(p);
+                        self.f.push_param(join, p);
                         p
                     })
                     .collect();
@@ -12641,7 +12690,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     unreachable!("filtered above")
                 };
                 let p = self.f.new_value(self.f.repr(v));
-                self.f.block_mut(header).params.push(p);
+                self.f.push_param(header, p);
                 self.vars[i] = Var::Val(p);
                 (i, v)
             })
@@ -13527,7 +13576,7 @@ pub mod tests {
     fn rejects_use_of_another_blocks_param() {
         let mut f = puts_sum("main", 1, 2);
         let p = f.new_value(Repr::I64);
-        f.block_mut(BlockId(1)).params.push(p);
+        f.push_param(BlockId(1), p);
         f.blocks[0].insts[3] = Inst::CallRuntime {
             dst: None,
             func: RuntimeFn::PutsI64,
@@ -13588,7 +13637,7 @@ pub mod tests {
         let mut f = Function::new("main");
         let t = f.new_block();
         let (p, x) = (f.new_value(Repr::I64), f.new_value(Repr::F64));
-        f.block_mut(t).params.push(p);
+        f.push_param(t, p);
         f.blocks[0].insts = vec![
             Inst::ConstFloat { dst: x, val: 1.0 },
             Inst::Jump {
@@ -13608,7 +13657,7 @@ pub mod tests {
             f.new_value(Repr::I64),
             f.new_value(Repr::I64),
         );
-        f.block_mut(join).params.push(p);
+        f.push_param(join, p);
         f.blocks[0].insts = vec![
             Inst::ConstBool { dst: c, val: true },
             Inst::ConstInt { dst: x, val: 1 },

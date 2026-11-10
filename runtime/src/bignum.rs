@@ -450,17 +450,27 @@ pub unsafe extern "C" fn pleon_rt_str_to_i_tagged(s: *const RString) -> u64 {
         _ => false,
     };
     let start = at;
+    // Not a digit buffer and an IBig per call: most numbers fit an i64.
+    let mut small: Option<i64> = Some(0);
     while let Some(&b) = bytes.get(at) {
         match b {
-            b'0'..=b'9' => {}
+            b'0'..=b'9' => {
+                let d = i64::from(b - b'0');
+                small = small.and_then(|a| a.checked_mul(10)?.checked_sub(d));
+            }
             // Not two in a row, nor first: CRuby stops the number there.
             b'_' if at > start && bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => {}
             _ => break,
         }
         at += 1;
     }
-    if at == start {
-        return word(IBig::ZERO);
+    let small = if neg {
+        small
+    } else {
+        small.and_then(i64::checked_neg)
+    };
+    if let Some(w) = small.and_then(tag) {
+        return w;
     }
     word(from_digits(neg, 10, &bytes[start..at]))
 }

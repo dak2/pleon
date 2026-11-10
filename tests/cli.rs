@@ -678,6 +678,114 @@ fn build_emits_mir_and_llvm_ir() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+fn fixnum_loads_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(build_fixnum_loads_mir)
+}
+
+fn build_fixnum_loads_mir() -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-fold-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::copy("tests/promote/fixnum_loads.rb", dir.join("loads.rb")).unwrap();
+    std::fs::copy(
+        "tests/promote/sig/fixnum_loads.rbs",
+        dir.join("sig/fixnum_loads.rbs"),
+    )
+    .unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args([
+            "build",
+            "loads.rb",
+            "--int-overflow",
+            "promote",
+            "--release",
+            "--emit",
+            "mir",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let mir = read(dir.join("loads.mir"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    mir
+}
+
+fn mir_fn<'a>(mir: &'a str, name: &str) -> &'a str {
+    let body = mir.split(&format!("fn {name} ")).nth(1).unwrap();
+    body.split("\nfn ").next().unwrap()
+}
+
+#[test]
+fn promote_folds_the_fixnum_test_of_a_loaded_ivar() {
+    let mir = fixnum_loads_mir();
+    for class in ["Fl", "Fr"] {
+        let body = mir
+            .split(&format!("fn _PLEON{class}.I.total"))
+            .nth(1)
+            .unwrap();
+        let load = body.split("ivar.get").nth(1).unwrap();
+        let tested = load.split("iadd.ovf").next().unwrap();
+        let masks = tested
+            .lines()
+            .filter_map(|l| l.split_once("= iand ")?.1.split_once(", "))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(masks, 1, "{class}: {tested}");
+        assert!(!tested.contains("call "), "{class}: {tested}");
+    }
+}
+
+#[test]
+fn promote_keeps_the_xor_off_the_accumulator() {
+    let mir = fixnum_loads_mir();
+    for method in ["pre", "attr", "call"] {
+        let body = mir_fn(mir, &format!("_PLEONFx.I.{method}"));
+        let def = |v: &str| {
+            let prefix = format!("{v} = ");
+            body.lines()
+                .map(str::trim)
+                .find_map(|l| l.strip_prefix(prefix.as_str()))
+                .unwrap_or_else(|| panic!("{method}: no def of {v}\n{body}"))
+        };
+        let add = body
+            .lines()
+            .find_map(|l| {
+                l.split_once("iadd.ovf ")?
+                    .1
+                    .split_once(" else")?
+                    .0
+                    .split_once(", ")
+            })
+            .unwrap();
+        let xor = def(add.1);
+        let flipped = xor
+            .strip_prefix("ixor ")
+            .unwrap()
+            .split(", ")
+            .next()
+            .unwrap();
+        let source = def(flipped)
+            .strip_prefix("retag ")
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap();
+        let origin = def(source);
+        assert!(
+            origin.starts_with("ivar.get") || origin.contains("call"),
+            "{method}: xor operand comes from `{origin}`\n{body}"
+        );
+    }
+}
+
+#[test]
+fn promote_bounds_a_step_written_with_the_constant_first() {
+    let mir = fixnum_loads_mir();
+    let body = mir_fn(mir, "_PLEONObject.I.step_first");
+    assert!(body.contains("iadd.nsw"), "{body}");
+}
+
 #[test]
 fn int_overflow_flag_overrides_the_manifest() {
     let dir = std::env::temp_dir().join(format!("pleon-int-overflow-{}", std::process::id()));

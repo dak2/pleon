@@ -1,4 +1,5 @@
 use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::{SmallVec, smallvec};
 
 use super::{BitOp, Boxed, CmpOp, Dominators, Function, Graph, Inst, RuntimeFn, Value};
 use crate::types::Repr;
@@ -220,7 +221,11 @@ fn arith_parity(a: Parity, b: Parity) -> Parity {
     }
 }
 
-pub(super) fn fixnum_test(defs: &FxHashMap<Value, &Inst>, cond: Value) -> Option<Vec<Value>> {
+pub(super) fn fixnum_test(
+    defs: &FxHashMap<Value, &Inst>,
+    cond: Value,
+    mut ands: Option<&mut Vec<Value>>,
+) -> Option<Vec<Value>> {
     let &&Inst::ICmp {
         op: CmpOp::Ne,
         a,
@@ -234,16 +239,21 @@ pub(super) fn fixnum_test(defs: &FxHashMap<Value, &Inst>, cond: Value) -> Option
         return None;
     }
     let mut out = Vec::new();
-    let mut stack = vec![a];
+    let mut stack: SmallVec<[Value; 4]> = smallvec![a];
     let mut one = false;
     while let Some(x) = stack.pop() {
         match **defs.get(&x)? {
             Inst::IBit {
+                dst,
                 op: BitOp::And,
                 a,
                 b,
-                ..
-            } => stack.extend([a, b]),
+            } => {
+                if let Some(ands) = ands.as_deref_mut() {
+                    ands.push(dst);
+                }
+                stack.extend([a, b]);
+            }
             Inst::ConstInt { val: 1, .. } => one = true,
             Inst::Retag { val, .. } => out.push(val),
             _ => return None,
@@ -263,6 +273,7 @@ struct Analysis<'f> {
     by_key: Vec<Vec<u32>>,
     keys: Vec<Key>,
     fixed: FxHashMap<Value, Vec<u32>>,
+    foldable: FxHashSet<Value>,
     thresholds: Vec<i64>,
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
@@ -642,6 +653,42 @@ impl Analysis<'_> {
                     out.fixnums.push(dst);
                 }
                 let (dst, a, b, nsw, op) = match *inst {
+                    // Not left to LLVM: it cannot see that a tag word is odd, so a
+                    // fixnum test that ANDs a proven fixnum into a loaded value stays
+                    // loop-variant. Not every chain: with params left, matmul's
+                    // inlined slow paths stayed (2.8 -> 5.2 ms).
+                    Inst::IBit {
+                        dst,
+                        op: BitOp::And,
+                        a,
+                        b,
+                    } if self.foldable.contains(&dst) => {
+                        let r = self.range(dst);
+                        let bit = |v| {
+                            let r = at(v);
+                            !r.is_empty() && r.lo >= 0 && r.hi <= 1
+                        };
+                        let odd = |v| self.par(v) == Parity::Odd;
+                        if r.lo == r.hi {
+                            out.proven.push((i, j, Inst::ConstInt { dst, val: r.lo }));
+                        } else if let Some(k) = (odd(a) && bit(b))
+                            .then_some(b)
+                            .or_else(|| (odd(b) && bit(a)).then_some(a))
+                        {
+                            out.proven.push((
+                                i,
+                                j,
+                                Inst::IBit {
+                                    dst,
+                                    op: BitOp::And,
+                                    a: k,
+                                    b: k,
+                                },
+                            ));
+                        }
+                        continue;
+                    }
+                    Inst::IBit { .. } => continue,
                     Inst::IAddNsw { dst, a, b } => (dst, a, b, None, ADD),
                     Inst::ISubNsw { dst, a, b } => (dst, a, b, None, SUB),
                     Inst::IMulNsw { dst, a, b } => (dst, a, b, None, MUL),
@@ -757,25 +804,37 @@ impl Function {
                 .filter_map(|i| Some((i.dst()?, i)))
                 .collect(),
         };
+        let mut foldable: FxHashSet<Value> = FxHashSet::default();
+        let mut ands = Vec::new();
         let mut fixed: FxHashMap<Value, Vec<u32>> = FxHashMap::default();
         for b in &self.blocks {
             if let Some(Inst::Branch { cond, then_, else_ }) = b.insts.last()
                 && then_.0 != else_.0
                 && entries[then_.0.0 as usize] == 1
-                && let Some(vs) = fixnum_test(&all, *cond)
+                && let Some(vs) = {
+                    ands.clear();
+                    fixnum_test(&all, *cond, Some(&mut ands))
+                }
             {
-                // Not every tested value: refining params, loads and arithmetic
-                // too reshapes code LLVM had already proven (fannkuch +7%,
-                // matmul keeps its slow paths once inlined).
-                let entering = |v: Value| {
+                // Not every tested value: refining params, array loads and
+                // arithmetic too reshapes code LLVM had already proven
+                // (fannkuch +7%, matmul keeps its slow paths once inlined).
+                let loaded = |v: Value| {
                     matches!(
                         all.get(&v),
-                        Some(Inst::CallStatic { .. } | Inst::CallVtable { .. })
+                        Some(
+                            Inst::CallStatic { .. }
+                                | Inst::CallVtable { .. }
+                                | Inst::IvarGet { .. }
+                        )
                     )
                 };
+                if vs.iter().any(|&v| loaded(v)) {
+                    foldable.extend(ands.iter().copied());
+                }
                 for v in vs
                     .into_iter()
-                    .filter(|&v| self.repr(v) == Repr::Tagged && entering(v))
+                    .filter(|&v| self.repr(v) == Repr::Tagged && loaded(v))
                 {
                     fixed.entry(v).or_default().push(then_.0.0);
                 }
@@ -887,6 +946,7 @@ impl Function {
             by_key,
             keys,
             fixed,
+            foldable,
             thresholds,
             bytes,
             order,
