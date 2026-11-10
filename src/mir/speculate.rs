@@ -215,6 +215,7 @@ fn handoff(f: &mut Function, func: FuncId, ins: &[Value]) -> BlockId {
         Inst::Return { value: dst },
     ]);
     f.cold.insert(block);
+    f.handoff_blocks.insert(block);
     block
 }
 
@@ -280,6 +281,7 @@ fn specialize(funcs: &mut Vec<Function>, fi: usize, entry: &[Value], guards: &[V
         return;
     };
     let (fix, cont_id) = (FuncId(funcs.len() as u32), FuncId(funcs.len() as u32 + 1));
+    body.handoff = Some(cont_id);
     for (k, &s) in slow.iter().enumerate() {
         let to = Handoff::Call(cont_id);
         transfer(&mut body, s as usize, k + 1, to, &ins, &live[s as usize]);
@@ -796,6 +798,7 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         };
         let func = FuncId(funcs.len() as u32);
         let f = &mut funcs[fi];
+        f.handoff = Some(func);
         let shared = match slow.len() {
             0..=2 => None,
             _ => Some(Handoff::Shared(handoff(f, func, &ins))),
