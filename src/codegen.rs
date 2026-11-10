@@ -1578,8 +1578,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if f.external {
             return Ok(func);
         }
+        for i in 0..func.count_params() {
+            self.add_value_attr(func, AttributeLoc::Param(i), "noundef", 0);
+        }
         if let Some(bytes) = f.closure_bytes {
-            self.add_value_attr(func, AttributeLoc::Param(0), "noundef", 0);
             self.add_value_attr(func, AttributeLoc::Param(0), "nonnull", 0);
             self.add_value_attr(func, AttributeLoc::Param(0), "align", 8);
             self.add_value_attr(

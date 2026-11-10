@@ -3,4 +3,7 @@ class Object
   def sp_rescue: (Integer n) -> Integer
   def sp_nested: (Integer n) -> Integer
   def sp_mul: (Integer k) -> Integer
+  def sp_tak: (Integer x, Integer y, Integer z) -> Integer
+  def sp_fib: (Integer n) -> Integer
+  def sp_fact: (Integer n) -> Integer
 end
