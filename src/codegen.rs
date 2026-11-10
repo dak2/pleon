@@ -54,6 +54,7 @@ pub fn method_symbol(class: &str, method: &str, singleton: bool) -> String {
 }
 
 pub(crate) const UNIT_PREFIX: &str = "_PLEONunit$";
+pub(crate) const TOP_LEVEL_DEF_PREFIX: &str = "_PLEONObject.";
 
 const MEMORY_NONE: u64 = 0;
 const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
