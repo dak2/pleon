@@ -6945,34 +6945,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let v = self.widen_ret(Some(recv), ret, node);
             return self.close_sink(v, repr);
         }
-        // Not a raw counter compared with raw ends: under promote an end may
-        // be a Bignum, so each yielded value is the start plus the count.
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO)
             && crate::types::int_promote()
         {
             let (start, end, cmp) = if method == MethodId::INTEGER_TIMES {
-                (None, recv, CmpOp::Lt)
+                (self.tagged_int(0), recv, CmpOp::Lt)
             } else {
-                (Some(recv), operands[1], CmpOp::Le)
+                (recv, operands[1], CmpOp::Le)
             };
-            let at = |cx: &mut Self, k| {
-                let k = cx.int_tag(k);
-                match start {
-                    Some(s) => cx.promote_integer(Promote::Arith(RuntimeFn::IntAdd), &[s, k]),
-                    None => k,
-                }
-            };
-            let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-            self.counted_loop(
+            self.tagged_loop(
                 &Assigned::of(block, self.blk()),
-                zero,
+                start,
                 None,
-                |cx, k| {
-                    let v = at(cx, k);
-                    cx.promote_integer(Promote::Cmp(cmp), &[v, end])
-                },
-                |cx, k| {
-                    let v = at(cx, k);
+                |cx, v| cx.promote_integer(Promote::Cmp(cmp), &[v, end]),
+                |cx, v| {
                     cx.run_block(block, &[Some(v)], None, sink, &scope);
                 },
             );
@@ -7501,22 +7487,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.cur = e;
         }
         if promoted {
-            // Not a raw counter: under promote either end may be a Bignum, so the
-            // counter is a tagged Integer that steps with the same inline add.
-            let inc = match method {
-                MethodId::RANGE_STEP => args[0],
-                _ => self.tagged_int(1),
-            };
-            self.looped(
+            let step = (method == MethodId::RANGE_STEP).then(|| args[0]);
+            self.tagged_loop(
                 &Assigned::of(block, self.blk()),
-                Some(parts.first),
+                parts.first,
+                step,
+                |cx, v| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[v, max]),
                 |cx, i| {
-                    let c =
-                        cx.promote_integer(Promote::Cmp(CmpOp::Le), &[i.expect("counted"), max]);
-                    cx.split(c)
-                },
-                |cx, i| {
-                    let i = i.expect("counted");
                     let value = match method {
                         MethodId::ARRAY_MAP => match ret {
                             Ty::Array(e) => e.value_repr(),
@@ -7527,7 +7504,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     };
                     let v = cx.run_block(block, &[Some(i)], value, sink, &scope);
                     if !cx.live {
-                        return (None, None);
+                        return;
                     }
                     match (method, result) {
                         (MethodId::ARRAY_MAP, Some(arr)) => {
@@ -7550,8 +7527,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         }
                         _ => {}
                     }
-                    let next = cx.promote_integer(Promote::Arith(RuntimeFn::IntAdd), &[i, inc]);
-                    (Some(next), None)
                 },
             );
         } else if method == MethodId::RANGE_STEP {
@@ -12528,6 +12503,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
                 let next = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: one });
                 (Some(next), stop)
+            },
+        );
+    }
+
+    // Not a raw counter: under promote either end may be a Bignum, and a
+    // tagged counter compared with the end lets ranges prove it a fixnum
+    // when the end is one.
+    fn tagged_loop(
+        &mut self,
+        assigned: &Assigned<'_>,
+        start: Value,
+        step: Option<Value>,
+        cond: impl FnOnce(&mut Self, Value) -> Value,
+        body: impl FnOnce(&mut Self, Value),
+    ) {
+        self.looped(
+            assigned,
+            Some(start),
+            |cx, v| {
+                let c = cond(cx, v.expect("counted"));
+                cx.split(c)
+            },
+            |cx, v| {
+                let v = v.expect("counted");
+                body(cx, v);
+                if !cx.live {
+                    return (None, None);
+                }
+                let step = step.unwrap_or_else(|| cx.tagged_int(1));
+                let next = cx.promote_integer(Promote::Arith(RuntimeFn::IntAdd), &[v, step]);
+                (Some(next), None)
             },
         );
     }

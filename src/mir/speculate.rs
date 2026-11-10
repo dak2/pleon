@@ -98,17 +98,17 @@ fn grows(f: &Function, dom: &Dominators) -> bool {
     false
 }
 
-// Not every function: without a loop-carried Integer the gain is only once
-// LLVM inlines it into a loop, where handing over `self` would make the
-// caller's object escape, and recursion is left to raw entries.
-fn carries_int(f: &Function, dom: &Dominators) -> bool {
+// Not every function: a method without a loop-carried Integer gains only
+// once LLVM inlines it into a loop, where handing over `self` would make the
+// caller's object escape. Top-level code is never inlined, so any loop counts.
+fn worth_it(f: &Function, dom: &Dominators) -> bool {
+    let unit = f.name.starts_with(crate::codegen::UNIT_PREFIX);
     f.blocks.iter().enumerate().any(|(i, b)| {
         (b.insts.iter().flat_map(|inst| inst.successors())).any(|(h, _)| {
             dom.dominates(h.0, i as u32)
-                && f.blocks[h.0 as usize]
-                    .params
-                    .iter()
-                    .any(|&p| f.repr(p) == Repr::Tagged && !f.fixnums.contains(&p))
+                && (unit
+                    || (f.blocks[h.0 as usize].params.iter())
+                        .any(|&p| f.repr(p) == Repr::Tagged && !f.fixnums.contains(&p)))
         })
     })
 }
@@ -737,7 +737,7 @@ pub fn speculate(funcs: &mut Vec<Function>) {
             _ => false,
         });
         let objects = ins.iter().any(|&v| f.repr(v) == Repr::Ptr);
-        if fresh || !carries_int(f, &dom) && (objects || recursive && !entered) {
+        if fresh || !worth_it(f, &dom) && (objects || recursive && !entered) {
             continue;
         }
         if !ins.iter().all(|&v| plain(f.repr(v))) {
