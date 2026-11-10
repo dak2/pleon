@@ -1,0 +1,4 @@
+tests/programs/backtrace_index.rb:2:in 'Object#bi_fail'
+tests/programs/backtrace_index.rb:6:in '<main>'
+true
+true

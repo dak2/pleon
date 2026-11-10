@@ -7066,7 +7066,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             })
         });
         let call = node.as_call_node().expect("an iterator is a call");
-        let Ty::Array(elem) = self.ty(&call.receiver().expect("an iterator has a receiver")) else {
+        let Ty::Array(elem) = self.used_ty(&call.receiver().expect("an iterator has a receiver"))
+        else {
             unreachable!("checked Array receiver")
         };
         let elem_repr = elem.repr();
@@ -8754,7 +8755,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::ARRAY_PUSH => {
                 let (arr, val) = (operands[0], operands[1]);
-                let Ty::Array(elem) = self.ty(&call_receiver(node)) else {
+                let Ty::Array(elem) = self.used_ty(&call_receiver(node)) else {
                     unreachable!("checked Array receiver")
                 };
                 let val = self.slot_word(val, elem);
@@ -11035,7 +11036,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         operands: &[Value],
     ) -> Option<Value> {
         let call = node.as_call_node().expect("an Array method is a call");
-        let Ty::Array(elem) = self.ty(&call.receiver().expect("checked receiver")) else {
+        let Ty::Array(elem) = self.used_ty(&call.receiver().expect("checked receiver")) else {
             unreachable!("checked Array receiver")
         };
         let opt = self.ty(node);
