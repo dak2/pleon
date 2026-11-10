@@ -220,6 +220,38 @@ fn arith_parity(a: Parity, b: Parity) -> Parity {
     }
 }
 
+pub(super) fn fixnum_test(defs: &FxHashMap<Value, &Inst>, cond: Value) -> Option<Vec<Value>> {
+    let &&Inst::ICmp {
+        op: CmpOp::Ne,
+        a,
+        b,
+        ..
+    } = defs.get(&cond)?
+    else {
+        return None;
+    };
+    if !matches!(defs.get(&b), Some(&&Inst::ConstInt { val: 0, .. })) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![a];
+    let mut one = false;
+    while let Some(x) = stack.pop() {
+        match **defs.get(&x)? {
+            Inst::IBit {
+                op: BitOp::And,
+                a,
+                b,
+                ..
+            } => stack.extend([a, b]),
+            Inst::ConstInt { val: 1, .. } => one = true,
+            Inst::Retag { val, .. } => out.push(val),
+            _ => return None,
+        }
+    }
+    (one && !out.is_empty()).then_some(out)
+}
+
 struct Analysis<'f> {
     f: &'f Function,
     dom: Dominators,
@@ -230,6 +262,7 @@ struct Analysis<'f> {
     guards: Vec<Guard>,
     by_key: Vec<Vec<u32>>,
     keys: Vec<Key>,
+    fixed: FxHashMap<Value, Vec<u32>>,
     thresholds: Vec<i64>,
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
@@ -305,6 +338,12 @@ impl Analysis<'_> {
     fn at_via(&self, block: u32, v: Value, via: bool) -> Range {
         let mut r = self.range(v);
         let k = self.key(v);
+        if let Key::Int(src) = k
+            && let Some(ts) = self.fixed.get(&src)
+            && ts.iter().any(|&t| self.dom.dominates(t, block))
+        {
+            r = r.meet(Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX));
+        }
         for &g in &self.by_key[k.slot()] {
             let g = &self.guards[g as usize];
             if !self.dom.dominates(g.target, block) || g.via.is_some() && !(via && self.active(g)) {
@@ -711,6 +750,37 @@ impl Function {
                 _ => None,
             })
             .collect();
+        let all: FxHashMap<Value, &Inst> = match self.int_slow.is_empty() {
+            true => FxHashMap::default(),
+            false => (self.blocks.iter())
+                .flat_map(|b| &b.insts)
+                .filter_map(|i| Some((i.dst()?, i)))
+                .collect(),
+        };
+        let mut fixed: FxHashMap<Value, Vec<u32>> = FxHashMap::default();
+        for b in &self.blocks {
+            if let Some(Inst::Branch { cond, then_, else_ }) = b.insts.last()
+                && then_.0 != else_.0
+                && entries[then_.0.0 as usize] == 1
+                && let Some(vs) = fixnum_test(&all, *cond)
+            {
+                // Not every tested value: refining params, loads and arithmetic
+                // too reshapes code LLVM had already proven (fannkuch +7%,
+                // matmul keeps its slow paths once inlined).
+                let entering = |v: Value| {
+                    matches!(
+                        all.get(&v),
+                        Some(Inst::CallStatic { .. } | Inst::CallVtable { .. })
+                    )
+                };
+                for v in vs
+                    .into_iter()
+                    .filter(|&v| self.repr(v) == Repr::Tagged && entering(v))
+                {
+                    fixed.entry(v).or_default().push(then_.0.0);
+                }
+            }
+        }
         let mut guards = Vec::new();
         for (p, b) in self.blocks.iter().enumerate() {
             let Some(Inst::Branch { cond, then_, else_ }) = b.insts.last() else {
@@ -816,6 +886,7 @@ impl Function {
             guards,
             by_key,
             keys,
+            fixed,
             thresholds,
             bytes,
             order,
@@ -823,7 +894,11 @@ impl Function {
             incoming,
         };
         for &p in &self.blocks[0].params {
-            cx.ranges[p.0 as usize] = Range::FULL;
+            let fixnum = self.assume_fixnum.contains(&p);
+            cx.ranges[p.0 as usize] = match fixnum {
+                true => Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX),
+                false => Range::FULL,
+            };
             cx.parity[p.0 as usize] = Parity::Any;
         }
         if !cx.solve() {
