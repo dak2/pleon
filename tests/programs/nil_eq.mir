@@ -178,7 +178,7 @@ b35(v103: I8):
 b36(v109: I8):
   call.runtime puts_bool(v109)
   v110 = const "k"
-  v112 = call.runtime hash_find_obj(v9, v110)
+  v112 = call.runtime hash_find_str(v9, v110)
   v113 = const 0
   v114 = icmp.sge v112, v113
   br v114, b37, b38
@@ -202,7 +202,7 @@ b41:
 b42(v124: I8):
   call.runtime puts_bool(v124)
   v125 = const "z"
-  v127 = call.runtime hash_find_obj(v9, v125)
+  v127 = call.runtime hash_find_str(v9, v125)
   v128 = const 0
   v129 = icmp.sge v127, v128
   br v129, b43, b44

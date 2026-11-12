@@ -88,7 +88,7 @@ b14:
   entry.setvalue v47, v45
   v48 = const "b"
   v49 = call.runtime str_lit(v48)
-  v50 = call.runtime hash_find_obj(v42, v49)
+  v50 = call.runtime hash_find_str(v42, v49)
   v51 = const 0
   v52 = icmp.sge v50, v51
   br v52, b15, b16
@@ -215,7 +215,7 @@ b39:
 b40:
   v123 = const "z"
   v124 = call.runtime str_lit(v123)
-  v125 = call.runtime hash_find_obj(v42, v124)
+  v125 = call.runtime hash_find_str(v42, v124)
   v126 = const 0
   v127 = icmp.sge v125, v126
   br v127, b41, b42

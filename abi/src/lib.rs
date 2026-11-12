@@ -148,14 +148,64 @@ pub struct RArray {
     pub ptr: *mut u64,
 }
 
-#[repr(C)]
 // Not `cap` before `ptr`: compiled code reads `len` and `ptr` by offset for
 // every kind, and only an owned `malloc` buffer has a nonzero `cap`.
+// Not a hash field of its own: a String has no class descriptor, so
+// `header.class` holds its cached `string_hash` (0 = unknown) at no size cost.
+#[repr(C)]
 pub struct RString {
     pub header: Header,
     pub len: usize,
     pub ptr: *const u8,
     pub cap: usize,
+}
+
+const fn multiply_mix(x: u64, y: u64) -> u64 {
+    let full = x as u128 * y as u128;
+    (full as u64) ^ ((full >> 64) as u64)
+}
+
+const fn le64(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(*bytes.first_chunk::<8>().unwrap())
+}
+
+const fn le32(bytes: &[u8]) -> u64 {
+    u32::from_le_bytes(*bytes.first_chunk::<4>().unwrap()) as u64
+}
+
+// Not rustc-hash's `FxHasher`: its default `std` feature, unified with the
+// compiler's, would link std into the runtime.
+// Not a plain fn: the runtime's static Strings carry their hash too.
+#[inline]
+pub const fn string_hash(bytes: &[u8]) -> u64 {
+    const SEED1: u64 = 0x243f_6a88_85a3_08d3;
+    const SEED2: u64 = 0x1319_8a2e_0370_7344;
+    const NONZERO: u64 = 0xa409_3822_299f_31d0;
+    let len = bytes.len();
+    let (mut s0, mut s1) = (SEED1, SEED2);
+    if len > 16 {
+        let mut bulk = bytes.split_at(len - 1).0;
+        while let Some((chunk, rest)) = bulk.split_first_chunk::<16>() {
+            let t = multiply_mix(s0 ^ le64(chunk), NONZERO ^ le64(chunk.split_at(8).1));
+            s0 = s1;
+            s1 = t;
+            bulk = rest;
+        }
+        s0 ^= le64(bytes.split_at(len - 16).1);
+        s1 ^= le64(bytes.split_at(len - 8).1);
+    } else if len >= 8 {
+        s0 ^= le64(bytes);
+        s1 ^= le64(bytes.split_at(len - 8).1);
+    } else if len >= 4 {
+        s0 ^= le32(bytes);
+        s1 ^= le32(bytes.split_at(len - 4).1);
+    } else if len > 0 {
+        s0 ^= bytes[0] as u64;
+        s1 ^= ((bytes[len - 1] as u64) << 8) | bytes[len / 2] as u64;
+    }
+    // Not `mix`: the multiply already folds high bits down, the rotate moves
+    // the rest into the low bits the index uses.
+    (multiply_mix(s0, s1) ^ len as u64).rotate_left(26)
 }
 
 #[repr(C)]
@@ -164,7 +214,7 @@ pub struct RHash {
     pub len: i64,
     pub cap: i64,
     pub entries: *mut u64,
-    pub index: *mut u32,
+    pub index: *mut u64,
     pub slots: u64,
 }
 

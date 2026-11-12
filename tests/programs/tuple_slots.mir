@@ -472,7 +472,7 @@ b59:
   v332 = hash.entry v304, v331
   entry.setvalue v332, v330
   v333 = const "x"
-  v335 = call.runtime hash_find_obj(v304, v333)
+  v335 = call.runtime hash_find_str(v304, v333)
   v336 = const 0
   v337 = icmp.sge v335, v336
   br v337, b60, b61
@@ -488,7 +488,7 @@ b62(v341: Ptr):
   call.runtime puts_str(v342)
   v343 = const "y"
   v344 = call.runtime str_lit(v343)
-  v345 = call.runtime hash_find_obj(v304, v344)
+  v345 = call.runtime hash_find_str(v304, v344)
   v346 = const 0
   v347 = icmp.sge v345, v346
   br v347, b63, b64
@@ -515,7 +515,7 @@ b65(v354: Tuple([Tagged, F64])):
   v361 = call.runtime inspect_obj(v360)
   call.runtime puts_str(v361)
   v362 = const "z"
-  v364 = call.runtime hash_find_obj(v304, v362)
+  v364 = call.runtime hash_find_str(v304, v362)
   v365 = const 0
   v366 = icmp.sge v364, v365
   br v366, b66, b67

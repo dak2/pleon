@@ -179,7 +179,7 @@ b16(v108: I64):
   v143 = call.runtime array_new(v141, v142)
   v144 = const "a"
   v145 = call.runtime str_lit(v144)
-  v146 = call.runtime hash_find_obj(v122, v145)
+  v146 = call.runtime hash_find_str(v122, v145)
   v147 = const 0
   v148 = icmp.sge v146, v147
   br v148, b19, b20

@@ -87,6 +87,7 @@ pub enum RuntimeFn {
     HashNew,
     HashFind,
     HashFindObj,
+    HashFindStr,
     HashInsert,
     HashInsertObj,
     HashRemoveAt,
@@ -193,7 +194,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 132;
+    pub const COUNT: usize = 133;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -226,6 +227,7 @@ impl RuntimeFn {
             RuntimeFn::HashNew => "pleon_rt_hash_new",
             RuntimeFn::HashFind => "pleon_rt_hash_find",
             RuntimeFn::HashFindObj => "pleon_rt_hash_find_obj",
+            RuntimeFn::HashFindStr => "pleon_rt_hash_find_str",
             RuntimeFn::HashInsert => "pleon_rt_hash_insert",
             RuntimeFn::HashInsertObj => "pleon_rt_hash_insert_obj",
             RuntimeFn::HashRemoveAt => "pleon_rt_hash_remove_at",
@@ -410,6 +412,7 @@ impl RuntimeFn {
             RuntimeFn::ArraySlot => sig(&[Ptr, I64, I64], Some(Raw)).site(),
             RuntimeFn::HashFind => sig(&[Ptr, I64], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::HashFindObj => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::HashFindStr => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::HashInsert => sig(&[Ptr, I64], Some(I64)),
             RuntimeFn::HashInsertObj => sig(&[Ptr, Ptr], Some(I64)),
             RuntimeFn::HashRemoveAt => sig(&[Ptr, I64], None),
@@ -513,6 +516,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrBufPushFloat
                 | RuntimeFn::HashFind
                 | RuntimeFn::HashFindObj
+                | RuntimeFn::HashFindStr
                 | RuntimeFn::HashInsert
                 | RuntimeFn::HashInsertObj
                 | RuntimeFn::HashRemoveAt
@@ -590,6 +594,7 @@ impl RuntimeFn {
             | RuntimeFn::ArrayEq
             | RuntimeFn::StrAppend
             | RuntimeFn::HashInsertStr
+            | RuntimeFn::HashFindStr
             | RuntimeFn::StrCmp
             | RuntimeFn::StrIndex
             | RuntimeFn::StrSplit
@@ -7592,6 +7597,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let key = self.key_word(operands[1], k);
         let (find, error) = match k.repr() {
+            Repr::Ptr if *k == Ty::String => (RuntimeFn::HashFindStr, RuntimeFn::KeyErrorObj),
             Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
             _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
         };
@@ -10463,6 +10469,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Ty::Hash(kv) => {
                 let (k, v_ty) = (&kv.0, &kv.1);
                 let (find, error) = match k.repr() {
+                    Repr::Ptr if *k == Ty::String => {
+                        (RuntimeFn::HashFindStr, RuntimeFn::KeyErrorObj)
+                    }
                     Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
                     _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
                 };
@@ -12297,6 +12306,7 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::WriteStr
         | RuntimeFn::FileDelete
         | RuntimeFn::HashFindObj
+        | RuntimeFn::HashFindStr
         | RuntimeFn::HashInsertStr
         | RuntimeFn::StrBytesize
         | RuntimeFn::StrGetbyte
@@ -12376,6 +12386,7 @@ pub mod tests {
         RuntimeFn::HashNew,
         RuntimeFn::HashFind,
         RuntimeFn::HashFindObj,
+        RuntimeFn::HashFindStr,
         RuntimeFn::HashInsert,
         RuntimeFn::HashInsertObj,
         RuntimeFn::HashRemoveAt,

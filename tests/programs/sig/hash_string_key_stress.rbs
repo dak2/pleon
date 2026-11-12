@@ -1,0 +1,3 @@
+class Object
+  def label: (Integer i) -> String
+end

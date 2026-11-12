@@ -519,6 +519,11 @@ struct Tbaa<'ctx> {
     slot: MetadataValue<'ctx>,
     gvar: MetadataValue<'ctx>,
     slow: MetadataValue<'ctx>,
+    str_flags: MetadataValue<'ctx>,
+    str_hash: MetadataValue<'ctx>,
+    str_len: MetadataValue<'ctx>,
+    str_ptr: MetadataValue<'ctx>,
+    str_byte: MetadataValue<'ctx>,
     root: MetadataValue<'ctx>,
     ivars: RefCell<FxHashMap<u32, MetadataValue<'ctx>>>,
 }
@@ -552,7 +557,39 @@ impl<'ctx> Tbaa<'ctx> {
         let slot = node(&[name("slot"), link(root), off(0)]);
         let gvar = node(&[name("gvar"), link(root), off(0)]);
         let slow = node(&[name("slow"), link(root), off(0)]);
+        let str_header = offset_of!(RString, header);
+        let (flags_at, hash_at) = (
+            str_header + offset_of!(Header, flags),
+            str_header + offset_of!(Header, class),
+        );
+        let (str_len_at, str_ptr_at) = (offset_of!(RString, len), offset_of!(RString, ptr));
+        let scalar = |s: &str| node(&[name(s), link(root), off(0)]);
+        let (flags_ty, hash_ty, len_ty, ptr_ty) = (
+            scalar("str.flags"),
+            scalar("str.hash"),
+            scalar("str.len"),
+            scalar("str.ptr"),
+        );
+        let string = node(&[
+            name("RString"),
+            link(flags_ty),
+            off(flags_at),
+            link(hash_ty),
+            off(hash_at),
+            link(len_ty),
+            off(str_len_at),
+            link(ptr_ty),
+            off(str_ptr_at),
+        ]);
+        let str_field =
+            |ty: MetadataValue<'ctx>, at: usize| node(&[link(string), link(ty), off(at)]);
+        let bytes = scalar("str.byte");
         Tbaa {
+            str_flags: str_field(flags_ty, flags_at),
+            str_hash: str_field(hash_ty, hash_at),
+            str_len: str_field(len_ty, str_len_at),
+            str_ptr: str_field(ptr_ty, str_ptr_at),
+            str_byte: node(&[link(bytes), link(bytes), off(0)]),
             len: field(len),
             cap: field(cap),
             ptr: field(ptr),
@@ -1256,6 +1293,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             &mut obj,
             header + offset_of!(Header, flags),
             &flags.to_ne_bytes(),
+        );
+        put(
+            &mut obj,
+            header + offset_of!(Header, class),
+            &pleon_abi::string_hash(val).to_ne_bytes(),
         );
         put(&mut obj, offset_of!(RString, len), &val.len().to_ne_bytes());
         // Not a named struct type: a packed byte image with the pointer
@@ -3183,10 +3225,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         );
         let bd = self.b();
         let entry = bd.get_insert_block().ok_or("no insert block")?;
-        let len = bd
-            .build_load(i64t, len_at, "")
-            .map_err(err)?
-            .into_int_value();
+        let len = bd.build_load(i64t, len_at, "").map_err(err)?;
+        self.tag(len.as_instruction_value(), self.unit.tbaa.str_len)?;
+        let len = len.into_int_value();
         let inside = bd
             .build_int_compare(IntPredicate::ULT, index, len, "")
             .map_err(err)?;
@@ -3208,11 +3249,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn str_data(&mut self, s: PointerValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
         let data_at = self.field_ptr(s, offset_of!(RString, ptr))?;
         let ptrt = self.unit.ptr();
-        Ok(self
-            .b()
-            .build_load(ptrt, data_at, "")
-            .map_err(err)?
-            .into_pointer_value())
+        let data = self.b().build_load(ptrt, data_at, "").map_err(err)?;
+        self.tag(data.as_instruction_value(), self.unit.tbaa.str_ptr)?;
+        Ok(data.into_pointer_value())
     }
 
     // Not a runtime call per byte: only a miss calls the runtime.
@@ -3228,10 +3267,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let bd = self.b();
         // SAFETY: `at` is below `len`, which `data` covers.
         let byte_at = unsafe { bd.build_in_bounds_gep(i8t, data, &[at], "") }.map_err(err)?;
-        let byte = bd
-            .build_load(i8t, byte_at, "")
-            .map_err(err)?
-            .into_int_value();
+        let byte = bd.build_load(i8t, byte_at, "").map_err(err)?;
+        self.tag(byte.as_instruction_value(), self.unit.tbaa.str_byte)?;
+        let byte = byte.into_int_value();
         let mut byte = bd.build_int_z_extend(byte, i64t, "").map_err(err)?;
         if tagged {
             byte = bd
@@ -3282,11 +3320,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let slow_fn = self.unit.runtime(RuntimeFn::StrSetbyte);
         let flags_at =
             self.field_ptr(s, offset_of!(RString, header) + offset_of!(Header, flags))?;
+        let hash_at = self.field_ptr(s, offset_of!(RString, header) + offset_of!(Header, class))?;
+        let ptrt = self.unit.ptr();
         let bd = self.b();
-        let flags = bd
-            .build_load(i32t, flags_at, "")
-            .map_err(err)?
-            .into_int_value();
+        let flags = bd.build_load(i32t, flags_at, "").map_err(err)?;
+        self.tag(flags.as_instruction_value(), self.unit.tbaa.str_flags)?;
+        let flags = flags.into_int_value();
         let locked = i32t.const_int(u64::from(FLAG_FROZEN | FLAG_SHARED), false);
         let bits = bd.build_and(flags, locked, "").map_err(err)?;
         let open = bd
@@ -3301,7 +3340,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let byte = bd.build_int_truncate(value, i8t, "").map_err(err)?;
         // SAFETY: `at` is below `len`, which `data` covers.
         let byte_at = unsafe { bd.build_in_bounds_gep(i8t, data, &[at], "") }.map_err(err)?;
-        bd.build_store(byte_at, byte).map_err(err)?;
+        let store = bd.build_store(byte_at, byte).map_err(err)?;
+        self.tag(Some(store), self.unit.tbaa.str_byte)?;
         // Not a branch: a byte with its top bit set clears FLAG_ASCII (2) by shifting bit 7 down.
         let wide = bd.build_int_z_extend(byte, i32t, "").map_err(err)?;
         let high = bd
@@ -3312,7 +3352,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         let keep = bd.build_not(clear, "").map_err(err)?;
         let flags = bd.build_and(flags, keep, "").map_err(err)?;
-        bd.build_store(flags_at, flags).map_err(err)?;
+        let store = bd.build_store(flags_at, flags).map_err(err)?;
+        self.tag(Some(store), self.unit.tbaa.str_flags)?;
+        // Not kept: the cached hash in `header.class` no longer matches the bytes.
+        let store = bd
+            .build_store(hash_at, ptrt.into_pointer_type().const_null())
+            .map_err(err)?;
+        self.tag(Some(store), self.unit.tbaa.str_hash)?;
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(slow);
         vals.push(self.frame_ptr()?.into());

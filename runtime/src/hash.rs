@@ -5,22 +5,22 @@ use alloc::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, rea
 
 use crate::prelude::*;
 use crate::{
-    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_INTEGER, KEY_SHIFT,
-    KEY_STRING, KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site, StringObj,
-    capacity_overflow, gc,
+    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_INT, KEY_INTEGER,
+    KEY_SHIFT, KEY_STRING, KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site,
+    StringObj, capacity_overflow, gc,
 };
 
 // Not inherent: `RHash` is defined in pleon-abi.
 trait Table {
     fn key_kind(&self) -> u32;
-    unsafe fn hash(&self, key: u64) -> u64;
+    unsafe fn hash<const CACHE: bool>(&self, key: u64) -> u64;
     unsafe fn same(&self, a: u64, b: u64) -> bool;
     unsafe fn key_at(&self, at: usize) -> u64;
-    unsafe fn probe(&self, key: u64) -> Result<usize, usize>;
+    unsafe fn probe<const CACHE: bool>(&self, key: u64) -> Result<usize, Free>;
+    unsafe fn probe_by(&self, hash: u64, same: impl Fn(u64) -> bool) -> Result<usize, Free>;
     unsafe fn find(&self, key: u64) -> Option<usize>;
-    unsafe fn place(&mut self, at: usize);
+    unsafe fn place(&mut self, at: usize, hash: u64);
     unsafe fn unplace(&mut self, at: usize);
-    unsafe fn rebuild(&mut self);
     unsafe fn reserve(&mut self, need: usize);
     unsafe fn grow(&mut self, need: usize);
 }
@@ -31,12 +31,12 @@ impl Table for RHash {
     }
 
     // SAFETY: `key` must be a key of this hash's kind.
-    unsafe fn hash(&self, key: u64) -> u64 {
+    unsafe fn hash<const CACHE: bool>(&self, key: u64) -> u64 {
         // SAFETY: the caller passes a key of this kind.
         unsafe {
             match self.key_kind() {
-                KEY_STRING => string_hash(key),
-                KEY_TUPLE => tuple_hash(key as usize as *const Header),
+                KEY_STRING => string_hash::<CACHE>(key),
+                KEY_TUPLE => tuple_hash::<CACHE>(key as usize as *const Header),
                 KEY_INTEGER => crate::bignum::hash(key, mix),
                 _ => mix(key),
             }
@@ -62,19 +62,37 @@ impl Table for RHash {
         unsafe { *self.entries.add(2 * at) }
     }
 
-    unsafe fn probe(&self, key: u64) -> Result<usize, usize> {
+    // Not `hash` and `same` per slot: one kind test per lookup lets each
+    // kind's compare inline into the probe loop.
+    #[inline]
+    unsafe fn probe<const CACHE: bool>(&self, key: u64) -> Result<usize, Free> {
+        unsafe {
+            match self.key_kind() {
+                KEY_STRING => probe_str::<CACHE>(self, key),
+                KEY_INT | KEY_SYMBOL => self.probe_by(mix(key), |k| k == key),
+                _ => self.probe_by(self.hash::<CACHE>(key), |k| self.same(k, key)),
+            }
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn probe_by(&self, hash: u64, same: impl Fn(u64) -> bool) -> Result<usize, Free> {
         let mask = self.slots - 1;
+        let tag = hash as u32;
         // SAFETY: the index has `slots` entries, each 0 or an entry below `len`.
         unsafe {
-            let mut i = self.hash(key) & mask;
+            let mut i = hash & mask;
             loop {
                 let e = *self.index.add(i as usize);
-                if e == 0 {
-                    return Err(i as usize);
+                let at = e as u32;
+                if at == 0 {
+                    return Err(Free {
+                        slot: i as usize,
+                        hash,
+                    });
                 }
-                let at = (e - 1) as usize;
-                if self.same(self.key_at(at), key) {
-                    return Ok(at);
+                if tag_of(e) == tag && same(self.key_at(at as usize - 1)) {
+                    return Ok(at as usize - 1);
                 }
                 i = (i + 1) & mask;
             }
@@ -85,18 +103,17 @@ impl Table for RHash {
         if self.slots == 0 {
             return None;
         }
-        unsafe { self.probe(key).ok() }
+        unsafe { self.probe::<false>(key).ok() }
     }
 
-    // SAFETY: `at` must be below `len`, and not yet in the index.
-    unsafe fn place(&mut self, at: usize) {
+    unsafe fn place(&mut self, at: usize, hash: u64) {
         let mask = self.slots - 1;
         unsafe {
-            let mut i = self.hash(self.key_at(at)) & mask;
+            let mut i = hash & mask;
             while *self.index.add(i as usize) != 0 {
                 i = (i + 1) & mask;
             }
-            *self.index.add(i as usize) = at as u32 + 1;
+            *self.index.add(i as usize) = slot_entry(at, hash);
         }
     }
 
@@ -104,18 +121,18 @@ impl Table for RHash {
         let mask = self.slots as usize - 1;
         unsafe {
             let wanted = at as u32 + 1;
-            let mut hole = self.hash(self.key_at(at)) as usize & mask;
-            while *self.index.add(hole) != wanted {
+            let mut hole = self.hash::<true>(self.key_at(at)) as usize & mask;
+            while *self.index.add(hole) as u32 != wanted {
                 hole = (hole + 1) & mask;
             }
             let mut j = hole;
             loop {
                 j = (j + 1) & mask;
                 let e = *self.index.add(j);
-                if e == 0 {
+                if e as u32 == 0 {
                     break;
                 }
-                let home = self.hash(self.key_at(e as usize - 1)) as usize & mask;
+                let home = tag_of(e) as usize & mask;
                 if j.wrapping_sub(home) & mask >= j.wrapping_sub(hole) & mask {
                     *self.index.add(hole) = e;
                     hole = j;
@@ -125,17 +142,8 @@ impl Table for RHash {
         }
     }
 
-    unsafe fn rebuild(&mut self) {
-        unsafe {
-            self.index.write_bytes(0, self.slots as usize);
-            for at in 0..self.len as usize {
-                self.place(at);
-            }
-        }
-    }
-
     // Not a load factor above one half: probes stay short, and the index
-    // costs 4 bytes a slot against 16 an entry.
+    // costs 8 bytes a slot against 16 an entry.
     #[inline]
     unsafe fn reserve(&mut self, need: usize) {
         if need > self.cap as usize {
@@ -161,33 +169,56 @@ impl Table for RHash {
             handle_alloc_error(new);
         }
         let slots = (2 * cap).next_power_of_two();
-        let index_layout = Layout::array::<u32>(slots).unwrap_or_else(|_| capacity_overflow());
-        // SAFETY: the old index, when there is one, came from here with `slots`.
-        let index = unsafe {
-            if self.slots > 0 {
-                dealloc(self.index.cast(), index_layout_of(self.slots));
-            }
-            alloc_zeroed(index_layout)
-        };
+        let index_layout = Layout::array::<u64>(slots).unwrap_or_else(|_| capacity_overflow());
+        let index = unsafe { alloc_zeroed(index_layout) };
         if index.is_null() {
             handle_alloc_error(index_layout);
         }
         gc::account(owned(cap as i64, slots as u64) - owned(self.cap, self.slots));
+        let (old, old_slots) = (self.index, self.slots as usize);
         self.entries = entries.cast();
         self.cap = cap as i64;
         self.index = index.cast();
         self.slots = slots as u64;
-        // SAFETY: the new index is zeroed and sized for the entries.
-        unsafe { self.rebuild() };
+        // Not rehashed from the keys: each slot's tag is its hash's low half,
+        // which holds every bit of the home.
+        unsafe {
+            if old_slots > 0 {
+                let mask = slots as u64 - 1;
+                for &e in core::slice::from_raw_parts(old, old_slots) {
+                    if e as u32 != 0 {
+                        let mut i = u64::from(tag_of(e)) & mask;
+                        while *self.index.add(i as usize) != 0 {
+                            i = (i + 1) & mask;
+                        }
+                        *self.index.add(i as usize) = e;
+                    }
+                }
+                dealloc(old.cast(), index_layout_of(old_slots as u64));
+            }
+        }
     }
 }
 
+fn slot_entry(at: usize, hash: u64) -> u64 {
+    u64::from(hash as u32) << 32 | (at as u64 + 1)
+}
+
+fn tag_of(slot: u64) -> u32 {
+    (slot >> 32) as u32
+}
+
+struct Free {
+    slot: usize,
+    hash: u64,
+}
+
 fn index_layout_of(slots: u64) -> Layout {
-    Layout::array::<u32>(slots as usize).expect("allocated before")
+    Layout::array::<u64>(slots as usize).expect("allocated before")
 }
 
 fn owned(cap: i64, slots: u64) -> usize {
-    cap as usize * 2 * size_of::<u64>() + slots as usize * size_of::<u32>()
+    cap as usize * 2 * size_of::<u64>() + slots as usize * size_of::<u64>()
 }
 
 /// What a hash owns outside its own allocation.
@@ -273,6 +304,28 @@ pub unsafe extern "C" fn pleon_rt_hash_find_obj(h: *const RHash, key: *const Hea
     unsafe { pleon_rt_hash_find(h, key as usize as u64) }
 }
 
+/// # Safety
+/// `h` must be a live String-keyed hash and `key` a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_hash_find_str(h: *const RHash, key: *const RString) -> i64 {
+    unsafe {
+        let table = &*h;
+        if table.slots == 0 {
+            return -1;
+        }
+        probe_str::<false>(table, key as usize as u64).map_or(-1, |at| at as i64)
+    }
+}
+
+// Not `probe`: the kind is known, so the String loop inlines alone.
+#[inline(always)]
+unsafe fn probe_str<const CACHE: bool>(table: &RHash, k: u64) -> Result<usize, Free> {
+    unsafe {
+        let hash = string_hash::<CACHE>(k);
+        table.probe_by(hash, |e| string_same_hashed(e, k))
+    }
+}
+
 /// The entry index of `key`, added last with a zero value when missing.
 ///
 /// # Safety
@@ -283,19 +336,22 @@ pub unsafe extern "C" fn pleon_rt_hash_insert(h: *mut RHash, key: u64) -> i64 {
         let h = &mut *h;
         match probe_free(h, key) {
             Ok(at) => at as i64,
-            Err(free) => append_entry(h, key, free),
+            Err(Ok(free)) => append_entry(h, key, free.hash, Some(free.slot)),
+            Err(Err(hash)) => append_entry(h, key, hash, None),
         }
     }
 }
 
-unsafe fn probe_free(h: &RHash, key: u64) -> Result<usize, Option<usize>> {
-    if h.slots == 0 {
-        return Err(None);
+unsafe fn probe_free(h: &RHash, key: u64) -> Result<usize, Result<Free, u64>> {
+    unsafe {
+        if h.slots == 0 {
+            return Err(Err(h.hash::<true>(key)));
+        }
+        h.probe::<true>(key).map_err(Ok)
     }
-    unsafe { h.probe(key).map_err(Some) }
 }
 
-unsafe fn append_entry(h: &mut RHash, key: u64, free: Option<usize>) -> i64 {
+unsafe fn append_entry(h: &mut RHash, key: u64, hash: u64, free: Option<usize>) -> i64 {
     unsafe {
         let at = h.len as usize;
         let grows = at + 1 > h.cap as usize;
@@ -304,8 +360,8 @@ unsafe fn append_entry(h: &mut RHash, key: u64, free: Option<usize>) -> i64 {
         *h.entries.add(2 * at + 1) = 0;
         h.len += 1;
         match free {
-            Some(slot) if !grows => *h.index.add(slot) = at as u32 + 1,
-            _ => h.place(at),
+            Some(slot) if !grows => *h.index.add(slot) = slot_entry(at, hash),
+            _ => h.place(at, hash),
         }
         at as i64
     }
@@ -324,13 +380,18 @@ pub unsafe extern "C" fn pleon_rt_hash_insert_obj(h: *mut RHash, key: *const Hea
 pub unsafe extern "C" fn pleon_rt_hash_insert_str(h: *mut RHash, key: *const RString) -> i64 {
     unsafe {
         let table = &mut *h;
+        let k = key as usize as u64;
         // Not hashed again for the frozen copy: it has the same bytes as `key`.
-        let free = match probe_free(table, key as usize as u64) {
-            Ok(at) => return at as i64,
-            Err(free) => free,
+        let (hash, free) = if table.slots == 0 {
+            (string_hash::<true>(k), None)
+        } else {
+            match probe_str::<true>(table, k) {
+                Ok(at) => return at as i64,
+                Err(free) => (free.hash, Some(free.slot)),
+            }
         };
         let key = crate::string::frozen_key(key, &[h.cast_const().cast()]);
-        append_entry(table, key as usize as u64, free)
+        append_entry(table, key as usize as u64, hash, free)
     }
 }
 
@@ -348,7 +409,7 @@ pub unsafe extern "C" fn pleon_rt_hash_remove_at(h: *mut RHash, at: i64) {
         if tail > 0 {
             let removed = at as u32 + 1;
             for e in core::slice::from_raw_parts_mut(h.index, h.slots as usize) {
-                *e -= u32::from(*e > removed);
+                *e -= u64::from(*e as u32 > removed);
             }
         }
     }
@@ -446,11 +507,6 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-fn multiply_mix(x: u64, y: u64) -> u64 {
-    let full = u128::from(x) * u128::from(y);
-    (full as u64) ^ ((full >> 64) as u64)
-}
-
 fn le64(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
@@ -459,40 +515,32 @@ fn le32(bytes: &[u8]) -> u64 {
     u64::from(u32::from_le_bytes(bytes[..4].try_into().unwrap()))
 }
 
+// Not caching on `find`: it is declared `memory(read)`, so a header store
+// there is UB and could be merged across inline hash invalidation.
 // SAFETY: `key` must be a live string.
-// Not rustc-hash's `FxHasher`: its default `std` feature, unified with the
-// compiler's, would link std into the runtime.
-unsafe fn string_hash(key: u64) -> u64 {
-    const SEED1: u64 = 0x243f_6a88_85a3_08d3;
-    const SEED2: u64 = 0x1319_8a2e_0370_7344;
-    const NONZERO: u64 = 0xa409_3822_299f_31d0;
+#[inline(always)]
+unsafe fn string_hash<const CACHE: bool>(key: u64) -> u64 {
+    let s = key as usize as *mut RString;
     // SAFETY: the caller passes a live string.
-    let bytes = unsafe { RString::bytes(key as usize as *const RString) };
-    let len = bytes.len();
-    let (mut s0, mut s1) = (SEED1, SEED2);
-    if len > 16 {
-        let mut bulk = &bytes[..len - 1];
-        while let Some((chunk, rest)) = bulk.split_first_chunk::<16>() {
-            let t = multiply_mix(s0 ^ le64(chunk), NONZERO ^ le64(&chunk[8..]));
-            s0 = s1;
-            s1 = t;
-            bulk = rest;
+    unsafe {
+        let cached = crate::string::cached_hash(s);
+        if cached != 0 {
+            cached
+        } else {
+            string_hash_fresh::<CACHE>(s)
         }
-        s0 ^= le64(&bytes[len - 16..]);
-        s1 ^= le64(&bytes[len - 8..]);
-    } else if len >= 8 {
-        s0 ^= le64(bytes);
-        s1 ^= le64(&bytes[len - 8..]);
-    } else if len >= 4 {
-        s0 ^= le32(bytes);
-        s1 ^= le32(&bytes[len - 4..]);
-    } else if len > 0 {
-        s0 ^= u64::from(bytes[0]);
-        s1 ^= (u64::from(bytes[len - 1]) << 8) | u64::from(bytes[len / 2]);
     }
-    // Not `mix`: the multiply already folds high bits down, the rotate moves
-    // the rest into the low bits the index uses.
-    (multiply_mix(s0, s1) ^ len as u64).rotate_left(26)
+}
+
+#[inline(never)]
+unsafe fn string_hash_fresh<const CACHE: bool>(s: *mut RString) -> u64 {
+    unsafe {
+        let h = pleon_abi::string_hash(RString::bytes(s));
+        if CACHE {
+            crate::string::cache_hash(s, h);
+        }
+        h
+    }
 }
 
 // SAFETY: both must be live strings.
@@ -505,6 +553,17 @@ unsafe fn string_eq(a: u64, b: u64) -> bool {
         )
     };
     bytes_eq(a, b)
+}
+
+// Not bytes first: copies of one literal share their bytes.
+// Not a cached-hash compare: the slot's tag already matched.
+#[inline(always)]
+unsafe fn string_same_hashed(a: u64, b: u64) -> bool {
+    if a == b {
+        return true;
+    }
+    let (sa, sb) = (a as usize as *const RString, b as usize as *const RString);
+    unsafe { (*sa).len == (*sb).len && ((*sa).ptr == (*sb).ptr || string_eq(a, b)) }
 }
 
 // Not slice `==` for short keys: its out-of-line `memcmp` call dominated
@@ -543,7 +602,7 @@ unsafe fn tuple_slots<'a>(t: *const Header) -> &'a [u64] {
 // Not one hash for a symbol and a string of the same name: `eql?` tells
 // them apart, so each only meets its own kind.
 // SAFETY: `t` must be a live tuple of hashable elements.
-unsafe fn tuple_hash(t: *const Header) -> u64 {
+unsafe fn tuple_hash<const CACHE: bool>(t: *const Header) -> u64 {
     // SAFETY: the caller passes a live tuple; its slots match its kinds.
     unsafe {
         let mut h = 0u64;
@@ -552,8 +611,8 @@ unsafe fn tuple_hash(t: *const Header) -> u64 {
                 ELEM_STRING if (*(slot as usize as *const Header)).class_id == CLASS_SYMBOL => {
                     mix(slot)
                 }
-                ELEM_STRING => string_hash(slot),
-                ELEM_OBJECT => tuple_hash(slot as usize as *const Header),
+                ELEM_STRING => string_hash::<CACHE>(slot),
+                ELEM_OBJECT => tuple_hash::<CACHE>(slot as usize as *const Header),
                 _ => mix(slot),
             };
             h = mix(h ^ e);

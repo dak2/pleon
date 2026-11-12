@@ -692,7 +692,7 @@ b117(v396: Tagged):
   v416 = hash.entry v399, v415
   entry.setvalue v416, v412
   v417 = const "a"
-  v419 = call.runtime hash_find_obj(v399, v417)
+  v419 = call.runtime hash_find_str(v399, v417)
   v420 = const 0
   v421 = icmp.sge v419, v420
   br v421, b118, b119
@@ -706,7 +706,7 @@ b119:
 b120(v425: Tagged):
   call.runtime puts_tagged(v425)
   v426 = const "b"
-  v428 = call.runtime hash_find_obj(v399, v426)
+  v428 = call.runtime hash_find_str(v399, v426)
   v429 = const 0
   v430 = icmp.sge v428, v429
   br v430, b121, b122

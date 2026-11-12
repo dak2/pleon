@@ -9,7 +9,7 @@ b0:
   call.runtime puts_int_tagged(v4)
   v5 = const "k3"
   v6 = call.runtime str_lit(v5)
-  v7 = call.runtime hash_find_obj(v2, v6)
+  v7 = call.runtime hash_find_str(v2, v6)
   v8 = const 0
   v9 = icmp.sge v7, v8
   br v9, b1, b2
@@ -27,7 +27,7 @@ b3(v13: Ptr):
   call.runtime puts_int_tagged(v15)
   v16 = const "k0"
   v17 = call.runtime str_lit(v16)
-  v18 = call.runtime hash_find_obj(v2, v17)
+  v18 = call.runtime hash_find_str(v2, v17)
   v19 = const 0
   v20 = icmp.sge v18, v19
   br v20, b4, b5
