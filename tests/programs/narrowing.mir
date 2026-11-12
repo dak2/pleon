@@ -88,7 +88,7 @@ b0:
   v55 = const 3
   v56 = retag v55 fixnum
   v57 = const 32
-  v58 = const 74
+  v58 = const 80
   v59 = const class [0, 1]
   v60 = call.runtime alloc(v57, v58, v59)
   site.set s13
@@ -96,7 +96,7 @@ b0:
   v61 = const 5
   v62 = retag v61 fixnum
   v63 = const 32
-  v64 = const 74
+  v64 = const 80
   v65 = const class [0, 1]
   v66 = call.runtime alloc(v63, v64, v65)
   site.set s14
@@ -111,7 +111,7 @@ b2:
   v70 = const 7
   v71 = retag v70 fixnum
   v72 = const 32
-  v73 = const 74
+  v73 = const 80
   v74 = const class [0, 1]
   v75 = call.runtime alloc(v72, v73, v74)
   site.set s15

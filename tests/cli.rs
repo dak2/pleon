@@ -841,11 +841,90 @@ fn promote_calls_the_continuation_directly_from_the_loop_condition() {
         .filter_map(|(i, l)| Some((i, l.strip_suffix(" = const 0")?)))
         .filter(|&(i, v)| {
             let rest = &lines[i + 1..];
-            let call = rest.iter().take_while(|l| !l.starts_with("ret")).last();
+            let call = (rest.iter())
+                .take_while(|l| !l.starts_with("ret"))
+                .filter(|l| **l != "slow.mark")
+                .last();
             call.is_some_and(|l| l.starts_with(&format!("call f{cont}({v},")))
         })
         .count();
     assert_eq!(direct, 1, "{body}");
+}
+
+fn fn_index(mir: &str, name: &str) -> usize {
+    (mir.lines().filter(|l| l.starts_with("fn ")))
+        .position(|l| l.starts_with(&format!("fn {name} ")))
+        .unwrap()
+}
+
+fn handoff_exit_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("handoff_exit", "hx"))
+}
+
+#[test]
+fn promote_hands_off_a_loop_caller_right_after_a_callee_s_slow_path() {
+    let mir = handoff_exit_mir();
+    let cont = fn_index(mir, "_PLEONcont$unit$hx$2e$rb");
+    let body = mir_fn(mir, "_PLEONunit$hx$2e$rb");
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let checks = lines.iter().filter(|l| l.ends_with("= slow.ran")).count();
+    assert_eq!(checks, 2, "{body}");
+    let handoffs = (lines.windows(2))
+        .filter(|w| w[0].contains(&format!("call f{cont}(")) && w[1] == "slow.mark")
+        .count();
+    assert!(handoffs >= 1, "{body}");
+}
+
+#[test]
+fn promote_restores_the_flag_unconditionally_on_the_fast_path() {
+    let body = mir_fn(handoff_exit_mir(), "_PLEONunit$hx$2e$rb");
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    let checks = lines.iter().filter(|l| l.ends_with("= slow.ran")).count();
+    let sets = lines.iter().filter(|l| l.starts_with("slow.set ")).count();
+    assert_eq!(sets, checks / 2, "{body}");
+    let branch_on_saved =
+        (lines.windows(2)).any(|w| w[0].ends_with("= slow.ran") && w[1].starts_with("br "));
+    assert!(!branch_on_saved, "{body}");
+}
+
+#[test]
+fn promote_leaves_a_loop_free_callee_s_slow_path_inline() {
+    let sq = mir_fn(handoff_exit_mir(), "_PLEONHxCell.I.sq");
+    assert!(!sq.contains("slow.mark"), "{sq}");
+}
+
+fn handoff_scope_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("handoff_scope", "hs"))
+}
+
+#[test]
+fn promote_adds_no_slow_check_around_a_callee_that_overflows_inline() {
+    let run = mir_fn(handoff_scope_mir(), "_PLEONHsSim.I.run");
+    assert!(!run.contains("slow.ran"), "{run}");
+}
+
+#[test]
+fn promote_adds_no_slow_check_in_a_loop_that_touches_no_heap() {
+    let outer = mir_fn(handoff_exit_mir(), "_PLEONObject.I.hx_outer");
+    assert!(!outer.contains("slow.ran"), "{outer}");
+}
+
+#[test]
+fn promote_checks_a_heap_loop_after_a_callee_that_touches_no_heap() {
+    let run = mir_fn(handoff_scope_mir(), "_PLEONHsLevar.I.run");
+    assert!(run.contains("slow.ran"), "{run}");
+}
+
+#[test]
+fn promote_saves_the_flag_per_call_when_a_callee_has_not_been_seen() {
+    for method in ["ping", "pong"] {
+        let body = mir_fn(handoff_scope_mir(), &format!("_PLEONHsPing.I.{method}"));
+        assert!(body.contains("slow.clear"), "{body}");
+        let entry = body.split("\nb1").next().unwrap();
+        assert!(!entry.contains("slow.clear"), "{method}\n{body}");
+    }
 }
 
 #[test]

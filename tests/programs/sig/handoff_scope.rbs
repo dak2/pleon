@@ -1,0 +1,27 @@
+class HsRng
+  @s: Integer
+  def initialize: () -> void
+  def next: (Integer i) -> Integer
+end
+
+class HsSim
+  @rng: HsRng
+  @w: Integer
+  def initialize: () -> void
+  def run: (Integer n) -> Integer
+end
+
+class HsLevar
+  attr_accessor levar: Integer
+  def initialize: () -> void
+  def bump: (Integer x) -> Integer
+  def run: (Integer n) -> Integer
+end
+
+class HsPing
+  attr_accessor step: Integer
+  def initialize: () -> void
+  def bump: (Integer x) -> Integer
+  def ping: (Integer depth, Integer x) -> Integer
+  def pong: (Integer depth, Integer x) -> Integer
+end

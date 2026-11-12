@@ -234,7 +234,7 @@ b38:
   jump b43
 b39:
   v134 = exc.class
-  v135 = const 148
+  v135 = const 154
   v136 = const 1
   v137 = isub.wrap v134, v135
   v138 = icmp.ult v137, v136
@@ -262,7 +262,7 @@ b45:
   jump b50
 b46:
   v146 = exc.class
-  v147 = const 147
+  v147 = const 153
   v148 = const 2
   v149 = isub.wrap v146, v147
   v150 = icmp.ult v149, v148
@@ -295,7 +295,7 @@ b52:
   jump b60
 b53:
   v162 = exc.class
-  v163 = const 144
+  v163 = const 150
   v164 = const 2
   v165 = isub.wrap v162, v163
   v166 = icmp.ult v165, v164
@@ -337,7 +337,7 @@ b62:
   jump b70
 b63:
   v179 = exc.class
-  v180 = const 144
+  v180 = const 150
   v181 = const 2
   v182 = isub.wrap v179, v180
   v183 = icmp.ult v182, v181
@@ -370,7 +370,7 @@ b70:
   v190 = const "bad"
   v192 = const 1
   v193 = const 40
-  v194 = const 130
+  v194 = const 136
   v195 = const class [0, 1, 2]
   v196 = call.runtime alloc(v193, v194, v195)
   ivar.set v196, 16, v190
@@ -383,7 +383,7 @@ b72:
   unreachable
 b73:
   v198 = exc.class
-  v199 = const 130
+  v199 = const 136
   v200 = const 2
   v201 = isub.wrap v198, v199
   v202 = icmp.ult v201, v200

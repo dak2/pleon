@@ -1353,6 +1353,18 @@ pub enum Inst {
     },
     // Not `ExcTake`: a clause that binds nothing needs no object.
     ExcClear,
+    // Not a second return value: a callee keeps one ABI for every caller,
+    // and a caller that ignores the flag loses nothing but the early exit.
+    SlowRan {
+        dst: Value,
+    },
+    SlowMark,
+    SlowClear,
+    // Not a branch on the old value: LLVM would keep a conditional store
+    // even though the flag is {0,1}.
+    SlowSet {
+        value: Value,
+    },
     Jump {
         target: BlockId,
         args: Args,
@@ -1407,7 +1419,11 @@ macro_rules! operands {
             | Inst::ExcPending { .. }
             | Inst::ExcClass { .. }
             | Inst::ExcClear
+            | Inst::SlowRan { .. }
+            | Inst::SlowMark
+            | Inst::SlowClear
             | Inst::Unreachable => {}
+            Inst::SlowSet { value } => $f(value),
             Inst::CallIndirect { callee, args, .. } => {
                 $f(callee);
                 for v in args.$it() {
@@ -1546,6 +1562,10 @@ impl Inst {
                 | Inst::ExcPending { .. }
                 | Inst::ExcClass { .. }
                 | Inst::ExcClear
+                | Inst::SlowRan { .. }
+                | Inst::SlowMark
+                | Inst::SlowClear
+                | Inst::SlowSet { .. }
                 | Inst::IsNil { .. }
                 | Inst::ClassOf { .. }
                 | Inst::Unbox { .. }
@@ -1617,6 +1637,7 @@ impl Inst {
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. }
             | Inst::ExcPending { dst }
+            | Inst::SlowRan { dst }
             | Inst::ExcClass { dst }
             | Inst::ConstNil { dst }
             | Inst::TupleMake { dst, .. }
@@ -1673,6 +1694,9 @@ impl Inst {
             | Inst::ArrayInit { .. }
             | Inst::SetSite { .. }
             | Inst::ExcClear
+            | Inst::SlowMark
+            | Inst::SlowClear
+            | Inst::SlowSet { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Return { .. }
@@ -1709,6 +1733,7 @@ impl Inst {
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. }
             | Inst::ExcPending { dst }
+            | Inst::SlowRan { dst }
             | Inst::ExcClass { dst }
             | Inst::ConstNil { dst }
             | Inst::TupleMake { dst, .. }
@@ -1765,6 +1790,9 @@ impl Inst {
             | Inst::ArrayInit { .. }
             | Inst::SetSite { .. }
             | Inst::ExcClear
+            | Inst::SlowMark
+            | Inst::SlowClear
+            | Inst::SlowSet { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Return { .. }
@@ -1880,6 +1908,17 @@ pub struct Block {
     pub insts: Vec<Inst>,
 }
 
+// Not found again by matching instructions: passes that edit a check take it
+// from here.
+#[derive(Debug, Clone, Copy)]
+pub struct SlowCheck {
+    pub block: BlockId,
+    pub fast: BlockId,
+    pub slow: BlockId,
+    pub saved: Value,
+    pub cond: Value,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Function {
     pub name: String,
@@ -1899,10 +1938,13 @@ pub struct Function {
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
     pub int_slow: FxHashSet<BlockId>,
+    pub slow_checks: Vec<SlowCheck>,
     // Not checked here: the entry that calls this body has tested them.
     pub assume_fixnum: Vec<Value>,
     // Not inlined: it runs only after an Integer leaves the fixnum range.
     pub cont: bool,
+    // Not optnone: the rest of a caller's loop runs here after one slow path.
+    pub cont_loop: bool,
     // Not an escape: what is handed to this function never comes back.
     pub handoff: Option<FuncId>,
     pub handoff_blocks: FxHashSet<BlockId>,
@@ -2159,7 +2201,7 @@ impl Function {
             | Inst::ConstShape { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. } => self.operand(*dst, Repr::Raw),
-            Inst::ExcPending { dst } => self.operand(*dst, Repr::I8),
+            Inst::ExcPending { dst } | Inst::SlowRan { dst } => self.operand(*dst, Repr::I8),
             Inst::ExcClass { dst } => self.operand(*dst, Repr::I64),
             Inst::CallIndirect { callee, args, .. } => {
                 self.operand(*callee, Repr::Raw)?;
@@ -2398,8 +2440,11 @@ impl Function {
             | Inst::CallVtable { .. }
             | Inst::SetSite { .. }
             | Inst::ExcClear
+            | Inst::SlowMark
+            | Inst::SlowClear
             | Inst::Jump { .. }
             | Inst::Unreachable => Ok(()),
+            Inst::SlowSet { value } => self.operand(*value, Repr::I8),
         }
     }
 
@@ -3556,6 +3601,10 @@ impl fmt::Display for Inst {
             Inst::ExcPending { .. } => write!(f, "exc.pending"),
             Inst::ExcClass { .. } => write!(f, "exc.class"),
             Inst::ExcClear => write!(f, "exc.clear"),
+            Inst::SlowRan { .. } => write!(f, "slow.ran"),
+            Inst::SlowMark => write!(f, "slow.mark"),
+            Inst::SlowClear => write!(f, "slow.clear"),
+            Inst::SlowSet { value } => write!(f, "slow.set {value}"),
             Inst::ConstSite { site, .. } => write!(f, "const s{}", site.0),
             Inst::Return { value: Some(v) } => write!(f, "ret {v}"),
             Inst::Return { value: None } => write!(f, "ret"),

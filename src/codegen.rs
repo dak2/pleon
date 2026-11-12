@@ -470,6 +470,7 @@ struct Unit<'ctx, 'm> {
     shapes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
     gc_top: Option<GlobalValue<'ctx>>,
     exc_class: Option<GlobalValue<'ctx>>,
+    slow_ran: Option<GlobalValue<'ctx>>,
     rescue: bool,
     vtables: &'m [Vtable],
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
@@ -477,6 +478,7 @@ struct Unit<'ctx, 'm> {
     nounwind: Attribute,
     nomerge: Attribute,
     invariant_load: (u32, MetadataValue<'ctx>),
+    bool_range: MetadataValue<'ctx>,
     argv: Option<ArgvLoad<'ctx>>,
     array_ptr: ArrayPtr<'ctx>,
     const_slots: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
@@ -516,6 +518,7 @@ struct Tbaa<'ctx> {
     ptr: MetadataValue<'ctx>,
     slot: MetadataValue<'ctx>,
     gvar: MetadataValue<'ctx>,
+    slow: MetadataValue<'ctx>,
     root: MetadataValue<'ctx>,
     ivars: RefCell<FxHashMap<u32, MetadataValue<'ctx>>>,
 }
@@ -548,12 +551,14 @@ impl<'ctx> Tbaa<'ctx> {
         let field = |at: usize| node(&[link(array), link(word), off(at)]);
         let slot = node(&[name("slot"), link(root), off(0)]);
         let gvar = node(&[name("gvar"), link(root), off(0)]);
+        let slow = node(&[name("slow"), link(root), off(0)]);
         Tbaa {
             len: field(len),
             cap: field(cap),
             ptr: field(ptr),
             slot: node(&[link(slot), link(slot), off(0)]),
             gvar: node(&[link(gvar), link(gvar), off(0)]),
+            slow: node(&[link(slow), link(slow), off(0)]),
             root,
             ivars: RefCell::default(),
         }
@@ -614,6 +619,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             shapes: FxHashMap::default(),
             gc_top: None,
             exc_class: None,
+            slow_ran: None,
             rescue: false,
             vtables,
             vtable_globals: FxHashMap::default(),
@@ -621,6 +627,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
             nomerge: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nomerge"), 0),
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
+            bool_range: ctx.metadata_node(&[
+                ctx.i8_type().const_zero().into(),
+                ctx.i8_type().const_int(2, false).into(),
+            ]),
             array_ptr: Self::array_ptr_meta(ctx),
             const_slots: FxHashMap::default(),
             gvar_slots: FxHashMap::default(),
@@ -875,6 +885,17 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
+    fn slow_ran(&mut self) -> GlobalValue<'ctx> {
+        if let Some(g) = self.slow_ran {
+            return g;
+        }
+        let g = (self.module).add_global(self.ctx.i8_type(), None, "pleon_rt_slow_ran");
+        // Not default visibility: that makes every access go through the GOT.
+        g.set_visibility(GlobalVisibility::Hidden);
+        self.slow_ran = Some(g);
+        g
+    }
+
     fn define_message_overrides(&mut self, overrides: Option<&MessageOverrides>) {
         let ptr = self.ptr().into_pointer_type();
         let fn_ty = ptr.fn_type(&[ptr.into()], false);
@@ -1003,6 +1024,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             return g;
         }
         let g = self.module.add_global(self.ptr(), None, "pleon_gc_top");
+        g.set_visibility(GlobalVisibility::Hidden);
         self.gc_top = Some(g);
         g
     }
@@ -1585,7 +1607,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             func.set_linkage(Linkage::Internal);
         }
         if f.cont {
-            for attr in ["cold", "noinline", "optnone"] {
+            let attrs: &[&str] = match f.cont_loop {
+                true => &["cold", "noinline"],
+                false => &["cold", "noinline", "optnone"],
+            };
+            for attr in attrs {
                 self.add_value_attr(func, AttributeLoc::Function, attr, 0);
             }
         }
@@ -2817,6 +2843,31 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .into_int_value();
                 let v = bd.build_int_z_extend(class, i64t, "").map_err(err)?;
                 self.set(*dst, v);
+            }
+            Inst::SlowRan { dst } => {
+                let g = self.unit.slow_ran().as_pointer_value();
+                let v = (self.b().build_load(ctx.i8_type(), g, "")).map_err(err)?;
+                let load = v.as_instruction_value();
+                self.tag(load, self.unit.tbaa.slow)?;
+                if let Some(load) = load {
+                    load.set_metadata(self.unit.bool_range, ctx.get_kind_id("range"))
+                        .map_err(err)?;
+                    load.set_metadata(self.unit.invariant_load.1, ctx.get_kind_id("noundef"))
+                        .map_err(err)?;
+                }
+                self.set(*dst, v);
+            }
+            Inst::SlowMark | Inst::SlowClear => {
+                let g = self.unit.slow_ran().as_pointer_value();
+                let on = u64::from(matches!(inst, Inst::SlowMark));
+                let store = self.b().build_store(g, ctx.i8_type().const_int(on, false));
+                self.tag(Some(store.map_err(err)?), self.unit.tbaa.slow)?;
+            }
+            Inst::SlowSet { value } => {
+                let g = self.unit.slow_ran().as_pointer_value();
+                let v = self.get(*value)?;
+                let store = self.b().build_store(g, v);
+                self.tag(Some(store.map_err(err)?), self.unit.tbaa.slow)?;
             }
             Inst::ExcClear => {
                 let g = self.unit.exc_class().as_pointer_value();
