@@ -1,4 +1,6 @@
-use rustc_hash::FxHashMap;
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use super::{
@@ -732,7 +734,7 @@ fn cyclic_blocks(graph: &Graph) -> Vec<bool> {
 // Integer in it maybe-Bignum, a GC root and an opaque call. A slow path now
 // hands the live values to `f$cont`, which finishes the call in tagged code,
 // so the loop LLVM sees is the raise-mode loop with an exit.
-pub fn speculate(funcs: &mut Vec<Function>) {
+pub fn speculate(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
     for fi in 0..funcs.len() {
         let f = &funcs[fi];
         if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
@@ -813,5 +815,87 @@ pub fn speculate(funcs: &mut Vec<Function>) {
         f.eliminate_checks();
         debug_assert!(f.validate().is_ok() && cont.validate().is_ok());
         funcs.push(cont);
+    }
+    slow_copies(funcs, exported);
+}
+
+// Not calls from slow code into the fast functions: a second caller costs a
+// callee LLVM's single-caller inline bonus, so `f$cont` calling `g` kept `g`
+// out of `f` (life's cell_get).
+fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
+    let mut work: Vec<usize> = (0..funcs.len()).filter(|&i| funcs[i].cont).collect();
+    if work.is_empty() {
+        return;
+    }
+    let n0 = funcs.len();
+    let mut fast_calls = vec![0u32; n0];
+    let mut self_recursive = vec![false; n0];
+    for (fi, f) in funcs.iter().enumerate().filter(|(_, f)| !f.cont) {
+        for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+            let Inst::CallStatic { func, .. } = inst else {
+                continue;
+            };
+            if func.0 as usize == fi {
+                self_recursive[fi] = true;
+            } else if let Some(n) = fast_calls.get_mut(func.0 as usize) {
+                *n += 1;
+            }
+        }
+    }
+    let mut slow_of: Vec<Option<FuncId>> = vec![None; n0];
+    let mut callees: Vec<u32> = Vec::new();
+    while let Some(i) = work.pop() {
+        callees.clear();
+        callees.extend((funcs[i].blocks.iter()).flat_map(|b| &b.insts).filter_map(
+            |inst| match inst {
+                Inst::CallStatic { func, .. } if (func.0 as usize) < n0 => Some(func.0),
+                _ => None,
+            },
+        ));
+        for &g in &callees {
+            let g = g as usize;
+            // Not copies of self-recursive or exported callees: LLVM never inlines the
+            // first, and the last-call-to-static bonus needs local linkage.
+            if funcs[g].external
+                || funcs[g].cont
+                || fast_calls[g] != 1
+                || self_recursive[g]
+                || slow_of[g].is_some()
+                || exported.contains(&funcs[g].name)
+            {
+                continue;
+            }
+            let name = format!("_PLEONslow${}", funcs[g].name.trim_start_matches("_PLEON"));
+            let mut c = funcs[g].clone();
+            c.name = name;
+            c.cont = false;
+            debug_assert!(c.validate().is_ok());
+            slow_of[g] = Some(FuncId(funcs.len() as u32));
+            work.push(funcs.len());
+            funcs.push(c);
+        }
+        for inst in funcs[i].blocks.iter_mut().flat_map(|b| &mut b.insts) {
+            if let Inst::CallStatic { func, .. } = inst
+                && let Some(s) = slow_of.get(func.0 as usize).copied().flatten()
+            {
+                *func = s;
+            }
+        }
+    }
+    if funcs.len() == n0 {
+        return;
+    }
+    // Not the original table alone: it stops at n0, and a missing entry reads as
+    // "may collect", rooting values in slow copies of quiet callees.
+    let mut quiet = funcs[0].quiet_callees.to_vec();
+    quiet.resize(funcs.len(), false);
+    for (g, s) in slow_of.iter().enumerate() {
+        if let Some(s) = s {
+            quiet[s.0 as usize] = quiet[g];
+        }
+    }
+    let quiet: Arc<[bool]> = quiet.into();
+    for f in funcs.iter_mut() {
+        f.quiet_callees = Arc::clone(&quiet);
     }
 }

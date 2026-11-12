@@ -1,0 +1,8 @@
+class Object
+  def sck_shared: (Integer x) -> Integer
+  def sck_a: (Integer x) -> Integer
+  def sck_b: (Integer x) -> Integer
+  def sck_halve: (Float x) -> Float
+  def sck_use_halve: (Integer x) -> Integer
+  def sck_direct: (Integer x) -> Integer
+end

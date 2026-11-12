@@ -1,0 +1,6 @@
+class Object
+  def sc_work: (Integer n) -> Integer
+  def sc_fib: (Integer n) -> Integer
+  def sc_leaf: (Integer x) -> Integer
+  def sc_mid: (Integer x) -> Integer
+end

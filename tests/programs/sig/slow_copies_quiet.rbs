@@ -1,0 +1,5 @@
+class Object
+  def q_g: (Particle p) -> Float
+  def q_f: (Particle p) -> Float
+  def q_sum: (Particle p, Array[Integer] a, Integer n) -> Integer
+end

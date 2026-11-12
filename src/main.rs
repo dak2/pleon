@@ -651,6 +651,7 @@ fn lower(
     source: &Source,
     checked: &check::Checked,
     rescue: bool,
+    exported: &FxHashSet<String>,
     opt: OptLevel,
 ) -> Vec<mir::Function> {
     let name = codegen::unit_symbol(&path_str(&source.rel));
@@ -664,7 +665,7 @@ fn lower(
     );
     // Not in debug builds: a continuation doubles the code LLVM sees for little gain unoptimized.
     if opt == OptLevel::Release {
-        mir::speculate(&mut funcs);
+        mir::speculate(&mut funcs, exported);
     }
     funcs
 }
@@ -673,7 +674,7 @@ fn lower_all(program: &Program, analysis: &Analysis, opt: OptLevel) -> Vec<Vec<m
     let rescue = analysis.program.shared.rescue;
     timing::stage("lower", || {
         (program.units.iter().zip(&analysis.checked))
-            .map(|(s, c)| lower(s, c, rescue, opt))
+            .map(|(s, c)| lower(s, c, rescue, &analysis.program.exported, opt))
             .collect()
     })
 }
@@ -920,7 +921,15 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
     }
     let lowered: Vec<Vec<mir::Function>> = timing::stage("lower", || {
         (todo.iter())
-            .map(|&(i, ..)| lower(&program.units[i], &analysis.checked[i], shared.rescue, opt))
+            .map(|&(i, ..)| {
+                lower(
+                    &program.units[i],
+                    &analysis.checked[i],
+                    shared.rescue,
+                    &analysis.program.exported,
+                    opt,
+                )
+            })
             .collect()
     });
     for (&(i, ..), funcs) in todo.iter().zip(&lowered) {

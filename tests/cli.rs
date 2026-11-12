@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -588,33 +589,30 @@ fn speculate_defs_mir() -> &'static str {
 }
 
 fn promote_mir(test: &str, entry: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("pleon-{test}-{}", std::process::id()));
+    promote_emit(test, entry, "mir")
+}
+
+fn promote_emit(test: &str, entry: &str, kind: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{test}-{kind}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("sig")).unwrap();
     std::fs::copy(
         format!("tests/programs/{test}.rb"),
         dir.join(format!("{entry}.rb")),
     )
     .unwrap();
-    std::fs::copy(
-        format!("tests/programs/sig/{test}.rbs"),
-        dir.join(format!("sig/{test}.rbs")),
-    )
-    .unwrap();
+    for rbs in files("tests/programs/sig", "rbs") {
+        std::fs::copy(&rbs, dir.join("sig").join(rbs.file_name().unwrap())).unwrap();
+    }
     let out = pleon()
         .current_dir(&dir)
-        .args([
-            "build",
-            &format!("{entry}.rb"),
-            "--release",
-            "--emit",
-            "mir",
-        ])
+        .args(["build", &format!("{entry}.rb"), "--release", "--emit", kind])
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let mir = read(dir.join(format!("{entry}.mir")));
+    let ext = if kind == "mir" { "mir" } else { "ll" };
+    let emitted = read(dir.join(format!("{entry}.{ext}")));
     std::fs::remove_dir_all(&dir).unwrap();
-    mir
+    emitted
 }
 
 fn mir_fn<'a>(mir: &'a str, name: &str) -> &'a str {
@@ -714,6 +712,117 @@ fn promote_hands_the_later_slow_blocks_over_through_one_continuation_call() {
     let body = mir_fn(mir, "_PLEONFx.I.attr");
     let calls = body.matches(&format!("call f{cont}(")).count();
     assert_eq!(calls, 2, "{body}");
+}
+
+fn slow_copies_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("slow_copies", "copies"))
+}
+
+#[test]
+fn promote_calls_no_fast_function_from_a_continuation_or_a_slow_copy() {
+    let mir = slow_copies_mir();
+    let names: Vec<&str> = (mir.lines())
+        .filter_map(|l| l.strip_prefix("fn "))
+        .map(|l| l.split(' ').next().unwrap())
+        .collect();
+    let slow = |n: &str| n.starts_with("_PLEONcont$") || n.starts_with("_PLEONslow$");
+    let copied = |n: &str| names.contains(&format!("_PLEONslow${n}").as_str());
+    for name in ["Object.I.sc_work", "Object.I.sc_fib", "Object.I.sc_leaf"] {
+        assert!(copied(name), "{name}: {names:?}");
+    }
+    assert!(!copied("fix$Object.I.sc_fib"), "{names:?}");
+    for name in names.iter().filter(|n| slow(n)) {
+        let body = mir_fn(mir, name);
+        for target in body.split("call f").skip(1) {
+            let id: usize = target.split('(').next().unwrap().parse().unwrap();
+            let callee = names[id];
+            assert!(
+                slow(callee) || callee == "_PLEONfix$Object.I.sc_fib",
+                "{name} calls {callee}: {body}"
+            );
+        }
+    }
+}
+
+fn function_names(mir: &str) -> Vec<&str> {
+    (mir.lines())
+        .filter_map(|l| l.strip_prefix("fn "))
+        .map(|l| l.split(' ').next().unwrap())
+        .collect()
+}
+
+#[test]
+fn promote_copies_only_callees_with_one_fast_caller_that_are_neither_recursive_nor_exported() {
+    let mir = promote_mir("slow_copies_kept", "kept");
+    let names = function_names(&mir);
+    let copied = |n: &str| names.contains(&format!("_PLEONslow${n}").as_str());
+    for name in [
+        "Object.I.sck_a",
+        "Object.I.sck_b",
+        "Object.I.sck_use_halve",
+        "Object.I.sck_direct",
+    ] {
+        assert!(copied(name), "{name}: {names:?}");
+    }
+    for name in [
+        "Object.I.sck_shared",
+        "Object.I.sck_halve",
+        "WhenSquare.I.area",
+    ] {
+        assert!(!copied(name), "{name}: {names:?}");
+    }
+}
+
+#[test]
+fn promote_keeps_a_callee_inlined_that_a_continuation_also_calls() {
+    let ll = promote_emit("slow_copies_inlined", "inlined", "llvm-ir");
+    let defined: Vec<&str> = ll.lines().filter(|l| l.starts_with("define ")).collect();
+    for name in ["sci_neighbors", "sci_cell"] {
+        let fast = format!("@_PLEONObject.I.{name}(");
+        let slow = format!("@\"_PLEONslow$Object.I.{name}\"(");
+        assert!(!defined.iter().any(|l| l.contains(&fast)), "{name}");
+        assert!(defined.iter().any(|l| l.contains(&slow)), "{name}");
+    }
+}
+
+#[test]
+fn promote_roots_nothing_in_a_slow_copy_of_a_quiet_callee() {
+    let ll = promote_emit("slow_copies_quiet", "quiet", "llvm-ir");
+    let header = "define internal fastcc double @\"_PLEONslow$Object.I.q_f\"(";
+    let body = ll.split_once(header).expect("slow q_f").1;
+    let body = body.split("\n}").next().unwrap();
+    assert!(!body.contains("gc_frame"), "{body}");
+}
+
+#[test]
+fn promote_optimizes_a_slow_copy_unlike_a_continuation() {
+    let ll = promote_emit("slow_copies", "copies", "llvm-ir");
+    let groups: HashMap<&str, &str> = ll
+        .lines()
+        .filter_map(|l| l.strip_prefix("attributes #")?.split_once(' '))
+        .collect();
+    let attrs = |header: &str| {
+        let group = header
+            .rsplit_once(" #")
+            .unwrap()
+            .1
+            .split(' ')
+            .next()
+            .unwrap();
+        groups[group]
+    };
+    let mut seen = [0, 0];
+    for header in ll.lines().filter(|l| l.starts_with("define ")) {
+        if header.contains("@\"_PLEONslow$") {
+            seen[0] += 1;
+            assert!(!attrs(header).contains("optnone"), "{header}");
+        } else if header.contains("@\"_PLEONcont$") {
+            seen[1] += 1;
+            assert!(attrs(header).contains("optnone"), "{header}");
+        }
+    }
+    assert!(seen[0] >= 3 && seen[1] >= 3, "{seen:?}");
 }
 
 #[test]
