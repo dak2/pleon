@@ -10,7 +10,7 @@ b2:
   jump b11
 b3:
   v2 = exc.class
-  v3 = const 111
+  v3 = const 116
   v4 = const 42
   v5 = isub.wrap v2, v3
   v6 = icmp.ult v5, v4
@@ -48,7 +48,7 @@ b11:
   v15 = const "one"
   v17 = const 1
   v18 = const 40
-  v19 = const 142
+  v19 = const 147
   v20 = const class [0, 1, 2]
   v21 = call.runtime alloc(v18, v19, v20)
   ivar.set v21, 16, v15
@@ -68,7 +68,7 @@ b15:
   v25 = const "two"
   v27 = const 1
   v28 = const 40
-  v29 = const 142
+  v29 = const 147
   v30 = const class [0, 1, 2]
   v31 = call.runtime alloc(v28, v29, v30)
   ivar.set v31, 16, v25
@@ -84,7 +84,7 @@ b18:
   jump b19
 b19:
   v33 = exc.class
-  v34 = const 111
+  v34 = const 116
   v35 = const 42
   v36 = isub.wrap v33, v34
   v37 = icmp.ult v36, v35
@@ -124,44 +124,49 @@ b26:
 b27:
   jump b6
 b28:
-  call.runtime puts_i64(v46)
-  v48 = const 1
-  v49 = const 2
-  v50 = const 2
-  v51 = const 0
-  v52 = call.runtime array_new(v50, v51)
-  array.init v52, 0, v48
-  array.init v52, 1, v49
-  v53 = const 0
-  jump b29(v53)
-b29(v54: I64):
-  v55 = array.len v52
-  v56 = icmp.slt v54, v55
-  br v56, b30, b31
+  call.runtime puts_int_tagged(v46)
+  v48 = const 3
+  v49 = retag v48 fixnum
+  v50 = const 5
+  v51 = retag v50 fixnum
+  v52 = const 2
+  v53 = const 5
+  v54 = call.runtime array_new(v52, v53)
+  array.init v54, 0, v49
+  array.init v54, 1, v51
+  v55 = const 0
+  jump b29(v55)
+b29(v56: I64):
+  v57 = array.len v54
+  v58 = icmp.slt v56, v57
+  br v58, b30, b31
 b30:
-  v57 = array.get v52, v54
-  v58 = const "lost"
-  v60 = const 1
-  v61 = const 40
-  v62 = const 142
-  v63 = const class [0, 1, 2]
-  v64 = call.runtime alloc(v61, v62, v63)
-  ivar.set v64, 16, v58
-  v65 = const s6
-  call.runtime raise_object(v64, v65)
+  v59 = array.get v54, v56 fixnum
+  v60 = const "lost"
+  v62 = const 1
+  v63 = const 40
+  v64 = const 147
+  v65 = const class [0, 1, 2]
+  v66 = call.runtime alloc(v63, v64, v65)
+  ivar.set v66, 16, v60
+  v67 = const s6
+  call.runtime raise_object(v66, v67)
   jump b35
 b31:
-  v74 = const 1
-  v75 = const 2
   v76 = const 3
-  v77 = const 3
-  v78 = const 0
-  v79 = call.runtime array_new(v77, v78)
-  array.init v79, 0, v74
-  array.init v79, 1, v75
-  array.init v79, 2, v76
-  v80 = const 0
-  jump b38(v80)
+  v77 = retag v76 fixnum
+  v78 = const 5
+  v79 = retag v78 fixnum
+  v80 = const 7
+  v81 = retag v80 fixnum
+  v82 = const 3
+  v83 = const 5
+  v84 = call.runtime array_new(v82, v83)
+  array.init v84, 0, v77
+  array.init v84, 1, v79
+  array.init v84, 2, v81
+  v85 = const 0
+  jump b38(v85)
 b32:
   unreachable
 b33:
@@ -169,42 +174,42 @@ b33:
 b34:
   unreachable
 b35:
-  v66 = call.runtime exc_take()
-  v67 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v66)
-  v68 = const "e"
-  v69 = const 1
-  v70 = call.runtime strbuf_new(v69)
-  call.runtime strbuf_push_str(v70, v68)
-  call.runtime strbuf_push_int(v70, v57)
-  v71 = call.runtime strbuf_finish(v70)
-  call.runtime puts_str(v71)
-  call.runtime errinfo_set(v67)
+  v68 = call.runtime exc_take()
+  v69 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v68)
+  v70 = const "e"
+  v71 = const 1
+  v72 = call.runtime strbuf_new(v71)
+  call.runtime strbuf_push_str(v72, v70)
+  call.runtime strbuf_push_int_tagged(v72, v59)
+  v73 = call.runtime strbuf_finish(v72)
+  call.runtime puts_str(v73)
+  call.runtime errinfo_set(v69)
   jump b37
 b36:
   unreachable
 b37:
-  v72 = const 1
-  v73 = iadd.nsw v54, v72
-  jump b29(v73)
-b38(v81: I64):
-  v82 = array.len v79
-  v83 = icmp.slt v81, v82
-  br v83, b39, b40
+  v74 = const 1
+  v75 = iadd.nsw v56, v74 nuw
+  jump b29(v75)
+b38(v86: I64):
+  v87 = array.len v84
+  v88 = icmp.slt v86, v87
+  br v88, b39, b40
 b39:
-  v84 = array.get v79, v81
-  v85 = const "lost"
-  v87 = const 1
-  v88 = const 40
-  v89 = const 142
-  v90 = const class [0, 1, 2]
-  v91 = call.runtime alloc(v88, v89, v90)
-  ivar.set v91, 16, v85
-  v92 = const s7
-  call.runtime raise_object(v91, v92)
+  v89 = array.get v84, v86
+  v90 = const "lost"
+  v92 = const 1
+  v93 = const 40
+  v94 = const 147
+  v95 = const class [0, 1, 2]
+  v96 = call.runtime alloc(v93, v94, v95)
+  ivar.set v96, 16, v90
+  v97 = const s7
+  call.runtime raise_object(v96, v97)
   jump b44
 b40:
-  jump b46(v79)
+  jump b46(v84)
 b41:
   unreachable
 b42:
@@ -212,17 +217,17 @@ b42:
 b43:
   unreachable
 b44:
-  v93 = call.runtime exc_take()
-  v94 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v93)
-  call.runtime errinfo_set(v94)
-  v96 = const nil
-  jump b46(v96)
+  v98 = call.runtime exc_take()
+  v99 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v98)
+  call.runtime errinfo_set(v99)
+  v101 = const nil
+  jump b46(v101)
 b45:
   unreachable
-b46(v95: Ptr):
-  v97 = const "ok"
-  call.runtime puts_str(v97)
+b46(v100: Ptr):
+  v102 = const "ok"
+  call.runtime puts_str(v102)
   ret
 s0: tests/programs/rescue_ensure_exit.rb:18 <main>
 s1: tests/programs/rescue_ensure_exit.rb:20 <main>
@@ -238,7 +243,7 @@ b0:
   v0 = const "lost"
   v2 = const 1
   v3 = const 40
-  v4 = const 142
+  v4 = const 147
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -255,9 +260,10 @@ b4:
   v8 = call.runtime exc_take()
   v9 = call.runtime errinfo_get()
   call.runtime errinfo_set(v8)
-  v10 = const 5
+  v10 = const 11
+  v11 = retag v10 fixnum
   call.runtime errinfo_set(v9)
-  ret v10
+  ret v11
 b5:
   unreachable
 s0: tests/programs/rescue_ensure_exit.rb:3 Object#rx_swallow
@@ -267,7 +273,7 @@ b0:
   v0 = const "one"
   v2 = const 1
   v3 = const 40
-  v4 = const 142
+  v4 = const 147
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -287,7 +293,7 @@ b4:
   v10 = const "two"
   v12 = const 1
   v13 = const 40
-  v14 = const 142
+  v14 = const 147
   v15 = const class [0, 1, 2]
   v16 = call.runtime alloc(v13, v14, v15)
   ivar.set v16, 16, v10
@@ -302,7 +308,7 @@ b7:
   call.runtime errinfo_set(v9)
   jump b8
 b8:
-  v18 = const 0
+  v18 = const nil
   ret v18
 s0: tests/programs/rescue_ensure_exit.rb:11 Object#rx_chain
 s1: tests/programs/rescue_ensure_exit.rb:13 Object#rx_chain

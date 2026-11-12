@@ -1,63 +1,103 @@
 fn main {
 b0:
-  v0 = const 0
-  v1 = const "a"
-  v3 = const 1
-  v4 = const 40
-  v5 = const 142
-  v6 = const class [0, 1, 2]
-  v7 = call.runtime alloc(v4, v5, v6)
-  ivar.set v7, 16, v1
-  v8 = const s0
-  call.runtime raise_object(v7, v8)
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const "a"
+  v4 = const 1
+  v5 = const 40
+  v6 = const 147
+  v7 = const class [0, 1, 2]
+  v8 = call.runtime alloc(v5, v6, v7)
+  ivar.set v8, 16, v2
+  v9 = const s0
+  call.runtime raise_object(v8, v9)
   jump b3
 b1:
   unreachable
 b2:
   unreachable
 b3:
-  v9 = exc.class
-  v10 = const 111
-  v11 = const 42
-  v12 = isub.wrap v9, v10
-  v13 = icmp.ult v12, v11
-  br v13, b4, b5
+  v10 = exc.class
+  v11 = const 116
+  v12 = const 42
+  v13 = isub.wrap v10, v11
+  v14 = icmp.ult v13, v12
+  br v14, b4, b5
 b4:
-  v14 = call.runtime exc_take()
+  v15 = call.runtime exc_take()
   jump b7
 b5:
   jump b6
 b6:
   ret
 b7:
-  v15 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v14)
-  v16 = const 1
-  v17 = const 0
-  v18 = icmp.eq v0, v17
-  br v18, b8, b10
-b8:
-  v19 = const s1
-  call.runtime zero_division(v19)
-  jump b13
-b9:
-  unreachable
-b10:
-  v21 = idiv.floor.ovf v16, v0 else b11
-  call.runtime puts_i64(v21)
+  v16 = call.runtime errinfo_get()
   call.runtime errinfo_set(v15)
-  jump b14
+  v17 = const 3
+  v18 = retag v17 fixnum
+  v19 = const 1
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = retag v1
+  v23 = iand v22, v21
+  v24 = retag v20
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b8
+b8:
+  v29 = retag v1
+  v30 = retag v20
+  v31 = icmp.eq v29, v30
+  jump b19
+b9:
+  v32 = call.runtime int_eq(v1, v20)
+  jump b20
+b10:
+  unreachable
 b11:
-  v20 = const s1
-  call.runtime integer_overflow(v20)
-  jump b13
+  v33 = const s1
+  call.runtime zero_division(v33)
+  jump b17
 b12:
   unreachable
 b13:
-  call.runtime errinfo_set(v15)
-  jump b6
+  v34 = const 1
+  v35 = retag v18
+  v36 = iand v35, v34
+  v37 = retag v1
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  br v40, b14, b15
 b14:
+  v43 = unbox.int v18
+  v44 = unbox.int v1
+  v45 = idiv.floor.ovf v43, v44 else b15
+  v46 = box.int v45
+  v47 = const true
+  jump b16(v46, v47)
+b15:
+  v48 = call.runtime int_div(v18, v1)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b16(v48, v53)
+b16(v41: Tagged, v42: I8):
+  call.runtime puts_int_tagged(v41)
+  call.runtime errinfo_set(v16)
+  jump b18
+b17:
+  call.runtime errinfo_set(v16)
+  jump b6
+b18:
   ret
+b19:
+  jump b11
+b20:
+  jump b11
 s0: tests/programs/cause_zero_division_uncaught.rb:3 <main>
 s1: tests/programs/cause_zero_division_uncaught.rb:5 Integer#/ < tests/programs/cause_zero_division_uncaught.rb:5 <main>
 }

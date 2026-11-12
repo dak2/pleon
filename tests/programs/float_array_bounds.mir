@@ -5,50 +5,54 @@ b0:
   v2 = const 6
   v3 = call.runtime array_new(v1, v2)
   array.init v3, 0, v0
-  v4 = const 0
-  v5 = array.len v3
+  v4 = const 1
+  v5 = retag v4 fixnum
   v6 = const 0
-  v7 = icmp.slt v4, v6
-  br v7, b1, b2
+  v7 = array.len v3
+  v8 = const 0
+  v9 = icmp.slt v6, v8
+  jump b2
 b1:
-  v8 = iadd.nsw v4, v5
-  jump b3(v8)
+  v10 = iadd.nsw v6, v7
+  jump b3(v10)
 b2:
-  jump b3(v4)
-b3(v9: I64):
-  v10 = icmp.ult v9, v5
-  br v10, b4, b5
+  jump b3(v6)
+b3(v11: I64):
+  v12 = icmp.ult v11, v7
+  br v12, b4, b5
 b4:
-  v11 = array.get v3, v9
-  jump b6(v11)
+  v13 = array.get v3, v11
+  jump b6(v13)
 b5:
-  v12 = const s0
-  call.runtime index_error(v4, v5, v12)
+  v14 = const s0
+  call.runtime index_error(v6, v7, v14)
   unreachable
-b6(v13: F64):
-  call.runtime puts_f64(v13)
-  v14 = const 3
-  v15 = array.len v3
-  v16 = const 0
-  v17 = icmp.slt v14, v16
-  br v17, b7, b8
+b6(v15: F64):
+  call.runtime puts_f64(v15)
+  v16 = const 7
+  v17 = retag v16 fixnum
+  v18 = const 3
+  v19 = array.len v3
+  v20 = const 0
+  v21 = icmp.slt v18, v20
+  jump b8
 b7:
-  v18 = iadd.nsw v14, v15
-  jump b9(v18)
+  v22 = iadd.nsw v18, v19
+  jump b9(v22)
 b8:
-  jump b9(v14)
-b9(v19: I64):
-  v20 = icmp.ult v19, v15
-  br v20, b10, b11
+  jump b9(v18)
+b9(v23: I64):
+  v24 = icmp.ult v23, v19
+  br v24, b10, b11
 b10:
-  v21 = array.get v3, v19
-  jump b12(v21)
+  v25 = array.get v3, v23
+  jump b12(v25)
 b11:
-  v22 = const s1
-  call.runtime index_error(v14, v15, v22)
+  v26 = const s1
+  call.runtime index_error(v18, v19, v26)
   unreachable
-b12(v23: F64):
-  call.runtime puts_f64(v23)
+b12(v27: F64):
+  call.runtime puts_f64(v27)
   ret
 s0: tests/programs/float_array_bounds.rb:2 Array#[] < tests/programs/float_array_bounds.rb:2 <main>
 s1: tests/programs/float_array_bounds.rb:3 Array#[] < tests/programs/float_array_bounds.rb:3 <main>

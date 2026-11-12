@@ -1,27 +1,55 @@
 fn main {
 b0:
-  v0 = const -9223372036854775807
-  v1 = const 1
-  v3 = isub.nsw v0, v1
-  v4 = const -9223372036854775808
-  v5 = icmp.eq v3, v4
-  jump b2
-b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
-b2:
-  v6 = const s1
-  call.runtime integer_overflow(v6)
-  unreachable
-b3:
-  v7 = const 0
-  v8 = icmp.slt v3, v7
+  v0 = const "-9223372036854775807"
+  v1 = call.runtime int_from_decimal(v0)
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
   v9 = const 0
-  v10 = isub.nsw v9, v3
-  v11 = select v8, v10, v3
-  call.runtime puts_i64(v11)
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isub.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b3(v18, v19)
+b2:
+  v20 = call.runtime int_sub(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  br v12, b4, b5
+b4:
+  v28 = retag v11
+  v29 = const 2
+  v30 = isub.ovf v29, v28 else b5
+  v31 = const 0
+  v32 = icmp.slt v28, v31
+  v33 = select v32, v30, v28
+  v34 = retag v33
+  v35 = const true
+  jump b6(v34, v35)
+b5:
+  v36 = call.runtime int_abs(v11)
+  v37 = const 1
+  v38 = retag v36
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b6(v36, v41)
+b6(v26: Tagged, v27: I8):
+  call.runtime puts_int_tagged(v26)
   ret
-s0: tests/programs/abs_min.rb:1 Integer#- < tests/programs/abs_min.rb:1 <main>
-s1: tests/programs/abs_min.rb:1 Integer#abs < tests/programs/abs_min.rb:1 <main>
 }

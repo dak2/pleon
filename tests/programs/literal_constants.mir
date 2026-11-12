@@ -1,55 +1,149 @@
 fn main {
 b0:
-  v0 = const 10
-  v1 = const 2.5
-  v2 = const false
-  v3 = const 1
-  v5 = iadd.nsw v0, v3 nuw
-  v6 = const 2
-  v8 = imul.nsw v5, v6 nuw
-  v9 = const 3
-  site.set s2
-  v10 = call f1(v9)
-  call.runtime puts_i64(v10)
-  v11 = const 4.0
-  site.set s3
-  v12 = call f2(v11)
-  call.runtime puts_f64(v12)
-  site.set s4
-  v13 = call f3()
-  call.runtime puts_i64(v13)
-  ret
+  v0 = const 21
+  v1 = retag v0 fixnum
+  v2 = const 2.5
+  v3 = const false
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v1
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b1
 b1:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  unreachable
+  v15 = retag v1
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = iadd.nsw v15, v18 nuw
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b3(v20, v21)
 b2:
-  v7 = const s1
-  call.runtime integer_overflow(v7)
-  unreachable
-s0: tests/programs/literal_constants.rb:4 Integer#+ < tests/programs/literal_constants.rb:4 <main>
-s1: tests/programs/literal_constants.rb:4 Integer#* < tests/programs/literal_constants.rb:4 <main>
-s2: tests/programs/literal_constants.rb:21 <main>
-s3: tests/programs/literal_constants.rb:22 <main>
-s4: tests/programs/literal_constants.rb:23 <main>
+  v22 = call.runtime int_add(v1, v5)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b3(v22, v27)
+b3(v13: Tagged, v14: I8):
+  v28 = const 5
+  v29 = retag v28 fixnum
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  v35 = const false
+  v36 = select v34, v14, v35
+  jump b4
+b4:
+  v39 = retag v13
+  v40 = retag v29
+  v41 = const 1
+  v42 = ixor v40, v41
+  v43 = isar v39, v41
+  v44 = imul.ovf v43, v42 else b5
+  v45 = ior v44, v41
+  v46 = retag v45 fixnum
+  v47 = const true
+  jump b6(v46, v47)
+b5:
+  v48 = call.runtime int_mul(v13, v29)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b6(v48, v53)
+b6(v37: Tagged, v38: I8):
+  v54 = const 7
+  v55 = retag v54 fixnum
+  site.set s0
+  v56 = call f1(v55)
+  call.runtime puts_int_tagged(v56)
+  v57 = const 4.0
+  site.set s1
+  v58 = call f2(v57)
+  call.runtime puts_f64(v58)
+  site.set s2
+  v59 = call f3()
+  call.runtime puts_int_tagged(v59)
+  ret
+s0: tests/programs/literal_constants.rb:21 <main>
+s1: tests/programs/literal_constants.rb:22 <main>
+s2: tests/programs/literal_constants.rb:23 <main>
 }
 fn lit_total {
-b0(v0: I64):
-  v1 = const 10
-  v3 = imul.ovf v0, v1 else b1
-  v4 = const 22
-  v6 = iadd.ovf v3, v4 else b2
-  ret v6
+b0(v0: Tagged):
+  v1 = const 21
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v12 = retag v0
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b3(v19, v20)
 b2:
-  v5 = const s1
-  call.runtime integer_overflow(v5)
+  v21 = call.runtime int_mul(v0, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b3(v21, v26)
+b3(v10: Tagged, v11: I8):
+  v27 = const 45
+  v28 = retag v27 fixnum
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  v34 = const false
+  v35 = select v33, v11, v34
+  br v35, b4, b5
+b4:
+  v38 = retag v10
+  v39 = retag v28
+  v40 = const 1
+  v41 = ixor v39, v40
+  v42 = iadd.ovf v38, v41 else b5
+  v43 = retag v42
+  v44 = const true
+  jump b7
+b5:
+  v45 = call.runtime int_add(v10, v28)
+  v46 = const 1
+  v47 = retag v45
+  v48 = iand v47, v46
+  v49 = const 0
+  v50 = icmp.ne v48, v49
+  jump b8
+b6:
   unreachable
-s0: tests/programs/literal_constants.rb:7 Integer#* < tests/programs/literal_constants.rb:7 Object#lit_total
-s1: tests/programs/literal_constants.rb:7 Integer#+ < tests/programs/literal_constants.rb:7 Object#lit_total
+b7:
+  ret v43
+b8:
+  ret v45
 }
 fn lit_scaled {
 b0(v0: F64):
@@ -69,30 +163,132 @@ b4:
 }
 fn lit_cells {
 b0:
-  v0 = const 0
-  v1 = const 10
-  v2 = const 0
-  jump b1(v2, v0)
-b1(v4: I64, v3: I64):
-  v5 = icmp.slt v4, v1
-  br v5, b2, b3
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const 21
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  jump b1(v5, v1)
+b1(v7: Tagged, v6: Tagged):
+  v8 = const 1
+  v9 = retag v7
+  v10 = iand v9, v8
+  v11 = retag v3
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  jump b2
 b2:
-  v6 = const 10
-  v8 = imul.nsw v4, v6 nuw
-  v10 = iadd.ovf v3, v8 else b5
-  v11 = const 1
-  v12 = iadd.nsw v4, v11 nuw
-  jump b1(v12, v10)
+  v16 = retag v7
+  v17 = retag v3
+  v18 = icmp.slt v16, v17
+  jump b16
 b3:
-  ret v3
+  v19 = call.runtime int_cmp(v7, v3)
+  v20 = const 0
+  v21 = icmp.slt v19, v20
+  jump b17
 b4:
-  v7 = const s0
-  call.runtime integer_overflow(v7)
   unreachable
 b5:
-  v9 = const s1
-  call.runtime integer_overflow(v9)
+  v22 = const 21
+  v23 = retag v22 fixnum
+  v24 = const 1
+  v25 = retag v7
+  v26 = iand v25, v24
+  v27 = retag v23
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  jump b7
+b6:
   unreachable
-s0: tests/programs/literal_constants.rb:17 Integer#* < tests/programs/literal_constants.rb:17 block in Object#lit_cells < tests/programs/literal_constants.rb:17 Integer#times < tests/programs/literal_constants.rb:17 Object#lit_cells
-s1: tests/programs/literal_constants.rb:17 Integer#+ < tests/programs/literal_constants.rb:17 block in Object#lit_cells < tests/programs/literal_constants.rb:17 Integer#times < tests/programs/literal_constants.rb:17 Object#lit_cells
+b7:
+  v33 = retag v7
+  v34 = retag v23
+  v35 = const 1
+  v36 = ixor v34, v35
+  v37 = isar v33, v35
+  v38 = imul.ovf v37, v36 else b8
+  v39 = ior v38, v35
+  v40 = retag v39 fixnum
+  v41 = const true
+  jump b9(v40, v41)
+b8:
+  v42 = call.runtime int_mul(v7, v23)
+  v43 = const 1
+  v44 = retag v42
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  jump b9(v42, v47)
+b9(v31: Tagged, v32: I8):
+  v48 = const 1
+  v49 = retag v6
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  v53 = const false
+  v54 = select v52, v32, v53
+  br v54, b10, b11
+b10:
+  v57 = retag v6
+  v58 = retag v31
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = iadd.ovf v57, v60 else b11
+  v62 = retag v61
+  v63 = const true
+  jump b12(v62, v63)
+b11:
+  v64 = call.runtime int_add(v6, v31)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b12(v64, v69)
+b12(v55: Tagged, v56: I8):
+  v70 = const 3
+  v71 = retag v70 fixnum
+  v72 = const 1
+  v73 = retag v7
+  v74 = iand v73, v72
+  v75 = retag v71
+  v76 = iand v75, v74
+  v77 = const 0
+  v78 = icmp.ne v76, v77
+  jump b13
+b13:
+  v81 = retag v7
+  v82 = retag v71
+  v83 = const 1
+  v84 = ixor v82, v83
+  v85 = iadd.nsw v81, v84 nuw
+  v86 = retag v85 fixnum
+  v87 = const true
+  jump b18
+b14:
+  v88 = call.runtime int_add(v7, v71)
+  v89 = const 1
+  v90 = retag v88
+  v91 = iand v90, v89
+  v92 = const 0
+  v93 = icmp.ne v91, v92
+  jump b19
+b15:
+  unreachable
+b16:
+  br v18, b5, b20
+b17:
+  br v21, b5, b21
+b18:
+  jump b1(v86, v55)
+b19:
+  jump b1(v88, v55)
+b20:
+  ret v6
+b21:
+  ret v6
 }

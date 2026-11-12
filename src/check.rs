@@ -218,9 +218,17 @@ impl MethodId {
             .map(|i| i as usize)
     }
 
-    // Not raising anything CRuby would (overflow is pleon's own), nor
-    // running code that could: what a `rescue` clause may call without
-    // making `$!` observable.
+    // Not quiet for a Bignum argument: NUM2LONG raises RangeError on it.
+    pub fn quiet_on_fixnum(self) -> bool {
+        use MethodId as M;
+        matches!(
+            self,
+            M::KERNEL_PUTC | M::STRING_AT | M::ARRAY_AT | M::FLOAT_ROUND_DIGITS
+        )
+    }
+
+    // Not raising anything CRuby would, nor running code that could: what a
+    // `rescue` clause may call without making `$!` observable.
     pub fn quiet(self) -> bool {
         use MethodId as M;
         matches!(
@@ -230,8 +238,6 @@ impl MethodId {
                 | M::INTEGER_MUL
                 | M::KERNEL_PUTS
                 | M::KERNEL_PRINT
-                | M::KERNEL_PUTC
-                | M::STRING_AT
                 | M::KERNEL_PRINTF
                 | M::INTEGER_LT
                 | M::INTEGER_LE
@@ -262,7 +268,6 @@ impl MethodId {
                 | M::ARRAY_SELECT
                 | M::NIL_P
                 | M::IS_A
-                | M::ARRAY_AT
                 | M::ARRAY_FIRST
                 | M::ARRAY_LAST
                 | M::ARRAY_POP
@@ -285,7 +290,6 @@ impl MethodId {
                 | M::FLOAT_TO_S
                 | M::FLOAT_ABS
                 | M::STREAM_WRITE
-                | M::FLOAT_ROUND_DIGITS
                 | M::INTEGER_TO_F
                 | M::INTEGER_TO_I
                 | M::FLOAT_TO_F
@@ -539,7 +543,7 @@ const BUILTINS: &[Builtin] = &[
         "to_s",
         MethodId::INTEGER_TO_S,
         Ty::String,
-        Some(RuntimeFn::IntToS),
+        Some(RuntimeFn::IntToSTagged),
     ),
     string_op(
         "+",
@@ -617,11 +621,11 @@ const BUILTINS: &[Builtin] = &[
     ),
     integer_of(Ty::Int, INTEGER_OF_INT),
     integer_of(Ty::String, INTEGER_OF_STRING),
-    puts(Ty::Int, PUTS_INT, RuntimeFn::PutsI64),
+    puts(Ty::Int, PUTS_INT, RuntimeFn::PutsIntTagged),
     puts(Ty::Bool, PUTS_BOOL, RuntimeFn::PutsBool),
     puts(Ty::String, PUTS_STRING, RuntimeFn::PutsStr),
     puts(Ty::Float, PUTS_FLOAT, RuntimeFn::PutsF64),
-    print(Ty::Int, PRINT_INT, RuntimeFn::PrintI64),
+    print(Ty::Int, PRINT_INT, RuntimeFn::PrintIntTagged),
     print(Ty::String, 1, RuntimeFn::PrintStr),
     print(Ty::Float, 2, RuntimeFn::PrintF64),
     print(Ty::Bool, 3, RuntimeFn::PrintBool),
@@ -1474,11 +1478,9 @@ impl Checking<'_, '_> {
 
     pub fn finish(self) -> Result<Checked, Vec<Diagnostic>> {
         let mut cx = self.0;
-        if crate::types::int_promote() {
-            let diags = cx.promote_gate();
-            if !diags.is_empty() {
-                return Err(diags);
-            }
+        let diags = cx.promote_gate();
+        if !diags.is_empty() {
+            return Err(diags);
         }
         cx.interface();
         Ok(cx.checked)
@@ -1712,7 +1714,7 @@ pub enum Promote {
     Pass,
 }
 
-// Not every builtin: under `int-overflow = "promote"` these lower an Integer
+// Not every builtin: these lower an Integer
 // operand or result as a tagged word, or read it only as an index CRuby
 // converts with NUM2LONG; the rest still assume a raw i64.
 pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
@@ -1916,7 +1918,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         at.dedup_by_key(|a| a.0);
         (at.into_iter())
             .map(|(start, what)| {
-                let msg = format!("{what} is not supported with `int-overflow = \"promote\"` yet");
+                let msg = format!("{what} is not supported yet: it would need a Bignum path");
                 self.unit.error_offset(start, msg)
             })
             .collect()
@@ -3214,137 +3216,136 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn expr_as(&mut self, node: &Node<'_>, used: bool, want: Option<&Ty>) -> Option<Ty> {
-        let ty =
-            if let Some(ty) = (!self.preset.is_empty())
-                .then(|| self.preset.get(&NodeId::of(node)))
+        let ty = if let Some(ty) = (!self.preset.is_empty())
+            .then(|| self.preset.get(&NodeId::of(node)))
+            .flatten()
+        {
+            ty.clone()
+        } else if node.as_integer_node().is_some() {
+            Ty::Int
+        } else if node.as_float_node().is_some() {
+            Ty::Float
+        } else if node.as_true_node().is_some() || node.as_false_node().is_some() {
+            Ty::Bool
+        } else if node.as_nil_node().is_some() {
+            Ty::Nil
+        } else if node.as_string_node().is_some() {
+            Ty::String
+        } else if node.as_symbol_node().is_some() {
+            Ty::Symbol
+        } else if let Some(string) = node.as_interpolated_string_node() {
+            let mut ok = true;
+            for part in &string.parts() {
+                let embedded = part
+                    .as_embedded_statements_node()
+                    .and_then(|e| e.statements())
+                    .and_then(|s| s.body().first());
+                match embedded.map(|e| (self.expr(&e, true), e)) {
+                    None => {}
+                    Some((
+                        Some(Ty::Int | Ty::Float | Ty::String | Ty::Symbol | Ty::Class(_)),
+                        _,
+                    )) => {}
+                    Some((Some(ty), e)) => {
+                        let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
+                        ok = self.error::<()>(&e, msg).is_some();
+                    }
+                    Some((None, _)) => ok = false,
+                }
+            }
+            if !ok {
+                return None;
+            }
+            Ty::String
+        } else if let Some(array) = node.as_array_node() {
+            self.array(node, &array, want)?
+        } else if let Some(hash) = node.as_hash_node() {
+            self.hash(node, &hash, want)?
+        } else if let Some(lambda) = node.as_lambda_node() {
+            self.lambda(node, &lambda, want)?
+        } else if let Some(range) = node.as_range_node() {
+            let ends = [range.left(), range.right()].map(|e| e.expect("validated ends"));
+            let mut ok = true;
+            for e in &ends {
+                match self.expr_want(e, &Ty::Int) {
+                    Some(Ty::Int) => {}
+                    Some(t) => {
+                        let on = self.env.ruby_name(&t);
+                        let msg = format!("a range must have Integer ends, got {on}");
+                        ok = self.error::<()>(e, msg).is_some();
+                    }
+                    None => ok = false,
+                }
+            }
+            if !ok {
+                return None;
+            }
+            Ty::Range(Box::new(Ty::Int))
+        } else if let Some(paren) = node.as_parentheses_node() {
+            let inner = front::inner(&paren).expect("validated");
+            return self.expr_as(&inner, used, want);
+        } else if let Some(r) = node.as_local_variable_read_node() {
+            self.read(node, r.name().as_slice())?
+        } else if let Some(w) = node.as_local_variable_write_node() {
+            self.local_write(node, w.name().as_slice(), w.value())?
+        } else if let Some(w) = node.as_multi_write_node() {
+            self.multi_write(node, &w, used)?
+        } else if front::process_clock(node).is_some() {
+            Ty::Int
+        } else if let Some(w) = node.as_constant_write_node() {
+            let name = w.name().as_slice();
+            let taken = self.assigned_elsewhere(name);
+            if taken || self.locals.index.contains_key(name) {
+                let msg = format!(
+                    "constant `{}` is already assigned",
+                    String::from_utf8_lossy(name)
+                );
+                return self.error(node, msg);
+            }
+            let slot = self.arrays.contains_key(name) || self.objects.contains_key(name);
+            if slot && self.method.is_none() {
+                self.checked.table.global_consts.insert(NodeId::of(node));
+            }
+            self.local_write(node, name, w.value())?
+        } else if let Some(r) = node.as_constant_read_node()
+            && r.name().as_slice() == b"ARGV"
+            && !self.locals.index.contains_key(&b"ARGV"[..])
+        {
+            self.checked.table.argv_reads.insert(NodeId::of(node));
+            Ty::Array(Box::new(Ty::String))
+        } else if let Some(c) =
+            (node.as_constant_read_node()).and_then(|r| self.class_value(r.name().as_slice()))
+        {
+            let class = self.env.class(c);
+            let value = (class.runtime_id, Rc::clone(&class.name));
+            record(&mut self.checked.table.class_values, node, value);
+            Ty::Class(c)
+        } else if let Some(r) = node.as_constant_read_node() {
+            let name = r.name().as_slice();
+            let from_method = self.method.is_some() && !self.locals.index.contains_key(name);
+            let inlined = from_method
+                .then(|| self.literals.get(name).copied())
+                .flatten();
+            if let Some(lit) = inlined {
+                record(&mut self.checked.table.literal_consts, node, lit);
+                lit.ty()
+            } else if let Some(ty) = from_method
+                .then(|| self.objects.get(name).cloned())
                 .flatten()
             {
-                ty.clone()
-            } else if node.as_integer_node().is_some() {
-                Ty::Int
-            } else if node.as_float_node().is_some() {
-                Ty::Float
-            } else if node.as_true_node().is_some() || node.as_false_node().is_some() {
-                Ty::Bool
-            } else if node.as_nil_node().is_some() {
-                Ty::Nil
-            } else if node.as_string_node().is_some() {
-                Ty::String
-            } else if node.as_symbol_node().is_some() {
-                Ty::Symbol
-            } else if let Some(string) = node.as_interpolated_string_node() {
-                let mut ok = true;
-                for part in &string.parts() {
-                    let embedded = part
-                        .as_embedded_statements_node()
-                        .and_then(|e| e.statements())
-                        .and_then(|s| s.body().first());
-                    match embedded.map(|e| (self.expr(&e, true), e)) {
-                        None => {}
-                        Some((
-                            Some(Ty::Int | Ty::Float | Ty::String | Ty::Symbol | Ty::Class(_)),
-                            _,
-                        )) => {}
-                        Some((Some(ty), e)) => {
-                            let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
-                            ok = self.error::<()>(&e, msg).is_some();
-                        }
-                        Some((None, _)) => ok = false,
-                    }
-                }
-                if !ok {
-                    return None;
-                }
-                Ty::String
-            } else if let Some(array) = node.as_array_node() {
-                self.array(node, &array, want)?
-            } else if let Some(hash) = node.as_hash_node() {
-                self.hash(node, &hash, want)?
-            } else if let Some(lambda) = node.as_lambda_node() {
-                self.lambda(node, &lambda, want)?
-            } else if let Some(range) = node.as_range_node() {
-                let ends = [range.left(), range.right()].map(|e| e.expect("validated ends"));
-                let mut ok = true;
-                for e in &ends {
-                    match self.expr_want(e, &Ty::Int) {
-                        Some(Ty::Int) => {}
-                        Some(t) => {
-                            let on = self.env.ruby_name(&t);
-                            let msg = format!("a range must have Integer ends, got {on}");
-                            ok = self.error::<()>(e, msg).is_some();
-                        }
-                        None => ok = false,
-                    }
-                }
-                if !ok {
-                    return None;
-                }
-                Ty::Range(Box::new(Ty::Int))
-            } else if let Some(paren) = node.as_parentheses_node() {
-                let inner = front::inner(&paren).expect("validated");
-                return self.expr_as(&inner, used, want);
-            } else if let Some(r) = node.as_local_variable_read_node() {
-                self.read(node, r.name().as_slice())?
-            } else if let Some(w) = node.as_local_variable_write_node() {
-                self.local_write(node, w.name().as_slice(), w.value())?
-            } else if let Some(w) = node.as_multi_write_node() {
-                self.multi_write(node, &w, used)?
-            } else if front::process_clock(node).is_some() {
-                Ty::Int
-            } else if let Some(w) = node.as_constant_write_node() {
-                let name = w.name().as_slice();
-                let taken = self.assigned_elsewhere(name);
-                if taken || self.locals.index.contains_key(name) {
-                    let msg = format!(
-                        "constant `{}` is already assigned",
-                        String::from_utf8_lossy(name)
-                    );
-                    return self.error(node, msg);
-                }
-                let slot = self.arrays.contains_key(name) || self.objects.contains_key(name);
-                if slot && self.method.is_none() {
-                    self.checked.table.global_consts.insert(NodeId::of(node));
-                }
-                self.local_write(node, name, w.value())?
-            } else if let Some(r) = node.as_constant_read_node()
-                && r.name().as_slice() == b"ARGV"
-                && !self.locals.index.contains_key(&b"ARGV"[..])
+                self.checked.table.global_consts.insert(NodeId::of(node));
+                self.checked.table.unset_consts.insert(NodeId::of(node));
+                ty
+            } else if let Some(ty) = from_method
+                .then(|| self.arrays.get(name).cloned())
+                .flatten()
             {
-                self.checked.table.argv_reads.insert(NodeId::of(node));
-                Ty::Array(Box::new(Ty::String))
-            } else if let Some(c) =
-                (node.as_constant_read_node()).and_then(|r| self.class_value(r.name().as_slice()))
-            {
-                let class = self.env.class(c);
-                let value = (class.runtime_id, Rc::clone(&class.name));
-                record(&mut self.checked.table.class_values, node, value);
-                Ty::Class(c)
-            } else if let Some(r) = node.as_constant_read_node() {
-                let name = r.name().as_slice();
-                let from_method = self.method.is_some() && !self.locals.index.contains_key(name);
-                let inlined = from_method
-                    .then(|| self.literals.get(name).copied())
-                    .flatten();
-                if let Some(lit) = inlined {
-                    record(&mut self.checked.table.literal_consts, node, lit);
-                    lit.ty()
-                } else if let Some(ty) = from_method
-                    .then(|| self.objects.get(name).cloned())
-                    .flatten()
-                {
-                    self.checked.table.global_consts.insert(NodeId::of(node));
-                    self.checked.table.unset_consts.insert(NodeId::of(node));
-                    ty
-                } else if let Some(ty) = from_method
-                    .then(|| self.arrays.get(name).cloned())
-                    .flatten()
-                {
-                    self.checked.table.global_consts.insert(NodeId::of(node));
-                    ty
-                } else {
-                    if !self.locals.index.contains_key(name) {
-                        let name = String::from_utf8_lossy(name);
-                        let msg = match self.env.class_named(&name) {
+                self.checked.table.global_consts.insert(NodeId::of(node));
+                ty
+            } else {
+                if !self.locals.index.contains_key(name) {
+                    let name = String::from_utf8_lossy(name);
+                    let msg = match self.env.class_named(&name) {
                             Some(_) => {
                                 format!("`{name}` is a module; only calls on it are supported yet")
                             }
@@ -3364,274 +3365,277 @@ impl<'a, 'u> Checker<'a, 'u> {
                                     .is_none_or(|c| c.contains_key(name.as_bytes())) =>
                             {
                                 "constants can only be read in top-level code yet, unless assigned \
-                                 `C.new(...)`, or an Integer, Float or bool literal or an Array of \
-                                 them before any top-level code that calls a method"
+                                 `C.new(...)`, or an Integer literal that fits in 64 bits, a Float or bool literal \
+                                 or an Array of them before any top-level code that calls a method"
                                     .to_string()
                             }
                             None => format!(
                                 "uninitialized constant `{name}`; assign it in top-level code above"
                             ),
                         };
-                        return self.error(node, msg);
-                    }
-                    self.read(node, name)?
+                    return self.error(node, msg);
                 }
-            } else if let Some(w) = node.as_local_variable_operator_write_node() {
-                self.operator_write(
-                    node,
-                    w.name().as_slice(),
-                    w.binary_operator().as_slice(),
-                    w.value(),
-                )?
-            } else if let Some(w) = node.as_index_operator_write_node() {
-                self.index_operator_write(node, &w)?
-            } else if let Some(r) = node.as_instance_variable_read_node() {
-                let name = r.name().as_slice();
-                self.ivar(node, name)?;
                 self.read(node, name)?
-            } else if let Some(w) = node.as_instance_variable_write_node() {
-                let name = w.name().as_slice();
-                let c = self.class.expect("validated ivar is in a class");
-                let ty = match self.env.class(c).ivar(name) {
-                    Some(ivar) => self.expr_want(&w.value(), &ivar.ty),
-                    None => self.expr(&w.value(), true),
-                };
-                self.ivar(node, name)?;
-                if w.value().as_string_node().is_some() && self.unread_ivar(c, name) {
-                    self.checked
-                        .table
-                        .static_ivar_writes
-                        .insert(NodeId::of(node));
-                }
-                self.assign(node, name, ty)?
-            } else if let Some(w) = node.as_instance_variable_operator_write_node() {
-                let name = w.name().as_slice();
-                self.ivar(node, name)?;
-                self.operator_write(node, name, w.binary_operator().as_slice(), w.value())?
-            } else if node.as_self_node().is_some() {
-                self.initialized(node, Use::SelfRef)?;
-                let c = self.class.expect("validated `self` is in a class");
-                Ty::Instance(c, Box::new([]))
-            } else if let Some(n) = node.as_or_node() {
-                self.or_value(node, &n, used, want)?
-            } else if node.as_and_node().is_some() || node.as_or_node().is_some() {
-                self.logical(node, true)?;
-                Ty::Bool
-            } else if let Some(n) = node.as_if_node() {
-                let facts = self.condition(&n.predicate(), false);
-                let ok = facts.is_some();
-                let otherwise = n.subsequent();
-                let lasts = [
-                    last(n.statements()),
-                    n.subsequent().and_then(|s| match s.as_else_node() {
-                        Some(e) => last(e.statements()),
-                        None => Some(s),
-                    }),
-                ];
-                let facts = facts.unwrap_or_default();
-                let ty = self.branches(node, used, want, (facts, lasts), n.statements(), |cx| {
-                    match otherwise {
+            }
+        } else if let Some(w) = node.as_local_variable_operator_write_node() {
+            self.operator_write(
+                node,
+                w.name().as_slice(),
+                w.binary_operator().as_slice(),
+                w.value(),
+            )?
+        } else if let Some(w) = node.as_index_operator_write_node() {
+            self.index_operator_write(node, &w)?
+        } else if let Some(r) = node.as_instance_variable_read_node() {
+            let name = r.name().as_slice();
+            self.ivar(node, name)?;
+            self.read(node, name)?
+        } else if let Some(w) = node.as_instance_variable_write_node() {
+            let name = w.name().as_slice();
+            let c = self.class.expect("validated ivar is in a class");
+            let ty = match self.env.class(c).ivar(name) {
+                Some(ivar) => self.expr_want(&w.value(), &ivar.ty),
+                None => self.expr(&w.value(), true),
+            };
+            self.ivar(node, name)?;
+            if w.value().as_string_node().is_some() && self.unread_ivar(c, name) {
+                self.checked
+                    .table
+                    .static_ivar_writes
+                    .insert(NodeId::of(node));
+            }
+            self.assign(node, name, ty)?
+        } else if let Some(w) = node.as_instance_variable_operator_write_node() {
+            let name = w.name().as_slice();
+            self.ivar(node, name)?;
+            self.operator_write(node, name, w.binary_operator().as_slice(), w.value())?
+        } else if node.as_self_node().is_some() {
+            self.initialized(node, Use::SelfRef)?;
+            let c = self.class.expect("validated `self` is in a class");
+            Ty::Instance(c, Box::new([]))
+        } else if let Some(n) = node.as_or_node() {
+            self.or_value(node, &n, used, want)?
+        } else if node.as_and_node().is_some() || node.as_or_node().is_some() {
+            self.logical(node, true)?;
+            Ty::Bool
+        } else if let Some(n) = node.as_if_node() {
+            let facts = self.condition(&n.predicate(), false);
+            let ok = facts.is_some();
+            let otherwise = n.subsequent();
+            let lasts = [
+                last(n.statements()),
+                n.subsequent().and_then(|s| match s.as_else_node() {
+                    Some(e) => last(e.statements()),
+                    None => Some(s),
+                }),
+            ];
+            let facts = facts.unwrap_or_default();
+            let ty =
+                self.branches(
+                    node,
+                    used,
+                    want,
+                    (facts, lasts),
+                    n.statements(),
+                    |cx| match otherwise {
                         Some(s) => match s.as_else_node() {
                             Some(e) => cx.statements(e.statements(), used, want),
                             None => cx.expr_as(&s, used, want),
                         },
                         None => Some(Ty::Nil),
+                    },
+                );
+            ty.filter(|_| ok)?
+        } else if let Some(n) = node.as_case_match_node() {
+            self.case_in(node, &n, used, want)?
+        } else if let Some(n) = node.as_match_required_node() {
+            self.match_one(node, &n.value(), &n.pattern(), true)?
+        } else if let Some(n) = node.as_match_predicate_node() {
+            self.match_one(node, &n.value(), &n.pattern(), false)?
+        } else if let Some(n) = node.as_case_node() {
+            let subject = match n.predicate() {
+                Some(p) => {
+                    let ty = self.expr(&p, true)?;
+                    let local = (p.as_local_variable_read_node())
+                        .and_then(|r| self.locals.index.get(r.name().as_slice()).copied());
+                    Some(Subject {
+                        left: ty.members().iter().cloned().collect(),
+                        ty,
+                        local,
+                    })
+                }
+                None => None,
+            };
+            let whens: SmallVec<[ruby_prism::WhenNode<'_>; 4]> = (n.conditions().iter())
+                .map(|w| w.as_when_node().expect("validated `when`"))
+                .collect();
+            let else_ = n.else_clause();
+            self.when_arms(node, subject, &whens, else_.as_ref(), used, want)?
+        } else if let Some(n) = node.as_unless_node() {
+            let facts = self.condition(&n.predicate(), false);
+            let ok = facts.is_some();
+            let (t, e) = facts.unwrap_or_default();
+            let then_ = n.else_clause().and_then(|e| e.statements());
+            let lasts = [
+                last(n.else_clause().and_then(|e| e.statements())),
+                last(n.statements()),
+            ];
+            let ty = self.branches(node, used, want, ((t, e), lasts), then_, |cx| {
+                cx.statements(n.statements(), used, want)
+            });
+            ty.filter(|_| ok)?
+        } else if let Some(n) = node.as_while_node() {
+            self.loop_(&n.predicate(), n.statements(), false)?
+        } else if let Some(n) = node.as_until_node() {
+            self.loop_(&n.predicate(), n.statements(), true)?
+        } else if let Some(begin) = node.as_begin_node() {
+            self.begin_(node, &begin, used, want)?
+        } else if let Some(n) = node.as_rescue_modifier_node() {
+            self.rescue_modifier(node, &n, used, want)?
+        } else if let Some(g) = node
+            .as_global_variable_read_node()
+            .filter(|g| g.name().as_slice() != b"$!")
+        {
+            let (_, held) = self.global(node, g.name().as_slice())?;
+            held
+        } else if node.as_global_variable_read_node().is_some() {
+            match &self.handling {
+                Some(t) => t.clone(),
+                None => self.errinfo(),
+            }
+        } else if let Some(w) = node.as_global_variable_write_node() {
+            let (declared, held) = self.global(node, w.name().as_slice())?;
+            let value = w.value();
+            let got = self.expr_want(&value, &declared)?;
+            if !self.env.fits(&got, &declared) {
+                let msg = format!(
+                    "`{}` is declared as {}, got {}",
+                    String::from_utf8_lossy(w.name().as_slice()),
+                    self.env.ruby_name(&declared),
+                    self.env.ruby_name(&got)
+                );
+                return self.error(node, msg);
+            }
+            record(&mut self.checked.table.gvar_writes, node, held);
+            got
+        } else if node.as_retry_node().is_some() {
+            self.reachable = false;
+            Ty::Nil
+        } else if let Some(ret) = node.as_return_node() {
+            self.return_(node, &ret)?
+        } else if let Some(y) = node.as_yield_node() {
+            let args: SmallVec<[Node<'_>; 2]> = y
+                .arguments()
+                .map(|a| a.arguments().iter().collect())
+                .unwrap_or_default();
+            self.yield_(node, &args, used, want)?
+        } else if node.as_next_node().is_some() || node.as_break_node().is_some() {
+            self.jump(node)?
+        } else if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
+            self.super_(node, used)?
+        } else if let Some(call) = node.as_call_node() {
+            let name = String::from_utf8_lossy(call.name().as_slice());
+            let args: SmallVec<[Node<'_>; 1]> = call
+                .arguments()
+                .map(|a| a.arguments().iter().collect())
+                .unwrap_or_default();
+            let receiver = call.receiver();
+            if receiver.is_none()
+                && name == "printf"
+                && call.block().is_none()
+                && self.user_decl(None, "printf").is_none()
+            {
+                self.printf(node, &args)?
+            } else if let Some((fd, line)) = front::stream_write(&call) {
+                self.stream_write(node, fd, line, &args)?
+            } else if front::is_clock_gettime(&call) {
+                self.clock_gettime(node, &args)?
+            } else if let Some(f) = front::math_fn(&call) {
+                if call.block().is_some() {
+                    let msg = format!("`Math.{}` does not take a block", front::MATH_FNS[f]);
+                    return self.error(node, msg);
+                }
+                self.math(node, f, &args)?
+            } else if front::is_raise(&call) {
+                self.raise_(node, &args)?
+            } else if let Some(exit) = front::exit_call(&call) {
+                self.exit_(node, exit, &args)?
+            } else if let Some(file_method) = front::file_call(&call) {
+                let block = front::block_pass(&call, self.block_param);
+                self.file_call(node, file_method, &args, block.as_ref(), used)?
+            } else if front::class_call(&call)
+                && receiver
+                    .as_ref()
+                    .and_then(|r| r.as_constant_read_node())
+                    .is_some_and(|c| c.name().as_slice() == b"Array")
+            {
+                let block = front::block_pass(&call, self.block_param);
+                self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
+            } else if let Some(class) = receiver
+                .as_ref()
+                .and_then(|r| r.as_constant_read_node())
+                .filter(|_| front::class_call(&call))
+            {
+                if call.block().is_some() {
+                    let on = String::from_utf8_lossy(class.name().as_slice());
+                    return self.error(node, format!("`{name}` for {on} does not take a block"));
+                }
+                self.new_(node, class.name().as_slice(), &args)?
+            } else if self
+                .block_param
+                .is_some_and(|b| front::block_call(&call, b))
+            {
+                self.yield_(node, &args, used, want)?
+            } else {
+                let explicit_self = receiver
+                    .as_ref()
+                    .is_some_and(|r| r.as_self_node().is_some());
+                let receiver = match receiver {
+                    Some(r) if let Some(meta) = self.singleton_receiver(&r, &name) => {
+                        Some(Ty::Instance(meta, Box::new([])))
                     }
-                });
-                ty.filter(|_| ok)?
-            } else if let Some(n) = node.as_case_match_node() {
-                self.case_in(node, &n, used, want)?
-            } else if let Some(n) = node.as_match_required_node() {
-                self.match_one(node, &n.value(), &n.pattern(), true)?
-            } else if let Some(n) = node.as_match_predicate_node() {
-                self.match_one(node, &n.value(), &n.pattern(), false)?
-            } else if let Some(n) = node.as_case_node() {
-                let subject = match n.predicate() {
-                    Some(p) => {
-                        let ty = self.expr(&p, true)?;
-                        let local = (p.as_local_variable_read_node())
-                            .and_then(|r| self.locals.index.get(r.name().as_slice()).copied());
-                        Some(Subject {
-                            left: ty.members().iter().cloned().collect(),
-                            ty,
-                            local,
-                        })
+                    Some(r) => {
+                        let ty = self.expr(&r, true)?;
+                        Some(self.element_receiver(&r, ty, &name))
                     }
                     None => None,
                 };
-                let whens: SmallVec<[ruby_prism::WhenNode<'_>; 4]> = (n.conditions().iter())
-                    .map(|w| w.as_when_node().expect("validated `when`"))
-                    .collect();
-                let else_ = n.else_clause();
-                self.when_arms(node, subject, &whens, else_.as_ref(), used, want)?
-            } else if let Some(n) = node.as_unless_node() {
-                let facts = self.condition(&n.predicate(), false);
-                let ok = facts.is_some();
-                let (t, e) = facts.unwrap_or_default();
-                let then_ = n.else_clause().and_then(|e| e.statements());
-                let lasts = [
-                    last(n.else_clause().and_then(|e| e.statements())),
-                    last(n.statements()),
-                ];
-                let ty = self.branches(node, used, want, ((t, e), lasts), then_, |cx| {
-                    cx.statements(n.statements(), used, want)
-                });
-                ty.filter(|_| ok)?
-            } else if let Some(n) = node.as_while_node() {
-                self.loop_(&n.predicate(), n.statements(), false)?
-            } else if let Some(n) = node.as_until_node() {
-                self.loop_(&n.predicate(), n.statements(), true)?
-            } else if let Some(begin) = node.as_begin_node() {
-                self.begin_(node, &begin, used, want)?
-            } else if let Some(n) = node.as_rescue_modifier_node() {
-                self.rescue_modifier(node, &n, used, want)?
-            } else if let Some(g) = node
-                .as_global_variable_read_node()
-                .filter(|g| g.name().as_slice() != b"$!")
-            {
-                let (_, held) = self.global(node, g.name().as_slice())?;
-                held
-            } else if node.as_global_variable_read_node().is_some() {
-                match &self.handling {
-                    Some(t) => t.clone(),
-                    None => self.errinfo(),
-                }
-            } else if let Some(w) = node.as_global_variable_write_node() {
-                let (declared, held) = self.global(node, w.name().as_slice())?;
-                let value = w.value();
-                let got = self.expr_want(&value, &declared)?;
-                if !self.env.fits(&got, &declared) {
-                    let msg = format!(
-                        "`{}` is declared as {}, got {}",
-                        String::from_utf8_lossy(w.name().as_slice()),
-                        self.env.ruby_name(&declared),
-                        self.env.ruby_name(&got)
-                    );
-                    return self.error(node, msg);
-                }
-                record(&mut self.checked.table.gvar_writes, node, held);
-                got
-            } else if node.as_retry_node().is_some() {
-                self.reachable = false;
-                Ty::Nil
-            } else if let Some(ret) = node.as_return_node() {
-                self.return_(node, &ret)?
-            } else if let Some(y) = node.as_yield_node() {
-                let args: SmallVec<[Node<'_>; 2]> = y
-                    .arguments()
-                    .map(|a| a.arguments().iter().collect())
-                    .unwrap_or_default();
-                self.yield_(node, &args, used, want)?
-            } else if node.as_next_node().is_some() || node.as_break_node().is_some() {
-                self.jump(node)?
-            } else if node.as_super_node().is_some() || node.as_forwarding_super_node().is_some() {
-                self.super_(node, used)?
-            } else if let Some(call) = node.as_call_node() {
-                let name = String::from_utf8_lossy(call.name().as_slice());
-                let args: SmallVec<[Node<'_>; 1]> = call
-                    .arguments()
-                    .map(|a| a.arguments().iter().collect())
-                    .unwrap_or_default();
-                let receiver = call.receiver();
-                if receiver.is_none()
-                    && name == "printf"
-                    && call.block().is_none()
-                    && self.user_decl(None, "printf").is_none()
+                let name = if name == "[]"
+                    && self.fetch_read == Some(NodeId::of(node))
+                    && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
                 {
-                    self.printf(node, &args)?
-                } else if let Some((fd, line)) = front::stream_write(&call) {
-                    self.stream_write(node, fd, line, &args)?
-                } else if front::is_clock_gettime(&call) {
-                    self.clock_gettime(node, &args)?
-                } else if let Some(f) = front::math_fn(&call) {
-                    if call.block().is_some() {
-                        let msg = format!("`Math.{}` does not take a block", front::MATH_FNS[f]);
-                        return self.error(node, msg);
-                    }
-                    self.math(node, f, &args)?
-                } else if front::is_raise(&call) {
-                    self.raise_(node, &args)?
-                } else if let Some(exit) = front::exit_call(&call) {
-                    self.exit_(node, exit, &args)?
-                } else if let Some(file_method) = front::file_call(&call) {
-                    let block = front::block_pass(&call, self.block_param);
-                    self.file_call(node, file_method, &args, block.as_ref(), used)?
-                } else if front::class_call(&call)
-                    && receiver
-                        .as_ref()
-                        .and_then(|r| r.as_constant_read_node())
-                        .is_some_and(|c| c.name().as_slice() == b"Array")
-                {
-                    let block = front::block_pass(&call, self.block_param);
-                    self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
-                } else if let Some(class) = receiver
-                    .as_ref()
-                    .and_then(|r| r.as_constant_read_node())
-                    .filter(|_| front::class_call(&call))
-                {
-                    if call.block().is_some() {
-                        let on = String::from_utf8_lossy(class.name().as_slice());
-                        return self
-                            .error(node, format!("`{name}` for {on} does not take a block"));
-                    }
-                    self.new_(node, class.name().as_slice(), &args)?
-                } else if self
-                    .block_param
-                    .is_some_and(|b| front::block_call(&call, b))
-                {
-                    self.yield_(node, &args, used, want)?
+                    "fetch".into()
                 } else {
-                    let explicit_self = receiver
-                        .as_ref()
-                        .is_some_and(|r| r.as_self_node().is_some());
-                    let receiver = match receiver {
-                        Some(r) if let Some(meta) = self.singleton_receiver(&r, &name) => {
-                            Some(Ty::Instance(meta, Box::new([])))
-                        }
-                        Some(r) => {
-                            let ty = self.expr(&r, true)?;
-                            Some(self.element_receiver(&r, ty, &name))
-                        }
-                        None => None,
-                    };
-                    let name = if name == "[]"
-                        && self.fetch_read == Some(NodeId::of(node))
-                        && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
-                    {
-                        "fetch".into()
-                    } else {
-                        name
-                    };
-                    let block = front::block_pass(&call, self.block_param);
-                    let prelude = (receiver.as_ref())
-                        .filter(|r| matches!(r, Ty::Array(_)))
-                        .and_then(|_| front::prelude_method(&name, block.is_some(), args.len()))
-                        .filter(|def| self.def_entry(None, def).is_some());
-                    match (prelude, block) {
-                        (Some(def), block) => {
-                            let recv = call.receiver().expect("an Array receiver");
-                            let to = (def, &*name);
-                            self.prelude_call(node, to, recv, receiver, args, block, used)?
-                        }
-                        (None, Some(block)) => {
-                            let site = CallSite {
-                                node,
-                                name: &name,
-                                receiver,
-                                explicit_self,
-                                args: &args,
-                                used,
-                            };
-                            self.block_call(site, &block)?
-                        }
-                        (None, None) => {
-                            self.call(node, &name, receiver, explicit_self, &args, used)?
-                        }
+                    name
+                };
+                let block = front::block_pass(&call, self.block_param);
+                let prelude = (receiver.as_ref())
+                    .filter(|r| matches!(r, Ty::Array(_)))
+                    .and_then(|_| front::prelude_method(&name, block.is_some(), args.len()))
+                    .filter(|def| self.def_entry(None, def).is_some());
+                match (prelude, block) {
+                    (Some(def), block) => {
+                        let recv = call.receiver().expect("an Array receiver");
+                        let to = (def, &*name);
+                        self.prelude_call(node, to, recv, receiver, args, block, used)?
                     }
+                    (None, Some(block)) => {
+                        let site = CallSite {
+                            node,
+                            name: &name,
+                            receiver,
+                            explicit_self,
+                            args: &args,
+                            used,
+                        };
+                        self.block_call(site, &block)?
+                    }
+                    (None, None) => self.call(node, &name, receiver, explicit_self, &args, used)?,
                 }
-            } else {
-                unreachable!("validated")
-            };
+            }
+        } else {
+            unreachable!("validated")
+        };
         record(&mut self.checked.table.node_types, node, ty.clone());
         match want {
             Some(w) if w != &ty && self.env.fits(&ty, w) => {
@@ -9814,7 +9818,7 @@ fn literal_value(node: &Node<'_>, lits: &Named<Literal>) -> Option<Literal> {
     else {
         return None;
     };
-    // Not folded on overflow: the program raises RangeError when it runs.
+    // Not folded past 64 bits: a constant is an i64 literal, and a Bignum is computed where it runs.
     match call.name().as_slice() {
         b"+" => a.checked_add(b),
         b"-" => a.checked_sub(b),

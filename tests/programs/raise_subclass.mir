@@ -1,56 +1,89 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 3
-  v2 = const 2
-  v3 = const 0
-  v4 = call.runtime array_new(v2, v3)
-  array.init v4, 0, v0
-  array.init v4, 1, v1
-  v5 = const 0
-  jump b1(v5)
-b1(v6: I64):
-  v7 = array.len v4
-  v8 = icmp.slt v6, v7
-  br v8, b2, b3
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 0
+  jump b1(v7)
+b1(v8: I64):
+  v9 = array.len v6
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
 b2:
-  v9 = array.get v4, v6
+  v11 = array.get v6, v8 fixnum
   site.set s0
-  v10 = call f1(v9)
-  call.runtime puts_i64(v10)
-  v11 = const 1
-  v12 = iadd.nsw v6, v11
-  jump b1(v12)
+  v12 = call f1(v11)
+  call.runtime puts_int_tagged(v12)
+  v13 = const 1
+  v14 = iadd.nsw v8, v13 nuw
+  jump b1(v14)
 b3:
   ret
 s0: tests/programs/raise_subclass.rb:12 block in <main> < tests/programs/raise_subclass.rb:12 Array#each < tests/programs/raise_subclass.rb:12 <main>
 }
 fn raise_connect {
-b0(v0: I64):
-  v1 = const 2
-  v2 = icmp.sgt v0, v1
-  br v2, b1, b2
+b0(v0: Tagged):
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const "no route after "
-  v4 = const 15
-  v5 = call.runtime strbuf_new(v4)
-  call.runtime strbuf_push_str(v5, v3)
-  call.runtime strbuf_push_int(v5, v0)
-  v6 = call.runtime strbuf_finish(v5)
-  v7 = const 1
-  v8 = const 40
-  v9 = const 119
-  v10 = const class [0, 1, 2]
-  v11 = call.runtime alloc(v8, v9, v10)
-  ivar.set v11, 16, v6
-  v12 = const s0
-  call.runtime raise_object(v11, v12)
-  unreachable
+  v11 = retag v0
+  v12 = retag v2
+  v13 = icmp.sgt v11, v12
+  jump b8
 b2:
-  jump b4
+  v14 = call.runtime int_cmp(v0, v2)
+  v15 = const 0
+  v16 = icmp.sgt v14, v15
+  jump b9
 b3:
   unreachable
 b4:
+  v17 = const "no route after "
+  v18 = const 15
+  v19 = call.runtime strbuf_new(v18)
+  call.runtime strbuf_push_str(v19, v17)
+  call.runtime strbuf_push_int_tagged(v19, v0)
+  v20 = call.runtime strbuf_finish(v19)
+  v21 = const 1
+  v22 = const 40
+  v23 = const 124
+  v24 = const class [0, 1, 2]
+  v25 = call.runtime alloc(v22, v23, v24)
+  ivar.set v25, 16, v20
+  v26 = const s0
+  call.runtime raise_object(v25, v26)
+  unreachable
+b5:
+  unreachable
+b6:
+  unreachable
+b7:
+  unreachable
+b8:
+  br v13, b4, b10
+b9:
+  br v16, b4, b11
+b10:
+  jump b12
+b11:
+  jump b13
+b12:
+  ret v0
+b13:
   ret v0
 s0: tests/programs/raise_subclass.rb:8 Object#raise_connect
 }

@@ -1,38 +1,74 @@
 fn main {
 b0:
-  v0 = const 2
-  v1 = const 3
-  v3 = isub.nsw v0, v1
-  v4 = const 0
-  v5 = const 0
-  v6 = icmp.slt v3, v5
-  jump b2
+  v0 = const 5
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
-b2:
-  v7 = const s1
-  call.runtime negative_size(v7)
-  unreachable
-b3:
-  v8 = call.runtime array_with_capacity(v3, v4)
-  jump b4(v5)
-b4(v9: I64):
-  v10 = icmp.slt v9, v3
-  br v10, b5, b6
-b5:
-  array.set v8, v9, v9
-  v11 = const 1
-  v12 = iadd.nsw v9, v11
-  array.setlen v8, v12
-  v13 = const 1
-  v14 = iadd.nsw v9, v13
-  jump b4(v14)
-b6:
+  v13 = retag v1
+  v14 = retag v3
   v15 = const 1
-  call.runtime puts_i64(v15)
+  v16 = ixor v14, v15
+  v17 = isub.nsw v13, v16
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b3(v18, v19)
+b2:
+  v20 = call.runtime int_sub(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  v26 = const 5
+  jump b4
+b4:
+  v28 = retag v11
+  v29 = const 1
+  v30 = isar v28, v29
+  jump b6(v30)
+b5:
+  v31 = const s0
+  v32 = call.runtime int_to_long(v11, v31)
+  jump b6(v32)
+b6(v27: I64):
+  v33 = const 0
+  v34 = icmp.slt v27, v33
+  br v34, b7, b8
+b7:
+  v35 = const s1
+  call.runtime negative_size(v35)
+  unreachable
+b8:
+  v36 = call.runtime array_with_capacity(v27, v26)
+  jump b9(v33)
+b9(v37: I64):
+  v38 = icmp.slt v37, v27
+  br v38, b10, b11
+b10:
+  v39 = box.int v37
+  array.set v36, v37, v39
+  v40 = const 1
+  v41 = iadd.nsw v37, v40 nuw
+  array.setlen v36, v41
+  v42 = const 1
+  v43 = iadd.nsw v37, v42 nuw
+  jump b9(v43)
+b11:
+  v44 = const 3
+  v45 = retag v44 fixnum
+  call.runtime puts_int_tagged(v45)
   ret
-s0: tests/programs/array_new_block_negative.rb:1 Integer#- < tests/programs/array_new_block_negative.rb:1 <main>
+s0: tests/programs/array_new_block_negative.rb:2 Array#initialize < tests/programs/array_new_block_negative.rb:2 Array.new < tests/programs/array_new_block_negative.rb:2 <main>
 s1: tests/programs/array_new_block_negative.rb:2 Array#initialize < tests/programs/array_new_block_negative.rb:2 Array.new < tests/programs/array_new_block_negative.rb:2 <main> (highlighted)
 }

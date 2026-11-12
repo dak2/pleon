@@ -1,622 +1,835 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 2
-  v2 = const 3
-  v3 = const 3
-  v4 = const 0
-  v5 = call.runtime array_new(v3, v4)
-  array.init v5, 0, v0
-  array.init v5, 1, v1
-  array.init v5, 2, v2
-  v6 = const 1
-  v7 = const 131072
-  v8 = call.runtime hash_new(v6, v7)
-  v9 = const "x"
-  v10 = const 1
-  v11 = call.runtime hash_insert_str(v8, v9)
-  v12 = hash.entry v8, v11
-  entry.setvalue v12, v10
-  v13 = const "a"
-  v14 = call.runtime str_lit(v13)
-  v15 = const "b"
-  v16 = call.runtime str_lit(v15)
-  v17 = const 2
-  v18 = const 2
-  v19 = call.runtime array_new(v17, v18)
-  array.init v19, 0, v14
-  array.init v19, 1, v16
-  v20 = const 1
-  v21 = array.len v5
-  v22 = icmp.ult v20, v21
-  br v22, b1(v20), b2
-b1(v23: I64):
-  v31 = array.get v5, v23
-  v32 = const 1
-  v34 = iadd.ovf v31, v32 else b6
-  call.runtime puts_i64(v34)
-  v35 = const 1
-  v36 = const 2
-  v37 = array.len v5
-  v38 = icmp.ult v36, v37
-  br v38, b8(v36), b9
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 7
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = const 1
+  v10 = const 132352
+  v11 = call.runtime hash_new(v9, v10)
+  v12 = const "x"
+  v13 = const 3
+  v14 = retag v13 fixnum
+  v15 = call.runtime hash_insert_str(v11, v12)
+  v16 = hash.entry v11, v15
+  entry.setvalue v16, v14
+  v17 = const "a"
+  v18 = call.runtime str_lit(v17)
+  v19 = const "b"
+  v20 = call.runtime str_lit(v19)
+  v21 = const 2
+  v22 = const 2
+  v23 = call.runtime array_new(v21, v22)
+  array.init v23, 0, v18
+  array.init v23, 1, v20
+  v24 = const 3
+  v25 = retag v24 fixnum
+  v26 = const 1
+  v27 = array.len v8
+  v28 = icmp.ult v26, v27
+  br v28, b1(v26), b2
+b1(v29: I64):
+  v37 = array.get v8, v29 fixnum
+  v38 = const 3
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v37
+  v42 = const 1
+  v43 = retag v39
+  v44 = const 1
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  jump b6
 b2:
-  v24 = const 0
-  v25 = isub.wrap v24, v21
-  v26 = isub.wrap v20, v25
-  v27 = icmp.ult v26, v21
-  br v27, b1(v26), b3
+  v30 = const 0
+  v31 = isub.wrap v30, v27
+  v32 = isub.wrap v26, v31
+  v33 = icmp.ult v32, v27
+  br v33, b1(v32), b3
 b3:
-  v28 = const 11
-  v29 = const "undefined method '+' for nil"
-  v30 = const s1
-  call.runtime raise_kind(v28, v29, v30)
+  v34 = const 11
+  v35 = const "undefined method '+' for nil"
+  v36 = const s1
+  call.runtime raise_kind(v34, v35, v36)
   jump b4
 b4:
   ret
 b5:
   unreachable
 b6:
-  v33 = const s2
-  call.runtime integer_overflow(v33)
-  jump b4
+  v49 = retag v37
+  v50 = retag v39
+  v51 = const 1
+  v52 = ixor v50, v51
+  v53 = iadd.ovf v49, v52 else b7
+  v54 = retag v53 fixnum
+  v55 = const true
+  jump b8(v54, v55)
 b7:
-  unreachable
-b8(v39: I64):
-  v47 = array.get v5, v39
-  v49 = iadd.ovf v35, v47 else b12
-  call.runtime puts_i64(v49)
-  v50 = const "x"
-  v52 = call.runtime hash_find_obj(v8, v50)
-  v53 = const 0
-  v54 = icmp.sge v52, v53
-  br v54, b14, b15
-b9:
-  v40 = const 0
-  v41 = isub.wrap v40, v37
-  v42 = isub.wrap v36, v41
-  v43 = icmp.ult v42, v37
-  br v43, b8(v42), b10
-b10:
-  v44 = const 12
-  v45 = const "nil can't be coerced into Integer"
-  v46 = const s4
-  call.runtime raise_kind(v44, v45, v46)
-  jump b4
-b11:
-  unreachable
-b12:
-  v48 = const s5
-  call.runtime integer_overflow(v48)
-  jump b4
-b13:
-  unreachable
-b14:
-  v55 = hash.entry v8, v52
-  v56 = entry.value v55
-  jump b17(v56)
-b15:
-  v57 = const 11
-  v58 = const "undefined method '*' for nil"
-  v59 = const s6
-  call.runtime raise_kind(v57, v58, v59)
-  jump b4
-b16:
-  unreachable
-b17(v60: I64):
-  v61 = const 2
-  v63 = imul.ovf v60, v61 else b18
-  call.runtime puts_i64(v63)
-  v64 = const 0
-  v65 = array.len v19
-  v66 = icmp.ult v64, v65
-  br v66, b20(v64), b21
-b18:
-  v62 = const s7
-  call.runtime integer_overflow(v62)
-  jump b4
-b19:
-  unreachable
-b20(v67: I64):
-  v75 = array.get v19, v67
-  v76 = const "!"
-  v78 = call.runtime str_concat(v75, v76)
-  call.runtime puts_str(v78)
-  v79 = const 0
-  v80 = array.len v5
-  v81 = icmp.ult v79, v80
-  br v81, b24(v79), b25
-b21:
-  v68 = const 0
-  v69 = isub.wrap v68, v65
-  v70 = isub.wrap v64, v69
-  v71 = icmp.ult v70, v65
-  br v71, b20(v70), b22
-b22:
-  v72 = const 11
-  v73 = const "undefined method '+' for nil"
-  v74 = const s9
-  call.runtime raise_kind(v72, v73, v74)
-  jump b4
-b23:
-  unreachable
-b24(v82: I64):
-  v90 = array.get v5, v82
-  v91 = const 1
-  v92 = array.len v5
-  v93 = icmp.ult v91, v92
-  br v93, b28(v91), b29
-b25:
+  v56 = call.runtime int_add(v37, v39)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b8(v56, v61)
+b8(v47: Tagged, v48: I8):
+  call.runtime puts_int_tagged(v47)
+  v62 = const 3
+  v63 = retag v62 fixnum
+  v64 = const 5
+  v65 = retag v64 fixnum
+  v66 = const 2
+  v67 = array.len v8
+  v68 = icmp.ult v66, v67
+  br v68, b9(v66), b10
+b9(v69: I64):
+  v77 = array.get v8, v69 fixnum
+  v78 = const 1
+  v79 = retag v63
+  v80 = const 1
+  v81 = retag v77
+  v82 = const 1
   v83 = const 0
-  v84 = isub.wrap v83, v80
-  v85 = isub.wrap v79, v84
-  v86 = icmp.ult v85, v80
-  br v86, b24(v85), b26
+  v84 = icmp.ne v82, v83
+  jump b13
+b10:
+  v70 = const 0
+  v71 = isub.wrap v70, v67
+  v72 = isub.wrap v66, v71
+  v73 = icmp.ult v72, v67
+  br v73, b9(v72), b11
+b11:
+  v74 = const 12
+  v75 = const "nil can't be coerced into Integer"
+  v76 = const s3
+  call.runtime raise_kind(v74, v75, v76)
+  jump b4
+b12:
+  unreachable
+b13:
+  v87 = retag v63
+  v88 = retag v77
+  v89 = const 1
+  v90 = ixor v88, v89
+  v91 = iadd.ovf v87, v90 else b14
+  v92 = retag v91 fixnum
+  v93 = const true
+  jump b15(v92, v93)
+b14:
+  v94 = call.runtime int_add(v63, v77)
+  v95 = const 1
+  v96 = retag v94
+  v97 = iand v96, v95
+  v98 = const 0
+  v99 = icmp.ne v97, v98
+  jump b15(v94, v99)
+b15(v85: Tagged, v86: I8):
+  call.runtime puts_int_tagged(v85)
+  v100 = const "x"
+  v102 = call.runtime hash_find_obj(v11, v100)
+  v103 = const 0
+  v104 = icmp.sge v102, v103
+  br v104, b16, b17
+b16:
+  v105 = hash.entry v11, v102
+  v106 = entry.value v105
+  jump b19(v106)
+b17:
+  v107 = const 11
+  v108 = const "undefined method '*' for nil"
+  v109 = const s4
+  call.runtime raise_kind(v107, v108, v109)
+  jump b4
+b18:
+  unreachable
+b19(v110: Tagged):
+  v111 = const 5
+  v112 = retag v111 fixnum
+  v113 = const 1
+  v114 = retag v110
+  v115 = iand v114, v113
+  v116 = retag v112
+  v117 = iand v116, v115
+  v118 = const 0
+  v119 = icmp.ne v117, v118
+  br v119, b20, b21
+b20:
+  v122 = retag v110
+  v123 = retag v112
+  v124 = const 1
+  v125 = ixor v123, v124
+  v126 = isar v122, v124
+  v127 = imul.ovf v126, v125 else b21
+  v128 = ior v127, v124
+  v129 = retag v128 fixnum
+  v130 = const true
+  jump b22(v129, v130)
+b21:
+  v131 = call.runtime int_mul(v110, v112)
+  v132 = const 1
+  v133 = retag v131
+  v134 = iand v133, v132
+  v135 = const 0
+  v136 = icmp.ne v134, v135
+  jump b22(v131, v136)
+b22(v120: Tagged, v121: I8):
+  call.runtime puts_int_tagged(v120)
+  v137 = const 1
+  v138 = retag v137 fixnum
+  v139 = const 0
+  v140 = array.len v23
+  v141 = icmp.ult v139, v140
+  br v141, b23(v139), b24
+b23(v142: I64):
+  v150 = array.get v23, v142
+  v151 = const "!"
+  v153 = call.runtime str_concat(v150, v151)
+  call.runtime puts_str(v153)
+  v154 = const 1
+  v155 = retag v154 fixnum
+  v156 = const 0
+  v157 = array.len v8
+  v158 = icmp.ult v156, v157
+  br v158, b27(v156), b28
+b24:
+  v143 = const 0
+  v144 = isub.wrap v143, v140
+  v145 = isub.wrap v139, v144
+  v146 = icmp.ult v145, v140
+  br v146, b23(v145), b25
+b25:
+  v147 = const 11
+  v148 = const "undefined method '+' for nil"
+  v149 = const s6
+  call.runtime raise_kind(v147, v148, v149)
+  jump b4
 b26:
-  v87 = const 11
-  v88 = const "undefined method '<' for nil"
-  v89 = const s11
-  call.runtime raise_kind(v87, v88, v89)
-  jump b4
-b27:
   unreachable
-b28(v94: I64):
-  v102 = array.get v5, v94
-  v103 = icmp.slt v90, v102
-  call.runtime puts_bool(v103)
-  v104 = const 5
-  v105 = array.len v5
-  v106 = icmp.ult v104, v105
-  br v106, b32(v104), b33
+b27(v159: I64):
+  v167 = array.get v8, v159 fixnum
+  v168 = const 3
+  v169 = retag v168 fixnum
+  v170 = const 1
+  v171 = array.len v8
+  v172 = icmp.ult v170, v171
+  br v172, b31(v170), b32
+b28:
+  v160 = const 0
+  v161 = isub.wrap v160, v157
+  v162 = isub.wrap v156, v161
+  v163 = icmp.ult v162, v157
+  br v163, b27(v162), b29
 b29:
-  v95 = const 0
-  v96 = isub.wrap v95, v92
-  v97 = isub.wrap v91, v96
-  v98 = icmp.ult v97, v92
-  br v98, b28(v97), b30
+  v164 = const 11
+  v165 = const "undefined method '<' for nil"
+  v166 = const s8
+  call.runtime raise_kind(v164, v165, v166)
+  jump b4
 b30:
-  v99 = const 4
-  v100 = const "comparison of Integer with nil failed"
-  v101 = const s11
-  call.runtime raise_kind(v99, v100, v101)
-  jump b4
-b31:
   unreachable
-b32(v107: I64):
-  v115 = array.get v5, v107
-  v116 = const 1
-  v118 = iadd.ovf v115, v116 else b36
-  call.runtime puts_i64(v118)
-  jump b42
-b33:
-  v108 = const 0
-  v109 = isub.wrap v108, v105
-  v110 = isub.wrap v104, v109
-  v111 = icmp.ult v110, v105
-  br v111, b32(v110), b34
-b34:
-  v112 = const 11
-  v113 = const "undefined method '+' for nil"
-  v114 = const s13
-  call.runtime raise_kind(v112, v113, v114)
-  jump b38
-b35:
-  unreachable
-b36:
-  v117 = const s14
-  call.runtime integer_overflow(v117)
-  jump b4
-b37:
-  unreachable
-b38:
-  v119 = exc.class
-  v120 = const 138
-  v121 = const 1
-  v122 = isub.wrap v119, v120
-  v123 = icmp.ult v122, v121
-  br v123, b39, b40
-b39:
-  v124 = call.runtime exc_take()
-  jump b41
-b40:
-  jump b4
-b41:
-  v125 = call.runtime exc_message(v124)
-  call.runtime puts_str(v125)
-  jump b42
-b42:
-  v126 = const 1
-  v127 = const -4
-  v128 = array.len v5
-  v129 = icmp.ult v127, v128
-  br v129, b43(v127), b44
-b43(v130: I64):
-  v138 = array.get v5, v130
-  v140 = iadd.ovf v126, v138 else b47
-  call.runtime puts_i64(v140)
-  jump b56
-b44:
-  v131 = const 0
-  v132 = isub.wrap v131, v128
-  v133 = isub.wrap v127, v132
-  v134 = icmp.ult v133, v128
-  br v134, b43(v133), b45
-b45:
-  v135 = const 12
-  v136 = const "nil can't be coerced into Integer"
-  v137 = const s16
-  call.runtime raise_kind(v135, v136, v137)
-  jump b49
-b46:
-  unreachable
-b47:
-  v139 = const s17
-  call.runtime integer_overflow(v139)
-  jump b4
-b48:
-  unreachable
-b49:
-  v141 = exc.class
-  v142 = const 145
-  v143 = const 1
-  v144 = isub.wrap v141, v142
-  v145 = icmp.ult v144, v143
-  br v145, b50, b51
-b50:
-  v146 = call.runtime exc_take()
-  jump b52
-b51:
-  jump b4
-b52:
-  v147 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v146)
-  site.set s18
-  v148 = call.vtable [11](v146)
-  v149 = exc.pending
-  br v149, b53, b54
-b53:
-  jump b55
-b54:
-  call.runtime puts_str(v148)
-  call.runtime errinfo_set(v147)
-  jump b56
-b55:
-  call.runtime errinfo_set(v147)
-  jump b4
-b56:
-  v150 = const 1
-  v151 = const 3
-  v152 = array.len v5
-  v153 = icmp.ult v151, v152
-  br v153, b57(v151), b58
-b57(v154: I64):
-  v162 = array.get v5, v154
-  v163 = icmp.slt v150, v162
-  call.runtime puts_bool(v163)
-  jump b68
-b58:
-  v155 = const 0
-  v156 = isub.wrap v155, v152
-  v157 = isub.wrap v151, v156
-  v158 = icmp.ult v157, v152
-  br v158, b57(v157), b59
-b59:
-  v159 = const 4
-  v160 = const "comparison of Integer with nil failed"
-  v161 = const s20
-  call.runtime raise_kind(v159, v160, v161)
-  jump b61
-b60:
-  unreachable
-b61:
-  v164 = exc.class
-  v165 = const 125
-  v166 = const 2
-  v167 = isub.wrap v164, v165
-  v168 = icmp.ult v167, v166
-  br v168, b62, b63
-b62:
-  v169 = call.runtime exc_take()
-  jump b64
-b63:
-  jump b4
-b64:
-  v170 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v169)
-  site.set s21
-  v171 = call.vtable [11](v169)
-  v172 = exc.pending
-  br v172, b65, b66
-b65:
-  jump b67
-b66:
-  call.runtime puts_str(v171)
-  call.runtime errinfo_set(v170)
-  jump b68
-b67:
-  call.runtime errinfo_set(v170)
-  jump b4
-b68:
-  v173 = const "y"
-  v175 = call.runtime hash_find_obj(v8, v173)
-  v176 = const 0
-  v177 = icmp.sge v175, v176
-  br v177, b69, b70
-b69:
-  v178 = hash.entry v8, v175
-  v179 = entry.value v178
-  jump b72(v179)
-b70:
-  v180 = const 11
-  v181 = const "undefined method '-' for nil"
-  v182 = const s22
-  call.runtime raise_kind(v180, v181, v182)
-  jump b75
-b71:
-  unreachable
-b72(v183: I64):
+b31(v173: I64):
+  v181 = array.get v8, v173 fixnum
+  v182 = const 1
+  v183 = retag v167
   v184 = const 1
-  v186 = isub.ovf v183, v184 else b73
-  call.runtime puts_i64(v186)
-  jump b82
-b73:
-  v185 = const s23
-  call.runtime integer_overflow(v185)
+  v185 = retag v181
+  v186 = const 1
+  v187 = const 0
+  v188 = icmp.ne v186, v187
+  jump b35
+b32:
+  v174 = const 0
+  v175 = isub.wrap v174, v171
+  v176 = isub.wrap v170, v175
+  v177 = icmp.ult v176, v171
+  br v177, b31(v176), b33
+b33:
+  v178 = const 4
+  v179 = const "comparison of Integer with nil failed"
+  v180 = const s8
+  call.runtime raise_kind(v178, v179, v180)
   jump b4
-b74:
+b34:
   unreachable
-b75:
-  v187 = exc.class
-  v188 = const 138
-  v189 = const 1
-  v190 = isub.wrap v187, v188
-  v191 = icmp.ult v190, v189
-  br v191, b76, b77
-b76:
-  v192 = call.runtime exc_take()
-  jump b78
-b77:
-  jump b4
-b78:
-  v193 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v192)
-  site.set s24
-  v194 = call.vtable [11](v192)
-  v195 = exc.pending
-  br v195, b79, b80
-b79:
-  jump b81
-b80:
-  call.runtime puts_str(v194)
-  call.runtime errinfo_set(v193)
-  jump b82
-b81:
-  call.runtime errinfo_set(v193)
-  jump b4
-b82:
-  v196 = const 2
-  v197 = const "y"
-  v199 = call.runtime hash_find_obj(v8, v197)
-  v200 = const 0
-  v201 = icmp.sge v199, v200
-  br v201, b83, b84
-b83:
-  v202 = hash.entry v8, v199
-  v203 = entry.value v202
-  jump b86(v203)
-b84:
-  v204 = const 12
-  v205 = const "nil can't be coerced into Integer"
-  v206 = const s25
-  call.runtime raise_kind(v204, v205, v206)
-  jump b89
-b85:
-  unreachable
-b86(v207: I64):
-  v209 = imul.ovf v196, v207 else b87
-  call.runtime puts_i64(v209)
-  jump b96
-b87:
-  v208 = const s26
-  call.runtime integer_overflow(v208)
-  jump b4
-b88:
-  unreachable
-b89:
-  v210 = exc.class
-  v211 = const 145
+b35:
+  v190 = retag v167
+  v191 = retag v181
+  v192 = icmp.slt v190, v191
+  jump b37(v192)
+b36:
+  v193 = call.runtime int_cmp(v167, v181)
+  v194 = const 0
+  v195 = icmp.slt v193, v194
+  jump b37(v195)
+b37(v189: I8):
+  call.runtime puts_bool(v189)
+  v196 = const 11
+  v197 = retag v196 fixnum
+  v198 = const 5
+  v199 = array.len v8
+  v200 = icmp.ult v198, v199
+  br v200, b38(v198), b39
+b38(v201: I64):
+  v209 = array.get v8, v201 fixnum
+  v210 = const 3
+  v211 = retag v210 fixnum
   v212 = const 1
-  v213 = isub.wrap v210, v211
-  v214 = icmp.ult v213, v212
-  br v214, b90, b91
-b90:
-  v215 = call.runtime exc_take()
-  jump b92
-b91:
-  jump b4
-b92:
-  v216 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v215)
-  site.set s27
-  v217 = call.vtable [11](v215)
-  v218 = exc.pending
-  br v218, b93, b94
-b93:
-  jump b95
-b94:
-  call.runtime puts_str(v217)
-  call.runtime errinfo_set(v216)
-  jump b96
-b95:
-  call.runtime errinfo_set(v216)
-  jump b4
-b96:
-  v219 = const 2
-  v220 = array.len v19
-  v221 = icmp.ult v219, v220
-  br v221, b97(v219), b98
-b97(v222: I64):
-  v230 = array.get v19, v222
-  v231 = const "!"
-  v233 = call.runtime str_concat(v230, v231)
-  call.runtime puts_str(v233)
-  jump b108
-b98:
-  v223 = const 0
-  v224 = isub.wrap v223, v220
-  v225 = isub.wrap v219, v224
-  v226 = icmp.ult v225, v220
-  br v226, b97(v225), b99
-b99:
-  v227 = const 11
-  v228 = const "undefined method '+' for nil"
-  v229 = const s29
-  call.runtime raise_kind(v227, v228, v229)
-  jump b101
-b100:
+  v213 = retag v209
+  v214 = const 1
+  v215 = retag v211
+  v216 = const 1
+  v217 = const 0
+  v218 = icmp.ne v216, v217
+  jump b42
+b39:
+  v202 = const 0
+  v203 = isub.wrap v202, v199
+  v204 = isub.wrap v198, v203
+  v205 = icmp.ult v204, v199
+  br v205, b38(v204), b40
+b40:
+  v206 = const 11
+  v207 = const "undefined method '+' for nil"
+  v208 = const s10
+  call.runtime raise_kind(v206, v207, v208)
+  jump b45
+b41:
   unreachable
-b101:
+b42:
+  v221 = retag v209
+  v222 = retag v211
+  v223 = const 1
+  v224 = ixor v222, v223
+  v225 = iadd.ovf v221, v224 else b43
+  v226 = retag v225 fixnum
+  v227 = const true
+  jump b44(v226, v227)
+b43:
+  v228 = call.runtime int_add(v209, v211)
+  v229 = const 1
+  v230 = retag v228
+  v231 = iand v230, v229
+  v232 = const 0
+  v233 = icmp.ne v231, v232
+  jump b44(v228, v233)
+b44(v219: Tagged, v220: I8):
+  call.runtime puts_int_tagged(v219)
+  jump b49
+b45:
   v234 = exc.class
-  v235 = const 138
+  v235 = const 143
   v236 = const 1
   v237 = isub.wrap v234, v235
   v238 = icmp.ult v237, v236
-  br v238, b102, b103
-b102:
+  br v238, b46, b47
+b46:
   v239 = call.runtime exc_take()
-  jump b104
-b103:
+  jump b48
+b47:
   jump b4
+b48:
+  v240 = call.runtime exc_message(v239)
+  call.runtime puts_str(v240)
+  jump b49
+b49:
+  v241 = const 3
+  v242 = retag v241 fixnum
+  v243 = const -7
+  v244 = retag v243 fixnum
+  v245 = const -4
+  v246 = array.len v8
+  v247 = icmp.ult v245, v246
+  br v247, b50(v245), b51
+b50(v248: I64):
+  v256 = array.get v8, v248 fixnum
+  v257 = const 1
+  v258 = retag v242
+  v259 = const 1
+  v260 = retag v256
+  v261 = const 1
+  v262 = const 0
+  v263 = icmp.ne v261, v262
+  jump b54
+b51:
+  v249 = const 0
+  v250 = isub.wrap v249, v246
+  v251 = isub.wrap v245, v250
+  v252 = icmp.ult v251, v246
+  br v252, b50(v251), b52
+b52:
+  v253 = const 12
+  v254 = const "nil can't be coerced into Integer"
+  v255 = const s12
+  call.runtime raise_kind(v253, v254, v255)
+  jump b57
+b53:
+  unreachable
+b54:
+  v266 = retag v242
+  v267 = retag v256
+  v268 = const 1
+  v269 = ixor v267, v268
+  v270 = iadd.ovf v266, v269 else b55
+  v271 = retag v270 fixnum
+  v272 = const true
+  jump b56(v271, v272)
+b55:
+  v273 = call.runtime int_add(v242, v256)
+  v274 = const 1
+  v275 = retag v273
+  v276 = iand v275, v274
+  v277 = const 0
+  v278 = icmp.ne v276, v277
+  jump b56(v273, v278)
+b56(v264: Tagged, v265: I8):
+  call.runtime puts_int_tagged(v264)
+  jump b64
+b57:
+  v279 = exc.class
+  v280 = const 150
+  v281 = const 1
+  v282 = isub.wrap v279, v280
+  v283 = icmp.ult v282, v281
+  br v283, b58, b59
+b58:
+  v284 = call.runtime exc_take()
+  jump b60
+b59:
+  jump b4
+b60:
+  v285 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v284)
+  site.set s13
+  v286 = call.vtable [11](v284)
+  v287 = exc.pending
+  br v287, b61, b62
+b61:
+  jump b63
+b62:
+  call.runtime puts_str(v286)
+  call.runtime errinfo_set(v285)
+  jump b64
+b63:
+  call.runtime errinfo_set(v285)
+  jump b4
+b64:
+  v288 = const 3
+  v289 = retag v288 fixnum
+  v290 = const 7
+  v291 = retag v290 fixnum
+  v292 = const 3
+  v293 = array.len v8
+  v294 = icmp.ult v292, v293
+  br v294, b65(v292), b66
+b65(v295: I64):
+  v303 = array.get v8, v295 fixnum
+  v304 = const 1
+  v305 = retag v289
+  v306 = const 1
+  v307 = retag v303
+  v308 = const 1
+  v309 = const 0
+  v310 = icmp.ne v308, v309
+  jump b69
+b66:
+  v296 = const 0
+  v297 = isub.wrap v296, v293
+  v298 = isub.wrap v292, v297
+  v299 = icmp.ult v298, v293
+  br v299, b65(v298), b67
+b67:
+  v300 = const 4
+  v301 = const "comparison of Integer with nil failed"
+  v302 = const s15
+  call.runtime raise_kind(v300, v301, v302)
+  jump b72
+b68:
+  unreachable
+b69:
+  v312 = retag v289
+  v313 = retag v303
+  v314 = icmp.slt v312, v313
+  jump b71(v314)
+b70:
+  v315 = call.runtime int_cmp(v289, v303)
+  v316 = const 0
+  v317 = icmp.slt v315, v316
+  jump b71(v317)
+b71(v311: I8):
+  call.runtime puts_bool(v311)
+  jump b79
+b72:
+  v318 = exc.class
+  v319 = const 130
+  v320 = const 2
+  v321 = isub.wrap v318, v319
+  v322 = icmp.ult v321, v320
+  br v322, b73, b74
+b73:
+  v323 = call.runtime exc_take()
+  jump b75
+b74:
+  jump b4
+b75:
+  v324 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v323)
+  site.set s16
+  v325 = call.vtable [11](v323)
+  v326 = exc.pending
+  br v326, b76, b77
+b76:
+  jump b78
+b77:
+  call.runtime puts_str(v325)
+  call.runtime errinfo_set(v324)
+  jump b79
+b78:
+  call.runtime errinfo_set(v324)
+  jump b4
+b79:
+  v327 = const "y"
+  v329 = call.runtime hash_find_obj(v11, v327)
+  v330 = const 0
+  v331 = icmp.sge v329, v330
+  br v331, b80, b81
+b80:
+  v332 = hash.entry v11, v329
+  v333 = entry.value v332
+  jump b83(v333)
+b81:
+  v334 = const 11
+  v335 = const "undefined method '-' for nil"
+  v336 = const s17
+  call.runtime raise_kind(v334, v335, v336)
+  jump b87
+b82:
+  unreachable
+b83(v337: Tagged):
+  v338 = const 3
+  v339 = retag v338 fixnum
+  v340 = const 1
+  v341 = retag v337
+  v342 = iand v341, v340
+  v343 = retag v339
+  v344 = iand v343, v342
+  v345 = const 0
+  v346 = icmp.ne v344, v345
+  br v346, b84, b85
+b84:
+  v349 = retag v337
+  v350 = retag v339
+  v351 = const 1
+  v352 = ixor v350, v351
+  v353 = isub.ovf v349, v352 else b85
+  v354 = retag v353
+  v355 = const true
+  jump b86(v354, v355)
+b85:
+  v356 = call.runtime int_sub(v337, v339)
+  v357 = const 1
+  v358 = retag v356
+  v359 = iand v358, v357
+  v360 = const 0
+  v361 = icmp.ne v359, v360
+  jump b86(v356, v361)
+b86(v347: Tagged, v348: I8):
+  call.runtime puts_int_tagged(v347)
+  jump b94
+b87:
+  v362 = exc.class
+  v363 = const 143
+  v364 = const 1
+  v365 = isub.wrap v362, v363
+  v366 = icmp.ult v365, v364
+  br v366, b88, b89
+b88:
+  v367 = call.runtime exc_take()
+  jump b90
+b89:
+  jump b4
+b90:
+  v368 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v367)
+  site.set s18
+  v369 = call.vtable [11](v367)
+  v370 = exc.pending
+  br v370, b91, b92
+b91:
+  jump b93
+b92:
+  call.runtime puts_str(v369)
+  call.runtime errinfo_set(v368)
+  jump b94
+b93:
+  call.runtime errinfo_set(v368)
+  jump b4
+b94:
+  v371 = const 5
+  v372 = retag v371 fixnum
+  v373 = const "y"
+  v375 = call.runtime hash_find_obj(v11, v373)
+  v376 = const 0
+  v377 = icmp.sge v375, v376
+  br v377, b95, b96
+b95:
+  v378 = hash.entry v11, v375
+  v379 = entry.value v378
+  jump b98(v379)
+b96:
+  v380 = const 12
+  v381 = const "nil can't be coerced into Integer"
+  v382 = const s19
+  call.runtime raise_kind(v380, v381, v382)
+  jump b102
+b97:
+  unreachable
+b98(v383: Tagged):
+  v384 = const 1
+  v385 = retag v372
+  v386 = iand v385, v384
+  v387 = retag v383
+  v388 = iand v387, v386
+  v389 = const 0
+  v390 = icmp.ne v388, v389
+  br v390, b99, b100
+b99:
+  v393 = retag v372
+  v394 = retag v383
+  v395 = const 1
+  v396 = ixor v394, v395
+  v397 = isar v393, v395
+  v398 = imul.ovf v397, v396 else b100
+  v399 = ior v398, v395
+  v400 = retag v399 fixnum
+  v401 = const true
+  jump b101(v400, v401)
+b100:
+  v402 = call.runtime int_mul(v372, v383)
+  v403 = const 1
+  v404 = retag v402
+  v405 = iand v404, v403
+  v406 = const 0
+  v407 = icmp.ne v405, v406
+  jump b101(v402, v407)
+b101(v391: Tagged, v392: I8):
+  call.runtime puts_int_tagged(v391)
+  jump b109
+b102:
+  v408 = exc.class
+  v409 = const 150
+  v410 = const 1
+  v411 = isub.wrap v408, v409
+  v412 = icmp.ult v411, v410
+  br v412, b103, b104
+b103:
+  v413 = call.runtime exc_take()
+  jump b105
 b104:
-  v240 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v239)
-  site.set s30
-  v241 = call.vtable [11](v239)
-  v242 = exc.pending
-  br v242, b105, b106
+  jump b4
 b105:
-  jump b107
+  v414 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v413)
+  site.set s20
+  v415 = call.vtable [11](v413)
+  v416 = exc.pending
+  br v416, b106, b107
 b106:
-  call.runtime puts_str(v241)
-  call.runtime errinfo_set(v240)
   jump b108
 b107:
-  call.runtime errinfo_set(v240)
-  jump b4
+  call.runtime puts_str(v415)
+  call.runtime errinfo_set(v414)
+  jump b109
 b108:
-  v243 = const 1.5
-  v244 = const 0
-  v245 = array.len v5
-  v246 = icmp.ult v244, v245
-  br v246, b109(v244), b110
-b109(v247: I64):
-  v255 = array.get v5, v247
-  v256 = itof v255
-  v257 = fadd v243, v256
-  call.runtime puts_f64(v257)
-  v258 = const "x"
-  v260 = const 5
-  v261 = array.len v19
-  v262 = icmp.ult v260, v261
-  br v262, b113(v260), b114
-b110:
-  v248 = const 0
-  v249 = isub.wrap v248, v245
-  v250 = isub.wrap v244, v249
-  v251 = icmp.ult v250, v245
-  br v251, b109(v250), b111
-b111:
-  v252 = const 12
-  v253 = const "nil can't be coerced into Float"
-  v254 = const s32
-  call.runtime raise_kind(v252, v253, v254)
+  call.runtime errinfo_set(v414)
   jump b4
+b109:
+  v417 = const 5
+  v418 = retag v417 fixnum
+  v419 = const 2
+  v420 = array.len v23
+  v421 = icmp.ult v419, v420
+  br v421, b110(v419), b111
+b110(v422: I64):
+  v430 = array.get v23, v422
+  v431 = const "!"
+  v433 = call.runtime str_concat(v430, v431)
+  call.runtime puts_str(v433)
+  jump b121
+b111:
+  v423 = const 0
+  v424 = isub.wrap v423, v420
+  v425 = isub.wrap v419, v424
+  v426 = icmp.ult v425, v420
+  br v426, b110(v425), b112
 b112:
+  v427 = const 11
+  v428 = const "undefined method '+' for nil"
+  v429 = const s22
+  call.runtime raise_kind(v427, v428, v429)
+  jump b114
+b113:
   unreachable
-b113(v263: I64):
-  v271 = array.get v19, v263
-  v272 = call.runtime str_concat(v258, v271)
-  call.runtime puts_str(v272)
-  jump b124
 b114:
-  v264 = const 0
-  v265 = isub.wrap v264, v261
-  v266 = isub.wrap v260, v265
-  v267 = icmp.ult v266, v261
-  br v267, b113(v266), b115
+  v434 = exc.class
+  v435 = const 143
+  v436 = const 1
+  v437 = isub.wrap v434, v435
+  v438 = icmp.ult v437, v436
+  br v438, b115, b116
 b115:
-  v268 = const 12
-  v269 = const "no implicit conversion of nil into String"
-  v270 = const s34
-  call.runtime raise_kind(v268, v269, v270)
+  v439 = call.runtime exc_take()
   jump b117
 b116:
-  unreachable
+  jump b4
 b117:
-  v273 = exc.class
-  v274 = const 145
-  v275 = const 1
-  v276 = isub.wrap v273, v274
-  v277 = icmp.ult v276, v275
-  br v277, b118, b119
+  v440 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v439)
+  site.set s23
+  v441 = call.vtable [11](v439)
+  v442 = exc.pending
+  br v442, b118, b119
 b118:
-  v278 = call.runtime exc_take()
   jump b120
 b119:
-  jump b4
+  call.runtime puts_str(v441)
+  call.runtime errinfo_set(v440)
+  jump b121
 b120:
-  v279 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v278)
-  site.set s35
-  v280 = call.vtable [11](v278)
-  v281 = exc.pending
-  br v281, b121, b122
-b121:
-  jump b123
-b122:
-  call.runtime puts_str(v280)
-  call.runtime errinfo_set(v279)
-  jump b124
-b123:
-  call.runtime errinfo_set(v279)
+  call.runtime errinfo_set(v440)
   jump b4
+b121:
+  v443 = const 1.5
+  v444 = const 1
+  v445 = retag v444 fixnum
+  v446 = const 0
+  v447 = array.len v8
+  v448 = icmp.ult v446, v447
+  br v448, b122(v446), b123
+b122(v449: I64):
+  v457 = array.get v8, v449 fixnum
+  v458 = const 1
+  v459 = retag v457
+  v460 = const 1
+  v461 = const 0
+  v462 = icmp.ne v460, v461
+  jump b126
+b123:
+  v450 = const 0
+  v451 = isub.wrap v450, v447
+  v452 = isub.wrap v446, v451
+  v453 = icmp.ult v452, v447
+  br v453, b122(v452), b124
 b124:
+  v454 = const 12
+  v455 = const "nil can't be coerced into Float"
+  v456 = const s25
+  call.runtime raise_kind(v454, v455, v456)
+  jump b4
+b125:
+  unreachable
+b126:
+  v464 = unbox.int v457
+  v465 = itof v464
+  jump b128(v465)
+b127:
+  v466 = call.runtime int_to_f(v457)
+  jump b128(v466)
+b128(v463: F64):
+  v467 = fadd v443, v463
+  call.runtime puts_f64(v467)
+  v468 = const "x"
+  v470 = const 11
+  v471 = retag v470 fixnum
+  v472 = const 5
+  v473 = array.len v23
+  v474 = icmp.ult v472, v473
+  br v474, b129(v472), b130
+b129(v475: I64):
+  v483 = array.get v23, v475
+  v484 = call.runtime str_concat(v468, v483)
+  call.runtime puts_str(v484)
+  jump b140
+b130:
+  v476 = const 0
+  v477 = isub.wrap v476, v473
+  v478 = isub.wrap v472, v477
+  v479 = icmp.ult v478, v473
+  br v479, b129(v478), b131
+b131:
+  v480 = const 12
+  v481 = const "no implicit conversion of nil into String"
+  v482 = const s27
+  call.runtime raise_kind(v480, v481, v482)
+  jump b133
+b132:
+  unreachable
+b133:
+  v485 = exc.class
+  v486 = const 150
+  v487 = const 1
+  v488 = isub.wrap v485, v486
+  v489 = icmp.ult v488, v487
+  br v489, b134, b135
+b134:
+  v490 = call.runtime exc_take()
+  jump b136
+b135:
+  jump b4
+b136:
+  v491 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v490)
+  site.set s28
+  v492 = call.vtable [11](v490)
+  v493 = exc.pending
+  br v493, b137, b138
+b137:
+  jump b139
+b138:
+  call.runtime puts_str(v492)
+  call.runtime errinfo_set(v491)
+  jump b140
+b139:
+  call.runtime errinfo_set(v491)
+  jump b4
+b140:
   ret
 s0: tests/programs/element_as_value.rb:4 Array#[] < tests/programs/element_as_value.rb:4 <main>
 s1: tests/programs/element_as_value.rb:4 <main>
-s2: tests/programs/element_as_value.rb:4 Integer#+ < tests/programs/element_as_value.rb:4 <main>
-s3: tests/programs/element_as_value.rb:5 Array#[] < tests/programs/element_as_value.rb:5 <main>
-s4: tests/programs/element_as_value.rb:5 <main>
-s5: tests/programs/element_as_value.rb:5 Integer#+ < tests/programs/element_as_value.rb:5 <main>
-s6: tests/programs/element_as_value.rb:6 Hash#[] < tests/programs/element_as_value.rb:6 <main>
-s7: tests/programs/element_as_value.rb:6 Integer#* < tests/programs/element_as_value.rb:6 <main>
-s8: tests/programs/element_as_value.rb:7 Array#[] < tests/programs/element_as_value.rb:7 <main>
-s9: tests/programs/element_as_value.rb:7 <main>
-s10: tests/programs/element_as_value.rb:8 Array#[] < tests/programs/element_as_value.rb:8 <main>
-s11: tests/programs/element_as_value.rb:8 <main>
-s12: tests/programs/element_as_value.rb:10 Array#[] < tests/programs/element_as_value.rb:10 <main>
-s13: tests/programs/element_as_value.rb:10 <main>
-s14: tests/programs/element_as_value.rb:10 Integer#+ < tests/programs/element_as_value.rb:10 <main>
-s15: tests/programs/element_as_value.rb:15 Array#[] < tests/programs/element_as_value.rb:15 <main>
-s16: tests/programs/element_as_value.rb:15 <main>
-s17: tests/programs/element_as_value.rb:15 Integer#+ < tests/programs/element_as_value.rb:15 <main>
-s18: tests/programs/element_as_value.rb:17 <main>
-s19: tests/programs/element_as_value.rb:20 Array#[] < tests/programs/element_as_value.rb:20 <main>
-s20: tests/programs/element_as_value.rb:20 <main>
-s21: tests/programs/element_as_value.rb:22 <main>
-s22: tests/programs/element_as_value.rb:25 Hash#[] < tests/programs/element_as_value.rb:25 <main>
-s23: tests/programs/element_as_value.rb:25 Integer#- < tests/programs/element_as_value.rb:25 <main>
-s24: tests/programs/element_as_value.rb:27 <main>
-s25: tests/programs/element_as_value.rb:30 Hash#[] < tests/programs/element_as_value.rb:30 <main>
-s26: tests/programs/element_as_value.rb:30 Integer#* < tests/programs/element_as_value.rb:30 <main>
-s27: tests/programs/element_as_value.rb:32 <main>
-s28: tests/programs/element_as_value.rb:35 Array#[] < tests/programs/element_as_value.rb:35 <main>
-s29: tests/programs/element_as_value.rb:35 <main>
-s30: tests/programs/element_as_value.rb:37 <main>
-s31: tests/programs/element_as_value.rb:39 Array#[] < tests/programs/element_as_value.rb:39 <main>
-s32: tests/programs/element_as_value.rb:39 <main>
-s33: tests/programs/element_as_value.rb:41 Array#[] < tests/programs/element_as_value.rb:41 <main>
-s34: tests/programs/element_as_value.rb:41 <main>
-s35: tests/programs/element_as_value.rb:43 <main>
+s2: tests/programs/element_as_value.rb:5 Array#[] < tests/programs/element_as_value.rb:5 <main>
+s3: tests/programs/element_as_value.rb:5 <main>
+s4: tests/programs/element_as_value.rb:6 Hash#[] < tests/programs/element_as_value.rb:6 <main>
+s5: tests/programs/element_as_value.rb:7 Array#[] < tests/programs/element_as_value.rb:7 <main>
+s6: tests/programs/element_as_value.rb:7 <main>
+s7: tests/programs/element_as_value.rb:8 Array#[] < tests/programs/element_as_value.rb:8 <main>
+s8: tests/programs/element_as_value.rb:8 <main>
+s9: tests/programs/element_as_value.rb:10 Array#[] < tests/programs/element_as_value.rb:10 <main>
+s10: tests/programs/element_as_value.rb:10 <main>
+s11: tests/programs/element_as_value.rb:15 Array#[] < tests/programs/element_as_value.rb:15 <main>
+s12: tests/programs/element_as_value.rb:15 <main>
+s13: tests/programs/element_as_value.rb:17 <main>
+s14: tests/programs/element_as_value.rb:20 Array#[] < tests/programs/element_as_value.rb:20 <main>
+s15: tests/programs/element_as_value.rb:20 <main>
+s16: tests/programs/element_as_value.rb:22 <main>
+s17: tests/programs/element_as_value.rb:25 Hash#[] < tests/programs/element_as_value.rb:25 <main>
+s18: tests/programs/element_as_value.rb:27 <main>
+s19: tests/programs/element_as_value.rb:30 Hash#[] < tests/programs/element_as_value.rb:30 <main>
+s20: tests/programs/element_as_value.rb:32 <main>
+s21: tests/programs/element_as_value.rb:35 Array#[] < tests/programs/element_as_value.rb:35 <main>
+s22: tests/programs/element_as_value.rb:35 <main>
+s23: tests/programs/element_as_value.rb:37 <main>
+s24: tests/programs/element_as_value.rb:39 Array#[] < tests/programs/element_as_value.rb:39 <main>
+s25: tests/programs/element_as_value.rb:39 <main>
+s26: tests/programs/element_as_value.rb:41 Array#[] < tests/programs/element_as_value.rb:41 <main>
+s27: tests/programs/element_as_value.rb:41 <main>
+s28: tests/programs/element_as_value.rb:43 <main>
 }
 extern fn Exception#message(Ptr) -> Ptr

@@ -1,22 +1,24 @@
 fn main {
 b0:
-  v0 = const 3
-  v1 = const "ab"
-  v2 = call.runtime str_lit(v1)
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const "ab"
+  v3 = call.runtime str_lit(v2)
   site.set s0
-  v3 = call f1(v0, v2)
-  v4 = exc.pending
-  br v4, b1, b2
+  v4 = call f1(v1, v3)
+  v5 = exc.pending
+  br v5, b1, b2
 b1:
   jump b3
 b2:
-  call.runtime puts_str(v3)
-  v5 = call.runtime str_length(v3)
-  call.runtime puts_i64(v5)
-  v6 = call.runtime str_frozen(v3)
-  call.runtime puts_bool(v6)
+  call.runtime puts_str(v4)
+  v6 = call.runtime str_length(v4)
+  v7 = box.int v6 fixnum
+  call.runtime puts_int_tagged(v7)
+  v8 = call.runtime str_frozen(v4)
+  call.runtime puts_bool(v8)
   site.set s1
-  v7 = call f2()
+  v9 = call f2()
   jump b5
 b3:
   ret
@@ -24,378 +26,393 @@ b4:
   jump b3
 b5:
   site.set s2
-  v9 = call f2()
+  v11 = call f2()
   jump b7
 b6:
   jump b3
 b7:
-  v11 = const "!"
-  v13 = const s3
-  call.runtime str_append(v7, v11, v13)
-  v14 = exc.pending
-  br v14, b8, b9
+  v13 = const "!"
+  v15 = const s3
+  call.runtime str_append(v9, v13, v15)
+  v16 = exc.pending
+  br v16, b8, b9
 b8:
   jump b3
 b9:
-  call.runtime puts_str(v7)
   call.runtime puts_str(v9)
-  v15 = const "x"
-  v16 = call.runtime str_lit(v15)
-  v17 = const "y"
-  v19 = const s4
-  call.runtime str_append(v16, v17, v19)
-  v20 = exc.pending
-  br v20, b10, b11
+  call.runtime puts_str(v11)
+  v17 = const "x"
+  v18 = call.runtime str_lit(v17)
+  v19 = const "y"
+  v21 = const s4
+  call.runtime str_append(v18, v19, v21)
+  v22 = exc.pending
+  br v22, b10, b11
 b10:
   jump b3
 b11:
-  v21 = const "z"
-  v23 = const s4
-  call.runtime str_append(v16, v21, v23)
-  v24 = exc.pending
-  br v24, b12, b13
+  v23 = const "z"
+  v25 = const s4
+  call.runtime str_append(v18, v23, v25)
+  v26 = exc.pending
+  br v26, b12, b13
 b12:
   jump b3
 b13:
-  call.runtime puts_str(v16)
-  v25 = const ""
-  v27 = call.runtime str_uplus(v25)
-  v28 = const 104
-  v29 = const s5
-  call.runtime str_append_cp(v27, v28, v29)
-  v30 = exc.pending
-  br v30, b14, b15
+  call.runtime puts_str(v18)
+  v27 = const ""
+  v29 = call.runtime str_uplus(v27)
+  v30 = const 209
+  v31 = retag v30 fixnum
+  v32 = const 104
+  v33 = const s5
+  call.runtime str_append_cp(v29, v32, v33)
+  v34 = exc.pending
+  br v34, b14, b15
 b14:
   jump b3
 b15:
-  v31 = const 105
-  v32 = const s5
-  call.runtime str_append_cp(v27, v31, v32)
-  v33 = exc.pending
-  br v33, b16, b17
+  v35 = const 211
+  v36 = retag v35 fixnum
+  v37 = const 105
+  v38 = const s5
+  call.runtime str_append_cp(v29, v37, v38)
+  v39 = exc.pending
+  br v39, b16, b17
 b16:
   jump b3
 b17:
-  v34 = const 33
-  v35 = const s5
-  call.runtime str_append_cp(v27, v34, v35)
-  v36 = exc.pending
-  br v36, b18, b19
+  v40 = const 67
+  v41 = retag v40 fixnum
+  v42 = const 33
+  v43 = const s5
+  call.runtime str_append_cp(v29, v42, v43)
+  v44 = exc.pending
+  br v44, b18, b19
 b18:
   jump b3
 b19:
-  call.runtime puts_str(v27)
-  v37 = const s6
-  call.runtime str_append(v27, v27, v37)
-  v38 = exc.pending
-  br v38, b20, b21
+  call.runtime puts_str(v29)
+  v45 = const s6
+  call.runtime str_append(v29, v29, v45)
+  v46 = exc.pending
+  br v46, b20, b21
 b20:
   jump b3
 b21:
-  call.runtime puts_str(v27)
-  v39 = const "lit"
-  v40 = call.runtime str_lit(v39)
-  v41 = call.runtime str_frozen(v40)
-  call.runtime puts_bool(v41)
-  v42 = const "lit"
-  v44 = call.runtime str_uplus(v42)
-  v45 = call.runtime str_frozen(v44)
-  call.runtime puts_bool(v45)
-  v46 = const "lit"
-  v48 = call.runtime str_uminus(v46)
+  call.runtime puts_str(v29)
+  v47 = const "lit"
+  v48 = call.runtime str_lit(v47)
   v49 = call.runtime str_frozen(v48)
   call.runtime puts_bool(v49)
   v50 = const "lit"
-  v52 = call.runtime str_dup(v50)
+  v52 = call.runtime str_uplus(v50)
   v53 = call.runtime str_frozen(v52)
   call.runtime puts_bool(v53)
-  v54 = const :"sym"
-  v55 = call.runtime sym_to_s(v54)
-  v56 = call.runtime str_frozen(v55)
-  call.runtime puts_bool(v56)
-  v57 = const "lit"
-  v58 = call.runtime str_lit(v57)
-  call.runtime str_freeze(v58)
-  v59 = call.runtime str_frozen(v58)
-  call.runtime puts_bool(v59)
-  v60 = const "q"
-  v62 = call.runtime str_dup(v60)
-  v63 = const "r"
-  v65 = const s7
-  call.runtime str_append(v62, v63, v65)
-  v66 = exc.pending
-  br v66, b22, b23
+  v54 = const "lit"
+  v56 = call.runtime str_uminus(v54)
+  v57 = call.runtime str_frozen(v56)
+  call.runtime puts_bool(v57)
+  v58 = const "lit"
+  v60 = call.runtime str_dup(v58)
+  v61 = call.runtime str_frozen(v60)
+  call.runtime puts_bool(v61)
+  v62 = const :"sym"
+  v63 = call.runtime sym_to_s(v62)
+  v64 = call.runtime str_frozen(v63)
+  call.runtime puts_bool(v64)
+  v65 = const "lit"
+  v66 = call.runtime str_lit(v65)
+  call.runtime str_freeze(v66)
+  v67 = call.runtime str_frozen(v66)
+  call.runtime puts_bool(v67)
+  v68 = const "q"
+  v70 = call.runtime str_dup(v68)
+  v71 = const "r"
+  v73 = const s7
+  call.runtime str_append(v70, v71, v73)
+  v74 = exc.pending
+  br v74, b22, b23
 b22:
   jump b3
 b23:
-  call.runtime puts_str(v60)
-  call.runtime puts_str(v62)
-  v67 = const "ab"
-  v69 = const 0
-  v70 = call.runtime str_at(v67, v69)
-  v71 = call.runtime str_lit(v70)
-  v72 = isnil v71
-  br v72, b24, b25
+  call.runtime puts_str(v68)
+  call.runtime puts_str(v70)
+  v75 = const "ab"
+  v77 = const 1
+  v78 = retag v77 fixnum
+  v79 = const 0
+  v80 = call.runtime str_at(v75, v79)
+  v81 = call.runtime str_lit(v80)
+  v82 = isnil v81
+  br v82, b24, b25
 b24:
-  v73 = const 11
-  v74 = const "undefined method '<<' for nil"
-  v75 = const s8
-  call.runtime raise_kind(v73, v74, v75)
+  v83 = const 11
+  v84 = const "undefined method '<<' for nil"
+  v85 = const s8
+  call.runtime raise_kind(v83, v84, v85)
   jump b3
 b25:
-  v76 = const "!"
-  v78 = const s8
-  call.runtime str_append(v71, v76, v78)
-  v79 = exc.pending
-  br v79, b27, b28
+  v86 = const "!"
+  v88 = const s8
+  call.runtime str_append(v81, v86, v88)
+  v89 = exc.pending
+  br v89, b27, b28
 b26:
   unreachable
 b27:
   jump b3
 b28:
-  v80 = box.ptr v71
-  call.runtime puts_tagged(v80)
-  call.runtime puts_str(v67)
-  v81 = const 0
-  v82 = const 131072
-  v83 = call.runtime hash_new(v81, v82)
-  v84 = const "key"
-  v86 = call.runtime str_uplus(v84)
-  v87 = const 1
-  v88 = call.runtime hash_insert_str(v83, v86)
-  v89 = hash.entry v83, v88
-  entry.setvalue v89, v87
-  v90 = const "2"
-  v92 = const s9
-  call.runtime str_append(v86, v90, v92)
-  v93 = exc.pending
-  br v93, b29, b30
+  v90 = box.ptr v81
+  call.runtime puts_tagged(v90)
+  call.runtime puts_str(v75)
+  v91 = const 0
+  v92 = const 132352
+  v93 = call.runtime hash_new(v91, v92)
+  v94 = const "key"
+  v96 = call.runtime str_uplus(v94)
+  v97 = const 3
+  v98 = retag v97 fixnum
+  v99 = call.runtime hash_insert_str(v93, v96)
+  v100 = hash.entry v93, v99
+  entry.setvalue v100, v98
+  v101 = const "2"
+  v103 = const s9
+  call.runtime str_append(v96, v101, v103)
+  v104 = exc.pending
+  br v104, b29, b30
 b29:
   jump b3
 b30:
-  v94 = const "key"
-  v96 = call.runtime hash_find_obj(v83, v94)
-  v97 = const 0
-  v98 = icmp.sge v96, v97
-  br v98, b31, b32
+  v105 = const "key"
+  v107 = call.runtime hash_find_obj(v93, v105)
+  v108 = const 0
+  v109 = icmp.sge v107, v108
+  br v109, b31, b32
 b31:
-  v99 = hash.entry v83, v96
-  v100 = entry.value v99
-  v101 = box.int v100
-  jump b33(v101)
+  v110 = hash.entry v93, v107
+  v111 = entry.value v110
+  jump b33(v111)
 b32:
-  v102 = const nil
-  jump b33(v102)
-b33(v103: Tagged):
-  call.runtime puts_tagged(v103)
-  v104 = const 2
-  v105 = call.runtime hash_keys(v83, v104)
-  v106 = const 0
-  jump b34(v106)
-b34(v107: I64):
-  v108 = array.len v105
-  v109 = icmp.slt v107, v108
-  br v109, b35, b36
-b35:
-  v110 = array.get v105, v107
-  v111 = call.runtime str_frozen(v110)
-  call.runtime puts_bool(v111)
-  v112 = const 1
-  v113 = iadd.nsw v107, v112
-  jump b34(v113)
-b36:
+  v112 = const nil
+  jump b33(v112)
+b33(v113: Tagged):
+  call.runtime puts_tagged(v113)
   v114 = const 2
-  v115 = call.runtime hash_keys(v83, v114)
-  v116 = array.len v115
-  call.runtime puts_i64(v116)
-  call.runtime puts_str(v86)
-  v117 = const "frozen"
-  v118 = call.runtime str_lit(v117)
-  call.runtime str_freeze(v118)
-  v119 = const "x"
-  v121 = const s10
-  call.runtime str_append(v118, v119, v121)
-  v122 = exc.pending
-  br v122, b37, b38
+  v115 = call.runtime hash_keys(v93, v114)
+  v116 = const 0
+  jump b34(v116)
+b34(v117: I64):
+  v118 = array.len v115
+  v119 = icmp.slt v117, v118
+  br v119, b35, b36
+b35:
+  v120 = array.get v115, v117
+  v121 = call.runtime str_frozen(v120)
+  call.runtime puts_bool(v121)
+  v122 = const 1
+  v123 = iadd.nsw v117, v122 nuw
+  jump b34(v123)
+b36:
+  v124 = const 2
+  v125 = call.runtime hash_keys(v93, v124)
+  v126 = array.len v125
+  v127 = box.int v126 fixnum
+  call.runtime puts_int_tagged(v127)
+  call.runtime puts_str(v96)
+  v128 = const "frozen"
+  v129 = call.runtime str_lit(v128)
+  call.runtime str_freeze(v129)
+  v130 = const "x"
+  v132 = const s10
+  call.runtime str_append(v129, v130, v132)
+  v133 = exc.pending
+  br v133, b37, b38
 b37:
   jump b39
 b38:
   jump b43
 b39:
-  v123 = exc.class
-  v124 = const 143
-  v125 = const 1
-  v126 = isub.wrap v123, v124
-  v127 = icmp.ult v126, v125
-  br v127, b40, b41
+  v134 = exc.class
+  v135 = const 148
+  v136 = const 1
+  v137 = isub.wrap v134, v135
+  v138 = icmp.ult v137, v136
+  br v138, b40, b41
 b40:
-  v128 = call.runtime exc_take()
+  v139 = call.runtime exc_take()
   jump b42
 b41:
   jump b3
 b42:
-  v129 = call.runtime exc_message(v128)
-  call.runtime puts_str(v129)
+  v140 = call.runtime exc_message(v139)
+  call.runtime puts_str(v140)
   jump b43
 b43:
-  v130 = const 120
-  v131 = const s11
-  call.runtime str_append_cp(v118, v130, v131)
-  v132 = exc.pending
-  br v132, b44, b45
+  v141 = const 241
+  v142 = retag v141 fixnum
+  v143 = const 120
+  v144 = const s11
+  call.runtime str_append_cp(v129, v143, v144)
+  v145 = exc.pending
+  br v145, b44, b45
 b44:
   jump b46
 b45:
   jump b50
 b46:
-  v133 = exc.class
-  v134 = const 142
-  v135 = const 2
-  v136 = isub.wrap v133, v134
-  v137 = icmp.ult v136, v135
-  br v137, b47, b48
+  v146 = exc.class
+  v147 = const 147
+  v148 = const 2
+  v149 = isub.wrap v146, v147
+  v150 = icmp.ult v149, v148
+  br v150, b47, b48
 b47:
-  v138 = call.runtime exc_take()
+  v151 = call.runtime exc_take()
   jump b49
 b48:
   jump b3
 b49:
-  v139 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v138)
-  v140 = class.of v138
-  call.runtime puts_class(v140)
-  call.runtime errinfo_set(v139)
+  v152 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v151)
+  v153 = class.of v151
+  call.runtime puts_class(v153)
+  call.runtime errinfo_set(v152)
   jump b50
 b50:
-  v141 = const ""
-  v143 = call.runtime str_uplus(v141)
-  v144 = const -1
-  v145 = const s12
-  call.runtime str_append_cp(v143, v144, v145)
-  v146 = exc.pending
-  br v146, b51, b52
+  v154 = const ""
+  v156 = call.runtime str_uplus(v154)
+  v157 = const -1
+  v158 = retag v157 fixnum
+  v159 = const -1
+  v160 = const s12
+  call.runtime str_append_cp(v156, v159, v160)
+  v161 = exc.pending
+  br v161, b51, b52
 b51:
   jump b53
 b52:
   jump b60
 b53:
-  v147 = exc.class
-  v148 = const 139
-  v149 = const 2
-  v150 = isub.wrap v147, v148
-  v151 = icmp.ult v150, v149
-  br v151, b54, b55
+  v162 = exc.class
+  v163 = const 144
+  v164 = const 2
+  v165 = isub.wrap v162, v163
+  v166 = icmp.ult v165, v164
+  br v166, b54, b55
 b54:
-  v152 = call.runtime exc_take()
+  v167 = call.runtime exc_take()
   jump b56
 b55:
   jump b3
 b56:
-  v153 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v152)
+  v168 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v167)
   site.set s13
-  v154 = call.vtable [11](v152)
-  v155 = exc.pending
-  br v155, b57, b58
+  v169 = call.vtable [11](v167)
+  v170 = exc.pending
+  br v170, b57, b58
 b57:
   jump b59
 b58:
-  call.runtime puts_str(v154)
-  call.runtime errinfo_set(v153)
+  call.runtime puts_str(v169)
+  call.runtime errinfo_set(v168)
   jump b60
 b59:
-  call.runtime errinfo_set(v153)
+  call.runtime errinfo_set(v168)
   jump b3
 b60:
-  v156 = const ""
-  v158 = call.runtime str_uplus(v156)
-  v159 = const 55296
-  v160 = const s14
-  call.runtime str_append_cp(v158, v159, v160)
-  v161 = exc.pending
-  br v161, b61, b62
+  v171 = const ""
+  v173 = call.runtime str_uplus(v171)
+  v174 = const 110593
+  v175 = retag v174 fixnum
+  v176 = const 55296
+  v177 = const s14
+  call.runtime str_append_cp(v173, v176, v177)
+  v178 = exc.pending
+  br v178, b61, b62
 b61:
   jump b63
 b62:
   jump b70
 b63:
-  v162 = exc.class
-  v163 = const 139
-  v164 = const 2
-  v165 = isub.wrap v162, v163
-  v166 = icmp.ult v165, v164
-  br v166, b64, b65
+  v179 = exc.class
+  v180 = const 144
+  v181 = const 2
+  v182 = isub.wrap v179, v180
+  v183 = icmp.ult v182, v181
+  br v183, b64, b65
 b64:
-  v167 = call.runtime exc_take()
+  v184 = call.runtime exc_take()
   jump b66
 b65:
   jump b3
 b66:
-  v168 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v167)
+  v185 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v184)
   site.set s15
-  v169 = call.vtable [11](v167)
-  v170 = exc.pending
-  br v170, b67, b68
+  v186 = call.vtable [11](v184)
+  v187 = exc.pending
+  br v187, b67, b68
 b67:
   jump b69
 b68:
-  call.runtime puts_str(v169)
-  call.runtime errinfo_set(v168)
+  call.runtime puts_str(v186)
+  call.runtime errinfo_set(v185)
   jump b70
 b69:
-  call.runtime errinfo_set(v168)
+  call.runtime errinfo_set(v185)
   jump b3
 b70:
-  v171 = call.runtime str_dup(v3)
-  v172 = call.runtime str_frozen(v171)
-  call.runtime puts_bool(v172)
-  v173 = const "bad"
-  v175 = const 1
-  v176 = const 40
-  v177 = const 125
-  v178 = const class [0, 1, 2]
-  v179 = call.runtime alloc(v176, v177, v178)
-  ivar.set v179, 16, v173
-  v180 = const s16
-  call.runtime raise_object(v179, v180)
+  v188 = call.runtime str_dup(v4)
+  v189 = call.runtime str_frozen(v188)
+  call.runtime puts_bool(v189)
+  v190 = const "bad"
+  v192 = const 1
+  v193 = const 40
+  v194 = const 130
+  v195 = const class [0, 1, 2]
+  v196 = call.runtime alloc(v193, v194, v195)
+  ivar.set v196, 16, v190
+  v197 = const s16
+  call.runtime raise_object(v196, v197)
   jump b73
 b71:
   unreachable
 b72:
   unreachable
 b73:
-  v181 = exc.class
-  v182 = const 125
-  v183 = const 2
-  v184 = isub.wrap v181, v182
-  v185 = icmp.ult v184, v183
-  br v185, b74, b75
+  v198 = exc.class
+  v199 = const 130
+  v200 = const 2
+  v201 = isub.wrap v198, v199
+  v202 = icmp.ult v201, v200
+  br v202, b74, b75
 b74:
-  v186 = call.runtime exc_take()
+  v203 = call.runtime exc_take()
   jump b76
 b75:
   jump b3
 b76:
-  v187 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v186)
-  v188 = call.runtime exc_message(v186)
-  v189 = call.runtime str_frozen(v188)
-  call.runtime puts_bool(v189)
-  v190 = const "!"
-  v192 = const s17
-  call.runtime str_append(v188, v190, v192)
-  v193 = exc.pending
-  br v193, b77, b78
+  v204 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v203)
+  v205 = call.runtime exc_message(v203)
+  v206 = call.runtime str_frozen(v205)
+  call.runtime puts_bool(v206)
+  v207 = const "!"
+  v209 = const s17
+  call.runtime str_append(v205, v207, v209)
+  v210 = exc.pending
+  br v210, b77, b78
 b77:
   jump b79
 b78:
-  v194 = call.runtime exc_message(v186)
-  call.runtime puts_str(v194)
-  call.runtime errinfo_set(v187)
+  v211 = call.runtime exc_message(v203)
+  call.runtime puts_str(v211)
+  call.runtime errinfo_set(v204)
   jump b80
 b79:
-  call.runtime errinfo_set(v187)
+  call.runtime errinfo_set(v204)
   jump b3
 b80:
   ret
@@ -419,38 +436,82 @@ s16: tests/programs/string_mutation.rb:88 <main> (highlighted)
 s17: tests/programs/string_mutation.rb:92 <main>
 }
 fn sm_build {
-b0(v0: I64, v1: Ptr):
+b0(v0: Tagged, v1: Ptr):
   v2 = const ""
   v4 = call.runtime str_uplus(v2)
-  v5 = const 0
-  jump b1(v5)
-b1(v6: I64):
-  v7 = icmp.slt v6, v0
-  br v7, b2, b3
+  v5 = const 1
+  v6 = retag v5 fixnum
+  jump b1(v6)
+b1(v7: Tagged):
+  v8 = const 1
+  v9 = retag v7
+  v10 = iand v9, v8
+  v11 = retag v0
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  br v14, b2, b3
 b2:
-  v8 = const s0
-  call.runtime str_append(v4, v1, v8)
-  v9 = exc.pending
-  br v9, b4, b5
+  v16 = retag v7
+  v17 = retag v0
+  v18 = icmp.slt v16, v17
+  v50 = const true
+  jump b4(v18, v50)
 b3:
-  ret v4
-b4:
-  jump b6
+  v19 = call.runtime int_cmp(v7, v0)
+  v20 = const 0
+  v21 = icmp.slt v19, v20
+  v51 = const false
+  jump b4(v21, v51)
+b4(v15: I8, v49: I8):
+  br v15, b5, b6
 b5:
-  v11 = const 1
-  v13 = iadd.nsw v6, v11 nuw
-  jump b1(v13)
+  v22 = const s0
+  call.runtime str_append(v4, v1, v22)
+  v23 = exc.pending
+  br v23, b7, b8
 b6:
-  v10 = const nil
-  ret v10
+  ret v4
 b7:
-  v12 = const s1
-  call.runtime integer_overflow(v12)
-  jump b6
+  jump b9
 b8:
+  v25 = const 3
+  v26 = retag v25 fixnum
+  v27 = const 1
+  v28 = retag v7
+  v29 = iand v28, v27
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v49, b10, b11
+b9:
+  v24 = const nil
+  ret v24
+b10:
+  v36 = retag v7
+  v37 = retag v26
+  v38 = const 1
+  v39 = ixor v37, v38
+  v40 = iadd.nsw v36, v39
+  v41 = retag v40
+  v42 = const true
+  jump b13
+b11:
+  v43 = call.runtime int_add(v7, v26)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b14
+b12:
   unreachable
+b13:
+  jump b1(v41)
+b14:
+  jump b1(v43)
 s0: tests/programs/string_mutation.rb:5 Object#sm_build
-s1: tests/programs/string_mutation.rb:6 Integer#+ < tests/programs/string_mutation.rb:6 Object#sm_build
 }
 fn sm_fresh {
 b0:

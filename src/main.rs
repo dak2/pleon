@@ -26,7 +26,7 @@ use crate::codegen::{Codegen, OptLevel};
 
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
-use crate::manifest::{IntOverflow, Manifest};
+use crate::manifest::Manifest;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -54,35 +54,19 @@ enum Command {
         /// Write MIR or LLVM IR instead of an executable
         #[arg(long, value_name = "KIND")]
         emit: Option<Emit>,
-        #[command(flatten)]
-        overflow: Overflow,
     },
     Run {
         /// Defaults to `entry` in pleon.toml
         entry: Option<PathBuf>,
         #[arg(long)]
         release: bool,
-        #[command(flatten)]
-        overflow: Overflow,
         #[arg(last = true)]
         args: Vec<String>,
     },
     Check {
         /// Defaults to `entry` in pleon.toml
         entry: Option<PathBuf>,
-        #[command(flatten)]
-        overflow: Overflow,
     },
-}
-
-#[derive(clap::Args)]
-struct Overflow {
-    #[arg(
-        long,
-        value_name = "MODE",
-        help = "What an Integer result outside 64 bits does; defaults to `int-overflow` in pleon.toml, else `raise`"
-    )]
-    int_overflow: Option<IntOverflow>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -121,8 +105,7 @@ fn main() -> ExitCode {
             output,
             release,
             emit,
-            overflow,
-        } => resolve(entry, overflow).and_then(|target| {
+        } => resolve(entry).and_then(|target| {
             let opt = opt_level(release);
             let stem = target
                 .manifest
@@ -145,10 +128,9 @@ fn main() -> ExitCode {
         Command::Run {
             entry,
             release,
-            overflow,
             args,
-        } => resolve(entry, overflow).and_then(|target| run(target, opt_level(release), &args)),
-        Command::Check { entry, overflow } => resolve(entry, overflow)
+        } => resolve(entry).and_then(|target| run(target, opt_level(release), &args)),
+        Command::Check { entry } => resolve(entry)
             .and_then(|t| timing::stage("load", || load(t)))
             .and_then(|program| {
                 let analysis = check_program(&program)?;
@@ -183,16 +165,7 @@ struct Target {
 
 // Not an error to omit ENTRY in a project: like `cargo run`, the manifest
 // names what to build, and the package name names the executable.
-fn resolve(entry: Option<PathBuf>, overflow: Overflow) -> Result<Target, Failure> {
-    let target = resolve_entry(entry)?;
-    let mode = overflow
-        .int_overflow
-        .unwrap_or(target.manifest.int_overflow);
-    types::set_int_promote(mode == IntOverflow::Promote);
-    Ok(target)
-}
-
-fn resolve_entry(entry: Option<PathBuf>) -> Result<Target, Failure> {
+fn resolve(entry: Option<PathBuf>) -> Result<Target, Failure> {
     if let Some(entry) = entry {
         let (abs, root, rel) = locate(&entry)?;
         let mut manifest = manifest::read(&root).map_err(Failure::User)?;
@@ -689,8 +662,8 @@ fn lower(
         rescue,
         method_symbol,
     );
-    // Not in debug builds: a continuation doubles the code LLVM sees for little gain.
-    if opt == OptLevel::Release && types::int_promote() {
+    // Not in debug builds: a continuation doubles the code LLVM sees for little gain unoptimized.
+    if opt == OptLevel::Release {
         mir::speculate(&mut funcs);
     }
     funcs
@@ -919,7 +892,6 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Fail
         h.str(env!("PLEON_BUILD_ID"))
             .str(&codegen::target_triple().map_err(internal("LLVM"))?)
             .u64(u64::from(opt == OptLevel::Release))
-            .u64(u64::from(types::int_promote()))
             .bytes(&analysis.env_hash)
             .bytes(&analysis.shape_hash)
             .u64(u64::from(shared.rescue))

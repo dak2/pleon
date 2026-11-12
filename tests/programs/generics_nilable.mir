@@ -1,42 +1,45 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const true
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const true
   site.set s0
-  v2 = call f4(v0, v1)
-  call.runtime puts_i64(v2)
-  v3 = const "a"
-  v4 = call.runtime str_lit(v3)
-  v5 = const false
+  v3 = call f4(v1, v2)
+  call.runtime puts_int_tagged(v3)
+  v4 = const "a"
+  v5 = call.runtime str_lit(v4)
+  v6 = const false
   site.set s1
-  v6 = call f5(v4, v5)
-  call.runtime puts_str(v6)
-  v7 = const 1
-  v8 = const 1
-  v9 = const 0
-  v10 = call.runtime array_new(v8, v9)
-  array.init v10, 0, v7
+  v7 = call f5(v5, v6)
+  call.runtime puts_str(v7)
+  v8 = const 3
+  v9 = retag v8 fixnum
+  v10 = const 1
+  v11 = const 5
+  v12 = call.runtime array_new(v10, v11)
+  array.init v12, 0, v9
   site.set s2
-  v11 = call f6(v10)
-  call.runtime puts_bool(v11)
-  v12 = const "a"
-  v13 = call.runtime str_lit(v12)
-  v14 = const 1
-  v15 = const 2
-  v16 = call.runtime array_new(v14, v15)
-  array.init v16, 0, v13
+  v13 = call f6(v12)
+  call.runtime puts_bool(v13)
+  v14 = const "a"
+  v15 = call.runtime str_lit(v14)
+  v16 = const 1
+  v17 = const 2
+  v18 = call.runtime array_new(v16, v17)
+  array.init v18, 0, v15
   site.set s3
-  v17 = call f7(v16)
-  call.runtime puts_bool(v17)
-  v18 = const 1
-  site.set s4
-  v19 = call f8(v18)
+  v19 = call f7(v18)
   call.runtime puts_bool(v19)
-  v20 = const "a"
-  v21 = call.runtime str_lit(v20)
-  site.set s5
-  v22 = call f9(v21)
+  v20 = const 3
+  v21 = retag v20 fixnum
+  site.set s4
+  v22 = call f8(v21)
   call.runtime puts_bool(v22)
+  v23 = const "a"
+  v24 = call.runtime str_lit(v23)
+  site.set s5
+  v25 = call f9(v24)
+  call.runtime puts_bool(v25)
   ret
 s0: tests/programs/generics_nilable.rb:13 <main>
 s1: tests/programs/generics_nilable.rb:14 <main>
@@ -49,24 +52,24 @@ extern fn nilable_pick()
 extern fn nilable_first()
 extern fn nilable_hash()
 fn nilable_pick[Integer] {
-b0(v0: I64, v1: I8):
+b0(v0: Tagged, v1: I8):
   br v1, b1, b2
 b1:
-  v11 = const false
-  jump b3(v0, v11)
+  jump b3(v0)
 b2:
-  v12 = const 0
-  v13 = const true
-  jump b3(v12, v13)
-b3(v9: I64, v10: I8):
-  call.runtime puts_bool(v10)
+  v2 = const nil
+  jump b3(v2)
+b3(v3: Tagged):
+  v4 = isnil v3
+  call.runtime puts_bool(v4)
   br v1, b4, b5
 b4:
   jump b6(v0)
 b5:
-  v6 = const 1
+  v5 = const 3
+  v6 = retag v5 fixnum
   jump b6(v6)
-b6(v7: I64):
+b6(v7: Tagged):
   v8 = const false
   call.runtime puts_bool(v8)
   ret v0
@@ -87,8 +90,8 @@ b4:
   v5 = box.ptr v0
   jump b6(v5)
 b5:
-  v6 = const 1
-  v7 = box.int v6
+  v6 = const 3
+  v7 = retag v6 fixnum
   jump b6(v7)
 b6(v8: Tagged):
   v9 = const false
@@ -103,14 +106,13 @@ b0(v0: Ptr):
   br v3, b1, b2
 b1:
   v4 = array.get v0, v2
-  v11 = const false
-  jump b3(v4, v11)
+  jump b3(v4)
 b2:
-  v12 = const 0
-  v13 = const true
-  jump b3(v12, v13)
-b3(v9: I64, v10: I8):
-  ret v10
+  v5 = const nil
+  jump b3(v5)
+b3(v6: Tagged):
+  v7 = isnil v6
+  ret v7
 }
 fn nilable_first[String] {
 b0(v0: Ptr):
@@ -129,53 +131,60 @@ b3(v6: Ptr):
   ret v7
 }
 fn nilable_hash[Integer] {
-b0(v0: I64):
+b0(v0: Tagged):
   v1 = const 1
-  v2 = const 0
+  v2 = const 263424
   v3 = call.runtime hash_new(v1, v2)
-  v4 = const 1
-  v5 = call.runtime hash_insert(v3, v4)
-  v6 = hash.entry v3, v5
-  entry.setvalue v6, v0
-  v7 = const 2
-  v8 = call.runtime hash_find(v3, v7)
-  v9 = const 0
-  v10 = icmp.sge v8, v9
-  br v10, b1, b2
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = retag v5
+  v7 = call.runtime hash_insert(v3, v6)
+  v8 = hash.entry v3, v7
+  entry.setvalue v8, v0
+  v9 = const 5
+  v10 = retag v9 fixnum
+  v11 = retag v10
+  v12 = call.runtime hash_find(v3, v11)
+  v13 = const 0
+  v14 = icmp.sge v12, v13
+  br v14, b1, b2
 b1:
-  v11 = hash.entry v3, v8
-  v12 = entry.value v11
-  v19 = const false
-  jump b3(v12, v19)
+  v15 = hash.entry v3, v12
+  v16 = entry.value v15
+  jump b3(v16)
 b2:
-  v20 = const 0
-  v21 = const true
-  jump b3(v20, v21)
-b3(v17: I64, v18: I8):
-  ret v18
+  v17 = const nil
+  jump b3(v17)
+b3(v18: Tagged):
+  v19 = isnil v18
+  ret v19
 }
 fn nilable_hash[String] {
 b0(v0: Ptr):
   v1 = const 1
-  v2 = const 512
+  v2 = const 262656
   v3 = call.runtime hash_new(v1, v2)
-  v4 = const 1
-  v5 = call.runtime hash_insert(v3, v4)
-  v6 = hash.entry v3, v5
-  entry.setvalue v6, v0
-  v7 = const 2
-  v8 = call.runtime hash_find(v3, v7)
-  v9 = const 0
-  v10 = icmp.sge v8, v9
-  br v10, b1, b2
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = retag v5
+  v7 = call.runtime hash_insert(v3, v6)
+  v8 = hash.entry v3, v7
+  entry.setvalue v8, v0
+  v9 = const 5
+  v10 = retag v9 fixnum
+  v11 = retag v10
+  v12 = call.runtime hash_find(v3, v11)
+  v13 = const 0
+  v14 = icmp.sge v12, v13
+  br v14, b1, b2
 b1:
-  v11 = hash.entry v3, v8
-  v12 = entry.value v11
-  jump b3(v12)
+  v15 = hash.entry v3, v12
+  v16 = entry.value v15
+  jump b3(v16)
 b2:
-  v13 = const nil
-  jump b3(v13)
-b3(v14: Ptr):
-  v15 = isnil v14
-  ret v15
+  v17 = const nil
+  jump b3(v17)
+b3(v18: Ptr):
+  v19 = isnil v18
+  ret v19
 }

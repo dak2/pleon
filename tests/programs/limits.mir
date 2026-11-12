@@ -1,24 +1,71 @@
 fn main {
 b0:
-  v0 = const 9223372036854775807
-  call.runtime puts_i64(v0)
-  v1 = const -9223372036854775807
-  v2 = const 1
-  v4 = isub.nsw v1, v2
-  call.runtime puts_i64(v4)
-  v5 = const 4611686018427387904
-  v6 = const -2
-  v8 = imul.nsw v5, v6
-  call.runtime puts_i64(v8)
-  ret
+  v0 = const "9223372036854775807"
+  v1 = call.runtime int_from_decimal(v0)
+  call.runtime puts_int_tagged(v1)
+  v2 = const "-9223372036854775807"
+  v3 = call.runtime int_from_decimal(v2)
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  br v12, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
-  unreachable
+  v15 = retag v3
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = isub.ovf v15, v18 else b2
+  v20 = retag v19
+  v21 = const true
+  jump b3(v20, v21)
 b2:
-  v7 = const s1
-  call.runtime integer_overflow(v7)
-  unreachable
-s0: tests/programs/limits.rb:2 Integer#- < tests/programs/limits.rb:2 <main>
-s1: tests/programs/limits.rb:3 Integer#* < tests/programs/limits.rb:3 <main>
+  v22 = call.runtime int_sub(v3, v5)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b3(v22, v27)
+b3(v13: Tagged, v14: I8):
+  call.runtime puts_int_tagged(v13)
+  v28 = const "4611686018427387904"
+  v29 = call.runtime int_from_decimal(v28)
+  v30 = const -3
+  v31 = retag v30 fixnum
+  v32 = const 1
+  v33 = retag v29
+  v34 = iand v33, v32
+  v35 = retag v31
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  br v38, b4, b5
+b4:
+  v41 = retag v29
+  v42 = retag v31
+  v43 = const 1
+  v44 = ixor v42, v43
+  v45 = isar v41, v43
+  v46 = imul.ovf v45, v44 else b5
+  v47 = ior v46, v43
+  v48 = retag v47 fixnum
+  v49 = const true
+  jump b6(v48, v49)
+b5:
+  v50 = call.runtime int_mul(v29, v31)
+  v51 = const 1
+  v52 = retag v50
+  v53 = iand v52, v51
+  v54 = const 0
+  v55 = icmp.ne v53, v54
+  jump b6(v50, v55)
+b6(v39: Tagged, v40: I8):
+  call.runtime puts_int_tagged(v39)
+  ret
 }

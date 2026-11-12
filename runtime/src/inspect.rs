@@ -4,9 +4,9 @@ use crate::prelude::*;
 use crate::{
     ByteSink, CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE,
     CLASS_STRING, CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT,
-    ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLONUM_MASK, Header, KEY_INT, KEY_INTEGER,
-    KEY_SHIFT, KEY_TUPLE, RArray, RFloat, RHash, RInteger, RString, StringObj, TAG_FALSE,
-    TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE, format_float, from_flonum,
+    ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLONUM_MASK, Header, KEY_INTEGER, KEY_SHIFT,
+    KEY_TUPLE, RArray, RFloat, RHash, RString, StringObj, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL,
+    TAG_TRUE, format_float, from_flonum,
 };
 
 const INITIAL_CAPACITY: usize = 64;
@@ -74,32 +74,21 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
         match (*obj).class_id {
             CLASS_STRING => string(out, RString::bytes(obj.cast())),
             CLASS_SYMBOL => symbol(out, RString::bytes(obj.cast())),
-            CLASS_INTEGER if crate::bignum::is_big(obj) => {
-                crate::bignum::write_decimal(out, obj as usize as u64);
-            }
             CLASS_INTEGER => {
-                let v = (*obj.cast::<RInteger>()).value;
-                out.extend_from_slice(itoa::Buffer::new().format(v).as_bytes());
+                debug_assert!(crate::bignum::is_big(obj));
+                crate::bignum::write_decimal(out, obj as usize as u64);
             }
             CLASS_FLOAT => {
                 out.extend_from_slice(format_float((*obj.cast::<RFloat>()).value).as_bytes());
             }
             CLASS_ARRAY => array(out, obj.cast()),
             CLASS_HASH => hash(out, obj.cast()),
-            CLASS_RANGE if crate::bignum::has_tagged_ends(obj) => {
+            CLASS_RANGE => {
                 let slots = obj.add(1).cast::<u64>();
                 let (first, last, held) = (*slots, *slots.add(1), *slots.add(2));
                 crate::bignum::write_decimal(out, first);
                 out.extend_from_slice(if held == last { b".." } else { b"..." });
                 crate::bignum::write_decimal(out, last);
-            }
-            CLASS_RANGE => {
-                let slots = obj.add(1).cast::<i64>();
-                let (first, last, held) = (*slots, *slots.add(1), *slots.add(2));
-                let mut buf = itoa::Buffer::new();
-                out.extend_from_slice(buf.format(first).as_bytes());
-                out.extend_from_slice(if held == last { b".." } else { b"..." });
-                out.extend_from_slice(buf.format(last).as_bytes());
             }
             CLASS_TUPLE => {
                 let kinds = crate::hash::tuple_kinds(obj);
@@ -182,10 +171,6 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
             }
             let k = pair[0] as usize as *const RString;
             match key {
-                KEY_INT => {
-                    word(out, pair[0], ELEM_INT);
-                    out.extend_from_slice(b" => ");
-                }
                 KEY_INTEGER => {
                     word(out, pair[0], ELEM_TAGGED);
                     out.extend_from_slice(b" => ");

@@ -2,204 +2,310 @@ fn main {
 b0:
   v0 = const :"red"
   v1 = const 24
-  v2 = const 89
+  v2 = const 94
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
   call f2(v4, v0)
-  v5 = const 4
-  v6 = const 0
-  jump b1(v6, v4)
-b1(v8: I64, v7: Ptr):
-  v9 = icmp.slt v8, v5
-  br v9, b2, b3
+  v5 = const 9
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = retag v7 fixnum
+  jump b1(v8, v4)
+b1(v10: Tagged, v9: Ptr):
+  v11 = const 1
+  v12 = retag v10
+  v13 = iand v12, v11
+  v14 = retag v6
+  v15 = iand v14, v13
+  v16 = const 0
+  v17 = icmp.ne v15, v16
+  jump b2
 b2:
-  v10 = call f1(v7)
-  call.runtime puts_str(v10)
-  site.set s1
-  v11 = call f3(v7)
-  v12 = const 24
-  v13 = const 89
-  v14 = const class [0]
-  v15 = call.runtime alloc(v12, v13, v14)
-  call f2(v15, v11)
-  v16 = const 1
-  v17 = iadd.nsw v8, v16 nuw
-  jump b1(v17, v15)
+  v19 = retag v10
+  v20 = retag v6
+  v21 = icmp.slt v19, v20
+  jump b31
 b3:
-  v18 = const :"hello"
-  v19 = call.runtime sym_to_s(v18)
-  v20 = const "!"
-  v22 = call.runtime str_concat(v19, v20)
-  call.runtime puts_str(v22)
-  v23 = const "state="
-  v24 = call f1(v7)
-  v25 = const 6
-  v26 = call.runtime strbuf_new(v25)
-  call.runtime strbuf_push_str(v26, v23)
-  call.runtime strbuf_push_str(v26, v24)
-  v27 = call.runtime strbuf_finish(v26)
-  call.runtime puts_str(v27)
-  v28 = const :"abc"
-  v29 = call.runtime str_length(v28)
-  call.runtime puts_i64(v29)
-  v30 = const :"red"
-  v31 = const :"red"
-  v32 = icmp.eq v30, v31
-  call.runtime puts_bool(v32)
-  v33 = const :"red"
-  v34 = const :"blue"
-  v35 = icmp.eq v33, v34
-  call.runtime puts_bool(v35)
-  v36 = const :"a"
-  v37 = const :"b"
-  v38 = const :"c"
-  v39 = const 3
-  v40 = const 2
-  v41 = call.runtime array_new(v39, v40)
-  array.init v41, 0, v36
-  array.init v41, 1, v37
-  array.init v41, 2, v38
-  call.runtime puts_array(v41)
-  v42 = const 0
-  site.set s2
-  v43 = call f4(v42)
-  call.runtime puts_tagged(v43)
-  v44 = const 1
-  site.set s3
-  v45 = call f4(v44)
-  call.runtime puts_tagged(v45)
-  v46 = const 0
-  site.set s4
-  v47 = call f4(v46)
-  v48 = is.class v47, 4
-  call.runtime puts_bool(v48)
-  v49 = const :"red"
-  site.set s5
-  v50 = call f5(v49)
-  v51 = const :"green"
-  v52 = call f5(v51)
-  v54 = iadd.ovf v50, v52 else b4
-  v55 = const :"blue"
-  v56 = call f5(v55)
-  v57 = iadd.ovf v54, v56 else b4
-  call.runtime puts_i64(v57)
-  v58 = const :"\0"
-  v59 = const :"\0a"
-  v60 = icmp.eq v58, v59
-  call.runtime puts_bool(v60)
-  v61 = const :"\0a"
-  v62 = call.runtime str_length(v61)
-  call.runtime puts_i64(v62)
-  v63 = const :"a\0"
-  v64 = const :"a"
-  v65 = icmp.eq v63, v64
-  call.runtime puts_bool(v65)
-  v66 = const :"a\0"
-  v67 = call.runtime str_length(v66)
-  call.runtime puts_i64(v67)
-  v68 = const :"foo bar"
-  call.runtime puts_str(v68)
-  v69 = const :"foo bar"
-  v70 = const :"foo bar"
-  v71 = icmp.eq v69, v70
-  call.runtime puts_bool(v71)
-  v72 = const 0
-  v73 = const 2
-  v74 = call.runtime array_new(v72, v73)
-  v75 = array.len v41
-  v76 = const 0
-  v77 = icmp.ult v76, v75
-  br v77, b5, b6
+  v22 = call.runtime int_cmp(v10, v6)
+  v23 = const 0
+  v24 = icmp.slt v22, v23
+  jump b32
 b4:
-  v53 = const s6
-  call.runtime integer_overflow(v53)
   unreachable
 b5:
-  v78 = array.get v41, v76
-  jump b7(v78)
+  v25 = call f1(v9)
+  call.runtime puts_str(v25)
+  site.set s1
+  v26 = call f3(v9)
+  v27 = const 24
+  v28 = const 94
+  v29 = const class [0]
+  v30 = call.runtime alloc(v27, v28, v29)
+  call f2(v30, v26)
+  v31 = const 3
+  v32 = retag v31 fixnum
+  v33 = const 1
+  v34 = retag v10
+  v35 = iand v34, v33
+  v36 = retag v32
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  jump b7
 b6:
-  v79 = const nil
-  jump b7(v79)
-b7(v80: Ptr):
-  v81 = array.len v74
-  v82 = const 0
-  v83 = icmp.ult v82, v81
-  br v83, b8, b9
+  v55 = const :"hello"
+  v56 = call.runtime sym_to_s(v55)
+  v57 = const "!"
+  v59 = call.runtime str_concat(v56, v57)
+  call.runtime puts_str(v59)
+  v60 = const "state="
+  v61 = call f1(v9)
+  v62 = const 6
+  v63 = call.runtime strbuf_new(v62)
+  call.runtime strbuf_push_str(v63, v60)
+  call.runtime strbuf_push_str(v63, v61)
+  v64 = call.runtime strbuf_finish(v63)
+  call.runtime puts_str(v64)
+  v65 = const :"abc"
+  v66 = call.runtime str_length(v65)
+  v67 = box.int v66 fixnum
+  call.runtime puts_int_tagged(v67)
+  v68 = const :"red"
+  v69 = const :"red"
+  v70 = icmp.eq v68, v69
+  call.runtime puts_bool(v70)
+  v71 = const :"red"
+  v72 = const :"blue"
+  v73 = icmp.eq v71, v72
+  call.runtime puts_bool(v73)
+  v74 = const :"a"
+  v75 = const :"b"
+  v76 = const :"c"
+  v77 = const 3
+  v78 = const 2
+  v79 = call.runtime array_new(v77, v78)
+  array.init v79, 0, v74
+  array.init v79, 1, v75
+  array.init v79, 2, v76
+  call.runtime puts_array(v79)
+  v80 = const 1
+  v81 = retag v80 fixnum
+  site.set s2
+  v82 = call f4(v81)
+  call.runtime puts_tagged(v82)
+  v83 = const 3
+  v84 = retag v83 fixnum
+  site.set s3
+  v85 = call f4(v84)
+  call.runtime puts_tagged(v85)
+  v86 = const 1
+  v87 = retag v86 fixnum
+  site.set s4
+  v88 = call f4(v87)
+  v89 = is.class v88, 4
+  call.runtime puts_bool(v89)
+  v90 = const :"red"
+  site.set s5
+  v91 = call f5(v90)
+  v92 = const :"green"
+  v93 = call f5(v92)
+  v94 = const 1
+  v95 = retag v91
+  v96 = iand v95, v94
+  v97 = retag v93
+  v98 = iand v97, v96
+  v99 = const 0
+  v100 = icmp.ne v98, v99
+  br v100, b10, b11
+b7:
+  v42 = retag v10
+  v43 = retag v32
+  v44 = const 1
+  v45 = ixor v43, v44
+  v46 = iadd.nsw v42, v45 nuw
+  v47 = retag v46 fixnum
+  v48 = const true
+  jump b33
 b8:
-  v84 = array.get v74, v82
-  jump b10(v84)
+  v49 = call.runtime int_add(v10, v32)
+  v50 = const 1
+  v51 = retag v49
+  v52 = iand v51, v50
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  jump b34
 b9:
-  v85 = const nil
-  jump b10(v85)
-b10(v86: Ptr):
-  v87 = const :"a"
-  v88 = icmp.eq v80, v87
-  call.runtime puts_bool(v88)
-  v89 = const :"a"
-  v90 = icmp.ne v80, v89
-  call.runtime puts_bool(v90)
-  v91 = const :"b"
-  v92 = icmp.eq v80, v91
-  call.runtime puts_bool(v92)
-  v93 = const :"a"
-  v94 = icmp.eq v86, v93
-  call.runtime puts_bool(v94)
-  v95 = const :"a"
-  v96 = icmp.ne v86, v95
-  call.runtime puts_bool(v96)
-  v97 = const :"a"
-  v98 = icmp.eq v80, v97
-  br v98, b11, b12
+  unreachable
+b10:
+  v103 = retag v91
+  v104 = retag v93
+  v105 = const 1
+  v106 = ixor v104, v105
+  v107 = iadd.ovf v103, v106 else b11
+  v108 = retag v107 fixnum
+  v109 = const true
+  jump b12(v108, v109)
 b11:
-  v99 = const "is a"
-  call.runtime puts_str(v99)
-  jump b16
-b12:
-  v101 = const :"b"
-  v102 = icmp.eq v80, v101
-  br v102, b13, b14
+  v110 = call.runtime int_add(v91, v93)
+  v111 = const 1
+  v112 = retag v110
+  v113 = iand v112, v111
+  v114 = const 0
+  v115 = icmp.ne v113, v114
+  jump b12(v110, v115)
+b12(v101: Tagged, v102: I8):
+  v116 = const :"blue"
+  site.set s5
+  v117 = call f5(v116)
+  v118 = const 1
+  v119 = retag v117
+  v120 = iand v119, v118
+  v121 = const 0
+  v122 = icmp.ne v120, v121
+  v123 = const false
+  v124 = select v122, v102, v123
+  br v124, b13, b14
 b13:
-  v103 = const "is b"
-  call.runtime puts_str(v103)
-  jump b15
+  v127 = retag v101
+  v128 = retag v117
+  v129 = const 1
+  v130 = ixor v128, v129
+  v131 = iadd.ovf v127, v130 else b14
+  v132 = retag v131
+  v133 = const true
+  jump b15(v132, v133)
 b14:
-  v105 = const "other"
-  call.runtime puts_str(v105)
-  jump b15
-b15:
-  jump b16
+  v134 = call.runtime int_add(v101, v117)
+  v135 = const 1
+  v136 = retag v134
+  v137 = iand v136, v135
+  v138 = const 0
+  v139 = icmp.ne v137, v138
+  jump b15(v134, v139)
+b15(v125: Tagged, v126: I8):
+  call.runtime puts_int_tagged(v125)
+  v140 = const :"\0"
+  v141 = const :"\0a"
+  v142 = icmp.eq v140, v141
+  call.runtime puts_bool(v142)
+  v143 = const :"\0a"
+  v144 = call.runtime str_length(v143)
+  v145 = box.int v144 fixnum
+  call.runtime puts_int_tagged(v145)
+  v146 = const :"a\0"
+  v147 = const :"a"
+  v148 = icmp.eq v146, v147
+  call.runtime puts_bool(v148)
+  v149 = const :"a\0"
+  v150 = call.runtime str_length(v149)
+  v151 = box.int v150 fixnum
+  call.runtime puts_int_tagged(v151)
+  v152 = const :"foo bar"
+  call.runtime puts_str(v152)
+  v153 = const :"foo bar"
+  v154 = const :"foo bar"
+  v155 = icmp.eq v153, v154
+  call.runtime puts_bool(v155)
+  v156 = const 0
+  v157 = const 2
+  v158 = call.runtime array_new(v156, v157)
+  v159 = array.len v79
+  v160 = const 0
+  v161 = icmp.ult v160, v159
+  br v161, b16, b17
 b16:
-  v107 = const :"a"
-  v108 = icmp.eq v86, v107
-  br v108, b17, b18
+  v162 = array.get v79, v160
+  jump b18(v162)
 b17:
-  v109 = const "is a"
-  call.runtime puts_str(v109)
-  jump b19
-b18:
-  v111 = const "other"
-  call.runtime puts_str(v111)
-  jump b19
+  v163 = const nil
+  jump b18(v163)
+b18(v164: Ptr):
+  v165 = array.len v158
+  v166 = const 0
+  v167 = icmp.ult v166, v165
+  br v167, b19, b20
 b19:
-  v113 = const :"a"
-  v114 = const "a"
-  v115 = call.runtime str_lit(v114)
-  v116 = icmp.eq v113, v115
-  call.runtime puts_bool(v116)
-  v117 = const :"a"
-  v118 = const "a"
-  v119 = call.runtime str_lit(v118)
-  v120 = icmp.ne v117, v119
-  call.runtime puts_bool(v120)
+  v168 = array.get v158, v166
+  jump b21(v168)
+b20:
+  v169 = const nil
+  jump b21(v169)
+b21(v170: Ptr):
+  v171 = const :"a"
+  v172 = icmp.eq v164, v171
+  call.runtime puts_bool(v172)
+  v173 = const :"a"
+  v174 = icmp.ne v164, v173
+  call.runtime puts_bool(v174)
+  v175 = const :"b"
+  v176 = icmp.eq v164, v175
+  call.runtime puts_bool(v176)
+  v177 = const :"a"
+  v178 = icmp.eq v170, v177
+  call.runtime puts_bool(v178)
+  v179 = const :"a"
+  v180 = icmp.ne v170, v179
+  call.runtime puts_bool(v180)
+  v181 = const :"a"
+  v182 = icmp.eq v164, v181
+  br v182, b22, b23
+b22:
+  v183 = const "is a"
+  call.runtime puts_str(v183)
+  jump b27
+b23:
+  v185 = const :"b"
+  v186 = icmp.eq v164, v185
+  br v186, b24, b25
+b24:
+  v187 = const "is b"
+  call.runtime puts_str(v187)
+  jump b26
+b25:
+  v189 = const "other"
+  call.runtime puts_str(v189)
+  jump b26
+b26:
+  jump b27
+b27:
+  v191 = const :"a"
+  v192 = icmp.eq v170, v191
+  br v192, b28, b29
+b28:
+  v193 = const "is a"
+  call.runtime puts_str(v193)
+  jump b30
+b29:
+  v195 = const "other"
+  call.runtime puts_str(v195)
+  jump b30
+b30:
+  v197 = const :"a"
+  v198 = const "a"
+  v199 = call.runtime str_lit(v198)
+  v200 = icmp.eq v197, v199
+  call.runtime puts_bool(v200)
+  v201 = const :"a"
+  v202 = const "a"
+  v203 = call.runtime str_lit(v202)
+  v204 = icmp.ne v201, v203
+  call.runtime puts_bool(v204)
   ret
+b31:
+  br v21, b5, b6
+b32:
+  br v24, b5, b6
+b33:
+  jump b1(v47, v30)
+b34:
+  jump b1(v49, v30)
 s0: tests/programs/symbols.rb:35 <main>
 s1: tests/programs/symbols.rb:38 block in <main> < tests/programs/symbols.rb:36 Integer#times < tests/programs/symbols.rb:36 <main>
 s2: tests/programs/symbols.rb:47 <main>
 s3: tests/programs/symbols.rb:48 <main>
 s4: tests/programs/symbols.rb:49 <main>
 s5: tests/programs/symbols.rb:50 <main>
-s6: tests/programs/symbols.rb:50 Integer#+ < tests/programs/symbols.rb:50 <main>
 }
 fn Light#state {
 b0(v0: Ptr):
@@ -236,21 +342,42 @@ b6(v10: Ptr):
   ret v10
 }
 fn sym_or_str {
-b0(v0: I64):
-  v1 = const 0
-  v2 = icmp.eq v0, v1
-  br v2, b1, b2
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const :"zero"
-  v4 = box.ptr v3
-  jump b3(v4)
+  v11 = retag v0
+  v12 = retag v2
+  v13 = icmp.eq v11, v12
+  jump b7
 b2:
-  v5 = const "many"
-  v6 = call.runtime str_lit(v5)
-  v7 = box.ptr v6
-  jump b3(v7)
-b3(v8: Tagged):
-  ret v8
+  v14 = call.runtime int_eq(v0, v2)
+  jump b8
+b3:
+  unreachable
+b4:
+  v15 = const :"zero"
+  v16 = box.ptr v15
+  jump b6(v16)
+b5:
+  v17 = const "many"
+  v18 = call.runtime str_lit(v17)
+  v19 = box.ptr v18
+  jump b6(v19)
+b6(v20: Tagged):
+  ret v20
+b7:
+  br v13, b4, b5
+b8:
+  br v14, b4, b5
 }
 fn color_code {
 b0(v0: Ptr):
@@ -258,20 +385,23 @@ b0(v0: Ptr):
   v2 = icmp.eq v0, v1
   br v2, b1, b2
 b1:
-  v3 = const 1
-  jump b6(v3)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  jump b6(v4)
 b2:
-  v4 = const :"green"
-  v5 = icmp.ne v0, v4
-  br v5, b3, b4
+  v5 = const :"green"
+  v6 = icmp.ne v0, v5
+  br v6, b3, b4
 b3:
-  v6 = const 3
-  jump b5(v6)
+  v7 = const 7
+  v8 = retag v7 fixnum
+  jump b5(v8)
 b4:
-  v7 = const 2
-  jump b5(v7)
-b5(v8: I64):
-  jump b6(v8)
-b6(v9: I64):
-  ret v9
+  v9 = const 5
+  v10 = retag v9 fixnum
+  jump b5(v10)
+b5(v11: Tagged):
+  jump b6(v11)
+b6(v12: Tagged):
+  ret v12
 }

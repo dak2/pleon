@@ -1,71 +1,82 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 2
-  v2 = const 32
-  v3 = const 61
-  v4 = const class []
-  v5 = call.runtime alloc(v2, v3, v4)
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 32
+  v5 = const 66
+  v6 = const class [0, 1]
+  v7 = call.runtime alloc(v4, v5, v6)
   site.set s0
-  call f5(v5, v0, v1)
+  call f5(v7, v1, v3)
   site.set s1
-  call f6(v5)
-  v6 = call f1(v5)
-  call.runtime puts_i64(v6)
+  call f6(v7)
+  v8 = call f1(v7)
+  call.runtime puts_int_tagged(v8)
   site.set s2
-  call f7(v5)
-  v7 = call f1(v5)
-  call.runtime puts_i64(v7)
-  v8 = const 10
-  v9 = const 20
-  v10 = call f2(v5, v8)
-  v11 = call f4(v5, v9)
+  call f7(v7)
+  v9 = call f1(v7)
+  call.runtime puts_int_tagged(v9)
+  v10 = const 21
+  v11 = retag v10 fixnum
+  v12 = const 41
+  v13 = retag v12 fixnum
+  v14 = call f2(v7, v11)
+  v15 = call f4(v7, v13)
   site.set s3
-  v12 = call f8(v5)
-  call.runtime puts_i64(v12)
-  v13 = const 0
-  v14 = const 0
-  v15 = const 32
-  v16 = const 61
-  v17 = const class []
-  v18 = call.runtime alloc(v15, v16, v17)
+  v16 = call f8(v7)
+  call.runtime puts_int_tagged(v16)
+  v17 = const 1
+  v18 = retag v17 fixnum
+  v19 = const 1
+  v20 = retag v19 fixnum
+  v21 = const 32
+  v22 = const 66
+  v23 = const class [0, 1]
+  v24 = call.runtime alloc(v21, v22, v23)
   site.set s4
-  call f5(v18, v13, v14)
-  v19 = const 3
-  v20 = const 4
-  v21 = const 5
-  v22 = call f2(v18, v19)
-  v23 = call f4(v18, v20)
+  call f5(v24, v18, v20)
+  v25 = const 7
+  v26 = retag v25 fixnum
+  v27 = const 9
+  v28 = retag v27 fixnum
+  v29 = const 11
+  v30 = retag v29 fixnum
+  v31 = call f2(v24, v26)
+  v32 = call f4(v24, v28)
   site.set s5
-  v24 = call f8(v18)
-  call.runtime puts_i64(v24)
-  call.runtime puts_i64(v21)
-  v25 = const 24
-  v26 = const 62
-  v27 = const class [0]
-  v28 = call.runtime alloc(v25, v26, v27)
+  v33 = call f8(v24)
+  call.runtime puts_int_tagged(v33)
+  call.runtime puts_int_tagged(v30)
+  v34 = const 24
+  v35 = const 67
+  v36 = const class [0]
+  v37 = call.runtime alloc(v34, v35, v36)
   site.set s6
-  call f10(v28)
-  v29 = const 7
-  v30 = const 8
-  v31 = const 2
-  v32 = const 0
-  v33 = call.runtime array_new(v31, v32)
-  array.init v33, 0, v29
-  array.init v33, 1, v30
+  call f10(v37)
+  v38 = const 15
+  v39 = retag v38 fixnum
+  v40 = const 17
+  v41 = retag v40 fixnum
+  v42 = const 2
+  v43 = const 5
+  v44 = call.runtime array_new(v42, v43)
+  array.init v44, 0, v39
+  array.init v44, 1, v41
   site.set s7
-  call f11(v28, v33)
-  v34 = call f9(v28)
-  v35 = isnil v34
-  call.runtime puts_bool(v35)
-  v36 = const 0
-  v37 = const 0
-  v38 = call.runtime array_new(v36, v37)
+  call f11(v37, v44)
+  v45 = call f9(v37)
+  v46 = isnil v45
+  call.runtime puts_bool(v46)
+  v47 = const 0
+  v48 = const 5
+  v49 = call.runtime array_new(v47, v48)
   site.set s8
-  call f11(v28, v38)
-  v39 = call f9(v28)
-  v40 = isnil v39
-  call.runtime puts_bool(v40)
+  call f11(v37, v49)
+  v50 = call f9(v37)
+  v51 = isnil v50
+  call.runtime puts_bool(v51)
   ret
 s0: tests/programs/masgn_targets.rb:22 <main>
 s1: tests/programs/masgn_targets.rb:23 <main>
@@ -83,7 +94,7 @@ b0(v0: Ptr):
   ret v1
 }
 fn MasgnPair#left= {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 16, v1
   ret v1
 }
@@ -93,12 +104,12 @@ b0(v0: Ptr):
   ret v1
 }
 fn MasgnPair#right= {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 24, v1
   ret v1
 }
 fn MasgnPair#initialize {
-b0(v0: Ptr, v1: I64, v2: I64):
+b0(v0: Ptr, v1: Tagged, v2: Tagged):
   ivar.set v0, 16, v1
   ivar.set v0, 24, v2
   ret
@@ -123,13 +134,37 @@ fn MasgnPair#sum {
 b0(v0: Ptr):
   v1 = call f1(v0)
   v2 = call f3(v0)
-  v4 = iadd.ovf v1, v2 else b1
-  ret v4
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = iadd.ovf v12, v15 else b2
+  v17 = retag v16 fixnum
+  v18 = const true
+  jump b4
+b2:
+  v19 = call.runtime int_add(v1, v2)
+  v20 = const 1
+  v21 = retag v19
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  jump b5
+b3:
   unreachable
-s0: tests/programs/masgn_targets.rb:18 Integer#+ < tests/programs/masgn_targets.rb:18 MasgnPair#sum
+b4:
+  ret v17
+b5:
+  ret v19
 }
 fn MasgnCounter#count {
 b0(v0: Ptr):
@@ -150,35 +185,55 @@ b0(v0: Ptr, v1: Ptr):
   br v4, b1, b2
 b1:
   v5 = array.get v1, v3
-  v6 = box.int v5
-  jump b3(v6)
+  jump b3(v5)
 b2:
-  v7 = const nil
-  jump b3(v7)
-b3(v8: Tagged):
-  ivar.set v0, 16, v8
+  v6 = const nil
+  jump b3(v6)
+b3(v7: Tagged):
+  ivar.set v0, 16, v7
   ret
 }
 fn __array_sum {
 b0(v0: Ptr):
-  v1 = const 0
-  v2 = const 0
-  jump b1(v2, v1)
-b1(v4: I64, v3: I64):
-  v5 = array.len v0
-  v6 = icmp.slt v4, v5
-  br v6, b2, b3
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 0
+  jump b1(v3, v2)
+b1(v5: I64, v4: Tagged):
+  v6 = array.len v0
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
 b2:
-  v7 = array.get v0, v4
-  v9 = iadd.ovf v3, v7 else b4
-  v10 = const 1
-  v11 = iadd.nsw v4, v10 nuw
-  jump b1(v11, v9)
+  v8 = array.get v0, v5
+  v9 = const 1
+  v10 = retag v4
+  v11 = iand v10, v9
+  v12 = retag v8
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b4, b5
 b3:
-  ret v3
+  ret v4
 b4:
-  v8 = const s0
-  call.runtime integer_overflow(v8)
-  unreachable
-s0: tests/programs/masgn_targets.rb:53 Array#sum
+  v18 = retag v4
+  v19 = retag v8
+  v20 = const 1
+  v21 = ixor v19, v20
+  v22 = iadd.ovf v18, v21 else b5
+  v23 = retag v22
+  v24 = const true
+  jump b6(v23, v24)
+b5:
+  v25 = call.runtime int_add(v4, v8)
+  v26 = const 1
+  v27 = retag v25
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  jump b6(v25, v30)
+b6(v16: Tagged, v17: I8):
+  v31 = const 1
+  v32 = iadd.nsw v5, v31 nuw
+  jump b1(v32, v16)
 }

@@ -19,177 +19,266 @@ b0:
   array.init v12, 3, v7
   array.init v12, 4, v9
   v13 = const 0
-  v14 = const 131072
+  v14 = const 132352
   v15 = call.runtime hash_new(v13, v14)
-  v16 = const 0
-  v17 = const nil
-  jump b1(v16, v17)
-b1(v18: I64, v19: Ptr):
-  v20 = array.len v12
-  v21 = icmp.slt v18, v20
-  br v21, b2, b3
+  v16 = const 1
+  v17 = retag v16 fixnum
+  v18 = const nil
+  jump b1(v17, v18)
+b1(v19: Tagged, v20: Ptr):
+  v21 = array.len v12
+  v22 = box.int v21 fixnum
+  v23 = const 1
+  v24 = retag v19
+  v25 = iand v24, v23
+  v26 = retag v22
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b2
 b2:
-  v22 = array.len v12
-  v23 = const 0
-  v24 = icmp.slt v18, v23
-  jump b5
+  v31 = retag v19
+  v32 = retag v22
+  v33 = icmp.slt v31, v32
+  jump b39
 b3:
-  v70 = const 0
-  jump b26(v70)
+  v34 = call.runtime int_cmp(v19, v22)
+  v35 = const 0
+  v36 = icmp.slt v34, v35
+  jump b40
 b4:
-  v25 = iadd.nsw v18, v22
-  jump b6(v25)
+  unreachable
 b5:
-  jump b6(v18)
-b6(v26: I64):
-  v27 = icmp.ult v26, v22
-  br v27, b7, b8
+  v37 = const 1
+  v38 = retag v19
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b7
+b6:
+  v139 = const 0
+  jump b36(v139)
 b7:
-  v28 = array.get v12, v26
-  jump b9(v28)
+  v43 = retag v19
+  v44 = const 1
+  v45 = isar v43, v44
+  jump b9(v45)
 b8:
-  v29 = const nil
-  jump b9(v29)
-b9(v30: Ptr):
-  v31 = isnil v30
-  br v31, b10, b11
+  v46 = const s0
+  v47 = call.runtime int_to_long(v19, v46)
+  jump b9(v47)
+b9(v42: I64):
+  v48 = array.len v12
+  v49 = const 0
+  v50 = icmp.slt v42, v49
+  br v50, b10, b11
 b10:
-  v32 = const 12
-  v33 = const "`key?` expects String, got nil"
-  v34 = const s0
-  call.runtime raise_kind(v32, v33, v34)
-  unreachable
+  v51 = iadd.nsw v42, v48
+  jump b12(v51)
 b11:
-  v35 = call.runtime hash_find_obj(v15, v30)
-  v36 = const 0
-  v37 = icmp.sge v35, v36
-  br v37, b12, b13
-b12:
-  v38 = isnil v30
-  br v38, b14, b15
+  jump b12(v42)
+b12(v52: I64):
+  v53 = icmp.ult v52, v48
+  br v53, b13, b14
 b13:
-  v60 = isnil v30
-  br v60, b22, b23
+  v54 = array.get v12, v52
+  jump b15(v54)
 b14:
-  v39 = const 12
-  v40 = const "`[]=` expects String, got nil"
-  v41 = const s1
-  call.runtime raise_kind(v39, v40, v41)
-  unreachable
-b15:
-  v42 = isnil v30
-  br v42, b16, b17
+  v55 = const nil
+  jump b15(v55)
+b15(v56: Ptr):
+  v57 = isnil v56
+  br v57, b16, b17
 b16:
-  v43 = const 12
-  v44 = const "`[]` expects String, got nil"
-  v45 = const s2
-  call.runtime raise_kind(v43, v44, v45)
+  v58 = const 12
+  v59 = const "`key?` expects String, got nil"
+  v60 = const s1
+  call.runtime raise_kind(v58, v59, v60)
   unreachable
 b17:
-  v46 = call.runtime hash_find_obj(v15, v30)
-  v47 = const 0
-  v48 = icmp.sge v46, v47
-  br v48, b18, b19
+  v61 = call.runtime hash_find_obj(v15, v56)
+  v62 = const 0
+  v63 = icmp.sge v61, v62
+  br v63, b18, b19
 b18:
-  v49 = hash.entry v15, v46
-  v50 = entry.value v49
-  jump b20(v50)
+  v64 = isnil v56
+  br v64, b20, b21
 b19:
-  v51 = const 11
-  v52 = const "undefined method '+' for nil"
-  v53 = const s2
-  call.runtime raise_kind(v51, v52, v53)
+  v107 = isnil v56
+  br v107, b30, b31
+b20:
+  v65 = const 12
+  v66 = const "`[]=` expects String, got nil"
+  v67 = const s2
+  call.runtime raise_kind(v65, v66, v67)
   unreachable
-b20(v54: I64):
-  v55 = const 1
-  v57 = iadd.ovf v54, v55 else b21
-  v58 = call.runtime hash_insert_str(v15, v30)
-  v59 = hash.entry v15, v58
-  entry.setvalue v59, v57
-  jump b24
 b21:
-  v56 = const s3
-  call.runtime integer_overflow(v56)
-  unreachable
+  v68 = isnil v56
+  br v68, b22, b23
 b22:
-  v61 = const 12
-  v62 = const "`[]=` expects String, got nil"
-  v63 = const s4
-  call.runtime raise_kind(v61, v62, v63)
+  v69 = const 12
+  v70 = const "`[]` expects String, got nil"
+  v71 = const s3
+  call.runtime raise_kind(v69, v70, v71)
   unreachable
 b23:
-  v64 = const 1
-  v65 = call.runtime hash_insert_str(v15, v30)
-  v66 = hash.entry v15, v65
-  entry.setvalue v66, v64
-  jump b24
+  v72 = call.runtime hash_find_obj(v15, v56)
+  v73 = const 0
+  v74 = icmp.sge v72, v73
+  br v74, b24, b25
 b24:
-  v67 = const 1
-  v69 = iadd.nsw v18, v67 nuw
-  jump b1(v69, v30)
+  v75 = hash.entry v15, v72
+  v76 = entry.value v75
+  jump b26(v76)
 b25:
-  v68 = const s5
-  call.runtime integer_overflow(v68)
+  v77 = const 11
+  v78 = const "undefined method '+' for nil"
+  v79 = const s3
+  call.runtime raise_kind(v77, v78, v79)
   unreachable
-b26(v71: I64):
-  v72 = hash.len v15
-  v73 = icmp.slt v71, v72
-  br v73, b27, b28
+b26(v80: Tagged):
+  v81 = const 3
+  v82 = retag v81 fixnum
+  v83 = const 1
+  v84 = retag v80
+  v85 = iand v84, v83
+  v86 = retag v82
+  v87 = iand v86, v85
+  v88 = const 0
+  v89 = icmp.ne v87, v88
+  br v89, b27, b28
 b27:
-  v74 = hash.entry v15, v71
-  v75 = entry.key v74
-  v76 = entry.value v74
-  v77 = const ": "
-  v79 = call.runtime str_concat(v75, v77)
-  v80 = call.runtime int_to_s(v76)
-  v81 = call.runtime str_concat(v79, v80)
-  call.runtime puts_str(v81)
-  v82 = const 1
-  v83 = iadd.nsw v71, v82 nuw
-  jump b26(v83)
+  v92 = retag v80
+  v93 = retag v82
+  v94 = const 1
+  v95 = ixor v93, v94
+  v96 = iadd.ovf v92, v95 else b28
+  v97 = retag v96
+  v98 = const true
+  jump b29(v97, v98)
 b28:
-  v84 = const "x"
-  v85 = call.runtime str_lit(v84)
-  v86 = const "yy"
-  v87 = call.runtime str_lit(v86)
-  v88 = const "zz"
-  v89 = call.runtime str_lit(v88)
-  v90 = const 3
-  v91 = const 2
-  v92 = call.runtime array_new(v90, v91)
-  array.init v92, 0, v85
-  array.init v92, 1, v87
-  array.init v92, 2, v89
+  v99 = call.runtime int_add(v80, v82)
+  v100 = const 1
+  v101 = retag v99
+  v102 = iand v101, v100
+  v103 = const 0
+  v104 = icmp.ne v102, v103
+  jump b29(v99, v104)
+b29(v90: Tagged, v91: I8):
+  v105 = call.runtime hash_insert_str(v15, v56)
+  v106 = hash.entry v15, v105
+  entry.setvalue v106, v90
+  jump b32
+b30:
+  v108 = const 12
+  v109 = const "`[]=` expects String, got nil"
+  v110 = const s4
+  call.runtime raise_kind(v108, v109, v110)
+  unreachable
+b31:
+  v111 = const 3
+  v112 = retag v111 fixnum
+  v113 = call.runtime hash_insert_str(v15, v56)
+  v114 = hash.entry v15, v113
+  entry.setvalue v114, v112
+  jump b32
+b32:
+  v115 = const 3
+  v116 = retag v115 fixnum
+  v117 = const 1
+  v118 = retag v19
+  v119 = iand v118, v117
+  v120 = retag v116
+  v121 = iand v120, v119
+  v122 = const 0
+  v123 = icmp.ne v121, v122
+  jump b33
+b33:
+  v126 = retag v19
+  v127 = retag v116
+  v128 = const 1
+  v129 = ixor v127, v128
+  v130 = iadd.nsw v126, v129 nuw
+  v131 = retag v130 fixnum
+  v132 = const true
+  jump b41
+b34:
+  v133 = call.runtime int_add(v19, v116)
+  v134 = const 1
+  v135 = retag v133
+  v136 = iand v135, v134
+  v137 = const 0
+  v138 = icmp.ne v136, v137
+  jump b42
+b35:
+  unreachable
+b36(v140: I64):
+  v141 = hash.len v15
+  v142 = icmp.slt v140, v141
+  br v142, b37, b38
+b37:
+  v143 = hash.entry v15, v140
+  v144 = entry.key v143
+  v145 = entry.value v143
+  v146 = const ": "
+  v148 = call.runtime str_concat(v144, v146)
+  v149 = call.runtime int_to_s_tagged(v145)
+  v150 = call.runtime str_concat(v148, v149)
+  call.runtime puts_str(v150)
+  v151 = const 1
+  v152 = iadd.nsw v140, v151 nuw
+  jump b36(v152)
+b38:
+  v153 = const "x"
+  v154 = call.runtime str_lit(v153)
+  v155 = const "yy"
+  v156 = call.runtime str_lit(v155)
+  v157 = const "zz"
+  v158 = call.runtime str_lit(v157)
+  v159 = const 3
+  v160 = const 2
+  v161 = call.runtime array_new(v159, v160)
+  array.init v161, 0, v154
+  array.init v161, 1, v156
+  array.init v161, 2, v158
+  site.set s5
+  v162 = call f1(v161)
+  v163 = call.runtime inspect_obj(v162)
+  call.runtime puts_str(v163)
+  v164 = const 0
+  v165 = const 263424
+  v166 = call.runtime hash_new(v164, v165)
+  v167 = hash.len v166
+  v168 = box.int v167 fixnum
+  call.runtime puts_int_tagged(v168)
+  v169 = const 0
+  v170 = const 132352
+  v171 = call.runtime hash_new(v169, v170)
   site.set s6
-  v93 = call f1(v92)
-  v94 = call.runtime inspect_obj(v93)
-  call.runtime puts_str(v94)
-  v95 = const 0
-  v96 = const 0
-  v97 = call.runtime hash_new(v95, v96)
-  v98 = hash.len v97
-  call.runtime puts_i64(v98)
-  v99 = const 0
-  v100 = const 131072
-  v101 = call.runtime hash_new(v99, v100)
-  site.set s7
-  call f2(v101)
-  v102 = call.runtime inspect_obj(v101)
-  call.runtime puts_str(v102)
+  call f2(v171)
+  v172 = call.runtime inspect_obj(v171)
+  call.runtime puts_str(v172)
   ret
-s0: tests/programs/hash_hint_empty.rb:6 Hash#key? < tests/programs/hash_hint_empty.rb:6 <main>
-s1: tests/programs/hash_hint_empty.rb:7 Hash#[]= < tests/programs/hash_hint_empty.rb:7 <main>
-s2: tests/programs/hash_hint_empty.rb:7 Hash#[] < tests/programs/hash_hint_empty.rb:7 <main>
-s3: tests/programs/hash_hint_empty.rb:7 Integer#+ < tests/programs/hash_hint_empty.rb:7 <main>
+b39:
+  br v33, b5, b6
+b40:
+  br v36, b5, b6
+b41:
+  jump b1(v131, v56)
+b42:
+  jump b1(v133, v56)
+s0: tests/programs/hash_hint_empty.rb:5 Array#[] < tests/programs/hash_hint_empty.rb:5 <main>
+s1: tests/programs/hash_hint_empty.rb:6 Hash#key? < tests/programs/hash_hint_empty.rb:6 <main>
+s2: tests/programs/hash_hint_empty.rb:7 Hash#[]= < tests/programs/hash_hint_empty.rb:7 <main>
+s3: tests/programs/hash_hint_empty.rb:7 Hash#[] < tests/programs/hash_hint_empty.rb:7 <main>
 s4: tests/programs/hash_hint_empty.rb:9 Hash#[]= < tests/programs/hash_hint_empty.rb:9 <main>
-s5: tests/programs/hash_hint_empty.rb:11 Integer#+ < tests/programs/hash_hint_empty.rb:11 <main>
-s6: tests/programs/hash_hint_empty.rb:20 <main>
-s7: tests/programs/hash_hint_empty.rb:29 <main>
+s5: tests/programs/hash_hint_empty.rb:20 <main>
+s6: tests/programs/hash_hint_empty.rb:29 <main>
 }
 fn by_len {
 b0(v0: Ptr):
   v1 = const 0
-  v2 = const 512
+  v2 = const 262656
   v3 = call.runtime hash_new(v1, v2)
   v4 = const 0
   jump b1(v4)
@@ -200,21 +289,24 @@ b1(v5: I64):
 b2:
   v8 = array.get v0, v5
   v9 = call.runtime str_length(v8)
-  v10 = call.runtime hash_insert(v3, v9)
-  v11 = hash.entry v3, v10
-  entry.setvalue v11, v8
-  v12 = const 1
-  v13 = iadd.nsw v5, v12
-  jump b1(v13)
+  v10 = box.int v9
+  v11 = retag v10
+  v12 = call.runtime hash_insert(v3, v11)
+  v13 = hash.entry v3, v12
+  entry.setvalue v13, v8
+  v14 = const 1
+  v15 = iadd.nsw v5, v14
+  jump b1(v15)
 b3:
   ret v3
 }
 fn fill {
 b0(v0: Ptr):
   v1 = const "a"
-  v3 = const 1
-  v4 = call.runtime hash_insert_str(v0, v1)
-  v5 = hash.entry v0, v4
-  entry.setvalue v5, v3
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = call.runtime hash_insert_str(v0, v1)
+  v6 = hash.entry v0, v5
+  entry.setvalue v6, v4
   ret
 }

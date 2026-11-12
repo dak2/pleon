@@ -1,0 +1,4 @@
+class Object
+  def n: () -> Integer
+  def k: () -> Integer
+end

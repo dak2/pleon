@@ -1,47 +1,90 @@
 fn main {
 b0:
   v0 = const 2
-  v1 = const 65536
+  v1 = const 66816
   v2 = call.runtime hash_new(v0, v1)
   v3 = const :"a"
-  v4 = const 1
-  v5 = call.runtime hash_insert_obj(v2, v3)
-  v6 = hash.entry v2, v5
-  entry.setvalue v6, v4
-  v7 = const :"b"
-  v8 = const 0
-  v9 = call.runtime hash_insert_obj(v2, v7)
-  v10 = hash.entry v2, v9
-  entry.setvalue v10, v8
-  v11 = const 0
-  jump b1(v11)
-b1(v12: I64):
-  v13 = hash.len v2
-  v14 = icmp.slt v12, v13
-  br v14, b2, b3
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"b"
+  v9 = const 1
+  v10 = retag v9 fixnum
+  v11 = call.runtime hash_insert_obj(v2, v8)
+  v12 = hash.entry v2, v11
+  entry.setvalue v12, v10
+  v13 = const 0
+  jump b1(v13)
+b1(v14: I64):
+  v15 = hash.len v2
+  v16 = icmp.slt v14, v15
+  br v16, b2, b3
 b2:
-  v15 = hash.entry v2, v12
-  v16 = entry.key v15
-  v17 = entry.value v15
-  v18 = const 1
-  v19 = const 0
-  v20 = icmp.eq v17, v19
-  br v20, b4, b5
+  v17 = hash.entry v2, v14
+  v18 = entry.key v17
+  v19 = entry.value v17
+  v20 = const 3
+  v21 = retag v20 fixnum
+  v22 = const 1
+  v23 = retag v22 fixnum
+  v24 = const 1
+  v25 = retag v19
+  v26 = iand v25, v24
+  v27 = retag v23
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  br v30, b4, b5
 b3:
   ret
 b4:
-  v21 = const s0
-  call.runtime zero_division(v21)
-  unreachable
+  v32 = retag v19
+  v33 = retag v23
+  v34 = icmp.eq v32, v33
+  jump b12
 b5:
-  v23 = idiv.floor.ovf v18, v17 else b6
-  call.runtime puts_i64(v23)
-  v24 = const 1
-  v25 = iadd.nsw v12, v24
-  jump b1(v25)
+  v35 = call.runtime int_eq(v19, v23)
+  jump b13
 b6:
-  v22 = const s0
-  call.runtime integer_overflow(v22)
   unreachable
+b7:
+  v36 = const s0
+  call.runtime zero_division(v36)
+  unreachable
+b8:
+  v37 = const 1
+  v38 = retag v21
+  v39 = iand v38, v37
+  v40 = retag v19
+  v41 = iand v40, v39
+  v42 = const 0
+  v43 = icmp.ne v41, v42
+  br v43, b9, b10
+b9:
+  v46 = unbox.int v21
+  v47 = unbox.int v19
+  v48 = idiv.floor.ovf v46, v47 else b10
+  v49 = box.int v48 fixnum
+  v50 = const true
+  jump b11(v49, v50)
+b10:
+  v51 = call.runtime int_div(v21, v19)
+  v52 = const 1
+  v53 = retag v51
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  jump b11(v51, v56)
+b11(v44: Tagged, v45: I8):
+  call.runtime puts_int_tagged(v44)
+  v57 = const 1
+  v58 = iadd.nsw v14, v57 nuw
+  jump b1(v58)
+b12:
+  br v34, b7, b8
+b13:
+  br v35, b7, b8
 s0: tests/programs/bt_hash_each.rb:1 Integer#/ < tests/programs/bt_hash_each.rb:1 block in <main> < tests/programs/bt_hash_each.rb:1 Hash#each < tests/programs/bt_hash_each.rb:1 <main>
 }

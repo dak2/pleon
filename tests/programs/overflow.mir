@@ -1,17 +1,41 @@
 fn main {
 b0:
-  v0 = const 1
-  call.runtime puts_i64(v0)
-  v1 = const 9223372036854775807
-  v2 = const 1
-  v4 = iadd.ovf v1, v2 else b1
-  call.runtime puts_i64(v4)
-  v5 = const 2
-  call.runtime puts_i64(v5)
-  ret
+  v0 = const 3
+  v1 = retag v0 fixnum
+  call.runtime puts_int_tagged(v1)
+  v2 = const "9223372036854775807"
+  v3 = call.runtime int_from_decimal(v2)
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  br v12, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
-  unreachable
-s0: tests/programs/overflow.rb:2 Integer#+ < tests/programs/overflow.rb:2 <main>
+  v15 = retag v3
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = iadd.ovf v15, v18 else b2
+  v20 = retag v19
+  v21 = const true
+  jump b3(v20, v21)
+b2:
+  v22 = call.runtime int_add(v3, v5)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b3(v22, v27)
+b3(v13: Tagged, v14: I8):
+  call.runtime puts_int_tagged(v13)
+  v28 = const 5
+  v29 = retag v28 fixnum
+  call.runtime puts_int_tagged(v29)
+  ret
 }

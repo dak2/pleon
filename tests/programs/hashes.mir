@@ -1,135 +1,135 @@
 fn main {
 b0:
   v0 = const 2
-  v1 = const 65536
+  v1 = const 66816
   v2 = call.runtime hash_new(v0, v1)
   v3 = const :"alice"
-  v4 = const 30
-  v5 = call.runtime hash_insert_obj(v2, v3)
-  v6 = hash.entry v2, v5
-  entry.setvalue v6, v4
-  v7 = const :"bob"
-  v8 = const 25
-  v9 = call.runtime hash_insert_obj(v2, v7)
-  v10 = hash.entry v2, v9
-  entry.setvalue v10, v8
-  v11 = const :"carol"
-  v12 = const 41
-  v13 = call.runtime hash_insert_obj(v2, v11)
-  v14 = hash.entry v2, v13
-  entry.setvalue v14, v12
-  v15 = const :"alice"
-  v16 = call.runtime hash_find_obj(v2, v15)
-  v17 = const 0
-  v18 = icmp.sge v16, v17
-  br v18, b1, b2
+  v4 = const 61
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"bob"
+  v9 = const 51
+  v10 = retag v9 fixnum
+  v11 = call.runtime hash_insert_obj(v2, v8)
+  v12 = hash.entry v2, v11
+  entry.setvalue v12, v10
+  v13 = const :"carol"
+  v14 = const 83
+  v15 = retag v14 fixnum
+  v16 = call.runtime hash_insert_obj(v2, v13)
+  v17 = hash.entry v2, v16
+  entry.setvalue v17, v15
+  v18 = const :"alice"
+  v19 = call.runtime hash_find_obj(v2, v18)
+  v20 = const 0
+  v21 = icmp.sge v19, v20
+  br v21, b1, b2
 b1:
-  v19 = hash.entry v2, v16
-  v20 = entry.value v19
-  v21 = box.int v20
-  jump b3(v21)
+  v22 = hash.entry v2, v19
+  v23 = entry.value v22
+  jump b3(v23)
 b2:
-  v22 = const nil
-  jump b3(v22)
-b3(v23: Tagged):
-  call.runtime puts_tagged(v23)
-  v24 = const :"dave"
-  v25 = call.runtime hash_find_obj(v2, v24)
-  v26 = const 0
-  v27 = icmp.sge v25, v26
-  br v27, b4, b5
+  v24 = const nil
+  jump b3(v24)
+b3(v25: Tagged):
+  call.runtime puts_tagged(v25)
+  v26 = const :"dave"
+  v27 = call.runtime hash_find_obj(v2, v26)
+  v28 = const 0
+  v29 = icmp.sge v27, v28
+  br v29, b4, b5
 b4:
-  v28 = hash.entry v2, v25
-  v29 = entry.value v28
-  v226 = const false
-  jump b6(v29, v226)
+  v30 = hash.entry v2, v27
+  v31 = entry.value v30
+  jump b6(v31)
 b5:
-  v227 = const 0
-  v228 = const true
-  jump b6(v227, v228)
-b6(v222: I64, v223: I8):
-  call.runtime puts_bool(v223)
-  v34 = hash.len v2
-  call.runtime puts_i64(v34)
-  v35 = const :"bob"
-  v36 = call.runtime hash_find_obj(v2, v35)
-  v37 = const 0
-  v38 = icmp.sge v36, v37
-  call.runtime puts_bool(v38)
-  v39 = const :"carol"
-  v40 = call.runtime hash_find_obj(v2, v39)
-  v41 = const 0
-  v42 = icmp.sge v40, v41
-  br v42, b7, b8
+  v32 = const nil
+  jump b6(v32)
+b6(v33: Tagged):
+  v34 = isnil v33
+  call.runtime puts_bool(v34)
+  v35 = hash.len v2
+  v36 = box.int v35 fixnum
+  call.runtime puts_int_tagged(v36)
+  v37 = const :"bob"
+  v38 = call.runtime hash_find_obj(v2, v37)
+  v39 = const 0
+  v40 = icmp.sge v38, v39
+  call.runtime puts_bool(v40)
+  v41 = const :"carol"
+  v42 = call.runtime hash_find_obj(v2, v41)
+  v43 = const 0
+  v44 = icmp.sge v42, v43
+  br v44, b7, b8
 b7:
-  v43 = hash.entry v2, v40
-  v44 = entry.value v43
-  jump b9(v44)
+  v45 = hash.entry v2, v42
+  v46 = entry.value v45
+  jump b9(v46)
 b8:
-  v45 = const s0
-  call.runtime key_error_obj(v2, v39, v45)
+  v47 = const s0
+  call.runtime key_error_obj(v2, v41, v47)
   unreachable
-b9(v46: I64):
-  call.runtime puts_i64(v46)
-  v47 = const 0
-  jump b10(v47)
-b10(v48: I64):
-  v49 = hash.len v2
-  v50 = icmp.slt v48, v49
-  br v50, b11, b12
+b9(v48: Tagged):
+  call.runtime puts_int_tagged(v48)
+  v49 = const 0
+  jump b10(v49)
+b10(v50: I64):
+  v51 = hash.len v2
+  v52 = icmp.slt v50, v51
+  br v52, b11, b12
 b11:
-  v51 = hash.entry v2, v48
-  v52 = entry.key v51
-  v53 = entry.value v51
-  v54 = const " is "
-  v55 = const 4
-  v56 = call.runtime strbuf_new(v55)
-  call.runtime strbuf_push_str(v56, v52)
-  call.runtime strbuf_push_str(v56, v54)
-  call.runtime strbuf_push_int(v56, v53)
-  v57 = call.runtime strbuf_finish(v56)
-  call.runtime puts_str(v57)
-  v58 = const 1
-  v59 = iadd.nsw v48, v58 nuw
-  jump b10(v59)
+  v53 = hash.entry v2, v50
+  v54 = entry.key v53
+  v55 = entry.value v53
+  v56 = const " is "
+  v57 = const 4
+  v58 = call.runtime strbuf_new(v57)
+  call.runtime strbuf_push_str(v58, v54)
+  call.runtime strbuf_push_str(v58, v56)
+  call.runtime strbuf_push_int_tagged(v58, v55)
+  v59 = call.runtime strbuf_finish(v58)
+  call.runtime puts_str(v59)
+  v60 = const 1
+  v61 = iadd.nsw v50, v60 nuw
+  jump b10(v61)
 b12:
-  v60 = const :"bob"
-  v61 = call.runtime hash_find_obj(v2, v60)
-  v62 = const 0
-  v63 = icmp.sge v61, v62
-  br v63, b13, b14
+  v62 = const :"bob"
+  v63 = call.runtime hash_find_obj(v2, v62)
+  v64 = const 0
+  v65 = icmp.sge v63, v64
+  br v65, b13, b14
 b13:
-  v64 = hash.entry v2, v61
-  v65 = entry.value v64
-  call.runtime hash_remove_at(v2, v61)
-  v66 = box.int v65
-  jump b15(v66)
-b14:
-  v67 = const nil
+  v66 = hash.entry v2, v63
+  v67 = entry.value v66
+  call.runtime hash_remove_at(v2, v63)
   jump b15(v67)
-b15(v68: Tagged):
-  call.runtime puts_tagged(v68)
-  v69 = const :"bob"
-  v70 = call.runtime hash_find_obj(v2, v69)
-  v71 = const 0
-  v72 = icmp.sge v70, v71
-  br v72, b16, b17
+b14:
+  v68 = const nil
+  jump b15(v68)
+b15(v69: Tagged):
+  call.runtime puts_tagged(v69)
+  v70 = const :"bob"
+  v71 = call.runtime hash_find_obj(v2, v70)
+  v72 = const 0
+  v73 = icmp.sge v71, v72
+  br v73, b16, b17
 b16:
-  v73 = hash.entry v2, v70
-  v74 = entry.value v73
-  call.runtime hash_remove_at(v2, v70)
-  v229 = const false
-  jump b18(v74, v229)
+  v74 = hash.entry v2, v71
+  v75 = entry.value v74
+  call.runtime hash_remove_at(v2, v71)
+  jump b18(v75)
 b17:
-  v230 = const 0
-  v231 = const true
-  jump b18(v230, v231)
-b18(v224: I64, v225: I8):
-  call.runtime puts_bool(v225)
+  v76 = const nil
+  jump b18(v76)
+b18(v77: Tagged):
+  v78 = isnil v77
+  call.runtime puts_bool(v78)
   v79 = const 2
   v80 = call.runtime hash_keys(v2, v79)
   call.runtime puts_array(v80)
-  v81 = const 0
+  v81 = const 5
   v82 = call.runtime hash_values(v2, v81)
   call.runtime puts_array(v82)
   v83 = const 0
@@ -155,274 +155,424 @@ b22(v92: I64):
 b23:
   v95 = hash.entry v2, v92
   v96 = entry.value v95
-  v97 = const 1
-  v99 = iadd.ovf v96, v97 else b25
-  call.runtime puts_i64(v99)
-  v100 = const 1
-  v101 = iadd.nsw v92, v100 nuw
-  jump b22(v101)
+  v97 = const 3
+  v98 = retag v97 fixnum
+  v99 = const 1
+  v100 = retag v96
+  v101 = iand v100, v99
+  v102 = retag v98
+  v103 = iand v102, v101
+  v104 = const 0
+  v105 = icmp.ne v103, v104
+  br v105, b25, b26
 b24:
-  v102 = const 0
-  v103 = const 0
-  v104 = call.runtime hash_new(v102, v103)
-  v105 = const 0
-  jump b26(v105)
+  v123 = const 0
+  v124 = const 263424
+  v125 = call.runtime hash_new(v123, v124)
+  v126 = const 1
+  v127 = retag v126 fixnum
+  jump b28(v127)
 b25:
-  v98 = const s1
-  call.runtime integer_overflow(v98)
-  unreachable
-b26(v106: I64):
-  v107 = const 2000
-  v108 = icmp.slt v106, v107
-  br v108, b27, b28
-b27:
-  v110 = imul.nsw v106, v106 nuw
-  v111 = call.runtime hash_insert(v104, v106)
-  v112 = hash.entry v104, v111
-  entry.setvalue v112, v110
-  v113 = const 1
-  v115 = iadd.nsw v106, v113 nuw
-  jump b26(v115)
-b28:
-  v116 = hash.len v104
-  call.runtime puts_i64(v116)
-  v117 = const 1999
-  v118 = call.runtime hash_find(v104, v117)
+  v108 = retag v96
+  v109 = retag v98
+  v110 = const 1
+  v111 = ixor v109, v110
+  v112 = iadd.ovf v108, v111 else b26
+  v113 = retag v112
+  v114 = const true
+  jump b27(v113, v114)
+b26:
+  v115 = call.runtime int_add(v96, v98)
+  v116 = const 1
+  v117 = retag v115
+  v118 = iand v117, v116
   v119 = const 0
-  v120 = icmp.sge v118, v119
-  br v120, b31, b32
+  v120 = icmp.ne v118, v119
+  jump b27(v115, v120)
+b27(v106: Tagged, v107: I8):
+  call.runtime puts_int_tagged(v106)
+  v121 = const 1
+  v122 = iadd.nsw v92, v121 nuw
+  jump b22(v122)
+b28(v128: Tagged):
+  v129 = const 4001
+  v130 = retag v129 fixnum
+  v131 = const 1
+  v132 = retag v128
+  v133 = iand v132, v131
+  v134 = retag v130
+  v135 = iand v134, v133
+  v136 = const 0
+  v137 = icmp.ne v135, v136
+  jump b29
 b29:
-  v109 = const s2
-  call.runtime integer_overflow(v109)
-  unreachable
+  v139 = retag v128
+  v140 = retag v130
+  v141 = icmp.slt v139, v140
+  jump b61
 b30:
-  v114 = const s3
-  call.runtime integer_overflow(v114)
-  unreachable
+  v142 = call.runtime int_cmp(v128, v130)
+  v143 = const 0
+  v144 = icmp.slt v142, v143
+  jump b62
 b31:
-  v121 = hash.entry v104, v118
-  v122 = entry.value v121
-  v123 = box.int v122
-  jump b33(v123)
+  unreachable
 b32:
-  v124 = const nil
-  jump b33(v124)
-b33(v125: Tagged):
-  call.runtime puts_tagged(v125)
-  v126 = const 77
-  v127 = call.runtime hash_find(v104, v126)
-  v128 = const 0
-  v129 = icmp.sge v127, v128
-  br v129, b34, b35
+  v145 = const 1
+  v146 = retag v128
+  v147 = iand v146, v145
+  v148 = retag v128
+  v149 = iand v148, v147
+  v150 = const 0
+  v151 = icmp.ne v149, v150
+  jump b34
+b33:
+  v196 = hash.len v125
+  v197 = box.int v196 fixnum
+  call.runtime puts_int_tagged(v197)
+  v198 = const 3999
+  v199 = retag v198 fixnum
+  v200 = retag v199
+  v201 = call.runtime hash_find(v125, v200)
+  v202 = const 0
+  v203 = icmp.sge v201, v202
+  br v203, b40, b41
 b34:
-  v130 = hash.entry v104, v127
-  v131 = entry.value v130
-  jump b36(v131)
+  v154 = retag v128
+  v155 = retag v128
+  v156 = const 1
+  v157 = ixor v155, v156
+  v158 = isar v154, v156
+  v159 = imul.ovf v158, v157 else b35
+  v160 = ior v159, v156
+  v161 = retag v160 fixnum
+  v162 = const true
+  jump b36(v161, v162)
 b35:
-  v132 = const s4
-  call.runtime key_error(v104, v126, v132)
-  unreachable
-b36(v133: I64):
-  call.runtime puts_i64(v133)
-  v134 = const 0
-  v135 = const 0
-  jump b37(v135, v134)
-b37(v137: I64, v136: I64):
-  v138 = hash.len v104
-  v139 = icmp.slt v137, v138
-  br v139, b38, b39
+  v163 = call.runtime int_mul(v128, v128)
+  v164 = const 1
+  v165 = retag v163
+  v166 = iand v165, v164
+  v167 = const 0
+  v168 = icmp.ne v166, v167
+  jump b36(v163, v168)
+b36(v152: Tagged, v153: I8):
+  v169 = retag v128
+  v170 = call.runtime hash_insert(v125, v169)
+  v171 = hash.entry v125, v170
+  entry.setvalue v171, v152
+  v172 = const 3
+  v173 = retag v172 fixnum
+  v174 = const 1
+  v175 = retag v128
+  v176 = iand v175, v174
+  v177 = retag v173
+  v178 = iand v177, v176
+  v179 = const 0
+  v180 = icmp.ne v178, v179
+  jump b37
+b37:
+  v183 = retag v128
+  v184 = retag v173
+  v185 = const 1
+  v186 = ixor v184, v185
+  v187 = iadd.nsw v183, v186 nuw
+  v188 = retag v187 fixnum
+  v189 = const true
+  jump b63
 b38:
-  v140 = hash.entry v104, v137
-  v141 = entry.value v140
-  v143 = iadd.ovf v136, v141 else b40
-  v144 = const 1
-  v145 = iadd.nsw v137, v144 nuw
-  jump b37(v145, v143)
+  v190 = call.runtime int_add(v128, v173)
+  v191 = const 1
+  v192 = retag v190
+  v193 = iand v192, v191
+  v194 = const 0
+  v195 = icmp.ne v193, v194
+  jump b64
 b39:
-  call.runtime puts_i64(v136)
-  v146 = const 24
-  v147 = const 39
-  v148 = const class [0]
-  v149 = call.runtime alloc(v146, v147, v148)
-  site.set s6
-  call f1(v149)
-  v150 = const "apple"
-  v151 = call.runtime str_lit(v150)
-  v152 = const 3
-  site.set s7
-  call f2(v149, v151, v152)
-  v153 = const "pear"
-  v154 = call.runtime str_lit(v153)
-  v155 = const 2
-  site.set s8
-  call f2(v149, v154, v155)
-  v156 = const "apple"
-  v158 = const ""
-  v160 = call.runtime str_concat(v156, v158)
-  v161 = const 4
-  site.set s9
-  call f2(v149, v160, v161)
-  v162 = const "apple"
-  v163 = call.runtime str_lit(v162)
-  site.set s10
-  v164 = call f3(v149, v163)
-  call.runtime puts_i64(v164)
-  v165 = const "plum"
-  v166 = call.runtime str_lit(v165)
-  site.set s11
-  v167 = call f3(v149, v166)
-  call.runtime puts_i64(v167)
-  site.set s12
-  call f4(v149)
-  v168 = const "a"
-  v169 = call.runtime str_lit(v168)
-  v170 = const "abc"
-  v171 = call.runtime str_lit(v170)
-  v172 = const "ab"
-  v173 = call.runtime str_lit(v172)
-  v174 = const 3
-  v175 = const 2
-  v176 = call.runtime array_new(v174, v175)
-  array.init v176, 0, v169
-  array.init v176, 1, v171
-  array.init v176, 2, v173
-  site.set s13
-  v177 = call f5(v176)
-  v178 = const "abc"
-  v180 = call.runtime hash_find_obj(v177, v178)
-  v181 = const 0
-  v182 = icmp.sge v180, v181
-  br v182, b41, b42
-b40:
-  v142 = const s5
-  call.runtime integer_overflow(v142)
   unreachable
+b40:
+  v204 = hash.entry v125, v201
+  v205 = entry.value v204
+  jump b42(v205)
 b41:
-  v183 = hash.entry v177, v180
-  v184 = entry.value v183
-  v185 = box.int v184
-  jump b43(v185)
-b42:
-  v186 = const nil
-  jump b43(v186)
-b43(v187: Tagged):
-  call.runtime puts_tagged(v187)
-  v188 = hash.len v177
-  v189 = const 0
-  v190 = icmp.eq v188, v189
-  call.runtime puts_bool(v190)
-  v191 = const 2
-  v192 = const 512
-  v193 = call.runtime hash_new(v191, v192)
-  v194 = const 1
-  v195 = const "one"
-  v196 = call.runtime str_lit(v195)
-  v197 = call.runtime hash_insert(v193, v194)
-  v198 = hash.entry v193, v197
-  entry.setvalue v198, v196
-  v199 = const 2
-  v200 = const "two"
-  v201 = call.runtime str_lit(v200)
-  v202 = call.runtime hash_insert(v193, v199)
-  v203 = hash.entry v193, v202
-  entry.setvalue v203, v201
-  v204 = const 2
-  v205 = call.runtime hash_find(v193, v204)
-  v206 = const 0
-  v207 = icmp.sge v205, v206
-  br v207, b44, b45
+  v206 = const nil
+  jump b42(v206)
+b42(v207: Tagged):
+  call.runtime puts_tagged(v207)
+  v208 = const 155
+  v209 = retag v208 fixnum
+  v210 = retag v209
+  v211 = call.runtime hash_find(v125, v210)
+  v212 = const 0
+  v213 = icmp.sge v211, v212
+  br v213, b43, b44
+b43:
+  v214 = hash.entry v125, v211
+  v215 = entry.value v214
+  jump b45(v215)
 b44:
-  v208 = hash.entry v193, v205
-  v209 = entry.value v208
-  jump b46(v209)
-b45:
-  v210 = const nil
-  jump b46(v210)
-b46(v211: Ptr):
-  v212 = box.ptr v211
-  call.runtime puts_tagged(v212)
-  v213 = const 3
-  v214 = const "many"
-  v215 = call.runtime str_lit(v214)
-  v216 = call.runtime hash_find(v193, v213)
-  v217 = const 0
-  v218 = icmp.sge v216, v217
-  br v218, b47, b48
+  v216 = const s1
+  call.runtime key_error(v125, v210, v216)
+  unreachable
+b45(v217: Tagged):
+  call.runtime puts_int_tagged(v217)
+  v218 = const 1
+  v219 = retag v218 fixnum
+  v220 = const 0
+  jump b46(v220, v219)
+b46(v222: I64, v221: Tagged):
+  v223 = hash.len v125
+  v224 = icmp.slt v222, v223
+  br v224, b47, b48
 b47:
-  v219 = hash.entry v193, v216
-  v220 = entry.value v219
-  jump b49(v220)
+  v225 = hash.entry v125, v222
+  v226 = entry.value v225
+  v227 = const 1
+  v228 = retag v221
+  v229 = iand v228, v227
+  v230 = retag v226
+  v231 = iand v230, v229
+  v232 = const 0
+  v233 = icmp.ne v231, v232
+  br v233, b49, b50
 b48:
-  jump b49(v215)
-b49(v221: Ptr):
-  call.runtime puts_str(v221)
+  call.runtime puts_int_tagged(v221)
+  v251 = const 24
+  v252 = const 44
+  v253 = const class [0]
+  v254 = call.runtime alloc(v251, v252, v253)
+  site.set s2
+  call f1(v254)
+  v255 = const "apple"
+  v256 = call.runtime str_lit(v255)
+  v257 = const 7
+  v258 = retag v257 fixnum
+  site.set s3
+  call f2(v254, v256, v258)
+  v259 = const "pear"
+  v260 = call.runtime str_lit(v259)
+  v261 = const 5
+  v262 = retag v261 fixnum
+  site.set s4
+  call f2(v254, v260, v262)
+  v263 = const "apple"
+  v265 = const ""
+  v267 = call.runtime str_concat(v263, v265)
+  v268 = const 9
+  v269 = retag v268 fixnum
+  site.set s5
+  call f2(v254, v267, v269)
+  v270 = const "apple"
+  v271 = call.runtime str_lit(v270)
+  site.set s6
+  v272 = call f3(v254, v271)
+  call.runtime puts_int_tagged(v272)
+  v273 = const "plum"
+  v274 = call.runtime str_lit(v273)
+  site.set s7
+  v275 = call f3(v254, v274)
+  call.runtime puts_int_tagged(v275)
+  site.set s8
+  call f4(v254)
+  v276 = const "a"
+  v277 = call.runtime str_lit(v276)
+  v278 = const "abc"
+  v279 = call.runtime str_lit(v278)
+  v280 = const "ab"
+  v281 = call.runtime str_lit(v280)
+  v282 = const 3
+  v283 = const 2
+  v284 = call.runtime array_new(v282, v283)
+  array.init v284, 0, v277
+  array.init v284, 1, v279
+  array.init v284, 2, v281
+  site.set s9
+  v285 = call f5(v284)
+  v286 = const "abc"
+  v288 = call.runtime hash_find_obj(v285, v286)
+  v289 = const 0
+  v290 = icmp.sge v288, v289
+  br v290, b52, b53
+b49:
+  v236 = retag v221
+  v237 = retag v226
+  v238 = const 1
+  v239 = ixor v237, v238
+  v240 = iadd.ovf v236, v239 else b50
+  v241 = retag v240
+  v242 = const true
+  jump b51(v241, v242)
+b50:
+  v243 = call.runtime int_add(v221, v226)
+  v244 = const 1
+  v245 = retag v243
+  v246 = iand v245, v244
+  v247 = const 0
+  v248 = icmp.ne v246, v247
+  jump b51(v243, v248)
+b51(v234: Tagged, v235: I8):
+  v249 = const 1
+  v250 = iadd.nsw v222, v249 nuw
+  jump b46(v250, v234)
+b52:
+  v291 = hash.entry v285, v288
+  v292 = entry.value v291
+  jump b54(v292)
+b53:
+  v293 = const nil
+  jump b54(v293)
+b54(v294: Tagged):
+  call.runtime puts_tagged(v294)
+  v295 = hash.len v285
+  v296 = const 0
+  v297 = icmp.eq v295, v296
+  call.runtime puts_bool(v297)
+  v298 = const 2
+  v299 = const 262656
+  v300 = call.runtime hash_new(v298, v299)
+  v301 = const 3
+  v302 = retag v301 fixnum
+  v303 = const "one"
+  v304 = call.runtime str_lit(v303)
+  v305 = retag v302
+  v306 = call.runtime hash_insert(v300, v305)
+  v307 = hash.entry v300, v306
+  entry.setvalue v307, v304
+  v308 = const 5
+  v309 = retag v308 fixnum
+  v310 = const "two"
+  v311 = call.runtime str_lit(v310)
+  v312 = retag v309
+  v313 = call.runtime hash_insert(v300, v312)
+  v314 = hash.entry v300, v313
+  entry.setvalue v314, v311
+  v315 = const 5
+  v316 = retag v315 fixnum
+  v317 = retag v316
+  v318 = call.runtime hash_find(v300, v317)
+  v319 = const 0
+  v320 = icmp.sge v318, v319
+  br v320, b55, b56
+b55:
+  v321 = hash.entry v300, v318
+  v322 = entry.value v321
+  jump b57(v322)
+b56:
+  v323 = const nil
+  jump b57(v323)
+b57(v324: Ptr):
+  v325 = box.ptr v324
+  call.runtime puts_tagged(v325)
+  v326 = const 7
+  v327 = retag v326 fixnum
+  v328 = const "many"
+  v329 = call.runtime str_lit(v328)
+  v330 = retag v327
+  v331 = call.runtime hash_find(v300, v330)
+  v332 = const 0
+  v333 = icmp.sge v331, v332
+  br v333, b58, b59
+b58:
+  v334 = hash.entry v300, v331
+  v335 = entry.value v334
+  jump b60(v335)
+b59:
+  jump b60(v329)
+b60(v336: Ptr):
+  call.runtime puts_str(v336)
   ret
+b61:
+  br v141, b32, b33
+b62:
+  br v144, b32, b33
+b63:
+  jump b28(v188)
+b64:
+  jump b28(v190)
 s0: tests/programs/hashes.rb:33 Hash#fetch < tests/programs/hashes.rb:33 <main>
-s1: tests/programs/hashes.rb:40 Integer#+ < tests/programs/hashes.rb:40 block in <main> < tests/programs/hashes.rb:40 Hash#each_value < tests/programs/hashes.rb:40 <main>
-s2: tests/programs/hashes.rb:45 Integer#* < tests/programs/hashes.rb:45 <main>
-s3: tests/programs/hashes.rb:46 Integer#+ < tests/programs/hashes.rb:46 <main>
-s4: tests/programs/hashes.rb:50 Hash#fetch < tests/programs/hashes.rb:50 <main>
-s5: tests/programs/hashes.rb:52 Integer#+ < tests/programs/hashes.rb:52 block in <main> < tests/programs/hashes.rb:52 Hash#each_value < tests/programs/hashes.rb:52 <main>
-s6: tests/programs/hashes.rb:55 <main>
-s7: tests/programs/hashes.rb:56 <main>
-s8: tests/programs/hashes.rb:57 <main>
-s9: tests/programs/hashes.rb:58 <main>
-s10: tests/programs/hashes.rb:59 <main>
-s11: tests/programs/hashes.rb:60 <main>
-s12: tests/programs/hashes.rb:61 <main>
-s13: tests/programs/hashes.rb:63 <main>
+s1: tests/programs/hashes.rb:50 Hash#fetch < tests/programs/hashes.rb:50 <main>
+s2: tests/programs/hashes.rb:55 <main>
+s3: tests/programs/hashes.rb:56 <main>
+s4: tests/programs/hashes.rb:57 <main>
+s5: tests/programs/hashes.rb:58 <main>
+s6: tests/programs/hashes.rb:59 <main>
+s7: tests/programs/hashes.rb:60 <main>
+s8: tests/programs/hashes.rb:61 <main>
+s9: tests/programs/hashes.rb:63 <main>
 }
 fn Inventory#initialize {
 b0(v0: Ptr):
   v1 = const 0
-  v2 = const 131072
+  v2 = const 132352
   v3 = call.runtime hash_new(v1, v2)
   ivar.set v0, 16, v3
   ret
 }
 fn Inventory#add {
-b0(v0: Ptr, v1: Ptr, v2: I64):
+b0(v0: Ptr, v1: Ptr, v2: Tagged):
   v3 = ivar.get v0, 16
   v4 = ivar.get v0, 16
-  v5 = const 0
-  v6 = call.runtime hash_find_obj(v4, v1)
-  v7 = const 0
-  v8 = icmp.sge v6, v7
-  br v8, b1, b2
+  v5 = const 1
+  v6 = retag v5 fixnum
+  v7 = call.runtime hash_find_obj(v4, v1)
+  v8 = const 0
+  v9 = icmp.sge v7, v8
+  br v9, b1, b2
 b1:
-  v9 = hash.entry v4, v6
-  v10 = entry.value v9
-  jump b3(v10)
+  v10 = hash.entry v4, v7
+  v11 = entry.value v10
+  jump b3(v11)
 b2:
-  jump b3(v5)
-b3(v11: I64):
-  v13 = iadd.ovf v11, v2 else b4
-  v14 = call.runtime hash_insert_str(v3, v1)
-  v15 = hash.entry v3, v14
-  entry.setvalue v15, v13
-  ret
+  jump b3(v6)
+b3(v12: Tagged):
+  v13 = const 1
+  v14 = retag v12
+  v15 = iand v14, v13
+  v16 = retag v2
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  br v19, b4, b5
 b4:
-  v12 = const s0
-  call.runtime integer_overflow(v12)
-  unreachable
-s0: tests/programs/hashes.rb:7 Integer#+ < tests/programs/hashes.rb:7 Inventory#add
+  v22 = retag v12
+  v23 = retag v2
+  v24 = const 1
+  v25 = ixor v23, v24
+  v26 = iadd.ovf v22, v25 else b5
+  v27 = retag v26
+  v28 = const true
+  jump b6(v27, v28)
+b5:
+  v29 = call.runtime int_add(v12, v2)
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b6(v29, v34)
+b6(v20: Tagged, v21: I8):
+  v35 = call.runtime hash_insert_str(v3, v1)
+  v36 = hash.entry v3, v35
+  entry.setvalue v36, v20
+  ret
 }
 fn Inventory#count {
 b0(v0: Ptr, v1: Ptr):
   v2 = ivar.get v0, 16
-  v3 = const 0
-  v4 = call.runtime hash_find_obj(v2, v1)
-  v5 = const 0
-  v6 = icmp.sge v4, v5
-  br v6, b1, b2
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = call.runtime hash_find_obj(v2, v1)
+  v6 = const 0
+  v7 = icmp.sge v5, v6
+  br v7, b1, b2
 b1:
-  v7 = hash.entry v2, v4
-  v8 = entry.value v7
-  jump b3(v8)
+  v8 = hash.entry v2, v5
+  v9 = entry.value v8
+  jump b3(v9)
 b2:
-  jump b3(v3)
-b3(v9: I64):
-  ret v9
+  jump b3(v4)
+b3(v10: Tagged):
+  ret v10
 }
 fn Inventory#report {
 b0(v0: Ptr):
@@ -442,7 +592,7 @@ b2:
   v11 = call.runtime strbuf_new(v10)
   call.runtime strbuf_push_str(v11, v7)
   call.runtime strbuf_push_str(v11, v9)
-  call.runtime strbuf_push_int(v11, v8)
+  call.runtime strbuf_push_int_tagged(v11, v8)
   v12 = call.runtime strbuf_finish(v11)
   call.runtime puts_str(v12)
   v13 = const 1
@@ -454,7 +604,7 @@ b3:
 fn word_lengths {
 b0(v0: Ptr):
   v1 = const 0
-  v2 = const 131072
+  v2 = const 132352
   v3 = call.runtime hash_new(v1, v2)
   v4 = const 0
   jump b1(v4)
@@ -465,12 +615,13 @@ b1(v5: I64):
 b2:
   v8 = array.get v0, v5
   v9 = call.runtime str_length(v8)
-  v10 = call.runtime hash_insert_str(v3, v8)
-  v11 = hash.entry v3, v10
-  entry.setvalue v11, v9
-  v12 = const 1
-  v13 = iadd.nsw v5, v12
-  jump b1(v13)
+  v10 = box.int v9
+  v11 = call.runtime hash_insert_str(v3, v8)
+  v12 = hash.entry v3, v11
+  entry.setvalue v12, v10
+  v13 = const 1
+  v14 = iadd.nsw v5, v13
+  jump b1(v14)
 b3:
   ret v3
 }

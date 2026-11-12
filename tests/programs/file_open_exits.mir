@@ -4,7 +4,7 @@ b0:
   v1 = call.runtime str_lit(v0)
   v2 = const "w"
   v4 = const 24
-  v5 = const 154
+  v5 = const 159
   v6 = const class []
   v7 = call.runtime alloc(v4, v5, v6)
   v8 = const s0
@@ -20,7 +20,7 @@ b1:
 b2:
   v13 = const "r"
   v14 = const 24
-  v15 = const 154
+  v15 = const 159
   v16 = const class []
   v17 = call.runtime alloc(v14, v15, v16)
   v18 = const s2
@@ -32,10 +32,10 @@ b2:
   call.runtime io_close(v17)
   site.set s4
   v22 = call f1(v1)
-  call.runtime puts_i64(v22)
+  call.runtime puts_int_tagged(v22)
   v23 = const "r"
   v24 = const 24
-  v25 = const 154
+  v25 = const 159
   v26 = const class []
   v27 = call.runtime alloc(v24, v25, v26)
   v28 = const s5
@@ -47,7 +47,7 @@ b2:
   call.runtime io_close(v27)
   v32 = const "w"
   v34 = const 24
-  v35 = const 154
+  v35 = const 159
   v36 = const class []
   v37 = call.runtime alloc(v34, v35, v36)
   v38 = const s7
@@ -63,7 +63,7 @@ b4:
   call.runtime io_close(v37)
   v43 = const "r"
   v44 = const 24
-  v45 = const 154
+  v45 = const 159
   v46 = const class []
   v47 = call.runtime alloc(v44, v45, v46)
   v48 = const s9
@@ -78,7 +78,8 @@ b6:
   call.runtime io_close(v47)
   v52 = const s11
   v53 = call.runtime file_delete(v1, v52)
-  call.runtime puts_i64(v53)
+  v54 = box.int v53
+  call.runtime puts_int_tagged(v54)
   ret
 b7:
   call.runtime print_str(v50)
@@ -100,7 +101,7 @@ fn write_and_return {
 b0(v0: Ptr):
   v1 = const "w"
   v3 = const 24
-  v4 = const 154
+  v4 = const 159
   v5 = const class []
   v6 = call.runtime alloc(v3, v4, v5)
   v7 = const s0
@@ -109,9 +110,10 @@ b0(v0: Ptr):
   v10 = const true
   v11 = const s1
   call.runtime io_write(v6, v8, v10, v11)
-  v12 = const 1
+  v12 = const 3
+  v13 = retag v12 fixnum
   call.runtime io_close(v6)
-  ret v12
+  ret v13
 b1:
   unreachable
 s0: tests/programs/file_open_exits.rb:10 File#initialize < tests/programs/file_open_exits.rb:10 IO.open < tests/programs/file_open_exits.rb:10 Object#write_and_return

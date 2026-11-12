@@ -2,9 +2,11 @@ fn main {
 b0:
   v0 = const "done"
   call.runtime puts_str(v0)
-  v2 = const 5
-  v3 = const s0
-  call.runtime exit(v2, v3)
+  v2 = const 11
+  v3 = retag v2 fixnum
+  v4 = const 5
+  v5 = const s0
+  call.runtime exit(v4, v5)
   unreachable
 b1:
   unreachable

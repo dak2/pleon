@@ -38,8 +38,8 @@ pub const FLAG_FROZEN: u32 = 8;
 // Not owned: `ptr` is static bytes another String or a literal holds, so the
 // first write copies them.
 pub const FLAG_SHARED: u32 = 16;
-// Not an `RInteger`: under `int-overflow = "promote"` a `CLASS_INTEGER`
-// object is a Bignum, which keeps its digits in the runtime's own layout.
+// Not an `RInteger`: a `CLASS_INTEGER` object is a Bignum, which keeps its digits
+// in the runtime's own layout.
 pub const FLAG_BIG: u32 = 32;
 
 pub const BIT_AND: i64 = 0;
@@ -84,7 +84,7 @@ pub const KEY_INT: u32 = 0;
 pub const KEY_SYMBOL: u32 = 1;
 pub const KEY_STRING: u32 = 2;
 pub const KEY_TUPLE: u32 = 3;
-// Not `KEY_INT`: a tagged Integer under promote, so a Bignum key hashes and
+// Not `KEY_INT`: a tagged Integer, so a Bignum key hashes and
 // compares by value.
 pub const KEY_INTEGER: u32 = 4;
 
@@ -131,12 +131,6 @@ pub fn from_flonum(word: u64) -> f64 {
 #[inline]
 pub fn is_object(tagged: u64) -> bool {
     tagged & 7 == 0 && tagged != TAG_NIL
-}
-
-#[repr(C)]
-pub struct RInteger {
-    pub header: Header,
-    pub value: i64,
 }
 
 #[repr(C)]

@@ -9,76 +9,81 @@ b0:
   br v4, b1, b2
 b1:
   v5 = const 0
-  v6 = const 0
+  v6 = const 5
   v7 = call.runtime array_new(v5, v6)
   jump b3(v7)
 b2:
-  v8 = const 1
-  v9 = const 1
-  v10 = const 0
-  v11 = call.runtime array_new(v9, v10)
-  array.init v11, 0, v8
-  jump b3(v11)
-b3(v12: Ptr):
-  v13 = const true
+  v8 = const 3
+  v9 = retag v8 fixnum
+  v10 = const 1
+  v11 = const 5
+  v12 = call.runtime array_new(v10, v11)
+  array.init v12, 0, v9
+  jump b3(v12)
+b3(v13: Ptr):
+  v14 = const true
   site.set s1
-  v14 = call f1(v13)
-  v15 = array.len v14
-  v16 = const 0
-  v17 = icmp.eq v15, v16
-  br v17, b4, b5
+  v15 = call f1(v14)
+  v16 = array.len v15
+  v17 = const 0
+  v18 = icmp.eq v16, v17
+  br v18, b4, b5
 b4:
-  v18 = const 5
-  v19 = const 1
-  v20 = const 0
-  v21 = call.runtime array_new(v19, v20)
-  array.init v21, 0, v18
-  jump b9(v21)
+  v19 = const 11
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = const 5
+  v23 = call.runtime array_new(v21, v22)
+  array.init v23, 0, v20
+  jump b9(v23)
 b5:
-  v22 = const false
-  br v22, b6, b7
+  v24 = const false
+  jump b7
 b6:
-  v23 = const 0
-  v24 = const 0
-  v25 = call.runtime array_new(v23, v24)
-  jump b8(v25)
+  v25 = const 0
+  v26 = const 5
+  v27 = call.runtime array_new(v25, v26)
+  jump b8(v27)
 b7:
-  v26 = const 0
-  v27 = const 0
-  v28 = call.runtime array_new(v26, v27)
-  jump b8(v28)
-b8(v29: Ptr):
-  jump b9(v29)
-b9(v30: Ptr):
-  v31 = const true
+  v28 = const 0
+  v29 = const 5
+  v30 = call.runtime array_new(v28, v29)
+  jump b8(v30)
+b8(v31: Ptr):
+  jump b9(v31)
+b9(v32: Ptr):
+  v33 = const true
   site.set s2
-  v32 = call f1(v31)
-  call.runtime puts_array(v32)
-  v33 = const false
-  site.set s3
   v34 = call f1(v33)
-  v35 = array.len v34
-  call.runtime puts_i64(v35)
-  v36 = const true
+  call.runtime puts_array(v34)
+  v35 = const false
+  site.set s3
+  v36 = call f1(v35)
+  v37 = array.len v36
+  v38 = box.int v37 fixnum
+  call.runtime puts_int_tagged(v38)
+  v39 = const true
   site.set s4
-  v37 = call f2(v36)
-  call.runtime puts_array(v37)
-  v38 = const false
+  v40 = call f2(v39)
+  call.runtime puts_array(v40)
+  v41 = const false
   site.set s5
-  v39 = call f2(v38)
-  call.runtime puts_array(v39)
-  v40 = array.len v12
-  call.runtime puts_i64(v40)
-  call.runtime puts_array(v30)
-  v41 = const true
+  v42 = call f2(v41)
+  call.runtime puts_array(v42)
+  v43 = array.len v13
+  v44 = box.int v43 fixnum
+  call.runtime puts_int_tagged(v44)
+  call.runtime puts_array(v32)
+  v45 = const true
   site.set s6
-  v42 = call f3(v41)
-  v43 = array.len v42
-  call.runtime puts_i64(v43)
-  v44 = const false
+  v46 = call f3(v45)
+  v47 = array.len v46
+  v48 = box.int v47 fixnum
+  call.runtime puts_int_tagged(v48)
+  v49 = const false
   site.set s7
-  v45 = call f3(v44)
-  call.runtime puts_array(v45)
+  v50 = call f3(v49)
+  call.runtime puts_array(v50)
   ret
 s0: tests/programs/array_hints.rb:22 <main>
 s1: tests/programs/array_hints.rb:23 <main>
@@ -93,46 +98,49 @@ fn pick {
 b0(v0: I8):
   br v0, b1, b2
 b1:
-  v1 = const 1
-  v2 = const 1
-  v3 = const 0
-  v4 = call.runtime array_new(v2, v3)
-  array.init v4, 0, v1
-  jump b3(v4)
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = const 5
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v2
+  jump b3(v5)
 b2:
-  v5 = const 0
   v6 = const 0
-  v7 = call.runtime array_new(v5, v6)
-  jump b3(v7)
-b3(v8: Ptr):
-  ret v8
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  jump b3(v8)
+b3(v9: Ptr):
+  ret v9
 }
 fn other {
 b0(v0: I8):
   br v0, b1, b2
 b1:
-  v1 = const 2
-  v2 = const 3
-  v3 = const 2
-  v4 = const 0
-  v5 = call.runtime array_new(v3, v4)
-  array.init v5, 0, v1
-  array.init v5, 1, v2
-  jump b3(v5)
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 7
+  v4 = retag v3 fixnum
+  v5 = const 2
+  v6 = const 5
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v2
+  array.init v7, 1, v4
+  jump b3(v7)
 b2:
-  v6 = const 0
-  v7 = const 0
-  v8 = call.runtime array_new(v6, v7)
-  jump b3(v8)
-b3(v9: Ptr):
-  ret v9
+  v8 = const 0
+  v9 = const 5
+  v10 = call.runtime array_new(v8, v9)
+  jump b3(v10)
+b3(v11: Ptr):
+  ret v11
 }
 fn early {
 b0(v0: I8):
   br v0, b1, b2
 b1:
   v1 = const 0
-  v2 = const 0
+  v2 = const 5
   v3 = call.runtime array_new(v1, v2)
   ret v3
 b2:
@@ -140,10 +148,11 @@ b2:
 b3:
   unreachable
 b4:
-  v4 = const 4
-  v5 = const 1
-  v6 = const 0
-  v7 = call.runtime array_new(v5, v6)
-  array.init v7, 0, v4
-  ret v7
+  v4 = const 9
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v5
+  ret v8
 }

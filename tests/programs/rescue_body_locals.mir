@@ -1,8 +1,8 @@
 fn main {
 b0:
   v0 = const nil
-  v1 = const 1
-  v2 = box.int v1
+  v1 = const 3
+  v2 = retag v1 fixnum
   v3 = const "a"
   v5 = const 1
   jump b3
@@ -14,144 +14,212 @@ b3:
   call.runtime puts_tagged(v2)
   jump b4
 b4:
-  v6 = const 1
+  v6 = const 3
+  v7 = retag v6 fixnum
   site.set s0
-  v7 = call f1(v6)
-  v8 = exc.pending
-  br v8, b5, b6
+  v8 = call f1(v7)
+  v9 = exc.pending
+  br v9, b5, b6
 b5:
   jump b7
 b6:
-  v9 = const 2
+  v10 = const 5
+  v11 = retag v10 fixnum
   site.set s1
-  v10 = call f1(v9)
-  v11 = exc.pending
-  br v11, b8, b9
+  v12 = call f1(v11)
+  v13 = exc.pending
+  br v13, b8, b9
 b7:
   ret
 b8:
   jump b7
 b9:
-  v12 = const nil
-  v13 = const "early"
-  v15 = const 1
+  v14 = const nil
+  v15 = const "early"
+  v17 = const 1
   jump b12
 b10:
   unreachable
 b11:
   unreachable
 b12:
-  v16 = isnil v12
-  call.runtime puts_bool(v16)
+  v18 = isnil v14
+  call.runtime puts_bool(v18)
   jump b13
 b13:
-  v17 = const nil
-  v18 = const 3
-  v19 = box.int v18
-  v20 = unbox.int v19
-  call.runtime puts_i64(v20)
+  v19 = const nil
+  v20 = const 7
+  v21 = retag v20 fixnum
+  call.runtime puts_int_tagged(v21)
   jump b14
 b14:
-  call.runtime puts_tagged(v19)
+  call.runtime puts_tagged(v21)
   ret
 s0: tests/programs/rescue_body_locals.rb:25 <main>
 s1: tests/programs/rescue_body_locals.rb:26 <main>
 }
 fn rx_partial {
-b0(v0: I64):
+b0(v0: Tagged):
   v1 = const nil
   v2 = const nil
-  v3 = const 2
-  v5 = imul.ovf v0, v3 else b1
-  v6 = box.int v5
-  v7 = const 1
-  v8 = icmp.sgt v0, v7
-  br v8, b3, b4
+  v3 = const 5
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v0
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b1, b2
 b1:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  jump b10(v1)
+  v14 = retag v0
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = isar v14, v16
+  v19 = imul.ovf v18, v17 else b2
+  v20 = ior v19, v16
+  v21 = retag v20 fixnum
+  v22 = const true
+  jump b3(v21, v22)
 b2:
-  unreachable
-b3:
-  v9 = const "stop"
-  v11 = const 1
-  v12 = const 40
-  v13 = const 142
-  v14 = const class [0, 1, 2]
-  v15 = call.runtime alloc(v12, v13, v14)
-  ivar.set v15, 16, v9
-  v16 = const s1
-  call.runtime raise_object(v15, v16)
-  jump b10(v6)
+  v23 = call.runtime int_mul(v0, v4)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b3(v23, v28)
+b3(v12: Tagged, v13: I8):
+  v29 = const 3
+  v30 = retag v29 fixnum
+  v31 = const 1
+  v32 = retag v0
+  v33 = iand v32, v31
+  v34 = retag v30
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  br v37, b4, b5
 b4:
-  jump b7
+  v39 = retag v0
+  v40 = retag v30
+  v41 = icmp.sgt v39, v40
+  jump b25
 b5:
-  unreachable
+  v42 = call.runtime int_cmp(v0, v30)
+  v43 = const 0
+  v44 = icmp.sgt v42, v43
+  jump b26
 b6:
   unreachable
 b7:
-  v17 = unbox.int v6
-  v18 = const 1
-  v20 = iadd.ovf v17, v18 else b8
-  v43 = const false
-  jump b17(v6, v20, v43)
+  v45 = const "stop"
+  v47 = const 1
+  v48 = const 40
+  v49 = const 147
+  v50 = const class [0, 1, 2]
+  v51 = call.runtime alloc(v48, v49, v50)
+  ivar.set v51, 16, v45
+  v52 = const s0
+  call.runtime raise_object(v51, v52)
+  jump b15
 b8:
-  v19 = const s2
-  call.runtime integer_overflow(v19)
-  jump b10(v6)
+  unreachable
 b9:
   unreachable
-b10(v22: Tagged):
-  v23 = exc.class
-  v24 = const 111
-  v25 = const 42
-  v26 = isub.wrap v23, v24
-  v27 = icmp.ult v26, v25
-  br v27, b11, b12
+b10:
+  unreachable
 b11:
-  v28 = call.runtime exc_take()
-  jump b13
+  v53 = const 3
+  v54 = retag v53 fixnum
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  v60 = const false
+  v61 = select v59, v13, v60
+  br v61, b12, b13
 b12:
-  jump b18
+  v64 = retag v12
+  v65 = retag v54
+  v66 = const 1
+  v67 = ixor v65, v66
+  v68 = iadd.ovf v64, v67 else b13
+  v69 = retag v68
+  v70 = const true
+  jump b27
 b13:
-  v29 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v28)
-  site.set s3
-  v30 = call.vtable [11](v28)
-  v31 = exc.pending
-  br v31, b14, b15
+  v71 = call.runtime int_add(v12, v54)
+  v72 = const 1
+  v73 = retag v71
+  v74 = iand v73, v72
+  v75 = const 0
+  v76 = icmp.ne v74, v75
+  jump b28
 b14:
-  jump b16
+  unreachable
 b15:
-  call.runtime puts_str(v30)
-  v32 = isnil v22
-  call.runtime puts_bool(v32)
-  v33 = isnil v2
-  call.runtime puts_bool(v33)
-  call.runtime puts_tagged(v2)
-  call.runtime puts_tagged(v22)
-  call.runtime errinfo_set(v29)
-  v44 = const 0
-  v45 = const true
-  jump b17(v22, v44, v45)
+  v77 = exc.class
+  v78 = const 116
+  v79 = const 42
+  v80 = isub.wrap v77, v78
+  v81 = icmp.ult v80, v79
+  br v81, b16, b17
 b16:
-  call.runtime errinfo_set(v29)
+  v82 = call.runtime exc_take()
   jump b18
-b17(v34: Tagged, v41: I64, v42: I8):
-  call.runtime puts_bool(v42)
-  ret v0
+b17:
+  jump b23
 b18:
-  v39 = isnil v2
-  call.runtime puts_bool(v39)
-  jump b19
+  v83 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v82)
+  site.set s1
+  v84 = call.vtable [11](v82)
+  v85 = exc.pending
+  br v85, b19, b20
 b19:
-  v40 = const 0
-  ret v40
-s0: tests/programs/rescue_body_locals.rb:10 Integer#* < tests/programs/rescue_body_locals.rb:10 Object#rx_partial
-s1: tests/programs/rescue_body_locals.rb:11 Object#rx_partial
-s2: tests/programs/rescue_body_locals.rb:12 Integer#+ < tests/programs/rescue_body_locals.rb:12 Object#rx_partial
-s3: tests/programs/rescue_body_locals.rb:14 Object#rx_partial
+  jump b21
+b20:
+  call.runtime puts_str(v84)
+  v86 = isnil v12
+  call.runtime puts_bool(v86)
+  v87 = isnil v2
+  call.runtime puts_bool(v87)
+  call.runtime puts_tagged(v2)
+  call.runtime puts_tagged(v12)
+  call.runtime errinfo_set(v83)
+  jump b22(v2)
+b21:
+  call.runtime errinfo_set(v83)
+  jump b23
+b22(v88: Tagged):
+  v89 = isnil v88
+  call.runtime puts_bool(v89)
+  ret v0
+b23:
+  v92 = isnil v2
+  call.runtime puts_bool(v92)
+  jump b24
+b24:
+  v93 = const nil
+  ret v93
+b25:
+  br v41, b7, b29
+b26:
+  br v44, b7, b30
+b27:
+  jump b22(v69)
+b28:
+  jump b22(v71)
+b29:
+  jump b11
+b30:
+  jump b11
+s0: tests/programs/rescue_body_locals.rb:11 Object#rx_partial
+s1: tests/programs/rescue_body_locals.rb:14 Object#rx_partial
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)
 extern fn Exception#message(Ptr) -> Ptr

@@ -1,38 +1,81 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 0
-  v2 = const 2
-  v3 = const 0
-  v4 = call.runtime array_new(v2, v3)
-  array.init v4, 0, v0
-  array.init v4, 1, v1
-  v5 = const 0
-  jump b1(v5)
-b1(v6: I64):
-  v7 = array.len v4
-  v8 = icmp.slt v6, v7
-  br v8, b2, b3
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 0
+  jump b1(v7)
+b1(v8: I64):
+  v9 = array.len v6
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
 b2:
-  v9 = array.get v4, v6
-  v10 = const 0
-  v11 = icmp.eq v9, v10
-  br v11, b4, b5
+  v11 = array.get v6, v8 fixnum
+  v12 = box.int v8 fixnum
+  v13 = const 1
+  v14 = retag v13 fixnum
+  v15 = const 1
+  v16 = retag v11
+  v17 = const 1
+  v18 = retag v14
+  v19 = const 1
+  v20 = const 0
+  v21 = icmp.ne v19, v20
+  jump b4
 b3:
   ret
 b4:
-  v12 = const s0
-  call.runtime zero_division(v12)
-  unreachable
+  v23 = retag v11
+  v24 = retag v14
+  v25 = icmp.eq v23, v24
+  jump b12
 b5:
-  v14 = idiv.floor.ovf v6, v9 else b6
-  call.runtime puts_i64(v14)
-  v15 = const 1
-  v16 = iadd.nsw v6, v15
-  jump b1(v16)
+  v26 = call.runtime int_eq(v11, v14)
+  jump b13
 b6:
-  v13 = const s0
-  call.runtime integer_overflow(v13)
   unreachable
+b7:
+  v27 = const s0
+  call.runtime zero_division(v27)
+  unreachable
+b8:
+  v28 = const 1
+  v29 = retag v12
+  v30 = const 1
+  v31 = retag v11
+  v32 = const 1
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b9
+b9:
+  v37 = unbox.int v12
+  v38 = unbox.int v11
+  v39 = idiv.floor.ovf v37, v38 else b10
+  v40 = box.int v39 fixnum
+  v41 = const true
+  jump b11(v40, v41)
+b10:
+  v42 = call.runtime int_div(v12, v11)
+  v43 = const 1
+  v44 = retag v42
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  jump b11(v42, v47)
+b11(v35: Tagged, v36: I8):
+  call.runtime puts_int_tagged(v35)
+  v48 = const 1
+  v49 = iadd.nsw v8, v48 nuw
+  jump b1(v49)
+b12:
+  br v25, b7, b8
+b13:
+  br v26, b7, b8
 s0: tests/programs/bt_each_with_index.rb:1 Integer#/ < tests/programs/bt_each_with_index.rb:1 block in <main> < tests/programs/bt_each_with_index.rb:1 Array#each < tests/programs/bt_each_with_index.rb:1 Enumerable#each_with_index < tests/programs/bt_each_with_index.rb:1 <main>
 }

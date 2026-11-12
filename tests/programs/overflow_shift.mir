@@ -1,22 +1,68 @@
 fn main {
 b0:
-  v0 = const 1
-  v1 = const 62
-  v3 = ishl.ovf v0, v1 else b1
-  call.runtime puts_i64(v3)
-  v4 = const 3
-  v5 = const 62
-  v7 = ishl.ovf v4, v5 else b2
-  call.runtime puts_i64(v7)
-  ret
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 125
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = unbox.int v1
+  v14 = unbox.int v3
+  v15 = ishl.ovf v13, v14 else b2
+  v16 = box.int v15
+  v17 = const true
+  jump b3(v16, v17)
 b2:
-  v6 = const s1
-  call.runtime integer_overflow(v6)
-  unreachable
+  v18 = const 1
+  v19 = const s0
+  v20 = call.runtime int_shift(v1, v3, v18, v19)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  call.runtime puts_int_tagged(v11)
+  v26 = const 7
+  v27 = retag v26 fixnum
+  v28 = const 125
+  v29 = retag v28 fixnum
+  v30 = const 1
+  v31 = retag v27
+  v32 = iand v31, v30
+  v33 = retag v29
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  jump b4
+b4:
+  v39 = unbox.int v27
+  v40 = unbox.int v29
+  v41 = ishl.ovf v39, v40 else b5
+  v42 = box.int v41
+  v43 = const true
+  jump b6(v42, v43)
+b5:
+  v44 = const 1
+  v45 = const s1
+  v46 = call.runtime int_shift(v27, v29, v44, v45)
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b6(v46, v51)
+b6(v37: Tagged, v38: I8):
+  call.runtime puts_int_tagged(v37)
+  ret
 s0: tests/programs/overflow_shift.rb:1 Integer#<< < tests/programs/overflow_shift.rb:1 <main>
 s1: tests/programs/overflow_shift.rb:2 Integer#<< < tests/programs/overflow_shift.rb:2 <main>
 }

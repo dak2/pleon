@@ -1,20 +1,52 @@
 fn main {
 b0:
-  v0 = const -9223372036854775807
-  v1 = const 1
-  v3 = isub.nsw v0, v1
-  v4 = const 0
-  v6 = isub.ovf v4, v3 else b2
-  call.runtime puts_i64(v6)
-  ret
+  v0 = const "-9223372036854775807"
+  v1 = call.runtime int_from_decimal(v0)
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isub.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b3(v18, v19)
 b2:
-  v5 = const s1
-  call.runtime integer_overflow(v5)
-  unreachable
-s0: tests/programs/overflow_neg.rb:1 Integer#- < tests/programs/overflow_neg.rb:1 <main>
-s1: tests/programs/overflow_neg.rb:2 Integer#-@ < tests/programs/overflow_neg.rb:2 <main>
+  v20 = call.runtime int_sub(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  br v12, b4, b5
+b4:
+  v28 = retag v11
+  v29 = const 2
+  v30 = isub.ovf v29, v28 else b5
+  v31 = retag v30
+  v32 = const true
+  jump b6(v31, v32)
+b5:
+  v33 = call.runtime int_neg(v11)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b6(v33, v38)
+b6(v26: Tagged, v27: I8):
+  call.runtime puts_int_tagged(v26)
+  ret
 }

@@ -1,69 +1,115 @@
 fn main {
 b0:
   v0 = const 1
-  v1 = const 65536
+  v1 = const 66816
   v2 = call.runtime hash_new(v0, v1)
   v3 = const :"a"
-  v4 = const 1
-  v5 = call.runtime hash_insert_obj(v2, v3)
-  v6 = hash.entry v2, v5
-  entry.setvalue v6, v4
-  v7 = const :"a"
-  v8 = call.runtime hash_find_obj(v2, v7)
-  v9 = const 0
-  v10 = icmp.sge v8, v9
-  br v10, b1, b2
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"a"
+  v9 = call.runtime hash_find_obj(v2, v8)
+  v10 = const 0
+  v11 = icmp.sge v9, v10
+  br v11, b1, b2
 b1:
-  v12 = hash.entry v2, v8
-  v13 = entry.value v12
-  v14 = const 1
-  v16 = iadd.ovf v13, v14 else b3
-  entry.setvalue v12, v16
-  v17 = const :"a"
-  v18 = call.runtime hash_find_obj(v2, v17)
-  v19 = const 0
-  v20 = icmp.sge v18, v19
-  br v20, b4, b5
+  v13 = hash.entry v2, v9
+  v14 = entry.value v13
+  v15 = const 3
+  v16 = retag v15 fixnum
+  v17 = const 1
+  v18 = retag v14
+  v19 = iand v18, v17
+  v20 = retag v16
+  v21 = iand v20, v19
+  v22 = const 0
+  v23 = icmp.ne v21, v22
+  br v23, b3, b4
 b2:
-  v11 = const s0
-  call.runtime key_error_obj(v2, v7, v11)
+  v12 = const s0
+  call.runtime key_error_obj(v2, v8, v12)
   unreachable
 b3:
-  v15 = const s1
-  call.runtime integer_overflow(v15)
-  unreachable
+  v26 = retag v14
+  v27 = retag v16
+  v28 = const 1
+  v29 = ixor v27, v28
+  v30 = iadd.ovf v26, v29 else b4
+  v31 = retag v30
+  v32 = const true
+  jump b5(v31, v32)
 b4:
-  v21 = hash.entry v2, v18
-  v22 = entry.value v21
-  v23 = box.int v22
-  jump b6(v23)
-b5:
-  v24 = const nil
-  jump b6(v24)
-b6(v25: Tagged):
-  call.runtime puts_tagged(v25)
-  v26 = const :"b"
-  v27 = call.runtime hash_find_obj(v2, v26)
-  v28 = const 0
-  v29 = icmp.sge v27, v28
-  br v29, b7, b8
+  v33 = call.runtime int_add(v14, v16)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b5(v33, v38)
+b5(v24: Tagged, v25: I8):
+  v39 = call.runtime hash_insert_obj(v2, v8)
+  v40 = hash.entry v2, v39
+  entry.setvalue v40, v24
+  v41 = const :"a"
+  v42 = call.runtime hash_find_obj(v2, v41)
+  v43 = const 0
+  v44 = icmp.sge v42, v43
+  br v44, b6, b7
+b6:
+  v45 = hash.entry v2, v42
+  v46 = entry.value v45
+  jump b8(v46)
 b7:
-  v31 = hash.entry v2, v27
-  v32 = entry.value v31
-  v33 = const 1
-  v35 = iadd.ovf v32, v33 else b9
-  entry.setvalue v31, v35
-  ret
-b8:
-  v30 = const s2
-  call.runtime key_error_obj(v2, v26, v30)
-  unreachable
+  v47 = const nil
+  jump b8(v47)
+b8(v48: Tagged):
+  call.runtime puts_tagged(v48)
+  v49 = const :"b"
+  v50 = call.runtime hash_find_obj(v2, v49)
+  v51 = const 0
+  v52 = icmp.sge v50, v51
+  br v52, b9, b10
 b9:
-  v34 = const s3
-  call.runtime integer_overflow(v34)
+  v54 = hash.entry v2, v50
+  v55 = entry.value v54
+  v56 = const 3
+  v57 = retag v56 fixnum
+  v58 = const 1
+  v59 = retag v55
+  v60 = iand v59, v58
+  v61 = retag v57
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  br v64, b11, b12
+b10:
+  v53 = const s1
+  call.runtime key_error_obj(v2, v49, v53)
   unreachable
+b11:
+  v67 = retag v55
+  v68 = retag v57
+  v69 = const 1
+  v70 = ixor v68, v69
+  v71 = iadd.ovf v67, v70 else b12
+  v72 = retag v71
+  v73 = const true
+  jump b13(v72, v73)
+b12:
+  v74 = call.runtime int_add(v55, v57)
+  v75 = const 1
+  v76 = retag v74
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  jump b13(v74, v79)
+b13(v65: Tagged, v66: I8):
+  v80 = call.runtime hash_insert_obj(v2, v49)
+  v81 = hash.entry v2, v80
+  entry.setvalue v81, v65
+  ret
 s0: tests/programs/index_write_missing.rb:2 Hash#[] < tests/programs/index_write_missing.rb:2 <main>
-s1: tests/programs/index_write_missing.rb:2 Integer#+ < tests/programs/index_write_missing.rb:2 <main>
-s2: tests/programs/index_write_missing.rb:4 Hash#[] < tests/programs/index_write_missing.rb:4 <main>
-s3: tests/programs/index_write_missing.rb:4 Integer#+ < tests/programs/index_write_missing.rb:4 <main>
+s1: tests/programs/index_write_missing.rb:4 Hash#[] < tests/programs/index_write_missing.rb:4 <main>
 }

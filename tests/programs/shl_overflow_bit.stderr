@@ -1,2 +1,0 @@
-tests/programs/shl_overflow_bit.rb:1:in 'Integer#<<': integer overflow (RangeError)
-	from tests/programs/shl_overflow_bit.rb:1:in '<main>'

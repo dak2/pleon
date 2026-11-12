@@ -2,74 +2,161 @@ fn main {
 b0:
   site.set s0
   v0 = call f2()
-  call.runtime puts_i64(v0)
+  call.runtime puts_int_tagged(v0)
   site.set s1
   v1 = call f3()
-  call.runtime puts_i64(v1)
+  call.runtime puts_int_tagged(v1)
   ret
 s0: tests/programs/block_return_value.rb:15 <main>
 s1: tests/programs/block_return_value.rb:16 <main>
 }
 fn brv_each_value {
 b0(v0: Ptr):
-  v1 = const 1
-  v2 = closure.get v0, 16
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = closure.get v0, 16
   site.set s0
-  v3 = call.indirect v2(v0, v1)
-  v4 = const 2
-  v5 = closure.get v0, 16
+  v4 = call.indirect v3(v0, v2)
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = closure.get v0, 16
   site.set s1
-  v6 = call.indirect v5(v0, v4)
-  ret v6
+  v8 = call.indirect v7(v0, v6)
+  ret v8
 s0: tests/programs/block_return_value.rb:2 Object#brv_each_value
 s1: tests/programs/block_return_value.rb:3 Object#brv_each_value
 }
 fn brv_first_even {
 b0:
-  v0 = const 1
-  v1 = const 1
-  v2 = iand v0, v1
-  v3 = const 0
-  v4 = icmp.eq v2, v3
-  br v4, b1, b2
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v1
+  v4 = iand v3, v2
+  v5 = const 0
+  v6 = icmp.ne v4, v5
+  jump b1
 b1:
-  ret v0
+  v8 = retag v1
+  v9 = const 2
+  v10 = iand v8, v9
+  v11 = const 0
+  v12 = icmp.eq v10, v11
+  jump b16
 b2:
-  jump b4
+  v13 = call.runtime int_even(v1)
+  jump b17
 b3:
   unreachable
 b4:
-  v5 = const 2
-  v6 = const 1
-  v7 = iand v5, v6
-  v8 = const 0
-  v9 = icmp.eq v7, v8
-  br v9, b5, b6
-b5:
-  ret v5
-b6:
-  jump b8
-b7:
   unreachable
+b5:
+  unreachable
+b6:
+  unreachable
+b7:
+  v14 = const 5
+  v15 = retag v14 fixnum
+  v16 = const 1
+  v17 = retag v15
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  jump b8
 b8:
-  jump b9(v5)
-b9(v10: I64):
-  v11 = const 0
-  ret v11
+  v22 = retag v15
+  v23 = const 2
+  v24 = iand v22, v23
+  v25 = const 0
+  v26 = icmp.eq v24, v25
+  jump b18
+b9:
+  v27 = call.runtime int_even(v15)
+  jump b19
+b10:
+  unreachable
+b11:
+  unreachable
+b12:
+  unreachable
+b13:
+  unreachable
+b14:
+  unreachable
+b15(v28: Tagged):
+  v29 = const 1
+  v30 = retag v29 fixnum
+  ret v30
+b16:
+  br v12, b20, b22
+b17:
+  br v13, b21, b23
+b18:
+  br v26, b24, b26
+b19:
+  br v27, b25, b27
+b20:
+  ret v1
+b21:
+  ret v1
+b22:
+  jump b7
+b23:
+  jump b7
+b24:
+  ret v15
+b25:
+  ret v15
+b26:
+  jump b28
+b27:
+  jump b29
+b28:
+  jump b15(v15)
+b29:
+  jump b15(v15)
 }
 fn brv_always {
 b0:
-  v0 = const 1
-  v1 = const 10
-  v3 = imul.nsw v0, v1 nuw
-  ret v3
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 21
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
 b1:
-  v2 = const s0
-  call.runtime integer_overflow(v2)
-  unreachable
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b2
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b6
 b2:
-  unreachable
+  v22 = call.runtime int_mul(v1, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b7
 b3:
   unreachable
-s0: tests/programs/block_return_value.rb:12 Integer#* < tests/programs/block_return_value.rb:12 block in Object#brv_always < tests/programs/block_return_value.rb:2 Object#brv_each_value < tests/programs/block_return_value.rb:12 Object#brv_always
+b4:
+  unreachable
+b5:
+  unreachable
+b6:
+  ret v20
+b7:
+  ret v22
 }

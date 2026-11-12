@@ -3,7 +3,7 @@ b0:
   v0 = const "first"
   v2 = const 1
   v3 = const 40
-  v4 = const 132
+  v4 = const 137
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -16,7 +16,7 @@ b2:
   unreachable
 b3:
   v8 = exc.class
-  v9 = const 111
+  v9 = const 116
   v10 = const 42
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
@@ -45,7 +45,7 @@ b10:
   jump b19
 b11:
   v16 = exc.class
-  v17 = const 111
+  v17 = const 116
   v18 = const 42
   v19 = isub.wrap v16, v17
   v20 = icmp.ult v19, v18
@@ -85,7 +85,7 @@ b20:
   v29 = const "x"
   v31 = const 1
   v32 = const 40
-  v33 = const 142
+  v33 = const 147
   v34 = const class [0, 1, 2]
   v35 = call.runtime alloc(v32, v33, v34)
   ivar.set v35, 16, v29
@@ -98,7 +98,7 @@ b22:
   unreachable
 b23:
   v37 = exc.class
-  v38 = const 111
+  v38 = const 116
   v39 = const 42
   v40 = isub.wrap v37, v38
   v41 = icmp.ult v40, v39
@@ -111,21 +111,22 @@ b25:
 b26:
   v43 = call.runtime errinfo_get()
   call.runtime errinfo_set(v42)
-  v44 = const 1
-  v45 = const 1
-  v46 = const 0
-  v47 = call.runtime array_new(v45, v46)
-  array.init v47, 0, v44
-  v48 = const 0
-  jump b27(v48)
-b27(v49: I64):
-  v50 = array.len v47
-  v51 = icmp.slt v49, v50
-  br v51, b28, b29
+  v44 = const 3
+  v45 = retag v44 fixnum
+  v46 = const 1
+  v47 = const 5
+  v48 = call.runtime array_new(v46, v47)
+  array.init v48, 0, v45
+  v49 = const 0
+  jump b27(v49)
+b27(v50: I64):
+  v51 = array.len v48
+  v52 = icmp.slt v50, v51
+  br v52, b28, b29
 b28:
-  v52 = array.get v47, v49
-  v53 = const s4
-  call.runtime reraise(v53)
+  v53 = array.get v48, v50 fixnum
+  v54 = const s4
+  call.runtime reraise(v54)
   jump b32
 b29:
   call.runtime errinfo_set(v43)
@@ -171,7 +172,7 @@ b2:
   jump b11
 b3:
   v3 = exc.class
-  v4 = const 111
+  v4 = const 116
   v5 = const 42
   v6 = isub.wrap v3, v4
   v7 = icmp.ult v6, v5

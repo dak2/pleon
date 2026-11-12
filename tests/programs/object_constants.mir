@@ -2,219 +2,252 @@ fn main {
 b0:
   v0 = const "4"
   v2 = const 4
-  v3 = const 2
-  v5 = imul.nsw v2, v3 nuw
-  v6 = const 8
-  v7 = const 1
-  v8 = const 0
-  v9 = const 32
-  v10 = const 30
-  v11 = const class []
-  v12 = call.runtime alloc(v9, v10, v11)
-  site.set s1
-  call f1(v12, v7, v8)
-  jump b5
+  v3 = box.int v2 fixnum
+  v4 = const 5
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b1
 b1:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  jump b2
+  v15 = retag v3
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = isar v15, v17
+  v20 = imul.ovf v19, v18 else b2
+  v21 = ior v20, v17
+  v22 = retag v21 fixnum
+  v23 = const true
+  jump b3(v22, v23)
 b2:
-  ret
-b3:
-  unreachable
+  v24 = call.runtime int_mul(v3, v5)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b3(v24, v29)
+b3(v13: Tagged, v14: I8):
+  v30 = const 17
+  v31 = retag v30 fixnum
+  v32 = const 3
+  v33 = retag v32 fixnum
+  v34 = const 1
+  v35 = retag v34 fixnum
+  v36 = const 32
+  v37 = const 32
+  v38 = const class [0, 1]
+  v39 = call.runtime alloc(v36, v37, v38)
+  site.set s0
+  call f1(v39, v33, v35)
+  jump b5
 b4:
-  jump b2
+  jump b6
 b5:
-  v14 = const.addr ORIGIN_X
-  slot.set v14, v12
-  call.runtime gc_root(v14)
-  call.runtime puts_i64(v5)
-  site.set s2
-  v15 = call f9()
-  jump b7
+  v41 = const.addr ORIGIN_X
+  slot.set v41, v39
+  call.runtime gc_root(v41)
+  call.runtime puts_int_tagged(v13)
+  site.set s1
+  v42 = call f9()
+  jump b8
 b6:
-  jump b2
-b7:
-  call.runtime puts_i64(v15)
-  site.set s3
-  v17 = call f10()
-  v18 = exc.pending
-  br v18, b8, b9
-b8:
-  jump b2
-b9:
-  call.runtime puts_i64(v17)
-  site.set s4
-  v19 = call f8()
-  v20 = exc.pending
-  br v20, b10, b11
-b10:
-  jump b12
-b11:
-  jump b16
-b12:
-  v21 = exc.class
-  v22 = const 137
-  v23 = const 2
-  v24 = isub.wrap v21, v22
-  v25 = icmp.ult v24, v23
-  br v25, b13, b14
-b13:
-  v26 = call.runtime exc_take()
-  jump b15
-b14:
-  jump b2
-b15:
-  v27 = call.runtime exc_message(v26)
-  call.runtime puts_str(v27)
-  jump b16
-b16:
-  v28 = const 3
-  v29 = const 4
-  v30 = const 32
-  v31 = const 30
-  v32 = const class []
-  v33 = call.runtime alloc(v30, v31, v32)
-  site.set s5
-  call f1(v33, v28, v29)
-  jump b18
-b17:
-  jump b2
-b18:
-  v35 = const.addr LATE
-  slot.set v35, v33
-  call.runtime gc_root(v35)
-  site.set s6
-  v36 = call f8()
-  v37 = exc.pending
-  br v37, b19, b20
-b19:
-  jump b2
-b20:
-  call.runtime puts_i64(v36)
-  v38 = const 0
-  v39 = const 0
-  v40 = const 32
-  v41 = const 30
-  v42 = const class []
-  v43 = call.runtime alloc(v40, v41, v42)
-  site.set s7
-  call f1(v43, v38, v39)
-  jump b22
-b21:
-  jump b25
-b22:
-  site.set s7
-  v45 = call f6(v43)
-  v46 = exc.pending
-  br v46, b23, b24
-b23:
-  jump b25
-b24:
-  jump b29
-b25:
-  v47 = exc.class
-  v48 = const 137
-  v49 = const 2
-  v50 = isub.wrap v47, v48
-  v51 = icmp.ult v50, v49
-  br v51, b26, b27
-b26:
-  v52 = call.runtime exc_take()
-  jump b28
-b27:
-  jump b2
-b28:
-  v53 = call.runtime exc_message(v52)
-  call.runtime puts_str(v53)
-  jump b29
-b29:
-  v54 = const meta Vec2
-  site.set s8
-  v55 = call f7(v54)
-  v56 = exc.pending
-  br v56, b30, b31
-b30:
-  jump b32
-b31:
-  jump b36
-b32:
-  v57 = exc.class
-  v58 = const 137
-  v59 = const 2
-  v60 = isub.wrap v57, v58
-  v61 = icmp.ult v60, v59
-  br v61, b33, b34
-b33:
-  v62 = call.runtime exc_take()
-  jump b35
-b34:
-  jump b2
-b35:
-  v63 = call.runtime exc_message(v62)
-  call.runtime puts_str(v63)
-  jump b36
-b36:
-  v64 = const 5
-  v65 = const 6
-  v66 = const 32
-  v67 = const 30
-  v68 = const class []
-  v69 = call.runtime alloc(v66, v67, v68)
-  site.set s9
-  call f1(v69, v64, v65)
-  jump b38
-b37:
-  jump b2
-b38:
-  v71 = const.addr LATER
-  slot.set v71, v69
-  call.runtime gc_root(v71)
-  v72 = const 0
-  v73 = const 0
-  v74 = const 32
-  v75 = const 30
-  v76 = const class []
-  v77 = call.runtime alloc(v74, v75, v76)
-  site.set s10
-  call f1(v77, v72, v73)
-  jump b40
-b39:
-  jump b2
-b40:
-  site.set s10
-  v79 = call f6(v77)
-  v80 = exc.pending
-  br v80, b41, b42
-b41:
-  jump b2
-b42:
-  call.runtime puts_i64(v79)
-  v81 = const meta Vec2
-  site.set s11
-  v82 = call f7(v81)
-  v83 = exc.pending
-  br v83, b43, b44
-b43:
-  jump b2
-b44:
-  call.runtime puts_i64(v82)
   ret
-s0: tests/programs/object_constants.rb:44 Integer#* < tests/programs/object_constants.rb:44 <main>
-s1: tests/programs/object_constants.rb:46 <main>
-s2: tests/programs/object_constants.rb:48 <main>
-s3: tests/programs/object_constants.rb:49 <main>
-s4: tests/programs/object_constants.rb:51 <main>
-s5: tests/programs/object_constants.rb:55 <main>
-s6: tests/programs/object_constants.rb:56 <main>
-s7: tests/programs/object_constants.rb:59 <main>
-s8: tests/programs/object_constants.rb:64 <main>
-s9: tests/programs/object_constants.rb:68 <main>
-s10: tests/programs/object_constants.rb:69 <main>
-s11: tests/programs/object_constants.rb:70 <main>
+b7:
+  jump b6
+b8:
+  call.runtime puts_int_tagged(v42)
+  site.set s2
+  v44 = call f10()
+  v45 = exc.pending
+  br v45, b9, b10
+b9:
+  jump b6
+b10:
+  call.runtime puts_int_tagged(v44)
+  site.set s3
+  v46 = call f8()
+  v47 = exc.pending
+  br v47, b11, b12
+b11:
+  jump b13
+b12:
+  jump b17
+b13:
+  v48 = exc.class
+  v49 = const 142
+  v50 = const 2
+  v51 = isub.wrap v48, v49
+  v52 = icmp.ult v51, v50
+  br v52, b14, b15
+b14:
+  v53 = call.runtime exc_take()
+  jump b16
+b15:
+  jump b6
+b16:
+  v54 = call.runtime exc_message(v53)
+  call.runtime puts_str(v54)
+  jump b17
+b17:
+  v55 = const 7
+  v56 = retag v55 fixnum
+  v57 = const 9
+  v58 = retag v57 fixnum
+  v59 = const 32
+  v60 = const 32
+  v61 = const class [0, 1]
+  v62 = call.runtime alloc(v59, v60, v61)
+  site.set s4
+  call f1(v62, v56, v58)
+  jump b19
+b18:
+  jump b6
+b19:
+  v64 = const.addr LATE
+  slot.set v64, v62
+  call.runtime gc_root(v64)
+  site.set s5
+  v65 = call f8()
+  v66 = exc.pending
+  br v66, b20, b21
+b20:
+  jump b6
+b21:
+  call.runtime puts_int_tagged(v65)
+  v67 = const 1
+  v68 = retag v67 fixnum
+  v69 = const 1
+  v70 = retag v69 fixnum
+  v71 = const 32
+  v72 = const 32
+  v73 = const class [0, 1]
+  v74 = call.runtime alloc(v71, v72, v73)
+  site.set s6
+  call f1(v74, v68, v70)
+  jump b23
+b22:
+  jump b26
+b23:
+  site.set s6
+  v76 = call f6(v74)
+  v77 = exc.pending
+  br v77, b24, b25
+b24:
+  jump b26
+b25:
+  jump b30
+b26:
+  v78 = exc.class
+  v79 = const 142
+  v80 = const 2
+  v81 = isub.wrap v78, v79
+  v82 = icmp.ult v81, v80
+  br v82, b27, b28
+b27:
+  v83 = call.runtime exc_take()
+  jump b29
+b28:
+  jump b6
+b29:
+  v84 = call.runtime exc_message(v83)
+  call.runtime puts_str(v84)
+  jump b30
+b30:
+  v85 = const meta Vec2
+  site.set s7
+  v86 = call f7(v85)
+  v87 = exc.pending
+  br v87, b31, b32
+b31:
+  jump b33
+b32:
+  jump b37
+b33:
+  v88 = exc.class
+  v89 = const 142
+  v90 = const 2
+  v91 = isub.wrap v88, v89
+  v92 = icmp.ult v91, v90
+  br v92, b34, b35
+b34:
+  v93 = call.runtime exc_take()
+  jump b36
+b35:
+  jump b6
+b36:
+  v94 = call.runtime exc_message(v93)
+  call.runtime puts_str(v94)
+  jump b37
+b37:
+  v95 = const 11
+  v96 = retag v95 fixnum
+  v97 = const 13
+  v98 = retag v97 fixnum
+  v99 = const 32
+  v100 = const 32
+  v101 = const class [0, 1]
+  v102 = call.runtime alloc(v99, v100, v101)
+  site.set s8
+  call f1(v102, v96, v98)
+  jump b39
+b38:
+  jump b6
+b39:
+  v104 = const.addr LATER
+  slot.set v104, v102
+  call.runtime gc_root(v104)
+  v105 = const 1
+  v106 = retag v105 fixnum
+  v107 = const 1
+  v108 = retag v107 fixnum
+  v109 = const 32
+  v110 = const 32
+  v111 = const class [0, 1]
+  v112 = call.runtime alloc(v109, v110, v111)
+  site.set s9
+  call f1(v112, v106, v108)
+  jump b41
+b40:
+  jump b6
+b41:
+  site.set s9
+  v114 = call f6(v112)
+  v115 = exc.pending
+  br v115, b42, b43
+b42:
+  jump b6
+b43:
+  call.runtime puts_int_tagged(v114)
+  v116 = const meta Vec2
+  site.set s10
+  v117 = call f7(v116)
+  v118 = exc.pending
+  br v118, b44, b45
+b44:
+  jump b6
+b45:
+  call.runtime puts_int_tagged(v117)
+  ret
+s0: tests/programs/object_constants.rb:46 <main>
+s1: tests/programs/object_constants.rb:48 <main>
+s2: tests/programs/object_constants.rb:49 <main>
+s3: tests/programs/object_constants.rb:51 <main>
+s4: tests/programs/object_constants.rb:55 <main>
+s5: tests/programs/object_constants.rb:56 <main>
+s6: tests/programs/object_constants.rb:59 <main>
+s7: tests/programs/object_constants.rb:64 <main>
+s8: tests/programs/object_constants.rb:68 <main>
+s9: tests/programs/object_constants.rb:69 <main>
+s10: tests/programs/object_constants.rb:70 <main>
 }
 fn Vec2#initialize {
-b0(v0: Ptr, v1: I64, v2: I64):
+b0(v0: Ptr, v1: Tagged, v2: Tagged):
   ivar.set v0, 16, v1
   ivar.set v0, 24, v2
   ret
@@ -238,37 +271,80 @@ b0(v0: Ptr, v1: Ptr):
 b1:
   jump b3
 b2:
-  v7 = iadd.ovf v2, v3 else b4
-  v8 = ivar.get v0, 24
-  site.set s0
-  v9 = call f3(v1)
-  jump b7
+  v6 = const 1
+  v7 = retag v2
+  v8 = iand v7, v6
+  v9 = retag v3
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  br v12, b4, b5
 b3:
   v5 = const nil
   ret v5
 b4:
-  v6 = const s1
-  call.runtime integer_overflow(v6)
-  jump b3
+  v15 = retag v2
+  v16 = retag v3
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = iadd.ovf v15, v18 else b5
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b6(v20, v21)
 b5:
-  unreachable
-b6:
-  jump b3
-b7:
-  v11 = iadd.ovf v8, v9 else b4
-  v12 = const 32
-  v13 = const 30
-  v14 = const class []
-  v15 = call.runtime alloc(v12, v13, v14)
+  v22 = call.runtime int_add(v2, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b6(v22, v27)
+b6(v13: Tagged, v14: I8):
+  v28 = ivar.get v0, 24
   site.set s0
-  call f1(v15, v7, v11)
-  jump b9
-b8:
+  v29 = call f3(v1)
+  jump b8
+b7:
   jump b3
+b8:
+  v31 = const 1
+  v32 = retag v28
+  v33 = iand v32, v31
+  v34 = retag v29
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  br v37, b9, b10
 b9:
-  ret v15
+  v40 = retag v28
+  v41 = retag v29
+  v42 = const 1
+  v43 = ixor v41, v42
+  v44 = iadd.ovf v40, v43 else b10
+  v45 = retag v44 fixnum
+  v46 = const true
+  jump b11(v45, v46)
+b10:
+  v47 = call.runtime int_add(v28, v29)
+  v48 = const 1
+  v49 = retag v47
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  jump b11(v47, v52)
+b11(v38: Tagged, v39: I8):
+  v53 = const 32
+  v54 = const 32
+  v55 = const class [0, 1]
+  v56 = call.runtime alloc(v53, v54, v55)
+  site.set s0
+  call f1(v56, v13, v38)
+  jump b13
+b12:
+  jump b3
+b13:
+  ret v56
 s0: tests/programs/object_constants.rb:16 Vec2#add
-s1: tests/programs/object_constants.rb:16 Integer#+ < tests/programs/object_constants.rb:16 Vec2#add
 }
 fn Vec2#dot {
 b0(v0: Ptr, v1: Ptr):
@@ -282,42 +358,106 @@ b2:
   v5 = call f2(v1)
   jump b5
 b3:
-  v4 = const 0
+  v4 = const nil
   ret v4
 b4:
   jump b3
 b5:
-  v8 = imul.ovf v2, v5 else b6
-  site.set s0
-  v9 = call f3(v0)
-  jump b9
+  v7 = const 1
+  v8 = retag v2
+  v9 = iand v8, v7
+  v10 = retag v5
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  br v13, b6, b7
 b6:
-  v7 = const s1
-  call.runtime integer_overflow(v7)
-  jump b3
+  v16 = retag v2
+  v17 = retag v5
+  v18 = const 1
+  v19 = ixor v17, v18
+  v20 = isar v16, v18
+  v21 = imul.ovf v20, v19 else b7
+  v22 = ior v21, v18
+  v23 = retag v22 fixnum
+  v24 = const true
+  jump b8(v23, v24)
 b7:
-  unreachable
-b8:
-  jump b3
-b9:
+  v25 = call.runtime int_mul(v2, v5)
+  v26 = const 1
+  v27 = retag v25
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  jump b8(v25, v30)
+b8(v14: Tagged, v15: I8):
   site.set s0
-  v11 = call f3(v1)
-  jump b11
+  v31 = call f3(v0)
+  jump b10
+b9:
+  jump b3
 b10:
-  jump b3
+  site.set s0
+  v33 = call f3(v1)
+  jump b12
 b11:
-  v13 = imul.ovf v9, v11 else b6
-  v15 = iadd.ovf v8, v13 else b12
-  ret v15
-b12:
-  v14 = const s2
-  call.runtime integer_overflow(v14)
   jump b3
+b12:
+  v35 = const 1
+  v36 = retag v31
+  v37 = iand v36, v35
+  v38 = retag v33
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  br v41, b13, b14
 b13:
+  v44 = retag v31
+  v45 = retag v33
+  v46 = const 1
+  v47 = ixor v45, v46
+  v48 = isar v44, v46
+  v49 = imul.ovf v48, v47 else b14
+  v50 = ior v49, v46
+  v51 = retag v50 fixnum
+  v52 = const true
+  jump b15(v51, v52)
+b14:
+  v53 = call.runtime int_mul(v31, v33)
+  v54 = const 1
+  v55 = retag v53
+  v56 = iand v55, v54
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  jump b15(v53, v58)
+b15(v42: Tagged, v43: I8):
+  v59 = const false
+  v60 = select v15, v43, v59
+  br v60, b16, b17
+b16:
+  v63 = retag v14
+  v64 = retag v42
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = iadd.ovf v63, v66 else b17
+  v68 = retag v67
+  v69 = const true
+  jump b19
+b17:
+  v70 = call.runtime int_add(v14, v42)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b20
+b18:
   unreachable
+b19:
+  ret v68
+b20:
+  ret v70
 s0: tests/programs/object_constants.rb:20 Vec2#dot
-s1: tests/programs/object_constants.rb:20 Integer#* < tests/programs/object_constants.rb:20 Vec2#dot
-s2: tests/programs/object_constants.rb:20 Integer#+ < tests/programs/object_constants.rb:20 Vec2#dot
 }
 fn Vec2#later_x {
 b0(v0: Ptr):
@@ -335,7 +475,7 @@ b2:
   v7 = call f2(v1)
   jump b6
 b3:
-  v6 = const 0
+  v6 = const nil
   ret v6
 b4:
   unreachable
@@ -361,7 +501,7 @@ b2:
   v7 = call f2(v1)
   jump b6
 b3:
-  v6 = const 0
+  v6 = const nil
   ret v6
 b4:
   unreachable
@@ -387,7 +527,7 @@ b2:
   v7 = isnil v6
   br v7, b5, b6
 b3:
-  v5 = const 0
+  v5 = const nil
   ret v5
 b4:
   unreachable
@@ -400,8 +540,7 @@ b5:
 b6:
   site.set s0
   v11 = call f5(v0, v6)
-  v12 = exc.pending
-  br v12, b8, b9
+  jump b9
 b7:
   unreachable
 b8:
@@ -412,8 +551,9 @@ s0: tests/programs/object_constants.rb:33 Object#late_dot
 }
 fn limit {
 b0:
-  v0 = const 8
-  ret v0
+  v0 = const 17
+  v1 = retag v0 fixnum
+  ret v1
 }
 fn origin_dot {
 b0:
@@ -430,7 +570,7 @@ b2:
   v6 = isnil v0
   br v6, b5, b6
 b3:
-  v5 = const 0
+  v5 = const nil
   ret v5
 b4:
   unreachable
@@ -443,8 +583,7 @@ b5:
 b6:
   site.set s0
   v10 = call f5(v0, v0)
-  v11 = exc.pending
-  br v11, b8, b9
+  jump b9
 b7:
   unreachable
 b8:

@@ -31,7 +31,7 @@ use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, Opti
 use pleon_abi::{
     ARRAY_GAP_MAX, ARRAY_GAP_SHIFT, CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT,
     FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO, Header, RArray,
-    RFloat, RHash, RInteger, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
+    RFloat, RHash, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -231,9 +231,6 @@ impl Codegen {
         if let Some(di) = &unit.di {
             di.builder.finalize();
         }
-        if crate::types::int_promote() {
-            unit.require_promote_glue();
-        }
         Ok(unit)
     }
 
@@ -251,11 +248,6 @@ impl Codegen {
         unit.define_metas(&program.metas);
         unit.define_gvars(&program.gvars);
         unit.define_message_overrides(program.message_overrides.as_ref());
-        if crate::types::int_promote() {
-            let g = unit.module.add_global(ctx.i8_type(), None, PROMOTE_ABI);
-            g.set_initializer(&ctx.i8_type().const_zero());
-            g.set_constant(true);
-        }
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
         let main = unit.module.add_function("main", main_ty, None);
@@ -326,10 +318,6 @@ impl Codegen {
         unit.write(Artifact::Object, out)
     }
 }
-
-// Not checked at run time: a unit built for tagged Integers linked with a
-// raw-Integer glue would misread every Integer, so the link fails instead.
-const PROMOTE_ABI: &str = "pleon_abi_int_promote";
 
 fn call_entry(symbol: &str) -> String {
     let (section, symbol) = match cfg!(target_os = "macos") {
@@ -1202,19 +1190,6 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         g
     }
 
-    fn require_promote_glue(&mut self) {
-        let ctx = self.ctx;
-        let abi = self.module.add_global(ctx.i8_type(), None, PROMOTE_ABI);
-        let used = self
-            .ptr()
-            .into_pointer_type()
-            .const_array(&[abi.as_pointer_value()]);
-        let g = self.module.add_global(used.get_type(), None, "llvm.used");
-        g.set_linkage(Linkage::Appending);
-        g.set_section(Some("llvm.metadata"));
-        g.set_initializer(&used);
-    }
-
     fn define_gvars(&mut self, names: &[std::sync::Arc<str>]) {
         let i64t = self.ctx.i64_type();
         let slots: Vec<_> = (names.iter())
@@ -1893,9 +1868,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         self.frame = Some((frame, ty));
         self.prev_top = Some(prev.into_pointer_value());
         self.unlinked = self.frameless_prefix(order);
-        if crate::types::int_promote() {
-            self.deferred_roots = live_in;
-        }
+        self.deferred_roots = live_in;
         if !self.unlinked[0] {
             self.link_frame()?;
         }
@@ -1943,14 +1916,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn frameless_prefix(&self, order: &[u32]) -> Vec<bool> {
         let blocks = &self.f.blocks;
         let mut prefix = vec![false; blocks.len()];
-        let promote = crate::types::int_promote();
         for &i in order {
-            let b = &blocks[i as usize];
-            let roots = |v: &Value| matches!(self.slots.get(v.0 as usize), Some(Some(_)));
-            prefix[i as usize] = b.insts.iter().all(Inst::frame_free)
-                && (promote
-                    || !b.params.iter().any(roots)
-                        && !b.insts.iter().filter_map(Inst::dst).any(|d| roots(&d)));
+            prefix[i as usize] = blocks[i as usize].insts.iter().all(Inst::frame_free);
         }
         let mut changed = true;
         while changed {
@@ -2008,7 +1975,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     }
 
     fn root(&self, v: Value) -> Result<(), String> {
-        if self.unlinked[self.at] && crate::types::int_promote() {
+        if self.unlinked[self.at] {
             return Ok(());
         }
         self.store_root(v)
@@ -2343,14 +2310,21 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
                 let bd = self.b();
                 // Not the general path for an in-width constant: only one direction can run.
-                if let Some(n @ 0..64) = b.get_sign_extended_constant() {
-                    let n = i64t.const_int(n as u64, false);
+                if let Some(count @ 0..64) = b.get_sign_extended_constant() {
+                    let n = i64t.const_int(count as u64, false);
                     let v = if *left {
                         let shifted = bd.build_left_shift(a, n, "").map_err(err)?;
-                        let back = bd.build_right_shift(shifted, n, true, "").map_err(err)?;
-                        let of = bd
-                            .build_int_compare(IntPredicate::NE, back, a, "")
-                            .map_err(err)?;
+                        let of = if n.get_zero_extended_constant() < Some(63) {
+                            let n1 =
+                                i64t.const_int(n.get_zero_extended_constant().unwrap() + 1, false);
+                            let up = bd.build_left_shift(a, n1, "").map_err(err)?;
+                            let back = bd.build_right_shift(up, n1, true, "").map_err(err)?;
+                            bd.build_int_compare(IntPredicate::NE, back, a, "")
+                                .map_err(err)?
+                        } else {
+                            bd.build_int_compare(IntPredicate::NE, a, i64t.const_zero(), "")
+                                .map_err(err)?
+                        };
                         self.branch_on_overflow(of, *on_ovf)?;
                         shifted
                     } else {
@@ -2361,6 +2335,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 }
                 let zero = i64t.const_zero();
                 let max = i64t.const_int(63, false);
+                let left_max = i64t.const_int(62, false);
+                let one = i64t.const_int(1, false);
                 let neg = bd.build_int_sub(zero, b, "").map_err(err)?;
                 let b_neg = bd
                     .build_int_compare(IntPredicate::SLT, b, zero, "")
@@ -2373,21 +2349,29 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 } else {
                     (neg, b, b_neg)
                 };
-                let clamp = |n| -> Result<IntValue<'_>, String> {
+                let clamp = |n, max| -> Result<IntValue<'_>, String> {
                     let past = bd
                         .build_int_compare(IntPredicate::UGT, n, max, "")
                         .map_err(err)?;
                     let v = bd.build_select(past, max, n, "").map_err(err)?;
                     Ok(v.into_int_value())
                 };
-                let up_n = clamp(up)?;
+                let up_n = clamp(up, left_max)?;
                 let shifted = bd.build_left_shift(a, up_n, "").map_err(err)?;
-                let back = bd.build_right_shift(shifted, up_n, true, "").map_err(err)?;
+                let up_n1 = bd.build_int_nsw_add(up_n, one, "").map_err(err)?;
+                if let Some(i) = up_n1.as_instruction() {
+                    i.set_no_unsigned_wrap_flag(true)
+                        .map_err(|e| e.to_string())?;
+                }
+                let widened = bd.build_left_shift(a, up_n1, "").map_err(err)?;
+                let back = bd
+                    .build_right_shift(widened, up_n1, true, "")
+                    .map_err(err)?;
                 let lost = bd
                     .build_int_compare(IntPredicate::NE, back, a, "")
                     .map_err(err)?;
                 let wide = bd
-                    .build_int_compare(IntPredicate::UGT, up, max, "")
+                    .build_int_compare(IntPredicate::UGT, up, left_max, "")
                     .map_err(err)?;
                 let nonzero = bd
                     .build_int_compare(IntPredicate::NE, a, zero, "")
@@ -2395,7 +2379,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let wide_lost = bd.build_and(wide, nonzero, "").map_err(err)?;
                 let lost = bd.build_or(lost, wide_lost, "").map_err(err)?;
                 let of = bd.build_and(use_up, lost, "").map_err(err)?;
-                let down_n = clamp(down)?;
+                let down_n = clamp(down, max)?;
                 let right = bd.build_right_shift(a, down_n, true, "").map_err(err)?;
                 let v = bd
                     .build_select(use_up, shifted, right, "")
@@ -3475,9 +3459,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .build_int_compare(IntPredicate::EQ, back, n, "")
             .map_err(err)?;
         let br = (bd.build_conditional_branch(fits, fast, slow)).map_err(err)?;
-        if crate::types::int_promote() {
-            self.set_weights(br, EXC_WEIGHT, 1)?;
-        }
+        self.set_weights(br, EXC_WEIGHT, 1)?;
         let bd = self.b();
         bd.position_at_end(fast);
         let tagged = bd
@@ -3485,24 +3467,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(slow);
-        let promote = crate::types::int_promote();
-        let f = self.unit.runtime(if promote {
-            RuntimeFn::IntFromI64
-        } else {
-            RuntimeFn::BoxInt
-        });
+        let f = self.unit.runtime(RuntimeFn::IntFromI64);
         let bd = self.b();
         let boxed = bd.build_call(f, &[n.into()], "").map_err(err)?;
         let boxed = boxed
             .try_as_basic_value()
             .basic()
-            .ok_or("box_int returned void")?;
-        let boxed = if promote {
-            boxed.into_int_value()
-        } else {
-            bd.build_ptr_to_int(boxed.into_pointer_value(), i64t, "")
-                .map_err(err)?
-        };
+            .ok_or("box_int returned void")?
+            .into_int_value();
         bd.build_unconditional_branch(join).map_err(err)?;
         bd.position_at_end(join);
         let phi = bd.build_phi(i64t, "").map_err(err)?;
@@ -3538,13 +3510,6 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Test::Bool => {
                 let (f, t) = (is(TAG_FALSE).map_err(err)?, is(TAG_TRUE).map_err(err)?);
                 bd.build_or(f, t, "").map_err(err)
-            }
-            Test::Fixnum => {
-                let low = bd
-                    .build_and(v, i64t.const_int(TAG_INT, false), "")
-                    .map_err(err)?;
-                bd.build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
-                    .map_err(err)
             }
             Test::Int => {
                 let low = bd
@@ -3615,39 +3580,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     }
 
     fn unbox_int(&mut self, v: IntValue<'ctx>) -> Result<IntValue<'ctx>, String> {
-        let ctx = self.unit.ctx;
-        let i64t = ctx.i64_type();
-        let (fixnum, boxed) = (
-            self.after("fixnum")?,
-            ctx.append_basic_block(self.func, "boxed"),
-        );
-        let join = ctx.append_basic_block(self.func, "int");
-        let bd = self.b();
-        let low = bd
-            .build_and(v, i64t.const_int(TAG_INT, false), "")
-            .map_err(err)?;
-        let is_fix = bd
-            .build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
-            .map_err(err)?;
-        bd.build_conditional_branch(is_fix, fixnum, boxed)
-            .map_err(err)?;
-        bd.position_at_end(fixnum);
-        let n = bd
-            .build_right_shift(v, i64t.const_int(1, false), true, "")
-            .map_err(err)?;
-        bd.build_unconditional_branch(join).map_err(err)?;
-        bd.position_at_end(boxed);
-        let p = bd
-            .build_int_to_ptr(v, self.unit.ptr().into_pointer_type(), "")
-            .map_err(err)?;
-        let at = self.field_ptr(p, offset_of!(RInteger, value))?;
-        let bd = self.b();
-        let big = bd.build_load(i64t, at, "").map_err(err)?.into_int_value();
-        bd.build_unconditional_branch(join).map_err(err)?;
-        bd.position_at_end(join);
-        let phi = bd.build_phi(i64t, "").map_err(err)?;
-        phi.add_incoming(&[(&n, fixnum), (&big, boxed)]);
-        Ok(phi.as_basic_value().into_int_value())
+        let one = self.unit.ctx.i64_type().const_int(1, false);
+        self.b().build_right_shift(v, one, true, "").map_err(err)
     }
 
     fn set_weights(
@@ -3965,7 +3899,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let br = (self.b())
             .build_conditional_branch(of, ovf, cont)
             .map_err(err)?;
-        if crate::types::int_promote() && self.f.cold.contains(&on_ovf) {
+        if self.f.cold.contains(&on_ovf) {
             self.set_weights(br, 1, EXC_WEIGHT)?;
         }
         self.b().position_at_end(cont);
@@ -4217,7 +4151,7 @@ mod tests {
         assert!(emit_unit(&[returning_nothing("pleon_rt_init")], OptLevel::Debug).is_err());
         let init = "init".to_string();
         assert!(emit_glue(&[init.clone(), init], OptLevel::Debug).is_err());
-        for reserved in ["main", "pleon_rt_init", "pleon_rt_integer_overflow"] {
+        for reserved in ["main", "pleon_rt_init", "pleon_rt_alloc"] {
             assert!(emit_glue(&[reserved.to_string()], OptLevel::Debug).is_err());
         }
     }
@@ -4273,7 +4207,7 @@ mod tests {
             call(&mut f, RuntimeFn::StrEq, &[s, s]),
             call(&mut f, RuntimeFn::Alloc, &[i, i, raw]),
             call(&mut f, RuntimeFn::PutsI64, &[i]),
-            call(&mut f, RuntimeFn::RangeSum, &[i, i, site]),
+            call(&mut f, RuntimeFn::StrGetbyteFetch, &[s, i, site]),
             call(&mut f, RuntimeFn::HashFind, &[s, i]),
             call(&mut f, RuntimeFn::ArraySlot, &[s, i, i, site]),
             call(&mut f, RuntimeFn::StrConcat, &[s, s]),
@@ -4344,10 +4278,10 @@ mod tests {
             puts.contains("nounwind") && !puts.contains("willreturn"),
             "{puts}"
         );
-        let (_, sum) = attrs("@pleon_rt_range_sum");
+        let (_, fetch) = attrs("@pleon_rt_str_getbyte_fetch");
         assert!(
-            !sum.contains("memory(") && !sum.contains("willreturn"),
-            "{sum}"
+            !fetch.contains("memory(") && !fetch.contains("willreturn"),
+            "{fetch}"
         );
         let (slot, _) = attrs("@pleon_rt_array_slot");
         assert!(

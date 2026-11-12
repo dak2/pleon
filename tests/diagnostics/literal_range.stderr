@@ -1,1 +1,0 @@
-tests/diagnostics/literal_range.rb:1:6: error: integer literal does not fit in 64 bits

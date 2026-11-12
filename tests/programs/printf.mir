@@ -2,50 +2,123 @@ fn main {
 b0:
   v0 = const "P6\n"
   call.runtime print_str(v0)
-  v1 = const 3
-  v2 = const 4
-  call.runtime print_i64(v1)
-  v3 = const " "
-  call.runtime print_str(v3)
-  call.runtime print_i64(v2)
-  v4 = const "\n"
-  call.runtime print_str(v4)
-  v5 = const 16
-  v6 = const 1
-  v8 = iadd.nsw v5, v6 nuw
-  v9 = const 1
-  v10 = iadd.nsw v5, v9 nuw
-  v12 = imul.nsw v5, v10 nuw
-  call.runtime print_i64(v5)
-  v13 = const " x "
-  call.runtime print_str(v13)
-  call.runtime print_i64(v8)
-  v14 = const " = "
-  call.runtime print_str(v14)
-  call.runtime print_i64(v12)
-  v15 = const "%\n"
-  call.runtime print_str(v15)
-  v16 = const "a"
-  v18 = const 1.5
-  v19 = const 7
-  call.runtime print_str(v16)
-  v20 = const "-"
-  call.runtime print_str(v20)
-  call.runtime print_f64(v18)
-  v21 = const "-"
-  call.runtime print_str(v21)
-  call.runtime print_i64(v19)
-  v22 = const "\n"
-  call.runtime print_str(v22)
-  ret
+  v1 = const 7
+  v2 = retag v1 fixnum
+  v3 = const 9
+  v4 = retag v3 fixnum
+  call.runtime print_int_tagged(v2)
+  v5 = const " "
+  call.runtime print_str(v5)
+  call.runtime print_int_tagged(v4)
+  v6 = const "\n"
+  call.runtime print_str(v6)
+  v7 = const 33
+  v8 = retag v7 fixnum
+  v9 = const 3
+  v10 = retag v9 fixnum
+  v11 = const 1
+  v12 = retag v8
+  v13 = iand v12, v11
+  v14 = retag v10
+  v15 = iand v14, v13
+  v16 = const 0
+  v17 = icmp.ne v15, v16
+  jump b1
 b1:
-  v7 = const s0
-  call.runtime integer_overflow(v7)
-  unreachable
+  v20 = retag v8
+  v21 = retag v10
+  v22 = const 1
+  v23 = ixor v21, v22
+  v24 = iadd.nsw v20, v23 nuw
+  v25 = retag v24 fixnum
+  v26 = const true
+  jump b3(v25, v26)
 b2:
-  v11 = const s1
-  call.runtime integer_overflow(v11)
-  unreachable
-s0: tests/programs/printf.rb:4 Integer#+ < tests/programs/printf.rb:4 <main>
-s1: tests/programs/printf.rb:4 Integer#* < tests/programs/printf.rb:4 <main>
+  v27 = call.runtime int_add(v8, v10)
+  v28 = const 1
+  v29 = retag v27
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  jump b3(v27, v32)
+b3(v18: Tagged, v19: I8):
+  v33 = const 3
+  v34 = retag v33 fixnum
+  v35 = const 1
+  v36 = retag v8
+  v37 = iand v36, v35
+  v38 = retag v34
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b4
+b4:
+  v44 = retag v8
+  v45 = retag v34
+  v46 = const 1
+  v47 = ixor v45, v46
+  v48 = iadd.nsw v44, v47 nuw
+  v49 = retag v48 fixnum
+  v50 = const true
+  jump b6(v49, v50)
+b5:
+  v51 = call.runtime int_add(v8, v34)
+  v52 = const 1
+  v53 = retag v51
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  jump b6(v51, v56)
+b6(v42: Tagged, v43: I8):
+  v57 = const 1
+  v58 = retag v8
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  v62 = const false
+  v63 = select v61, v43, v62
+  jump b7
+b7:
+  v66 = retag v8
+  v67 = retag v42
+  v68 = const 1
+  v69 = ixor v67, v68
+  v70 = isar v66, v68
+  v71 = imul.ovf v70, v69 else b8
+  v72 = ior v71, v68
+  v73 = retag v72 fixnum
+  v74 = const true
+  jump b9(v73, v74)
+b8:
+  v75 = call.runtime int_mul(v8, v42)
+  v76 = const 1
+  v77 = retag v75
+  v78 = iand v77, v76
+  v79 = const 0
+  v80 = icmp.ne v78, v79
+  jump b9(v75, v80)
+b9(v64: Tagged, v65: I8):
+  call.runtime print_int_tagged(v8)
+  v81 = const " x "
+  call.runtime print_str(v81)
+  call.runtime print_int_tagged(v18)
+  v82 = const " = "
+  call.runtime print_str(v82)
+  call.runtime print_int_tagged(v64)
+  v83 = const "%\n"
+  call.runtime print_str(v83)
+  v84 = const "a"
+  v86 = const 1.5
+  v87 = const 15
+  v88 = retag v87 fixnum
+  call.runtime print_str(v84)
+  v89 = const "-"
+  call.runtime print_str(v89)
+  call.runtime print_f64(v86)
+  v90 = const "-"
+  call.runtime print_str(v90)
+  call.runtime print_int_tagged(v88)
+  v91 = const "\n"
+  call.runtime print_str(v91)
+  ret
 }

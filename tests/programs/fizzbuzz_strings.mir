@@ -1,103 +1,342 @@
 fn main {
 b0:
-  v0 = const 1
-  jump b1(v0)
-b1(v1: I64):
-  v2 = const 100
-  v3 = icmp.sle v1, v2
-  br v3, b2, b3
-b2:
-  site.set s0
-  v4 = call f1(v1)
-  call.runtime puts_str(v4)
+  v0 = const 3
+  v1 = retag v0 fixnum
+  jump b1(v1)
+b1(v2: Tagged):
+  v3 = const 201
+  v4 = retag v3 fixnum
   v5 = const 1
-  v7 = iadd.nsw v1, v5 nuw
-  jump b1(v7)
-b3:
-  ret
-b4:
-  v6 = const s1
-  call.runtime integer_overflow(v6)
-  unreachable
-s0: tests/programs/fizzbuzz_strings.rb:15 <main>
-s1: tests/programs/fizzbuzz_strings.rb:16 Integer#+ < tests/programs/fizzbuzz_strings.rb:16 <main>
-}
-fn fizzbuzz {
-b0(v0: I64):
-  v1 = const 15
-  v2 = const 0
-  v3 = icmp.eq v1, v2
-  br v3, b1, b2
-b1:
-  v4 = const s0
-  call.runtime zero_division(v4)
-  unreachable
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  jump b2
 b2:
-  v6 = imod.floor v0, v1
-  v7 = const 0
-  v8 = icmp.eq v6, v7
-  br v8, b4, b5
+  v13 = retag v2
+  v14 = retag v4
+  v15 = icmp.sle v13, v14
+  jump b10
 b3:
-  v5 = const s0
-  call.runtime integer_overflow(v5)
-  unreachable
+  v16 = call.runtime int_cmp(v2, v4)
+  v17 = const 0
+  v18 = icmp.sle v16, v17
+  jump b11
 b4:
-  v9 = const "FizzBuzz"
-  v10 = call.runtime str_lit(v9)
-  jump b18(v10)
+  unreachable
 b5:
-  v11 = const 3
-  v12 = const 0
-  v13 = icmp.eq v11, v12
-  br v13, b6, b7
+  site.set s0
+  v19 = call f1(v2)
+  call.runtime puts_str(v19)
+  v20 = const 3
+  v21 = retag v20 fixnum
+  v22 = const 1
+  v23 = retag v2
+  v24 = iand v23, v22
+  v25 = retag v21
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b7
 b6:
-  v14 = const s1
-  call.runtime zero_division(v14)
   unreachable
 b7:
-  v16 = imod.floor v0, v11
-  v17 = const 0
-  v18 = icmp.eq v16, v17
-  br v18, b9, b10
+  v31 = retag v2
+  v32 = retag v21
+  v33 = const 1
+  v34 = ixor v32, v33
+  v35 = iadd.nsw v31, v34 nuw
+  v36 = retag v35 fixnum
+  v37 = const true
+  jump b12
 b8:
-  v15 = const s1
-  call.runtime integer_overflow(v15)
-  unreachable
+  v38 = call.runtime int_add(v2, v21)
+  v39 = const 1
+  v40 = retag v38
+  v41 = iand v40, v39
+  v42 = const 0
+  v43 = icmp.ne v41, v42
+  jump b13
 b9:
-  v19 = const "Fizz"
-  v20 = call.runtime str_lit(v19)
-  jump b17(v20)
+  unreachable
 b10:
-  v21 = const 5
-  v22 = const 0
-  v23 = icmp.eq v21, v22
-  br v23, b11, b12
+  br v15, b5, b14
 b11:
-  v24 = const s2
-  call.runtime zero_division(v24)
+  br v18, b5, b15
+b12:
+  jump b1(v36)
+b13:
+  jump b1(v38)
+b14:
+  ret
+b15:
+  ret
+s0: tests/programs/fizzbuzz_strings.rb:15 <main>
+}
+fn fizzbuzz {
+b0(v0: Tagged):
+  v1 = const 31
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  jump b1
+b1:
+  v13 = retag v2
+  v14 = retag v4
+  v15 = icmp.eq v13, v14
+  jump b43
+b2:
+  v16 = call.runtime int_eq(v2, v4)
+  jump b44
+b3:
+  unreachable
+b4:
+  v17 = const s0
+  call.runtime zero_division(v17)
+  unreachable
+b5:
+  v18 = const 1
+  v19 = retag v0
+  v20 = iand v19, v18
+  v21 = retag v2
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  br v24, b6, b7
+b6:
+  v27 = unbox.int v0
+  v28 = unbox.int v2
+  v29 = imod.floor v27, v28
+  v30 = box.int v29 fixnum
+  v31 = const true
+  jump b8(v30, v31)
+b7:
+  v32 = call.runtime int_mod(v0, v2)
+  v33 = const 1
+  v34 = retag v32
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b8(v32, v37)
+b8(v25: Tagged, v26: I8):
+  v38 = const 1
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v39
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  v45 = const false
+  v46 = select v44, v26, v45
+  br v46, b9, b10
+b9:
+  v48 = retag v25
+  v49 = retag v39
+  v50 = icmp.eq v48, v49
+  jump b45
+b10:
+  v51 = call.runtime int_eq(v25, v39)
+  jump b46
+b11:
   unreachable
 b12:
-  v26 = imod.floor v0, v21
-  v27 = const 0
-  v28 = icmp.eq v26, v27
-  br v28, b14, b15
+  v52 = const "FizzBuzz"
+  v53 = call.runtime str_lit(v52)
+  jump b42(v53)
 b13:
-  v25 = const s2
-  call.runtime integer_overflow(v25)
-  unreachable
+  v54 = const 7
+  v55 = retag v54 fixnum
+  v56 = const 1
+  v57 = retag v56 fixnum
+  v58 = const 1
+  v59 = retag v55
+  v60 = iand v59, v58
+  v61 = retag v57
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  jump b14
 b14:
-  v29 = const "Buzz"
-  v30 = call.runtime str_lit(v29)
-  jump b16(v30)
+  v66 = retag v55
+  v67 = retag v57
+  v68 = icmp.eq v66, v67
+  jump b47
 b15:
-  v31 = call.runtime int_to_s(v0)
-  jump b16(v31)
-b16(v32: Ptr):
-  jump b17(v32)
-b17(v33: Ptr):
-  jump b18(v33)
-b18(v34: Ptr):
-  ret v34
+  v69 = call.runtime int_eq(v55, v57)
+  jump b48
+b16:
+  unreachable
+b17:
+  v70 = const s1
+  call.runtime zero_division(v70)
+  unreachable
+b18:
+  v71 = const 1
+  v72 = retag v0
+  v73 = iand v72, v71
+  v74 = retag v55
+  v75 = iand v74, v73
+  v76 = const 0
+  v77 = icmp.ne v75, v76
+  br v77, b19, b20
+b19:
+  v80 = unbox.int v0
+  v81 = unbox.int v55
+  v82 = imod.floor v80, v81
+  v83 = box.int v82 fixnum
+  v84 = const true
+  jump b21(v83, v84)
+b20:
+  v85 = call.runtime int_mod(v0, v55)
+  v86 = const 1
+  v87 = retag v85
+  v88 = iand v87, v86
+  v89 = const 0
+  v90 = icmp.ne v88, v89
+  jump b21(v85, v90)
+b21(v78: Tagged, v79: I8):
+  v91 = const 1
+  v92 = retag v91 fixnum
+  v93 = const 1
+  v94 = retag v92
+  v95 = iand v94, v93
+  v96 = const 0
+  v97 = icmp.ne v95, v96
+  v98 = const false
+  v99 = select v97, v79, v98
+  br v99, b22, b23
+b22:
+  v101 = retag v78
+  v102 = retag v92
+  v103 = icmp.eq v101, v102
+  jump b49
+b23:
+  v104 = call.runtime int_eq(v78, v92)
+  jump b50
+b24:
+  unreachable
+b25:
+  v105 = const "Fizz"
+  v106 = call.runtime str_lit(v105)
+  jump b41(v106)
+b26:
+  v107 = const 11
+  v108 = retag v107 fixnum
+  v109 = const 1
+  v110 = retag v109 fixnum
+  v111 = const 1
+  v112 = retag v108
+  v113 = iand v112, v111
+  v114 = retag v110
+  v115 = iand v114, v113
+  v116 = const 0
+  v117 = icmp.ne v115, v116
+  jump b27
+b27:
+  v119 = retag v108
+  v120 = retag v110
+  v121 = icmp.eq v119, v120
+  jump b51
+b28:
+  v122 = call.runtime int_eq(v108, v110)
+  jump b52
+b29:
+  unreachable
+b30:
+  v123 = const s2
+  call.runtime zero_division(v123)
+  unreachable
+b31:
+  v124 = const 1
+  v125 = retag v0
+  v126 = iand v125, v124
+  v127 = retag v108
+  v128 = iand v127, v126
+  v129 = const 0
+  v130 = icmp.ne v128, v129
+  br v130, b32, b33
+b32:
+  v133 = unbox.int v0
+  v134 = unbox.int v108
+  v135 = imod.floor v133, v134
+  v136 = box.int v135 fixnum
+  v137 = const true
+  jump b34(v136, v137)
+b33:
+  v138 = call.runtime int_mod(v0, v108)
+  v139 = const 1
+  v140 = retag v138
+  v141 = iand v140, v139
+  v142 = const 0
+  v143 = icmp.ne v141, v142
+  jump b34(v138, v143)
+b34(v131: Tagged, v132: I8):
+  v144 = const 1
+  v145 = retag v144 fixnum
+  v146 = const 1
+  v147 = retag v145
+  v148 = iand v147, v146
+  v149 = const 0
+  v150 = icmp.ne v148, v149
+  v151 = const false
+  v152 = select v150, v132, v151
+  br v152, b35, b36
+b35:
+  v154 = retag v131
+  v155 = retag v145
+  v156 = icmp.eq v154, v155
+  jump b53
+b36:
+  v157 = call.runtime int_eq(v131, v145)
+  jump b54
+b37:
+  unreachable
+b38:
+  v158 = const "Buzz"
+  v159 = call.runtime str_lit(v158)
+  jump b40(v159)
+b39:
+  v160 = call.runtime int_to_s_tagged(v0)
+  jump b40(v160)
+b40(v161: Ptr):
+  jump b41(v161)
+b41(v162: Ptr):
+  jump b42(v162)
+b42(v163: Ptr):
+  ret v163
+b43:
+  jump b5
+b44:
+  jump b5
+b45:
+  br v50, b12, b13
+b46:
+  br v51, b12, b13
+b47:
+  jump b18
+b48:
+  jump b18
+b49:
+  br v103, b25, b26
+b50:
+  br v104, b25, b26
+b51:
+  jump b31
+b52:
+  jump b31
+b53:
+  br v156, b38, b39
+b54:
+  br v157, b38, b39
 s0: tests/programs/fizzbuzz_strings.rb:2 Integer#% < tests/programs/fizzbuzz_strings.rb:2 Object#fizzbuzz
 s1: tests/programs/fizzbuzz_strings.rb:4 Integer#% < tests/programs/fizzbuzz_strings.rb:4 Object#fizzbuzz
 s2: tests/programs/fizzbuzz_strings.rb:6 Integer#% < tests/programs/fizzbuzz_strings.rb:6 Object#fizzbuzz

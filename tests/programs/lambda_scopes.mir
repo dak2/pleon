@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const 24
   v1 = const 8
-  v2 = const class []
+  v2 = const class [0]
   v3 = call.runtime alloc(v0, v1, v2)
   v4 = const 24
   v5 = const 7
@@ -12,32 +12,34 @@ b0:
   closure.set v7, 16, v8
   site.set s0
   v9 = call f3(v7)
-  call.runtime puts_i64(v9)
+  call.runtime puts_int_tagged(v9)
   v10 = const 24
-  v11 = const 58
+  v11 = const 63
   v12 = const class [0]
   v13 = call.runtime alloc(v10, v11, v12)
   site.set s1
   call f1(v13)
-  v14 = const 2
-  v15 = call f2(v13, v14)
-  call.runtime puts_i64(v15)
+  v14 = const 5
+  v15 = retag v14 fixnum
+  v16 = call f2(v13, v15)
+  call.runtime puts_int_tagged(v16)
   site.set s2
   call f4()
-  v16 = const 0
-  ivar.set v3, 16, v16
-  v17 = const 32
-  v18 = const 7
-  v19 = const class [1]
-  v20 = call.runtime alloc(v17, v18, v19)
-  v21 = const f7
-  closure.set v20, 16, v21
-  closure.set v20, 24, v3
-  v22 = closure.get v20, 16
+  v17 = const 1
+  v18 = retag v17 fixnum
+  ivar.set v3, 16, v18
+  v19 = const 32
+  v20 = const 7
+  v21 = const class [1]
+  v22 = call.runtime alloc(v19, v20, v21)
+  v23 = const f7
+  closure.set v22, 16, v23
+  closure.set v22, 24, v3
+  v24 = closure.get v22, 16
   site.set s3
-  v23 = call.indirect v22(v20)
-  v24 = ivar.get v3, 16
-  call.runtime puts_i64(v24)
+  v25 = call.indirect v24(v22)
+  v26 = ivar.get v3, 16
+  call.runtime puts_int_tagged(v26)
   ret
 s0: tests/programs/lambda_scopes.rb:21 <main>
 s1: tests/programs/lambda_scopes.rb:22 <main>
@@ -56,7 +58,7 @@ b0(v0: Ptr):
   ret
 }
 fn FnHolder#run_fn {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   v2 = ivar.get v0, 16
   v3 = closure.get v2, 16
   site.set s0
@@ -66,55 +68,127 @@ s0: tests/programs/lambda_scopes.rb:7 FnHolder#run_fn
 }
 fn apply_one {
 b0(v0: Ptr):
-  v1 = const 1
-  v2 = closure.get v0, 16
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = closure.get v0, 16
   site.set s0
-  v3 = call.indirect v2(v0, v1)
-  ret v3
+  v4 = call.indirect v3(v0, v2)
+  ret v4
 s0: tests/programs/lambda_scopes.rb:12 Object#apply_one
 }
 fn narrow_after_write {
 b0:
   v0 = const nil
-  v1 = const 5
-  v2 = box.int v1 fixnum
-  v3 = unbox.int v2
-  v4 = const 1
-  v6 = iadd.nsw v3, v4 nuw
-  call.runtime puts_i64(v6)
-  ret
+  v1 = const 11
+  v2 = retag v1 fixnum
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  jump b1
 b1:
-  v5 = const s0
-  call.runtime integer_overflow(v5)
-  unreachable
-s0: tests/programs/lambda_scopes.rb:18 Integer#+ < tests/programs/lambda_scopes.rb:18 Object#narrow_after_write
+  v14 = retag v2
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = iadd.nsw v14, v17 nuw
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b3(v19, v20)
+b2:
+  v21 = call.runtime int_add(v2, v4)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b3(v21, v26)
+b3(v12: Tagged, v13: I8):
+  call.runtime puts_int_tagged(v12)
+  ret
 }
 fn _PLEONlambda0$main {
-b0(v0: Ptr, v1: I64):
-  v2 = const 1
-  v4 = iadd.ovf v1, v2 else b1
-  ret v4
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
   unreachable
-s0: tests/programs/lambda_scopes.rb:3 Integer#+ < tests/programs/lambda_scopes.rb:3 block in FnHolder#initialize
+b4:
+  ret v18
+b5:
+  ret v20
 }
 fn _PLEONlambda1$main {
-b0(v0: Ptr, v1: I64):
-  v2 = const 1
-  v4 = iadd.ovf v1, v2 else b1
-  ret v4
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
   unreachable
-s0: tests/programs/lambda_scopes.rb:21 Integer#+ < tests/programs/lambda_scopes.rb:21 block in <main>
+b4:
+  ret v18
+b5:
+  ret v20
 }
 fn _PLEONlambda2$main {
 b0(v0: Ptr):
   v1 = closure.get v0, 24
-  v2 = const 1
-  ivar.set v1, 16, v2
-  ret v2
+  v2 = const 3
+  v3 = retag v2 fixnum
+  ivar.set v1, 16, v3
+  ret v3
 }

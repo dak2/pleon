@@ -7,37 +7,79 @@ s0: tests/programs/bt_block_in_method.rb:5 <main>
 }
 fn bt_each_ratio {
 b0:
-  v0 = const 0
-  v1 = const 1
-  v2 = const 0
-  v3 = call.runtime array_new(v1, v2)
-  array.init v3, 0, v0
-  v4 = const 0
-  jump b1(v4)
-b1(v5: I64):
-  v6 = array.len v3
-  v7 = icmp.slt v5, v6
-  br v7, b2, b3
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 0
+  jump b1(v5)
+b1(v6: I64):
+  v7 = array.len v4
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
 b2:
-  v8 = array.get v3, v5
-  v9 = const 1
-  v10 = const 0
-  v11 = icmp.eq v8, v10
-  br v11, b4, b5
+  v9 = array.get v4, v6 fixnum
+  v10 = const 3
+  v11 = retag v10 fixnum
+  v12 = const 1
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v9
+  v16 = const 1
+  v17 = retag v13
+  v18 = const 1
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  jump b4
 b3:
   ret
 b4:
-  v12 = const s0
-  call.runtime zero_division(v12)
-  unreachable
+  v22 = retag v9
+  v23 = retag v13
+  v24 = icmp.eq v22, v23
+  jump b12
 b5:
-  v14 = idiv.floor.ovf v9, v8 else b6
-  v15 = const 1
-  v16 = iadd.nsw v5, v15
-  jump b1(v16)
+  v25 = call.runtime int_eq(v9, v13)
+  jump b13
 b6:
-  v13 = const s0
-  call.runtime integer_overflow(v13)
   unreachable
+b7:
+  v26 = const s0
+  call.runtime zero_division(v26)
+  unreachable
+b8:
+  v27 = const 1
+  v28 = retag v11
+  v29 = const 1
+  v30 = retag v9
+  v31 = const 1
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b9
+b9:
+  v36 = unbox.int v11
+  v37 = unbox.int v9
+  v38 = idiv.floor.ovf v36, v37 else b10
+  v39 = box.int v38 fixnum
+  v40 = const true
+  jump b11(v39, v40)
+b10:
+  v41 = call.runtime int_div(v11, v9)
+  v42 = const 1
+  v43 = retag v41
+  v44 = iand v43, v42
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  jump b11(v41, v46)
+b11(v34: Tagged, v35: I8):
+  v47 = const 1
+  v48 = iadd.nsw v6, v47 nuw
+  jump b1(v48)
+b12:
+  br v24, b7, b8
+b13:
+  br v25, b7, b8
 s0: tests/programs/bt_block_in_method.rb:2 Integer#/ < tests/programs/bt_block_in_method.rb:2 block in Object#bt_each_ratio < tests/programs/bt_block_in_method.rb:2 Array#each < tests/programs/bt_block_in_method.rb:2 Object#bt_each_ratio
 }

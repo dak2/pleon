@@ -1,112 +1,137 @@
 fn main {
 b0:
-  v0 = const 4
-  v1 = box.int v0 fixnum
+  v0 = const 9
+  v1 = retag v0 fixnum
   site.set s0
   v2 = call f6(v1)
-  call.runtime puts_i64(v2)
+  call.runtime puts_int_tagged(v2)
   v3 = const "abc"
   v4 = call.runtime str_lit(v3)
   v5 = box.ptr v4
   site.set s1
   v6 = call f6(v5)
-  call.runtime puts_i64(v6)
+  call.runtime puts_int_tagged(v6)
   v7 = const nil
   site.set s2
   v8 = call f6(v7)
-  call.runtime puts_i64(v8)
-  v9 = const 1
-  v10 = box.int v9 fixnum
+  call.runtime puts_int_tagged(v8)
+  v9 = const 3
+  v10 = retag v9 fixnum
   site.set s3
   v11 = call f7(v10)
-  call.runtime puts_i64(v11)
+  call.runtime puts_int_tagged(v11)
   v12 = const nil
   site.set s4
   v13 = call f7(v12)
-  call.runtime puts_i64(v13)
-  v14 = const 21
-  v15 = box.int v14 fixnum
+  call.runtime puts_int_tagged(v13)
+  v14 = const 43
+  v15 = retag v14 fixnum
   site.set s5
   v16 = call f8(v15)
-  call.runtime puts_i64(v16)
+  call.runtime puts_int_tagged(v16)
   v17 = const "xyz"
   v18 = call.runtime str_lit(v17)
   v19 = box.ptr v18
   site.set s6
   v20 = call f8(v19)
-  call.runtime puts_i64(v20)
-  v21 = const 3
-  v22 = const 24
-  v23 = const 28
-  v24 = const class []
-  v25 = call.runtime alloc(v22, v23, v24)
+  call.runtime puts_int_tagged(v20)
+  v21 = const 7
+  v22 = retag v21 fixnum
+  v23 = const 24
+  v24 = const 30
+  v25 = const class [0]
+  v26 = call.runtime alloc(v23, v24, v25)
   site.set s7
-  call f4(v25, v21)
-  v26 = call f9(v25)
-  call.runtime puts_i64(v26)
-  v27 = const 4
-  v28 = const 24
-  v29 = const 27
-  v30 = const class []
-  v31 = call.runtime alloc(v28, v29, v30)
+  call f4(v26, v22)
+  v27 = call f9(v26)
+  call.runtime puts_int_tagged(v27)
+  v28 = const 9
+  v29 = retag v28 fixnum
+  v30 = const 24
+  v31 = const 29
+  v32 = const class [0]
+  v33 = call.runtime alloc(v30, v31, v32)
   site.set s8
-  call f2(v31, v27)
-  v32 = call f9(v31)
-  call.runtime puts_i64(v32)
-  v33 = const 16
-  v34 = const 26
-  v35 = const class []
-  v36 = call.runtime alloc(v33, v34, v35)
+  call f2(v33, v29)
+  v34 = call f9(v33)
+  call.runtime puts_int_tagged(v34)
+  v35 = const 16
+  v36 = const 28
+  v37 = const class []
+  v38 = call.runtime alloc(v35, v36, v37)
   site.set s9
-  v37 = call f9(v36)
-  call.runtime puts_i64(v37)
-  v38 = const 5
-  v39 = const 24
-  v40 = const 27
-  v41 = const class []
-  v42 = call.runtime alloc(v39, v40, v41)
+  v39 = call f9(v38)
+  call.runtime puts_int_tagged(v39)
+  v40 = const 11
+  v41 = retag v40 fixnum
+  v42 = const 24
+  v43 = const 29
+  v44 = const class [0]
+  v45 = call.runtime alloc(v42, v43, v44)
   site.set s10
-  call f2(v42, v38)
-  v43 = call f10(v42)
-  call.runtime puts_i64(v43)
-  v44 = const nil
+  call f2(v45, v41)
+  v46 = call f10(v45)
+  call.runtime puts_int_tagged(v46)
+  v47 = const nil
   site.set s11
-  v45 = call f10(v44)
-  call.runtime puts_i64(v45)
-  v46 = const 1
-  v47 = const 2
-  v48 = const 2
-  v49 = const 0
-  v50 = call.runtime array_new(v48, v49)
-  array.init v50, 0, v46
-  array.init v50, 1, v47
-  v51 = array.len v50
-  v52 = const 0
-  v53 = icmp.ult v52, v51
-  br v53, b1, b2
+  v48 = call f10(v47)
+  call.runtime puts_int_tagged(v48)
+  v49 = const 3
+  v50 = retag v49 fixnum
+  v51 = const 5
+  v52 = retag v51 fixnum
+  v53 = const 2
+  v54 = const 5
+  v55 = call.runtime array_new(v53, v54)
+  array.init v55, 0, v50
+  array.init v55, 1, v52
+  v56 = array.len v55
+  v57 = const 0
+  v58 = icmp.ult v57, v56
+  br v58, b1, b2
 b1:
-  v54 = array.get v50, v52
-  v55 = box.int v54
-  jump b3(v55)
+  v59 = array.get v55, v57 fixnum
+  jump b3(v59)
 b2:
-  v56 = const nil
-  jump b3(v56)
-b3(v57: Tagged):
-  v58 = is.int v57
-  br v58, b4, b5
+  v60 = const nil
+  jump b3(v60)
+b3(v61: Tagged):
+  v62 = is.int v61
+  br v62, b4, b5
 b4:
-  v59 = unbox.int v57
-  v60 = const 10
-  v62 = iadd.ovf v59, v60 else b6
-  call.runtime puts_i64(v62)
-  jump b7
+  v63 = const 21
+  v64 = retag v63 fixnum
+  v65 = const 1
+  v66 = retag v61
+  v67 = iand v66, v65
+  v68 = retag v64
+  v69 = iand v68, v67
+  v70 = const 0
+  v71 = icmp.ne v69, v70
+  br v71, b6, b7
 b5:
-  jump b7
+  jump b9
 b6:
-  v61 = const s12
-  call.runtime integer_overflow(v61)
-  unreachable
+  v74 = retag v61
+  v75 = retag v64
+  v76 = const 1
+  v77 = ixor v75, v76
+  v78 = iadd.ovf v74, v77 else b7
+  v79 = retag v78
+  v80 = const true
+  jump b8(v79, v80)
 b7:
+  v81 = call.runtime int_add(v61, v64)
+  v82 = const 1
+  v83 = retag v81
+  v84 = iand v83, v82
+  v85 = const 0
+  v86 = icmp.ne v84, v85
+  jump b8(v81, v86)
+b8(v72: Tagged, v73: I8):
+  call.runtime puts_int_tagged(v72)
+  jump b9
+b9:
   ret
 s0: tests/programs/case_class.rb:67 <main>
 s1: tests/programs/case_class.rb:68 <main>
@@ -120,15 +145,15 @@ s8: tests/programs/case_class.rb:75 <main>
 s9: tests/programs/case_class.rb:76 <main>
 s10: tests/programs/case_class.rb:77 <main>
 s11: tests/programs/case_class.rb:78 <main>
-s12: tests/programs/case_class.rb:82 Integer#+ < tests/programs/case_class.rb:82 <main>
 }
 fn WhenShape#area {
 b0(v0: Ptr):
-  v1 = const 0
-  ret v1
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ret v2
 }
 fn WhenSquare#initialize {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 16, v1
   ret
 }
@@ -136,16 +161,42 @@ fn WhenSquare#area {
 b0(v0: Ptr):
   v1 = ivar.get v0, 16
   v2 = ivar.get v0, 16
-  v4 = imul.ovf v1, v2 else b1
-  ret v4
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b4
+b2:
+  v21 = call.runtime int_mul(v1, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b5
+b3:
   unreachable
-s0: tests/programs/case_class.rb:13 Integer#* < tests/programs/case_class.rb:13 WhenSquare#area
+b4:
+  ret v19
+b5:
+  ret v21
 }
 fn WhenCircle#initialize {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 16, v1
   ret
 }
@@ -159,36 +210,68 @@ b0(v0: Tagged):
   v1 = is.int v0
   br v1, b1, b2
 b1:
-  v2 = unbox.int v0
-  v3 = const 1
-  v5 = iadd.ovf v2, v3 else b3
-  jump b10(v5)
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v0
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b3, b4
 b2:
-  v6 = is.class v0, 1
-  br v6, b4, b5
+  v26 = is.class v0, 1
+  br v26, b6, b7
 b3:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  unreachable
+  v13 = retag v0
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b4
+  v18 = retag v17
+  v19 = const true
+  jump b13
 b4:
-  v7 = unbox.ptr v0
-  v8 = call.runtime str_length(v7)
-  jump b9(v8)
+  v20 = call.runtime int_add(v0, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b14
 b5:
-  v9 = const true
-  jump b6
-b6:
-  v10 = const -1
-  jump b8(v10)
-b7:
   unreachable
-b8(v11: I64):
-  jump b9(v11)
-b9(v12: I64):
-  jump b10(v12)
-b10(v13: I64):
-  ret v13
-s0: tests/programs/case_class.rb:29 Integer#+ < tests/programs/case_class.rb:29 Object#when_kind
+b6:
+  v27 = unbox.ptr v0
+  v28 = call.runtime str_length(v27)
+  v29 = box.int v28 fixnum
+  jump b11(v29)
+b7:
+  v30 = const true
+  jump b8
+b8:
+  v31 = const -1
+  v32 = retag v31 fixnum
+  jump b10(v32)
+b9:
+  unreachable
+b10(v33: Tagged):
+  jump b11(v33)
+b11(v34: Tagged):
+  jump b15
+b12:
+  unreachable
+b13:
+  jump b16
+b14:
+  jump b17
+b15:
+  ret v34
+b16:
+  ret v18
+b17:
+  ret v20
 }
 fn when_total {
 b0(v0: Tagged):
@@ -202,61 +285,97 @@ b2:
 b3:
   jump b5
 b4:
-  v4 = unbox.ptr v0
-  v5 = isnil v4
-  br v5, b6, b7
+  v5 = unbox.ptr v0
+  v6 = isnil v5
+  br v6, b6, b7
 b5:
-  v3 = const 1
-  jump b9(v3)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  jump b9(v4)
 b6:
-  v6 = const 2
-  jump b8(v6)
+  v7 = const 5
+  v8 = retag v7 fixnum
+  jump b8(v8)
 b7:
-  v7 = const 3
-  jump b8(v7)
-b8(v8: I64):
-  jump b9(v8)
-b9(v9: I64):
-  ret v9
+  v9 = const 7
+  v10 = retag v9 fixnum
+  jump b8(v10)
+b8(v11: Tagged):
+  jump b9(v11)
+b9(v12: Tagged):
+  ret v12
 }
 fn when_exhaustive {
 b0(v0: Tagged):
   v1 = is.int v0
   br v1, b1, b2
 b1:
-  v2 = unbox.int v0
-  v3 = const 2
-  v5 = imul.ovf v2, v3 else b3
-  jump b7(v5)
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v0
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b3, b4
 b2:
-  v6 = const true
-  jump b4
+  v28 = const true
+  jump b6
 b3:
-  v4 = const s0
-  call.runtime integer_overflow(v4)
-  unreachable
+  v13 = retag v0
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b4
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b10
 b4:
-  v7 = unbox.ptr v0
-  v8 = call.runtime str_length(v7)
-  jump b6(v8)
+  v22 = call.runtime int_mul(v0, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b11
 b5:
   unreachable
-b6(v9: I64):
-  jump b7(v9)
-b7(v10: I64):
-  ret v10
-s0: tests/programs/case_class.rb:47 Integer#* < tests/programs/case_class.rb:47 Object#when_exhaustive
+b6:
+  v29 = unbox.ptr v0
+  v30 = call.runtime str_length(v29)
+  v31 = box.int v30 fixnum
+  jump b8(v31)
+b7:
+  unreachable
+b8(v32: Tagged):
+  jump b12
+b9:
+  unreachable
+b10:
+  jump b13
+b11:
+  jump b14
+b12:
+  ret v32
+b13:
+  ret v20
+b14:
+  ret v22
 }
 fn when_shape {
 b0(v0: Ptr):
-  v1 = is.class v0, 28
+  v1 = is.class v0, 30
   br v1, b1, b2
 b1:
   site.set s0
   v2 = call f5(v0)
   jump b6(v2)
 b2:
-  v3 = is.class v0, 27
+  v3 = is.class v0, 29
   br v3, b3, b4
 b3:
   site.set s1
@@ -264,11 +383,12 @@ b3:
   jump b5(v4)
 b4:
   v5 = const -1
-  jump b5(v5)
-b5(v6: I64):
-  jump b6(v6)
-b6(v7: I64):
-  ret v7
+  v6 = retag v5 fixnum
+  jump b5(v6)
+b5(v7: Tagged):
+  jump b6(v7)
+b6(v8: Tagged):
+  ret v8
 s0: tests/programs/case_class.rb:54 Object#when_shape
 s1: tests/programs/case_class.rb:55 Object#when_shape
 }
@@ -282,15 +402,16 @@ b1:
   jump b6(v2)
 b2:
   v3 = const true
-  br v3, b3, b4
+  jump b3
 b3:
-  v4 = const 0
-  jump b5(v4)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  jump b5(v5)
 b4:
   unreachable
-b5(v5: I64):
-  jump b6(v5)
-b6(v6: I64):
-  ret v6
+b5(v6: Tagged):
+  jump b6(v6)
+b6(v7: Tagged):
+  ret v7
 s0: tests/programs/case_class.rb:62 Object#when_maybe
 }

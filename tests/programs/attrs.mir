@@ -4,42 +4,66 @@ b0:
   v1 = call.runtime str_lit(v0)
   v2 = const 48
   v3 = const 17
-  v4 = const class [0, 2]
+  v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
   call f5(v5, v1)
-  v6 = const 40
+  v6 = const 81
+  v7 = retag v6 fixnum
   site.set s1
-  v7 = call f6(v5, v6)
-  v8 = const 70
+  v8 = call f6(v5, v7)
+  v9 = const 141
+  v10 = retag v9 fixnum
   site.set s2
-  v9 = call f6(v5, v8)
-  call.runtime puts_i64(v9)
-  v10 = call f2(v5)
-  v11 = const 5
-  v13 = isub.ovf v10, v11 else b1
-  v14 = call f3(v5, v13)
-  v15 = const "ok"
-  v16 = call.runtime str_lit(v15)
-  v17 = call f4(v5, v16)
-  site.set s4
-  v18 = call f7(v5)
-  call.runtime puts_str(v18)
-  v19 = const 7
-  v20 = call f3(v5, v19)
-  call.runtime puts_i64(v20)
-  v21 = call f2(v5)
-  call.runtime puts_i64(v21)
-  ret
+  v11 = call f6(v5, v10)
+  call.runtime puts_int_tagged(v11)
+  v12 = call f2(v5)
+  v13 = const 11
+  v14 = retag v13 fixnum
+  v15 = const 1
+  v16 = retag v12
+  v17 = iand v16, v15
+  v18 = retag v14
+  v19 = iand v17, v17
+  v20 = const 0
+  v21 = icmp.ne v19, v20
+  br v21, b1, b2
 b1:
-  v12 = const s3
-  call.runtime integer_overflow(v12)
-  unreachable
+  v24 = retag v12
+  v25 = retag v14
+  v26 = const 1
+  v27 = ixor v25, v26
+  v28 = isub.ovf v24, v27 else b2
+  v29 = retag v28 fixnum
+  v30 = const true
+  jump b3(v29, v30)
+b2:
+  v31 = call.runtime int_sub(v12, v14)
+  v32 = const 1
+  v33 = retag v31
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  jump b3(v31, v36)
+b3(v22: Tagged, v23: I8):
+  v37 = call f3(v5, v22)
+  v38 = const "ok"
+  v39 = call.runtime str_lit(v38)
+  v40 = call f4(v5, v39)
+  site.set s3
+  v41 = call f7(v5)
+  call.runtime puts_str(v41)
+  v42 = const 15
+  v43 = retag v42 fixnum
+  v44 = call f3(v5, v43)
+  call.runtime puts_int_tagged(v44)
+  v45 = call f2(v5)
+  call.runtime puts_int_tagged(v45)
+  ret
 s0: tests/programs/attrs.rb:32 <main>
 s1: tests/programs/attrs.rb:33 <main>
 s2: tests/programs/attrs.rb:34 <main>
-s3: tests/programs/attrs.rb:35 Integer#- < tests/programs/attrs.rb:35 <main>
-s4: tests/programs/attrs.rb:37 <main>
+s3: tests/programs/attrs.rb:37 <main>
 }
 fn Account#owner {
 b0(v0: Ptr):
@@ -52,7 +76,7 @@ b0(v0: Ptr):
   ret v1
 }
 fn Account#balance= {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   ivar.set v0, 24, v1
   ret v1
 }
@@ -64,39 +88,87 @@ b0(v0: Ptr, v1: Ptr):
 fn Account#initialize {
 b0(v0: Ptr, v1: Ptr):
   ivar.set v0, 16, v1
-  v2 = const 0
-  ivar.set v0, 24, v2
-  v3 = const ""
-  v4 = call.runtime str_lit(v3)
-  ivar.set v0, 32, v4
-  v5 = const false
-  ivar.set v0, 40, v5
+  v2 = const 1
+  v3 = retag v2 fixnum
+  ivar.set v0, 24, v3
+  v4 = const ""
+  v5 = call.runtime str_lit(v4)
+  ivar.set v0, 32, v5
+  v6 = const false
+  ivar.set v0, 40, v6
   ret
 }
 fn Account#deposit {
-b0(v0: Ptr, v1: I64):
+b0(v0: Ptr, v1: Tagged):
   v2 = call f2(v0)
-  v4 = iadd.ovf v2, v1 else b1
-  v5 = call f3(v0, v4)
-  v6 = call f2(v0)
-  v7 = const 100
-  v8 = icmp.sgt v6, v7
-  br v8, b2, b3
+  v3 = const 1
+  v4 = retag v2
+  v5 = iand v4, v3
+  v6 = retag v1
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
-  unreachable
+  v12 = retag v2
+  v13 = retag v1
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = iadd.ovf v12, v15 else b2
+  v17 = retag v16
+  v18 = const true
+  jump b3(v17, v18)
 b2:
-  site.set s1
-  call f9(v0)
-  jump b4
-b3:
-  jump b4
+  v19 = call.runtime int_add(v2, v1)
+  v20 = const 1
+  v21 = retag v19
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  jump b3(v19, v24)
+b3(v10: Tagged, v11: I8):
+  v25 = call f3(v0, v10)
+  v26 = call f2(v0)
+  v27 = const 201
+  v28 = retag v27 fixnum
+  v29 = const 1
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = retag v28
+  v33 = iand v31, v31
+  v34 = const 0
+  v35 = icmp.ne v33, v34
+  br v35, b4, b5
 b4:
-  v9 = call f2(v0)
-  ret v9
-s0: tests/programs/attrs.rb:14 Integer#+ < tests/programs/attrs.rb:14 Account#deposit
-s1: tests/programs/attrs.rb:15 Account#deposit
+  v37 = retag v26
+  v38 = retag v28
+  v39 = icmp.sgt v37, v38
+  jump b10
+b5:
+  v40 = call.runtime int_cmp(v26, v28)
+  v41 = const 0
+  v42 = icmp.sgt v40, v41
+  jump b11
+b6:
+  unreachable
+b7:
+  site.set s0
+  call f9(v0)
+  jump b9
+b8:
+  unreachable
+b9:
+  v43 = call f2(v0)
+  ret v43
+b10:
+  br v39, b7, b12
+b11:
+  br v42, b7, b13
+b12:
+  jump b9
+b13:
+  jump b9
+s0: tests/programs/attrs.rb:15 Account#deposit
 }
 fn Account#summary {
 b0(v0: Ptr):
@@ -109,7 +181,7 @@ b0(v0: Ptr):
   v7 = call.runtime strbuf_new(v6)
   call.runtime strbuf_push_str(v7, v1)
   call.runtime strbuf_push_str(v7, v2)
-  call.runtime strbuf_push_int(v7, v3)
+  call.runtime strbuf_push_int_tagged(v7, v3)
   call.runtime strbuf_push_str(v7, v4)
   call.runtime strbuf_push_str(v7, v5)
   v8 = call.runtime strbuf_finish(v7)

@@ -1,38 +1,158 @@
 fn main {
 b0:
-  v0 = const 3
-  v1 = const 0
-  jump b1(v1)
-b1(v2: I64):
-  v3 = icmp.slt v2, v0
-  br v3, b2, b3
-b2:
-  v4 = const 2
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v3)
+b1(v4: Tagged):
   v5 = const 1
-  v7 = isub.nsw v5, v2
-  v8 = const 0
-  v9 = icmp.eq v7, v8
-  br v9, b5, b6
+  v6 = retag v4
+  v7 = iand v6, v5
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  jump b2
+b2:
+  v13 = retag v4
+  v14 = retag v1
+  v15 = icmp.slt v13, v14
+  jump b21
 b3:
-  ret
+  v16 = call.runtime int_cmp(v4, v1)
+  v17 = const 0
+  v18 = icmp.slt v16, v17
+  jump b22
 b4:
-  v6 = const s0
-  call.runtime integer_overflow(v6)
   unreachable
 b5:
-  v10 = const s1
-  call.runtime zero_division(v10)
-  unreachable
+  v19 = const 5
+  v20 = retag v19 fixnum
+  v21 = const 3
+  v22 = retag v21 fixnum
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = retag v4
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b7
 b6:
-  v12 = idiv.floor.ovf v4, v7 else b7
-  call.runtime puts_i64(v12)
-  v13 = const 1
-  v14 = iadd.nsw v2, v13 nuw
-  jump b1(v14)
-b7:
-  v11 = const s1
-  call.runtime integer_overflow(v11)
   unreachable
-s0: tests/programs/bt_times.rb:1 Integer#- < tests/programs/bt_times.rb:1 block in <main> < tests/programs/bt_times.rb:1 Integer#times < tests/programs/bt_times.rb:1 <main>
-s1: tests/programs/bt_times.rb:1 Integer#/ < tests/programs/bt_times.rb:1 block in <main> < tests/programs/bt_times.rb:1 Integer#times < tests/programs/bt_times.rb:1 <main>
+b7:
+  v32 = retag v22
+  v33 = retag v4
+  v34 = const 1
+  v35 = ixor v33, v34
+  v36 = isub.nsw v32, v35
+  v37 = retag v36 fixnum
+  v38 = const true
+  jump b9(v37, v38)
+b8:
+  v39 = call.runtime int_sub(v22, v4)
+  v40 = const 1
+  v41 = retag v39
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b9(v39, v44)
+b9(v30: Tagged, v31: I8):
+  v45 = const 1
+  v46 = retag v45 fixnum
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  v52 = const false
+  v53 = select v51, v31, v52
+  jump b10
+b10:
+  v55 = retag v30
+  v56 = retag v46
+  v57 = icmp.eq v55, v56
+  jump b23
+b11:
+  v58 = call.runtime int_eq(v30, v46)
+  jump b24
+b12:
+  unreachable
+b13:
+  v59 = const s0
+  call.runtime zero_division(v59)
+  unreachable
+b14:
+  v60 = const 1
+  v61 = retag v20
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  v65 = const false
+  v66 = select v64, v31, v65
+  jump b15
+b15:
+  v69 = unbox.int v20
+  v70 = unbox.int v30
+  v71 = idiv.floor.ovf v69, v70 else b16
+  v72 = box.int v71 fixnum
+  v73 = const true
+  jump b17(v72, v73)
+b16:
+  v74 = call.runtime int_div(v20, v30)
+  v75 = const 1
+  v76 = retag v74
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  jump b17(v74, v79)
+b17(v67: Tagged, v68: I8):
+  call.runtime puts_int_tagged(v67)
+  v80 = const 3
+  v81 = retag v80 fixnum
+  v82 = const 1
+  v83 = retag v4
+  v84 = iand v83, v82
+  v85 = retag v81
+  v86 = iand v85, v84
+  v87 = const 0
+  v88 = icmp.ne v86, v87
+  jump b18
+b18:
+  v91 = retag v4
+  v92 = retag v81
+  v93 = const 1
+  v94 = ixor v92, v93
+  v95 = iadd.nsw v91, v94 nuw
+  v96 = retag v95 fixnum
+  v97 = const true
+  jump b25
+b19:
+  v98 = call.runtime int_add(v4, v81)
+  v99 = const 1
+  v100 = retag v98
+  v101 = iand v100, v99
+  v102 = const 0
+  v103 = icmp.ne v101, v102
+  jump b26
+b20:
+  unreachable
+b21:
+  br v15, b5, b27
+b22:
+  br v18, b5, b28
+b23:
+  br v57, b13, b14
+b24:
+  br v58, b13, b14
+b25:
+  jump b1(v96)
+b26:
+  jump b1(v98)
+b27:
+  ret
+b28:
+  ret
+s0: tests/programs/bt_times.rb:1 Integer#/ < tests/programs/bt_times.rb:1 block in <main> < tests/programs/bt_times.rb:1 Integer#times < tests/programs/bt_times.rb:1 <main>
 }

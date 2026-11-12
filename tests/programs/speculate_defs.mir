@@ -1,0 +1,285 @@
+fn main {
+b0:
+  v0 = const 9223372036854775801
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 11
+  v5 = retag v4 fixnum
+  v6 = const 15
+  v7 = retag v6 fixnum
+  v8 = const 4
+  v9 = const 5
+  v10 = call.runtime array_new(v8, v9)
+  array.init v10, 0, v1
+  array.init v10, 1, v3
+  array.init v10, 2, v5
+  array.init v10, 3, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  site.set s0
+  v13 = call f1(v10, v12)
+  call.runtime puts_int_tagged(v13)
+  v14 = const 3
+  v15 = retag v14 fixnum
+  site.set s1
+  v16 = call f1(v10, v15)
+  call.runtime puts_int_tagged(v16)
+  v17 = const 2001
+  v18 = retag v17 fixnum
+  site.set s2
+  v19 = call f2(v10, v18)
+  call.runtime puts_int_tagged(v19)
+  ret
+s0: tests/programs/speculate_defs.rb:16 <main>
+s1: tests/programs/speculate_defs.rb:17 <main>
+s2: tests/programs/speculate_defs.rb:18 <main>
+}
+fn sd_next {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 9
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  jump b1
+b1:
+  v14 = retag v3
+  v15 = retag v5
+  v16 = icmp.eq v14, v15
+  jump b18
+b2:
+  v17 = call.runtime int_eq(v3, v5)
+  jump b19
+b3:
+  unreachable
+b4:
+  v18 = const s0
+  call.runtime zero_division(v18)
+  unreachable
+b5:
+  v19 = const 1
+  v20 = retag v1
+  v21 = iand v20, v19
+  v22 = retag v3
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  br v25, b6, b7
+b6:
+  v28 = unbox.int v1
+  v29 = unbox.int v3
+  v30 = imod.floor v28, v29
+  v31 = box.int v30 fixnum
+  v32 = const true
+  jump b8(v31, v32)
+b7:
+  v33 = call.runtime int_mod(v1, v3)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b8(v33, v38)
+b8(v26: Tagged, v27: I8):
+  br v27, b9, b10
+b9:
+  v40 = retag v26
+  v41 = const 1
+  v42 = isar v40, v41
+  jump b11(v42)
+b10:
+  v43 = const s1
+  v44 = call.runtime int_to_long(v26, v43)
+  jump b11(v44)
+b11(v39: I64):
+  v45 = array.len v0
+  v46 = icmp.ult v39, v45
+  br v46, b12(v39), b13
+b12(v47: I64):
+  v55 = array.get v0, v47
+  v56 = const 3
+  v57 = retag v56 fixnum
+  v58 = const 1
+  v59 = retag v55
+  v60 = iand v59, v58
+  v61 = retag v57
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  br v64, b15, b16
+b13:
+  v48 = const 0
+  v49 = isub.wrap v48, v45
+  v50 = isub.wrap v39, v49
+  v51 = icmp.ult v50, v45
+  br v51, b12(v50), b14
+b14:
+  v52 = const 11
+  v53 = const "undefined method '+' for nil"
+  v54 = const s2
+  call.runtime raise_kind(v52, v53, v54)
+  unreachable
+b15:
+  v67 = retag v55
+  v68 = retag v57
+  v69 = const 1
+  v70 = ixor v68, v69
+  v71 = iadd.ovf v67, v70 else b16
+  v72 = retag v71
+  v73 = const true
+  jump b20
+b16:
+  v74 = call.runtime int_add(v55, v57)
+  v75 = const 1
+  v76 = retag v74
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  jump b21
+b17:
+  unreachable
+b18:
+  jump b5
+b19:
+  jump b5
+b20:
+  ret v72
+b21:
+  ret v74
+s0: tests/programs/speculate_defs.rb:2 Integer#% < tests/programs/speculate_defs.rb:2 Object#sd_next
+s1: tests/programs/speculate_defs.rb:2 Array#[] < tests/programs/speculate_defs.rb:2 Object#sd_next
+s2: tests/programs/speculate_defs.rb:2 Object#sd_next
+}
+fn sd_sum {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  jump b1(v3, v5)
+b1(v6: Tagged, v7: Tagged):
+  v8 = const 1
+  v9 = retag v7
+  v10 = iand v9, v8
+  v11 = retag v1
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  br v14, b2, b3
+b2:
+  v16 = retag v7
+  v17 = retag v1
+  v18 = icmp.slt v16, v17
+  v96 = const true
+  jump b4(v18, v96)
+b3:
+  v19 = call.runtime int_cmp(v7, v1)
+  v20 = const 0
+  v21 = icmp.slt v19, v20
+  v97 = const false
+  jump b4(v21, v97)
+b4(v15: I8, v95: I8):
+  br v15, b5, b6
+b5:
+  site.set s0
+  v22 = call f1(v0, v7)
+  v23 = const 9223372036854775
+  v24 = retag v23 fixnum
+  v25 = const 1
+  v26 = retag v22
+  v27 = iand v26, v25
+  v28 = retag v24
+  v29 = iand v27, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  br v31, b7, b8
+b6:
+  ret v6
+b7:
+  v34 = retag v22
+  v35 = retag v24
+  v36 = const 1
+  v37 = ixor v35, v36
+  v38 = isar v34, v36
+  v39 = imul.ovf v38, v37 else b8
+  v40 = ior v39, v36
+  v41 = retag v40 fixnum
+  v42 = const true
+  jump b9(v41, v42)
+b8:
+  v43 = call.runtime int_mul(v22, v24)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b9(v43, v48)
+b9(v32: Tagged, v33: I8):
+  v49 = const 1
+  v50 = retag v6
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  v54 = const false
+  v55 = select v53, v33, v54
+  br v55, b10, b11
+b10:
+  v58 = retag v6
+  v59 = retag v32
+  v60 = const 1
+  v61 = ixor v59, v60
+  v62 = iadd.ovf v58, v61 else b11
+  v63 = retag v62
+  v64 = const true
+  jump b12(v63, v64)
+b11:
+  v65 = call.runtime int_add(v6, v32)
+  v66 = const 1
+  v67 = retag v65
+  v68 = iand v67, v66
+  v69 = const 0
+  v70 = icmp.ne v68, v69
+  jump b12(v65, v70)
+b12(v56: Tagged, v57: I8):
+  v71 = const 3
+  v72 = retag v71 fixnum
+  v73 = const 1
+  v74 = retag v7
+  v75 = iand v74, v73
+  v76 = retag v72
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  br v95, b13, b14
+b13:
+  v82 = retag v7
+  v83 = retag v72
+  v84 = const 1
+  v85 = ixor v83, v84
+  v86 = iadd.nsw v82, v85
+  v87 = retag v86
+  v88 = const true
+  jump b16
+b14:
+  v89 = call.runtime int_add(v7, v72)
+  v90 = const 1
+  v91 = retag v89
+  v92 = iand v91, v90
+  v93 = const 0
+  v94 = icmp.ne v92, v93
+  jump b17
+b15:
+  unreachable
+b16:
+  jump b1(v56, v87)
+b17:
+  jump b1(v56, v89)
+s0: tests/programs/speculate_defs.rb:9 Object#sd_sum
+}

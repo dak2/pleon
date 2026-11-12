@@ -384,7 +384,7 @@ pub unsafe extern "C" fn pleon_rt_hash_values(h: *const RHash, elem: i64) -> *mu
 
 /// # Safety
 /// `h` must be a live hash and `key` one of its kind; `site` and `frame`
-/// as for `pleon_rt_integer_overflow`.
+/// as for `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_key_error(
     h: *const RHash,

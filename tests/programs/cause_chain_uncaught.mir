@@ -1,10 +1,11 @@
 fn main {
 b0:
-  v0 = const 2
+  v0 = const 5
+  v1 = retag v0 fixnum
   site.set s0
-  call f1(v0)
-  v1 = exc.pending
-  br v1, b1, b2
+  call f1(v1)
+  v2 = exc.pending
+  br v2, b1, b2
 b1:
   jump b3
 b2:
@@ -14,93 +15,137 @@ b3:
 s0: tests/programs/cause_chain_uncaught.rb:10 <main>
 }
 fn ca_g {
-b0(v0: I64):
-  v1 = const 0
-  v2 = icmp.eq v0, v1
-  br v2, b1, b2
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
 b1:
-  v3 = const "level "
-  v4 = const 6
-  v5 = call.runtime strbuf_new(v4)
-  call.runtime strbuf_push_str(v5, v3)
-  call.runtime strbuf_push_int(v5, v0)
-  v6 = call.runtime strbuf_finish(v5)
-  v7 = const 1
-  v8 = const 40
-  v9 = const 142
-  v10 = const class [0, 1, 2]
-  v11 = call.runtime alloc(v8, v9, v10)
-  ivar.set v11, 16, v6
-  v12 = const s0
-  call.runtime raise_object(v11, v12)
-  jump b3
+  v11 = retag v0
+  v12 = retag v2
+  v13 = icmp.eq v11, v12
+  jump b23
 b2:
-  jump b6
+  v14 = call.runtime int_eq(v0, v2)
+  jump b24
 b3:
-  ret
-b4:
   unreachable
+b4:
+  v15 = const "level "
+  v16 = const 6
+  v17 = call.runtime strbuf_new(v16)
+  call.runtime strbuf_push_str(v17, v15)
+  call.runtime strbuf_push_int_tagged(v17, v0)
+  v18 = call.runtime strbuf_finish(v17)
+  v19 = const 1
+  v20 = const 40
+  v21 = const 147
+  v22 = const class [0, 1, 2]
+  v23 = call.runtime alloc(v20, v21, v22)
+  ivar.set v23, 16, v18
+  v24 = const s0
+  call.runtime raise_object(v23, v24)
+  jump b6
 b5:
   unreachable
 b6:
-  v13 = const 1
-  v15 = isub.ovf v0, v13 else b7
-  site.set s2
-  call f1(v15)
-  v16 = exc.pending
-  br v16, b9, b10
+  ret
 b7:
-  v14 = const s1
-  call.runtime integer_overflow(v14)
-  jump b11
+  unreachable
 b8:
   unreachable
 b9:
-  jump b11
+  v25 = const 3
+  v26 = retag v25 fixnum
+  v27 = const 1
+  v28 = retag v0
+  v29 = iand v28, v27
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v33, b10, b11
 b10:
-  jump b18
+  v36 = retag v0
+  v37 = retag v26
+  v38 = const 1
+  v39 = ixor v37, v38
+  v40 = isub.ovf v36, v39 else b11
+  v41 = retag v40
+  v42 = const true
+  jump b12(v41, v42)
 b11:
-  v17 = exc.class
-  v18 = const 111
-  v19 = const 42
-  v20 = isub.wrap v17, v18
-  v21 = icmp.ult v20, v19
-  br v21, b12, b13
-b12:
-  v22 = call.runtime exc_take()
-  jump b14
+  v43 = call.runtime int_sub(v0, v26)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b12(v43, v48)
+b12(v34: Tagged, v35: I8):
+  site.set s1
+  call f1(v34)
+  v49 = exc.pending
+  br v49, b13, b14
 b13:
-  jump b3
+  jump b15
 b14:
-  v23 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v22)
-  v24 = const "level "
-  v25 = const 6
-  v26 = call.runtime strbuf_new(v25)
-  call.runtime strbuf_push_str(v26, v24)
-  call.runtime strbuf_push_int(v26, v0)
-  v27 = call.runtime strbuf_finish(v26)
-  v28 = const 1
-  v29 = const 40
-  v30 = const 142
-  v31 = const class [0, 1, 2]
-  v32 = call.runtime alloc(v29, v30, v31)
-  ivar.set v32, 16, v27
-  v33 = const s3
-  call.runtime raise_object(v32, v33)
-  jump b17
+  jump b22
 b15:
-  unreachable
+  v50 = exc.class
+  v51 = const 116
+  v52 = const 42
+  v53 = isub.wrap v50, v51
+  v54 = icmp.ult v53, v52
+  br v54, b16, b17
 b16:
-  unreachable
+  v55 = call.runtime exc_take()
+  jump b18
 b17:
-  call.runtime errinfo_set(v23)
-  jump b3
+  jump b6
 b18:
+  v56 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v55)
+  v57 = const "level "
+  v58 = const 6
+  v59 = call.runtime strbuf_new(v58)
+  call.runtime strbuf_push_str(v59, v57)
+  call.runtime strbuf_push_int_tagged(v59, v0)
+  v60 = call.runtime strbuf_finish(v59)
+  v61 = const 1
+  v62 = const 40
+  v63 = const 147
+  v64 = const class [0, 1, 2]
+  v65 = call.runtime alloc(v62, v63, v64)
+  ivar.set v65, 16, v60
+  v66 = const s2
+  call.runtime raise_object(v65, v66)
+  jump b21
+b19:
+  unreachable
+b20:
+  unreachable
+b21:
+  call.runtime errinfo_set(v56)
+  jump b6
+b22:
   ret
+b23:
+  br v13, b4, b25
+b24:
+  br v14, b4, b26
+b25:
+  jump b9
+b26:
+  jump b9
 s0: tests/programs/cause_chain_uncaught.rb:2 Object#ca_g
-s1: tests/programs/cause_chain_uncaught.rb:4 Integer#- < tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
-s2: tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
-s3: tests/programs/cause_chain_uncaught.rb:6 Object#ca_g
+s1: tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
+s2: tests/programs/cause_chain_uncaught.rb:6 Object#ca_g
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

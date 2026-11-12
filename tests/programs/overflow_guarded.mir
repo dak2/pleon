@@ -1,30 +1,84 @@
 fn main {
 b0:
-  v0 = const 1
-  call.runtime puts_i64(v0)
-  v1 = const 9223372036854775806
+  v0 = const 3
+  v1 = retag v0 fixnum
+  call.runtime puts_int_tagged(v1)
+  v2 = const "9223372036854775806"
+  v3 = call.runtime int_from_decimal(v2)
   site.set s0
-  v2 = call f1(v1)
-  call.runtime puts_i64(v2)
+  v4 = call f1(v3)
+  call.runtime puts_int_tagged(v4)
   ret
 s0: tests/programs/overflow_guarded.rb:9 <main>
 }
 fn og_count {
-b0(v0: I64):
+b0(v0: Tagged):
   jump b1(v0)
-b1(v1: I64):
-  v2 = const 9223372036854775807
-  v3 = icmp.sle v1, v2
-  jump b2
-b2:
+b1(v1: Tagged):
+  v2 = const "9223372036854775807"
+  v3 = call.runtime int_from_decimal(v2)
   v4 = const 1
-  v6 = iadd.ovf v1, v4 else b4
-  jump b1(v6)
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b2, b3
+b2:
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.sle v12, v13
+  jump b10
 b3:
-  ret v1
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.sle v15, v16
+  jump b11
 b4:
-  v5 = const s0
-  call.runtime integer_overflow(v5)
   unreachable
-s0: tests/programs/overflow_guarded.rb:3 Integer#+ < tests/programs/overflow_guarded.rb:3 Object#og_count
+b5:
+  v18 = const 3
+  v19 = retag v18 fixnum
+  v20 = const 1
+  v21 = retag v1
+  v22 = iand v21, v20
+  v23 = retag v19
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  br v26, b7, b8
+b6:
+  unreachable
+b7:
+  v29 = retag v1
+  v30 = retag v19
+  v31 = const 1
+  v32 = ixor v30, v31
+  v33 = iadd.ovf v29, v32 else b8
+  v34 = retag v33
+  v35 = const true
+  jump b12
+b8:
+  v36 = call.runtime int_add(v1, v19)
+  v37 = const 1
+  v38 = retag v36
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b13
+b9:
+  unreachable
+b10:
+  br v14, b5, b14
+b11:
+  br v17, b5, b15
+b12:
+  jump b1(v34)
+b13:
+  jump b1(v36)
+b14:
+  ret v1
+b15:
+  ret v1
 }

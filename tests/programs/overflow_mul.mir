@@ -1,17 +1,43 @@
 fn main {
 b0:
-  v0 = const 1
-  call.runtime puts_i64(v0)
-  v1 = const 4611686018427387904
-  v2 = const 2
-  v4 = imul.ovf v1, v2 else b1
-  call.runtime puts_i64(v4)
-  v5 = const 3
-  call.runtime puts_i64(v5)
-  ret
+  v0 = const 3
+  v1 = retag v0 fixnum
+  call.runtime puts_int_tagged(v1)
+  v2 = const "4611686018427387904"
+  v3 = call.runtime int_from_decimal(v2)
+  v4 = const 5
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  br v12, b1, b2
 b1:
-  v3 = const s0
-  call.runtime integer_overflow(v3)
-  unreachable
-s0: tests/programs/overflow_mul.rb:2 Integer#* < tests/programs/overflow_mul.rb:2 <main>
+  v15 = retag v3
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = isar v15, v17
+  v20 = imul.ovf v19, v18 else b2
+  v21 = ior v20, v17
+  v22 = retag v21 fixnum
+  v23 = const true
+  jump b3(v22, v23)
+b2:
+  v24 = call.runtime int_mul(v3, v5)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b3(v24, v29)
+b3(v13: Tagged, v14: I8):
+  call.runtime puts_int_tagged(v13)
+  v30 = const 7
+  v31 = retag v30 fixnum
+  call.runtime puts_int_tagged(v31)
+  ret
 }
