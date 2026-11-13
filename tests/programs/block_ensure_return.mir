@@ -37,7 +37,7 @@ b4:
   jump b13
 b5:
   v9 = exc.class
-  v10 = const 122
+  v10 = const 133
   v11 = const 42
   v12 = isub.wrap v9, v10
   v13 = icmp.ult v12, v11

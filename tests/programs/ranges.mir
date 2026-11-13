@@ -953,7 +953,7 @@ b129:
   v707 = const 1
   v708 = ixor v706, v707
   v709 = isar v705, v707
-  v710 = imul.ovf v709, v708 else b130
+  v710 = imul.nsw v709, v708 nuw
   v711 = ior v710, v707
   v712 = retag v711 fixnum
   v713 = const true
@@ -1029,7 +1029,7 @@ b137(v760: Tagged, v761: I8):
   ivar.set v783, 24, v779
   ivar.set v783, 32, v779
   v784 = const 24
-  v785 = const 92
+  v785 = const 103
   v786 = const class [0]
   v787 = call.runtime alloc(v784, v785, v786)
   site.set s4
@@ -1082,7 +1082,7 @@ b140(v805: Tagged, v806: I8):
   ivar.set v823, 24, v795
   ivar.set v823, 32, v805
   v824 = const 24
-  v825 = const 92
+  v825 = const 103
   v826 = const class [0]
   v827 = call.runtime alloc(v824, v825, v826)
   site.set s7
@@ -1217,7 +1217,7 @@ b156:
   v920 = const 1
   v921 = ixor v919, v920
   v922 = isar v918, v920
-  v923 = imul.ovf v922, v921 else b157
+  v923 = imul.nsw v922, v921 nuw
   v924 = ior v923, v920
   v925 = retag v924 fixnum
   v926 = const true
@@ -1240,7 +1240,7 @@ b158(v916: Tagged, v917: I8):
   v939 = icmp.ne v937, v938
   v940 = const false
   v941 = select v939, v917, v940
-  br v941, b159, b160
+  jump b159
 b159:
   v943 = retag v916
   v944 = retag v934

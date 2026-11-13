@@ -3,7 +3,7 @@ b0:
   v0 = const nil
   v1 = const 0
   v2 = const 40
-  v3 = const 128
+  v3 = const 139
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0

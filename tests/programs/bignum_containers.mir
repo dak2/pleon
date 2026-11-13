@@ -176,7 +176,7 @@ b16:
   v148 = const 1
   v149 = ixor v147, v148
   v150 = isar v146, v148
-  v151 = imul.ovf v150, v149 else b17
+  v151 = imul.nsw v150, v149
   v152 = ior v151, v148
   v153 = retag v152 fixnum
   v154 = const true
@@ -327,7 +327,7 @@ b39(v255: Ptr):
   jump b44
 b40:
   v256 = exc.class
-  v257 = const 144
+  v257 = const 155
   v258 = const 1
   v259 = isub.wrap v256, v257
   v260 = icmp.ult v259, v258
@@ -633,7 +633,7 @@ b97(v446: Tagged):
   jump b105
 b98:
   v447 = exc.class
-  v448 = const 150
+  v448 = const 161
   v449 = const 2
   v450 = isub.wrap v447, v448
   v451 = icmp.ult v450, v449
@@ -759,7 +759,7 @@ b112:
   v540 = const 1
   v541 = ixor v539, v540
   v542 = isar v538, v540
-  v543 = imul.ovf v542, v541 else b113
+  v543 = imul.nsw v542, v541
   v544 = ior v543, v540
   v545 = retag v544 fixnum
   v546 = const true

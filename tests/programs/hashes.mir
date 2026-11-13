@@ -243,7 +243,7 @@ b34:
   v156 = const 1
   v157 = ixor v155, v156
   v158 = isar v154, v156
-  v159 = imul.ovf v158, v157 else b35
+  v159 = imul.nsw v158, v157 nuw
   v160 = ior v159, v156
   v161 = retag v160 fixnum
   v162 = const true
@@ -338,7 +338,7 @@ b47:
 b48:
   call.runtime puts_int_tagged(v221)
   v251 = const 24
-  v252 = const 50
+  v252 = const 61
   v253 = const class [0]
   v254 = call.runtime alloc(v251, v252, v253)
   site.set s2

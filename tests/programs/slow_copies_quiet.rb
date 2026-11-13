@@ -10,8 +10,18 @@ def q_g(p)
   p.x * 2.0
 end
 
-def q_f(p)
-  q_g(p) + p.x
+def q_f(p, n)
+  t = 0.0
+  j = 0
+  while j < n
+    t += q_g(p) * p.x + (j * 3).to_f
+    t += q_g(p) / (p.x + 1.0)
+    t -= p.x * 0.5
+    t += (j % 7).to_f
+    t += (j * 3).to_f
+    j += 1
+  end
+  t
 end
 
 def q_sum(p, a, n)
@@ -19,7 +29,7 @@ def q_sum(p, a, n)
   i = 0
   while i < n
     s += a[i] * 3
-    s += q_f(p).to_i
+    s += q_f(p, i).to_i
     i += 1
   end
   s

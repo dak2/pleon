@@ -71,7 +71,7 @@ b9(v42: I64):
   v48 = array.len v12
   v49 = const 0
   v50 = icmp.slt v42, v49
-  br v50, b10, b11
+  jump b11
 b10:
   v51 = iadd.nsw v42, v48
   jump b12(v51)

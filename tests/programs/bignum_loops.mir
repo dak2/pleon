@@ -618,7 +618,7 @@ b88:
   v472 = const 1
   v473 = ixor v471, v472
   v474 = isar v470, v472
-  v475 = imul.ovf v474, v473 else b89
+  v475 = imul.nsw v474, v473 nuw
   v476 = ior v475, v472
   v477 = retag v476 fixnum
   v478 = const true
@@ -639,14 +639,14 @@ b90(v468: Tagged, v469: I8):
   v489 = icmp.ne v487, v488
   v490 = const false
   v491 = select v489, v469, v490
-  br v491, b91, b92
+  jump b91
 b91:
   v494 = retag v445
   v495 = retag v468
   v496 = const 1
   v497 = ixor v495, v496
-  v498 = iadd.ovf v494, v497 else b92
-  v499 = retag v498
+  v498 = iadd.nsw v494, v497 nuw
+  v499 = retag v498 fixnum
   v500 = const true
   jump b93(v499, v500)
 b92:

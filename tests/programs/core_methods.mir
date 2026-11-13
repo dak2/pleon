@@ -771,7 +771,7 @@ b83:
   v621 = const 1
   v622 = ixor v620, v621
   v623 = isar v619, v621
-  v624 = imul.ovf v623, v622 else b84
+  v624 = imul.nsw v623, v622 nuw
   v625 = ior v624, v621
   v626 = retag v625 fixnum
   v627 = const true

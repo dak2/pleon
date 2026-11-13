@@ -247,7 +247,7 @@ b40:
 b41:
   v148 = const 0
   v149 = icmp.slt v139, v148
-  br v149, b42, b43
+  jump b43
 b42:
   v150 = iadd.nsw v139, v145
   v151 = icmp.ult v150, v145

@@ -952,6 +952,7 @@ pub struct UnitTable {
     // Generic methods' instantiations this unit calls or defines.
     pub instances: Vec<Instance>,
     pub fields: Vec<Box<[Option<u32>]>>,
+    pub fixnum_ivars: FixnumIvars,
 }
 
 pub type Lifted = (Rc<[u8]>, Ty);
@@ -9459,6 +9460,22 @@ impl<'pr> Visit<'pr> for Writes<'pr> {
         ruby_prism::visit_local_variable_operator_write_node(self, node);
     }
 
+    fn visit_local_variable_or_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableOrWriteNode<'pr>,
+    ) {
+        self.0.push(node.name().as_slice());
+        ruby_prism::visit_local_variable_or_write_node(self, node);
+    }
+
+    fn visit_local_variable_and_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableAndWriteNode<'pr>,
+    ) {
+        self.0.push(node.name().as_slice());
+        ruby_prism::visit_local_variable_and_write_node(self, node);
+    }
+
     fn visit_local_variable_target_node(
         &mut self,
         node: &ruby_prism::LocalVariableTargetNode<'pr>,
@@ -10215,4 +10232,331 @@ mod tests {
         );
         assert_eq!(r.table.node_types[&NodeId { start: 1, end: 6 }], Ty::Int);
     }
+}
+
+// Not every Integer ivar: only those no code outside the class's own unit can
+// write, whose every write stores a fixnum literal or an `initialize` param
+// that every `new` fills with one.
+pub type FixnumIvars = FxHashMap<(ClassId, u32), (i64, i64)>;
+
+#[derive(Clone, Copy)]
+enum IvarWrite {
+    Lit(i64),
+    Param(usize),
+    Unknown,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum WriteScope {
+    Top,
+    Class(ClassId),
+    Opaque,
+}
+
+type Names<'pr> = SmallVec<[&'pr [u8]; 4]>;
+
+struct IvarWrites<'e, 'pr> {
+    env: &'e Env,
+    scope: WriteScope,
+    init: Option<(Names<'pr>, Names<'pr>)>,
+    // Not per class: a call named `initialize` can reach any class's.
+    reinit: bool,
+    writes: FxHashMap<(ClassId, Box<[u8]>), Vec<IvarWrite>>,
+    opaque: FxHashSet<Box<[u8]>>,
+}
+
+impl<'pr> IvarWrites<'_, 'pr> {
+    fn note(&mut self, name: &[u8], w: IvarWrite) {
+        match self.scope {
+            WriteScope::Class(c) => self.writes.entry((c, name.into())).or_default().push(w),
+            _ => {
+                self.opaque.insert(name.into());
+            }
+        }
+    }
+
+    fn classify(&self, value: &Node<'pr>) -> IvarWrite {
+        if let Some(n) = value.as_integer_node() {
+            return match front::integer_value(&n) {
+                Some(v) if (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX).contains(&v) => {
+                    IvarWrite::Lit(v)
+                }
+                _ => IvarWrite::Unknown,
+            };
+        }
+        let (Some(r), Some((params, written))) = (value.as_local_variable_read_node(), &self.init)
+        else {
+            return IvarWrite::Unknown;
+        };
+        let name = r.name().as_slice();
+        match params.iter().position(|&p| p == name) {
+            Some(k) if r.depth() == 0 && !written.contains(&name) => IvarWrite::Param(k),
+            _ => IvarWrite::Unknown,
+        }
+    }
+
+    fn within(&mut self, scope: WriteScope, f: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        f(self);
+        self.scope = outer;
+    }
+}
+
+impl<'pr> Visit<'pr> for IvarWrites<'_, 'pr> {
+    fn visit_class_node(&mut self, node: &ruby_prism::ClassNode<'pr>) {
+        let named = (node.constant_path().as_constant_read_node()).and_then(|n| {
+            self.env
+                .class_named(&String::from_utf8_lossy(n.name().as_slice()))
+        });
+        let scope = match (self.scope, named) {
+            (WriteScope::Top, Some(c)) => WriteScope::Class(c),
+            _ => WriteScope::Opaque,
+        };
+        self.within(scope, |s| ruby_prism::visit_class_node(s, node));
+    }
+
+    fn visit_module_node(&mut self, node: &ruby_prism::ModuleNode<'pr>) {
+        self.within(WriteScope::Opaque, |s| {
+            ruby_prism::visit_module_node(s, node)
+        });
+    }
+
+    fn visit_singleton_class_node(&mut self, node: &ruby_prism::SingletonClassNode<'pr>) {
+        self.within(WriteScope::Opaque, |s| {
+            ruby_prism::visit_singleton_class_node(s, node)
+        });
+    }
+
+    fn visit_def_node(&mut self, node: &ruby_prism::DefNode<'pr>) {
+        if node.receiver().is_some() {
+            return self.within(WriteScope::Opaque, |s| ruby_prism::visit_def_node(s, node));
+        }
+        let init = (node.name().as_slice() == b"initialize").then(|| {
+            let params = (front::def_params(node).iter())
+                .take_while(|p| p.kind == front::ParamKind::Required)
+                .map(|p| p.name)
+                .collect();
+            let mut writes = Writes::default();
+            if let Some(body) = node.body() {
+                writes.visit(&body);
+            }
+            (params, writes.0)
+        });
+        let outer = std::mem::replace(&mut self.init, init);
+        ruby_prism::visit_def_node(self, node);
+        self.init = outer;
+    }
+
+    fn visit_block_node(&mut self, node: &ruby_prism::BlockNode<'pr>) {
+        let outer = self.init.take();
+        ruby_prism::visit_block_node(self, node);
+        self.init = outer;
+    }
+
+    fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
+        let outer = self.init.take();
+        ruby_prism::visit_lambda_node(self, node);
+        self.init = outer;
+    }
+
+    fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        self.reinit |= node.name().as_slice() == b"initialize";
+        ruby_prism::visit_call_node(self, node);
+    }
+
+    fn visit_symbol_node(&mut self, node: &ruby_prism::SymbolNode<'pr>) {
+        self.reinit |= node.unescaped() == b"initialize";
+    }
+
+    fn visit_string_node(&mut self, node: &ruby_prism::StringNode<'pr>) {
+        self.reinit |= node.unescaped() == b"initialize";
+    }
+
+    fn visit_instance_variable_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableWriteNode<'pr>,
+    ) {
+        let w = self.classify(&node.value());
+        self.note(node.name().as_slice(), w);
+        ruby_prism::visit_instance_variable_write_node(self, node);
+    }
+
+    fn visit_instance_variable_operator_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableOperatorWriteNode<'pr>,
+    ) {
+        self.note(node.name().as_slice(), IvarWrite::Unknown);
+        ruby_prism::visit_instance_variable_operator_write_node(self, node);
+    }
+
+    fn visit_instance_variable_or_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableOrWriteNode<'pr>,
+    ) {
+        self.note(node.name().as_slice(), IvarWrite::Unknown);
+        ruby_prism::visit_instance_variable_or_write_node(self, node);
+    }
+
+    fn visit_instance_variable_and_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableAndWriteNode<'pr>,
+    ) {
+        self.note(node.name().as_slice(), IvarWrite::Unknown);
+        ruby_prism::visit_instance_variable_and_write_node(self, node);
+    }
+
+    fn visit_instance_variable_target_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableTargetNode<'pr>,
+    ) {
+        self.note(node.name().as_slice(), IvarWrite::Unknown);
+    }
+}
+
+struct NewSites<'t, 'pr> {
+    news: &'t [&'t FxHashMap<NodeId, NewInfo>],
+    seen: FxHashSet<NodeId>,
+    sites: Vec<(u32, SmallVec<[Option<i64>; 4]>)>,
+    opaque: Vec<u32>,
+    _pr: std::marker::PhantomData<&'pr ()>,
+}
+
+impl<'pr> Visit<'pr> for NewSites<'_, 'pr> {
+    fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+        let id = NodeId::of(&node.as_node());
+        if node.name().as_slice() == b"new"
+            && let Some(info) = self.news.iter().find_map(|t| t.get(&id))
+        {
+            self.seen.insert(id);
+            let args: SmallVec<[Node<'pr>; 4]> = node
+                .arguments()
+                .into_iter()
+                .flat_map(|a| a.arguments().iter())
+                .collect();
+            let plain = (args.iter()).all(|a| {
+                a.as_splat_node().is_none()
+                    && a.as_keyword_hash_node().is_none()
+                    && a.as_block_argument_node().is_none()
+                    && a.as_forwarding_arguments_node().is_none()
+            }) && node
+                .block()
+                .is_none_or(|b| b.as_block_argument_node().is_none());
+            match plain {
+                true => self.sites.push((
+                    info.class_id,
+                    (args.iter())
+                        .map(|a| {
+                            let v = front::integer_value(&a.as_integer_node()?)?;
+                            (pleon_abi::FIXNUM_MIN..=pleon_abi::FIXNUM_MAX)
+                                .contains(&v)
+                                .then_some(v)
+                        })
+                        .collect(),
+                )),
+                false => self.opaque.push(info.class_id),
+            }
+        }
+        ruby_prism::visit_call_node(self, node);
+    }
+}
+
+pub fn fixnum_ivars(env: &Env, units: &[(&SourceUnit<'_>, &Checked)]) -> FixnumIvars {
+    let mut writes = IvarWrites {
+        env,
+        scope: WriteScope::Top,
+        init: None,
+        reinit: false,
+        writes: FxHashMap::default(),
+        opaque: FxHashSet::default(),
+    };
+    let mut sites: FxHashMap<u32, Vec<SmallVec<[Option<i64>; 4]>>> = FxHashMap::default();
+    let mut opaque_news: FxHashSet<u32> = FxHashSet::default();
+    for &(unit, checked) in units {
+        writes.visit(&unit.ast.node());
+        let tables: SmallVec<[&FxHashMap<NodeId, NewInfo>; 4]> = std::iter::once(&checked.table)
+            .chain(
+                checked
+                    .shared
+                    .instances
+                    .iter()
+                    .filter_map(|i| Some(&*i.body.as_ref()?.1)),
+            )
+            .map(|t| &t.news)
+            .collect();
+        let mut news = NewSites {
+            news: &tables,
+            seen: FxHashSet::default(),
+            sites: Vec::new(),
+            opaque: Vec::new(),
+            _pr: std::marker::PhantomData,
+        };
+        news.visit(&unit.ast.node());
+        for (class, args) in news.sites {
+            sites.entry(class).or_default().push(args);
+        }
+        opaque_news.extend(news.opaque);
+        // Not trusted when a `new` was recorded for a node no call visit saw,
+        // such as a `raise` that builds its exception.
+        for t in &tables {
+            opaque_news.extend(
+                (t.iter())
+                    .filter(|(id, _)| !news.seen.contains(id))
+                    .map(|(_, i)| i.class_id),
+            );
+        }
+    }
+    let exception = env.class_named("Exception");
+    let mut out = FixnumIvars::default();
+    for (i, class) in env.classes.iter().enumerate() {
+        let c = ClassId(i as u32);
+        let closed = !class.core
+            && !class.module
+            && !class.interface
+            && class.record.is_none()
+            && class.includes.is_empty()
+            && class.runtime_id + 1 == class.subtree_end
+            && !opaque_news.contains(&class.runtime_id)
+            && exception.is_none_or(|e| !env.is_subclass(c, e));
+        if !closed {
+            continue;
+        }
+        for ivar in &class.ivars[class.own_ivars..] {
+            let (Ty::Int, Some(offset)) = (&ivar.ty, ivar.offset) else {
+                continue;
+            };
+            let setter = format!("{}=", String::from_utf8_lossy(&ivar.name[1..]));
+            if writes.opaque.contains(&*ivar.name) || env.lookup(c, &setter).is_some() {
+                continue;
+            }
+            let Some(ws) = writes.writes.get(&(c, Box::from(&*ivar.name))) else {
+                continue;
+            };
+            let calls = sites.get(&class.runtime_id).map_or(&[][..], |v| &v[..]);
+            let mut range: Option<(i64, i64)> = None;
+            let mut join = |v: i64| {
+                range = Some(range.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v))));
+            };
+            let known = ws.iter().all(|w| match *w {
+                IvarWrite::Lit(v) => {
+                    join(v);
+                    true
+                }
+                IvarWrite::Param(k) => {
+                    !writes.reinit
+                        && calls.iter().all(|args| match args.get(k) {
+                            Some(&Some(v)) => {
+                                join(v);
+                                true
+                            }
+                            _ => false,
+                        })
+                }
+                IvarWrite::Unknown => false,
+            });
+            if known && let Some(r) = range {
+                out.insert((c, offset), r);
+            }
+        }
+    }
+    out
 }

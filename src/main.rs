@@ -494,6 +494,28 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
         checked
     });
     report(&diags)?;
+    let mut checked = checked;
+    let fixnum_ivars = timing::stage("ivars", || {
+        let units: Vec<_> = (program.units.iter().map(|s| &s.unit))
+            .zip(&checked)
+            .collect();
+        check::fixnum_ivars(&env, &units)
+    });
+    // Not every fact in every unit: one only a class's own methods read would
+    // otherwise rebuild every unit when a `new` elsewhere changes it.
+    for c in &mut checked {
+        let shared = &c.shared;
+        let owners: FxHashSet<types::ClassId> =
+            (shared.defs.iter().filter_map(|d| d.class.as_ref()))
+                .chain(shared.instances.iter().filter_map(|i| i.class.as_ref()))
+                .map(|c| c.0)
+                .collect();
+        let facts = (fixnum_ivars.iter())
+            .filter(|((class, _), _)| owners.contains(class))
+            .map(|(&k, &v)| (k, v))
+            .collect();
+        c.shared.fixnum_ivars = facts;
+    }
     let interfaces: Vec<_> = (program.units.iter().zip(&checked))
         .map(|(s, c)| (s.path.as_str(), &c.interface))
         .collect();
@@ -636,6 +658,15 @@ fn unit_key(
     h.u64(exports.len() as u64);
     for e in exports {
         h.str(e);
+    }
+    let mut ivars: Vec<_> = (checked.shared.fixnum_ivars.iter())
+        .map(|(&(c, offset), &range)| (c.0, offset, range))
+        .collect();
+    ivars.sort_unstable();
+    h.u64(ivars.len() as u64);
+    for (c, offset, (lo, hi)) in ivars {
+        h.u64(u64::from(c)).u64(u64::from(offset));
+        h.u64(lo as u64).u64(hi as u64);
     }
     // Not sorted: instance order is function order in the object.
     let instances = &checked.shared.instances;

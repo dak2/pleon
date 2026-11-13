@@ -47,7 +47,7 @@ b7:
   v17 = const "not positive"
   v19 = const 1
   v20 = const 40
-  v21 = const 136
+  v21 = const 147
   v22 = const class [0, 1, 2]
   v23 = call.runtime alloc(v20, v21, v22)
   ivar.set v23, 16, v17

@@ -509,6 +509,9 @@ impl Analysis<'_> {
             };
             (r, p)
         };
+        if let Some(&(lo, hi)) = inst.dst().and_then(|d| self.f.known.get(&d)) {
+            return any(Range::new(lo, hi));
+        }
         match *inst {
             Inst::ConstInt { val, .. } => any(Range::new(val, val)),
             Inst::ConstBool { val, .. } => any(Range::new(val as i64, val as i64)),
@@ -574,7 +577,22 @@ impl Analysis<'_> {
                 }
                 let (pa, pb) = (self.par(a).known(), self.par(b).known());
                 let one = Range::new(1, 1);
+                // Not a power-of-two hull: a tag word's xor or or with 1
+                // moves it by at most one, and widening it loses the next add.
+                let (other, po) = if rb == one { (ra, pa) } else { (rb, pb) };
+                let tagging = ra == one || rb == one;
                 let r = match op {
+                    BitOp::Xor if tagging && po.is_some() => {
+                        let d = if po == Some(true) { -1 } else { 1 };
+                        Range::clamp(Some((other.lo as i128 + d, other.hi as i128 + d)))
+                    }
+                    BitOp::Xor if tagging => {
+                        Range::clamp(Some((other.lo as i128 - 1, other.hi as i128 + 1)))
+                    }
+                    BitOp::Or if tagging => {
+                        let lo = other.lo as i128 + i128::from(po == Some(false));
+                        Range::clamp(Some((lo, other.hi as i128 + i128::from(po != Some(true)))))
+                    }
                     BitOp::And if ra == one && pb.is_some() || rb == one && pa.is_some() => {
                         let odd = if ra == one { pb } else { pa };
                         let bit = i64::from(odd == Some(true));
@@ -585,6 +603,9 @@ impl Analysis<'_> {
                     BitOp::And if rb.nonneg() => Range::new(0, rb.hi),
                     BitOp::Or | BitOp::Xor if ra.nonneg() && rb.nonneg() => {
                         Range::new(0, below_pow2(ra.hi.max(rb.hi)))
+                    }
+                    BitOp::Sar if rb.lo == rb.hi && (0..64).contains(&rb.lo) => {
+                        Range::new(ra.lo >> rb.lo, ra.hi >> rb.lo)
                     }
                     _ => Range::FULL,
                 };

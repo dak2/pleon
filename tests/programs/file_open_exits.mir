@@ -4,7 +4,7 @@ b0:
   v1 = call.runtime str_lit(v0)
   v2 = const "w"
   v4 = const 24
-  v5 = const 165
+  v5 = const 176
   v6 = const class []
   v7 = call.runtime alloc(v4, v5, v6)
   v8 = const s0
@@ -20,7 +20,7 @@ b1:
 b2:
   v13 = const "r"
   v14 = const 24
-  v15 = const 165
+  v15 = const 176
   v16 = const class []
   v17 = call.runtime alloc(v14, v15, v16)
   v18 = const s2
@@ -35,7 +35,7 @@ b2:
   call.runtime puts_int_tagged(v22)
   v23 = const "r"
   v24 = const 24
-  v25 = const 165
+  v25 = const 176
   v26 = const class []
   v27 = call.runtime alloc(v24, v25, v26)
   v28 = const s5
@@ -47,7 +47,7 @@ b2:
   call.runtime io_close(v27)
   v32 = const "w"
   v34 = const 24
-  v35 = const 165
+  v35 = const 176
   v36 = const class []
   v37 = call.runtime alloc(v34, v35, v36)
   v38 = const s7
@@ -63,7 +63,7 @@ b4:
   call.runtime io_close(v37)
   v43 = const "r"
   v44 = const 24
-  v45 = const 165
+  v45 = const 176
   v46 = const class []
   v47 = call.runtime alloc(v44, v45, v46)
   v48 = const s9
@@ -101,7 +101,7 @@ fn write_and_return {
 b0(v0: Ptr):
   v1 = const "w"
   v3 = const 24
-  v4 = const 165
+  v4 = const 176
   v5 = const class []
   v6 = call.runtime alloc(v3, v4, v5)
   v7 = const s0
