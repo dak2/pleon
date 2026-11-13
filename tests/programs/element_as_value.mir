@@ -135,7 +135,7 @@ b14:
 b15(v85: Tagged, v86: I8):
   call.runtime puts_int_tagged(v85)
   v100 = const "x"
-  v102 = call.runtime hash_find_obj(v11, v100)
+  v102 = call.runtime hash_find_str(v11, v100)
   v103 = const 0
   v104 = icmp.sge v102, v103
   br v104, b16, b17
@@ -497,7 +497,7 @@ b78:
   jump b4
 b79:
   v327 = const "y"
-  v329 = call.runtime hash_find_obj(v11, v327)
+  v329 = call.runtime hash_find_str(v11, v327)
   v330 = const 0
   v331 = icmp.sge v329, v330
   br v331, b80, b81
@@ -576,7 +576,7 @@ b94:
   v371 = const 5
   v372 = retag v371 fixnum
   v373 = const "y"
-  v375 = call.runtime hash_find_obj(v11, v373)
+  v375 = call.runtime hash_find_str(v11, v373)
   v376 = const 0
   v377 = icmp.sge v375, v376
   br v377, b95, b96

@@ -12,7 +12,13 @@ use crate::{
 const MIN_CAP: usize = 16;
 
 // Not tracing a source: `ptr` is only ever static bytes, which never move or die.
-fn shared(ptr: *const u8, len: usize, flags: u32, pins: &[*const Header]) -> *mut RString {
+fn shared(
+    ptr: *const u8,
+    len: usize,
+    flags: u32,
+    hash: *const u32,
+    pins: &[*const Header],
+) -> *mut RString {
     let obj = gc::alloc(Layout::new::<RString>(), false, pins)
         .as_ptr()
         .cast::<RString>();
@@ -21,7 +27,7 @@ fn shared(ptr: *const u8, len: usize, flags: u32, pins: &[*const Header]) -> *mu
             header: Header {
                 class_id: CLASS_STRING,
                 flags: flags & FLAG_ASCII | FLAG_SHARED,
-                class: core::ptr::null(),
+                class: hash,
             },
             len,
             ptr,
@@ -38,13 +44,20 @@ unsafe fn shares_static(s: *const RString) -> bool {
 unsafe fn copy_pinned(s: *const RString, pins: &[*const Header]) -> *mut RString {
     unsafe {
         if shares_static(s) {
-            return shared((*s).ptr, (*s).len, (*s).header.flags, pins);
+            return shared(
+                (*s).ptr,
+                (*s).len,
+                (*s).header.flags,
+                (*s).header.class,
+                pins,
+            );
         }
         let mut all: SmallPins = SmallPins::new();
         all.extend_from_slice(pins);
         all.push(s.cast());
         let copy = RString::new(&[RString::bytes(s)], &all);
         (*copy).header.flags = (*copy).header.flags & !FLAG_ASCII | (*s).header.flags & FLAG_ASCII;
+        (*copy).header.class = (*s).header.class;
         copy
     }
 }
@@ -65,7 +78,13 @@ pub(crate) unsafe fn own_static(s: *const RString, pins: &[*const Header]) -> *c
         if s.is_null() || (*s).header.flags & FLAG_STATIC == 0 {
             return s;
         }
-        shared((*s).ptr, (*s).len, (*s).header.flags, pins)
+        shared(
+            (*s).ptr,
+            (*s).len,
+            (*s).header.flags,
+            (*s).header.class,
+            pins,
+        )
     }
 }
 
@@ -130,6 +149,23 @@ unsafe fn frozen_error(s: *const RString, site: *const Site, frame: *const Nativ
     };
 }
 
+pub(crate) unsafe fn cached_hash(s: *const RString) -> u64 {
+    unsafe { (*s).header.class.addr() as u64 }
+}
+
+pub(crate) unsafe fn cache_hash(s: *mut RString, h: u64) {
+    unsafe {
+        // Not written to a static String: it is read-only memory.
+        if (*s).header.flags & FLAG_STATIC == 0 {
+            (*s).header.class = core::ptr::without_provenance(h as usize);
+        }
+    }
+}
+
+unsafe fn forget_hash(s: *mut RString) {
+    unsafe { (*s).header.class = core::ptr::null() };
+}
+
 // Not grown in place unless owned: shared, static and inline bytes are not `s`'s.
 unsafe fn reserve(s: *mut RString, extra: usize) {
     unsafe {
@@ -162,6 +198,7 @@ unsafe fn reserve(s: *mut RString, extra: usize) {
 
 unsafe fn push(s: *mut RString, bytes: *const u8, n: usize) {
     unsafe {
+        forget_hash(s);
         core::ptr::copy_nonoverlapping(bytes, (*s).ptr.cast_mut().add((*s).len), n);
         (*s).len += n;
     }
@@ -253,7 +290,7 @@ static EMPTY: Empty = Empty(RString {
     header: Header {
         class_id: CLASS_STRING,
         flags: FLAG_STATIC | FLAG_FROZEN | FLAG_ASCII,
-        class: core::ptr::null(),
+        class: core::ptr::without_provenance(pleon_abi::string_hash(b"") as usize),
     },
     len: 0,
     ptr: core::ptr::NonNull::dangling().as_ptr(),
@@ -338,6 +375,7 @@ pub unsafe extern "C" fn pleon_rt_str_setbyte(
             reserve(s, 0);
         }
         let byte = value as u8;
+        forget_hash(s);
         *(*s).ptr.cast_mut().add(at) = byte;
         if !byte.is_ascii() {
             (*s).header.flags &= !FLAG_ASCII;
@@ -408,7 +446,7 @@ unsafe fn fresh_part(
         let flags = (*s).header.flags;
         if shares_static(s) {
             let ptr = (*s).ptr.add(from);
-            return shared(ptr, to - from, flags, pins);
+            return shared(ptr, to - from, flags, core::ptr::null(), pins);
         }
         let mut all: SmallPins = SmallPins::new();
         all.extend_from_slice(pins);
@@ -688,6 +726,34 @@ mod tests {
             assert!(!core::ptr::eq(key, s));
             assert_ne!((*key).header.flags & FLAG_FROZEN, 0);
             assert!(core::ptr::eq(frozen_key(key, &[]), key));
+            free(s);
+        }
+    }
+
+    #[test]
+    fn cached_hashes_follow_copies_and_writes() {
+        let hash = |b: &[u8]| pleon_abi::string_hash(b);
+        static BYTES: [u8; 2] = *b"ab";
+        let lit = RString {
+            header: Header {
+                class_id: CLASS_STRING,
+                flags: FLAG_STATIC | FLAG_FROZEN | FLAG_ASCII,
+                class: core::ptr::without_provenance(hash(b"ab") as usize),
+            },
+            len: 2,
+            ptr: BYTES.as_ptr(),
+            cap: 0,
+        };
+        unsafe {
+            let s = pleon_rt_str_lit(&lit).cast_mut();
+            assert_eq!(cached_hash(s), hash(b"ab"));
+            assert_eq!(cached_hash(frozen_key(s, &[])), hash(b"ab"));
+            pleon_rt_str_setbyte(s, 0, i64::from(b'x'), core::ptr::null(), core::ptr::null());
+            assert_eq!(cached_hash(s), 0);
+            cache_hash(s, hash(b"xb"));
+            pleon_rt_str_append_cp(s, i64::from(b'!'), core::ptr::null(), core::ptr::null());
+            assert_eq!(cached_hash(s), 0);
+            assert_eq!(cached_hash(&EMPTY.0), hash(b""));
             free(s);
         }
     }

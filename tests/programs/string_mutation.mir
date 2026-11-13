@@ -185,7 +185,7 @@ b29:
   jump b3
 b30:
   v105 = const "key"
-  v107 = call.runtime hash_find_obj(v93, v105)
+  v107 = call.runtime hash_find_str(v93, v105)
   v108 = const 0
   v109 = icmp.sge v107, v108
   br v109, b31, b32

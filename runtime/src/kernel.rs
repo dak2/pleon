@@ -138,6 +138,8 @@ pub(crate) static CHARS: Chars = {
     let mut i = 0;
     while i < 256 {
         c[i].ptr = &BYTES[i];
+        let hash = pleon_abi::string_hash(&[i as u8]);
+        c[i].header.class = core::ptr::without_provenance(hash as usize);
         i += 1;
     }
     Chars(c)

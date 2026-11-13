@@ -389,7 +389,7 @@ b48:
   site.set s9
   v285 = call f5(v284)
   v286 = const "abc"
-  v288 = call.runtime hash_find_obj(v285, v286)
+  v288 = call.runtime hash_find_str(v285, v286)
   v289 = const 0
   v290 = icmp.sge v288, v289
   br v290, b52, b53
@@ -514,7 +514,7 @@ b0(v0: Ptr, v1: Ptr, v2: Tagged):
   v4 = ivar.get v0, 16
   v5 = const 1
   v6 = retag v5 fixnum
-  v7 = call.runtime hash_find_obj(v4, v1)
+  v7 = call.runtime hash_find_str(v4, v1)
   v8 = const 0
   v9 = icmp.sge v7, v8
   br v9, b1, b2
@@ -561,7 +561,7 @@ b0(v0: Ptr, v1: Ptr):
   v2 = ivar.get v0, 16
   v3 = const 1
   v4 = retag v3 fixnum
-  v5 = call.runtime hash_find_obj(v2, v1)
+  v5 = call.runtime hash_find_str(v2, v1)
   v6 = const 0
   v7 = icmp.sge v5, v6
   br v7, b1, b2

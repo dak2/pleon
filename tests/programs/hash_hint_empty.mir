@@ -96,7 +96,7 @@ b16:
   call.runtime raise_kind(v58, v59, v60)
   unreachable
 b17:
-  v61 = call.runtime hash_find_obj(v15, v56)
+  v61 = call.runtime hash_find_str(v15, v56)
   v62 = const 0
   v63 = icmp.sge v61, v62
   br v63, b18, b19
@@ -122,7 +122,7 @@ b22:
   call.runtime raise_kind(v69, v70, v71)
   unreachable
 b23:
-  v72 = call.runtime hash_find_obj(v15, v56)
+  v72 = call.runtime hash_find_str(v15, v56)
   v73 = const 0
   v74 = icmp.sge v72, v73
   br v74, b24, b25
