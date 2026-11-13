@@ -282,7 +282,7 @@ b22:
   v66 = iand v65, v64
   v67 = const 0
   v68 = icmp.ne v66, v67
-  br v68, b24, b25
+  jump b24
 b23:
   jump b27(v5)
 b24:
@@ -290,8 +290,8 @@ b24:
   v72 = retag v61
   v73 = const 1
   v74 = ixor v72, v73
-  v75 = iadd.ovf v71, v74 else b25
-  v76 = retag v75
+  v75 = iadd.nsw v71, v74 nuw
+  v76 = retag v75 fixnum
   v77 = const true
   jump b35
 b25:

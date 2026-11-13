@@ -3,7 +3,7 @@ use smallvec::{SmallVec, smallvec};
 
 use pleon_abi::ELEM_TAGGED;
 
-use super::{BitOp, Boxed, CmpOp, Dominators, Function, Graph, Inst, RuntimeFn, Value};
+use super::{BitOp, BlockId, Boxed, CmpOp, Dominators, Function, Graph, Inst, RuntimeFn, Value};
 use crate::types::Repr;
 
 // Not the full i64 range: a length counts bytes or slots in a 48-bit address space.
@@ -388,6 +388,7 @@ struct Analysis<'f> {
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
     header: Vec<bool>,
+    caps: FxHashMap<Value, Range>,
 }
 
 impl Analysis<'_> {
@@ -560,6 +561,17 @@ impl Analysis<'_> {
                 if ra.is_empty() || rb.is_empty() {
                     return (Range::EMPTY, Parity::Unreached);
                 }
+                if ra.lo == ra.hi && rb.lo == rb.hi {
+                    let (x, y) = (ra.lo, rb.lo);
+                    let r = match op {
+                        BitOp::And => x & y,
+                        BitOp::Or => x | y,
+                        BitOp::Xor => x ^ y,
+                        BitOp::Sar if (0..64).contains(&y) => x >> y,
+                        BitOp::Sar => return (Range::FULL, Parity::Any),
+                    };
+                    return any(Range::new(r, r));
+                }
                 let (pa, pb) = (self.par(a).known(), self.par(b).known());
                 let one = Range::new(1, 1);
                 let r = match op {
@@ -726,6 +738,10 @@ impl Analysis<'_> {
                     } else {
                         new
                     };
+                    let next = match self.caps.get(&p) {
+                        Some(&cap) => next.meet(cap),
+                        None => next,
+                    };
                     let par = if widen { old_par.join(par) } else { par };
                     changed |= next != old || par != old_par;
                     self.ranges[p.0 as usize] = next;
@@ -746,6 +762,24 @@ impl Analysis<'_> {
             }
         }
         changed
+    }
+
+    fn reset(&mut self) {
+        self.ranges.fill(Range::EMPTY);
+        self.parity.fill(Parity::Unreached);
+        self.reach.fill(false);
+    }
+
+    fn seed_entry(&mut self) {
+        self.reach[0] = true;
+        for &p in &self.f.blocks[0].params {
+            let fixnum = self.f.assume_fixnum.contains(&p);
+            self.ranges[p.0 as usize] = match fixnum {
+                true => Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX),
+                false => Range::FULL,
+            };
+            self.parity[p.0 as usize] = Parity::Any;
+        }
     }
 
     // Not an unbounded loop: a cycle without a dominating header is never
@@ -872,6 +906,308 @@ impl Analysis<'_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Abs,
+    Int,
+    Word,
+}
+
+// Not a `Range`: a product of trip counts and steps overflows i64 before it is clamped.
+#[derive(Clone, Copy)]
+struct Lin {
+    kind: Kind,
+    lo: i128,
+    hi: i128,
+}
+
+impl Lin {
+    fn abs(r: Range) -> Lin {
+        Lin {
+            kind: Kind::Abs,
+            lo: r.lo as i128,
+            hi: r.hi as i128,
+        }
+    }
+
+    fn shift(self, lo: i128, hi: i128) -> Lin {
+        Lin {
+            lo: self.lo.saturating_add(lo),
+            hi: self.hi.saturating_add(hi),
+            ..self
+        }
+    }
+
+    fn join(self, o: Lin) -> Option<Lin> {
+        (self.kind == o.kind).then(|| Lin {
+            kind: self.kind,
+            lo: self.lo.min(o.lo),
+            hi: self.hi.max(o.hi),
+        })
+    }
+}
+
+const MAX_DEPTH: u32 = 256;
+
+// Not left to widening: an accumulator has no guard, so it widens to the
+// fixnum limit and keeps its overflow check. The bound here is its start plus
+// the most steps the enclosing loops' trip counts allow.
+struct DefIndex<'f> {
+    defs: FxHashMap<Value, (u32, &'f Inst)>,
+    params: FxHashMap<Value, (u32, usize)>,
+}
+
+impl<'f> DefIndex<'f> {
+    fn new(f: &'f Function) -> Self {
+        let mut defs = FxHashMap::default();
+        let mut params = FxHashMap::default();
+        for (b, block) in f.blocks.iter().enumerate() {
+            for (i, &p) in block.params.iter().enumerate() {
+                params.insert(p, (b as u32, i));
+            }
+            for inst in &block.insts {
+                if let Some(d) = inst.dst() {
+                    defs.insert(d, (b as u32, inst));
+                }
+            }
+        }
+        DefIndex { defs, params }
+    }
+}
+
+struct Bounds<'a, 'f> {
+    cx: &'a Analysis<'f>,
+    index: &'a DefIndex<'f>,
+    lins: FxHashMap<(Value, Option<Value>), Lin>,
+    trips: FxHashMap<u32, Option<i128>>,
+    depth: u32,
+    assumed: FxHashSet<Edge>,
+    revived: &'a FxHashSet<Edge>,
+}
+
+impl<'a, 'f> Bounds<'a, 'f> {
+    fn new(cx: &'a Analysis<'f>, index: &'a DefIndex<'f>, revived: &'a FxHashSet<Edge>) -> Self {
+        Bounds {
+            cx,
+            index,
+            lins: FxHashMap::default(),
+            trips: FxHashMap::default(),
+            depth: 0,
+            assumed: FxHashSet::default(),
+            revived,
+        }
+    }
+
+    fn caps(mut self) -> (FxHashMap<Value, Range>, FxHashSet<Edge>) {
+        let cx = self.cx;
+        let mut caps = FxHashMap::default();
+        for (h, block) in cx.f.blocks.iter().enumerate() {
+            if !cx.header[h] || !cx.reach[h] {
+                continue;
+            }
+            for &p in block.params.iter().filter(|&&p| cx.tracked(p)) {
+                let l = self.lin(p, None);
+                let old = cx.range(p);
+                let cap = Range::clamp(Some((l.lo, l.hi))).meet(old);
+                if l.kind == Kind::Abs && cap != old && !cap.is_empty() {
+                    caps.insert(p, cap);
+                }
+            }
+        }
+        (caps, self.assumed)
+    }
+
+    // Not every feasible edge: a slow path's result is unbounded, and it runs
+    // only once a value leaves the bound, so it is left out here and checked
+    // dead once the bound is applied.
+    fn incoming(&mut self, b: u32) -> SmallVec<[(Edge, &'f [Value], bool); 4]> {
+        let cx = self.cx;
+        let mut out = SmallVec::new();
+        for &(e, args) in &cx.incoming[b as usize] {
+            if !cx.feasible(e) {
+                continue;
+            }
+            if cx.f.int_slow.contains(&BlockId(e.0)) && !self.revived.contains(&e) {
+                self.assumed.insert(e);
+                continue;
+            }
+            out.push((e, args, cx.dom.dominates(b, e.0)));
+        }
+        out
+    }
+
+    fn lin(&mut self, v: Value, anchor: Option<Value>) -> Lin {
+        if Some(v) == anchor {
+            return Lin {
+                kind: Kind::Int,
+                lo: 0,
+                hi: 0,
+            };
+        }
+        if let Some(&l) = self.lins.get(&(v, anchor)) {
+            return l;
+        }
+        let fallback = Lin::abs(self.cx.range(v));
+        if self.depth >= MAX_DEPTH {
+            return fallback;
+        }
+        // Not left absent while computing: a cycle without a dominating header
+        // would recurse forever.
+        self.lins.insert((v, anchor), fallback);
+        self.depth += 1;
+        let l = self.lin_of(v, anchor).unwrap_or(fallback);
+        self.depth -= 1;
+        self.lins.insert((v, anchor), l);
+        l
+    }
+
+    fn lin_of(&mut self, v: Value, anchor: Option<Value>) -> Option<Lin> {
+        let cx = self.cx;
+        if let Some(&(b, i)) = self.index.params.get(&v) {
+            if cx.header[b as usize] {
+                return self.header_param(v, b, i, anchor);
+            }
+            let ins = self.incoming(b);
+            let mut acc: Option<Lin> = None;
+            for (_, args, _) in ins {
+                let l = self.lin(*args.get(i)?, anchor);
+                acc = Some(match acc {
+                    None => l,
+                    Some(a) => a.join(l)?,
+                });
+            }
+            return acc;
+        }
+        let &(b, inst) = self.index.defs.get(&v)?;
+        let at = |x| cx.at(b, x);
+        match *inst {
+            Inst::ConstInt { val, .. } => Some(Lin::abs(Range::new(val, val))),
+            Inst::Retag { dst, val } => match (cx.f.repr(dst), cx.f.repr(val)) {
+                (Repr::I64, Repr::Tagged) => {
+                    let l = self.lin(val, anchor);
+                    match l.kind {
+                        Kind::Int => Some(Lin {
+                            kind: Kind::Word,
+                            lo: l.lo.saturating_mul(2),
+                            hi: l.hi.saturating_mul(2),
+                        }),
+                        _ => None,
+                    }
+                }
+                (Repr::Tagged, Repr::I64) => {
+                    let l = self.lin(val, anchor);
+                    let (lo, hi) = (l.lo.saturating_add(1).div_euclid(2), l.hi.div_euclid(2));
+                    (l.kind == Kind::Word && lo <= hi).then_some(Lin {
+                        kind: Kind::Int,
+                        lo,
+                        hi,
+                    })
+                }
+                _ => None,
+            },
+            Inst::IAddNsw { a, b: c, .. } | Inst::IAddOvf { a, b: c, .. } => {
+                let (la, lc) = (self.lin(a, anchor), self.lin(c, anchor));
+                match (la.kind, lc.kind) {
+                    (Kind::Abs, Kind::Abs) => None,
+                    (_, Kind::Abs) => Some(la.shift(lc.lo, lc.hi)),
+                    (Kind::Abs, _) => Some(lc.shift(la.lo, la.hi)),
+                    _ => {
+                        let r = at(c);
+                        Some(la.shift(r.lo as i128, r.hi as i128))
+                    }
+                }
+            }
+            Inst::ISubNsw { a, b: c, .. } | Inst::ISubOvf { a, b: c, .. } => {
+                let la = self.lin(a, anchor);
+                let r = at(c);
+                (la.kind != Kind::Abs).then(|| la.shift(-(r.hi as i128), -(r.lo as i128)))
+            }
+            _ => None,
+        }
+    }
+
+    fn header_param(&mut self, v: Value, h: u32, i: usize, anchor: Option<Value>) -> Option<Lin> {
+        let k = self.trip(h)? - 1;
+        let ins = self.incoming(h);
+        let mut step: Option<Lin> = None;
+        let mut entry: Option<Lin> = None;
+        for (_, args, back) in ins {
+            let arg = *args.get(i)?;
+            if back {
+                let l = self.lin(arg, Some(v));
+                if l.kind != Kind::Int {
+                    return None;
+                }
+                step = Some(step.map_or(Some(l), |s| s.join(l))?);
+            } else {
+                let l = self.lin(arg, anchor);
+                entry = Some(entry.map_or(Some(l), |e| e.join(l))?);
+            }
+        }
+        let entry = entry?;
+        let Some(s) = step else {
+            return Some(entry);
+        };
+        Some(entry.shift(k.saturating_mul(s.lo.min(0)), k.saturating_mul(s.hi.max(0))))
+    }
+
+    // Not a count per program run: per entry into the loop, so a nested loop's
+    // total is the product of its enclosing loops' counts.
+    fn trip(&mut self, h: u32) -> Option<i128> {
+        if let Some(&t) = self.trips.get(&h) {
+            return t;
+        }
+        self.trips.insert(h, None);
+        let cx = self.cx;
+        let block = &cx.f.blocks[h as usize];
+        let ins = self.incoming(h);
+        let mut best: Option<i128> = None;
+        if ins.iter().all(|&(_, _, back)| !back) {
+            best = Some(1);
+        }
+        for (i, &c) in block.params.iter().enumerate() {
+            if !cx.tracked(c) {
+                continue;
+            }
+            let r = cx.range(c);
+            if r.is_empty() {
+                continue;
+            }
+            let mut step: Option<Lin> = None;
+            for &(_, args, back) in &ins {
+                if !back {
+                    continue;
+                }
+                let Some(&arg) = args.get(i) else {
+                    step = None;
+                    break;
+                };
+                let l = self.lin(arg, Some(c));
+                step = match (l.kind, step) {
+                    (Kind::Int, None) => Some(l),
+                    (Kind::Int, Some(s)) => s.join(l),
+                    _ => None,
+                };
+                if step.is_none() {
+                    break;
+                }
+            }
+            let Some(s) = step else {
+                continue;
+            };
+            let stride = match () {
+                _ if s.lo >= 1 => s.lo,
+                _ if s.hi <= -1 => -s.hi,
+                _ => continue,
+            };
+            let t = (r.hi as i128 - r.lo as i128) / stride + 1;
+            best = Some(best.map_or(t, |b| b.min(t)));
+        }
+        self.trips.insert(h, best);
+        best
+    }
+}
+
 impl Function {
     // Not LLVM's job: it cannot see that a loop bound is a length or that `% n`
     // bounds an accumulator, so an `ovf` op it keeps also blocks vectorizing,
@@ -897,7 +1233,9 @@ impl Function {
         let order = super::reverse_postorder(&succ);
         let dom = Dominators::cooper_harvey_kennedy(&succ);
         let mut entries = vec![0u32; n];
-        for (_, t) in edges() {
+        // Not every edge: a slow path that an earlier pass cut off still
+        // jumps to the join, and counting it drops the guard there.
+        for (_, t) in edges().filter(|&(s, _)| dom.reachable(s)) {
             entries[t as usize] += 1;
         }
         let mut incoming: Vec<Vec<(Edge, &[Value])>> = vec![Vec::new(); n];
@@ -1095,17 +1433,10 @@ impl Function {
             order,
             header,
             incoming,
+            caps: FxHashMap::default(),
         };
         loop {
-            cx.reach[0] = true;
-            for &p in &self.blocks[0].params {
-                let fixnum = self.assume_fixnum.contains(&p);
-                cx.ranges[p.0 as usize] = match fixnum {
-                    true => Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX),
-                    false => Range::FULL,
-                };
-                cx.parity[p.0 as usize] = Parity::Any;
-            }
+            cx.seed_entry();
             if !cx.solve() {
                 return;
             }
@@ -1121,9 +1452,35 @@ impl Function {
             for arr in bad {
                 cx.fix_arrays.remove(&arr);
             }
-            cx.ranges.fill(Range::EMPTY);
-            cx.parity.fill(Parity::Unreached);
-            cx.reach.fill(false);
+            cx.reset();
+        }
+        if (0..n).any(|h| cx.header[h] && cx.reach[h]) {
+            let index = DefIndex::new(self);
+            let mut revived = FxHashSet::default();
+            loop {
+                let (caps, assumed) = Bounds::new(&cx, &index, &revived).caps();
+                if caps.is_empty() {
+                    break;
+                }
+                cx.caps = caps;
+                cx.reset();
+                cx.seed_entry();
+                let solved = cx.solve();
+                let live: Vec<Edge> = assumed.into_iter().filter(|&e| cx.feasible(e)).collect();
+                if solved && live.is_empty() {
+                    break;
+                }
+                cx.caps.clear();
+                cx.reset();
+                cx.seed_entry();
+                if !cx.solve() {
+                    return;
+                }
+                if !solved {
+                    break;
+                }
+                revived.extend(live);
+            }
         }
         let rewrites = cx.rewrites();
         for (i, j, inst) in rewrites.proven {

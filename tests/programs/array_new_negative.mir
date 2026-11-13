@@ -46,7 +46,7 @@ b5:
 b6(v29: I64):
   v35 = const 0
   v36 = icmp.slt v29, v35
-  br v36, b7, b8
+  jump b7
 b7:
   v37 = const s1
   call.runtime negative_size(v37)
@@ -61,11 +61,11 @@ b9(v40: I64):
 b10:
   data.set v39, v40, v28
   v42 = const 1
-  v43 = iadd.nsw v40, v42 nuw
+  v43 = iadd.nsw v40, v42
   jump b9(v43)
 b11:
   v44 = array.len v38
-  v45 = box.int v44 fixnum
+  v45 = box.int v44
   call.runtime puts_int_tagged(v45)
   ret
 s0: tests/programs/array_new_negative.rb:2 Array#initialize < tests/programs/array_new_negative.rb:2 Array.new < tests/programs/array_new_negative.rb:2 <main>

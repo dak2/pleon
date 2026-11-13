@@ -1869,14 +1869,14 @@ b265:
   v1419 = icmp.ne v1417, v1418
   v1420 = const false
   v1421 = select v1419, v1385, v1420
-  jump b266
+  br v1421, b266, b267
 b266:
   v1424 = retag v1384
   v1425 = retag v1372
   v1426 = const 1
   v1427 = ixor v1425, v1426
-  v1428 = isub.nsw v1424, v1427 nuw
-  v1429 = retag v1428 fixnum
+  v1428 = isub.ovf v1424, v1427 else b267
+  v1429 = retag v1428
   v1430 = const true
   jump b268(v1429, v1430)
 b267:
@@ -1889,7 +1889,7 @@ b267:
   jump b268(v1431, v1436)
 b268(v1422: Tagged, v1423: I8):
   v1437 = const 3
-  v1438 = retag v1437 fixnum
+  v1438 = retag v1437
   v1439 = const 1
   v1440 = retag v1438
   v1441 = iand v1440, v1439
@@ -1897,14 +1897,14 @@ b268(v1422: Tagged, v1423: I8):
   v1443 = icmp.ne v1441, v1442
   v1444 = const false
   v1445 = select v1443, v1423, v1444
-  jump b269
+  br v1445, b269, b270
 b269:
   v1448 = retag v1422
   v1449 = retag v1438
   v1450 = const 1
   v1451 = ixor v1449, v1450
-  v1452 = iadd.nsw v1448, v1451
-  v1453 = retag v1452 fixnum
+  v1452 = iadd.ovf v1448, v1451 else b270
+  v1453 = retag v1452
   v1454 = const true
   jump b360
 b270:
@@ -2170,9 +2170,9 @@ b356:
 b357:
   jump b251(v1353)
 b358:
-  br v1409, b264, b265
+  jump b264
 b359:
-  br v1412, b264, b265
+  jump b264
 b360:
   jump b272(v1453)
 b361:

@@ -664,7 +664,7 @@ b95:
   v424 = const 1
   v425 = ixor v423, v424
   v426 = isar v422, v424
-  v427 = imul.ovf v426, v425 else b96
+  v427 = imul.nsw v426, v425 nuw
   v428 = ior v427, v424
   v429 = retag v428 fixnum
   v430 = const true
@@ -685,7 +685,7 @@ b97(v420: Tagged, v421: I8):
   v441 = icmp.ne v439, v440
   v442 = const false
   v443 = select v441, v421, v442
-  br v443, b98, b99
+  jump b98
 b98:
   v445 = retag v410
   v446 = retag v420
@@ -913,7 +913,7 @@ b141:
   v580 = const 1
   v581 = ixor v579, v580
   v582 = isar v578, v580
-  v583 = imul.ovf v582, v581 else b142
+  v583 = imul.nsw v582, v581 nuw
   v584 = ior v583, v580
   v585 = retag v584 fixnum
   v586 = const true
@@ -1256,9 +1256,9 @@ b207:
 b208:
   jump b90
 b209:
-  br v447, b101, b221
+  jump b221
 b210:
-  br v448, b101, b222
+  jump b222
 b211:
   jump b146(v585)
 b212:

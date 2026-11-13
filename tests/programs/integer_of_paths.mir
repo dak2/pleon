@@ -30,7 +30,7 @@ b1:
   v27 = retag v16
   v28 = const 1
   v29 = ixor v27, v28
-  v30 = iadd.ovf v26, v29 else b2
+  v30 = iadd.nsw v26, v29
   v31 = retag v30 fixnum
   v32 = const true
   jump b3(v31, v32)

@@ -177,7 +177,7 @@ b17:
   v71 = const 1
   v72 = ixor v70, v71
   v73 = isar v69, v71
-  v74 = imul.ovf v73, v72 else b18
+  v74 = imul.nsw v73, v72 nuw
   v75 = ior v74, v71
   v76 = retag v75 fixnum
   v77 = const true

@@ -173,14 +173,14 @@ b31:
   v117 = icmp.ne v115, v116
   v118 = const false
   v119 = select v117, v32, v118
-  br v119, b32, b33
+  jump b32
 b32:
   v122 = retag v5
   v123 = retag v31
   v124 = const 1
   v125 = ixor v123, v124
-  v126 = iadd.ovf v122, v125 else b33
-  v127 = retag v126
+  v126 = iadd.nsw v122, v125 nuw
+  v127 = retag v126 fixnum
   v128 = const true
   jump b185
 b33:
@@ -615,7 +615,7 @@ b110:
   v405 = const 1
   v406 = ixor v404, v405
   v407 = isar v403, v405
-  v408 = imul.ovf v407, v406 else b111
+  v408 = imul.nsw v407, v406 nuw
   v409 = ior v408, v405
   v410 = retag v409 fixnum
   v411 = const true
@@ -927,14 +927,14 @@ b155:
   v556 = iand v555, v554
   v557 = const 0
   v558 = icmp.ne v556, v557
-  br v558, b156, b157
+  jump b156
 b156:
   v561 = retag v508
   v562 = retag v509
   v563 = const 1
   v564 = ixor v562, v563
-  v565 = iadd.ovf v561, v564 else b157
-  v566 = retag v565
+  v565 = iadd.nsw v561, v564 nuw
+  v566 = retag v565 fixnum
   v567 = const true
   jump b219
 b157:

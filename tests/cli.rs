@@ -631,6 +631,48 @@ fn fixnum_gets(mir: &str, name: &str) -> usize {
         .count()
 }
 
+fn accumulator_bounds_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("accumulator_bounds", "acc"))
+}
+
+fn overflow_checks(mir: &str, name: &str) -> usize {
+    (mir_fn(mir, &format!("_PLEONObject.I.{name}")).lines())
+        .filter(|l| l.contains(".ovf "))
+        .count()
+}
+
+#[test]
+fn promote_drops_the_overflow_check_of_an_accumulator_bounded_by_trip_counts() {
+    let mir = accumulator_bounds_mir();
+    for name in ["ab_nested", "ab_sum_of_counter", "ab_down"] {
+        assert_eq!(overflow_checks(mir, name), 0, "{name}");
+    }
+    assert!(!mir.contains("fn _PLEONcont$Object.I.ab_nested "), "{mir}");
+}
+
+fn op_lines<'a>(mir: &'a str, name: &str, op: &str) -> Vec<&'a str> {
+    (mir_fn(mir, &format!("_PLEONObject.I.{name}")).lines())
+        .filter(|l| l.contains(op))
+        .collect()
+}
+
+#[test]
+fn promote_bounds_an_accumulator_next_to_an_unrelated_live_slow_path() {
+    let mir = accumulator_bounds_mir();
+    let name = "ab_unrelated_slow";
+    assert!(op_lines(mir, name, "iadd.ovf").is_empty(), "{mir}");
+    assert_eq!(op_lines(mir, name, "imul.ovf").len(), 1, "{mir}");
+}
+
+#[test]
+fn promote_keeps_the_overflow_check_of_an_accumulator_with_an_unknown_or_large_bound() {
+    let mir = accumulator_bounds_mir();
+    for name in ["ab_counted_by", "ab_near_limit"] {
+        assert_eq!(overflow_checks(mir, name), 1, "{name}");
+    }
+}
+
 #[test]
 fn promote_treats_loads_from_a_local_fixnum_array_as_fixnums() {
     let mir = fixnum_arrays_mir();

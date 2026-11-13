@@ -107,7 +107,7 @@ b10:
   v91 = retag v80
   v92 = const 1
   v93 = ixor v91, v92
-  v94 = iadd.ovf v90, v93 else b11
+  v94 = iadd.nsw v90, v93
   v95 = retag v94
   v96 = const true
   jump b12(v95, v96)
@@ -692,7 +692,7 @@ b106:
   v483 = retag v472
   v484 = const 1
   v485 = ixor v483, v484
-  v486 = iadd.ovf v482, v485 else b107
+  v486 = iadd.nsw v482, v485
   v487 = retag v486
   v488 = const true
   jump b108(v487, v488)
