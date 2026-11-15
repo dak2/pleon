@@ -697,6 +697,9 @@ fn lower(
     // Not in debug builds: a continuation doubles the code LLVM sees for little gain unoptimized.
     if opt == OptLevel::Release {
         mir::speculate(&mut funcs, exported);
+        for f in &mut funcs {
+            f.cache_array_headers();
+        }
     }
     funcs
 }

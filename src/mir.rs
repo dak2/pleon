@@ -17,6 +17,7 @@ use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
 use crate::types::{ClassId, MethodDecl, Params, Repr, Ty};
 
+mod headers;
 mod ranges;
 mod speculate;
 
@@ -639,6 +640,36 @@ impl RuntimeFn {
             RuntimeFn::RaiseKind => &[1],
             _ => &[],
         }
+    }
+
+    // Not a function that takes an Array or calls back into Ruby: only those
+    // change an Array's length or buffer.
+    pub fn keeps_arrays(self) -> bool {
+        matches!(
+            self,
+            RuntimeFn::Alloc
+                | RuntimeFn::BoxFloat
+                | RuntimeFn::IntAdd
+                | RuntimeFn::IntSub
+                | RuntimeFn::IntMul
+                | RuntimeFn::IntNeg
+                | RuntimeFn::IntAbs
+                | RuntimeFn::IntCmp
+                | RuntimeFn::IntEq
+                | RuntimeFn::IntFromI64
+                | RuntimeFn::IntToLong
+                | RuntimeFn::IntDiv
+                | RuntimeFn::IntMod
+                | RuntimeFn::IntPow
+                | RuntimeFn::IntShift
+                | RuntimeFn::IntToF
+                | RuntimeFn::IntFloatCmp
+                | RuntimeFn::IntFloatCmpTagged
+                | RuntimeFn::FloatToInt
+                | RuntimeFn::IntBits
+                | RuntimeFn::IntLowWord
+                | RuntimeFn::IntEven
+        )
     }
 
     pub fn allocates(self) -> bool {
@@ -1268,6 +1299,36 @@ pub enum Inst {
         index: Value,
         val: Value,
     },
+    // Not `ArrayGet` and friends: a loop keeps `len` and `data` of an array it
+    // never reassigns in registers. `arr` stays an operand so the GC keeps the
+    // buffer alive.
+    CachedGet {
+        dst: Value,
+        arr: Value,
+        data: Value,
+        index: Value,
+    },
+    CachedSet {
+        arr: Value,
+        data: Value,
+        index: Value,
+        val: Value,
+    },
+    CachedFetch {
+        dst: Value,
+        arr: Value,
+        len: Value,
+        data: Value,
+        index: Value,
+        site: SiteId,
+    },
+    CachedIndex {
+        dst: Value,
+        arr: Value,
+        len: Value,
+        index: Value,
+        site: SiteId,
+    },
     // Not bounds-checked: callers test the index against the length first.
     ArraySet {
         arr: Value,
@@ -1474,6 +1535,43 @@ macro_rules! operands {
                 $f(val);
                 $f(index);
             }
+            Inst::CachedGet {
+                arr, data, index, ..
+            } => {
+                $f(arr);
+                $f(data);
+                $f(index);
+            }
+            Inst::CachedSet {
+                arr,
+                data,
+                index,
+                val,
+            } => {
+                $f(arr);
+                $f(data);
+                $f(index);
+                $f(val);
+            }
+            Inst::CachedFetch {
+                arr,
+                len,
+                data,
+                index,
+                ..
+            } => {
+                $f(arr);
+                $f(len);
+                $f(data);
+                $f(index);
+            }
+            Inst::CachedIndex {
+                arr, len, index, ..
+            } => {
+                $f(arr);
+                $f(len);
+                $f(index);
+            }
             Inst::Select { cond, a, b, .. } => {
                 $f(cond);
                 $f(a);
@@ -1604,6 +1702,8 @@ impl Inst {
                 | Inst::ArrayLen { .. }
                 | Inst::ArrayGet { .. }
                 | Inst::ArraySet { .. }
+                | Inst::CachedGet { .. }
+                | Inst::CachedSet { .. }
                 | Inst::ArrayData { .. }
                 | Inst::DataSet { .. }
                 | Inst::SlotSet { .. }
@@ -1680,6 +1780,9 @@ impl Inst {
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::ArrayIndex { dst, .. }
+            | Inst::CachedGet { dst, .. }
+            | Inst::CachedFetch { dst, .. }
+            | Inst::CachedIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
@@ -1692,6 +1795,7 @@ impl Inst {
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
+            | Inst::CachedSet { .. }
             | Inst::DataSet { .. }
             | Inst::SlotSet { .. }
             | Inst::GvarSet { .. }
@@ -1776,6 +1880,9 @@ impl Inst {
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::ArrayIndex { dst, .. }
+            | Inst::CachedGet { dst, .. }
+            | Inst::CachedFetch { dst, .. }
+            | Inst::CachedIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
@@ -1788,6 +1895,7 @@ impl Inst {
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
+            | Inst::CachedSet { .. }
             | Inst::DataSet { .. }
             | Inst::SlotSet { .. }
             | Inst::GvarSet { .. }
@@ -1867,7 +1975,9 @@ impl Inst {
             Inst::SetSite { site }
             | Inst::ConstSite { site, .. }
             | Inst::ArrayFetch { site, .. }
-            | Inst::ArrayIndex { site, .. } => Some(*site),
+            | Inst::ArrayIndex { site, .. }
+            | Inst::CachedFetch { site, .. }
+            | Inst::CachedIndex { site, .. } => Some(*site),
             _ => None,
         }
     }
@@ -1941,6 +2051,8 @@ pub struct Function {
     pub cold: FxHashSet<BlockId>,
     pub nuw: FxHashSet<Value>,
     pub plain_rem: FxHashSet<Value>,
+    // Not a plain load: the header cache reads these before the loop's own nil test.
+    pub nil_safe: FxHashSet<Value>,
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
     pub int_slow: FxHashSet<BlockId>,
@@ -2360,6 +2472,54 @@ impl Function {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*val)
+            }
+            Inst::CachedGet {
+                dst,
+                arr,
+                data,
+                index,
+            } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*data, Repr::Raw)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*dst)
+            }
+            Inst::CachedSet {
+                arr,
+                data,
+                index,
+                val,
+            } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*data, Repr::Raw)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*val)
+            }
+            Inst::CachedFetch {
+                dst,
+                arr,
+                len,
+                data,
+                index,
+                ..
+            } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*len, Repr::I64)?;
+                self.operand(*data, Repr::Raw)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*dst)
+            }
+            Inst::CachedIndex {
+                dst,
+                arr,
+                len,
+                index,
+                ..
+            } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*len, Repr::I64)?;
+                self.operand(*index, Repr::I64)?;
+                self.operand(*dst, Repr::I64)
             }
             Inst::Select { dst, cond, a, b } => {
                 self.operand(*cond, Repr::I8)?;
@@ -3565,6 +3725,34 @@ impl fmt::Display for Inst {
                 arr, index, site, ..
             } => write!(f, "array.fetch {arr}, {index} at s{}", site.0),
             Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
+            Inst::CachedGet {
+                arr, data, index, ..
+            } => write!(f, "cached.get {arr}, {data}, {index}"),
+            Inst::CachedSet {
+                arr,
+                data,
+                index,
+                val,
+            } => write!(f, "cached.set {arr}, {data}, {index}, {val}"),
+            Inst::CachedFetch {
+                arr,
+                len,
+                data,
+                index,
+                site,
+                ..
+            } => write!(
+                f,
+                "cached.fetch {arr}, {len}, {data}, {index} at s{}",
+                site.0
+            ),
+            Inst::CachedIndex {
+                arr,
+                len,
+                index,
+                site,
+                ..
+            } => write!(f, "cached.index {arr}, {len}, {index} at s{}", site.0),
             Inst::ArrayIndex {
                 arr, index, site, ..
             } => write!(f, "array.index {arr}, {index} at s{}", site.0),
@@ -3662,6 +3850,7 @@ impl fmt::Display for Function {
                 match inst.dst() {
                     Some(d) if self.nuw.contains(&d) => writeln!(f, "  {inst} nuw")?,
                     Some(d) if self.plain_rem.contains(&d) => writeln!(f, "  {inst} plain")?,
+                    Some(d) if self.nil_safe.contains(&d) => writeln!(f, "  {inst} nil_safe")?,
                     Some(d) if self.fixnums.contains(&d) => writeln!(f, "  {inst} fixnum")?,
                     _ => writeln!(f, "  {inst}")?,
                 }
