@@ -19,7 +19,7 @@ b1:
   v17 = const 1
   v18 = ixor v16, v17
   v19 = isar v15, v17
-  v20 = imul.ovf v19, v18 else b2
+  v20 = imul.nsw v19, v18 nuw
   v21 = ior v20, v17
   v22 = retag v21 fixnum
   v23 = const true

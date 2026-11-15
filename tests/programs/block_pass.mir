@@ -94,7 +94,7 @@ b9:
   v72 = const 1
   v73 = ixor v71, v72
   v74 = isar v70, v72
-  v75 = imul.ovf v74, v73 else b10
+  v75 = imul.nsw v74, v73 nuw
   v76 = ior v75, v72
   v77 = retag v76 fixnum
   v78 = const true
@@ -127,7 +127,7 @@ b12:
   v100 = const 1
   v101 = ixor v99, v100
   v102 = isar v98, v100
-  v103 = imul.ovf v102, v101 else b13
+  v103 = imul.nsw v102, v101 nuw
   v104 = ior v103, v100
   v105 = retag v104 fixnum
   v106 = const true

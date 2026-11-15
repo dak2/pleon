@@ -49,7 +49,7 @@ b2:
 b3:
   unreachable
 b4:
-  unreachable
+  ret v1
 b5:
   unreachable
 b6:
@@ -78,43 +78,31 @@ b10:
 b11:
   unreachable
 b12:
-  unreachable
+  jump b14
 b13:
   unreachable
 b14:
-  unreachable
+  jump b15(v15)
 b15(v28: Tagged):
   v29 = const 1
-  v30 = retag v29 fixnum
+  v30 = retag v29
   ret v30
 b16:
-  br v12, b20, b22
+  jump b20
 b17:
-  br v13, b21, b23
+  jump b21
 b18:
-  br v26, b24, b26
+  jump b22
 b19:
-  br v27, b25, b27
+  jump b23
 b20:
-  ret v1
+  jump b7
 b21:
-  ret v1
+  jump b7
 b22:
-  jump b7
+  ret v15
 b23:
-  jump b7
-b24:
   ret v15
-b25:
-  ret v15
-b26:
-  jump b28
-b27:
-  jump b29
-b28:
-  jump b15(v15)
-b29:
-  jump b15(v15)
 }
 fn brv_always {
 b0:
@@ -136,7 +124,7 @@ b1:
   v15 = const 1
   v16 = ixor v14, v15
   v17 = isar v13, v15
-  v18 = imul.ovf v17, v16 else b2
+  v18 = imul.nsw v17, v16 nuw
   v19 = ior v18, v15
   v20 = retag v19 fixnum
   v21 = const true

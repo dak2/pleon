@@ -1,0 +1,9 @@
+class Object
+  def ab_nested: () -> Integer
+  def ab_counted_by: (Integer n) -> Integer
+  def ab_near_limit: () -> Integer
+  def ab_sum_of_counter: () -> Integer
+  def ab_down: () -> Integer
+  def ab_triple_nested: (Integer n) -> Integer
+  def ab_unrelated_slow: (Integer n) -> Integer
+end

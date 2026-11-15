@@ -586,7 +586,7 @@ b64:
   v485 = retag v474
   v486 = const 1
   v487 = ixor v485, v486
-  v488 = isub.ovf v484, v487 else b65
+  v488 = isub.nsw v484, v487
   v489 = retag v488
   v490 = const true
   jump b66(v489, v490)

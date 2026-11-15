@@ -89,7 +89,7 @@ b7:
   v65 = iand v64, v63
   v66 = const 0
   v67 = icmp.ne v65, v66
-  br v67, b9, b10
+  jump b9
 b8:
   unreachable
 b9:
@@ -97,8 +97,8 @@ b9:
   v71 = retag v60
   v72 = const 1
   v73 = ixor v71, v72
-  v74 = iadd.ovf v70, v73 else b10
-  v75 = retag v74
+  v74 = iadd.nsw v70, v73 nuw
+  v75 = retag v74 fixnum
   v76 = const true
   jump b104
 b10:
@@ -142,7 +142,7 @@ b17:
   v107 = iand v106, v105
   v108 = const 0
   v109 = icmp.ne v107, v108
-  br v109, b19, b20
+  jump b19
 b18:
   jump b22(v94)
 b19:
@@ -150,8 +150,8 @@ b19:
   v113 = retag v102
   v114 = const 1
   v115 = ixor v113, v114
-  v116 = iadd.ovf v112, v115 else b20
-  v117 = retag v116
+  v116 = iadd.nsw v112, v115 nuw
+  v117 = retag v116 fixnum
   v118 = const true
   jump b106
 b20:
@@ -478,14 +478,14 @@ b83:
   v354 = iand v353, v352
   v355 = const 0
   v356 = icmp.ne v354, v355
-  br v356, b84, b85
+  jump b84
 b84:
   v359 = retag v329
   v360 = retag v349
   v361 = const 1
   v362 = ixor v360, v361
-  v363 = iadd.ovf v359, v362 else b85
-  v364 = retag v363
+  v363 = iadd.nsw v359, v362 nuw
+  v364 = retag v363 fixnum
   v365 = const true
   jump b86(v364, v365)
 b85:
@@ -552,14 +552,14 @@ b97:
   v409 = iand v408, v407
   v410 = const 0
   v411 = icmp.ne v409, v410
-  br v411, b98, b99
+  jump b98
 b98:
   v414 = retag v384
   v415 = retag v404
   v416 = const 1
   v417 = ixor v415, v416
-  v418 = iadd.ovf v414, v417 else b99
-  v419 = retag v418
+  v418 = iadd.nsw v414, v417 nuw
+  v419 = retag v418 fixnum
   v420 = const true
   jump b100(v419, v420)
 b99:
@@ -772,7 +772,7 @@ b16:
   v92 = iand v91, v90
   v93 = const 0
   v94 = icmp.ne v92, v93
-  br v94, b18, b19
+  jump b18
 b17:
   unreachable
 b18:
@@ -780,8 +780,8 @@ b18:
   v98 = retag v87
   v99 = const 1
   v100 = ixor v98, v99
-  v101 = iadd.ovf v97, v100 else b19
-  v102 = retag v101
+  v101 = iadd.nsw v97, v100 nuw
+  v102 = retag v101 fixnum
   v103 = const true
   jump b29
 b19:
@@ -936,7 +936,7 @@ b7:
   v28 = iand v27, v26
   v29 = const 0
   v30 = icmp.ne v28, v29
-  br v30, b9, b10
+  jump b9
 b8:
   unreachable
 b9:
@@ -944,8 +944,8 @@ b9:
   v34 = retag v23
   v35 = const 1
   v36 = ixor v34, v35
-  v37 = iadd.ovf v33, v36 else b10
-  v38 = retag v37
+  v37 = iadd.nsw v33, v36 nuw
+  v38 = retag v37 fixnum
   v39 = const true
   jump b15
 b10:
@@ -1001,7 +1001,7 @@ b4:
   v17 = iand v16, v15
   v18 = const 0
   v19 = icmp.ne v17, v18
-  br v19, b6, b7
+  jump b6
 b5:
   jump b9(v5)
 b6:
@@ -1009,8 +1009,8 @@ b6:
   v23 = retag v12
   v24 = const 1
   v25 = ixor v23, v24
-  v26 = iadd.ovf v22, v25 else b7
-  v27 = retag v26
+  v26 = iadd.nsw v22, v25 nuw
+  v27 = retag v26 fixnum
   v28 = const true
   jump b10
 b7:
@@ -1060,7 +1060,7 @@ b4:
   v19 = iand v18, v17
   v20 = const 0
   v21 = icmp.ne v19, v20
-  br v21, b6, b7
+  jump b6
 b5:
   jump b9(v6)
 b6:
@@ -1068,8 +1068,8 @@ b6:
   v25 = retag v14
   v26 = const 1
   v27 = ixor v25, v26
-  v28 = iadd.ovf v24, v27 else b7
-  v29 = retag v28
+  v28 = iadd.nsw v24, v27 nuw
+  v29 = retag v28 fixnum
   v30 = const true
   jump b10
 b7:
@@ -1120,7 +1120,7 @@ b4:
   v19 = iand v18, v17
   v20 = const 0
   v21 = icmp.ne v19, v20
-  br v21, b6, b7
+  jump b6
 b5:
   jump b9(v6)
 b6:
@@ -1128,8 +1128,8 @@ b6:
   v25 = retag v14
   v26 = const 1
   v27 = ixor v25, v26
-  v28 = iadd.ovf v24, v27 else b7
-  v29 = retag v28
+  v28 = iadd.nsw v24, v27 nuw
+  v29 = retag v28 fixnum
   v30 = const true
   jump b10
 b7:
@@ -1373,14 +1373,14 @@ b7:
   v19 = iand v18, v17
   v20 = const 0
   v21 = icmp.ne v19, v20
-  br v21, b8, b9
+  jump b8
 b8:
   v24 = retag v6
   v25 = retag v14
   v26 = const 1
   v27 = ixor v25, v26
-  v28 = iadd.ovf v24, v27 else b9
-  v29 = retag v28
+  v28 = iadd.nsw v24, v27 nuw
+  v29 = retag v28 fixnum
   v30 = const true
   jump b10(v29, v30)
 b9:

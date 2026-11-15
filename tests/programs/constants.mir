@@ -31,7 +31,7 @@ b1:
   v25 = const 1
   v26 = ixor v24, v25
   v27 = isar v23, v25
-  v28 = imul.ovf v27, v26 else b2
+  v28 = imul.nsw v27, v26 nuw
   v29 = ior v28, v25
   v30 = retag v29 fixnum
   v31 = const true
@@ -217,7 +217,7 @@ b28:
   v162 = iand v161, v160
   v163 = const 0
   v164 = icmp.ne v162, v163
-  br v164, b30, b31
+  jump b30
 b29:
   call.runtime puts_int_tagged(v142)
   ret
@@ -226,8 +226,8 @@ b30:
   v168 = retag v1
   v169 = const 1
   v170 = ixor v168, v169
-  v171 = iadd.ovf v167, v170 else b31
-  v172 = retag v171
+  v171 = iadd.nsw v167, v170 nuw
+  v172 = retag v171 fixnum
   v173 = const true
   jump b32(v172, v173)
 b31:
