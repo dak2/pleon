@@ -29,9 +29,21 @@ impl Field {
 
 fn cached_fields(inst: &Inst) -> Option<(Value, bool, bool)> {
     match *inst {
-        Inst::ArrayLen { arr, .. } | Inst::ArrayIndex { arr, .. } => Some((arr, true, false)),
-        Inst::ArrayGet { arr, .. } | Inst::ArraySet { arr, .. } => Some((arr, false, true)),
-        Inst::ArrayFetch { arr, .. } => Some((arr, true, true)),
+        Inst::ArrayLen { arr, .. } | Inst::ArrayIndex { arr, len: None, .. } => {
+            Some((arr, true, false))
+        }
+        Inst::ArrayGet {
+            arr, data: None, ..
+        }
+        | Inst::ArraySet {
+            arr, data: None, ..
+        } => Some((arr, false, true)),
+        Inst::ArrayFetch {
+            arr,
+            len: None,
+            data: None,
+            ..
+        } => Some((arr, true, true)),
         _ => None,
     }
 }
@@ -409,59 +421,26 @@ impl Function {
         }
         for (i, j, len, data) in rewrites {
             let inst = &mut self.blocks[i as usize].insts[j as usize];
-            let new = match (&*inst, len, data) {
-                (&Inst::ArrayLen { dst, .. }, Some(l), _) => {
-                    renames.insert(dst, l);
+            match inst {
+                Inst::ArrayLen { dst, .. } => {
+                    renames.insert(*dst, len.expect("a group names the fields its ops read"));
                     continue;
                 }
-                (
-                    &Inst::ArrayIndex {
-                        dst,
-                        arr,
-                        index,
-                        site,
-                    },
-                    Some(len),
-                    _,
-                ) => Inst::CachedIndex {
-                    dst,
-                    arr,
-                    len,
-                    index,
-                    site,
-                },
-                (&Inst::ArrayGet { dst, arr, index }, _, Some(data)) => Inst::CachedGet {
-                    dst,
-                    arr,
-                    data,
-                    index,
-                },
-                (&Inst::ArraySet { arr, index, val }, _, Some(data)) => Inst::CachedSet {
-                    arr,
-                    data,
-                    index,
-                    val,
-                },
-                (
-                    &Inst::ArrayFetch {
-                        dst,
-                        arr,
-                        index,
-                        site,
-                    },
-                    Some(len),
-                    Some(data),
-                ) => Inst::CachedFetch {
-                    dst,
-                    arr,
-                    len,
-                    data,
-                    index,
-                    site,
-                },
-                _ => unreachable!("a group names only the fields its ops read"),
-            };
-            *inst = new;
+                Inst::ArrayIndex { len: slot, .. } | Inst::ArrayFetch { len: slot, .. } => {
+                    debug_assert!(len.is_some(), "a group names the fields its ops read");
+                    *slot = len;
+                }
+                _ => {}
+            }
+            match inst {
+                Inst::ArrayGet { data: slot, .. }
+                | Inst::ArraySet { data: slot, .. }
+                | Inst::ArrayFetch { data: slot, .. } => {
+                    debug_assert!(data.is_some(), "a group names the fields its ops read");
+                    *slot = data;
+                }
+                _ => {}
+            }
         }
         // Not for an array this function allocated: it is never nil.
         let fresh: FxHashSet<Value> = (self.blocks.iter().flat_map(|b| &b.insts))

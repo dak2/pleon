@@ -2566,12 +2566,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 arr,
                 index,
                 site,
+                len,
+                data,
             } => {
                 let ty = self
                     .unit
                     .ty(self.f.repr(*dst))
                     .ok_or("element without a value")?;
-                let slot = self.element_slot(*arr, *index, *site)?;
+                let at = self.element_index(*arr, *index, *site, *len)?;
+                let slot = self.slot_of(*arr, *data, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag_slot(v.as_instruction_value())?;
                 self.set(*dst, v);
@@ -2581,75 +2584,38 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 arr,
                 index,
                 site,
+                len,
             } => {
-                let at = self.element_index(*arr, *index, *site)?;
+                let at = self.element_index(*arr, *index, *site, *len)?;
                 self.set(*dst, at);
             }
-            Inst::ArrayGet { dst, arr, index } => {
-                let ty = self
-                    .unit
-                    .ty(self.f.repr(*dst))
-                    .ok_or("element without a value")?;
-                let at = self.int(*index)?;
-                let slot = self.slot_at(*arr, at)?;
-                let v = self.b().build_load(ty, slot, "").map_err(err)?;
-                self.tag_slot(v.as_instruction_value())?;
-                self.set(*dst, v);
-            }
-            Inst::ArraySet { arr, index, val } => {
-                let at = self.int(*index)?;
-                let slot = self.slot_at(*arr, at)?;
-                let v = self.get(*val)?;
-                let store = self.b().build_store(slot, v).map_err(err)?;
-                self.tag_slot(Some(store))?;
-            }
-            Inst::CachedGet {
-                dst, data, index, ..
-            } => {
-                let ty = self
-                    .unit
-                    .ty(self.f.repr(*dst))
-                    .ok_or("element without a value")?;
-                let slot = self.cached_slot(*data, self.int(*index)?)?;
-                let v = self.b().build_load(ty, slot, "").map_err(err)?;
-                self.tag_slot(v.as_instruction_value())?;
-                self.set(*dst, v);
-            }
-            Inst::CachedSet {
-                data, index, val, ..
-            } => {
-                let slot = self.cached_slot(*data, self.int(*index)?)?;
-                let v = self.get(*val)?;
-                let store = self.b().build_store(slot, v).map_err(err)?;
-                self.tag_slot(Some(store))?;
-            }
-            Inst::CachedFetch {
+            Inst::ArrayGet {
                 dst,
-                len,
+                arr,
+                index,
                 data,
-                index,
-                site,
-                ..
             } => {
                 let ty = self
                     .unit
                     .ty(self.f.repr(*dst))
                     .ok_or("element without a value")?;
-                let at = self.index_in(self.int(*len)?, *index, *site)?;
-                let slot = self.cached_slot(*data, at)?;
+                let at = self.int(*index)?;
+                let slot = self.slot_of(*arr, *data, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag_slot(v.as_instruction_value())?;
                 self.set(*dst, v);
             }
-            Inst::CachedIndex {
-                dst,
-                len,
+            Inst::ArraySet {
+                arr,
                 index,
-                site,
-                ..
+                val,
+                data,
             } => {
-                let at = self.index_in(self.int(*len)?, *index, *site)?;
-                self.set(*dst, at);
+                let at = self.int(*index)?;
+                let slot = self.slot_of(*arr, *data, at)?;
+                let v = self.get(*val)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag_slot(Some(store))?;
             }
             Inst::ArrayData { dst, arr } => {
                 let arr = match self.f.nil_safe.contains(dst) {
@@ -3123,9 +3089,16 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(pick.into_pointer_value())
     }
 
-    fn cached_slot(&self, data: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
-        let data = self.get(data)?.into_pointer_value();
-        self.slot_in(data, at)
+    fn slot_of(
+        &self,
+        arr: Value,
+        data: Option<Value>,
+        at: IntValue<'ctx>,
+    ) -> Result<PointerValue<'ctx>, String> {
+        match data {
+            Some(data) => self.slot_in(self.get(data)?.into_pointer_value(), at),
+            None => self.slot_at(arr, at),
+        }
     }
 
     fn entry_word(&self, entry: Value, word: u32) -> Result<PointerValue<'ctx>, String> {
@@ -3489,23 +3462,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     // Not a runtime call per `fetch`: an index inside the array is two
     // compares and a load; only a miss leaves the inline path, to raise.
-    fn element_slot(
-        &mut self,
-        arr: Value,
-        index: Value,
-        site: SiteId,
-    ) -> Result<PointerValue<'ctx>, String> {
-        let at = self.element_index(arr, index, site)?;
-        self.slot_at(arr, at)
-    }
-
     fn element_index(
         &mut self,
         arr: Value,
         index: Value,
         site: SiteId,
+        len: Option<Value>,
     ) -> Result<IntValue<'ctx>, String> {
-        let len = self.array_field(arr, offset_of!(RArray, len))?;
+        let len = match len {
+            Some(len) => self.int(len)?,
+            None => self.array_field(arr, offset_of!(RArray, len))?,
+        };
         self.index_in(len, index, site)
     }
 
