@@ -2541,6 +2541,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let store = self.b().build_store(slot, v).map_err(err)?;
                 self.mark_invariant(Some(store))?;
             }
+            Inst::ArrayLen { dst, arr } if self.f.nil_safe.contains(dst) => {
+                let arr = self.non_nil_array(*arr)?;
+                let at = self.field_ptr(arr, offset_of!(RArray, len))?;
+                let i64t = self.unit.ctx.i64_type();
+                let load = self.b().build_load(i64t, at, "").map_err(err)?;
+                self.tag(load.as_instruction_value(), self.unit.tbaa.len)?;
+                self.non_negative(load.into_int_value());
+                self.set(*dst, load);
+            }
             Inst::ArrayLen { dst, arr } => {
                 let len = self.array_field(*arr, offset_of!(RArray, len))?;
                 self.set(*dst, len);
@@ -2594,8 +2603,59 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let store = self.b().build_store(slot, v).map_err(err)?;
                 self.tag_slot(Some(store))?;
             }
+            Inst::CachedGet {
+                dst, data, index, ..
+            } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("element without a value")?;
+                let slot = self.cached_slot(*data, self.int(*index)?)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.tag_slot(v.as_instruction_value())?;
+                self.set(*dst, v);
+            }
+            Inst::CachedSet {
+                data, index, val, ..
+            } => {
+                let slot = self.cached_slot(*data, self.int(*index)?)?;
+                let v = self.get(*val)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag_slot(Some(store))?;
+            }
+            Inst::CachedFetch {
+                dst,
+                len,
+                data,
+                index,
+                site,
+                ..
+            } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("element without a value")?;
+                let at = self.index_in(self.int(*len)?, *index, *site)?;
+                let slot = self.cached_slot(*data, at)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.tag_slot(v.as_instruction_value())?;
+                self.set(*dst, v);
+            }
+            Inst::CachedIndex {
+                dst,
+                len,
+                index,
+                site,
+                ..
+            } => {
+                let at = self.index_in(self.int(*len)?, *index, *site)?;
+                self.set(*dst, at);
+            }
             Inst::ArrayData { dst, arr } => {
-                let arr = self.get(*arr)?.into_pointer_value();
+                let arr = match self.f.nil_safe.contains(dst) {
+                    true => self.non_nil_array(*arr)?,
+                    false => self.get(*arr)?.into_pointer_value(),
+                };
                 let data = self.data_ptr(arr)?;
                 self.set(*dst, data);
             }
@@ -3036,6 +3096,38 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(load.into_pointer_value())
     }
 
+    fn non_nil_array(&self, arr: Value) -> Result<PointerValue<'ctx>, String> {
+        let arr = self.get(arr)?.into_pointer_value();
+        let ctx = self.unit.ctx;
+        let name = "pleon.nil_array";
+        let empty = match self.unit.module.get_global(name) {
+            Some(g) => g,
+            None => {
+                let ty = ctx
+                    .i64_type()
+                    .array_type(size_of::<RArray>().div_ceil(8) as u32);
+                let g = self.unit.module.add_global(ty, None, name);
+                g.set_initializer(&ty.const_zero());
+                g.set_constant(true);
+                g.set_alignment(8);
+                g.set_unnamed_addr(true);
+                g.set_linkage(Linkage::Internal);
+                g
+            }
+        };
+        let is_nil = self.b().build_is_null(arr, "").map_err(err)?;
+        let pick = self
+            .b()
+            .build_select(is_nil, empty.as_pointer_value(), arr, "")
+            .map_err(err)?;
+        Ok(pick.into_pointer_value())
+    }
+
+    fn cached_slot(&self, data: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
+        let data = self.get(data)?.into_pointer_value();
+        self.slot_in(data, at)
+    }
+
     fn entry_word(&self, entry: Value, word: u32) -> Result<PointerValue<'ctx>, String> {
         let entry = self.get(entry)?.into_pointer_value();
         let i64t = self.unit.ctx.i64_type();
@@ -3047,6 +3139,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn slot_at(&self, arr: Value, at: IntValue<'ctx>) -> Result<PointerValue<'ctx>, String> {
         let arr = self.get(arr)?.into_pointer_value();
         let ptr = self.data_ptr(arr)?;
+        self.slot_in(ptr, at)
+    }
+
+    fn slot_in(
+        &self,
+        ptr: PointerValue<'ctx>,
+        at: IntValue<'ctx>,
+    ) -> Result<PointerValue<'ctx>, String> {
         const _: () = assert!(ELEM_SLOT == size_of::<i64>());
         let slot = self.unit.ctx.i64_type();
         // SAFETY: callers pass an index below the length.
@@ -3406,6 +3506,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         site: SiteId,
     ) -> Result<IntValue<'ctx>, String> {
         let len = self.array_field(arr, offset_of!(RArray, len))?;
+        self.index_in(len, index, site)
+    }
+
+    fn index_in(
+        &mut self,
+        len: IntValue<'ctx>,
+        index: Value,
+        site: SiteId,
+    ) -> Result<IntValue<'ctx>, String> {
         let index_v = self.int(index)?;
         let entry = self.b().get_insert_block().ok_or("no insert block")?;
         let ctx = self.unit.ctx;
