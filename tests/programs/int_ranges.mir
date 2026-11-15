@@ -94,7 +94,7 @@ b5:
   v27 = iand v26, v25
   v28 = const 0
   v29 = icmp.ne v27, v28
-  br v29, b7, b8
+  jump b7
 b6:
   ret v5
 b7:
@@ -103,7 +103,7 @@ b7:
   v34 = const 1
   v35 = ixor v33, v34
   v36 = isar v32, v34
-  v37 = imul.ovf v36, v35 else b8
+  v37 = imul.nsw v36, v35 nuw
   v38 = ior v37, v34
   v39 = retag v38 fixnum
   v40 = const true
@@ -126,14 +126,14 @@ b9(v30: Tagged, v31: I8):
   v53 = icmp.ne v51, v52
   v54 = const false
   v55 = select v53, v31, v54
-  br v55, b10, b11
+  jump b10
 b10:
   v58 = retag v30
   v59 = retag v48
   v60 = const 1
   v61 = ixor v59, v60
-  v62 = iadd.ovf v58, v61 else b11
-  v63 = retag v62
+  v62 = iadd.nsw v58, v61 nuw
+  v63 = retag v62 fixnum
   v64 = const true
   jump b12(v63, v64)
 b11:
@@ -179,11 +179,11 @@ b17:
   v92 = icmp.ne v90, v91
   v93 = const false
   v94 = select v92, v57, v93
-  br v94, b18, b19
+  jump b18
 b18:
   v97 = unbox.int v56
   v98 = unbox.int v72
-  v99 = imod.floor v97, v98
+  v99 = imod.floor v97, v98 plain
   v100 = box.int v99 fixnum
   v101 = const true
   jump b20(v100, v101)
@@ -289,7 +289,7 @@ b7:
   v34 = const 1
   v35 = ixor v33, v34
   v36 = isar v32, v34
-  v37 = imul.ovf v36, v35 else b8
+  v37 = imul.nsw v36, v35 nuw
   v38 = ior v37, v34
   v39 = retag v38 fixnum
   v40 = const true
@@ -310,14 +310,14 @@ b9(v30: Tagged, v31: I8):
   v51 = icmp.ne v49, v50
   v52 = const false
   v53 = select v51, v31, v52
-  br v53, b10, b11
+  jump b10
 b10:
   v56 = retag v5
   v57 = retag v30
   v58 = const 1
   v59 = ixor v57, v58
-  v60 = iadd.ovf v56, v59 else b11
-  v61 = retag v60
+  v60 = iadd.nsw v56, v59 nuw
+  v61 = retag v60 fixnum
   v62 = const true
   jump b12(v61, v62)
 b11:

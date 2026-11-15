@@ -74,7 +74,7 @@ b7:
   v35 = const 1
   v36 = ixor v34, v35
   v37 = isar v33, v35
-  v38 = imul.ovf v37, v36 else b8
+  v38 = imul.nsw v37, v36 nuw
   v39 = ior v38, v35
   v40 = retag v39 fixnum
   v41 = const true

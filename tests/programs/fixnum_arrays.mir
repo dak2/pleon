@@ -306,7 +306,7 @@ b40:
 b41:
   v190 = const 0
   v191 = icmp.slt v181, v190
-  br v191, b42, b43
+  jump b43
 b42:
   v192 = iadd.nsw v181, v187
   v193 = icmp.ult v192, v187
@@ -614,7 +614,7 @@ b32:
 b33:
   v114 = const 0
   v115 = icmp.slt v105, v114
-  br v115, b34, b35
+  jump b35
 b34:
   v116 = iadd.nsw v105, v111
   v117 = icmp.ult v116, v111

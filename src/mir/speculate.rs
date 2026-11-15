@@ -156,6 +156,14 @@ fn reachable_slow(f: &Function, order: &[u32]) -> Vec<u32> {
     slow
 }
 
+fn has_slow_path(f: &Function) -> bool {
+    f.reverse_postorder().into_iter().any(|b| {
+        f.int_slow.contains(&BlockId(b))
+            || (f.blocks[b as usize].insts.iter())
+                .any(|i| i.overflow_target().is_some() || matches!(i, Inst::SlowMark))
+    })
+}
+
 fn plain(r: Repr) -> bool {
     matches!(
         r,
@@ -1119,6 +1127,7 @@ fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
         }
     }
     let mut slow_of: Vec<Option<FuncId>> = vec![None; n0];
+    let mut slow_path: Vec<Option<bool>> = vec![None; n0];
     let mut callees: Vec<u32> = Vec::new();
     while let Some(i) = work.pop() {
         callees.clear();
@@ -1130,6 +1139,7 @@ fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
         ));
         for &g in &callees {
             let g = g as usize;
+            // Not a copy of a callee with no slow path: it would equal the original.
             // Not copies of self-recursive or exported callees: LLVM never inlines the
             // first, and the last-call-to-static bonus needs local linkage.
             if funcs[g].external
@@ -1138,6 +1148,9 @@ fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
                 || self_recursive[g]
                 || slow_of[g].is_some()
                 || exported.contains(&funcs[g].name)
+                || funcs[g].handoff.is_none()
+                    && funcs[g].slow_checks.is_empty()
+                    && !*slow_path[g].get_or_insert_with(|| has_slow_path(&funcs[g]))
             {
                 continue;
             }

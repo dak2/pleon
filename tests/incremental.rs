@@ -233,3 +233,17 @@ fn a_tampered_object_is_rebuilt() {
     assert_eq!(p.build(), ["a.rb"]);
     p.assert_matches_clean_build("2\n1\n");
 }
+
+#[test]
+fn a_new_in_another_unit_that_widens_an_ivar_rebuilds_its_class() {
+    let p = Project::new("ivar", true);
+    p.edit("main.rb", "puts c.value\n", "puts c.value\nputs c.double\n");
+    p.build();
+    p.edit(
+        "main.rb",
+        "Counter.new(1)",
+        "Counter.new(4611686018427387903)",
+    );
+    assert_eq!(p.build(), ["a.rb", "main.rb"]);
+    p.assert_matches_clean_build("4611686018427387904\n9223372036854775806\n1\n");
+}

@@ -183,7 +183,7 @@ b20(v65: I64):
   v71 = array.len v0
   v72 = const 0
   v73 = icmp.slt v65, v72
-  br v73, b21, b22
+  jump b22
 b21:
   v74 = iadd.nsw v65, v71
   jump b23(v74)
@@ -305,7 +305,7 @@ b9(v28: I64):
   v34 = array.len v0
   v35 = const 0
   v36 = icmp.slt v28, v35
-  br v36, b10, b11
+  jump b11
 b10:
   v37 = iadd.nsw v28, v34
   jump b12(v37)

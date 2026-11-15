@@ -39,7 +39,7 @@ b0:
   v22 = const 7
   v23 = retag v22 fixnum
   v24 = const 24
-  v25 = const 88
+  v25 = const 99
   v26 = const class [0]
   v27 = call.runtime alloc(v24, v25, v26)
   site.set s7
@@ -49,7 +49,7 @@ b0:
   v29 = const 5
   v30 = retag v29 fixnum
   v31 = const 24
-  v32 = const 89
+  v32 = const 100
   v33 = const class [0]
   v34 = call.runtime alloc(v31, v32, v33)
   site.set s8
@@ -57,7 +57,7 @@ b0:
   v35 = call f8(v34)
   call.runtime puts_str(v35)
   v36 = const 16
-  v37 = const 87
+  v37 = const 98
   v38 = const class []
   v39 = call.runtime alloc(v36, v37, v38)
   site.set s9
@@ -1687,7 +1687,7 @@ b3(v10: Tagged, v11: I8):
 }
 fn pat_kind {
 b0(v0: Ptr):
-  v1 = is.class v0, 88
+  v1 = is.class v0, 99
   br v1, b1, b2
 b1:
   v2 = const "square "
@@ -1702,7 +1702,7 @@ b1:
 b2:
   jump b3
 b3:
-  v7 = is.class v0, 89
+  v7 = is.class v0, 100
   br v7, b4, b5
 b4:
   v8 = const "circle "

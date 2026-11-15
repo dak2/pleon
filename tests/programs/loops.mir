@@ -168,7 +168,7 @@ b25:
   v117 = const 1
   v118 = ixor v116, v117
   v119 = isar v115, v117
-  v120 = imul.ovf v119, v118 else b26
+  v120 = imul.nsw v119, v118 nuw
   v121 = ior v120, v117
   v122 = retag v121 fixnum
   v123 = const true
@@ -189,14 +189,14 @@ b27(v113: Tagged, v114: I8):
   v134 = icmp.ne v132, v133
   v135 = const false
   v136 = select v134, v114, v135
-  br v136, b28, b29
+  jump b28
 b28:
   v139 = retag v90
   v140 = retag v113
   v141 = const 1
   v142 = ixor v140, v141
-  v143 = iadd.ovf v139, v142 else b29
-  v144 = retag v143
+  v143 = iadd.nsw v139, v142 nuw
+  v144 = retag v143 fixnum
   v145 = const true
   jump b30(v144, v145)
 b29:
@@ -266,7 +266,7 @@ b37(v202: Tagged):
   v209 = iand v208, v207
   v210 = const 0
   v211 = icmp.ne v209, v210
-  br v211, b38, b39
+  jump b38
 b38:
   v213 = retag v202
   v214 = retag v204
@@ -289,7 +289,7 @@ b41:
   v225 = iand v224, v223
   v226 = const 0
   v227 = icmp.ne v225, v226
-  br v227, b43, b44
+  jump b43
 b42:
   call.runtime puts_int_tagged(v202)
   ret
@@ -299,7 +299,7 @@ b43:
   v232 = const 1
   v233 = ixor v231, v232
   v234 = isar v230, v232
-  v235 = imul.ovf v234, v233 else b44
+  v235 = imul.nsw v234, v233 nuw
   v236 = ior v235, v232
   v237 = retag v236 fixnum
   v238 = const true

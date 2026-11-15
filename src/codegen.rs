@@ -2580,6 +2580,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let slot = self.ivar_slot(*obj, *offset)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag(v.as_instruction_value(), self.unit.tbaa.ivar(ctx, *offset))?;
+                self.narrow_known(*dst, v.as_instruction_value())?;
                 self.set(*dst, v);
             }
             Inst::IvarSet { obj, offset, val } => {
@@ -2732,6 +2733,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .ok_or_else(|| format!("call to missing function f{}", func.0))?;
                 let call = self.call(f, *dst, args)?;
                 // Not merged with an equal call: each keeps its own site.
+                if let Some(d) = dst {
+                    let value = call.try_as_basic_value().basic();
+                    self.narrow_known(*d, value.and_then(|v| v.as_instruction_value()))?;
+                }
                 call.add_attribute(AttributeLoc::Function, self.unit.nomerge);
             }
             Inst::CallVtable { dst, slot, args } => self.call_vtable(*dst, *slot, args)?,
@@ -3942,6 +3947,34 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             self.set(d, v);
         }
         Ok(call)
+    }
+
+    fn narrow_known(&self, dst: Value, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
+        let (Some(&(lo, hi)), Some(inst)) = (self.f.known.get(&dst), inst) else {
+            return Ok(());
+        };
+        if self.f.repr(dst) != Repr::Tagged {
+            return Ok(());
+        }
+        let (Some(lo), Some(hi)) = (
+            lo.checked_mul(2).and_then(|l| l.checked_add(1)),
+            hi.checked_mul(2).and_then(|h| h.checked_add(2)),
+        ) else {
+            return Ok(());
+        };
+        let ctx = self.unit.ctx;
+        let ty = ctx.i64_type();
+        let range = ctx.metadata_node(&[
+            ty.const_int(lo as u64, true).into(),
+            ty.const_int(hi as u64, true).into(),
+        ]);
+        inst.set_metadata(range, ctx.get_kind_id("range"))
+            .map_err(err)?;
+        if inst.get_opcode() == InstructionOpcode::Load {
+            inst.set_metadata(self.unit.invariant_load.1, ctx.get_kind_id("noundef"))
+                .map_err(err)?;
+        }
+        Ok(())
     }
 
     fn narrow_result(&self, func: RuntimeFn, call: CallSiteValue<'ctx>) -> Result<(), String> {

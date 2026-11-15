@@ -42,7 +42,7 @@ b6:
   v22 = const 1
   v23 = ixor v21, v22
   v24 = isar v20, v22
-  v25 = imul.ovf v24, v23 else b7
+  v25 = imul.nsw v24, v23 nuw
   v26 = ior v25, v22
   v27 = retag v26 fixnum
   v28 = const true
@@ -190,7 +190,7 @@ b28:
 b29(v109: I64):
   v115 = const 0
   v116 = icmp.slt v109, v115
-  br v116, b30, b31
+  jump b31
 b30:
   v117 = const s5
   call.runtime negative_size(v117)

@@ -1,0 +1,541 @@
+fn main {
+b0:
+  v0 = const "4611686018427387903"
+  v1 = call.runtime str_lit(v0)
+  v2 = call.runtime str_to_i_tagged(v1)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 24
+  v6 = const 45
+  v7 = const class [0]
+  v8 = call.runtime alloc(v5, v6, v7)
+  site.set s0
+  call f1(v8, v4)
+  site.set s1
+  call f2(v8, v2)
+  site.set s2
+  v9 = call f3(v8)
+  call.runtime puts_int_tagged(v9)
+  site.set s3
+  v10 = call f4(v8)
+  call.runtime puts_int_tagged(v10)
+  v11 = const 3
+  v12 = retag v11 fixnum
+  v13 = const 24
+  v14 = const 46
+  v15 = const class [0]
+  v16 = call.runtime alloc(v13, v14, v15)
+  site.set s4
+  call f5(v16, v12)
+  site.set s5
+  v17 = call f6(v16)
+  call.runtime puts_int_tagged(v17)
+  site.set s6
+  v18 = call f7(v16)
+  call.runtime puts_int_tagged(v18)
+  v19 = const 3
+  v20 = retag v19 fixnum
+  v21 = const 24
+  v22 = const 47
+  v23 = const class [0]
+  v24 = call.runtime alloc(v21, v22, v23)
+  site.set s7
+  call f8(v24, v20)
+  site.set s8
+  v25 = call f9(v24)
+  call.runtime puts_int_tagged(v25)
+  site.set s9
+  v26 = call f10(v24)
+  call.runtime puts_int_tagged(v26)
+  v27 = const 3
+  v28 = retag v27 fixnum
+  v29 = const 24
+  v30 = const 49
+  v31 = const class [0]
+  v32 = call.runtime alloc(v29, v30, v31)
+  site.set s10
+  call f11(v32, v28)
+  site.set s11
+  v33 = call f13(v32)
+  site.set s12
+  v34 = call f12(v32)
+  call.runtime puts_int_tagged(v34)
+  v35 = const 3
+  v36 = retag v35 fixnum
+  v37 = const 24
+  v38 = const 50
+  v39 = const class [0]
+  v40 = call.runtime alloc(v37, v38, v39)
+  site.set s13
+  call f14(v40, v36)
+  site.set s14
+  v41 = call f15(v40)
+  call.runtime puts_int_tagged(v41)
+  v42 = const 1
+  v43 = const 5
+  v44 = call.runtime array_new(v42, v43)
+  array.init v44, 0, v2
+  v45 = array.len v44
+  v46 = const 4
+  v47 = call.runtime array_with_capacity(v45, v46)
+  v48 = const 0
+  jump b1(v48)
+b1(v49: I64):
+  v50 = array.len v44
+  v51 = icmp.slt v49, v50
+  br v51, b2, b3
+b2:
+  v52 = array.get v44, v49
+  v53 = const 24
+  v54 = const 50
+  v55 = const class [0]
+  v56 = call.runtime alloc(v53, v54, v55)
+  site.set s15
+  call f14(v56, v52)
+  array.push v47, v56
+  v57 = const 1
+  v58 = iadd.nsw v49, v57 nuw
+  jump b1(v58)
+b3:
+  v59 = const 1
+  v60 = retag v59 fixnum
+  v61 = const 0
+  v62 = array.len v47
+  v63 = icmp.ult v61, v62
+  br v63, b4(v61), b5
+b4(v64: I64):
+  v72 = array.get v47, v64
+  site.set s17
+  v73 = call f15(v72)
+  call.runtime puts_int_tagged(v73)
+  v74 = const 24
+  v75 = const 7
+  v76 = const class []
+  v77 = call.runtime alloc(v74, v75, v76)
+  v78 = const f17
+  closure.set v77, 16, v78
+  v79 = closure.get v77, 16
+  site.set s18
+  v80 = call.indirect v79(v77, v2)
+  v81 = call f15(v80)
+  call.runtime puts_int_tagged(v81)
+  ret
+b5:
+  v65 = const 0
+  v66 = isub.wrap v65, v62
+  v67 = isub.wrap v61, v66
+  v68 = icmp.ult v67, v62
+  br v68, b4(v67), b6
+b6:
+  v69 = const 11
+  v70 = const "undefined method 'inc' for nil"
+  v71 = const s17
+  call.runtime raise_kind(v69, v70, v71)
+  unreachable
+s0: tests/programs/fixnum_ivars_unsafe.rb:78 <main>
+s1: tests/programs/fixnum_ivars_unsafe.rb:79 <main>
+s2: tests/programs/fixnum_ivars_unsafe.rb:80 <main>
+s3: tests/programs/fixnum_ivars_unsafe.rb:81 <main>
+s4: tests/programs/fixnum_ivars_unsafe.rb:82 <main>
+s5: tests/programs/fixnum_ivars_unsafe.rb:83 <main>
+s6: tests/programs/fixnum_ivars_unsafe.rb:84 <main>
+s7: tests/programs/fixnum_ivars_unsafe.rb:85 <main>
+s8: tests/programs/fixnum_ivars_unsafe.rb:86 <main>
+s9: tests/programs/fixnum_ivars_unsafe.rb:87 <main>
+s10: tests/programs/fixnum_ivars_unsafe.rb:88 <main>
+s11: tests/programs/fixnum_ivars_unsafe.rb:89 <main>
+s12: tests/programs/fixnum_ivars_unsafe.rb:90 <main>
+s13: tests/programs/fixnum_ivars_unsafe.rb:91 <main>
+s14: tests/programs/fixnum_ivars_unsafe.rb:92 <main>
+s15: tests/programs/fixnum_ivars_unsafe.rb:93 block in <main> < tests/programs/fixnum_ivars_unsafe.rb:93 Array#map < tests/programs/fixnum_ivars_unsafe.rb:93 <main>
+s16: tests/programs/fixnum_ivars_unsafe.rb:94 Array#[] < tests/programs/fixnum_ivars_unsafe.rb:94 <main>
+s17: tests/programs/fixnum_ivars_unsafe.rb:94 <main>
+s18: tests/programs/fixnum_ivars_unsafe.rb:96 <main>
+}
+fn FiReinit#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn FiReinit#reset {
+b0(v0: Ptr, v1: Tagged):
+  site.set s0
+  call f1(v0, v1)
+  ret
+s0: tests/programs/fixnum_ivars_unsafe.rb:9 FiReinit#reset
+}
+fn FiReinit#sq {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = ivar.get v0, 16
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b4
+b2:
+  v21 = call.runtime int_mul(v1, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v19
+b5:
+  ret v21
+}
+fn FiReinit#inc {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn FiBlockParam#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  v2 = const 9223372036854775807
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v3
+  v7 = const 0
+  jump b1(v7)
+b1(v8: I64):
+  v9 = array.len v6
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
+b2:
+  v11 = array.get v6, v8 fixnum
+  ivar.set v0, 16, v11
+  v12 = const 1
+  v13 = iadd.nsw v8, v12 nuw
+  jump b1(v13)
+b3:
+  ret
+}
+fn FiBlockParam#sq {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = ivar.get v0, 16
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b4
+b2:
+  v21 = call.runtime int_mul(v1, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v19
+b5:
+  ret v21
+}
+fn FiBlockParam#inc {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn FiLambdaParam#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  v2 = const 32
+  v3 = const 7
+  v4 = const class [1]
+  v5 = call.runtime alloc(v2, v3, v4)
+  v6 = const f16
+  closure.set v5, 16, v6
+  closure.set v5, 24, v0
+  v7 = const 9223372036854775807
+  v8 = retag v7 fixnum
+  v9 = closure.get v5, 16
+  site.set s0
+  v10 = call.indirect v9(v5, v8)
+  ret
+s0: tests/programs/fixnum_ivars_unsafe.rb:40 FiLambdaParam#initialize
+}
+fn FiLambdaParam#sq {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = ivar.get v0, 16
+  v3 = const 1
+  v4 = retag v1
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b4
+b2:
+  v21 = call.runtime int_mul(v1, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v19
+b5:
+  ret v21
+}
+fn FiLambdaParam#inc {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn FiParent#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn FiParent#inc {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn FiChild#bump {
+b0(v0: Ptr):
+  v1 = const 9223372036854775807
+  v2 = retag v1 fixnum
+  ivar.set v0, 16, v2
+  ret v2
+}
+fn FiBlockNew#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn FiBlockNew#inc {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr, v2: Tagged):
+  v1 = closure.get v0, 24
+  ivar.set v1, 16, v2
+  ret v2
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 24
+  v3 = const 50
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f14(v5, v1)
+  ret v5
+s0: tests/programs/fixnum_ivars_unsafe.rb:95 block in <main>
+}

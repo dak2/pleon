@@ -673,6 +673,49 @@ fn promote_keeps_the_overflow_check_of_an_accumulator_with_an_unknown_or_large_b
     }
 }
 
+fn fixnum_ivars_mir() -> &'static str {
+    static MIR: OnceLock<String> = OnceLock::new();
+    MIR.get_or_init(|| promote_mir("fixnum_ivars", "ivars"))
+}
+
+fn ivar_lines<'a>(mir: &'a str, name: &str, needle: &str) -> Vec<&'a str> {
+    (mir_fn(mir, &format!("_PLEON{name}")).lines())
+        .filter(|l| l.contains(needle))
+        .collect()
+}
+
+#[test]
+fn promote_treats_ivars_only_fixnum_literals_reach_as_fixnums() {
+    let mir = fixnum_ivars_mir();
+    for name in ["FiVec.I.length_sq", "FiVec.I.dot"] {
+        let gets = ivar_lines(mir, name, "ivar.get ");
+        assert!(
+            !gets.is_empty() && gets.iter().all(|l| l.ends_with(" fixnum")),
+            "{name}"
+        );
+        assert!(ivar_lines(mir, name, ".ovf ").is_empty(), "{name}");
+    }
+    let step = ivar_lines(mir, "FiCounter.I.increment", "ivar.get ");
+    assert_eq!(
+        step.iter().filter(|l| l.ends_with(" fixnum")).count(),
+        1,
+        "{step:?}"
+    );
+}
+
+#[test]
+fn promote_keeps_ivars_tagged_when_a_write_may_store_more_than_a_fixnum_literal() {
+    let mir = fixnum_ivars_mir();
+    for name in ["FiOpen.I.square", "FiAccessor.I.twice"] {
+        let gets = ivar_lines(mir, name, "ivar.get ");
+        assert!(
+            gets.iter().all(|l| !l.ends_with(" fixnum")),
+            "{name}: {gets:?}"
+        );
+    }
+    assert_eq!(ivar_lines(mir, "FiBig.I.square", ".ovf ").len(), 1);
+}
+
 #[test]
 fn promote_treats_loads_from_a_local_fixnum_array_as_fixnums() {
     let mir = fixnum_arrays_mir();
@@ -1177,6 +1220,42 @@ fn release_drops_objects_nothing_reads() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn release_drops_overflow_checks_an_ivar_reader_range_rules_out() {
+    let dir = std::env::temp_dir().join(format!("pleon-ivar-range-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    let rb = dir.join("scaled.rb");
+    std::fs::write(
+        &rb,
+        "class Acc\n  def initialize\n    @step = 3\n  end\n\n  def bump\n    @step = 5\n  end\n\n  def scaled(i)\n    (i * @step) >> 1\n  end\nend\n\nacc = Acc.new\nacc.bump\ni = 0\ns = 0\nwhile i < 1000\n  s += acc.scaled(i)\n  i += 1\nend\np s\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/scaled.rbs"),
+        "class Acc\n  @step: Integer\n  def initialize: () -> void\n  def bump: () -> void\n  def scaled: (Integer i) -> Integer\nend\n",
+    )
+    .unwrap();
+    let ll = dir.join("scaled.ll");
+    let out = pleon()
+        .args(["build", "--release", "--emit", "llvm-ir", "-o"])
+        .arg(&ll)
+        .arg(&rb)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ir = read(ll);
+    let entry = ir.split_once("define void @\"_PLEONunit").expect("unit").1;
+    let entry = entry.split("\n}").next().unwrap();
+    for needle in [
+        "smul.with.overflow",
+        "pleon_rt_int_mul",
+        "pleon_rt_int_shift",
+    ] {
+        assert!(!entry.contains(needle), "{needle}: {entry}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 // Not in tests/programs: a new class in its shared sig/ renumbers the core
 // classes in every snapshot.
 #[test]
@@ -1202,6 +1281,39 @@ fn record_fields_must_match_their_kind() {
         err.contains("`x`: a `Data` field must be declared as `attr_reader`"),
         "{err}"
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_inlined_callee_ivar_does_not_take_the_callers_fixnum_range() {
+    let dir = std::env::temp_dir().join(format!("pleon-ivar-inline-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    let rb = dir.join("callee_class.rb");
+    std::fs::write(
+        &rb,
+        "class Holder\n  def initialize(b)\n    @b = b\n  end\n\n  def each_b\n    yield @b\n  end\nend\n\n\
+         class User\n  def initialize\n    @a = 1\n  end\n\n  def run(h)\n    r = 0\n    h.each_b { |v| r = v + @a }\n    r\n  end\nend\n\n\
+         n = \"4611686018427387903\".to_i\np User.new.run(Holder.new(n))\np User.new.run(Holder.new(41))\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/callee_class.rbs"),
+        "class Holder\n  @b: Integer\n  def initialize: (Integer b) -> void\n  def each_b: () { (Integer) -> void } -> void\nend\n\n\
+         class User\n  @a: Integer\n  def initialize: () -> void\n  def run: (Holder h) -> Integer\nend\n",
+    )
+    .unwrap();
+    for release in [false, true] {
+        let mut cmd = pleon();
+        cmd.arg("run");
+        if release {
+            cmd.arg("--release");
+        }
+        let out = cmd.arg(&rb).output().unwrap();
+        assert_eq!(
+            (text(&out.stdout), text(&out.stderr)),
+            ("4611686018427387904\n42\n".to_string(), String::new())
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1249,5 +1361,39 @@ fn promote_speculates_a_top_level_def_that_takes_an_array_without_a_loop() {
             mir.contains(&format!("fn _PLEONcont$Object.I.{name} ")),
             "{name}: {mir}"
         );
+    }
+}
+
+#[test]
+fn promote_takes_an_ivar_only_fixnum_literals_reach_as_a_fixnum() {
+    let mir = fixnum_ivars_mir();
+    for (name, checks) in [
+        ("FiVec.I.length_sq", 0),
+        ("FiVec.I.dot", 0),
+        ("FiOpen.I.square", 1),
+        ("FiCounter.I.increment", 1),
+        ("FiAccessor.I.twice", 1),
+        ("FiBig.I.square", 1),
+    ] {
+        let body = mir_fn(mir, &format!("_PLEON{name}"));
+        assert_eq!(body.matches(".ovf").count(), checks, "{name}: {body}");
+    }
+}
+
+#[test]
+fn promote_keeps_the_checks_when_an_ivar_can_be_rewritten() {
+    let mir = promote_mir("fixnum_ivars_unsafe", "unsafe");
+    for name in [
+        "FiReinit.I.sq",
+        "FiReinit.I.inc",
+        "FiBlockParam.I.sq",
+        "FiBlockParam.I.inc",
+        "FiLambdaParam.I.sq",
+        "FiLambdaParam.I.inc",
+        "FiParent.I.inc",
+        "FiBlockNew.I.inc",
+    ] {
+        let body = mir_fn(&mir, &format!("_PLEON{name}"));
+        assert!(body.contains(".ovf"), "{name}: {body}");
     }
 }

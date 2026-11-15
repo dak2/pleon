@@ -15,7 +15,7 @@ use crate::check::{
 };
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
-use crate::types::{MethodDecl, Params, Repr, Ty};
+use crate::types::{ClassId, MethodDecl, Params, Repr, Ty};
 
 mod ranges;
 mod speculate;
@@ -1946,6 +1946,9 @@ pub struct Function {
     pub slow_checks: Vec<SlowCheck>,
     // Not checked here: the entry that calls this body has tested them.
     pub assume_fixnum: Vec<Value>,
+    // Not a guess: whole-program writes bound these loads, so a range
+    // analysis may take them as given.
+    pub known: FxHashMap<Value, (i64, i64)>,
     // Not inlined: it runs only after an Integer leaves the fixnum range.
     pub cont: bool,
     // Not optnone: the rest of a caller's loop runs here after one slow path.
@@ -3756,7 +3759,7 @@ pub fn lower_unit(
                 &checked.table,
                 &unit_cx,
                 method_label(info.class.as_ref().map(|c| &*c.1), &info.name),
-                info.class.is_some(),
+                info.class.as_ref().map(|c| c.0),
                 &info.decl,
                 def,
                 &name,
@@ -3820,7 +3823,7 @@ pub fn lower_unit(
                     table,
                     &unit_cx,
                     method_label(inst.class.as_ref().map(|c| &*c.1), &inst.name),
-                    inst.class.is_some(),
+                    inst.class.as_ref().map(|c| c.0),
                     &inst.decl,
                     def,
                     &name,
@@ -4079,7 +4082,7 @@ fn lower_def<'pr>(
     table: &TypeTable,
     unit: &UnitCx<'_, 'pr>,
     label: Arc<str>,
-    has_class: bool,
+    class: Option<ClassId>,
     decl: &MethodDecl,
     def: &front::Method<'pr>,
     name: &str,
@@ -4093,10 +4096,11 @@ fn lower_def<'pr>(
         outer: Arc::from([]),
     };
     let mut cx = Lower::new(table, unit, scope, f);
-    if has_class {
+    if class.is_some() {
         let v = cx.f.new_value(Repr::Ptr);
         cx.f.push_param(BlockId(0), v);
         cx.self_val = Some(v);
+        cx.self_class = class;
     }
     let vals: SmallVec<[Option<Value>; 4]> = (sig.params.iter())
         .map(|ty| ty.value_repr().map(|r| cx.f.param(r)))
@@ -4514,6 +4518,7 @@ struct Frame<'a, 'pr> {
     outer_ctx: Option<usize>,
     outer_index: FxHashMap<Box<[u8]>, usize>,
     outer_self: Option<Value>,
+    outer_self_class: Option<ClassId>,
     outer_scope: Scope,
     base: usize,
     ret: Option<Repr>,
@@ -4597,6 +4602,7 @@ struct Handler<'pr> {
 struct HandlerScope {
     index: FxHashMap<Box<[u8]>, usize>,
     self_val: Option<Value>,
+    self_class: Option<ClassId>,
     ctx: Option<usize>,
     scope: Scope,
 }
@@ -4774,6 +4780,7 @@ struct Lower<'a, 'pr> {
     vars: Vec<Var>,
     live: bool,
     self_val: Option<Value>,
+    self_class: Option<ClassId>,
     range_pointers: Arc<[u32]>,
     rescue: bool,
     handlers: Vec<Handler<'pr>>,
@@ -4836,6 +4843,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             vars: Vec::new(),
             live: true,
             self_val: None,
+            self_class: None,
             range_pointers: Arc::from([0, 1, 2]),
             rescue: unit.rescue,
             handlers: Vec::new(),
@@ -4889,7 +4897,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             (false, Some(_)) => {
                 let offset = offset.expect("an ivar with a value has a slot");
-                Some(self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset }))
+                let v = self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
+                self.know_ivar(info.class.as_ref().map(|c| c.0), offset, v);
+                Some(v)
             }
         };
         self.finish(v);
@@ -5113,11 +5123,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let scope = inner[0].scope.as_ref().expect("an ensure keeps its scope");
             let index = std::mem::replace(&mut self.index, scope.index.clone());
             let self_val = std::mem::replace(&mut self.self_val, scope.self_val);
+            let self_class = std::mem::replace(&mut self.self_class, scope.self_class);
             let ctx = std::mem::replace(&mut self.ctx, scope.ctx);
             let outer = std::mem::replace(&mut self.scope, scope.scope.clone());
             self.statements(body);
             self.index = index;
             self.self_val = self_val;
+            self.self_class = self_class;
             self.ctx = ctx;
             self.scope = outer;
             self.handlers.extend(inner);
@@ -5178,6 +5190,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let scope = matches!(ensure, Some(Ensure::Node(_))).then(|| HandlerScope {
             index: self.index.clone(),
             self_val: self.self_val,
+            self_class: self.self_class,
             ctx: self.ctx,
             scope: self.scope.clone(),
         });
@@ -6733,6 +6746,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             outer_ctx: self.ctx,
             outer_index: std::mem::take(&mut self.index),
             outer_self: std::mem::replace(&mut self.self_val, callee_self),
+            outer_self_class: std::mem::replace(
+                &mut self.self_class,
+                info.class.as_ref().map(|c| c.0),
+            ),
             outer_scope,
             base: self.vars.len(),
             ret: decl.sig.ret.value_repr(),
@@ -6773,6 +6790,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         self.index = frame.outer_index;
         self.self_val = frame.outer_self;
+        self.self_class = frame.outer_self_class;
         self.scope = frame.outer_scope;
         let sink = self.sinks.pop().expect("pushed above");
         let (decl, ty) = (&decl.sig.ret, self.ty(call));
@@ -6911,8 +6929,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let base = frame.outer_scope.clone();
         let outer_index = std::mem::take(&mut frame.outer_index);
         let outer_self = frame.outer_self;
+        let outer_self_class = frame.outer_self_class;
         let callee_index = std::mem::replace(&mut self.index, outer_index);
         let callee_self = std::mem::replace(&mut self.self_val, outer_self);
+        let callee_self_class = std::mem::replace(&mut self.self_class, outer_self_class);
         let callee_table = std::mem::replace(&mut self.table, frame.outer_table);
         self.ctx = outer_ctx;
         let scope = base.block(self.frames(self.src.line(self.at.offset)).into());
@@ -6922,6 +6942,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         frame.block = Some(block);
         frame.outer_index = std::mem::replace(&mut self.index, callee_index);
         frame.outer_self = std::mem::replace(&mut self.self_val, callee_self);
+        frame.outer_self_class = std::mem::replace(&mut self.self_class, callee_self_class);
         self.ctx = callee_ctx;
         v
     }
@@ -8288,7 +8309,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
         let offset = *self.table.ivars.get(&NodeId::of(node))?;
         let obj = self.self_val.expect("checked ivar inside a class");
-        Some(self.slot_value(self.ty(node), |dst| Inst::IvarGet { dst, obj, offset }))
+        let v = self.slot_value(self.ty(node), |dst| Inst::IvarGet { dst, obj, offset });
+        self.know_ivar(self.self_class, offset, v);
+        Some(v)
+    }
+
+    fn know_ivar(&mut self, class: Option<ClassId>, offset: u32, v: Value) {
+        if let Some(c) = class
+            && let Some(&range) = self.shared.fixnum_ivars.get(&(c, offset))
+            && self.f.repr(v) == Repr::Tagged
+        {
+            self.f.known.insert(v, range);
+        }
     }
 
     // Not the ivar's type: `ty` is the value's, so a tuple value is boxed.
@@ -8344,6 +8376,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         operands: &[Value],
     ) -> Option<Value> {
         let dst = ret.value_repr().map(|r| self.f.new_value(r));
+        if let (None, Some(d), Some(i)) = (slot, dst, method.def_index())
+            && let DefKind::Reader(Some(offset)) = self.shared.defs[i].kind
+        {
+            self.know_ivar(self.shared.defs[i].class.as_ref().map(|c| c.0), offset, d);
+        }
         let args = operands.iter().copied().collect();
         self.push(match slot {
             Some(slot) => Inst::CallVtable { dst, slot, args },

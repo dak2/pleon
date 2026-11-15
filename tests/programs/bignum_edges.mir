@@ -998,7 +998,7 @@ b115:
   v816 = const 1
   v817 = ixor v815, v816
   v818 = isar v814, v816
-  v819 = imul.ovf v818, v817 else b116
+  v819 = imul.nsw v818, v817
   v820 = ior v819, v816
   v821 = retag v820 fixnum
   v822 = const true
