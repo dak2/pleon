@@ -745,7 +745,7 @@ b21(v106: Tagged, v107: I8):
 b22:
   v134 = unbox.int v0
   v135 = unbox.int v124
-  v136 = ishr.ovf v134, v135 else b23
+  v136 = isar v134, v135
   v137 = box.int v136 fixnum
   v138 = const true
   jump b24(v137, v138)

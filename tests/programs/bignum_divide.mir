@@ -1700,7 +1700,7 @@ b279:
 b280:
   v1152 = unbox.int v1140
   v1153 = unbox.int v1142
-  v1154 = ishl.ovf v1152, v1153 else b281
+  v1154 = ishl.inwidth.ovf v1152, v1153 else b281
   v1155 = box.int v1154
   v1156 = const true
   jump b282(v1155, v1156)
@@ -1737,7 +1737,7 @@ b285:
   v1179 = unbox.int v1167
   v1180 = unbox.int v1169
   v1181 = ishl.ovf v1179, v1180 else b286
-  v1182 = box.int v1181
+  v1182 = box.int v1181 fixnum
   v1183 = const true
   jump b287(v1182, v1183)
 b286:
@@ -1773,7 +1773,7 @@ b290:
   v1206 = unbox.int v1194
   v1207 = unbox.int v1196
   v1208 = ishl.ovf v1206, v1207 else b291
-  v1209 = box.int v1208
+  v1209 = box.int v1208 fixnum
   v1210 = const true
   jump b292(v1209, v1210)
 b291:
@@ -1809,7 +1809,7 @@ b295:
   v1233 = unbox.int v1221
   v1234 = unbox.int v1223
   v1235 = ishl.ovf v1233, v1234 else b296
-  v1236 = box.int v1235
+  v1236 = box.int v1235 fixnum
   v1237 = const true
   jump b297(v1236, v1237)
 b296:
@@ -1844,7 +1844,7 @@ b299:
 b300:
   v1260 = unbox.int v1248
   v1261 = unbox.int v1250
-  v1262 = ishl.ovf v1260, v1261 else b301
+  v1262 = ishl.inwidth.ovf v1260, v1261 else b301
   v1263 = box.int v1262
   v1264 = const true
   jump b302(v1263, v1264)
@@ -1878,7 +1878,7 @@ b304:
 b305:
   v1285 = unbox.int v233
   v1286 = unbox.int v1275
-  v1287 = ishr.ovf v1285, v1286 else b306
+  v1287 = isar v1285, v1286
   v1288 = box.int v1287 fixnum
   v1289 = const true
   jump b307(v1288, v1289)
@@ -1913,7 +1913,7 @@ b310:
   v1310 = unbox.int v233
   v1311 = unbox.int v1300
   v1312 = ishr.ovf v1310, v1311 else b311
-  v1313 = box.int v1312
+  v1313 = box.int v1312 fixnum
   v1314 = const true
   jump b312(v1313, v1314)
 b311:
@@ -1969,7 +1969,7 @@ b318:
   v1353 = unbox.int v1329
   v1354 = unbox.int v1343
   v1355 = ishr.ovf v1353, v1354 else b319
-  v1356 = box.int v1355
+  v1356 = box.int v1355 fixnum
   v1357 = const true
   jump b320(v1356, v1357)
 b319:
@@ -2003,7 +2003,7 @@ b323:
   v1378 = unbox.int v1368
   v1379 = unbox.int v233
   v1380 = ishr.ovf v1378, v1379 else b324
-  v1381 = box.int v1380
+  v1381 = box.int v1380 fixnum
   v1382 = const true
   jump b325(v1381, v1382)
 b324:
@@ -2037,7 +2037,7 @@ b328:
   v1403 = unbox.int v1393
   v1404 = unbox.int v233
   v1405 = ishr.ovf v1403, v1404 else b329
-  v1406 = box.int v1405
+  v1406 = box.int v1405 fixnum
   v1407 = const true
   jump b330(v1406, v1407)
 b329:
@@ -2105,7 +2105,7 @@ b338:
   v1453 = unbox.int v1443
   v1454 = unbox.int v233
   v1455 = ishl.ovf v1453, v1454 else b339
-  v1456 = box.int v1455
+  v1456 = box.int v1455 fixnum
   v1457 = const true
   jump b340(v1456, v1457)
 b339:
@@ -2140,7 +2140,7 @@ b342:
 b343:
   v1480 = unbox.int v1468
   v1481 = unbox.int v1470
-  v1482 = ishr.ovf v1480, v1481 else b344
+  v1482 = isar v1480, v1481
   v1483 = box.int v1482 fixnum
   v1484 = const true
   jump b345(v1483, v1484)

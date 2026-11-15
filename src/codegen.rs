@@ -1699,6 +1699,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
 // Not 1:1: a raise is rare next to the calls each check follows.
 const EXC_WEIGHT: u64 = 2000;
 
+fn fixnum_shl_max(c: i64) -> u64 {
+    let bits = 64 - (c ^ (c >> 63)).leading_zeros();
+    62u64.saturating_sub(u64::from(bits))
+}
+
 struct FnCx<'u, 'ctx, 'm> {
     unit: &'u mut Unit<'ctx, 'm>,
     index: usize,
@@ -2374,86 +2379,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 a,
                 b,
                 on_ovf,
+                in_width,
             } => {
                 let (a, b) = (self.int(*a)?, self.int(*b)?);
-                let bd = self.b();
-                // Not the general path for an in-width constant: only one direction can run.
-                if let Some(count @ 0..64) = b.get_sign_extended_constant() {
-                    let n = i64t.const_int(count as u64, false);
-                    let v = if *left {
-                        let shifted = bd.build_left_shift(a, n, "").map_err(err)?;
-                        let of = if n.get_zero_extended_constant() < Some(63) {
-                            let n1 =
-                                i64t.const_int(n.get_zero_extended_constant().unwrap() + 1, false);
-                            let up = bd.build_left_shift(a, n1, "").map_err(err)?;
-                            let back = bd.build_right_shift(up, n1, true, "").map_err(err)?;
-                            bd.build_int_compare(IntPredicate::NE, back, a, "")
-                                .map_err(err)?
-                        } else {
-                            bd.build_int_compare(IntPredicate::NE, a, i64t.const_zero(), "")
-                                .map_err(err)?
-                        };
-                        self.branch_on_overflow(of, *on_ovf)?;
-                        shifted
-                    } else {
-                        bd.build_right_shift(a, n, true, "").map_err(err)?
-                    };
-                    self.set(*dst, v);
-                    return Ok(());
-                }
-                let zero = i64t.const_zero();
-                let max = i64t.const_int(63, false);
-                let left_max = i64t.const_int(62, false);
-                let one = i64t.const_int(1, false);
-                let neg = bd.build_int_sub(zero, b, "").map_err(err)?;
-                let b_neg = bd
-                    .build_int_compare(IntPredicate::SLT, b, zero, "")
-                    .map_err(err)?;
-                // Not signed counts: -i64::MIN wraps to 2**63, which as
-                // unsigned is past the width like the shift it stands for.
-                let (up, down, use_up) = if *left {
-                    let pos = bd.build_not(b_neg, "").map_err(err)?;
-                    (b, neg, pos)
-                } else {
-                    (neg, b, b_neg)
+                let v = match b.get_sign_extended_constant() {
+                    Some(count @ 0..64) if !*left || count < 63 => {
+                        let n = i64t.const_int(count as u64, false);
+                        self.shift_in_width(a, n, *left, *on_ovf)?
+                    }
+                    _ if *in_width => self.shift_in_width(a, b, *left, *on_ovf)?,
+                    _ => self.shift_checked(a, b, *left, *on_ovf)?,
                 };
-                let clamp = |n, max| -> Result<IntValue<'_>, String> {
-                    let past = bd
-                        .build_int_compare(IntPredicate::UGT, n, max, "")
-                        .map_err(err)?;
-                    let v = bd.build_select(past, max, n, "").map_err(err)?;
-                    Ok(v.into_int_value())
-                };
-                let up_n = clamp(up, left_max)?;
-                let shifted = bd.build_left_shift(a, up_n, "").map_err(err)?;
-                let up_n1 = bd.build_int_nsw_add(up_n, one, "").map_err(err)?;
-                if let Some(i) = up_n1.as_instruction() {
-                    i.set_no_unsigned_wrap_flag(true)
-                        .map_err(|e| e.to_string())?;
-                }
-                let widened = bd.build_left_shift(a, up_n1, "").map_err(err)?;
-                let back = bd
-                    .build_right_shift(widened, up_n1, true, "")
-                    .map_err(err)?;
-                let lost = bd
-                    .build_int_compare(IntPredicate::NE, back, a, "")
-                    .map_err(err)?;
-                let wide = bd
-                    .build_int_compare(IntPredicate::UGT, up, left_max, "")
-                    .map_err(err)?;
-                let nonzero = bd
-                    .build_int_compare(IntPredicate::NE, a, zero, "")
-                    .map_err(err)?;
-                let wide_lost = bd.build_and(wide, nonzero, "").map_err(err)?;
-                let lost = bd.build_or(lost, wide_lost, "").map_err(err)?;
-                let of = bd.build_and(use_up, lost, "").map_err(err)?;
-                let down_n = clamp(down, max)?;
-                let right = bd.build_right_shift(a, down_n, true, "").map_err(err)?;
-                let v = bd
-                    .build_select(use_up, shifted, right, "")
-                    .map_err(err)?
-                    .into_int_value();
-                self.branch_on_overflow(of, *on_ovf)?;
                 self.set(*dst, v);
             }
             Inst::ICmp { dst, op, a, b } => {
@@ -4036,6 +3972,172 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(())
     }
 
+    // Not a select between both directions: the count is almost always in
+    // the width, so one compare guards a plain shift and the rest goes cold.
+    fn shift_checked(
+        &mut self,
+        a: IntValue<'ctx>,
+        b: IntValue<'ctx>,
+        left: bool,
+        on_ovf: BlockId,
+    ) -> Result<IntValue<'ctx>, String> {
+        let i64t = self.unit.ctx.i64_type();
+        let fits = left.then(|| a.get_sign_extended_constant()).flatten();
+        let limit = match fits {
+            Some(c) => fixnum_shl_max(c) + 1,
+            None if left => 63,
+            None => 64,
+        };
+        let (fast, slow) = (self.after("shift")?, self.after("shift.wide")?);
+        let join = self.unit.ctx.insert_basic_block_after(slow, "shift.join");
+        let bd = self.b();
+        let in_width = bd
+            .build_int_compare(IntPredicate::ULT, b, i64t.const_int(limit, false), "")
+            .map_err(err)?;
+        let br = bd
+            .build_conditional_branch(in_width, fast, slow)
+            .map_err(err)?;
+        self.set_weights(br, EXC_WEIGHT, 1)?;
+        self.b().position_at_end(fast);
+        let near = match fits {
+            Some(c) => {
+                let v = self.b().build_left_shift(a, b, "").map_err(err)?;
+                Self::no_wrap(v, c >= 0)?;
+                v
+            }
+            None => self.shift_in_width(a, b, left, on_ovf)?,
+        };
+        let near_end = self.b().get_insert_block().ok_or("no insert block")?;
+        self.b().build_unconditional_branch(join).map_err(err)?;
+        self.b().position_at_end(slow);
+        let far = self.shift_any(a, b, left, on_ovf)?;
+        let far_end = self.b().get_insert_block().ok_or("no insert block")?;
+        let bd = self.b();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(i64t, "").map_err(err)?;
+        phi.add_incoming(&[(&near, near_end), (&far, far_end)]);
+        Ok(phi.as_basic_value().into_int_value())
+    }
+
+    fn shift_any(
+        &mut self,
+        a: IntValue<'ctx>,
+        b: IntValue<'ctx>,
+        left: bool,
+        on_ovf: BlockId,
+    ) -> Result<IntValue<'ctx>, String> {
+        let i64t = self.unit.ctx.i64_type();
+        let bd = self.b();
+        let zero = i64t.const_zero();
+        let max = i64t.const_int(63, false);
+        let left_max = i64t.const_int(62, false);
+        let one = i64t.const_int(1, false);
+        let b_neg = bd
+            .build_int_compare(IntPredicate::SLT, b, zero, "")
+            .map_err(err)?;
+        let nonzero = bd
+            .build_int_compare(IntPredicate::NE, a, zero, "")
+            .map_err(err)?;
+        // Not signed counts: -i64::MIN wraps to 2**63, which as
+        // unsigned is past the width like the shift it stands for.
+        let neg = bd.build_int_sub(zero, b, "").map_err(err)?;
+        let clamp = |n, max| -> Result<IntValue<'_>, String> {
+            let past = bd
+                .build_int_compare(IntPredicate::UGT, n, max, "")
+                .map_err(err)?;
+            let v = bd.build_select(past, max, n, "").map_err(err)?;
+            Ok(v.into_int_value())
+        };
+        let (v, of) = if left {
+            let down_n = clamp(neg, max)?;
+            let right = bd.build_right_shift(a, down_n, true, "").map_err(err)?;
+            let pos = bd.build_not(b_neg, "").map_err(err)?;
+            let of = bd.build_and(pos, nonzero, "").map_err(err)?;
+            let v = bd.build_select(b_neg, right, a, "").map_err(err)?;
+            (v.into_int_value(), of)
+        } else {
+            let up_n = clamp(neg, left_max)?;
+            let shifted = bd.build_left_shift(a, up_n, "").map_err(err)?;
+            let up_n1 = bd.build_int_nsw_add(up_n, one, "").map_err(err)?;
+            if let Some(i) = up_n1.as_instruction() {
+                i.set_no_unsigned_wrap_flag(true)
+                    .map_err(|e| e.to_string())?;
+            }
+            let widened = bd.build_left_shift(a, up_n1, "").map_err(err)?;
+            let back = bd
+                .build_right_shift(widened, up_n1, true, "")
+                .map_err(err)?;
+            let lost = bd
+                .build_int_compare(IntPredicate::NE, back, a, "")
+                .map_err(err)?;
+            let wide = bd
+                .build_int_compare(IntPredicate::UGT, neg, left_max, "")
+                .map_err(err)?;
+            let wide_lost = bd.build_and(wide, nonzero, "").map_err(err)?;
+            let lost = bd.build_or(lost, wide_lost, "").map_err(err)?;
+            let of = bd.build_and(b_neg, lost, "").map_err(err)?;
+            let sign = bd.build_right_shift(a, max, true, "").map_err(err)?;
+            let v = bd.build_select(b_neg, shifted, sign, "").map_err(err)?;
+            (v.into_int_value(), of)
+        };
+        self.branch_on_overflow(of, on_ovf)?;
+        Ok(v)
+    }
+
+    fn shift_in_width(
+        &mut self,
+        a: IntValue<'ctx>,
+        n: IntValue<'ctx>,
+        left: bool,
+        on_ovf: BlockId,
+    ) -> Result<IntValue<'ctx>, String> {
+        let bd = self.b();
+        if !left {
+            return bd.build_right_shift(a, n, true, "").map_err(err);
+        }
+        if let Some(c) = a.get_sign_extended_constant() {
+            let shifted = bd.build_left_shift(a, n, "").map_err(err)?;
+            Self::no_wrap(shifted, c >= 0)?;
+            let max = n.get_type().const_int(fixnum_shl_max(c), false);
+            let of = bd
+                .build_int_compare(IntPredicate::UGT, n, max, "")
+                .map_err(err)?;
+            self.branch_on_overflow(of, on_ovf)?;
+            return Ok(shifted);
+        }
+        // Not `shl` by n alone: the result is tagged next, so it must also fit
+        // one bit narrower. n + 1 never reaches 64 here.
+        let n1 = bd
+            .build_int_nuw_add(n, n.get_type().const_int(1, false), "")
+            .map_err(err)?;
+        let up = bd.build_left_shift(a, n1, "").map_err(err)?;
+        let back = bd.build_right_shift(up, n1, true, "").map_err(err)?;
+        let of = bd
+            .build_int_compare(IntPredicate::NE, back, a, "")
+            .map_err(err)?;
+        // Not a second variable shift: once tagged, `up >> 1` folds into `up`.
+        let shifted = bd
+            .build_right_shift(up, n.get_type().const_int(1, false), true, "")
+            .map_err(err)?;
+        if let Some(i) = shifted.as_instruction() {
+            i.set_exact_flag(true).map_err(|e| e.to_string())?;
+        }
+        self.branch_on_overflow(of, on_ovf)?;
+        Ok(shifted)
+    }
+
+    fn no_wrap(v: IntValue<'ctx>, unsigned: bool) -> Result<(), String> {
+        if let Some(i) = v.as_instruction() {
+            i.set_no_signed_wrap_flag(true).map_err(|e| e.to_string())?;
+            if unsigned {
+                i.set_no_unsigned_wrap_flag(true)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
     fn floor_adjust(&self, r: IntValue<'ctx>, b: IntValue<'ctx>) -> Result<IntValue<'ctx>, String> {
         let bd = self.b();
         let zero = r.get_type().const_zero();
@@ -4055,6 +4157,33 @@ mod tests {
     use super::*;
     use crate::mir::FuncId;
     use smallvec::smallvec;
+
+    #[test]
+    fn fixnum_shl_max_is_the_largest_count_that_stays_fixnum() {
+        let fits = |c: i64, n: u64| {
+            let v = i128::from(c) << n;
+            (-(1i128 << 62)..(1i128 << 62)).contains(&v)
+        };
+        for c in [
+            0,
+            1,
+            -1,
+            -2,
+            3,
+            -3,
+            1 << 61,
+            (1 << 62) - 1,
+            -(1 << 62),
+            -(1 << 61),
+        ] {
+            let max = fixnum_shl_max(c);
+            assert!(c == 0 || max <= 62);
+            if c != 0 {
+                assert!(fits(c, max), "{c} << {max}");
+                assert!(!fits(c, max + 1), "{c} << {}", max + 1);
+            }
+        }
+    }
 
     // Not kept in memory by the production API: inkwell's buffer cannot outlive
     // the context, so the tests that inspect bytes read the file back.

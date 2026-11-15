@@ -1164,6 +1164,7 @@ pub enum Inst {
         a: Value,
         b: Value,
         on_ovf: BlockId,
+        in_width: bool,
     },
     ICmp {
         dst: Value,
@@ -3529,10 +3530,16 @@ impl fmt::Display for Inst {
             Inst::IMod { a, b, .. } => write!(f, "imod.floor {a}, {b}"),
             Inst::IBit { op, a, b, .. } => write!(f, "{} {a}, {b}", op.name()),
             Inst::IShift {
-                left, a, b, on_ovf, ..
+                left,
+                a,
+                b,
+                on_ovf,
+                in_width,
+                ..
             } => {
                 let op = if *left { "ishl" } else { "ishr" };
-                write!(f, "{op}.ovf {a}, {b} else {on_ovf}")
+                let w = if *in_width { ".inwidth" } else { "" };
+                write!(f, "{op}{w}.ovf {a}, {b} else {on_ovf}")
             }
             Inst::ICmp { op, a, b, .. } => write!(f, "icmp.{} {a}, {b}", op.name()),
             Inst::BNot { a, .. } => write!(f, "bnot {a}"),
@@ -9865,6 +9872,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                             a: x,
                             b: y,
                             on_ovf,
+                            in_width: false,
                         });
                         cx.int_tag(r)
                     },
