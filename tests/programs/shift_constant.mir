@@ -15,8 +15,8 @@ b0:
 b1:
   v13 = unbox.int v1
   v14 = unbox.int v3
-  v15 = ishl.ovf v13, v14 else b2
-  v16 = box.int v15
+  v15 = ishl.inwidth.ovf v13, v14 else b2
+  v16 = box.int v15 fixnum
   v17 = const true
   jump b3(v16, v17)
 b2:
@@ -44,7 +44,7 @@ b3(v11: Tagged, v12: I8):
 b4:
   v37 = unbox.int v1
   v38 = unbox.int v27
-  v39 = ishl.ovf v37, v38 else b5
+  v39 = ishl.inwidth.ovf v37, v38 else b5
   v40 = box.int v39
   v41 = const true
   jump b6(v40, v41)
@@ -73,7 +73,7 @@ b6(v35: Tagged, v36: I8):
 b7:
   v61 = unbox.int v1
   v62 = unbox.int v51
-  v63 = ishr.ovf v61, v62 else b8
+  v63 = isar v61, v62
   v64 = box.int v63 fixnum
   v65 = const true
   jump b9(v64, v65)
@@ -102,7 +102,7 @@ b9(v59: Tagged, v60: I8):
 b10:
   v85 = unbox.int v1
   v86 = unbox.int v75
-  v87 = ishr.ovf v85, v86 else b11
+  v87 = isar v85, v86
   v88 = box.int v87 fixnum
   v89 = const true
   jump b12(v88, v89)
@@ -133,8 +133,8 @@ b12(v83: Tagged, v84: I8):
 b13:
   v111 = unbox.int v99
   v112 = unbox.int v101
-  v113 = ishl.ovf v111, v112 else b14
-  v114 = box.int v113
+  v113 = ishl.inwidth.ovf v111, v112 else b14
+  v114 = box.int v113 fixnum
   v115 = const true
   jump b15(v114, v115)
 b14:
@@ -162,7 +162,7 @@ b15(v109: Tagged, v110: I8):
 b16:
   v135 = unbox.int v99
   v136 = unbox.int v125
-  v137 = ishr.ovf v135, v136 else b17
+  v137 = isar v135, v136
   v138 = box.int v137 fixnum
   v139 = const true
   jump b18(v138, v139)
@@ -191,7 +191,7 @@ b18(v133: Tagged, v134: I8):
 b19:
   v159 = unbox.int v99
   v160 = unbox.int v149
-  v161 = ishr.ovf v159, v160 else b20
+  v161 = isar v159, v160
   v162 = box.int v161 fixnum
   v163 = const true
   jump b21(v162, v163)
@@ -221,7 +221,7 @@ b22:
   v183 = unbox.int v99
   v184 = unbox.int v173
   v185 = ishr.ovf v183, v184 else b23
-  v186 = box.int v185
+  v186 = box.int v185 fixnum
   v187 = const true
   jump b24(v186, v187)
 b23:
@@ -249,8 +249,8 @@ b24(v181: Tagged, v182: I8):
 b25:
   v207 = unbox.int v1
   v208 = unbox.int v197
-  v209 = ishl.ovf v207, v208 else b26
-  v210 = box.int v209
+  v209 = ishl.inwidth.ovf v207, v208 else b26
+  v210 = box.int v209 fixnum
   v211 = const true
   jump b27(v210, v211)
 b26:

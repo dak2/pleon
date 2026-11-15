@@ -604,9 +604,7 @@ impl Analysis<'_> {
                     BitOp::Or | BitOp::Xor if ra.nonneg() && rb.nonneg() => {
                         Range::new(0, below_pow2(ra.hi.max(rb.hi)))
                     }
-                    BitOp::Sar if rb.lo == rb.hi && (0..64).contains(&rb.lo) => {
-                        Range::new(ra.lo >> rb.lo, ra.hi >> rb.lo)
-                    }
+                    BitOp::Sar => sar_range(ra, rb),
                     _ => Range::FULL,
                 };
                 let p = match op {
@@ -625,16 +623,30 @@ impl Analysis<'_> {
                 };
                 (r, Parity::from_bit(p))
             }
-            Inst::IShift {
-                left: false, a, b, ..
-            } => {
+            // Not FULL: a result that reaches here took no overflow exit, and
+            // every exit-free path of codegen leaves a value that tags.
+            Inst::IShift { left, a, b, .. } => {
                 let (ra, rb) = (at(a), at(b));
-                any(match rb {
-                    _ if ra.is_empty() || rb.is_empty() => Range::EMPTY,
-                    Range { lo, hi } if lo == hi && (0..64).contains(&lo) => {
-                        Range::new(ra.lo >> lo, ra.hi >> lo)
+                let fix = Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX);
+                any(if ra.is_empty() || rb.is_empty() {
+                    Range::EMPTY
+                } else if rb.lo >= 0 && left {
+                    match rb.hi < 63 {
+                        true => {
+                            let c = [ra.lo, ra.hi]
+                                .into_iter()
+                                .flat_map(|x| [rb.lo, rb.hi].map(|n| i128::from(x) << n));
+                            let (lo, hi) = (c.clone().min().unwrap(), c.max().unwrap());
+                            Range::clamp(Some((lo, hi))).meet(fix)
+                        }
+                        false => fix,
                     }
-                    _ => Range::FULL,
+                } else if rb.lo >= 0 {
+                    sar_range(ra, Range::new(rb.lo.min(63), rb.hi.min(63)))
+                } else if ra.fixnum() {
+                    fix
+                } else {
+                    Range::FULL
                 })
             }
             Inst::ICmp { op, a, b, .. } => any(compare(op, at(a), at(b))),
@@ -878,6 +890,38 @@ impl Analysis<'_> {
                     Inst::IMulOvf { dst, a, b, .. } => {
                         (dst, a, b, Some(Inst::IMulNsw { dst, a, b }), MUL)
                     }
+                    Inst::IShift {
+                        dst,
+                        left,
+                        a,
+                        b,
+                        on_ovf,
+                        in_width: false,
+                    } => {
+                        let rb = at(b);
+                        let width = if left { 63 } else { 64 };
+                        if !rb.is_empty() && rb.lo >= 0 && rb.hi < width {
+                            let proven = if left {
+                                Inst::IShift {
+                                    dst,
+                                    left,
+                                    a,
+                                    b,
+                                    on_ovf,
+                                    in_width: true,
+                                }
+                            } else {
+                                Inst::IBit {
+                                    dst,
+                                    op: BitOp::Sar,
+                                    a,
+                                    b,
+                                }
+                            };
+                            out.proven.push((i, j, proven));
+                        }
+                        continue;
+                    }
                     Inst::IMod { dst, a, b } => {
                         if at(a).nonneg() && at(b).lo > 0 {
                             out.plain_rem.push(dst);
@@ -924,6 +968,19 @@ impl Analysis<'_> {
             );
         }
         out
+    }
+}
+
+fn sar_range(ra: Range, rb: Range) -> Range {
+    if ra.is_empty() || rb.is_empty() {
+        Range::EMPTY
+    } else if rb.lo >= 0 && rb.hi < 64 {
+        Range::new(
+            (ra.lo >> rb.lo).min(ra.lo >> rb.hi),
+            (ra.hi >> rb.lo).max(ra.hi >> rb.hi),
+        )
+    } else {
+        Range::FULL
     }
 }
 
