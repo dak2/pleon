@@ -6550,8 +6550,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.join(done, repr)
     }
 
-    // Not a class test: an `Integer | Float` word is an Integer exactly
-    // when it is not a Float, and the Integer test is the cheaper one.
+    // Not a class test: an `Integer | Float` or `Integer | String` word is an
+    // Integer exactly when it is not the other member, and the Integer test is
+    // the cheaper one.
     fn numeric_call(
         &mut self,
         node: &Node<'pr>,
@@ -6572,6 +6573,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.cur = block;
             let (to, repr) = match arm.class.0 {
                 pleon_abi::CLASS_INTEGER => (Boxed::Int, Repr::I64),
+                pleon_abi::CLASS_STRING => (Boxed::Ptr, Repr::Ptr),
                 _ => (Boxed::Float, Repr::F64),
             };
             let promoted = to == Boxed::Int;

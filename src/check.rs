@@ -4683,8 +4683,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(ret)
     }
 
-    // Not a branch per class: an `Integer | Float` receiver runs the Integer
-    // or the Float builtin, each taking the same argument types.
+    // Not a branch per class: an `Integer | Float` or `Integer | String`
+    // receiver runs each member's builtin, taking the same argument types.
     fn numeric_call(
         &mut self,
         site: &CallSite<'_, '_>,
@@ -4702,8 +4702,16 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut arms: Vec<UnionArm> = Vec::with_capacity(2);
         let mut params = None;
         for m in members {
-            let row = builtin(Some(m), name, first.as_ref()).filter(|b| b.param == first);
-            let Some(b) = row else {
+            let row = builtin(Some(m), name, first.as_ref())
+                .filter(|b| b.param == first)
+                .map(|b| (b.method, b.overload, b.param.clone(), b.ret.clone()))
+                .or_else(|| {
+                    let (method, ps, ret) = string_method(name, site.args.len())?;
+                    let param = ps.first().cloned();
+                    (*m == Ty::String && ps.len() <= 1 && param == first)
+                        .then_some((method, 0, param, ret))
+                });
+            let Some((method, overload, param, ret)) = row else {
                 let arg = first
                     .as_ref()
                     .map(|t| format!(" with {}", env.ruby_name(t)));
@@ -4714,18 +4722,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                 );
                 return self.error(node, msg);
             };
-            params.get_or_insert(b.param.clone());
-            let id = if *m == Ty::Int {
-                pleon_abi::CLASS_INTEGER
-            } else {
-                pleon_abi::CLASS_FLOAT
+            params.get_or_insert(param);
+            let id = match m {
+                Ty::Int => pleon_abi::CLASS_INTEGER,
+                Ty::String => pleon_abi::CLASS_STRING,
+                _ => pleon_abi::CLASS_FLOAT,
             };
             arms.push(UnionArm {
                 class: (id, id + 1),
-                method: b.method,
-                overload: b.overload,
+                method,
+                overload,
                 slot: None,
-                ret: b.ret.clone(),
+                ret,
             });
         }
         let sig = self.sigs.get(params.flatten().as_ref(), &Ty::Nil);
@@ -4733,6 +4741,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             return None;
         }
         let ret = env.union(arms.iter().map(|a| a.ret.clone()));
+        if ret.untaggable() {
+            let msg = format!("`{name}` on {recv} has no one type");
+            return self.error(node, msg);
+        }
         let sig = Arc::new(FnSig {
             params: sig.params.clone(),
             ret: ret.clone(),
@@ -5053,7 +5065,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         {
             return self.union_call(&site, m, arg_tys);
         } else if let Some(Ty::Union(m)) = &site.receiver
-            && **m == [Ty::Int, Ty::Float]
+            && (**m == [Ty::Int, Ty::Float] || **m == [Ty::Int, Ty::String])
         {
             return self.numeric_call(&site, m, arg_tys);
         } else if let Some(r @ Ty::Union(m)) = &site.receiver

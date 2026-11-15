@@ -266,6 +266,8 @@ fn argv_holds_the_program_arguments() {
     let src = "puts ARGV.size\n\
                puts Integer(ARGV[0] || 5) * 2\n\
                puts ARGV[2] || \"none\"\n\
+               puts (ARGV[1] || 7).to_i + 1\n\
+               puts (ARGV[3] || 7).to_i + 1\n\
                ARGV.each { |a| puts a }\n";
     std::fs::write(dir.join("t.rb"), src).unwrap();
     let out = pleon()
@@ -274,7 +276,7 @@ fn argv_holds_the_program_arguments() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout), "2\n32\nnone\n 0x10 \nb\n");
+    assert_eq!(text(&out.stdout), "2\n32\nnone\n1\n8\n 0x10 \nb\n");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
