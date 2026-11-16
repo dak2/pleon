@@ -74,8 +74,8 @@ b7:
   v40 = retag v29
   v41 = retag v14
   v42 = const 1
-  v43 = ixor v40, v42
-  v44 = iadd.ovf v41, v43 else b8
+  v657 = ixor v41, v42
+  v44 = iadd.ovf v40, v657 else b8
   v45 = retag v44
   v46 = const true
   jump b9(v45, v46)

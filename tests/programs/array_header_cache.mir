@@ -790,8 +790,8 @@ b36:
   v159 = retag v125
   v160 = retag v149
   v161 = const 1
-  v162 = ixor v159, v161
-  v163 = iadd.ovf v160, v162 else b37
+  v280 = ixor v160, v161
+  v163 = iadd.ovf v159, v280 else b37
   v164 = retag v163
   v165 = const true
   jump b38(v164, v165)
@@ -838,8 +838,8 @@ b45:
   v192 = retag v157
   v193 = retag v182
   v194 = const 1
-  v195 = ixor v192, v194
-  v196 = iadd.ovf v193, v195 else b46
+  v279 = ixor v193, v194
+  v196 = iadd.ovf v192, v279 else b46
   v197 = retag v196
   v198 = const true
   jump b47(v197, v198)

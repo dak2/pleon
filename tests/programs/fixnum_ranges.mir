@@ -676,8 +676,8 @@ b90:
   v515 = retag v489
   v516 = retag v465
   v517 = const 1
-  v518 = ixor v515, v517
-  v519 = iadd.ovf v516, v518 else b91
+  v861 = ixor v516, v517
+  v519 = iadd.ovf v515, v861 else b91
   v520 = retag v519
   v521 = const true
   jump b92(v520, v521)
