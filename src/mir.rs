@@ -1266,17 +1266,23 @@ pub enum Inst {
     },
     // Not a runtime call each: codegen inlines the common path and calls the
     // runtime only to grow or to raise.
+    // Not a separate inst for a loop-cached access: `len` and `data` are the
+    // registers a loop keeps of an array it never reassigns, and `arr` stays an
+    // operand so the GC keeps the buffer alive. `None` reads the array itself.
     ArrayFetch {
         dst: Value,
         arr: Value,
         index: Value,
         site: SiteId,
+        len: Option<Value>,
+        data: Option<Value>,
     },
     // Not `ArrayFetch`: the index is already known to be inside the array.
     ArrayGet {
         dst: Value,
         arr: Value,
         index: Value,
+        data: Option<Value>,
     },
     // Not `ArrayFetch`: yields the index, counted from the start, for a store to reuse.
     ArrayIndex {
@@ -1284,6 +1290,7 @@ pub enum Inst {
         arr: Value,
         index: Value,
         site: SiteId,
+        len: Option<Value>,
     },
     ArrayPush {
         arr: Value,
@@ -1299,41 +1306,12 @@ pub enum Inst {
         index: Value,
         val: Value,
     },
-    // Not `ArrayGet` and friends: a loop keeps `len` and `data` of an array it
-    // never reassigns in registers. `arr` stays an operand so the GC keeps the
-    // buffer alive.
-    CachedGet {
-        dst: Value,
-        arr: Value,
-        data: Value,
-        index: Value,
-    },
-    CachedSet {
-        arr: Value,
-        data: Value,
-        index: Value,
-        val: Value,
-    },
-    CachedFetch {
-        dst: Value,
-        arr: Value,
-        len: Value,
-        data: Value,
-        index: Value,
-        site: SiteId,
-    },
-    CachedIndex {
-        dst: Value,
-        arr: Value,
-        len: Value,
-        index: Value,
-        site: SiteId,
-    },
     // Not bounds-checked: callers test the index against the length first.
     ArraySet {
         arr: Value,
         index: Value,
         val: Value,
+        data: Option<Value>,
     },
     // Not `ArraySet`: the slot comes from the runtime, not from an index.
     SlotSet {
@@ -1525,51 +1503,22 @@ macro_rules! operands {
                 $f(obj);
                 $f(val);
             }
-            Inst::ArraySet { arr, index, val } => {
+            Inst::ArraySet {
+                arr,
+                index,
+                val,
+                data,
+            } => {
                 $f(arr);
                 $f(val);
                 $f(index);
+                if let Some(data) = data {
+                    $f(data);
+                }
             }
             Inst::DataSet { data, index, val } => {
                 $f(data);
                 $f(val);
-                $f(index);
-            }
-            Inst::CachedGet {
-                arr, data, index, ..
-            } => {
-                $f(arr);
-                $f(data);
-                $f(index);
-            }
-            Inst::CachedSet {
-                arr,
-                data,
-                index,
-                val,
-            } => {
-                $f(arr);
-                $f(data);
-                $f(index);
-                $f(val);
-            }
-            Inst::CachedFetch {
-                arr,
-                len,
-                data,
-                index,
-                ..
-            } => {
-                $f(arr);
-                $f(len);
-                $f(data);
-                $f(index);
-            }
-            Inst::CachedIndex {
-                arr, len, index, ..
-            } => {
-                $f(arr);
-                $f(len);
                 $f(index);
             }
             Inst::Select { cond, a, b, .. } => {
@@ -1578,15 +1527,40 @@ macro_rules! operands {
                 $f(b);
             }
             Inst::ArrayFetch {
-                arr: a, index: b, ..
+                arr,
+                index,
+                len,
+                data,
+                ..
+            } => {
+                $f(arr);
+                $f(index);
+                if let Some(len) = len {
+                    $f(len);
+                }
+                if let Some(data) = data {
+                    $f(data);
+                }
             }
-            | Inst::ArrayGet {
-                arr: a, index: b, ..
+            Inst::ArrayGet {
+                arr, index, data, ..
+            } => {
+                $f(arr);
+                $f(index);
+                if let Some(data) = data {
+                    $f(data);
+                }
             }
-            | Inst::ArrayIndex {
-                arr: a, index: b, ..
+            Inst::ArrayIndex {
+                arr, index, len, ..
+            } => {
+                $f(arr);
+                $f(index);
+                if let Some(len) = len {
+                    $f(len);
+                }
             }
-            | Inst::ArrayPush { arr: a, val: b }
+            Inst::ArrayPush { arr: a, val: b }
             | Inst::ArraySetLen { arr: a, len: b }
             | Inst::HashEntry {
                 hash: a, index: b, ..
@@ -1702,8 +1676,6 @@ impl Inst {
                 | Inst::ArrayLen { .. }
                 | Inst::ArrayGet { .. }
                 | Inst::ArraySet { .. }
-                | Inst::CachedGet { .. }
-                | Inst::CachedSet { .. }
                 | Inst::ArrayData { .. }
                 | Inst::DataSet { .. }
                 | Inst::SlotSet { .. }
@@ -1780,9 +1752,6 @@ impl Inst {
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::ArrayIndex { dst, .. }
-            | Inst::CachedGet { dst, .. }
-            | Inst::CachedFetch { dst, .. }
-            | Inst::CachedIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
@@ -1795,7 +1764,6 @@ impl Inst {
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
-            | Inst::CachedSet { .. }
             | Inst::DataSet { .. }
             | Inst::SlotSet { .. }
             | Inst::GvarSet { .. }
@@ -1880,9 +1848,6 @@ impl Inst {
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::ArrayIndex { dst, .. }
-            | Inst::CachedGet { dst, .. }
-            | Inst::CachedFetch { dst, .. }
-            | Inst::CachedIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
@@ -1895,7 +1860,6 @@ impl Inst {
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
-            | Inst::CachedSet { .. }
             | Inst::DataSet { .. }
             | Inst::SlotSet { .. }
             | Inst::GvarSet { .. }
@@ -1975,9 +1939,7 @@ impl Inst {
             Inst::SetSite { site }
             | Inst::ConstSite { site, .. }
             | Inst::ArrayFetch { site, .. }
-            | Inst::ArrayIndex { site, .. }
-            | Inst::CachedFetch { site, .. }
-            | Inst::CachedIndex { site, .. } => Some(*site),
+            | Inst::ArrayIndex { site, .. } => Some(*site),
             _ => None,
         }
     }
@@ -2450,17 +2412,39 @@ impl Function {
                 self.operand(*obj, Repr::Ptr)
             }
             Inst::ArrayFetch {
-                dst, arr, index, ..
-            }
-            | Inst::ArrayGet { dst, arr, index } => {
+                dst,
+                arr,
+                index,
+                len,
+                data,
+                ..
+            } => {
                 self.operand(*arr, Repr::Ptr)?;
+                self.cached(*len, Repr::I64)?;
+                self.cached(*data, Repr::Raw)?;
+                self.operand(*index, Repr::I64)?;
+                self.element(*dst)
+            }
+            Inst::ArrayGet {
+                dst,
+                arr,
+                index,
+                data,
+            } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.cached(*data, Repr::Raw)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*dst)
             }
             Inst::ArrayIndex {
-                dst, arr, index, ..
+                dst,
+                arr,
+                index,
+                len,
+                ..
             } => {
                 self.operand(*arr, Repr::Ptr)?;
+                self.cached(*len, Repr::I64)?;
                 self.operand(*index, Repr::I64)?;
                 self.operand(*dst, Repr::I64)
             }
@@ -2468,58 +2452,16 @@ impl Function {
                 self.operand(*arr, Repr::Ptr)?;
                 self.element(*val)
             }
-            Inst::ArraySet { arr, index, val } => {
-                self.operand(*arr, Repr::Ptr)?;
-                self.operand(*index, Repr::I64)?;
-                self.element(*val)
-            }
-            Inst::CachedGet {
-                dst,
+            Inst::ArraySet {
                 arr,
-                data,
-                index,
-            } => {
-                self.operand(*arr, Repr::Ptr)?;
-                self.operand(*data, Repr::Raw)?;
-                self.operand(*index, Repr::I64)?;
-                self.element(*dst)
-            }
-            Inst::CachedSet {
-                arr,
-                data,
                 index,
                 val,
+                data,
             } => {
                 self.operand(*arr, Repr::Ptr)?;
-                self.operand(*data, Repr::Raw)?;
+                self.cached(*data, Repr::Raw)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*val)
-            }
-            Inst::CachedFetch {
-                dst,
-                arr,
-                len,
-                data,
-                index,
-                ..
-            } => {
-                self.operand(*arr, Repr::Ptr)?;
-                self.operand(*len, Repr::I64)?;
-                self.operand(*data, Repr::Raw)?;
-                self.operand(*index, Repr::I64)?;
-                self.element(*dst)
-            }
-            Inst::CachedIndex {
-                dst,
-                arr,
-                len,
-                index,
-                ..
-            } => {
-                self.operand(*arr, Repr::Ptr)?;
-                self.operand(*len, Repr::I64)?;
-                self.operand(*index, Repr::I64)?;
-                self.operand(*dst, Repr::I64)
             }
             Inst::Select { dst, cond, a, b } => {
                 self.operand(*cond, Repr::I8)?;
@@ -2629,6 +2571,10 @@ impl Function {
             Repr::Ptr | Repr::Tagged => Ok(()),
             r => Err(format!("{v} is {r:?}, which cannot be nil")),
         }
+    }
+
+    fn cached(&self, v: Option<Value>, repr: Repr) -> Result<(), String> {
+        v.map_or(Ok(()), |v| self.operand(v, repr))
     }
 
     fn element(&self, v: Value) -> Result<(), String> {
@@ -3627,6 +3573,19 @@ fn target(f: &mut fmt::Formatter<'_>, b: BlockId, args: &[Value]) -> fmt::Result
     }
 }
 
+fn cache_operands(
+    f: &mut fmt::Formatter<'_>,
+    len: Option<Value>,
+    data: Option<Value>,
+) -> fmt::Result {
+    match (len, data) {
+        (None, None) => Ok(()),
+        (Some(len), None) => write!(f, " cached(len={len})"),
+        (None, Some(data)) => write!(f, " cached(data={data})"),
+        (Some(len), Some(data)) => write!(f, " cached(len={len}, data={data})"),
+    }
+}
+
 impl fmt::Display for Inst {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(d) = self.dst() {
@@ -3722,42 +3681,44 @@ impl fmt::Display for Inst {
                 write!(f, "closure.set {obj}, {offset}, {val}")
             }
             Inst::ArrayFetch {
-                arr, index, site, ..
-            } => write!(f, "array.fetch {arr}, {index} at s{}", site.0),
-            Inst::ArrayGet { arr, index, .. } => write!(f, "array.get {arr}, {index}"),
-            Inst::CachedGet {
-                arr, data, index, ..
-            } => write!(f, "cached.get {arr}, {data}, {index}"),
-            Inst::CachedSet {
                 arr,
+                index,
+                site,
+                len,
                 data,
+                ..
+            } => {
+                write!(f, "array.fetch {arr}, {index}")?;
+                cache_operands(f, *len, *data)?;
+                write!(f, " at s{}", site.0)
+            }
+            Inst::ArrayGet {
+                arr, index, data, ..
+            } => {
+                write!(f, "array.get {arr}, {index}")?;
+                cache_operands(f, None, *data)
+            }
+            Inst::ArrayIndex {
+                arr,
+                index,
+                site,
+                len,
+                ..
+            } => {
+                write!(f, "array.index {arr}, {index}")?;
+                cache_operands(f, *len, None)?;
+                write!(f, " at s{}", site.0)
+            }
+            Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
+            Inst::ArraySet {
+                arr,
                 index,
                 val,
-            } => write!(f, "cached.set {arr}, {data}, {index}, {val}"),
-            Inst::CachedFetch {
-                arr,
-                len,
                 data,
-                index,
-                site,
-                ..
-            } => write!(
-                f,
-                "cached.fetch {arr}, {len}, {data}, {index} at s{}",
-                site.0
-            ),
-            Inst::CachedIndex {
-                arr,
-                len,
-                index,
-                site,
-                ..
-            } => write!(f, "cached.index {arr}, {len}, {index} at s{}", site.0),
-            Inst::ArrayIndex {
-                arr, index, site, ..
-            } => write!(f, "array.index {arr}, {index} at s{}", site.0),
-            Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
-            Inst::ArraySet { arr, index, val } => write!(f, "array.set {arr}, {index}, {val}"),
+            } => {
+                write!(f, "array.set {arr}, {index}, {val}")?;
+                cache_operands(f, None, *data)
+            }
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
             Inst::SlotSet { slot, val } => write!(f, "slot.set {slot}, {val}"),
@@ -7340,6 +7301,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     dst,
                     arr: recv,
                     index: i,
+                    data: None,
                 });
                 let x = cx.slot_read(raw, elem_ty);
                 let value = match method {
@@ -7959,7 +7921,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     if cx.live {
                         let val = val.expect("checked element with a value");
                         let val = cx.slot_word(val, elem);
-                        cx.push(Inst::ArraySet { arr, index: i, val });
+                        cx.push(Inst::ArraySet {
+                            arr,
+                            index: i,
+                            val,
+                            data: None,
+                        });
                         let one = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
                         let len = cx.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: one });
                         cx.push(Inst::ArraySetLen { arr, len });
@@ -8636,6 +8603,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         dst,
                         arr,
                         index: at,
+                        data: None,
                     }));
                 }
                 return Some(self.slot_value(self.ty(node), |dst| Inst::ArrayFetch {
@@ -8643,6 +8611,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     arr,
                     index,
                     site,
+                    len: None,
+                    data: None,
                 }));
             }
             MethodId::SYSTEM_EXIT_STATUS | MethodId::SYSTEM_EXIT_SUCCESS => {
@@ -10563,7 +10533,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let (t, e) = self.split(inside);
         let before = self.vars.clone();
         self.cur = t;
-        self.push(Inst::ArraySet { arr, index, val });
+        self.push(Inst::ArraySet {
+            arr,
+            index,
+            val,
+            data: None,
+        });
         let t = self.arm(None, before);
         self.cur = e;
         let at_end = self.value(Repr::I8, |dst| Inst::ICmp {
@@ -10615,6 +10590,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             arr,
             index: adjusted,
             val,
+            data: None,
         });
         let wrapped = self.arm(None, before);
         self.cur = slow;
@@ -10677,12 +10653,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         arr: recv,
                         index: key,
                         site,
+                        len: None,
                     }),
                 };
                 let cur = self.slot_value(elem, |dst| Inst::ArrayGet {
                     dst,
                     arr: recv,
                     index: at,
+                    data: None,
                 });
                 let before = self.clobbers;
                 self.at.labels = operator;
@@ -10696,6 +10674,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         arr: recv,
                         index: at,
                         val,
+                        data: None,
                     });
                 } else {
                     self.array_store(recv, key, val, false);
@@ -10840,7 +10819,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let (t, e) = self.split(inside);
         let before = self.vars.clone();
         self.cur = t;
-        let x = self.value(elem.repr(), |dst| Inst::ArrayGet { dst, arr, index });
+        let x = self.value(elem.repr(), |dst| Inst::ArrayGet {
+            dst,
+            arr,
+            index,
+            data: None,
+        });
         match take {
             Take::Last => self.push(Inst::ArraySetLen { arr, len: index }),
             Take::First => self.push(Inst::CallRuntime {
@@ -11958,7 +11942,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn array_get(&mut self, arr: Value, index: Value, elem: &Ty) -> Option<Value> {
         elem.value_repr()?;
-        Some(self.slot_value(elem, |dst| Inst::ArrayGet { dst, arr, index }))
+        Some(self.slot_value(elem, |dst| Inst::ArrayGet {
+            dst,
+            arr,
+            index,
+            data: None,
+        }))
     }
 
     fn tuple_pat_parts(

@@ -632,7 +632,7 @@ fn array_header_cache_rewrites_loop_accesses() {
     let mir = promote_mir("array_header_cache", "main");
     for name in ["hc_alias", "hc_nested", "hc_negative", "hc_nil"] {
         let body = mir_fn(&mir, &format!("_PLEONObject.I.{name}"));
-        assert!(body.contains("= cached."), "{name}: {body}");
+        assert!(body.contains(" cached("), "{name}: {body}");
     }
     let body = mir_fn(&mir, "_PLEONObject.I.hc_nil");
     assert!(body.contains(" nil_safe"), "{body}");
@@ -640,9 +640,7 @@ fn array_header_cache_rewrites_loop_accesses() {
 
 fn fixnum_gets(mir: &str, name: &str) -> usize {
     (mir_fn(mir, name).lines())
-        .filter(|l| {
-            (l.contains("= array.get ") || l.contains("= cached.get ")) && l.ends_with(" fixnum")
-        })
+        .filter(|l| l.contains("= array.get ") && l.ends_with(" fixnum"))
         .count()
 }
 
@@ -736,11 +734,7 @@ fn promote_treats_loads_from_a_local_fixnum_array_as_fixnums() {
     let mir = fixnum_arrays_mir();
     let body = mir_fn(mir, "_PLEONObject.I.fa_const");
     assert_eq!(fixnum_gets(mir, "_PLEONObject.I.fa_const"), 1, "{body}");
-    let op = ["cached.get", "array.get"]
-        .into_iter()
-        .find(|op| body.contains(op))
-        .unwrap();
-    let load = body.split(op).nth(1).unwrap();
+    let load = body.split("array.get").nth(1).unwrap();
     let tested = load.split("\nb").next().unwrap();
     assert!(
         tested.contains("\n  jump ") && !tested.contains("\n  br "),
