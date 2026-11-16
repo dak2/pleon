@@ -75,9 +75,9 @@ b6(v36: Tagged, v37: I8):
 b7:
   v63 = retag v51
   v64 = retag v53
-  v65 = ixor v63, v64
-  v66 = const 1
-  v67 = ior v65, v66
+  v65 = const 1
+  v66 = isub.nsw v64, v65 nuw
+  v67 = ixor v63, v66
   v68 = retag v67 fixnum
   v69 = const true
   jump b9(v68, v69)

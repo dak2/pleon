@@ -336,9 +336,9 @@ b12:
 b13:
   v53 = retag v23
   v54 = retag v27
-  v55 = ixor v53, v54
-  v56 = const 1
-  v57 = ior v55, v56
+  v55 = const 1
+  v56 = isub.nsw v54, v55 nuw
+  v57 = ixor v53, v56
   v58 = retag v57 fixnum
   v59 = const true
   jump b15(v58, v59)

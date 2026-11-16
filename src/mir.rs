@@ -2038,6 +2038,7 @@ pub struct Function {
     below_facts: Vec<BelowFact>,
     step_sites: Vec<StepSite>,
     untag_adds: FxHashSet<Value>,
+    untag_xors: FxHashSet<Value>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -3136,16 +3137,20 @@ impl Function {
         flag
     }
 
-    // Not the xor on an operand that loops back through this add: there it
-    // lengthens the recurrence by a cycle each time round, while the other
-    // operand's xor is off the chain. Only adds lowered by `promote_integer`,
-    // where both operands are fixnum words, so `x + (y ^ 1) == y + (x ^ 1)`.
+    // Not the untag on an operand that loops back through this add or xor: there
+    // it lengthens the recurrence by a cycle each time round, while the other
+    // operand's untag is off the chain. Only sites lowered by `promote_integer`,
+    // where both operands are fixnum words, so `x + (y ^ 1) == y + (x ^ 1)` and
+    // `k ^ (o - 1) == o ^ (k - 1)`.
     fn untag_off_recurrences(&mut self) {
+        if self.untag_adds.is_empty() && self.untag_xors.is_empty() {
+            return;
+        }
         let n = self.value_reprs.len();
         let mut deps: Vec<SmallVec<[u32; 2]>> = vec![SmallVec::new(); n];
         let mut ones = FxHashSet::default();
-        let mut xors: FxHashMap<Value, (Value, Value)> = FxHashMap::default();
-        let mut adds = Vec::new();
+        let mut untags: FxHashMap<Value, (Value, Value)> = FxHashMap::default();
+        let mut sites = Vec::new();
         for (bi, b) in self.blocks.iter().enumerate() {
             for (j, inst) in b.insts.iter().enumerate() {
                 match *inst {
@@ -3157,15 +3162,26 @@ impl Function {
                         op: BitOp::Xor,
                         a,
                         b,
-                    } if ones.contains(&b) => {
-                        xors.insert(dst, (a, b));
                     }
-                    Inst::IAddOvf { dst, a, b, .. } | Inst::IAddNsw { dst, a, b }
-                        if xors.contains_key(&b) && self.untag_adds.contains(&dst) =>
+                    | Inst::ISubNsw { dst, a, b }
+                        if ones.contains(&b) =>
                     {
-                        adds.push((bi, j, dst, a, b));
+                        untags.insert(dst, (a, b));
                     }
                     _ => {}
+                }
+                if let Inst::IAddOvf { dst, a, b, .. }
+                | Inst::IAddNsw { dst, a, b }
+                | Inst::IBit {
+                    dst,
+                    op: BitOp::Xor,
+                    a,
+                    b,
+                } = *inst
+                    && untags.contains_key(&b)
+                    && (self.untag_adds.contains(&dst) || self.untag_xors.contains(&dst))
+                {
+                    sites.push((bi, j, dst, a, b));
                 }
                 if let Some(d) = inst.dst() {
                     inst.for_each_use(|u| deps[d.0 as usize].push(u.0));
@@ -3177,36 +3193,44 @@ impl Function {
                 }
             }
         }
-        if adds.is_empty() {
+        if sites.is_empty() {
             return;
         }
         let scc = strongly_connected(&deps);
         let mut replaced = Vec::new();
-        for (bi, j, dst, x, e) in adds.into_iter().rev() {
-            let (y, one) = xors[&e];
+        for (bi, j, dst, keep, e) in sites.into_iter().rev() {
+            let (off, one) = untags[&e];
             let cyclic = |v: Value| scc[v.0 as usize] == scc[dst.0 as usize];
-            if !cyclic(y) || cyclic(x) {
+            if !cyclic(off) || cyclic(keep) {
                 continue;
             }
             replaced.push(e);
-            let ex = self.new_value(Repr::I64);
+            let moved = self.new_value(Repr::I64);
+            let untag = if self.untag_adds.contains(&dst) {
+                Inst::IBit {
+                    dst: moved,
+                    op: BitOp::Xor,
+                    a: keep,
+                    b: one,
+                }
+            } else {
+                Inst::ISubNsw {
+                    dst: moved,
+                    a: keep,
+                    b: one,
+                }
+            };
             let block = &mut self.blocks[bi];
             match &mut block.insts[j] {
-                Inst::IAddOvf { a, b, .. } | Inst::IAddNsw { a, b, .. } => {
-                    *a = y;
-                    *b = ex;
+                Inst::IAddOvf { a, b, .. }
+                | Inst::IAddNsw { a, b, .. }
+                | Inst::IBit { a, b, .. } => {
+                    *a = off;
+                    *b = moved;
                 }
-                _ => unreachable!("collected an add"),
+                _ => unreachable!("collected an add or xor"),
             }
-            block.insts.insert(
-                j,
-                Inst::IBit {
-                    dst: ex,
-                    op: BitOp::Xor,
-                    a: x,
-                    b: one,
-                },
-            );
+            block.insts.insert(j, untag);
         }
         let mut uses = FxHashSet::default();
         for inst in self.blocks.iter().flat_map(|b| &b.insts) {
@@ -10101,6 +10125,28 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     _ => (self.tagged_int(-1), pleon_abi::BIT_XOR),
                 };
                 let fixnums = self.int_fixnums(&[a, b]);
+                let early = |cx: &Self, v: Value| {
+                    cx.fixnum_consts.contains_key(&v)
+                        || (cx.f.is_non_entry_param(v) && !cx.fixnum_flags.contains_key(&v))
+                        || cx.f.params().contains(&v)
+                };
+                let lit = |cx: &Self, v: Value| cx.fixnum_consts.contains_key(&v);
+                let untag_b = if kind != Promote::Xor {
+                    None
+                } else if lit(self, b) {
+                    Some(true)
+                } else if lit(self, a) {
+                    Some(false)
+                } else {
+                    // Not by operand position: `a ^ b` and `b ^ a` must untag the
+                    // same operand, or LLVM cannot merge them.
+                    match (early(self, a), early(self, b)) {
+                        (true, true) => Some(b.0 < a.0),
+                        (false, true) => Some(true),
+                        (true, false) => Some(false),
+                        (false, false) => None,
+                    }
+                };
                 self.int_paths(
                     fixnums,
                     Repr::Tagged,
@@ -10117,11 +10163,33 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                             }
                             (_, pleon_abi::BIT_AND) => bit(cx, BitOp::And, x, y),
                             (_, pleon_abi::BIT_OR) => bit(cx, BitOp::Or, x, y),
-                            _ => {
-                                let r = bit(cx, BitOp::Xor, x, y);
-                                let one = one(cx);
-                                bit(cx, BitOp::Or, r, one)
-                            }
+                            // Not `(x ^ y) | 1` with a param or literal operand: the
+                            // `or` would sit on the other operand's chain. Not for two
+                            // computed operands: the untag would cost an op with nothing
+                            // to move off.
+                            _ => match untag_b {
+                                Some(untag_b) => {
+                                    let (keep, off) = if untag_b { (x, y) } else { (y, x) };
+                                    let one = one(cx);
+                                    // Not `off ^ 1`: InstCombine moves the constant out of
+                                    // a single-use `keep ^ (off ^ 1)`, back onto the chain.
+                                    // `off` is a tagged fixnum, so `off - 1` is `off ^ 1`
+                                    // without overflow.
+                                    let even = cx.value(Repr::I64, |dst| Inst::ISubNsw {
+                                        dst,
+                                        a: off,
+                                        b: one,
+                                    });
+                                    let r = bit(cx, BitOp::Xor, keep, even);
+                                    cx.f.untag_xors.insert(r);
+                                    r
+                                }
+                                None => {
+                                    let r = bit(cx, BitOp::Xor, x, y);
+                                    let one = one(cx);
+                                    bit(cx, BitOp::Or, r, one)
+                                }
+                            },
                         };
                         cx.value(Repr::Tagged, |dst| Inst::Retag { dst, val: r })
                     },

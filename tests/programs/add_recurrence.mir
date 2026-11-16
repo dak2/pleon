@@ -93,9 +93,9 @@ b0(v0: Tagged):
 b1:
   v12 = retag v0
   v13 = retag v2
-  v14 = ixor v12, v13
-  v15 = const 1
-  v16 = ior v14, v15
+  v14 = const 1
+  v15 = isub.nsw v13, v14 nuw
+  v16 = ixor v12, v15
   v17 = retag v16 fixnum
   v18 = const true
   jump b3(v17, v18)
@@ -542,9 +542,9 @@ b0(v0: Tagged, v1: Tagged):
 b1:
   v13 = retag v1
   v14 = retag v3
-  v15 = ixor v13, v14
-  v16 = const 1
-  v17 = ior v15, v16
+  v15 = const 1
+  v16 = isub.nsw v13, v15
+  v17 = ixor v14, v16
   v18 = retag v17 fixnum
   v19 = const true
   jump b3(v18, v19)
@@ -605,9 +605,9 @@ b9:
 b10:
   v55 = retag v29
   v56 = retag v30
-  v57 = ixor v55, v56
-  v58 = const 1
-  v59 = ior v57, v58
+  v57 = const 1
+  v58 = isub.nsw v55, v57
+  v59 = ixor v56, v58
   v60 = retag v59 fixnum
   v61 = const true
   jump b12(v60, v61)

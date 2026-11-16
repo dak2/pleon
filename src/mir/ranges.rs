@@ -559,7 +559,7 @@ impl Analysis<'_> {
                     Range::clamp(Some((-m, m)))
                 })
             }
-            Inst::IBit { op, a, b, .. } => {
+            Inst::IBit { dst, op, a, b } => {
                 let (ra, rb) = (at(a), at(b));
                 if ra.is_empty() || rb.is_empty() {
                     return (Range::EMPTY, Parity::Unreached);
@@ -618,6 +618,7 @@ impl Analysis<'_> {
                         (Some(false), Some(false)) => Some(false),
                         _ => None,
                     },
+                    BitOp::Xor if self.f.untag_xors.contains(&dst) => Some(true),
                     BitOp::Xor => pa.zip(pb).map(|(x, y)| x ^ y),
                     BitOp::Sar => None,
                 };
