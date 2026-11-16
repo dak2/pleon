@@ -63,6 +63,9 @@ struct Page {
     used: usize,
 }
 
+// Not packed at 56 bytes: the hot `free`, `cursor` and `end` would straddle two
+// cache lines for a quarter of the classes.
+#[repr(align(64))]
 struct Class {
     free: *mut Header,
     cursor: *mut u8,
@@ -179,20 +182,44 @@ pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<He
     })
 }
 
+#[inline(always)]
+pub fn take_small(size: usize) -> Option<NonNull<Header>> {
+    if size.wrapping_sub(size_of::<Header>()) > SMALL_MAX - size_of::<Header>() || size % GRAIN != 0
+    {
+        return None;
+    }
+    with_heap(|h| {
+        if h.allocated >= h.threshold {
+            return None;
+        }
+        let p = h.classes[(size - 1) / GRAIN].try_take(size)?;
+        h.allocated += size;
+        Some(p)
+    })
+}
+
 impl Class {
-    #[inline]
-    fn take(&mut self, size: usize, spare: &mut Vec<*mut u8>) -> *mut Header {
+    #[inline(always)]
+    fn try_take(&mut self, size: usize) -> Option<NonNull<Header>> {
         let p = self.free;
         if !p.is_null() {
             self.free = unsafe { (*p).class.cast_mut().cast() };
-            return p;
+            return Some(unsafe { NonNull::new_unchecked(p) });
         }
         if (self.end as usize) - (self.cursor as usize) >= size {
             let p = self.cursor;
             self.cursor = unsafe { p.add(size) };
-            return p.cast();
+            return Some(unsafe { NonNull::new_unchecked(p.cast()) });
         }
-        self.grow(size, spare)
+        None
+    }
+
+    #[inline]
+    fn take(&mut self, size: usize, spare: &mut Vec<*mut u8>) -> *mut Header {
+        match self.try_take(size) {
+            Some(p) => p.as_ptr(),
+            None => self.grow(size, spare),
+        }
     }
 
     #[cold]
@@ -532,9 +559,7 @@ unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ELEM_STRING, RString, StringObj, pleon_rt_alloc, pleon_rt_array_grow, pleon_rt_array_new,
-    };
+    use crate::{ELEM_STRING, RString, StringObj, pleon_rt_array_grow, pleon_rt_array_new};
 
     // Not parallel: `pleon_gc_top` is one global, and a frame pushed by one
     // test must not be walked by another thread's collection.
@@ -544,6 +569,20 @@ mod tests {
 
     fn string(s: &str) -> *mut Header {
         crate::pleon_rt_int_to_s(s.len() as i64).cast()
+    }
+
+    #[test]
+    fn take_small_refuses_what_the_slow_path_must_size() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let header = size_of::<Header>();
+        for size in [0, header - 8, header + 4, 20, SMALL_MAX + GRAIN, usize::MAX] {
+            assert!(take_small(size).is_none(), "{size}");
+        }
+        for size in [header, header + GRAIN, SMALL_MAX] {
+            let layout = Layout::from_size_align(size, GRAIN).unwrap();
+            alloc(layout, false, &[]);
+            assert!(take_small(size).is_some(), "{size}");
+        }
     }
 
     #[test]
@@ -566,7 +605,7 @@ mod tests {
         let arr = pleon_rt_array_new(0, i64::from(ELEM_STRING));
         // SAFETY: `arr` is live, and the grown slot is below its length.
         unsafe { pleon_rt_array_grow(arr).cast::<*mut Header>().write(kept) };
-        let obj = pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        let obj = crate::alloc_zeroed(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
         // SAFETY: the object has two slots after its header; the second holds a pointer.
         unsafe { obj.add(1).cast::<*mut Header>().add(1).write(arr.cast()) };
         let _garbage = (string("a"), string("b"), pleon_rt_array_new(4, 0));
@@ -587,9 +626,9 @@ mod tests {
     fn a_swept_slot_is_handed_out_again() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         collect_now();
-        let garbage = pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        let garbage = crate::alloc_zeroed(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
         collect_now();
-        let next = pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        let next = crate::alloc_zeroed(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
         assert_eq!(next, garbage);
         unsafe { assert!(next.add(1).cast::<*mut Header>().add(1).read().is_null()) };
     }
@@ -601,13 +640,13 @@ mod tests {
         let before = live_objects();
         let per_page = PAGE_BYTES / 32 + 8;
         let kept: Vec<_> = (0..per_page)
-            .map(|_| pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr()))
+            .map(|_| crate::alloc_zeroed(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr()))
             .collect();
         let pins: Vec<_> = kept.iter().step_by(2).map(|p| p.cast_const()).collect();
         collect_with_pins(&pins);
         assert_eq!(live_objects(), before + pins.len());
         let again: Vec<_> = (0..per_page)
-            .map(|_| pleon_rt_alloc(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr()))
+            .map(|_| crate::alloc_zeroed(32, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr()))
             .collect();
         let mut all: Vec<_> = pins.iter().map(|p| p.cast_mut()).chain(again).collect();
         all.sort();
@@ -615,7 +654,7 @@ mod tests {
         assert_eq!(all.len(), pins.len() + per_page);
         collect_now();
         assert_eq!(live_objects(), before);
-        let other = pleon_rt_alloc(64, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        let other = crate::alloc_zeroed(64, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
         collect_with_pins(&[other.cast_const()]);
         assert_eq!(live_objects(), before + 1);
         collect_now();
@@ -627,7 +666,7 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         collect_now();
         let before = live_objects();
-        let big = pleon_rt_alloc(1024, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
+        let big = crate::alloc_zeroed(1024, i64::from(crate::FIRST_USER_CLASS), CLASS.as_ptr());
         collect_with_pins(&[big.cast_const()]);
         assert_eq!(live_objects(), before + 1);
         collect_now();

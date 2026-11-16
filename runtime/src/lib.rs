@@ -605,18 +605,33 @@ pub unsafe extern "C" fn pleon_rt_init(argc: i64, argv: *const *const c_char) {
     overflow::init();
 }
 
-/// A zeroed instance of a user class. `class` is the compiler's read-only
-/// descriptor: the count of pointer slots, then each slot's index after the header.
-// Not registered per allocation: the descriptor is static, so the collector
-// reads it through the object.
+// Not zeroed past the header: compiled code clears the fields itself with a
+// constant-size store LLVM merges with the initializing stores, and nothing can
+// collect in between. Not inlined into compiled code: LLVM deletes an unused
+// object only through a call it knows allocates, and a tail call keeps the
+// slow path out of this one's frame.
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64, class: *const u32) -> *mut Header {
+    match gc::take_small(size as usize) {
+        Some(p) => with_header(p.as_ptr(), class_id, class),
+        None => alloc_slow(size, class_id, class),
+    }
+}
+
+// Not returning to the fast path: a tail call leaves it without a frame.
+#[cold]
+#[inline(never)]
+fn alloc_slow(size: i64, class_id: i64, class: *const u32) -> *mut Header {
     let layout = usize::try_from(size)
         .ok()
         .and_then(|s| Layout::from_size_align(s, align_of::<u64>()).ok())
         .filter(|l| l.size() >= size_of::<Header>())
         .unwrap_or_else(|| capacity_overflow());
-    let obj = gc::alloc(layout, true, &[]).as_ptr();
+    with_header(gc::alloc(layout, false, &[]).as_ptr(), class_id, class)
+}
+
+#[inline(always)]
+fn with_header(obj: *mut Header, class_id: i64, class: *const u32) -> *mut Header {
     // SAFETY: `obj` is a fresh allocation that starts with a header.
     unsafe {
         obj.write(Header {
@@ -624,6 +639,17 @@ pub extern "C" fn pleon_rt_alloc(size: i64, class_id: i64, class: *const u32) ->
             flags: 0,
             class,
         });
+    }
+    obj
+}
+
+#[cfg(test)]
+pub fn alloc_zeroed(size: i64, class_id: i64, class: *const u32) -> *mut Header {
+    let obj = pleon_rt_alloc(size, class_id, class);
+    unsafe {
+        obj.add(1)
+            .cast::<u8>()
+            .write_bytes(0, size as usize - size_of::<Header>());
     }
     obj
 }
