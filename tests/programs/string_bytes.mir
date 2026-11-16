@@ -309,7 +309,7 @@ b27:
   jump b32
 b28:
   v246 = exc.class
-  v247 = const 154
+  v247 = const 164
   v248 = const 4
   v249 = isub.wrap v246, v247
   v250 = icmp.ult v249, v248
@@ -343,7 +343,7 @@ b34:
   jump b42
 b35:
   v263 = exc.class
-  v264 = const 165
+  v264 = const 175
   v265 = const 1
   v266 = isub.wrap v263, v264
   v267 = icmp.ult v266, v265
@@ -357,7 +357,7 @@ b38:
   v269 = call.runtime errinfo_get()
   call.runtime errinfo_set(v268)
   site.set s10
-  v270 = call.vtable [11](v268)
+  v270 = call.vtable [12](v268)
   v271 = exc.pending
   br v271, b39, b40
 b39:
@@ -384,7 +384,7 @@ b44:
   jump b52
 b45:
   v280 = exc.class
-  v281 = const 147
+  v281 = const 157
   v282 = const 2
   v283 = isub.wrap v280, v281
   v284 = icmp.ult v283, v282
@@ -398,7 +398,7 @@ b48:
   v286 = call.runtime errinfo_get()
   call.runtime errinfo_set(v285)
   site.set s12
-  v287 = call.vtable [11](v285)
+  v287 = call.vtable [12](v285)
   v288 = exc.pending
   br v288, b49, b50
 b49:
@@ -458,7 +458,7 @@ b58:
   unreachable
 b59:
   v323 = exc.class
-  v324 = const 167
+  v324 = const 177
   v325 = const 1
   v326 = isub.wrap v323, v324
   v327 = icmp.ult v326, v325
@@ -467,7 +467,7 @@ b60:
   v328 = call.runtime exc_take()
   jump b64
 b61:
-  v329 = const 160
+  v329 = const 170
   v330 = const 1
   v331 = isub.wrap v323, v329
   v332 = icmp.ult v331, v330
@@ -481,7 +481,7 @@ b64:
   v334 = call.runtime errinfo_get()
   call.runtime errinfo_set(v328)
   site.set s14
-  v335 = call.vtable [11](v328)
+  v335 = call.vtable [12](v328)
   v336 = exc.pending
   br v336, b65, b66
 b65:
@@ -497,7 +497,7 @@ b68:
   v337 = call.runtime errinfo_get()
   call.runtime errinfo_set(v333)
   site.set s15
-  v338 = call.vtable [11](v333)
+  v338 = call.vtable [12](v333)
   v339 = exc.pending
   br v339, b69, b70
 b69:

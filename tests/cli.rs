@@ -1477,3 +1477,22 @@ fn promote_keeps_the_checks_when_an_ivar_can_be_rewritten() {
         assert!(body.contains(".ovf"), "{name}: {body}");
     }
 }
+
+#[test]
+fn scalar_replace_removes_allocs_across_blocks_and_unused_reads() {
+    let mir = promote_mir("scalar_replace", "sr");
+    for name in [
+        "sr_accessor",
+        "sr_unused",
+        "sr_branch_write",
+        "sr_loop_write",
+        "sr_early_write",
+        "sr_in_loop",
+        "sr_local",
+    ] {
+        let body = mir_fn(&mir, &format!("_PLEONObject.I.{name}"));
+        assert!(!body.contains("alloc"), "{name}: {body}");
+    }
+    let body = mir_fn(&mir, "_PLEONObject.I.sr_local");
+    assert!(!body.contains("exc.pending"), "{body}");
+}

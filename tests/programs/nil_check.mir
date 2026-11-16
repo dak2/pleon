@@ -225,7 +225,7 @@ b40(v127: Tagged, v128: I8):
   jump b45
 b41:
   v142 = exc.class
-  v143 = const 160
+  v143 = const 170
   v144 = const 1
   v145 = isub.wrap v142, v143
   v146 = icmp.ult v145, v144
@@ -280,7 +280,7 @@ b51(v158: Tagged, v159: I8):
   jump b56
 b52:
   v174 = exc.class
-  v175 = const 160
+  v175 = const 170
   v176 = const 1
   v177 = isub.wrap v174, v175
   v178 = icmp.ult v177, v176
@@ -338,7 +338,7 @@ b62(v194: Tagged, v195: I8):
   jump b70
 b63:
   v209 = exc.class
-  v210 = const 167
+  v210 = const 177
   v211 = const 1
   v212 = isub.wrap v209, v210
   v213 = icmp.ult v212, v211
@@ -352,7 +352,7 @@ b66:
   v215 = call.runtime errinfo_get()
   call.runtime errinfo_set(v214)
   site.set s9
-  v216 = call.vtable [11](v214)
+  v216 = call.vtable [12](v214)
   v217 = exc.pending
   br v217, b67, b68
 b67:
@@ -420,7 +420,7 @@ b84(v242: Tagged):
   jump b92
 b85:
   v243 = exc.class
-  v244 = const 167
+  v244 = const 177
   v245 = const 1
   v246 = isub.wrap v243, v244
   v247 = icmp.ult v246, v245
@@ -434,7 +434,7 @@ b88:
   v249 = call.runtime errinfo_get()
   call.runtime errinfo_set(v248)
   site.set s11
-  v250 = call.vtable [11](v248)
+  v250 = call.vtable [12](v248)
   v251 = exc.pending
   br v251, b89, b90
 b89:
@@ -521,7 +521,7 @@ b111:
   jump b119
 b112:
   v281 = exc.class
-  v282 = const 167
+  v282 = const 177
   v283 = const 1
   v284 = isub.wrap v281, v282
   v285 = icmp.ult v284, v283
@@ -535,7 +535,7 @@ b115:
   v287 = call.runtime errinfo_get()
   call.runtime errinfo_set(v286)
   site.set s13
-  v288 = call.vtable [11](v286)
+  v288 = call.vtable [12](v286)
   v289 = exc.pending
   br v289, b116, b117
 b116:
@@ -584,7 +584,7 @@ b125(v303: I8):
   jump b133
 b126:
   v310 = exc.class
-  v311 = const 147
+  v311 = const 157
   v312 = const 2
   v313 = isub.wrap v310, v311
   v314 = icmp.ult v313, v312
@@ -598,7 +598,7 @@ b129:
   v316 = call.runtime errinfo_get()
   call.runtime errinfo_set(v315)
   site.set s15
-  v317 = call.vtable [11](v315)
+  v317 = call.vtable [12](v315)
   v318 = exc.pending
   br v318, b130, b131
 b130:

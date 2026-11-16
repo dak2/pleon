@@ -37,7 +37,7 @@ b4:
   jump b13
 b5:
   v9 = exc.class
-  v10 = const 133
+  v10 = const 143
   v11 = const 42
   v12 = isub.wrap v9, v10
   v13 = icmp.ult v12, v11
@@ -53,7 +53,7 @@ b9:
   v15 = call.runtime errinfo_get()
   call.runtime errinfo_set(v14)
   site.set s2
-  v16 = call.vtable [11](v14)
+  v16 = call.vtable [12](v14)
   v17 = exc.pending
   br v17, b10, b11
 b10:

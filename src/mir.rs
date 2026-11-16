@@ -19,6 +19,7 @@ use crate::types::{ClassId, MethodDecl, Params, Repr, Ty};
 
 mod headers;
 mod ranges;
+mod scalar;
 mod speculate;
 
 pub use speculate::speculate;
@@ -3576,6 +3577,7 @@ fn strongly_connected(edges: &[SmallVec<[u32; 2]>]) -> Vec<u32> {
 struct Dominators {
     enter: Vec<u32>,
     exit: Vec<u32>,
+    idom: Vec<u32>,
 }
 
 impl Dominators {
@@ -3641,7 +3643,7 @@ impl Dominators {
                 }
             }
         }
-        Dominators { enter, exit }
+        Dominators { enter, exit, idom }
     }
 
     fn intersect(idom: &[u32], rank: &[u32], mut a: u32, mut b: u32) -> u32 {
@@ -4128,6 +4130,7 @@ pub fn lower_unit(
             None => Function::external(name, inst.class.is_some(), &inst.decl),
         });
     }
+    scalar::replace_objects(&mut funcs);
     funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
     funcs.iter_mut().for_each(Function::bound_steps);

@@ -10,7 +10,7 @@ b2:
   jump b11
 b3:
   v2 = exc.class
-  v3 = const 133
+  v3 = const 143
   v4 = const 42
   v5 = isub.wrap v2, v3
   v6 = icmp.ult v5, v4
@@ -27,7 +27,7 @@ b7:
   call.runtime errinfo_set(v7)
   v9 = const "outer "
   site.set s1
-  v10 = call.vtable [11](v7)
+  v10 = call.vtable [12](v7)
   v11 = exc.pending
   br v11, b8, b9
 b8:
@@ -48,7 +48,7 @@ b11:
   v15 = const "one"
   v17 = const 1
   v18 = const 40
-  v19 = const 164
+  v19 = const 174
   v20 = const class [0, 1, 2]
   v21 = call.runtime alloc(v18, v19, v20)
   ivar.set v21, 16, v15
@@ -68,7 +68,7 @@ b15:
   v25 = const "two"
   v27 = const 1
   v28 = const 40
-  v29 = const 164
+  v29 = const 174
   v30 = const class [0, 1, 2]
   v31 = call.runtime alloc(v28, v29, v30)
   ivar.set v31, 16, v25
@@ -84,7 +84,7 @@ b18:
   jump b19
 b19:
   v33 = exc.class
-  v34 = const 133
+  v34 = const 143
   v35 = const 42
   v36 = isub.wrap v33, v34
   v37 = icmp.ult v36, v35
@@ -99,7 +99,7 @@ b22:
   call.runtime errinfo_set(v38)
   v40 = const "inline "
   site.set s4
-  v41 = call.vtable [11](v38)
+  v41 = call.vtable [12](v38)
   v42 = exc.pending
   br v42, b23, b24
 b23:
@@ -145,7 +145,7 @@ b30:
   v60 = const "lost"
   v62 = const 1
   v63 = const 40
-  v64 = const 164
+  v64 = const 174
   v65 = const class [0, 1, 2]
   v66 = call.runtime alloc(v63, v64, v65)
   ivar.set v66, 16, v60
@@ -201,7 +201,7 @@ b39:
   v90 = const "lost"
   v92 = const 1
   v93 = const 40
-  v94 = const 164
+  v94 = const 174
   v95 = const class [0, 1, 2]
   v96 = call.runtime alloc(v93, v94, v95)
   ivar.set v96, 16, v90
@@ -243,7 +243,7 @@ b0:
   v0 = const "lost"
   v2 = const 1
   v3 = const 40
-  v4 = const 164
+  v4 = const 174
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -273,7 +273,7 @@ b0:
   v0 = const "one"
   v2 = const 1
   v3 = const 40
-  v4 = const 164
+  v4 = const 174
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -293,7 +293,7 @@ b4:
   v10 = const "two"
   v12 = const 1
   v13 = const 40
-  v14 = const 164
+  v14 = const 174
   v15 = const class [0, 1, 2]
   v16 = call.runtime alloc(v13, v14, v15)
   ivar.set v16, 16, v10

@@ -327,7 +327,7 @@ b39(v255: Ptr):
   jump b44
 b40:
   v256 = exc.class
-  v257 = const 155
+  v257 = const 165
   v258 = const 1
   v259 = isub.wrap v256, v257
   v260 = icmp.ult v259, v258
@@ -633,7 +633,7 @@ b97(v446: Tagged):
   jump b105
 b98:
   v447 = exc.class
-  v448 = const 161
+  v448 = const 171
   v449 = const 2
   v450 = isub.wrap v447, v448
   v451 = icmp.ult v450, v449
@@ -647,7 +647,7 @@ b101:
   v453 = call.runtime errinfo_get()
   call.runtime errinfo_set(v452)
   site.set s6
-  v454 = call.vtable [11](v452)
+  v454 = call.vtable [12](v452)
   v455 = exc.pending
   br v455, b102, b103
 b102:

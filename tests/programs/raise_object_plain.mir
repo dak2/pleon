@@ -4,7 +4,7 @@ b0:
   v1 = call.runtime str_lit(v0)
   v2 = const 1
   v3 = const 40
-  v4 = const 140
+  v4 = const 150
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v1

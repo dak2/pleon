@@ -1,0 +1,1982 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v1, v3)
+b1(v4: Tagged, v5: Tagged):
+  v6 = const 4001
+  v7 = retag v6 fixnum
+  v8 = const 1
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = retag v7
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  jump b2
+b2:
+  v16 = retag v5
+  v17 = retag v7
+  v18 = icmp.slt v16, v17
+  jump b65
+b3:
+  v19 = call.runtime int_cmp(v5, v7)
+  v20 = const 0
+  v21 = icmp.slt v19, v20
+  jump b66
+b4:
+  unreachable
+b5:
+  site.set s0
+  v22 = call f25(v5)
+  jump b8
+b6:
+  call.runtime puts_int_tagged(v4)
+  v94 = const 0
+  v95 = const 4
+  v96 = call.runtime array_new(v94, v95)
+  v97 = const 7
+  v98 = retag v97 fixnum
+  site.set s1
+  v99 = call f27(v96, v98)
+  jump b22
+b7:
+  jump b9
+b8:
+  site.set s0
+  v24 = call f26(v5)
+  jump b11
+b9:
+  ret
+b10:
+  jump b9
+b11:
+  v26 = const 1
+  v27 = retag v22
+  v28 = iand v27, v26
+  v29 = retag v24
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  br v32, b12, b13
+b12:
+  v35 = retag v22
+  v36 = retag v24
+  v37 = const 1
+  v38 = ixor v36, v37
+  v39 = iadd.ovf v35, v38 else b13
+  v40 = retag v39 fixnum
+  v41 = const true
+  jump b14(v40, v41)
+b13:
+  v42 = call.runtime int_add(v22, v24)
+  v43 = const 1
+  v44 = retag v42
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  jump b14(v42, v47)
+b14(v33: Tagged, v34: I8):
+  v48 = const 1
+  v49 = retag v4
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  v53 = const false
+  v54 = select v52, v34, v53
+  br v54, b15, b16
+b15:
+  v57 = retag v4
+  v58 = retag v33
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = iadd.ovf v57, v60 else b16
+  v62 = retag v61
+  v63 = const true
+  jump b17(v62, v63)
+b16:
+  v64 = call.runtime int_add(v4, v33)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b17(v64, v69)
+b17(v55: Tagged, v56: I8):
+  v70 = const 3
+  v71 = retag v70 fixnum
+  v72 = const 1
+  v73 = retag v5
+  v74 = iand v73, v72
+  v75 = retag v71
+  v76 = iand v75, v74
+  v77 = const 0
+  v78 = icmp.ne v76, v77
+  jump b18
+b18:
+  v81 = retag v5
+  v82 = retag v71
+  v83 = const 1
+  v84 = ixor v82, v83
+  v85 = iadd.nsw v81, v84 nuw
+  v86 = retag v85 fixnum
+  v87 = const true
+  jump b67
+b19:
+  v88 = call.runtime int_add(v5, v71)
+  v89 = const 1
+  v90 = retag v88
+  v91 = iand v90, v89
+  v92 = const 0
+  v93 = icmp.ne v91, v92
+  jump b68
+b20:
+  unreachable
+b21:
+  jump b9
+b22:
+  call.runtime puts_int_tagged(v99)
+  v101 = array.len v96
+  v102 = box.int v101 fixnum
+  call.runtime puts_int_tagged(v102)
+  v103 = const 24
+  v104 = const 129
+  v105 = const class [0]
+  v106 = call.runtime alloc(v103, v104, v105)
+  site.set s2
+  call f17(v106)
+  jump b24
+b23:
+  jump b9
+b24:
+  v108 = const 9
+  v109 = retag v108 fixnum
+  site.set s3
+  v110 = call f28(v106, v109)
+  jump b26
+b25:
+  jump b9
+b26:
+  call.runtime puts_int_tagged(v110)
+  v112 = call f15(v106)
+  v113 = isnil v112
+  call.runtime puts_bool(v113)
+  v114 = const 11
+  v115 = retag v114 fixnum
+  site.set s4
+  v116 = call f29(v115)
+  jump b28
+b27:
+  jump b9
+b28:
+  v118 = call f2(v116)
+  call.runtime puts_int_tagged(v118)
+  v119 = const 13
+  v120 = retag v119 fixnum
+  site.set s5
+  v121 = call f30(v120)
+  v122 = exc.pending
+  br v122, b29, b30
+b29:
+  jump b9
+b30:
+  call.runtime puts_int_tagged(v121)
+  v123 = const 17
+  v124 = retag v123 fixnum
+  site.set s6
+  v125 = call f32(v124)
+  jump b32
+b31:
+  jump b9
+b32:
+  call.runtime puts_int_tagged(v125)
+  v127 = const 21
+  v128 = retag v127 fixnum
+  site.set s7
+  v129 = call f33(v128)
+  jump b34
+b33:
+  jump b9
+b34:
+  call.runtime puts_int_tagged(v129)
+  v131 = const 23
+  v132 = retag v131 fixnum
+  site.set s8
+  v133 = call f33(v132)
+  jump b36
+b35:
+  jump b9
+b36:
+  call.runtime puts_int_tagged(v133)
+  v135 = const 3
+  v136 = retag v135 fixnum
+  site.set s9
+  v137 = call f34(v136)
+  jump b38
+b37:
+  jump b9
+b38:
+  call.runtime puts_str(v137)
+  v139 = const 5
+  v140 = retag v139 fixnum
+  site.set s10
+  v141 = call f34(v140)
+  jump b40
+b39:
+  jump b9
+b40:
+  call.runtime puts_str(v141)
+  v143 = const 19
+  v144 = retag v143 fixnum
+  site.set s11
+  v145 = call f35(v144)
+  v146 = exc.pending
+  br v146, b41, b42
+b41:
+  jump b9
+b42:
+  call.runtime puts_int_tagged(v145)
+  v147 = const -1
+  v148 = retag v147 fixnum
+  site.set s12
+  v149 = call f35(v148)
+  v150 = exc.pending
+  br v150, b43, b44
+b43:
+  jump b9
+b44:
+  call.runtime puts_int_tagged(v149)
+  v151 = const 9
+  v152 = retag v151 fixnum
+  site.set s13
+  v153 = call f36(v152)
+  jump b46
+b45:
+  jump b9
+b46:
+  call.runtime puts_int_tagged(v153)
+  site.set s14
+  v155 = call f23()
+  v156 = exc.pending
+  br v156, b47, b48
+b47:
+  jump b9
+b48:
+  call.runtime puts_str(v155)
+  v157 = const 7
+  v158 = retag v157 fixnum
+  site.set s15
+  v159 = call f24(v158)
+  jump b50
+b49:
+  jump b9
+b50:
+  call.runtime puts_int_tagged(v159)
+  v161 = const 7
+  v162 = retag v161 fixnum
+  site.set s16
+  v163 = call f37(v162)
+  jump b52
+b51:
+  jump b9
+b52:
+  call.runtime puts_int_tagged(v163)
+  v165 = const 9
+  v166 = retag v165 fixnum
+  site.set s17
+  v167 = call f38(v166)
+  jump b54
+b53:
+  jump b9
+b54:
+  call.runtime puts_int_tagged(v167)
+  v169 = const 11
+  v170 = retag v169 fixnum
+  site.set s18
+  v171 = call f38(v170)
+  jump b56
+b55:
+  jump b9
+b56:
+  call.runtime puts_int_tagged(v171)
+  v173 = const 21
+  v174 = retag v173 fixnum
+  site.set s19
+  v175 = call f39(v174)
+  jump b58
+b57:
+  jump b9
+b58:
+  call.runtime puts_int_tagged(v175)
+  v177 = const 15
+  v178 = retag v177 fixnum
+  site.set s20
+  v179 = call f40(v178)
+  jump b60
+b59:
+  jump b9
+b60:
+  call.runtime puts_int_tagged(v179)
+  v181 = const 9223372036854775807
+  v182 = retag v181 fixnum
+  site.set s21
+  v183 = call f40(v182)
+  jump b62
+b61:
+  jump b9
+b62:
+  call.runtime puts_int_tagged(v183)
+  v185 = const 13
+  v186 = retag v185 fixnum
+  site.set s22
+  v187 = call f41(v186)
+  jump b64
+b63:
+  jump b9
+b64:
+  call.runtime puts_int_tagged(v187)
+  ret
+b65:
+  br v18, b5, b6
+b66:
+  br v21, b5, b6
+b67:
+  jump b1(v55, v86)
+b68:
+  jump b1(v55, v88)
+s0: tests/programs/scalar_replace.rb:207 <main>
+s1: tests/programs/scalar_replace.rb:213 <main>
+s2: tests/programs/scalar_replace.rb:215 <main>
+s3: tests/programs/scalar_replace.rb:216 <main>
+s4: tests/programs/scalar_replace.rb:218 <main>
+s5: tests/programs/scalar_replace.rb:220 <main>
+s6: tests/programs/scalar_replace.rb:221 <main>
+s7: tests/programs/scalar_replace.rb:222 <main>
+s8: tests/programs/scalar_replace.rb:223 <main>
+s9: tests/programs/scalar_replace.rb:224 <main>
+s10: tests/programs/scalar_replace.rb:225 <main>
+s11: tests/programs/scalar_replace.rb:226 <main>
+s12: tests/programs/scalar_replace.rb:227 <main>
+s13: tests/programs/scalar_replace.rb:228 <main>
+s14: tests/programs/scalar_replace.rb:229 <main>
+s15: tests/programs/scalar_replace.rb:230 <main>
+s16: tests/programs/scalar_replace.rb:231 <main>
+s17: tests/programs/scalar_replace.rb:232 <main>
+s18: tests/programs/scalar_replace.rb:233 <main>
+s19: tests/programs/scalar_replace.rb:234 <main>
+s20: tests/programs/scalar_replace.rb:235 <main>
+s21: tests/programs/scalar_replace.rb:236 <main>
+s22: tests/programs/scalar_replace.rb:237 <main>
+}
+fn SrPoint#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrPoint#y {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn SrPoint#initialize {
+b0(v0: Ptr, v1: Tagged, v2: Tagged):
+  ivar.set v0, 16, v1
+  ivar.set v0, 24, v2
+  ret
+}
+fn SrBox#v {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrBox#v= {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret v1
+}
+fn SrBox#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn SrTag#name {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrTag#n {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn SrTag#initialize {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const "tag"
+  v3 = call.runtime str_lit(v2)
+  ivar.set v0, 16, v3
+  ivar.set v0, 24, v1
+  ret
+}
+fn SrChecked#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrChecked#initialize {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.slt v12, v13
+  jump b10
+b2:
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.slt v15, v16
+  jump b11
+b3:
+  unreachable
+b4:
+  v18 = const "negative"
+  v20 = const 1
+  v21 = const 40
+  v22 = const 157
+  v23 = const class [0, 1, 2]
+  v24 = call.runtime alloc(v21, v22, v23)
+  ivar.set v24, 16, v18
+  v25 = const s0
+  call.runtime raise_object(v24, v25)
+  jump b6
+b5:
+  unreachable
+b6:
+  ret
+b7:
+  unreachable
+b8:
+  unreachable
+b9:
+  ivar.set v0, 16, v1
+  ret
+b10:
+  br v14, b4, b12
+b11:
+  br v17, b4, b13
+b12:
+  jump b9
+b13:
+  jump b9
+s0: tests/programs/scalar_replace.rb:31 SrChecked#initialize (highlighted)
+}
+fn SrBase#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrBase#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn SrDouble#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b2
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b4
+b2:
+  v22 = call.runtime int_mul(v1, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v20
+b5:
+  ret v22
+}
+fn SrHolder#item {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrHolder#item= {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  ret v1
+}
+fn SrHolder#initialize {
+b0(v0: Ptr):
+  v1 = const nil
+  ivar.set v0, 16, v1
+  ret
+}
+fn SrAlias#a {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrAlias#b {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn SrAlias#initialize {
+b0(v0: Ptr):
+  v1 = const "s"
+  v2 = call.runtime str_lit(v1)
+  ivar.set v0, 24, v2
+  ivar.set v0, 16, v2
+  ret
+}
+fn SrSkip#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn SrSkip#initialize {
+b0(v0: Ptr, v1: Tagged, v2: Tagged, v3: Tagged):
+  ivar.set v0, 16, v2
+  ret
+}
+fn sr_alias {
+b0:
+  v0 = const 32
+  v1 = const 130
+  v2 = const class [0, 1]
+  v12 = const nil
+  v13 = const nil
+  site.set s0
+  v14 = const "s"
+  v15 = call.runtime str_lit(v14)
+  v4 = const false
+  br v4, b1, b2
+b1:
+  jump b3
+b2:
+  v7 = const "x"
+  v9 = const s1
+  call.runtime str_append(v15, v7, v9)
+  v10 = exc.pending
+  br v10, b4, b5
+b3:
+  v5 = const nil
+  ret v5
+b4:
+  jump b3
+b5:
+  ret v15
+s0: tests/programs/scalar_replace.rb:78 Object#sr_alias
+s1: tests/programs/scalar_replace.rb:79 Object#sr_alias
+}
+fn sr_skip {
+b0(v0: Tagged):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
+b1:
+  v12 = retag v0
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = iadd.ovf v12, v15 else b2
+  v17 = retag v16
+  v18 = const true
+  jump b3(v17, v18)
+b2:
+  v19 = call.runtime int_add(v0, v2)
+  v20 = const 1
+  v21 = retag v19
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  jump b3(v19, v24)
+b3(v10: Tagged, v11: I8):
+  v25 = const 5
+  v26 = retag v25 fixnum
+  v27 = const 1
+  v28 = retag v0
+  v29 = iand v28, v27
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v33, b4, b5
+b4:
+  v36 = retag v0
+  v37 = retag v26
+  v38 = const 1
+  v39 = ixor v37, v38
+  v40 = iadd.ovf v36, v39 else b5
+  v41 = retag v40
+  v42 = const true
+  jump b6(v41, v42)
+b5:
+  v43 = call.runtime int_add(v0, v26)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b6(v43, v48)
+b6(v34: Tagged, v35: I8):
+  v49 = const 24
+  v50 = const 131
+  v51 = const class [0]
+  v56 = const nil
+  site.set s0
+  v53 = const false
+  jump b8
+b7:
+  jump b9
+b8:
+  ret v10
+b9:
+  v54 = const nil
+  ret v54
+s0: tests/programs/scalar_replace.rb:84 Object#sr_skip
+}
+fn sr_local {
+b0(v0: Tagged):
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 32
+  v4 = const 122
+  v5 = const class [0, 1]
+  v73 = const nil
+  v74 = const nil
+  site.set s0
+  v7 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v9 = const 3
+  v10 = retag v9 fixnum
+  v11 = const 1
+  v12 = retag v0
+  v13 = iand v12, v11
+  v14 = retag v10
+  v15 = iand v14, v13
+  v16 = const 0
+  v17 = icmp.ne v15, v16
+  br v17, b4, b5
+b3:
+  v8 = const nil
+  ret v8
+b4:
+  v20 = retag v0
+  v21 = retag v10
+  v22 = ior v20, v21
+  v23 = retag v22 fixnum
+  v24 = const true
+  jump b6(v23, v24)
+b5:
+  v25 = const 1
+  v26 = call.runtime int_bits(v0, v10, v25)
+  v27 = const 1
+  v28 = retag v26
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b6(v26, v31)
+b6(v18: Tagged, v19: I8):
+  v32 = const 5
+  v33 = retag v32 fixnum
+  v34 = const 32
+  v35 = const 122
+  v36 = const class [0, 1]
+  v75 = const nil
+  v76 = const nil
+  site.set s1
+  v38 = const false
+  jump b8
+b7:
+  jump b3
+b8:
+  v41 = const 1
+  v42 = retag v0
+  v43 = iand v42, v41
+  v44 = retag v18
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  br v47, b9, b10
+b9:
+  v49 = retag v0
+  v50 = retag v18
+  v51 = icmp.eq v49, v50
+  jump b11(v51)
+b10:
+  v52 = call.runtime int_eq(v0, v18)
+  jump b11(v52)
+b11(v48: I8):
+  br v48, b12, b13
+b12:
+  v55 = const 1
+  v56 = retag v2
+  v57 = iand v56, v55
+  v58 = retag v33
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b14
+b13:
+  jump b17(v48)
+b14:
+  v63 = retag v2
+  v64 = retag v33
+  v65 = icmp.eq v63, v64
+  jump b21
+b15:
+  v66 = call.runtime int_eq(v2, v33)
+  jump b22
+b16:
+  unreachable
+b17(v67: I8):
+  br v67, b18, b19
+b18:
+  v68 = const 3
+  v69 = retag v68 fixnum
+  jump b20(v69)
+b19:
+  v70 = const 1
+  v71 = retag v70 fixnum
+  jump b20(v71)
+b20(v72: Tagged):
+  ret v72
+b21:
+  jump b17(v65)
+b22:
+  jump b17(v66)
+s0: tests/programs/scalar_replace.rb:88 Object#sr_local
+s1: tests/programs/scalar_replace.rb:89 Object#sr_local
+}
+fn sr_accessor {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 123
+  v3 = const class [0]
+  v60 = const nil
+  site.set s0
+  v5 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v8 = const 21
+  v9 = retag v8 fixnum
+  v10 = const 1
+  v11 = retag v0
+  v12 = iand v11, v10
+  v13 = retag v9
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  br v16, b4, b5
+b3:
+  v6 = const nil
+  ret v6
+b4:
+  v19 = retag v0
+  v20 = retag v9
+  v21 = const 1
+  v22 = ixor v20, v21
+  v23 = iadd.ovf v19, v22 else b5
+  v24 = retag v23
+  v25 = const true
+  jump b6(v24, v25)
+b5:
+  v26 = call.runtime int_add(v0, v9)
+  v27 = const 1
+  v28 = retag v26
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b6(v26, v31)
+b6(v17: Tagged, v18: I8):
+  v34 = const 5
+  v35 = retag v34 fixnum
+  v36 = const 1
+  v37 = retag v17
+  v38 = iand v37, v36
+  v39 = retag v35
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
+  br v42, b7, b8
+b7:
+  v45 = retag v17
+  v46 = retag v35
+  v47 = const 1
+  v48 = ixor v46, v47
+  v49 = isar v45, v47
+  v50 = imul.ovf v49, v48 else b8
+  v51 = ior v50, v47
+  v52 = retag v51 fixnum
+  v53 = const true
+  jump b10
+b8:
+  v54 = call.runtime int_mul(v17, v35)
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b11
+b9:
+  unreachable
+b10:
+  ret v52
+b11:
+  ret v54
+s0: tests/programs/scalar_replace.rb:98 Object#sr_accessor
+}
+fn sr_stored {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b3(v18, v19)
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  v26 = const 32
+  v27 = const 122
+  v28 = const class [0, 1]
+  v29 = call.runtime alloc(v26, v27, v28)
+  site.set s0
+  call f3(v29, v1, v11)
+  jump b5
+b4:
+  jump b6
+b5:
+  array.push v0, v29
+  v32 = call f1(v29)
+  ret v32
+b6:
+  v31 = const nil
+  ret v31
+s0: tests/programs/scalar_replace.rb:104 Object#sr_stored
+}
+fn sr_held {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 32
+  v5 = const 122
+  v6 = const class [0, 1]
+  v7 = call.runtime alloc(v4, v5, v6)
+  site.set s0
+  call f3(v7, v1, v3)
+  jump b2
+b1:
+  jump b3
+b2:
+  v10 = call f16(v0, v7)
+  v11 = call f1(v7)
+  ret v11
+b3:
+  v9 = const nil
+  ret v9
+s0: tests/programs/scalar_replace.rb:110 Object#sr_held
+}
+fn sr_returned {
+b0(v0: Tagged):
+  v1 = const 7
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
+b1:
+  v12 = retag v0
+  v13 = retag v2
+  v14 = const 1
+  v15 = ixor v13, v14
+  v16 = isar v12, v14
+  v17 = imul.ovf v16, v15 else b2
+  v18 = ior v17, v14
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b3(v19, v20)
+b2:
+  v21 = call.runtime int_mul(v0, v2)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b3(v21, v26)
+b3(v10: Tagged, v11: I8):
+  v27 = const 32
+  v28 = const 122
+  v29 = const class [0, 1]
+  v30 = call.runtime alloc(v27, v28, v29)
+  site.set s0
+  call f3(v30, v0, v10)
+  jump b5
+b4:
+  jump b6
+b5:
+  ret v30
+b6:
+  v32 = const nil
+  ret v32
+s0: tests/programs/scalar_replace.rb:116 Object#sr_returned
+}
+fn sr_captured {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  v5 = const 11
+  v6 = retag v5 fixnum
+  v7 = const 32
+  v8 = const 122
+  v9 = const class [0, 1]
+  v10 = call.runtime alloc(v7, v8, v9)
+  site.set s0
+  call f3(v10, v0, v6)
+  jump b2
+b1:
+  jump b3
+b2:
+  ivar.set v4, 16, v10
+  v13 = const 32
+  v14 = const 7
+  v15 = const class [1]
+  v16 = call.runtime alloc(v13, v14, v15)
+  v17 = const f43
+  closure.set v16, 16, v17
+  closure.set v16, 24, v4
+  v18 = closure.get v16, 16
+  site.set s1
+  v19 = call.indirect v18(v16)
+  v20 = exc.pending
+  br v20, b4, b5
+b3:
+  v12 = const nil
+  ret v12
+b4:
+  jump b3
+b5:
+  v21 = ivar.get v4, 16
+  v22 = call f1(v21)
+  v23 = const 1
+  v24 = retag v19
+  v25 = iand v24, v23
+  v26 = retag v22
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  br v29, b6, b7
+b6:
+  v32 = retag v19
+  v33 = retag v22
+  v34 = const 1
+  v35 = ixor v33, v34
+  v36 = iadd.ovf v32, v35 else b7
+  v37 = retag v36
+  v38 = const true
+  jump b9
+b7:
+  v39 = call.runtime int_add(v19, v22)
+  v40 = const 1
+  v41 = retag v39
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b10
+b8:
+  unreachable
+b9:
+  ret v37
+b10:
+  ret v39
+s0: tests/programs/scalar_replace.rb:120 Object#sr_captured
+s1: tests/programs/scalar_replace.rb:122 Object#sr_captured
+}
+fn sr_describe {
+b0(v0: Ptr):
+  v1 = call f1(v0)
+  v2 = const 201
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b2
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b3(v20, v21)
+b2:
+  v22 = call.runtime int_mul(v1, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b3(v22, v27)
+b3(v11: Tagged, v12: I8):
+  v28 = call f2(v0)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  v34 = const false
+  v35 = select v33, v12, v34
+  br v35, b4, b5
+b4:
+  v38 = retag v11
+  v39 = retag v28
+  v40 = const 1
+  v41 = ixor v39, v40
+  v42 = iadd.ovf v38, v41 else b5
+  v43 = retag v42
+  v44 = const true
+  jump b7
+b5:
+  v45 = call.runtime int_add(v11, v28)
+  v46 = const 1
+  v47 = retag v45
+  v48 = iand v47, v46
+  v49 = const 0
+  v50 = icmp.ne v48, v49
+  jump b8
+b6:
+  unreachable
+b7:
+  ret v43
+b8:
+  ret v45
+}
+fn sr_passed {
+b0(v0: Tagged):
+  v1 = const 15
+  v2 = retag v1 fixnum
+  v3 = const 32
+  v4 = const 122
+  v5 = const class [0, 1]
+  v6 = call.runtime alloc(v3, v4, v5)
+  site.set s0
+  call f3(v6, v0, v2)
+  jump b2
+b1:
+  jump b3
+b2:
+  site.set s1
+  v9 = call f31(v6)
+  jump b5
+b3:
+  v8 = const nil
+  ret v8
+b4:
+  jump b3
+b5:
+  ret v9
+s0: tests/programs/scalar_replace.rb:130 Object#sr_passed
+s1: tests/programs/scalar_replace.rb:131 Object#sr_passed
+}
+fn sr_union {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v0
+  v3 = iand v2, v1
+  v4 = const 0
+  v5 = icmp.ne v3, v4
+  br v5, b1, b2
+b1:
+  v7 = retag v0
+  v8 = const 2
+  v9 = iand v7, v8
+  v10 = const 0
+  v11 = icmp.eq v9, v10
+  jump b13
+b2:
+  v12 = call.runtime int_even(v0)
+  jump b14
+b3:
+  unreachable
+b4:
+  v13 = const 3
+  v14 = retag v13 fixnum
+  v15 = const 32
+  v16 = const 122
+  v17 = const class [0, 1]
+  v18 = call.runtime alloc(v15, v16, v17)
+  site.set s0
+  call f3(v18, v0, v14)
+  jump b7
+b5:
+  v21 = const nil
+  jump b9(v21)
+b6:
+  jump b8
+b7:
+  jump b9(v18)
+b8:
+  v20 = const nil
+  ret v20
+b9(v22: Ptr):
+  v23 = isnil v22
+  br v23, b10, b11
+b10:
+  v24 = const -1
+  v25 = retag v24 fixnum
+  jump b12(v25)
+b11:
+  v26 = call f1(v22)
+  jump b12(v26)
+b12(v27: Tagged):
+  ret v27
+b13:
+  br v11, b4, b5
+b14:
+  br v12, b4, b5
+s0: tests/programs/scalar_replace.rb:135 Object#sr_union
+}
+fn sr_tags {
+b0(v0: Tagged):
+  v1 = const 32
+  v2 = const 124
+  v3 = const class [0, 1]
+  v70 = const nil
+  v71 = const nil
+  site.set s0
+  v72 = const "tag"
+  v5 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v7 = const 3
+  v8 = retag v7 fixnum
+  v9 = const 1
+  v10 = retag v0
+  v11 = iand v10, v9
+  v12 = retag v8
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b4, b5
+b3:
+  v6 = const nil
+  ret v6
+b4:
+  v18 = retag v0
+  v19 = retag v8
+  v20 = const 1
+  v21 = ixor v19, v20
+  v22 = iadd.ovf v18, v21 else b5
+  v23 = retag v22
+  v24 = const true
+  jump b6(v23, v24)
+b5:
+  v25 = call.runtime int_add(v0, v8)
+  v26 = const 1
+  v27 = retag v25
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  jump b6(v25, v30)
+b6(v16: Tagged, v17: I8):
+  v31 = const 32
+  v32 = const 124
+  v33 = const class [0, 1]
+  v74 = const nil
+  v75 = const nil
+  site.set s1
+  v76 = const "tag"
+  v35 = const false
+  jump b8
+b7:
+  jump b3
+b8:
+  v37 = const "!"
+  v39 = call.runtime str_concat(v72, v37)
+  v40 = const " "
+  v42 = const " "
+  v45 = const 1
+  v46 = retag v0
+  v47 = iand v46, v45
+  v48 = retag v16
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  br v51, b9, b10
+b9:
+  v54 = retag v0
+  v55 = retag v16
+  v56 = const 1
+  v57 = ixor v55, v56
+  v58 = iadd.ovf v54, v57 else b10
+  v59 = retag v58
+  v60 = const true
+  jump b11(v59, v60)
+b10:
+  v61 = call.runtime int_add(v0, v16)
+  v62 = const 1
+  v63 = retag v61
+  v64 = iand v63, v62
+  v65 = const 0
+  v66 = icmp.ne v64, v65
+  jump b11(v61, v66)
+b11(v52: Tagged, v53: I8):
+  v67 = const 2
+  v68 = call.runtime strbuf_new(v67)
+  call.runtime strbuf_push_str(v68, v39)
+  call.runtime strbuf_push_str(v68, v40)
+  call.runtime strbuf_push_str(v68, v76)
+  call.runtime strbuf_push_str(v68, v42)
+  call.runtime strbuf_push_int_tagged(v68, v52)
+  v69 = call.runtime strbuf_finish(v68)
+  ret v69
+s0: tests/programs/scalar_replace.rb:140 Object#sr_tags
+s1: tests/programs/scalar_replace.rb:141 Object#sr_tags
+}
+fn sr_checked {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 125
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
+  call f11(v4, v0)
+  v5 = exc.pending
+  br v5, b1, b2
+b1:
+  jump b3
+b2:
+  v6 = call f10(v4)
+  jump b8(v6)
+b3:
+  v7 = exc.class
+  v8 = const 157
+  v9 = const 2
+  v10 = isub.wrap v7, v8
+  v11 = icmp.ult v10, v9
+  br v11, b4, b5
+b4:
+  v12 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  v13 = const nil
+  ret v13
+b7:
+  v14 = call.runtime exc_message(v12)
+  v15 = call.runtime str_length(v14)
+  v16 = box.int v15
+  jump b8(v16)
+b8(v17: Tagged):
+  ret v17
+s0: tests/programs/scalar_replace.rb:146 Object#sr_checked
+}
+fn sr_override {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 127
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  site.set s0
+  call f13(v4, v0)
+  jump b2
+b1:
+  jump b3
+b2:
+  v7 = const 24
+  v8 = const 128
+  v9 = const class [0]
+  v65 = const nil
+  site.set s1
+  v11 = const false
+  jump b5
+b3:
+  v6 = const nil
+  ret v6
+b4:
+  jump b3
+b5:
+  v12 = const true
+  jump b6
+b6:
+  v13 = const 3
+  v14 = retag v13 fixnum
+  jump b8(v14)
+b7:
+  v15 = const 1
+  v16 = retag v15
+  jump b8(v16)
+b8(v17: Tagged):
+  site.set s2
+  v18 = call f14(v4)
+  jump b10
+b9:
+  jump b3
+b10:
+  v21 = const 1
+  v22 = retag v18
+  v23 = iand v22, v21
+  v24 = retag v0
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b11, b12
+b11:
+  v30 = retag v18
+  v31 = retag v0
+  v32 = const 1
+  v33 = ixor v31, v32
+  v34 = iadd.ovf v30, v33 else b12
+  v35 = retag v34
+  v36 = const true
+  jump b13(v35, v36)
+b12:
+  v37 = call.runtime int_add(v18, v0)
+  v38 = const 1
+  v39 = retag v37
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
+  jump b13(v37, v42)
+b13(v28: Tagged, v29: I8):
+  v43 = const 1
+  v44 = retag v17
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  v48 = const false
+  v49 = select v47, v29, v48
+  br v49, b14, b15
+b14:
+  v52 = retag v28
+  v53 = retag v17
+  v54 = const 1
+  v55 = ixor v52, v54
+  v56 = iadd.ovf v53, v55 else b15
+  v57 = retag v56
+  v58 = const true
+  jump b17
+b15:
+  v59 = call.runtime int_add(v28, v17)
+  v60 = const 1
+  v61 = retag v59
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  jump b18
+b16:
+  unreachable
+b17:
+  ret v57
+b18:
+  ret v59
+s0: tests/programs/scalar_replace.rb:153 Object#sr_override
+s1: tests/programs/scalar_replace.rb:154 Object#sr_override
+s2: tests/programs/scalar_replace.rb:156 Object#sr_override
+}
+fn sr_unused {
+b0(v0: Tagged):
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 32
+  v4 = const 122
+  v5 = const class [0, 1]
+  v35 = const nil
+  v36 = const nil
+  site.set s0
+  v7 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v11 = const 3
+  v12 = retag v11 fixnum
+  v13 = const 1
+  v14 = retag v2
+  v15 = iand v14, v13
+  v16 = retag v12
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  jump b4
+b3:
+  v8 = const nil
+  ret v8
+b4:
+  v22 = retag v2
+  v23 = retag v12
+  v24 = const 1
+  v25 = ixor v23, v24
+  v26 = iadd.nsw v22, v25 nuw
+  v27 = retag v26 fixnum
+  v28 = const true
+  jump b7
+b5:
+  v29 = call.runtime int_add(v2, v12)
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b8
+b6:
+  unreachable
+b7:
+  ret v27
+b8:
+  ret v29
+s0: tests/programs/scalar_replace.rb:160 Object#sr_unused
+}
+fn sr_branch_write {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 123
+  v3 = const class [0]
+  v97 = const nil
+  site.set s0
+  v5 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v7 = const 1
+  v8 = retag v0
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b4, b5
+b3:
+  v6 = const nil
+  ret v6
+b4:
+  v13 = retag v0
+  v14 = const 2
+  v15 = iand v13, v14
+  v16 = const 0
+  v17 = icmp.eq v15, v16
+  jump b19
+b5:
+  v18 = call.runtime int_even(v0)
+  jump b20
+b6:
+  unreachable
+b7:
+  v19 = const 3
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = retag v0
+  v23 = iand v22, v21
+  v24 = retag v20
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b9, b10
+b8:
+  v44 = const 7
+  v45 = retag v44 fixnum
+  v46 = const 1
+  v47 = retag v0
+  v48 = iand v47, v46
+  v49 = retag v45
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  br v52, b12, b13
+b9:
+  v30 = retag v0
+  v31 = retag v20
+  v32 = const 1
+  v33 = ixor v31, v32
+  v34 = iadd.ovf v30, v33 else b10
+  v35 = retag v34
+  v36 = const true
+  jump b21
+b10:
+  v37 = call.runtime int_add(v0, v20)
+  v38 = const 1
+  v39 = retag v37
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
+  jump b22
+b11:
+  unreachable
+b12:
+  v55 = retag v0
+  v56 = retag v45
+  v57 = const 1
+  v58 = ixor v56, v57
+  v59 = isar v55, v57
+  v60 = imul.ovf v59, v58 else b13
+  v61 = ior v60, v57
+  v62 = retag v61 fixnum
+  v63 = const true
+  jump b23
+b13:
+  v64 = call.runtime int_mul(v0, v45)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b24
+b14:
+  unreachable
+b15(v96: Tagged):
+  v72 = const 3
+  v73 = retag v72 fixnum
+  v74 = const 1
+  v75 = retag v96
+  v76 = iand v75, v74
+  v77 = retag v73
+  v78 = iand v77, v76
+  v79 = const 0
+  v80 = icmp.ne v78, v79
+  br v80, b16, b17
+b16:
+  v83 = retag v96
+  v84 = retag v73
+  v85 = const 1
+  v86 = ixor v84, v85
+  v87 = iadd.ovf v83, v86 else b17
+  v88 = retag v87
+  v89 = const true
+  jump b25
+b17:
+  v90 = call.runtime int_add(v96, v73)
+  v91 = const 1
+  v92 = retag v90
+  v93 = iand v92, v91
+  v94 = const 0
+  v95 = icmp.ne v93, v94
+  jump b26
+b18:
+  unreachable
+b19:
+  br v17, b7, b8
+b20:
+  br v18, b7, b8
+b21:
+  jump b15(v35)
+b22:
+  jump b15(v37)
+b23:
+  jump b15(v62)
+b24:
+  jump b15(v64)
+b25:
+  ret v88
+b26:
+  ret v90
+s0: tests/programs/scalar_replace.rb:166 Object#sr_branch_write
+}
+fn sr_loop_write {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 24
+  v4 = const 123
+  v5 = const class [0]
+  v76 = const nil
+  site.set s0
+  v7 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v9 = const 1
+  v10 = retag v9 fixnum
+  jump b4(v10, v2)
+b3:
+  v8 = const nil
+  ret v8
+b4(v11: Tagged, v75: Tagged):
+  v12 = const 1
+  v13 = retag v11
+  v14 = iand v13, v12
+  v15 = retag v0
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b5, b6
+b5:
+  v20 = retag v11
+  v21 = retag v0
+  v22 = icmp.slt v20, v21
+  v78 = const true
+  jump b7(v22, v78)
+b6:
+  v23 = call.runtime int_cmp(v11, v0)
+  v24 = const 0
+  v25 = icmp.slt v23, v24
+  v79 = const false
+  jump b7(v25, v79)
+b7(v19: I8, v77: I8):
+  br v19, b8, b9
+b8:
+  v27 = const 1
+  v28 = retag v75
+  v29 = iand v28, v27
+  v30 = retag v11
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v33, b10, b11
+b9:
+  ret v75
+b10:
+  v36 = retag v75
+  v37 = retag v11
+  v38 = const 1
+  v80 = ixor v37, v38
+  v40 = iadd.ovf v36, v80 else b11
+  v41 = retag v40
+  v42 = const true
+  jump b12(v41, v42)
+b11:
+  v43 = call.runtime int_add(v75, v11)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b12(v43, v48)
+b12(v34: Tagged, v35: I8):
+  v50 = const 3
+  v51 = retag v50 fixnum
+  v52 = const 1
+  v53 = retag v11
+  v54 = iand v53, v52
+  v55 = retag v51
+  v56 = iand v55, v54
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  br v77, b13, b14
+b13:
+  v61 = retag v11
+  v62 = retag v51
+  v63 = const 1
+  v64 = ixor v62, v63
+  v65 = iadd.nsw v61, v64
+  v66 = retag v65
+  v67 = const true
+  jump b16
+b14:
+  v68 = call.runtime int_add(v11, v51)
+  v69 = const 1
+  v70 = retag v68
+  v71 = iand v70, v69
+  v72 = const 0
+  v73 = icmp.ne v71, v72
+  jump b17
+b15:
+  unreachable
+b16:
+  jump b4(v66, v34)
+b17:
+  jump b4(v68, v34)
+s0: tests/programs/scalar_replace.rb:176 Object#sr_loop_write
+}
+fn sr_early_write {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 123
+  v3 = const class [0]
+  v57 = const nil
+  site.set s0
+  v5 = const false
+  jump b2
+b1:
+  jump b3
+b2:
+  v7 = const 11
+  v8 = retag v7 fixnum
+  v10 = const 3
+  v11 = retag v10 fixnum
+  v12 = const 1
+  v13 = retag v0
+  v14 = iand v13, v12
+  v15 = retag v11
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b4, b5
+b3:
+  v6 = const nil
+  ret v6
+b4:
+  v21 = retag v0
+  v22 = retag v11
+  v23 = const 1
+  v24 = ixor v22, v23
+  v25 = iadd.ovf v21, v24 else b5
+  v26 = retag v25
+  v27 = const true
+  jump b6(v26, v27)
+b5:
+  v28 = call.runtime int_add(v0, v11)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b6(v28, v33)
+b6(v19: Tagged, v20: I8):
+  v35 = const 1
+  v36 = retag v8
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  v40 = const false
+  v41 = select v39, v20, v40
+  br v41, b7, b8
+b7:
+  v44 = retag v8
+  v45 = retag v19
+  v46 = const 1
+  v47 = ixor v45, v46
+  v48 = iadd.ovf v44, v47 else b8
+  v49 = retag v48
+  v50 = const true
+  jump b10
+b8:
+  v51 = call.runtime int_add(v8, v19)
+  v52 = const 1
+  v53 = retag v51
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  jump b11
+b9:
+  unreachable
+b10:
+  ret v49
+b11:
+  ret v51
+s0: tests/programs/scalar_replace.rb:186 Object#sr_early_write
+}
+fn sr_in_loop {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v3 fixnum
+  jump b1(v2, v4)
+b1(v5: Tagged, v6: Tagged):
+  v7 = const 1
+  v8 = retag v6
+  v9 = iand v8, v7
+  v10 = retag v0
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  br v13, b2, b3
+b2:
+  v15 = retag v6
+  v16 = retag v0
+  v17 = icmp.slt v15, v16
+  v102 = const true
+  jump b4(v17, v102)
+b3:
+  v18 = call.runtime int_cmp(v6, v0)
+  v19 = const 0
+  v20 = icmp.slt v18, v19
+  v103 = const false
+  jump b4(v20, v103)
+b4(v14: I8, v101: I8):
+  br v14, b5, b6
+b5:
+  v21 = const 24
+  v22 = const 123
+  v23 = const class [0]
+  v100 = const nil
+  site.set s0
+  v25 = const false
+  jump b8
+b6:
+  ret v5
+b7:
+  jump b9
+b8:
+  v28 = const 3
+  v29 = retag v28 fixnum
+  v30 = const 1
+  v31 = retag v6
+  v32 = iand v31, v30
+  v33 = retag v29
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  br v36, b10, b11
+b9:
+  v26 = const nil
+  ret v26
+b10:
+  v39 = retag v6
+  v40 = retag v29
+  v41 = const 1
+  v42 = ixor v40, v41
+  v43 = iadd.ovf v39, v42 else b11
+  v44 = retag v43
+  v45 = const true
+  jump b12(v44, v45)
+b11:
+  v46 = call.runtime int_add(v6, v29)
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b12(v46, v51)
+b12(v37: Tagged, v38: I8):
+  v54 = const 1
+  v55 = retag v5
+  v56 = iand v55, v54
+  v57 = retag v37
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  br v60, b13, b14
+b13:
+  v63 = retag v5
+  v64 = retag v37
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = iadd.ovf v63, v66 else b14
+  v68 = retag v67
+  v69 = const true
+  jump b15(v68, v69)
+b14:
+  v70 = call.runtime int_add(v5, v37)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b15(v70, v75)
+b15(v61: Tagged, v62: I8):
+  v76 = const 3
+  v77 = retag v76 fixnum
+  v78 = const 1
+  v79 = retag v6
+  v80 = iand v79, v78
+  v81 = retag v77
+  v82 = iand v81, v80
+  v83 = const 0
+  v84 = icmp.ne v82, v83
+  br v101, b16, b17
+b16:
+  v87 = retag v6
+  v88 = retag v77
+  v89 = const 1
+  v90 = ixor v88, v89
+  v91 = iadd.nsw v87, v90
+  v92 = retag v91
+  v93 = const true
+  jump b19
+b17:
+  v94 = call.runtime int_add(v6, v77)
+  v95 = const 1
+  v96 = retag v94
+  v97 = iand v96, v95
+  v98 = const 0
+  v99 = icmp.ne v97, v98
+  jump b20
+b18:
+  unreachable
+b19:
+  jump b1(v61, v92)
+b20:
+  jump b1(v61, v94)
+s0: tests/programs/scalar_replace.rb:196 Object#sr_in_loop
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+fn _PLEONlambda0$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  v3 = call f2(v2)
+  ret v3
+}

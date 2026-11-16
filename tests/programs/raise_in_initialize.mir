@@ -50,7 +50,7 @@ b4:
   v18 = const "negative balance"
   v20 = const 1
   v21 = const 40
-  v22 = const 147
+  v22 = const 157
   v23 = const class [0, 1, 2]
   v24 = call.runtime alloc(v21, v22, v23)
   ivar.set v24, 16, v18

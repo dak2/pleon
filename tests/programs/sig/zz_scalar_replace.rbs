@@ -1,0 +1,79 @@
+class SrPoint
+  attr_reader x: Integer
+  attr_reader y: Integer
+
+  def initialize: (Integer x, Integer y) -> void
+end
+
+class SrBox
+  attr_accessor v: Integer
+
+  def initialize: (Integer v) -> void
+end
+
+class SrTag
+  attr_reader name: String
+  attr_reader n: Integer
+
+  def initialize: (Integer n) -> void
+end
+
+class SrChecked
+  attr_reader x: Integer
+
+  def initialize: (Integer x) -> void
+end
+
+class SrBase
+  attr_reader x: Integer
+
+  def initialize: (Integer x) -> void
+end
+
+class SrDouble < SrBase
+  def x: () -> Integer
+end
+
+class SrPlain < SrBase
+end
+
+class SrHolder
+  attr_accessor item: SrPoint?
+
+  def initialize: () -> void
+end
+
+class SrAlias
+  attr_reader a: String
+  attr_reader b: String
+
+  def initialize: () -> void
+end
+
+class SrSkip
+  attr_reader x: Integer
+
+  def initialize: (Integer a, Integer x, Integer y) -> void
+end
+
+class Object
+  def sr_alias: () -> String
+  def sr_skip: (Integer i) -> Integer
+  def sr_local: (Integer i) -> Integer
+  def sr_accessor: (Integer i) -> Integer
+  def sr_stored: (Array[SrPoint] list, Integer i) -> Integer
+  def sr_held: (SrHolder h, Integer i) -> Integer
+  def sr_returned: (Integer i) -> SrPoint
+  def sr_captured: (Integer i) -> Integer
+  def sr_describe: (SrPoint pt) -> Integer
+  def sr_passed: (Integer i) -> Integer
+  def sr_union: (Integer i) -> Integer
+  def sr_tags: (Integer i) -> String
+  def sr_checked: (Integer i) -> Integer
+  def sr_override: (Integer i) -> Integer
+  def sr_unused: (Integer i) -> Integer
+  def sr_branch_write: (Integer i) -> Integer
+  def sr_loop_write: (Integer n) -> Integer
+  def sr_early_write: (Integer i) -> Integer
+  def sr_in_loop: (Integer n) -> Integer
+end
