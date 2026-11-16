@@ -677,7 +677,7 @@ mod tests {
     static PAIR: [u32; 5] = [1, 1, 2, ELEM_INT, crate::ELEM_STRING];
 
     fn pair(n: u64, s: &[u8]) -> *mut Header {
-        let t = crate::pleon_rt_alloc(32, i64::from(crate::CLASS_TUPLE), PAIR.as_ptr());
+        let t = crate::alloc_zeroed(32, i64::from(crate::CLASS_TUPLE), PAIR.as_ptr());
         // SAFETY: `t` is a fresh tuple with two slots.
         unsafe {
             let slots = t.add(1).cast::<u64>();

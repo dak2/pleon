@@ -638,6 +638,7 @@ impl RuntimeFn {
             RuntimeFn::FileDelete | RuntimeFn::IoGets | RuntimeFn::IoClose => &[0],
             RuntimeFn::ArraySortBy => &[0, 1],
             RuntimeFn::RaiseKind => &[1],
+            RuntimeFn::Alloc => &[2],
             _ => &[],
         }
     }

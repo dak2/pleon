@@ -1234,6 +1234,73 @@ fn release_drops_objects_nothing_reads() {
 }
 
 #[test]
+fn a_reused_slot_reads_its_unset_ivar_as_nil() {
+    let dir = std::env::temp_dir().join(format!("pleon-alloc-clear-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    let rb = dir.join("cleared.rb");
+    std::fs::write(
+        &rb,
+        r#"class Slotted
+  def initialize(tag)
+    @tag = tag
+  end
+
+  def tag
+    @tag
+  end
+
+  def link?
+    !@link.nil?
+  end
+
+  def chain(other)
+    @link = other
+    self
+  end
+end
+
+def spin(n)
+  i = 0
+  while i < n
+    a = Slotted.new("a#{i}")
+    b = Slotted.new("b#{i}")
+    a.chain(b).chain(a)
+    i += 1
+  end
+end
+
+spin(2000)
+linked = 0
+i = 0
+while i < 2000
+  linked += 1 if Slotted.new("c#{i}").link?
+  i += 1
+end
+puts linked
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/cleared.rbs"),
+        "class Slotted\n  @tag: String\n  @link: Slotted?\n  def initialize: (String tag) -> void\n  def tag: () -> String\n  def link?: () -> bool\n  def chain: (Slotted other) -> Slotted\nend\n\nclass Object\n  def spin: (Integer n) -> void\nend\n",
+    )
+    .unwrap();
+    for mode in MODES {
+        let mut cmd = pleon();
+        cmd.arg("run");
+        if mode.release {
+            cmd.arg("--release");
+        }
+        if mode.gc_stress {
+            cmd.env("PLEON_GC_STRESS", "1");
+        }
+        let out = cmd.arg(&rb).output().unwrap();
+        assert_eq!(text(&out.stdout), "0\n", "{mode:?} {}", text(&out.stderr));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn release_drops_overflow_checks_an_ivar_reader_range_rules_out() {
     let dir = std::env::temp_dir().join(format!("pleon-ivar-range-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("sig")).unwrap();

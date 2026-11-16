@@ -2789,6 +2789,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let at = self.str_at(args)?;
                 self.set(*dst, BasicValueEnum::from(at));
             }
+            Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::Alloc,
+                args,
+            } => {
+                let f = self.unit.runtime(RuntimeFn::Alloc);
+                self.call(f, Some(*dst), args)?;
+                self.clear_fields(*dst, args[0])?;
+            }
             Inst::CallRuntime { dst, func, args } => {
                 let f = self.unit.runtime(*func);
                 match func.takes_site() {
@@ -3961,6 +3970,20 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(call)
     }
 
+    fn clear_fields(&self, obj: Value, size: Value) -> Result<(), String> {
+        let obj = self.get(obj)?.into_pointer_value();
+        let at = self.field_ptr(obj, size_of::<Header>())?;
+        let i64t = self.unit.ctx.i64_type();
+        let header = i64t.const_int(size_of::<Header>() as u64, false);
+        let size = self.int(size)?;
+        let bd = self.b();
+        let bytes = bd.build_int_nuw_sub(size, header, "").map_err(err)?;
+        let zero = self.unit.ctx.i8_type().const_zero();
+        bd.build_memset(at, align_of::<u64>() as u32, zero, bytes)
+            .map_err(err)?;
+        Ok(())
+    }
+
     fn narrow_known(&self, dst: Value, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
         let (Some(&(lo, hi)), Some(inst)) = (self.f.known.get(&dst), inst) else {
             return Ok(());
@@ -4608,6 +4631,12 @@ mod tests {
                 && alloc_attrs.contains("\"alloc-family\"=\"pleon_gc\""),
             "{alloc_attrs}"
         );
+        let after_alloc = ir
+            .split("call ptr @pleon_rt_alloc(")
+            .nth(1)
+            .and_then(|rest| rest.lines().nth(3))
+            .unwrap_or_default();
+        assert!(after_alloc.contains("llvm.memset"), "{ir}");
         let (_, puts) = attrs("@pleon_rt_puts_i64");
         assert!(
             puts.contains("nounwind") && !puts.contains("willreturn"),
