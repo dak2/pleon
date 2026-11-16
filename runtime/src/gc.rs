@@ -32,6 +32,21 @@ pub static pleon_gc_top: AtomicPtr<Frame> = AtomicPtr::new(null_mut());
 
 // Not below this: a small live heap would collect every few allocations.
 const MIN_THRESHOLD: usize = 1 << 20;
+// Not 1x live: binary_trees 16 and linked_list ran 16% and 21% slower. Not 4x:
+// no faster, and csv_process slowed 8%.
+const GROWTH: usize = 3;
+// Not 3x of a huge heap: a 2 GiB live heap would peak near 8 GiB. Past this,
+// the headroom is 1x live, as before.
+const MAX_HEADROOM: usize = 1 << 30;
+
+fn next_threshold(live: usize, stress: bool) -> usize {
+    if stress {
+        return 0;
+    }
+    live.saturating_mul(GROWTH)
+        .min(live.max(MAX_HEADROOM))
+        .max(MIN_THRESHOLD)
+}
 
 // Not one system allocation per object: small objects are slots in pages of
 // one size class, so allocation is a free-list pop or a pointer bump and the
@@ -326,12 +341,6 @@ impl Heap {
         for (i, class) in self.classes.iter_mut().enumerate() {
             live += unsafe { class.sweep((i + 1) * GRAIN, self.stress, &mut self.spare) };
         }
-        let in_use: usize = self.classes.iter().map(|c| c.pages.len()).sum();
-        // Not all of them: past the live heap's size, spare pages only hold RSS.
-        while self.spare.len() > in_use.max(16) {
-            let page = self.spare.pop().expect("longer than the bound");
-            unsafe { libc::munmap(page.cast(), PAGE_BYTES) };
-        }
         let stress = self.stress;
         self.large.retain(|&(p, layout)| unsafe {
             let header = p.as_ptr();
@@ -345,7 +354,15 @@ impl Heap {
             false
         });
         self.allocated = 0;
-        self.threshold = if stress { 0 } else { live.max(MIN_THRESHOLD) };
+        self.threshold = next_threshold(live, stress);
+        let in_use: usize = self.classes.iter().map(|c| c.pages.len()).sum();
+        // Not past the next budget: the coming cycle allocates at most
+        // `threshold` bytes, so more spare pages than that only hold RSS.
+        let keep = (self.threshold / PAGE_BYTES).max(in_use).max(16);
+        while self.spare.len() > keep {
+            let page = self.spare.pop().expect("longer than the bound");
+            unsafe { libc::munmap(page.cast(), PAGE_BYTES) };
+        }
     }
 
     fn alloc_large(&mut self, layout: Layout, zeroed: bool) -> NonNull<Header> {
@@ -527,6 +544,17 @@ mod tests {
 
     fn string(s: &str) -> *mut Header {
         crate::pleon_rt_int_to_s(s.len() as i64).cast()
+    }
+
+    #[test]
+    fn threshold_is_three_times_live_within_bounds() {
+        assert_eq!(next_threshold(0, false), MIN_THRESHOLD);
+        assert_eq!(next_threshold(MIN_THRESHOLD, false), 3 * MIN_THRESHOLD);
+        assert_eq!(next_threshold(100 << 20, false), 300 << 20);
+        assert_eq!(next_threshold(900 << 20, false), 1 << 30);
+        assert_eq!(next_threshold(2 << 30, false), 2 << 30);
+        assert_eq!(next_threshold(usize::MAX, false), usize::MAX);
+        assert_eq!(next_threshold(100 << 20, true), 0);
     }
 
     #[test]
