@@ -538,8 +538,8 @@ b23:
   v112 = retag v78
   v113 = retag v96
   v114 = const 1
-  v115 = ixor v112, v114
-  v116 = iadd.ovf v113, v115 else b24
+  v152 = ixor v113, v114
+  v116 = iadd.ovf v112, v152 else b24
   v117 = retag v116
   v118 = const true
   jump b25(v117, v118)

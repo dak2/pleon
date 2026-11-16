@@ -2036,6 +2036,7 @@ pub struct Function {
     int_joins: Vec<BlockId>,
     below_facts: Vec<BelowFact>,
     step_sites: Vec<StepSite>,
+    untag_adds: FxHashSet<Value>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -3134,6 +3135,93 @@ impl Function {
         flag
     }
 
+    // Not the xor on an operand that loops back through this add: there it
+    // lengthens the recurrence by a cycle each time round, while the other
+    // operand's xor is off the chain. Only adds lowered by `promote_integer`,
+    // where both operands are fixnum words, so `x + (y ^ 1) == y + (x ^ 1)`.
+    fn untag_off_recurrences(&mut self) {
+        let n = self.value_reprs.len();
+        let mut deps: Vec<SmallVec<[u32; 2]>> = vec![SmallVec::new(); n];
+        let mut ones = FxHashSet::default();
+        let mut xors: FxHashMap<Value, (Value, Value)> = FxHashMap::default();
+        let mut adds = Vec::new();
+        for (bi, b) in self.blocks.iter().enumerate() {
+            for (j, inst) in b.insts.iter().enumerate() {
+                match *inst {
+                    Inst::ConstInt { dst, val: 1 } => {
+                        ones.insert(dst);
+                    }
+                    Inst::IBit {
+                        dst,
+                        op: BitOp::Xor,
+                        a,
+                        b,
+                    } if ones.contains(&b) => {
+                        xors.insert(dst, (a, b));
+                    }
+                    Inst::IAddOvf { dst, a, b, .. } | Inst::IAddNsw { dst, a, b }
+                        if xors.contains_key(&b) && self.untag_adds.contains(&dst) =>
+                    {
+                        adds.push((bi, j, dst, a, b));
+                    }
+                    _ => {}
+                }
+                if let Some(d) = inst.dst() {
+                    inst.for_each_use(|u| deps[d.0 as usize].push(u.0));
+                }
+                for (t, args) in inst.successors() {
+                    for (&p, &a) in self.blocks[t.0 as usize].params.iter().zip(args) {
+                        deps[p.0 as usize].push(a.0);
+                    }
+                }
+            }
+        }
+        if adds.is_empty() {
+            return;
+        }
+        let scc = strongly_connected(&deps);
+        let mut replaced = Vec::new();
+        for (bi, j, dst, x, e) in adds.into_iter().rev() {
+            let (y, one) = xors[&e];
+            let cyclic = |v: Value| scc[v.0 as usize] == scc[dst.0 as usize];
+            if !cyclic(y) || cyclic(x) {
+                continue;
+            }
+            replaced.push(e);
+            let ex = self.new_value(Repr::I64);
+            let block = &mut self.blocks[bi];
+            match &mut block.insts[j] {
+                Inst::IAddOvf { a, b, .. } | Inst::IAddNsw { a, b, .. } => {
+                    *a = y;
+                    *b = ex;
+                }
+                _ => unreachable!("collected an add"),
+            }
+            block.insts.insert(
+                j,
+                Inst::IBit {
+                    dst: ex,
+                    op: BitOp::Xor,
+                    a: x,
+                    b: one,
+                },
+            );
+        }
+        let mut uses = FxHashSet::default();
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            inst.for_each_use(|u| {
+                uses.insert(u);
+            });
+        }
+        replaced.retain(|e| !uses.contains(e));
+        if !replaced.is_empty() {
+            for b in &mut self.blocks {
+                b.insts
+                    .retain(|i| !i.dst().is_some_and(|d| replaced.contains(&d)));
+            }
+        }
+    }
+
     // Not a join that LLVM must thread: a frame is linked before the first
     // call, and a base case that shares its exit with the runtime path has
     // already paid for it by then.
@@ -3431,6 +3519,56 @@ fn reverse_postorder(successors: &Graph) -> Vec<u32> {
     }
     order.reverse();
     order
+}
+
+// Not recursive: a long def chain would overflow the stack.
+fn strongly_connected(edges: &[SmallVec<[u32; 2]>]) -> Vec<u32> {
+    const UNSEEN: u32 = u32::MAX;
+    let n = edges.len();
+    let (mut index, mut low, mut comp) = (vec![UNSEEN; n], vec![0u32; n], vec![UNSEEN; n]);
+    let (mut on_stack, mut stack, mut next, mut comps) = (vec![false; n], Vec::new(), 0u32, 0u32);
+    for root in 0..n as u32 {
+        if index[root as usize] != UNSEEN {
+            continue;
+        }
+        let mut work = vec![(root, 0usize)];
+        index[root as usize] = next;
+        low[root as usize] = next;
+        next += 1;
+        stack.push(root);
+        on_stack[root as usize] = true;
+        while let Some(&mut (v, ref mut k)) = work.last_mut() {
+            if let Some(&w) = edges[v as usize].get(*k) {
+                *k += 1;
+                if index[w as usize] == UNSEEN {
+                    index[w as usize] = next;
+                    low[w as usize] = next;
+                    next += 1;
+                    stack.push(w);
+                    on_stack[w as usize] = true;
+                    work.push((w, 0));
+                } else if on_stack[w as usize] {
+                    low[v as usize] = low[v as usize].min(index[w as usize]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent as usize] = low[parent as usize].min(low[v as usize]);
+            }
+            if low[v as usize] == index[v as usize] {
+                while let Some(w) = stack.pop() {
+                    on_stack[w as usize] = false;
+                    comp[w as usize] = comps;
+                    if w == v {
+                        break;
+                    }
+                }
+                comps += 1;
+            }
+        }
+    }
+    comp
 }
 
 // Not per-node dominator sets: those take quadratic memory, and every
@@ -3993,6 +4131,7 @@ pub fn lower_unit(
     funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
     funcs.iter_mut().for_each(Function::bound_steps);
+    funcs.iter_mut().for_each(Function::untag_off_recurrences);
     funcs.iter_mut().for_each(Function::thread_joins);
     funcs.iter_mut().for_each(Function::borrow_static_strings);
     if rescue {
@@ -9792,12 +9931,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         b: one,
                     });
                     let r = match func {
-                        RuntimeFn::IntAdd => cx.value(Repr::I64, |dst| Inst::IAddOvf {
-                            dst,
-                            a: x,
-                            b: even,
-                            on_ovf,
-                        }),
+                        RuntimeFn::IntAdd => {
+                            let sum = cx.value(Repr::I64, |dst| Inst::IAddOvf {
+                                dst,
+                                a: x,
+                                b: even,
+                                on_ovf,
+                            });
+                            cx.f.untag_adds.insert(sum);
+                            sum
+                        }
                         RuntimeFn::IntSub => cx.value(Repr::I64, |dst| Inst::ISubOvf {
                             dst,
                             a: x,
