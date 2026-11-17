@@ -63,27 +63,28 @@ struct Page {
     used: usize,
 }
 
-// Not packed at 56 bytes: the hot `free`, `cursor` and `end` would straddle two
-// cache lines for a quarter of the classes.
-#[repr(align(64))]
+// Not holding its pages: at 56 bytes a class straddles cache lines, and
+// padding it to 64 doubles the table the fast path indexes.
+#[repr(align(32))]
 struct Class {
     free: *mut Header,
     cursor: *mut u8,
     end: *mut u8,
     bump: usize,
-    pages: Vec<Page>,
 }
+
+const _: () = assert!(size_of::<Class>() == 32);
 
 const EMPTY_CLASS: Class = Class {
     free: null_mut(),
     cursor: null_mut(),
     end: null_mut(),
     bump: usize::MAX,
-    pages: Vec::new(),
 };
 
 struct Heap {
     classes: [Class; CLASSES],
+    pages: [Vec<Page>; CLASSES],
     spare: Vec<*mut u8>,
     large: Vec<(NonNull<Header>, Layout)>,
     globals: Vec<*const *mut Header>,
@@ -96,6 +97,7 @@ struct Heap {
 
 const EMPTY_HEAP: Heap = Heap {
     classes: [EMPTY_CLASS; CLASSES],
+    pages: [const { Vec::new() }; CLASSES],
     spare: Vec::new(),
     large: Vec::new(),
     globals: Vec::new(),
@@ -157,8 +159,6 @@ fn collect_cold(h: &mut Heap, pins: &[*const Header]) {
     unsafe { h.collect(pins) };
 }
 
-/// An object of `layout`, owned by the collector, zeroed if asked. May collect
-/// first, keeping `pins` and what they reach alive.
 pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<Header> {
     with_heap(|h| {
         if h.allocated >= h.threshold {
@@ -169,13 +169,13 @@ pub fn alloc(layout: Layout, zeroed: bool, pins: &[*const Header]) -> NonNull<He
             return h.alloc_large(layout, zeroed);
         }
         h.allocated += size;
-        let p = h.classes[(size - 1) / GRAIN].take(size, &mut h.spare);
+        let i = (size - 1) / GRAIN;
+        let p = h.classes[i].take(size, &mut h.pages[i], &mut h.spare);
         if zeroed {
             unsafe { p.cast::<u64>().write_bytes(0, size / GRAIN) };
         } else {
             // Not a stale class_id: a sweep before the caller writes its header
             // must see a free slot, not release old bytes as an object.
-            // SAFETY: the slot is ours and holds a header.
             unsafe { (*p).class_id = 0 };
         }
         unsafe { NonNull::new_unchecked(p) }
@@ -189,11 +189,12 @@ pub fn take_small(size: usize) -> Option<NonNull<Header>> {
         return None;
     }
     with_heap(|h| {
-        if h.allocated >= h.threshold {
+        let allocated = h.allocated;
+        if allocated >= h.threshold {
             return None;
         }
         let p = h.classes[(size - 1) / GRAIN].try_take(size)?;
-        h.allocated += size;
+        h.allocated = allocated + size;
         Some(p)
     })
 }
@@ -215,27 +216,46 @@ impl Class {
     }
 
     #[inline]
-    fn take(&mut self, size: usize, spare: &mut Vec<*mut u8>) -> *mut Header {
-        match self.try_take(size) {
-            Some(p) => p.as_ptr(),
-            None => self.grow(size, spare),
+    fn take(
+        &mut self,
+        size: usize,
+        pages: &mut Vec<Page>,
+        spare: &mut Vec<*mut u8>,
+    ) -> *mut Header {
+        // Not `try_take` then `grow`: the Option match reorders gc::alloc's
+        // blocks.
+        let p = self.free;
+        if !p.is_null() {
+            self.free = unsafe { (*p).class.cast_mut().cast() };
+            return p;
         }
+        if (self.end as usize) - (self.cursor as usize) >= size {
+            let p = self.cursor;
+            self.cursor = unsafe { p.add(size) };
+            return p.cast();
+        }
+        self.grow(size, pages, spare)
     }
 
     #[cold]
-    fn grow(&mut self, size: usize, spare: &mut Vec<*mut u8>) -> *mut Header {
-        self.retire_cursor(size);
+    fn grow(
+        &mut self,
+        size: usize,
+        pages: &mut Vec<Page>,
+        spare: &mut Vec<*mut u8>,
+    ) -> *mut Header {
+        self.retire_cursor(size, pages);
         if spare.is_empty() {
             map_pages(spare);
         }
         let base = spare.pop().expect("map_pages filled the spare list");
-        self.pages.push(Page { base, used: 0 });
-        self.bump_through(self.pages.len() - 1, size);
-        self.take(size, spare)
+        pages.push(Page { base, used: 0 });
+        self.bump_through(pages, pages.len() - 1, size);
+        self.take(size, pages, spare)
     }
 
-    fn bump_through(&mut self, at: usize, size: usize) {
-        let page = &self.pages[at];
+    fn bump_through(&mut self, pages: &[Page], at: usize, size: usize) {
+        let page = &pages[at];
         self.bump = at;
         unsafe {
             self.cursor = page.base.add(page.used * size);
@@ -245,8 +265,8 @@ impl Class {
 
     // Not tracked per bump: the page's high-water mark is written back only
     // when a sweep or a new page needs it.
-    fn retire_cursor(&mut self, size: usize) {
-        if let Some(page) = self.pages.get_mut(self.bump) {
+    fn retire_cursor(&mut self, size: usize, pages: &mut [Page]) {
+        if let Some(page) = pages.get_mut(self.bump) {
             page.used = (self.cursor as usize - page.base as usize) / size;
         }
         self.bump = usize::MAX;
@@ -298,10 +318,10 @@ pub fn collections() -> u64 {
 pub fn live_objects() -> usize {
     with_heap(|h| {
         let mut n = h.large.len();
-        for (i, c) in h.classes.iter_mut().enumerate() {
+        for (i, (c, pages)) in h.classes.iter_mut().zip(&mut h.pages).enumerate() {
             let size = (i + 1) * GRAIN;
-            c.retire_cursor(size);
-            for page in &c.pages {
+            c.retire_cursor(size, pages);
+            for page in pages.iter() {
                 for at in 0..page.used {
                     if unsafe { (*page.base.add(at * size).cast::<Header>()).class_id } != FREE {
                         n += 1;
@@ -325,12 +345,10 @@ pub fn collect_with_pins(pins: &[*const Header]) {
 }
 
 impl Heap {
-    // SAFETY: every object reachable from the roots must be live.
     unsafe fn collect(&mut self, pins: &[*const Header]) {
         self.collections += 1;
         let mut frame = pleon_gc_top.load(Ordering::Relaxed);
         while !frame.is_null() {
-            // SAFETY: generated code links only live frames, each with `len` slots.
             unsafe {
                 let slots = core::slice::from_raw_parts((*frame).slots.as_ptr(), (*frame).len);
                 for &p in slots {
@@ -340,33 +358,28 @@ impl Heap {
             }
         }
         for &p in pins {
-            // SAFETY: pinned objects are live.
             unsafe { self.mark(p.cast_mut()) };
         }
         let globals = core::mem::take(&mut self.globals);
         for &slot in &globals {
-            // SAFETY: a rooted global outlives the program's collections.
             unsafe { self.mark(*slot) };
         }
         self.globals = globals;
         for &slot in crate::gvars() {
             unsafe { self.mark(*slot) };
         }
-        // SAFETY: the pending exception is live until it is rescued.
         crate::exc::roots(|p| unsafe { self.mark(p) });
         crate::kernel::roots(|p| unsafe { self.mark(p) });
         // Not marked: static objects are never swept, but what they hold is.
         for &obj in crate::statics() {
-            // SAFETY: the glue's static objects are live and have a class descriptor.
             unsafe { self.trace(obj) };
         }
         while let Some(obj) = self.marks.pop() {
-            // SAFETY: only live objects are pushed.
             unsafe { self.trace(obj) };
         }
         let mut live = 0;
-        for (i, class) in self.classes.iter_mut().enumerate() {
-            live += unsafe { class.sweep((i + 1) * GRAIN, self.stress, &mut self.spare) };
+        for (i, (class, pages)) in self.classes.iter_mut().zip(&mut self.pages).enumerate() {
+            live += unsafe { class.sweep((i + 1) * GRAIN, pages, self.stress, &mut self.spare) };
         }
         let stress = self.stress;
         self.large.retain(|&(p, layout)| unsafe {
@@ -382,7 +395,7 @@ impl Heap {
         });
         self.allocated = 0;
         self.threshold = next_threshold(live, stress);
-        let in_use: usize = self.classes.iter().map(|c| c.pages.len()).sum();
+        let in_use: usize = self.pages.iter().map(Vec::len).sum();
         // Not past the next budget: the coming cycle allocates at most
         // `threshold` bytes, so more spare pages than that only hold RSS.
         let keep = (self.threshold / PAGE_BYTES).max(in_use).max(16);
@@ -410,14 +423,20 @@ impl Heap {
 }
 
 impl Class {
-    unsafe fn sweep(&mut self, size: usize, poison: bool, spare: &mut Vec<*mut u8>) -> usize {
-        self.retire_cursor(size);
+    unsafe fn sweep(
+        &mut self,
+        size: usize,
+        pages: &mut Vec<Page>,
+        poison: bool,
+        spare: &mut Vec<*mut u8>,
+    ) -> usize {
+        self.retire_cursor(size, pages);
         let mut live = 0;
         let mut head: *mut Header = null_mut();
         let mut tail: *mut *mut Header = &mut head;
         let mut at = 0;
-        while at < self.pages.len() {
-            let page = &self.pages[at];
+        while at < pages.len() {
+            let page = &pages[at];
             let mut page_head: *mut Header = null_mut();
             let mut page_tail: *mut *mut Header = null_mut();
             let (mut page_live, mut owned) = (0, 0);
@@ -443,12 +462,12 @@ impl Class {
                     page_tail = (&raw mut (*obj).class).cast();
                 }
             }
-            if page_live == 0 && self.pages.len() > 1 {
-                spare.push(self.pages.swap_remove(at).base);
+            if page_live == 0 && pages.len() > 1 {
+                spare.push(pages.swap_remove(at).base);
                 continue;
             }
             if page_live == 0 {
-                self.pages[at].used = 0;
+                pages[at].used = 0;
             } else if !page_head.is_null() {
                 unsafe { *tail = page_head };
                 tail = page_tail;
@@ -458,8 +477,8 @@ impl Class {
         }
         self.free = head;
         // Not a new page: the first page with untouched slots keeps bumping.
-        if let Some(i) = (0..self.pages.len()).find(|&i| self.pages[i].used < PAGE_BYTES / size) {
-            self.bump_through(i, size);
+        if let Some(i) = (0..pages.len()).find(|&i| pages[i].used < PAGE_BYTES / size) {
+            self.bump_through(pages, i, size);
         }
         live
     }
