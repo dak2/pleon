@@ -1557,8 +1557,47 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             }
             self.add_value_attr(f, AttributeLoc::Return, "align", ALLOC_ALIGN);
         }
+        let f = if rf.returns_slot() {
+            self.preserving(f)
+        } else {
+            f
+        };
         self.runtime_fns[rf as usize] = Some(f);
         f
+    }
+
+    // Not a direct C call: it clobbers x9-x15, so values live across even a
+    // cold store slow path need callee-saved registers, and the allocator
+    // spills them in the hot path.
+    fn preserving(&mut self, target: FunctionValue<'ctx>) -> FunctionValue<'ctx> {
+        let name = format!("{}$pm", target.get_name().to_str().unwrap_or("rt"));
+        let w = self.module.add_function(
+            &name,
+            target.get_type(),
+            Some(inkwell::module::Linkage::Internal),
+        );
+        w.set_call_conventions(PRESERVE_MOST_CC);
+        let locs = std::iter::once(AttributeLoc::Function)
+            .chain(std::iter::once(AttributeLoc::Return))
+            .chain((0..target.count_params()).map(AttributeLoc::Param));
+        for loc in locs {
+            for a in target.attributes(loc) {
+                w.add_attribute(loc, a);
+            }
+        }
+        self.add_attr(w, "noinline");
+        self.add_attr(w, "cold");
+        let bd = self.ctx.create_builder();
+        bd.position_at_end(self.ctx.append_basic_block(w, ""));
+        let args: SmallVec<[BasicMetadataValueEnum<'ctx>; 6]> =
+            w.get_param_iter().map(Into::into).collect();
+        let call = bd.build_call(target, &args, "").expect("a wrapper call");
+        match call.try_as_basic_value().basic() {
+            Some(v) => bd.build_return(Some(&v)),
+            None => bd.build_return(None),
+        }
+        .expect("a wrapper return");
+        w
     }
 
     fn add_value_attr(&self, f: FunctionValue<'ctx>, loc: AttributeLoc, name: &str, value: u64) {
@@ -1698,6 +1737,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
 
 // Not 1:1: a raise is rare next to the calls each check follows.
 const EXC_WEIGHT: u64 = 2000;
+const PRESERVE_MOST_CC: u32 = 14;
 
 fn fixnum_shl_max(c: i64) -> u64 {
     let bits = 64 - (c ^ (c >> 63)).leading_zeros();
@@ -2805,6 +2845,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                         let mut vals = self.args(args)?;
                         vals.push(self.frame_ptr()?.into());
                         let call = self.b().build_call(f, &vals, "").map_err(err)?;
+                        call.set_call_convention(f.get_call_conventions());
                         if let Some(d) = dst {
                             let v = call.try_as_basic_value().basic();
                             self.set(*d, v.ok_or("void raising call")?);
@@ -3554,8 +3595,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         self.b().build_unconditional_branch(join).map_err(err)?;
         self.b().position_at_end(full);
         let f = self.unit.runtime(RuntimeFn::ArrayGrow);
-        let call = self.b().build_call(f, &[arr_p.into()], "");
-        let slow = call.map_err(err)?.try_as_basic_value().basic();
+        let call = self.b().build_call(f, &[arr_p.into()], "").map_err(err)?;
+        call.set_call_convention(f.get_call_conventions());
+        let slow = call.try_as_basic_value().basic();
         let slow = slow.ok_or("array_grow returned void")?.into_pointer_value();
         self.b().build_unconditional_branch(join).map_err(err)?;
         self.b().position_at_end(join);
@@ -3960,6 +4002,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     ) -> Result<CallSiteValue<'ctx>, String> {
         let vals = self.args(args)?;
         let call = self.b().build_call(f, &vals, "").map_err(err)?;
+        call.set_call_convention(f.get_call_conventions());
         if let Some(d) = dst {
             let v = call
                 .try_as_basic_value()
