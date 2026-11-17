@@ -1,0 +1,12 @@
+class Object
+  def xr_ivar: (Integer n) -> Integer
+  def xr_loop: (Integer start, Integer n) -> Integer
+  def xr_mixed: (Integer a, Integer b) -> Integer
+  def xr_swapped: (Integer start, Integer n) -> Integer
+  def xr_computed: (Integer start, Integer n) -> Integer
+  def xr_literal: (Integer a, Integer b) -> Integer
+  def xr_computed_pair: (Integer a, Integer b) -> Integer
+  def xr_literals: () -> Integer
+  def xr_zero: (Integer a) -> Integer
+  def xr_live: (Integer a, Integer b) -> Integer
+end

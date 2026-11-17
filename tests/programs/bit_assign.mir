@@ -126,9 +126,9 @@ b12(v82: Tagged, v83: I8):
 b13:
   v107 = retag v82
   v108 = retag v97
-  v109 = ixor v107, v108
-  v110 = const 1
-  v111 = ior v109, v110
+  v109 = const 1
+  v110 = isub.nsw v108, v109 nuw
+  v111 = ixor v107, v110
   v112 = retag v111 fixnum
   v113 = const true
   jump b15(v112, v113)
