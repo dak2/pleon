@@ -1,0 +1,13 @@
+class ZzCtr
+  attr_reader n: Integer
+
+  def initialize: () -> void
+  def []: (Integer i) -> Integer
+end
+
+class ZzNum
+  attr_reader n: Integer
+
+  def initialize: () -> void
+  def +: (Integer other) -> Integer
+end

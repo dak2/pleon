@@ -3,7 +3,7 @@ b0:
   v0 = const 7
   v1 = retag v0 fixnum
   v2 = const 24
-  v3 = const 70
+  v3 = const 72
   v4 = const class [0]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -11,14 +11,14 @@ b0:
   v6 = call f8(v5)
   call.runtime puts_str(v6)
   v7 = const 16
-  v8 = const 71
+  v8 = const 73
   v9 = const class []
   v10 = call.runtime alloc(v7, v8, v9)
   site.set s1
   v11 = call f8(v10)
   call.runtime puts_str(v11)
   v12 = const 16
-  v13 = const 72
+  v13 = const 74
   v14 = const class []
   v15 = call.runtime alloc(v12, v13, v14)
   site.set s2
@@ -27,17 +27,17 @@ b0:
   v17 = const 11
   v18 = retag v17 fixnum
   v19 = const 24
-  v20 = const 70
+  v20 = const 72
   v21 = const class [0]
   v22 = call.runtime alloc(v19, v20, v21)
   site.set s3
   call f1(v22, v18)
   v23 = const 16
-  v24 = const 71
+  v24 = const 73
   v25 = const class []
   v26 = call.runtime alloc(v23, v24, v25)
   v27 = const 16
-  v28 = const 72
+  v28 = const 74
   v29 = const class []
   v30 = call.runtime alloc(v27, v28, v29)
   v31 = const 3
@@ -50,7 +50,7 @@ b0:
   v34 = call f9(v33)
   call.runtime puts_int_tagged(v34)
   v35 = const 16
-  v36 = const 73
+  v36 = const 75
   v37 = const class []
   v38 = call.runtime alloc(v35, v36, v37)
   site.set s5

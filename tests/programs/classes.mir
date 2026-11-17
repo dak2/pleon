@@ -5,7 +5,7 @@ b0:
   v2 = const "steps"
   v3 = call.runtime str_lit(v2)
   v4 = const 40
-  v5 = const 31
+  v5 = const 33
   v6 = const class [0, 1]
   v7 = call.runtime alloc(v4, v5, v6)
   site.set s0
@@ -39,7 +39,7 @@ b3:
   v18 = const 5
   v19 = retag v18 fixnum
   v20 = const 32
-  v21 = const 32
+  v21 = const 34
   v22 = const class [0, 1]
   v23 = call.runtime alloc(v20, v21, v22)
   site.set s7
@@ -49,7 +49,7 @@ b3:
   v26 = const 9
   v27 = retag v26 fixnum
   v28 = const 32
-  v29 = const 32
+  v29 = const 34
   v30 = const class [0, 1]
   v31 = call.runtime alloc(v28, v29, v30)
   call f8(v31, v25, v27)
@@ -65,7 +65,7 @@ b3:
   v37 = const -1
   v38 = retag v37 fixnum
   v39 = const 32
-  v40 = const 32
+  v40 = const 34
   v41 = const class [0, 1]
   v42 = call.runtime alloc(v39, v40, v41)
   site.set s10
@@ -264,7 +264,7 @@ b5:
   jump b6(v44, v49)
 b6(v35: Tagged, v36: I8):
   v50 = const 32
-  v51 = const 32
+  v51 = const 34
   v52 = const class [0, 1]
   v53 = call.runtime alloc(v50, v51, v52)
   site.set s0

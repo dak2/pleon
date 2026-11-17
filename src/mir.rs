@@ -1293,6 +1293,8 @@ pub enum Inst {
         index: Value,
         site: SiteId,
         len: Option<Value>,
+        // Not IndexError: the kind and message `a[i]`'s nil would raise.
+        missing: Option<(Value, Value)>,
     },
     ArrayPush {
         arr: Value,
@@ -1554,12 +1556,20 @@ macro_rules! operands {
                 }
             }
             Inst::ArrayIndex {
-                arr, index, len, ..
+                arr,
+                index,
+                len,
+                missing,
+                ..
             } => {
                 $f(arr);
                 $f(index);
                 if let Some(len) = len {
                     $f(len);
+                }
+                if let Some((kind, msg)) = missing {
+                    $f(kind);
+                    $f(msg);
                 }
             }
             Inst::ArrayPush { arr: a, val: b }
@@ -2445,11 +2455,16 @@ impl Function {
                 arr,
                 index,
                 len,
+                missing,
                 ..
             } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.cached(*len, Repr::I64)?;
                 self.operand(*index, Repr::I64)?;
+                if let Some((kind, msg)) = missing {
+                    self.operand(*kind, Repr::I64)?;
+                    self.operand(*msg, Repr::Ptr)?;
+                }
                 self.operand(*dst, Repr::I64)
             }
             Inst::ArrayPush { arr, val } | Inst::ArrayInit { arr, val, .. } => {
@@ -3868,10 +3883,14 @@ impl fmt::Display for Inst {
                 index,
                 site,
                 len,
+                missing,
                 ..
             } => {
                 write!(f, "array.index {arr}, {index}")?;
                 cache_operands(f, *len, None)?;
+                if let Some((kind, msg)) = missing {
+                    write!(f, " else raise({kind}, {msg})")?;
+                }
                 write!(f, " at s{}", site.0)
             }
             Inst::ArrayPush { arr, val } => write!(f, "array.push {arr}, {val}"),
@@ -5091,6 +5110,7 @@ struct Lower<'a, 'pr> {
     f: Function,
     cur: BlockId,
     clobbers: u32,
+    stored: Option<Stored>,
     exc_touches: u32,
     src: &'a Src<'a>,
     scope: Scope,
@@ -5154,6 +5174,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             f,
             cur: BlockId(0),
             clobbers: 0,
+            stored: None,
             exc_touches: 0,
             src: unit.src,
             scope,
@@ -5327,7 +5348,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.exc_touches += 1;
             return self.direct(h, c);
         }
-        self.clobbers += inst.may_resize() as u32;
+        let resizes = match &inst {
+            Inst::CallRuntime { func, .. } => inst.may_resize() && !func.keeps_arrays(),
+            _ => inst.may_resize(),
+        };
+        self.clobbers += resizes as u32;
         self.exc_touches += (raise.is_some() || check) as u32;
         let cur = self.cur;
         self.f.block_mut(cur).insts.push(inst);
@@ -6711,6 +6736,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.new_(new, operands));
         }
         let res = res.expect("resolved call");
+        if res.method == MethodId::ARRAY_SET
+            && let Some(v) = self.array_update(&call)
+        {
+            return v;
+        }
         if let Some(r) = receiver
             .as_ref()
             .filter(|r| is_range_method(res.method) && matches!(self.ty(r), Ty::Range(_)))
@@ -8748,6 +8778,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let slot = table.virtuals.get(&NodeId::of(node)).copied();
             return self.dispatch(&decl.sig.ret, method, slot, operands);
         }
+        if matches!(method, MethodId::ARRAY_AT | MethodId::ARRAY_FETCH)
+            && let Some(v) = self.reread(node, operands)
+        {
+            return v;
+        }
         let given = operands;
         let kind = check::promote_kind(method, overload);
         if let Some(v) = self.promote_call(node, method, overload, kind, operands) {
@@ -9799,13 +9834,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.f.cold.insert(slow_b);
         self.f.int_joins.push(join);
         self.f.int_slow.insert(slow_b);
+        let holds = self.stored_holds();
         self.push(Inst::Branch {
             cond: fixnums,
             then_: Box::new((fast_b, smallvec![])),
             else_: Box::new((slow_b, smallvec![])),
         });
+        self.forget(self.cur);
+        if holds && let Some(s) = &mut self.stored {
+            s.holds.extend([(fast_b, 0), (slow_b, 0)]);
+        }
         self.cur = fast_b;
         let v = fast(self, slow_b);
+        let (fast_end, mut held) = (self.cur, holds);
+        held = held && self.holds_at(fast_end);
         let mut args: Args = smallvec![v];
         if flag.is_some() {
             args.push(self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true }));
@@ -9817,7 +9859,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if flag.is_some() {
             args.push(self.int_fixnums(&[v]));
         }
+        held = held && self.holds_at(self.cur);
         self.push(Inst::Jump { target: join, args });
+        self.forget(fast_end);
+        self.forget(self.cur);
+        if held && let Some(s) = &mut self.stored {
+            s.holds.push((join, 0));
+        }
         self.cur = join;
         result
     }
@@ -10836,40 +10884,146 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let recv_node = w.receiver().expect("checked receiver");
         let index = (w.arguments().and_then(|a| a.arguments().first())).expect("checked index");
         let recv = self.expr(&recv_node).expect("checked container");
-        let mut key = self.expr(&index).expect("checked index with a value");
+        let src_key = self.expr(&index).expect("checked index with a value");
+        let mut key = src_key;
         let recv_ty = self.used_ty(&recv_node);
         if matches!(recv_ty, Ty::Array(_)) && self.f.repr(key) == Repr::Tagged {
             key = self.int_raw(key);
         }
-        let operator = self.at.labels;
+        let operator = self.at;
         // Not the operator's label: the read raises before the operator runs.
         self.at.labels = Labels::Op(recv_ty, b"[]");
-        let v = self.index_operator_write_inner(node, w, recv_ty, recv, key, operator);
-        self.at.labels = operator;
+        let (value, keys) = (w.value(), (src_key, key));
+        let v =
+            self.index_operator_write_inner(node, &value, recv_ty, recv, keys, (operator, None));
+        self.at = operator;
         v
+    }
+
+    // Not any expression: evaluating it twice must give the same index with
+    // no other effect, so only locals, literals and built-in Integer
+    // arithmetic and Array reads. A user class's `+` or `[]` counts calls,
+    // and Ruby runs it once per `a[i]`.
+    fn pure_index(&self, node: &Node<'_>) -> bool {
+        if node.as_local_variable_read_node().is_some() || node.as_integer_node().is_some() {
+            return true;
+        }
+        if let Some(p) = node.as_parentheses_node() {
+            return front::inner(&p).is_some_and(|n| self.pure_index(&n));
+        }
+        let Some(call) = node.as_call_node() else {
+            return false;
+        };
+        let builtin = self.table.calls.get(&NodeId::of(node)).is_some_and(|r| {
+            matches!(
+                r.method,
+                MethodId::INTEGER_ADD
+                    | MethodId::INTEGER_SUB
+                    | MethodId::INTEGER_MUL
+                    | MethodId::ARRAY_FETCH
+                    | MethodId::ARRAY_AT
+            )
+        });
+        builtin
+            && call.block().is_none()
+            && call.receiver().is_some_and(|r| self.pure_index(&r))
+            && front::arg_values(&call).all(|a| self.pure_index(&a))
+    }
+
+    // Not the plain store: `a[i] = a[i] op v` finds the slot twice, and the
+    // store's own bounds check and slow path keep LLVM from merging it with
+    // the read's. With `a` and `i` free of side effects it is `a[i] op= v`.
+    fn array_update(&mut self, call: &ruby_prism::CallNode<'pr>) -> Option<Option<Value>> {
+        let recv_node = call.receiver()?;
+        let recv_name = recv_node.as_local_variable_read_node()?.name();
+        let mut args = front::arg_values(call);
+        let (index, value) = (args.next()?, args.next()?);
+        if args.next().is_some() || !self.pure_index(&index) {
+            return None;
+        }
+        let op = unparenthesized(value).as_call_node()?;
+        if op.block().is_some() || front::arg_values(&op).count() != 1 {
+            return None;
+        }
+        let read_node = op.receiver()?;
+        let read = read_node.as_call_node()?;
+        let read_recv = read.receiver()?;
+        let mut read_args = front::arg_values(&read);
+        let read_index = read_args.next()?;
+        if read.name().as_slice() != b"[]"
+            || read.block().is_some()
+            || read_args.next().is_some()
+            || read_recv.as_local_variable_read_node()?.name().as_slice() != recv_name.as_slice()
+            || read_index.location().as_slice() != index.location().as_slice()
+            || self.table.calls.get(&NodeId::of(&read_node))?.method != MethodId::ARRAY_FETCH
+        {
+            return None;
+        }
+        let recv_ty = self.used_ty(&recv_node);
+        if !matches!(recv_ty, Ty::Array(_)) {
+            return None;
+        }
+        let recv = self.expr(&recv_node).expect("checked container");
+        let src_key = self.expr(&index).expect("checked index with a value");
+        let mut key = src_key;
+        if self.f.repr(key) == Repr::Tagged {
+            key = self.int_raw(key);
+        }
+        // Not the store's site: errors report where `a[i]` and the operator
+        // would have, as in the plain form.
+        let outer = self.at;
+        let op_node = op.as_node();
+        let operator = self.at_of(&op_node).unwrap_or(outer);
+        self.at = self.at_of(&read_node).unwrap_or(outer);
+        let nil = self.table.nil_uses.get(&NodeId::of(&read_node));
+        let rhs = front::arg_values(&op).next().expect("one argument");
+        let keys = (src_key, key);
+        let v =
+            self.index_operator_write_inner(&op_node, &rhs, recv_ty, recv, keys, (operator, nil));
+        self.at = outer;
+        Some(v)
     }
 
     fn index_operator_write_inner(
         &mut self,
         node: &Node<'pr>,
-        w: &ruby_prism::IndexOperatorWriteNode<'pr>,
+        value: &Node<'pr>,
         recv_ty: &Ty,
         recv: Value,
-        key: Value,
-        operator: Labels<'a, 'pr>,
+        (src_key, key): (Value, Value),
+        (operator, nil): (At<'a, 'pr>, Option<&(usize, Cow<'static, str>)>),
     ) -> Option<Value> {
         match recv_ty {
             Ty::Array(elem) => {
                 let site = self.raise_site(None);
-                let at = match self.rescue {
-                    true => self.checked_index(recv, key, site),
-                    false => self.value(Repr::I64, |dst| Inst::ArrayIndex {
-                        dst,
-                        arr: recv,
-                        index: key,
-                        site,
-                        len: None,
-                    }),
+                let at = match (self.rescue, nil) {
+                    (true, _) => self.checked_index_or(recv, key, site, nil),
+                    (false, missing) => {
+                        let (site, missing) = match missing {
+                            // Not labelled as `Array#[]`: CRuby's `[]` returns nil, so the error is the caller's.
+                            Some(&(kind, ref msg)) => {
+                                let labels = std::mem::take(&mut self.at.labels);
+                                let site = self.raise_site(None);
+                                self.at.labels = labels;
+                                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                                    dst,
+                                    val: kind as i64,
+                                });
+                                let val = msg.as_bytes().into();
+                                let msg = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+                                (site, Some((kind, msg)))
+                            }
+                            None => (site, None),
+                        };
+                        self.value(Repr::I64, |dst| Inst::ArrayIndex {
+                            dst,
+                            arr: recv,
+                            index: key,
+                            site,
+                            len: None,
+                            missing,
+                        })
+                    }
                 };
                 let cur = self.slot_value(elem, |dst| Inst::ArrayGet {
                     dst,
@@ -10878,8 +11032,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     data: None,
                 });
                 let before = self.clobbers;
-                self.at.labels = operator;
-                let rhs = self.expr(&w.value());
+                self.at = operator;
+                let rhs = self.expr(value);
                 let v = self
                     .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked element with a value");
@@ -10890,6 +11044,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         index: at,
                         val,
                         data: None,
+                    });
+                    let n = self.f.blocks[self.cur.0 as usize].insts.len();
+                    self.stored = Some(Stored {
+                        arr: recv,
+                        keys: [src_key, key],
+                        val,
+                        holds: smallvec![(self.cur, n)],
                     });
                 } else {
                     self.array_store(recv, key, val, false);
@@ -10939,8 +11100,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     word: 1,
                 });
                 let before = self.clobbers;
-                self.at.labels = operator;
-                let rhs = self.expr(&w.value());
+                self.at = operator;
+                let rhs = self.expr(value);
                 let v = self
                     .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked value with a value");
@@ -11328,12 +11489,65 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn split(&mut self, cond: Value) -> (BlockId, BlockId) {
         let (t, e) = (self.f.new_block(), self.f.new_block());
+        let holds = self.stored_holds();
         self.push(Inst::Branch {
             cond,
             then_: Box::new((t, smallvec![])),
             else_: Box::new((e, smallvec![])),
         });
+        self.forget(self.cur);
+        if holds && let Some(s) = &mut self.stored {
+            s.holds.extend([(t, 0), (e, 0)]);
+        }
         (t, e)
+    }
+
+    fn forget(&mut self, block: BlockId) {
+        if let Some(s) = &mut self.stored {
+            s.holds.retain(|(b, _)| *b != block);
+        }
+    }
+
+    fn stored_holds(&self) -> bool {
+        self.holds_at(self.cur)
+    }
+
+    fn holds_at(&self, block: BlockId) -> bool {
+        let Some(s) = &self.stored else {
+            return false;
+        };
+        let Some(&(_, from)) = s.holds.iter().rev().find(|(b, _)| *b == block) else {
+            return false;
+        };
+        !self.f.blocks[block.0 as usize].insts[from..]
+            .iter()
+            .any(|i| self.writes_elements(i))
+    }
+
+    // Not every `may_resize` call: one that keeps arrays leaves the written
+    // element where it was, as `clobbers` counts it.
+    fn writes_elements(&self, inst: &Inst) -> bool {
+        match inst {
+            Inst::CallRuntime { func, .. } if func.keeps_arrays() => false,
+            _ => writes_elements(inst),
+        }
+    }
+
+    // Not a load: the update that wrote this element dominates the read, and
+    // nothing since could have written the array. Only when the index is the
+    // same value, so a local index; `a[b[i]]` reads again.
+    fn reread(&mut self, node: &Node<'pr>, operands: &[Value]) -> Option<Option<Value>> {
+        let s = self.stored.as_ref()?;
+        if s.arr != operands[0] || !s.keys.contains(&operands[1]) || !self.stored_holds() {
+            return None;
+        }
+        let val = s.val;
+        let call = node.as_call_node()?;
+        let Ty::Array(elem) = self.used_ty(&call.receiver()?) else {
+            return None;
+        };
+        let opt = self.ty(node);
+        Some(self.coerce_slot(Some(val), elem, opt))
     }
 
     fn arm(&mut self, value: Option<Value>, restore: Vec<Var>) -> Arm {
@@ -12718,6 +12932,25 @@ pub enum Pass {
     EscapeAnalysis,
     CheckElimination,
     GeneralCleanup,
+}
+
+fn writes_elements(inst: &Inst) -> bool {
+    matches!(
+        inst,
+        Inst::ArraySet { .. }
+            | Inst::DataSet { .. }
+            | Inst::SlotSet { .. }
+            | Inst::ArrayPush { .. }
+            | Inst::ArrayInit { .. }
+            | Inst::ArraySetLen { .. }
+    ) || inst.may_resize()
+}
+
+struct Stored {
+    arr: Value,
+    keys: [Value; 2],
+    val: Value,
+    holds: SmallVec<[(BlockId, usize); 4]>,
 }
 
 fn unparenthesized<'pr>(node: Node<'pr>) -> Node<'pr> {

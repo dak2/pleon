@@ -400,7 +400,7 @@ b99:
   jump b104
 b100:
   v222 = exc.class
-  v223 = const 157
+  v223 = const 159
   v224 = const 2
   v225 = isub.wrap v222, v223
   v226 = icmp.ult v225, v224
@@ -471,7 +471,7 @@ b120(v253: Tagged):
   jump b125
 b121:
   v254 = exc.class
-  v255 = const 157
+  v255 = const 159
   v256 = const 2
   v257 = isub.wrap v254, v255
   v258 = icmp.ult v257, v256
@@ -633,7 +633,7 @@ b155:
   unreachable
 b156:
   v337 = exc.class
-  v338 = const 157
+  v338 = const 159
   v339 = const 2
   v340 = isub.wrap v337, v338
   v341 = icmp.ult v340, v339

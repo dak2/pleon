@@ -575,7 +575,7 @@ b98:
   v360 = const 0.0
   v361 = const 1.5
   v362 = const 32
-  v363 = const 54
+  v363 = const 56
   v364 = const class []
   v365 = call.runtime alloc(v362, v363, v364)
   site.set s12

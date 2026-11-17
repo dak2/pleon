@@ -30,7 +30,7 @@ b5:
   site.set s0
   v19 = call f11(v2)
   v20 = unbox.ptr v19
-  v21 = is.class v19, 114
+  v21 = is.class v19, 116
   br v21, b7, b8
 b6:
   v82 = const 1
@@ -73,7 +73,7 @@ b11:
   jump b12(v44, v49)
 b12(v35: Tagged, v36: I8):
   v50 = unbox.ptr v19
-  v51 = is.class v19, 114
+  v51 = is.class v19, 116
   br v51, b13, b14
 b13:
   site.set s1
@@ -147,7 +147,7 @@ b23:
   site.set s2
   v101 = call f12(v84)
   v102 = unbox.ptr v101
-  v103 = is.class v101, 114
+  v103 = is.class v101, 116
   br v103, b25, b26
 b24:
   v145 = const 1
@@ -158,7 +158,7 @@ b25:
   v104 = call f4(v102)
   jump b29(v104)
 b26:
-  v105 = is.class v101, 115..117
+  v105 = is.class v101, 117..119
   br v105, b27, b28
 b27:
   site.set s3
@@ -179,14 +179,14 @@ b30:
   jump b37(v112)
 b31:
   v113 = unbox.ptr v101
-  v114 = is.class v101, 114
+  v114 = is.class v101, 116
   br v114, b32, b33
 b32:
   site.set s3
   v115 = call f4(v113)
   jump b36(v115)
 b33:
-  v116 = is.class v101, 115..117
+  v116 = is.class v101, 117..119
   br v116, b34, b35
 b34:
   site.set s3
@@ -257,7 +257,7 @@ b45:
   site.set s4
   v164 = call f21(v147)
   v165 = unbox.ptr v164
-  v166 = is.class v164, 118
+  v166 = is.class v164, 120
   br v166, b47, b48
 b46:
   unreachable
@@ -303,7 +303,7 @@ b51:
 b52(v181: Tagged, v182: I8):
   v196 = const 1
   v197 = unbox.ptr v164
-  v198 = is.class v164, 118
+  v198 = is.class v164, 120
   br v198, b53, b54
 b53:
   site.set s6
@@ -320,7 +320,7 @@ b55(v201: Ptr):
   v204 = const nil
   v205 = const 0
   v206 = unbox.ptr v164
-  v207 = is.class v164, 118
+  v207 = is.class v164, 120
   br v207, b56, b57
 b56:
   site.set s7
@@ -333,7 +333,7 @@ b57:
 b58(v210: Ptr):
   call.runtime puts_str(v210)
   v211 = unbox.ptr v164
-  v212 = is.class v164, 118
+  v212 = is.class v164, 120
   br v212, b59, b60
 b59:
   site.set s8
@@ -503,7 +503,7 @@ b4:
   v15 = const "tama"
   v16 = call.runtime str_lit(v15)
   v17 = const 24
-  v18 = const 114
+  v18 = const 116
   v19 = const class [0]
   v20 = call.runtime alloc(v17, v18, v19)
   site.set s0
@@ -535,7 +535,7 @@ b9:
   v36 = const "pochi"
   v37 = call.runtime str_lit(v36)
   v38 = const 24
-  v39 = const 115
+  v39 = const 117
   v40 = const class [0]
   v41 = call.runtime alloc(v38, v39, v40)
   site.set s1
@@ -546,7 +546,7 @@ b10:
   v43 = const "koro"
   v44 = call.runtime str_lit(v43)
   v45 = const 24
-  v46 = const 116
+  v46 = const 118
   v47 = const class [0]
   v48 = call.runtime alloc(v45, v46, v47)
   site.set s2
@@ -599,7 +599,7 @@ b4:
   jump b6(v17)
 b5:
   v18 = const 16
-  v19 = const 117
+  v19 = const 119
   v20 = const class []
   v21 = call.runtime alloc(v18, v19, v20)
   v22 = box.ptr v21
@@ -719,14 +719,14 @@ b3:
   unreachable
 b4:
   v15 = const 16
-  v16 = const 118
+  v16 = const 120
   v17 = const class []
   v18 = call.runtime alloc(v15, v16, v17)
   v19 = box.ptr v18
   jump b6(v19)
 b5:
   v20 = const 16
-  v21 = const 119
+  v21 = const 121
   v22 = const class []
   v23 = call.runtime alloc(v20, v21, v22)
   v24 = box.ptr v23

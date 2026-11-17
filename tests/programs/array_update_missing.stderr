@@ -1,0 +1,2 @@
+tests/programs/array_update_missing.rb:2:in 'Object#am_bump': undefined method '+' for nil (NoMethodError)
+	from tests/programs/array_update_missing.rb:13:in '<main>'

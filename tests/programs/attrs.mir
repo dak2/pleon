@@ -3,7 +3,7 @@ b0:
   v0 = const "ann"
   v1 = call.runtime str_lit(v0)
   v2 = const 48
-  v3 = const 17
+  v3 = const 19
   v4 = const class [0, 1, 2]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0

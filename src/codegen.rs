@@ -2625,8 +2625,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 index,
                 site,
                 len,
+                missing,
             } => {
-                let at = self.element_index(*arr, *index, *site, *len)?;
+                let len = match len {
+                    Some(len) => self.int(*len)?,
+                    None => self.array_field(*arr, offset_of!(RArray, len))?,
+                };
+                let at = self.index_in(len, *index, *site, *missing)?;
                 self.set(*dst, at);
             }
             Inst::ArrayGet {
@@ -3523,7 +3528,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             Some(len) => self.int(len)?,
             None => self.array_field(arr, offset_of!(RArray, len))?,
         };
-        self.index_in(len, index, site)
+        self.index_in(len, index, site, None)
     }
 
     fn index_in(
@@ -3531,42 +3536,43 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         len: IntValue<'ctx>,
         index: Value,
         site: SiteId,
+        missing: Option<(Value, Value)>,
     ) -> Result<IntValue<'ctx>, String> {
         let index_v = self.int(index)?;
-        let entry = self.b().get_insert_block().ok_or("no insert block")?;
         let ctx = self.unit.ctx;
         let hit = self.after("in_bounds")?;
-        let (miss, outside) = (
-            ctx.append_basic_block(self.func, "from_end"),
-            ctx.append_basic_block(self.func, "outside"),
-        );
+        let outside = ctx.append_basic_block(self.func, "outside");
         let bd = self.b();
+        let zero = ctx.i64_type().const_zero();
+        let neg = bd
+            .build_int_compare(IntPredicate::SLT, index_v, zero, "")
+            .map_err(err)?;
+        let shift = bd
+            .build_select(neg, len, zero, "")
+            .map_err(err)?
+            .into_int_value();
+        let at = bd.build_int_nsw_add(shift, index_v, "").map_err(err)?;
         let inside = bd
-            .build_int_compare(IntPredicate::ULT, index_v, len, "")
+            .build_int_compare(IntPredicate::ULT, at, len, "")
             .map_err(err)?;
-        bd.build_conditional_branch(inside, hit, miss)
+        let br = bd
+            .build_conditional_branch(inside, hit, outside)
             .map_err(err)?;
-        // A negative index counts from the end: it is inside exactly when
-        // adding the length lands below the length, compared unsigned.
-        bd.position_at_end(miss);
-        let from_end = bd.build_int_add(index_v, len, "").map_err(err)?;
-        let back = bd
-            .build_int_compare(IntPredicate::ULT, from_end, len, "")
-            .map_err(err)?;
-        bd.build_conditional_branch(back, hit, outside)
-            .map_err(err)?;
-        bd.position_at_end(outside);
-        let raise = self.unit.runtime(RuntimeFn::IndexError);
+        self.set_weights(br, 2000, 1)?;
+        self.b().position_at_end(outside);
+        let (raise, args) = match missing {
+            Some((kind, msg)) => (RuntimeFn::RaiseKind, [self.get(kind)?, self.get(msg)?]),
+            None => (RuntimeFn::IndexError, [index_v.into(), len.into()]),
+        };
+        let raise = self.unit.runtime(raise);
         let site = self.site(site)?;
         let frame = self.frame_ptr()?;
         let bd = self.b();
-        let args = [index_v.into(), len.into(), site.into(), frame.into()];
+        let args = [args[0].into(), args[1].into(), site.into(), frame.into()];
         bd.build_call(raise, &args, "").map_err(err)?;
         bd.build_unreachable().map_err(err)?;
         bd.position_at_end(hit);
-        let at = bd.build_phi(ctx.i64_type(), "").map_err(err)?;
-        at.add_incoming(&[(&index_v, entry), (&from_end, miss)]);
-        Ok(at.as_basic_value().into_int_value())
+        Ok(at)
     }
 
     fn push_slot(&mut self, arr: Value) -> Result<PointerValue<'ctx>, String> {

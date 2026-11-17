@@ -338,7 +338,7 @@ b47:
 b48:
   call.runtime puts_int_tagged(v221)
   v251 = const 24
-  v252 = const 61
+  v252 = const 63
   v253 = const class [0]
   v254 = call.runtime alloc(v251, v252, v253)
   site.set s2

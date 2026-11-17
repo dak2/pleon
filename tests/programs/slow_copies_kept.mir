@@ -495,7 +495,7 @@ b5:
 fn sck_direct {
 b0(v0: Tagged):
   v1 = const 24
-  v2 = const 29
+  v2 = const 31
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0

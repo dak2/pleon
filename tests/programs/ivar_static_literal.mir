@@ -1,13 +1,13 @@
 fn main {
 b0:
   v0 = const 32
-  v1 = const 74
+  v1 = const 76
   v2 = const class [0, 1]
   v3 = call.runtime alloc(v0, v1, v2)
   site.set s0
   call f1(v3)
   v4 = const 32
-  v5 = const 74
+  v5 = const 76
   v6 = const class [0, 1]
   v7 = call.runtime alloc(v4, v5, v6)
   site.set s1
@@ -19,7 +19,7 @@ b0:
   v9 = call f2(v7)
   call.runtime puts_str(v9)
   v10 = const 24
-  v11 = const 75
+  v11 = const 77
   v12 = const class [0]
   v40 = const nil
   site.set s4
@@ -29,14 +29,14 @@ b0:
   v17 = const s5
   call.runtime str_append(v42, v15, v17)
   v18 = const 24
-  v19 = const 75
+  v19 = const 77
   v20 = const class [0]
   v43 = const nil
   site.set s6
   v44 = const "r"
   call.runtime puts_str(v44)
   v23 = const 24
-  v24 = const 77
+  v24 = const 79
   v25 = const class [0]
   v46 = const nil
   site.set s7
@@ -47,14 +47,14 @@ b0:
   v30 = const s8
   call.runtime str_append(v48, v28, v30)
   v31 = const 24
-  v32 = const 77
+  v32 = const 79
   v33 = const class [0]
   v49 = const nil
   site.set s9
   v50 = const "p"
   call.runtime puts_str(v50)
   v36 = const 24
-  v37 = const 79
+  v37 = const 81
   v38 = const class [0]
   v52 = const nil
   site.set s10

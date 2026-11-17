@@ -1,14 +1,14 @@
 fn main {
 b0:
   v0 = const 16
-  v1 = const 86
+  v1 = const 88
   v2 = const class []
   v3 = call.runtime alloc(v0, v1, v2)
   site.set s0
   v4 = call f4(v3)
   call.runtime puts_int_tagged(v4)
   v5 = const 24
-  v6 = const 87
+  v6 = const 89
   v7 = const class [0]
   v8 = call.runtime alloc(v5, v6, v7)
   site.set s1
