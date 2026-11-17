@@ -15,7 +15,7 @@ b0:
   array.init v10, 2, v7
   v11 = const "w"
   v13 = const 24
-  v14 = const 176
+  v14 = const 186
   v15 = const class []
   v16 = call.runtime alloc(v13, v14, v15)
   v17 = const s0
@@ -150,7 +150,7 @@ b25:
   v99 = retag v98 fixnum
   v100 = const "r"
   v101 = const 24
-  v102 = const 176
+  v102 = const 186
   v103 = const class []
   v104 = call.runtime alloc(v101, v102, v103)
   v105 = const s5
@@ -181,7 +181,7 @@ b32:
   call.runtime puts_int_tagged(v107)
   v144 = const "r"
   v146 = const 24
-  v147 = const 176
+  v147 = const 186
   v148 = const class []
   v149 = call.runtime alloc(v146, v147, v148)
   v150 = const s7
@@ -241,7 +241,7 @@ b41:
   call.runtime puts_tagged(v155)
   v156 = const "a"
   v158 = const 24
-  v159 = const 176
+  v159 = const 186
   v160 = const class []
   v161 = call.runtime alloc(v158, v159, v160)
   v162 = const s9
@@ -268,7 +268,7 @@ b46:
   call.runtime puts_bool(v169)
   v170 = const "r"
   v172 = const 24
-  v173 = const 176
+  v173 = const 186
   v174 = const class []
   v175 = call.runtime alloc(v172, v173, v174)
   v176 = const s11
@@ -326,7 +326,7 @@ b58:
   v198 = const nil
   v199 = const "r"
   v200 = const 24
-  v201 = const 176
+  v201 = const 186
   v202 = const class []
   v203 = call.runtime alloc(v200, v201, v202)
   v204 = const s16
@@ -361,7 +361,7 @@ b68(v211: Ptr):
   call.runtime puts_tagged(v212)
   v213 = const "w"
   v215 = const 24
-  v216 = const 176
+  v216 = const 186
   v217 = const class []
   v218 = call.runtime alloc(v215, v216, v217)
   v219 = const s18
@@ -386,7 +386,7 @@ b73:
   call.runtime io_close(v218)
   v226 = const "r"
   v227 = const 24
-  v228 = const 176
+  v228 = const 186
   v229 = const class []
   v230 = call.runtime alloc(v227, v228, v229)
   v231 = const s20
@@ -411,7 +411,7 @@ b78:
   call.runtime io_close(v230)
   v237 = const "r"
   v239 = const 24
-  v240 = const 176
+  v240 = const 186
   v241 = const class []
   v242 = call.runtime alloc(v239, v240, v241)
   v243 = const s22
@@ -440,7 +440,7 @@ b84:
   jump b85
 b85:
   v250 = exc.class
-  v251 = const 152
+  v251 = const 162
   v252 = const 2
   v253 = isub.wrap v250, v251
   v254 = icmp.ult v253, v252
@@ -457,7 +457,7 @@ b88:
 b89:
   v257 = const "w"
   v259 = const 24
-  v260 = const 176
+  v260 = const 186
   v261 = const class []
   v262 = call.runtime alloc(v259, v260, v261)
   v263 = const s24
@@ -481,7 +481,7 @@ b94:
   jump b95
 b95:
   v268 = exc.class
-  v269 = const 152
+  v269 = const 162
   v270 = const 2
   v271 = isub.wrap v268, v269
   v272 = icmp.ult v271, v270
@@ -498,7 +498,7 @@ b98:
 b99:
   v275 = const "w"
   v277 = const 24
-  v278 = const 176
+  v278 = const 186
   v279 = const class []
   v280 = call.runtime alloc(v277, v278, v279)
   v281 = const s26
@@ -521,7 +521,7 @@ b103:
   jump b108
 b104:
   v288 = exc.class
-  v289 = const 152
+  v289 = const 162
   v290 = const 2
   v291 = isub.wrap v288, v289
   v292 = icmp.ult v291, v290
@@ -538,7 +538,7 @@ b107:
 b108:
   v295 = const "z"
   v297 = const 24
-  v298 = const 176
+  v298 = const 186
   v299 = const class []
   v300 = call.runtime alloc(v297, v298, v299)
   v301 = const s28
@@ -551,7 +551,7 @@ b110:
   jump b118
 b111:
   v303 = exc.class
-  v304 = const 147
+  v304 = const 157
   v305 = const 2
   v306 = isub.wrap v303, v304
   v307 = icmp.ult v306, v305
@@ -565,7 +565,7 @@ b114:
   v309 = call.runtime errinfo_get()
   call.runtime errinfo_set(v308)
   site.set s29
-  v310 = call.vtable [11](v308)
+  v310 = call.vtable [12](v308)
   v311 = exc.pending
   br v311, b115, b116
 b115:
@@ -581,7 +581,7 @@ b118:
   v312 = const "/tmp/pleon_no_such_dir/x.txt"
   v314 = const "r"
   v315 = const 24
-  v316 = const 176
+  v316 = const 186
   v317 = const class []
   v318 = call.runtime alloc(v315, v316, v317)
   v319 = const s30
@@ -594,7 +594,7 @@ b120:
   jump b128
 b121:
   v321 = exc.class
-  v322 = const 172
+  v322 = const 182
   v323 = const 1
   v324 = isub.wrap v321, v322
   v325 = icmp.ult v324, v323
@@ -608,7 +608,7 @@ b124:
   v327 = call.runtime errinfo_get()
   call.runtime errinfo_set(v326)
   site.set s31
-  v328 = call.vtable [11](v326)
+  v328 = call.vtable [12](v326)
   v329 = exc.pending
   br v329, b125, b126
 b125:
@@ -624,7 +624,7 @@ b128:
   v330 = const "/tmp"
   v332 = const "w"
   v334 = const 24
-  v335 = const 176
+  v335 = const 186
   v336 = const class []
   v337 = call.runtime alloc(v334, v335, v336)
   v338 = const s32
@@ -637,7 +637,7 @@ b130:
   jump b135
 b131:
   v340 = exc.class
-  v341 = const 171
+  v341 = const 181
   v342 = const 4
   v343 = isub.wrap v340, v341
   v344 = icmp.ult v343, v342
@@ -657,7 +657,7 @@ b134:
 b135:
   v348 = const "w"
   v350 = const 24
-  v351 = const 176
+  v351 = const 186
   v352 = const class []
   v353 = call.runtime alloc(v350, v351, v352)
   v354 = const s33
@@ -679,7 +679,7 @@ b139:
   v361 = const "boom"
   v363 = const 1
   v364 = const 40
-  v365 = const 164
+  v365 = const 174
   v366 = const class [0, 1, 2]
   v367 = call.runtime alloc(v364, v365, v366)
   ivar.set v367, 16, v361
@@ -695,7 +695,7 @@ b142:
   jump b143
 b143:
   v369 = exc.class
-  v370 = const 164
+  v370 = const 174
   v371 = const 2
   v372 = isub.wrap v369, v370
   v373 = icmp.ult v372, v371
@@ -709,7 +709,7 @@ b146:
   v375 = call.runtime errinfo_get()
   call.runtime errinfo_set(v374)
   site.set s36
-  v376 = call.vtable [11](v374)
+  v376 = call.vtable [12](v374)
   v377 = exc.pending
   br v377, b147, b148
 b147:
@@ -724,7 +724,7 @@ b149:
 b150:
   v378 = const "r"
   v379 = const 24
-  v380 = const 176
+  v380 = const 186
   v381 = const class []
   v382 = call.runtime alloc(v379, v380, v381)
   v383 = const s37
@@ -767,7 +767,7 @@ b159:
   jump b167(v374)
 b160:
   v397 = exc.class
-  v398 = const 172
+  v398 = const 182
   v399 = const 1
   v400 = isub.wrap v397, v398
   v401 = icmp.ult v400, v399
@@ -781,7 +781,7 @@ b163:
   v403 = call.runtime errinfo_get()
   call.runtime errinfo_set(v402)
   site.set s41
-  v404 = call.vtable [11](v402)
+  v404 = call.vtable [12](v402)
   v405 = exc.pending
   br v405, b164, b165
 b164:
@@ -796,7 +796,7 @@ b166:
 b167(v406: Ptr):
   v407 = const "w"
   v409 = const 24
-  v410 = const 176
+  v410 = const 186
   v411 = const class []
   v412 = call.runtime alloc(v409, v410, v411)
   v413 = const s42
@@ -836,7 +836,7 @@ b175:
   call.runtime io_close(v412)
   v430 = const "r+"
   v432 = const 24
-  v433 = const 176
+  v433 = const 186
   v434 = const class []
   v435 = call.runtime alloc(v432, v433, v434)
   v436 = const s44
@@ -870,7 +870,7 @@ b182:
   call.runtime io_close(v435)
   v447 = const "r"
   v448 = const 24
-  v449 = const 176
+  v449 = const 186
   v450 = const class []
   v451 = call.runtime alloc(v448, v449, v450)
   v452 = const s47

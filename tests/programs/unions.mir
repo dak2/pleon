@@ -82,54 +82,50 @@ b0:
   v49 = const 40
   v50 = const 120
   v51 = const class [0, 1, 2]
-  v52 = call.runtime alloc(v49, v50, v51)
+  v123 = const nil
+  v124 = const nil
+  v125 = const nil
   site.set s14
-  call f8(v52, v48)
-  v53 = call f6(v52)
-  v54 = isnil v53
+  v126 = const nil
+  v54 = isnil v126
   call.runtime puts_bool(v54)
   v55 = const 5
   v56 = retag v55 fixnum
   v57 = const 40
   v58 = const 120
   v59 = const class [0, 1, 2]
-  v60 = call.runtime alloc(v57, v58, v59)
+  v127 = const nil
+  v128 = const nil
   site.set s15
-  call f8(v60, v56)
-  v61 = call f7(v52, v60)
-  v62 = call f6(v52)
-  v63 = isnil v62
+  v129 = const nil
+  v63 = const false
   call.runtime puts_bool(v63)
   site.set s16
-  v64 = call f9(v52)
-  v65 = isnil v64
+  v65 = isnil v125
   call.runtime puts_bool(v65)
   v66 = const "first"
   v67 = call.runtime str_lit(v66)
   site.set s17
-  call f10(v52, v67)
   site.set s18
-  v68 = call f9(v52)
-  v69 = box.ptr v68
+  v69 = box.ptr v67
   call.runtime puts_tagged(v69)
-  v70 = call f5(v52)
   v71 = const 1
   v72 = retag v71 fixnum
   v73 = const 1
-  v74 = retag v70
+  v74 = retag v48
   v75 = iand v74, v73
   v76 = retag v72
-  v77 = iand v75, v75
+  v77 = iand v76, v75
   v78 = const 0
   v79 = icmp.ne v77, v78
-  br v79, b1, b2
+  jump b1
 b1:
-  v81 = retag v70
+  v81 = retag v48
   v82 = retag v72
   v83 = icmp.sgt v81, v82
   jump b13
 b2:
-  v84 = call.runtime int_cmp(v70, v72)
+  v84 = call.runtime int_cmp(v48, v72)
   v85 = const 0
   v86 = icmp.sgt v84, v85
   jump b14
@@ -145,24 +141,23 @@ b5:
 b6(v89: Ptr):
   v91 = box.ptr v89
   call.runtime puts_tagged(v91)
-  v92 = call f5(v52)
   v93 = const 11
   v94 = retag v93 fixnum
   v95 = const 1
-  v96 = retag v92
+  v96 = retag v48
   v97 = iand v96, v95
   v98 = retag v94
-  v99 = iand v97, v97
+  v99 = iand v98, v97
   v100 = const 0
   v101 = icmp.ne v99, v100
-  br v101, b7, b8
+  jump b7
 b7:
-  v103 = retag v92
+  v103 = retag v48
   v104 = retag v94
   v105 = icmp.sgt v103, v104
   jump b15
 b8:
-  v106 = call.runtime int_cmp(v92, v94)
+  v106 = call.runtime int_cmp(v48, v94)
   v107 = const 0
   v108 = icmp.sgt v106, v107
   jump b16
@@ -170,7 +165,7 @@ b9:
   unreachable
 b10:
   v109 = const 21
-  v110 = retag v109 fixnum
+  v110 = retag v109
   jump b12(v110)
 b11:
   v111 = const nil
@@ -193,13 +188,13 @@ b12(v112: Tagged):
   call.runtime puts_bool(v122)
   ret
 b13:
-  br v83, b4, b5
+  jump b4
 b14:
-  br v86, b4, b5
+  jump b4
 b15:
-  br v105, b10, b11
+  jump b11
 b16:
-  br v108, b10, b11
+  jump b11
 s0: tests/programs/unions.rb:42 <main>
 s1: tests/programs/unions.rb:43 <main>
 s2: tests/programs/unions.rb:44 <main>

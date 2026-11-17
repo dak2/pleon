@@ -12,7 +12,7 @@ b2:
   v3 = const "outer"
   v5 = const 1
   v6 = const 40
-  v7 = const 164
+  v7 = const 174
   v8 = const class [0, 1, 2]
   v9 = call.runtime alloc(v6, v7, v8)
   ivar.set v9, 16, v3
@@ -27,7 +27,7 @@ b5:
   unreachable
 b6:
   v11 = exc.class
-  v12 = const 133
+  v12 = const 143
   v13 = const 42
   v14 = isub.wrap v11, v12
   v15 = icmp.ult v14, v13
@@ -73,7 +73,7 @@ b14:
   v36 = const "inner"
   v38 = const 1
   v39 = const 40
-  v40 = const 155
+  v40 = const 165
   v41 = const class [0, 1, 2]
   v42 = call.runtime alloc(v39, v40, v41)
   ivar.set v42, 16, v36
@@ -92,7 +92,7 @@ b18:
   unreachable
 b19:
   v44 = exc.class
-  v45 = const 133
+  v45 = const 143
   v46 = const 42
   v47 = isub.wrap v44, v45
   v48 = icmp.ult v47, v46
@@ -154,7 +154,7 @@ b34:
   jump b45
 b35:
   v62 = exc.class
-  v63 = const 147
+  v63 = const 157
   v64 = const 2
   v65 = isub.wrap v62, v63
   v66 = icmp.ult v65, v64
@@ -179,7 +179,7 @@ b39:
 b40:
   v74 = const "cause: "
   site.set s9
-  v75 = call.vtable [11](v70)
+  v75 = call.vtable [12](v70)
   v76 = exc.pending
   br v76, b41, b42
 b41:
@@ -217,7 +217,7 @@ b49:
   unreachable
 b50:
   v85 = exc.class
-  v86 = const 133
+  v86 = const 143
   v87 = const 42
   v88 = isub.wrap v85, v86
   v89 = icmp.ult v88, v87
@@ -231,7 +231,7 @@ b53:
   v91 = call.runtime errinfo_get()
   call.runtime errinfo_set(v90)
   site.set s12
-  v92 = call.vtable [11](v90)
+  v92 = call.vtable [12](v90)
   v93 = exc.pending
   br v93, b54, b55
 b54:
@@ -247,7 +247,7 @@ b57:
   v94 = const "modifier"
   v96 = const 1
   v97 = const 40
-  v98 = const 164
+  v98 = const 174
   v99 = const class [0, 1, 2]
   v100 = call.runtime alloc(v97, v98, v99)
   ivar.set v100, 16, v94
@@ -260,7 +260,7 @@ b59:
   unreachable
 b60:
   v102 = exc.class
-  v103 = const 133
+  v103 = const 143
   v104 = const 42
   v105 = isub.wrap v102, v103
   v106 = icmp.ult v105, v104
@@ -278,7 +278,7 @@ b63:
   jump b64(v109)
 b64(v110: Ptr):
   site.set s14
-  v111 = call.vtable [11](v110)
+  v111 = call.vtable [12](v110)
   v112 = exc.pending
   br v112, b65, b66
 b65:
@@ -329,7 +329,7 @@ b1:
 b2:
   v7 = const ": "
   site.set s0
-  v8 = call.vtable [11](v1)
+  v8 = call.vtable [12](v1)
   v9 = exc.pending
   br v9, b3, b4
 b3:
@@ -354,7 +354,7 @@ b0:
   v0 = const "x"
   v2 = const 1
   v3 = const 40
-  v4 = const 164
+  v4 = const 174
   v5 = const class [0, 1, 2]
   v6 = call.runtime alloc(v3, v4, v5)
   ivar.set v6, 16, v0
@@ -367,7 +367,7 @@ b2:
   unreachable
 b3:
   v8 = exc.class
-  v9 = const 133
+  v9 = const 143
   v10 = const 42
   v11 = isub.wrap v8, v9
   v12 = icmp.ult v11, v10
@@ -385,7 +385,7 @@ b7:
   v15 = const "y"
   v17 = const 1
   v18 = const 40
-  v19 = const 147
+  v19 = const 157
   v20 = const class [0, 1, 2]
   v21 = call.runtime alloc(v18, v19, v20)
   ivar.set v21, 16, v15
