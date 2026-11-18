@@ -1310,7 +1310,7 @@ s12: tests/programs/core_methods.rb:29 Array#initialize < tests/programs/core_me
 s13: tests/programs/core_methods.rb:33 Array#initialize < tests/programs/core_methods.rb:33 Array.new < tests/programs/core_methods.rb:33 <main> (highlighted)
 s14: tests/programs/core_methods.rb:39 Array#initialize < tests/programs/core_methods.rb:39 Array.new < tests/programs/core_methods.rb:39 <main> (highlighted)
 s15: tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
-s16: tests/programs/core_methods.rb:40 Integer#+ < tests/programs/core_methods.rb:40 block in <main> < tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
+s16: tests/programs/core_methods.rb:40 block in <main> < tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
 s17: tests/programs/core_methods.rb:40 Array#[] < tests/programs/core_methods.rb:40 block in <main> < tests/programs/core_methods.rb:40 Array#each < tests/programs/core_methods.rb:40 <main>
 s18: tests/programs/core_methods.rb:42 Array#[] < tests/programs/core_methods.rb:42 <main>
 s19: tests/programs/core_methods.rb:46 Hash#[] < tests/programs/core_methods.rb:46 <main>

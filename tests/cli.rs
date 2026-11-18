@@ -113,13 +113,15 @@ fn every_expected_file_has_a_source() {
 // Not compared past stdout: these raise where Ruby goes on, since an index
 // out of bounds raises instead of giving nil, a nil element raises where a
 // block takes the element type, and a nil where RBS says Integer raises
-// instead of flowing on. Also the NoMethodError whose report Ruby follows
-// with the source line and a caret.
-const DIVERGES: [&str; 13] = [
+// instead of flowing on. Also the NoMethodError or TypeError whose report
+// Ruby follows with the source line and a caret.
+const DIVERGES: [&str; 17] = [
     "array_hole_each",
     "array_update_missing",
     "bt_hash_op_write",
+    "bt_hash_op_write_nil_key",
     "bt_index_op_write",
+    "bt_index_op_write_nil_index",
     "element_bit_op",
     "float_array_bounds",
     "float_array_negative_bounds",
@@ -128,6 +130,8 @@ const DIVERGES: [&str; 13] = [
     "nil_arg",
     "nil_return",
     "nil_return_branches",
+    "nil_return_case_covered",
+    "nil_return_case_open",
     "nil_return_index",
 ];
 

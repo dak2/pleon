@@ -1,0 +1,4 @@
+class Object
+  def nil_index_tally: (Array[Integer] bins, Integer n) -> Array[Integer]
+  def nil_key_tally: (Array[String] words) -> Hash[String, Integer]
+end

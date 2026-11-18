@@ -1,0 +1,2 @@
+tests/programs/bt_index_op_write_nil_index.rb:2:in 'Object#nil_index_bump': no implicit conversion from nil to integer (TypeError)
+	from tests/programs/bt_index_op_write_nil_index.rb:5:in '<main>'

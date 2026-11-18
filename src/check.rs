@@ -1212,6 +1212,7 @@ pub fn collect<'a, 'u>(
         scratch: Vec::new(),
         sigs: Sigs::default(),
         reachable: true,
+        skipped: FxHashSet::default(),
         fetch_read: None,
         read_ivars: None,
         method: None,
@@ -1544,6 +1545,7 @@ struct Checker<'a, 'u> {
     scratch: Vec<Vec<bool>>,
     sigs: Sigs,
     reachable: bool,
+    skipped: FxHashSet<NodeId>,
     fetch_read: Option<NodeId>,
     read_ivars: Option<FxHashSet<Box<[u8]>>>,
     method: Option<MethodDecl>,
@@ -3931,7 +3933,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                 return self.error(node, msg);
             }
         };
-        let got = self.expr_want(&index, &index_ty)?;
+        let mut got = self.expr_want(&index, &index_ty)?;
+        if self.nil_narrows_to(&got, &index_ty) {
+            let nil = self.nil_operand_error(Some(&recv_ty), 0, "[]", &index_ty);
+            got = self.nil_check(&index, &got, nil);
+        }
         if got != index_ty {
             let msg = format!(
                 "the index must be {}, got {}",
@@ -6724,8 +6730,17 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn nil_return_arms(&mut self, node: &Node<'_>, decl: &MethodDecl) -> bool {
         let want = &decl.sig.ret;
         let (arms, levels) = branch_arms(node);
-        for arm in arms {
-            let Some(a) = arm else { return false };
+        let covered = node.as_case_node().is_some_and(|c| {
+            (c.conditions().iter().last()).is_some_and(|w| self.skipped.contains(&NodeId::of(&w)))
+        });
+        let count = arms.len();
+        for (i, arm) in arms.into_iter().enumerate() {
+            let Some(a) = arm else {
+                if covered && i + 1 == count {
+                    continue;
+                }
+                return false;
+            };
             let id = NodeId::of(&a);
             if is_branching(&a) {
                 if !self.nil_return_arms(&a, decl) {
@@ -6735,6 +6750,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let table = &mut self.checked.table;
             let Some(t) = table.node_types.get(&id) else {
+                // Not every arm without a type is unreachable: a parenthesized
+                // one has none either.
+                if self.skipped.contains(&id) {
+                    continue;
+                }
                 return false;
             };
             let same = t == want;
@@ -6791,6 +6811,26 @@ impl<'a, 'u> Checker<'a, 'u> {
         true
     }
 
+    fn nil_operand_error(
+        &self,
+        recv: Option<&Ty>,
+        i: usize,
+        name: &str,
+        want: &Ty,
+    ) -> (usize, Cow<'static, str>) {
+        let index = i == 0 && matches!(recv, Some(Ty::Array(_))) && matches!(name, "[]" | "[]=");
+        if index {
+            let msg = Cow::Borrowed("no implicit conversion from nil to integer");
+            (pleon_abi::exc::KIND_TYPE, msg)
+        } else if let Some((kind, msg)) = operand_nil_error(recv, name) {
+            (kind, Cow::Borrowed(msg))
+        } else {
+            let want = self.env.ruby_name(want);
+            let msg = format!("`{name}` expects {want}, got nil");
+            (pleon_abi::exc::KIND_TYPE, Cow::Owned(msg))
+        }
+    }
+
     // Not CRuby's behavior for a callee other than a core operator: CRuby
     // passes the nil on, but the callee's RBS says it never gets one.
     fn nil_operand(
@@ -6808,17 +6848,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             .as_call_node()
             .and_then(|c| c.receiver())
             .and_then(|r| self.checked.table.node_types.get(&NodeId::of(&r)));
-        let index = i == 0 && matches!(recv, Some(Ty::Array(_))) && matches!(name, "[]" | "[]=");
-        let nil = if index {
-            let msg = Cow::Borrowed("no implicit conversion from nil to integer");
-            (pleon_abi::exc::KIND_TYPE, msg)
-        } else if let Some((kind, msg)) = operand_nil_error(recv, name) {
-            (kind, Cow::Borrowed(msg))
-        } else {
-            let want = self.env.ruby_name(want);
-            let msg = format!("`{name}` expects {want}, got nil");
-            (pleon_abi::exc::KIND_TYPE, Cow::Owned(msg))
-        };
+        let nil = self.nil_operand_error(recv, i, name, want);
         let t = self.nil_check(arg, got, nil);
         if &t != want {
             self.coerce(arg, want.clone());
@@ -8043,6 +8073,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let ty = self.branches(level, used, want, (facts, lasts), w.statements(), |cx| {
             if covered {
                 cx.reachable = false;
+                cx.skip_when_arms(whens, else_);
                 return Some(Ty::Nil);
             }
             let Some(next) = &next else {
@@ -8056,6 +8087,29 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some(ty)
         });
         ty.filter(|_| ok)
+    }
+
+    fn skip_when_arms(
+        &mut self,
+        whens: &[ruby_prism::WhenNode<'_>],
+        else_: Option<&ruby_prism::ElseNode<'_>>,
+    ) {
+        let rest = whens.iter().skip(1).filter_map(|w| last(w.statements()));
+        self.skip_arms(rest, else_);
+        if let Some(w) = whens.last() {
+            self.skipped.insert(NodeId::of(&w.as_node()));
+        }
+    }
+
+    fn skip_arms<'pr>(
+        &mut self,
+        rest: impl Iterator<Item = Node<'pr>>,
+        else_: Option<&ruby_prism::ElseNode<'pr>>,
+    ) {
+        let else_ = else_.and_then(|e| last(e.statements()));
+        for n in rest.chain(else_) {
+            self.skipped.insert(NodeId::of(&n));
+        }
     }
 
     // Not `===` in general: for the values `when` takes yet, it is `==`, or
@@ -8227,6 +8281,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let ty = self.branches_by(level, used, want, (facts, lasts), then_, |cx| {
             if covered {
                 cx.reachable = false;
+                cx.skip_arms((rest.iter()).filter_map(|a| last(a.statements())), else_);
                 return Some(Ty::Nil);
             }
             let Some(next) = &next else {
@@ -9595,12 +9650,24 @@ fn branch_arms<'pr>(node: &Node<'pr>) -> (SmallVec<[Option<Node<'pr>>; 4]>, Smal
             levels.push(NodeId::of(&w));
         }
         arms.push(c.else_clause().and_then(|e| last(e.statements())));
+    } else if let Some(c) = node.as_case_match_node() {
+        for w in c.conditions().iter() {
+            arms.push(w.as_in_node().and_then(|w| last(w.statements())));
+            levels.push(NodeId::of(&w));
+        }
+        // Not an arm when missing: no match raises instead of giving nil.
+        if let Some(e) = c.else_clause() {
+            arms.push(last(e.statements()));
+        }
     }
     (arms, levels)
 }
 
 fn is_branching(node: &Node<'_>) -> bool {
-    node.as_if_node().is_some() || node.as_unless_node().is_some() || node.as_case_node().is_some()
+    node.as_if_node().is_some()
+        || node.as_unless_node().is_some()
+        || node.as_case_node().is_some()
+        || node.as_case_match_node().is_some()
 }
 
 fn last<'pr>(stmts: Option<StatementsNode<'pr>>) -> Option<Node<'pr>> {

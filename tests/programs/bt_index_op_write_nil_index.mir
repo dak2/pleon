@@ -1,0 +1,83 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const nil
+  site.set s0
+  v6 = call f1(v4, v5)
+  ret
+s0: tests/programs/bt_index_op_write_nil_index.rb:5 <main>
+}
+fn nil_index_bump {
+b0(v0: Ptr, v1: Tagged):
+  v2 = isnil v1
+  br v2, b1, b2
+b1:
+  v3 = const 12
+  v4 = const "no implicit conversion from nil to integer"
+  v5 = const s0
+  call.runtime raise_kind(v3, v4, v5)
+  unreachable
+b2:
+  v6 = const 1
+  v7 = retag v1
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b3, b4
+b3:
+  v12 = retag v1
+  v13 = const 1
+  v14 = isar v12, v13
+  jump b5(v14)
+b4:
+  v15 = const s0
+  v16 = call.runtime int_to_long(v1, v15)
+  jump b5(v16)
+b5(v11: I64):
+  v17 = array.index v0, v11 at s1
+  v18 = array.get v0, v17
+  v19 = is.hole v18
+  br v19, b6, b7
+b6:
+  v20 = const s1
+  call.runtime hole_error(v17, v20)
+  unreachable
+b7:
+  v21 = const 3
+  v22 = retag v21 fixnum
+  v23 = const 1
+  v24 = retag v18
+  v25 = iand v24, v23
+  v26 = retag v22
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  br v29, b8, b9
+b8:
+  v32 = retag v18
+  v33 = retag v22
+  v34 = const 1
+  v35 = ixor v33, v34
+  v36 = iadd.ovf v32, v35 else b9
+  v37 = retag v36
+  v38 = const true
+  jump b10(v37, v38)
+b9:
+  v39 = call.runtime int_add(v18, v22)
+  v40 = const 1
+  v41 = retag v39
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b10(v39, v44)
+b10(v30: Tagged, v31: I8):
+  array.set v0, v17, v30
+  ret v30
+s0: tests/programs/bt_index_op_write_nil_index.rb:2 Object#nil_index_bump
+s1: tests/programs/bt_index_op_write_nil_index.rb:2 Array#[] < tests/programs/bt_index_op_write_nil_index.rb:2 Object#nil_index_bump
+}
