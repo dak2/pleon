@@ -59,6 +59,21 @@ pub const ELEM_OBJECT: u32 = 4;
 pub const ELEM_TAGGED: u32 = 5;
 pub const ELEM_FLOAT: u32 = 6;
 
+// Not a bitmap per array: no Float operation yields a signaling NaN, so this
+// word is never a stored Float.
+pub const HOLE_FLOAT: u64 = 0x7ff0_0000_0000_0001;
+
+// Not 0 for every kind: a raw Float or Bool slot has no spare pattern there.
+#[inline]
+pub fn hole_word(elem: u32) -> Option<u64> {
+    match elem {
+        ELEM_TAGGED | ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT => Some(TAG_NIL),
+        ELEM_BOOL => Some(2),
+        ELEM_FLOAT => Some(HOLE_FLOAT),
+        _ => None,
+    }
+}
+
 #[inline]
 pub fn holds_objects(elem: u32) -> bool {
     matches!(elem, ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED)

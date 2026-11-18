@@ -128,14 +128,83 @@ fn top_level_def(f: &Function) -> bool {
 }
 
 fn dummy(f: &mut Function, block: usize, repr: Repr) -> Value {
+    let (dst, inst) = dummy_inst(f, repr);
+    f.blocks[block].insts.push(inst);
+    dst
+}
+
+// Not only a dummy: a value that every path holds as one constant keeps that
+// constant at each hand-off, or IPSCCP sees the dummy at one call and no
+// constant parameter.
+fn const_of(defs: &FxHashMap<Value, &Inst>, v: Value) -> Option<i64> {
+    match *defs.get(&v)? {
+        Inst::ConstInt { val, .. } => Some(*val),
+        Inst::Retag { val, .. } => const_of(defs, *val),
+        _ => None,
+    }
+}
+
+fn filler(f: &mut Function, repr: Repr, constant: Option<i64>, out: &mut Vec<Inst>) -> Value {
+    match (constant, repr) {
+        (Some(val), Repr::I64) => {
+            let dst = f.new_value(repr);
+            out.push(Inst::ConstInt { dst, val });
+            dst
+        }
+        (Some(val), Repr::Tagged) => {
+            let word = f.new_value(Repr::I64);
+            let dst = f.new_value(repr);
+            out.push(Inst::ConstInt { dst: word, val });
+            out.push(Inst::Retag { dst, val: word });
+            dst
+        }
+        _ => {
+            let (dst, inst) = dummy_inst(f, repr);
+            out.push(inst);
+            dst
+        }
+    }
+}
+
+fn dummy_inst(f: &mut Function, repr: Repr) -> (Value, Inst) {
     let dst = f.new_value(repr);
-    f.blocks[block].insts.push(match repr {
+    let inst = match repr {
         Repr::I64 => Inst::ConstInt { dst, val: 0 },
         Repr::I8 => Inst::ConstBool { dst, val: false },
         Repr::F64 => Inst::ConstFloat { dst, val: 0.0 },
         _ => Inst::ConstNil { dst },
-    });
-    dst
+    };
+    (dst, inst)
+}
+
+fn entry_args(f: &mut Function, entry: &Entry, args: &[Value]) -> (Args, Vec<Inst>) {
+    let kv = f.new_value(Repr::I64);
+    let mut pre = vec![Inst::ConstInt { dst: kv, val: 0 }];
+    let mut out = Args::with_capacity(entry.len() + 1);
+    out.push(kv);
+    for &(p, r, c) in entry {
+        out.push(match p {
+            Some(i) => args[i],
+            None => filler(f, r, c, &mut pre),
+        });
+    }
+    (out, pre)
+}
+
+fn branch_on_holes(f: &mut Function, then_: BlockId, else_: BlockId) -> [Inst; 2] {
+    let seen = f.new_value(Repr::I8);
+    [
+        Inst::HolesSeen { dst: seen },
+        Inst::Branch {
+            cond: seen,
+            then_: Box::new((then_, Args::new())),
+            else_: Box::new((else_, Args::new())),
+        },
+    ]
+}
+
+fn holes_name(name: &str) -> String {
+    format!("_PLEONholes${}", name.trim_start_matches("_PLEON"))
 }
 
 fn graph_of(f: &Function) -> Graph {
@@ -791,7 +860,12 @@ pub fn speculate(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
 
 fn speculate_one(funcs: &mut Vec<Function>, fi: usize) -> Option<FuncId> {
     let f = &funcs[fi];
-    if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
+    if f.external
+        || f.cont
+        || f.hole_copy
+        || f.closure_bytes.is_some()
+        || f.block_arg.is_some()
+    {
         return None;
     }
     let top_level = top_level_def(f);
@@ -945,7 +1019,12 @@ fn touches_heap(f: &Function, heapy: &FxHashSet<u32>) -> bool {
 // Not a bare clear: it would erase a mark an outer caller still needs, so the
 // flag is put back when the call did not raise it.
 fn with_checks(f: &Function, flaggers: &FxHashSet<u32>) -> Option<Function> {
-    if f.external || f.cont || f.closure_bytes.is_some() || f.block_arg.is_some() {
+    if f.external
+        || f.cont
+        || f.hole_copy
+        || f.closure_bytes.is_some()
+        || f.block_arg.is_some()
+    {
         return None;
     }
     if flaggers.is_empty() {
@@ -1113,8 +1192,8 @@ fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
     }
     let n0 = funcs.len();
     let mut fast_calls = vec![0u32; n0];
-    let mut self_recursive = vec![false; n0];
-    for (fi, f) in funcs.iter().enumerate().filter(|(_, f)| !f.cont) {
+    let mut self_recursive = vec![false; funcs.len()];
+    for (fi, f) in (funcs.iter().enumerate()).filter(|(_, f)| !f.cont && !f.hole_wrapper) {
         for inst in f.blocks.iter().flat_map(|b| &b.insts) {
             let Inst::CallStatic { func, .. } = inst else {
                 continue;
@@ -1144,6 +1223,7 @@ fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
             // first, and the last-call-to-static bonus needs local linkage.
             if funcs[g].external
                 || funcs[g].cont
+                || funcs[g].hole_copy
                 || fast_calls[g] != 1
                 || self_recursive[g]
                 || slow_of[g].is_some()
@@ -1187,4 +1267,515 @@ fn slow_copies(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
     for f in funcs.iter_mut() {
         f.quiet_callees = Arc::clone(&quiet);
     }
+}
+
+// Not a pad point: a callee in this unit that never pads, or a store into an
+// array whose elements hold nil, which pads with nil itself.
+fn pads(inst: &Inst, may_pad: &[bool], consts: &FxHashMap<Value, i64>) -> bool {
+    match inst {
+        Inst::CallRuntime {
+            func: RuntimeFn::ArraySlot,
+            args,
+            ..
+        } => args
+            .get(2)
+            .and_then(|p| consts.get(p))
+            .is_none_or(|&p| p == 0),
+        Inst::CallRuntime { func, .. } if func.may_pad() => true,
+        Inst::CallStatic { func, .. } => may_pad.get(func.0 as usize).is_none_or(|&p| p),
+        Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
+        _ => false,
+    }
+}
+
+fn int_consts(f: &Function) -> FxHashMap<Value, i64> {
+    (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| match *i {
+            Inst::ConstInt { dst, val } => Some((dst, val)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn may_pad(funcs: &[Function]) -> Vec<bool> {
+    let n = funcs.len();
+    let consts: Vec<_> = funcs.iter().map(int_consts).collect();
+    let mut may = vec![false; n];
+    let order = callees_first(funcs);
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &fi in &order {
+            if may[fi] {
+                continue;
+            }
+            let f = &funcs[fi];
+            let p = f.external
+                || (f.blocks.iter())
+                    .flat_map(|b| &b.insts)
+                    .any(|i| pads(i, &may, &consts[fi]));
+            if p {
+                may[fi] = true;
+                changed = true;
+            }
+        }
+    }
+    may
+}
+
+fn split(f: &mut Function, b: usize, at: usize) -> BlockId {
+    let nb = f.new_block();
+    let tail = f.blocks[b].insts.split_off(at);
+    f.blocks[nb.0 as usize].insts = tail;
+    f.blocks[b].insts.push(Inst::Jump {
+        target: nb,
+        args: Args::new(),
+    });
+    if f.cold.contains(&BlockId(b as u32)) {
+        f.cold.insert(nb);
+    }
+    nb
+}
+
+// Not a hole test on every read: no slot holds a hole word until a store first pads a typed array.
+pub fn version_holes(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
+    let n0 = funcs.len();
+    let may = may_pad(funcs);
+    let made: Vec<Option<Versioned>> = (0..n0).map(|fi| version_one(funcs, fi, &may)).collect();
+    if made.iter().all(Option::is_none) {
+        return;
+    }
+    let holes_of: Vec<Option<(FuncId, Entry)>> = (made.iter())
+        .map(|m| m.as_ref().map(|m| (m.holes, m.entry.clone())))
+        .collect();
+    let mut copies: Vec<(usize, FuncId)> = Vec::new();
+    let mut fast: Vec<usize> = Vec::new();
+    for (fi, m) in made.iter().enumerate() {
+        match m {
+            Some(m) => {
+                copies.push((fi, m.holes));
+                match m.body {
+                    Some(b) => {
+                        copies.push((fi, b));
+                        fast.push(b.0 as usize);
+                    }
+                    None => fast.push(fi),
+                }
+            }
+            None => fast.push(fi),
+        }
+    }
+    // Not through the wrapper from a fast body: the flag is down there, and the
+    // wrapper's test, once inlined into a loop, stays in it (life's cell_get).
+    for &fi in fast
+        .iter()
+        .filter(|&&fi| made.get(fi).is_none_or(Option::is_some))
+    {
+        for inst in funcs[fi].blocks.iter_mut().flat_map(|b| &mut b.insts) {
+            if let Inst::CallStatic { func, .. } = inst
+                && let Some(Some(Versioned { body: Some(b), .. })) = made.get(func.0 as usize)
+            {
+                *func = *b;
+            }
+        }
+    }
+    for fi in 0..n0 {
+        if made[fi].is_none() && !funcs[fi].external {
+            test_at_calls(&mut funcs[fi], &made);
+        }
+    }
+    let callers: Vec<usize> = (0..n0)
+        .chain(fast.iter().copied().filter(|&f| f >= n0))
+        .collect();
+    let hole_copies: Vec<FuncId> = made.iter().flatten().map(|m| m.holes).collect();
+    copies.extend(holes_callees(
+        funcs,
+        n0,
+        &callers,
+        &holes_of,
+        &hole_copies,
+        exported,
+    ));
+    // Not the original table alone: it stops at n0, and a missing entry reads as
+    // "may collect", rooting values in the copies.
+    let mut quiet = funcs[0].quiet_callees.to_vec();
+    quiet.resize(funcs.len(), false);
+    for &(g, c) in &copies {
+        quiet[c.0 as usize] = quiet.get(g).copied().unwrap_or(false);
+    }
+    let quiet: Arc<[bool]> = quiet.into();
+    for f in funcs.iter_mut() {
+        f.quiet_callees = Arc::clone(&quiet);
+    }
+}
+
+// Not a call to the wrapper from code that does not track the flag: the
+// wrapper inlined at two call sites (the top level and its `f$cont`) leaves the
+// body two callers, so it loses the single-caller inline bonus and gets no slow
+// copy. The test goes at the call site instead.
+fn test_at_calls(f: &mut Function, made: &[Option<Versioned>]) {
+    let wrapped = |i: &Inst| match i {
+        Inst::CallStatic { func, .. } => match made.get(func.0 as usize) {
+            Some(Some(m)) => m.body.is_some(),
+            _ => false,
+        },
+        _ => false,
+    };
+    let mut b = 0;
+    while b < f.blocks.len() {
+        let Some(j) = f.blocks[b].insts.iter().position(wrapped) else {
+            b += 1;
+            continue;
+        };
+        let Inst::CallStatic { dst, func, args } = f.blocks[b].insts[j].clone() else {
+            unreachable!("matched a call")
+        };
+        let m = made[func.0 as usize].as_ref().expect("matched a version");
+        let join = split(f, b, j + 1);
+        f.blocks[b].insts.truncate(j);
+        if let Some(d) = dst {
+            f.push_param(join, d);
+        }
+        let (hole, fast) = (f.new_block(), f.new_block());
+        f.cold.insert(hole);
+        let test = branch_on_holes(f, hole, fast);
+        f.blocks[b].insts.extend(test);
+        let call = |f: &mut Function, block: BlockId, func: FuncId, args: Args| {
+            let d = dst.map(|d| f.new_value(f.repr(d)));
+            f.blocks[block.0 as usize].insts.extend([
+                Inst::CallStatic { dst: d, func, args },
+                Inst::Jump {
+                    target: join,
+                    args: d.into_iter().collect(),
+                },
+            ]);
+        };
+        call(f, fast, m.body.expect("wrapped"), args.clone());
+        let (entry, pre) = entry_args(f, &m.entry, &args);
+        f.blocks[hole.0 as usize].insts.extend(pre);
+        call(f, hole, m.holes, entry);
+    }
+}
+
+struct Versioned {
+    holes: FuncId,
+    entry: Entry,
+    body: Option<FuncId>,
+}
+
+type Entry = Vec<(Option<usize>, Repr, Option<i64>)>;
+
+// Not calls from `f$holes` into the fast functions: the flag is up there, so a
+// versioned callee would only test it again, and a second caller costs a callee
+// LLVM's single-caller inline bonus (matmul stopped inlining into the top level).
+fn holes_callees(
+    funcs: &mut Vec<Function>,
+    n0: usize,
+    callers: &[usize],
+    holes_of: &[Option<(FuncId, Entry)>],
+    copies: &[FuncId],
+    exported: &FxHashSet<String>,
+) -> Vec<(usize, FuncId)> {
+    let mut fast_calls = vec![0u32; n0];
+    let mut self_recursive = vec![false; funcs.len()];
+    for &fi in callers {
+        for inst in funcs[fi].blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::CallStatic { func, .. } = inst {
+                match func.0 as usize {
+                    g if g == fi => self_recursive[fi] = true,
+                    g if g < n0 => fast_calls[g] += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut clone_of: Vec<Option<FuncId>> = vec![None; n0];
+    let mut clones = Vec::new();
+    let mut work: Vec<usize> = copies.iter().map(|c| c.0 as usize).collect();
+    while let Some(i) = work.pop() {
+        for b in 0..funcs[i].blocks.len() {
+            let mut j = 0;
+            while j < funcs[i].blocks[b].insts.len() {
+                let Inst::CallStatic { func, .. } = funcs[i].blocks[b].insts[j] else {
+                    j += 1;
+                    continue;
+                };
+                let g = func.0 as usize;
+                if g >= n0 {
+                    j += 1;
+                    continue;
+                }
+                if let Some((h, entry)) = &holes_of[g] {
+                    let f = &mut funcs[i];
+                    let Inst::CallStatic { args, .. } = &f.blocks[b].insts[j] else {
+                        unreachable!()
+                    };
+                    let old = args.clone();
+                    let (new, pre) = entry_args(f, entry, &old);
+                    if let Inst::CallStatic { func, args, .. } = &mut f.blocks[b].insts[j] {
+                        *func = *h;
+                        *args = new;
+                    }
+                    let n = pre.len();
+                    f.blocks[b].insts.splice(j..j, pre);
+                    j += n + 1;
+                    continue;
+                }
+                let eligible = {
+                    let f = &funcs[g];
+                    !f.external
+                        && !f.cont
+                        && f.closure_bytes.is_none()
+                        && f.block_arg.is_none()
+                        && fast_calls[g] == 1
+                        && !self_recursive[g]
+                        && !exported.contains(&f.name)
+                };
+                if eligible {
+                    let c = match clone_of[g] {
+                        Some(c) => c,
+                        None => {
+                            let mut c = funcs[g].clone();
+                            c.name = holes_name(&c.name);
+                            c.hole_copy = true;
+                            let id = FuncId(funcs.len() as u32);
+                            funcs.push(c);
+                            clone_of[g] = Some(id);
+                            clones.push((g, id));
+                            work.push(id.0 as usize);
+                            id
+                        }
+                    };
+                    if let Inst::CallStatic { func, .. } = &mut funcs[i].blocks[b].insts[j] {
+                        *func = c;
+                    }
+                }
+                j += 1;
+            }
+        }
+    }
+    clones
+}
+
+// Not skipping blocks and methods that take one, unlike `f$cont`: the prelude's
+// `sum_by` reads its Array in the loop LLVM inlines it into (life +9%).
+fn version_one(funcs: &mut Vec<Function>, fi: usize, may: &[bool]) -> Option<Versioned> {
+    let f = &funcs[fi];
+    if f.external || f.cont {
+        return None;
+    }
+    if !(f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .any(|i| matches!(i, Inst::IsHole { .. }))
+    {
+        return None;
+    }
+    let tests = |f: &Function, b: usize| {
+        (f.blocks[b].insts.iter()).any(|i| matches!(i, Inst::IsHole { .. }))
+    };
+    // Not the tests as built: a read of an array that never pads folds its test away, and a copy for it only costs time.
+    let mut folded = f.clone();
+    folded.eliminate_checks();
+    let used: FxHashSet<Value> = (folded.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .flat_map(|i| i.uses())
+        .collect();
+    let live_test = (folded.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .any(|i| matches!(i, Inst::IsHole { dst, .. } if used.contains(dst)));
+    if !live_test {
+        return None;
+    }
+    let consts = int_consts(&folded);
+    let mut s = folded;
+    let entry = split(&mut s, 0, 0);
+    let first = entry;
+    let mut points: Vec<(usize, BlockId, BlockId, Option<Inst>)> = Vec::new();
+    for b in 0..s.blocks.len() {
+        let mut cur = b;
+        let mut from = 0;
+        loop {
+            let insts = &s.blocks[cur].insts;
+            let Some(j) = (from..insts.len()).find(|&j| pads(&insts[j], may, &consts)) else {
+                break;
+            };
+            let slot = match insts[j] {
+                Inst::CallRuntime {
+                    func: RuntimeFn::ArraySlot,
+                    dst: Some(d),
+                    ..
+                } => Some(d),
+                _ => None,
+            };
+            // Not the test after the store: the store would then end a block of
+            // its own, and LLVM could no longer sink it with the in-bounds store
+            // into their join (nqueens +14%).
+            if let Some(d) = slot
+                && let Some(set @ Inst::SlotSet { slot, .. }) = insts.get(j + 1)
+                && *slot == d
+            {
+                let set = set.clone();
+                let next = split(&mut s, cur, j + 1);
+                let resume = split(&mut s, next.0 as usize, 1);
+                points.push((cur, next, resume, Some(set)));
+                cur = resume.0 as usize;
+                from = 0;
+                continue;
+            }
+            // Not right after `array_slot`: its slot pointer is live until the store.
+            let at = match slot {
+                Some(d) => (insts[j..].iter())
+                    .position(|i| matches!(*i, Inst::SlotSet { slot, .. } if slot == d))
+                    .map_or(j + 1, |k| j + k + 1),
+                None => j + 1,
+            };
+            let nb = split(&mut s, cur, at);
+            points.push((cur, nb, nb, None));
+            cur = nb.0 as usize;
+            from = 0;
+        }
+    }
+    let graph = graph_of(&s);
+    // Not a check after the last pad point: no hole test follows it.
+    let n = s.blocks.len();
+    let mut reads = vec![false; n];
+    let order = super::reverse_postorder(&graph);
+    loop {
+        let mut changed = false;
+        for &b in order.iter().rev() {
+            let r = tests(&s, b as usize) || graph.edges(b).iter().any(|&t| reads[t as usize]);
+            if r && !reads[b as usize] {
+                reads[b as usize] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    points.retain(|p| reads[p.2.0 as usize]);
+    points.insert(0, (0, entry, entry, None));
+    let slow: Vec<u32> = points.iter().map(|p| p.2.0).collect();
+    let live = s.live_in_sets(&order);
+    let ins = hand_over(&live, &slow);
+    if !ins.iter().all(|&v| plain(s.repr(v))) {
+        return None;
+    }
+    let mut c = continuation(&s, &graph, &slow, &live, &ins)?;
+    let defs: FxHashMap<Value, &Inst> = (s.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .filter_map(|i| match *i {
+            Inst::ConstInt { dst, .. } | Inst::Retag { dst, .. } => Some((dst, i)),
+            _ => None,
+        })
+        .collect();
+    let consts: Vec<Option<i64>> = ins.iter().map(|&v| const_of(&defs, v)).collect();
+    drop(defs);
+    let entry: Entry = (ins.iter().zip(&consts))
+        .map(|(&v, &c)| (s.params().iter().position(|&p| p == v), s.repr(v), c))
+        .collect();
+    c.name = holes_name(&s.name);
+    c.hole_copy = true;
+    c.cont = false;
+    c.cont_loop = false;
+    let func = FuncId(funcs.len() as u32);
+    for (k, (b, next, resume, set)) in points.into_iter().enumerate() {
+        let nb = resume.0;
+        let h = s.new_block();
+        s.cold.insert(h);
+        s.blocks[h.0 as usize].insts.extend(set);
+        let kv = s.new_value(Repr::I64);
+        s.blocks[h.0 as usize].insts.push(Inst::ConstInt {
+            dst: kv,
+            val: k as i64,
+        });
+        let mut args = Args::with_capacity(ins.len() + 1);
+        args.push(kv);
+        for (&v, &c) in ins.iter().zip(&consts) {
+            let a = match live[nb as usize].contains(v.0) {
+                true => v,
+                false => {
+                    let r = s.repr(v);
+                    let mut insts = Vec::new();
+                    let a = filler(&mut s, r, c, &mut insts);
+                    s.blocks[h.0 as usize].insts.extend(insts);
+                    a
+                }
+            };
+            args.push(a);
+        }
+        let dst = s.ret.map(|r| s.new_value(r));
+        s.blocks[h.0 as usize].insts.extend([
+            Inst::SetSite { site: SiteId::NONE },
+            Inst::CallStatic { dst, func, args },
+            Inst::Return { value: dst },
+        ]);
+        let test = branch_on_holes(&mut s, h, next);
+        let insts = &mut s.blocks[b].insts;
+        let last = insts.pop();
+        debug_assert!(matches!(last, Some(Inst::Jump { target, .. }) if target == next));
+        insts.extend(test);
+    }
+    for inst in s.blocks.iter_mut().flat_map(|b| &mut b.insts) {
+        if let Inst::IsHole { dst, .. } = *inst {
+            *inst = Inst::ConstBool { dst, val: false };
+        }
+    }
+    s.holes = Some(func);
+    s.eliminate_checks();
+    c.eliminate_checks();
+    debug_assert!(s.validate().is_ok() && c.validate().is_ok());
+    // Not a wrapper for a block or the top level: their callers are not calls
+    // by FuncId from a fast body.
+    if s.closure_bytes.is_some() || s.block_arg.is_some() || unit(&s) {
+        funcs[fi] = s;
+        funcs.push(c);
+        return Some(Versioned {
+            holes: func,
+            entry,
+            body: None,
+        });
+    }
+    let body_id = FuncId(func.0 + 1);
+    let name = std::mem::take(&mut s.name);
+    // Not a prefix: passes tell a top-level `def` by its name's start.
+    s.name = format!("{name}$fast");
+    s.blocks[0].insts = vec![Inst::Jump {
+        target: first,
+        args: Args::new(),
+    }];
+    let mut w = Function::new(name);
+    w.ret = s.ret;
+    w.rescue = s.rescue;
+    w.quiet_callees = s.quiet_callees.clone();
+    w.holes = Some(func);
+    w.hole_wrapper = true;
+    let params = s.params().to_vec();
+    let wp: Vec<Value> = params.iter().map(|&p| w.param(s.repr(p))).collect();
+    let (hole, fast) = (w.new_block(), w.new_block());
+    w.cold.insert(hole);
+    let test = branch_on_holes(&mut w, hole, fast);
+    w.blocks[0].insts.extend(test);
+    let ret = |w: &mut Function, block: BlockId, func: FuncId, args: Args| {
+        let dst = w.ret.map(|r| w.new_value(r));
+        w.blocks[block.0 as usize].insts.extend([
+            Inst::SetSite { site: SiteId::NONE },
+            Inst::CallStatic { dst, func, args },
+            Inst::Return { value: dst },
+        ]);
+    };
+    ret(&mut w, fast, body_id, wp.iter().copied().collect());
+    let (args, pre) = entry_args(&mut w, &entry, &wp);
+    w.blocks[hole.0 as usize].insts.extend(pre);
+    ret(&mut w, hole, func, args);
+    debug_assert!(w.validate().is_ok());
+    funcs[fi] = w;
+    funcs.push(c);
+    funcs.push(s);
+    Some(Versioned {
+        holes: func,
+        entry,
+        body: Some(body_id),
+    })
 }

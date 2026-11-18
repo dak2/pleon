@@ -91,47 +91,53 @@ b0:
   br v58, b1, b2
 b1:
   v59 = array.get v55, v57 fixnum
-  jump b3(v59)
+  v60 = is.hole v59
+  jump b4
 b2:
-  v60 = const nil
-  jump b3(v60)
-b3(v61: Tagged):
-  v62 = is.int v61
-  br v62, b4, b5
+  v62 = const nil
+  jump b5(v62)
+b3:
+  v61 = const nil
+  jump b5(v61)
 b4:
-  v63 = const 21
-  v64 = retag v63 fixnum
-  v65 = const 1
-  v66 = retag v61
-  v67 = iand v66, v65
-  v68 = retag v64
-  v69 = iand v68, v67
-  v70 = const 0
-  v71 = icmp.ne v69, v70
-  br v71, b6, b7
-b5:
-  jump b9
+  jump b5(v59)
+b5(v63: Tagged):
+  v64 = is.int v63
+  br v64, b6, b7
 b6:
-  v74 = retag v61
-  v75 = retag v64
-  v76 = const 1
-  v77 = ixor v75, v76
-  v78 = iadd.ovf v74, v77 else b7
-  v79 = retag v78
-  v80 = const true
-  jump b8(v79, v80)
+  v65 = const 21
+  v66 = retag v65 fixnum
+  v67 = const 1
+  v68 = retag v63
+  v69 = iand v68, v67
+  v70 = retag v66
+  v71 = iand v70, v69
+  v72 = const 0
+  v73 = icmp.ne v71, v72
+  br v73, b8, b9
 b7:
-  v81 = call.runtime int_add(v61, v64)
-  v82 = const 1
-  v83 = retag v81
-  v84 = iand v83, v82
-  v85 = const 0
-  v86 = icmp.ne v84, v85
-  jump b8(v81, v86)
-b8(v72: Tagged, v73: I8):
-  call.runtime puts_int_tagged(v72)
-  jump b9
+  jump b11
+b8:
+  v76 = retag v63
+  v77 = retag v66
+  v78 = const 1
+  v79 = ixor v77, v78
+  v80 = iadd.ovf v76, v79 else b9
+  v81 = retag v80
+  v82 = const true
+  jump b10(v81, v82)
 b9:
+  v83 = call.runtime int_add(v63, v66)
+  v84 = const 1
+  v85 = retag v83
+  v86 = iand v85, v84
+  v87 = const 0
+  v88 = icmp.ne v86, v87
+  jump b10(v83, v88)
+b10(v74: Tagged, v75: I8):
+  call.runtime puts_int_tagged(v74)
+  jump b11
+b11:
   ret
 s0: tests/programs/case_class.rb:67 <main>
 s1: tests/programs/case_class.rb:68 <main>

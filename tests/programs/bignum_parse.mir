@@ -233,75 +233,81 @@ b36(v141: I64):
   br v142, b37, b38
 b37:
   v143 = array.get v133, v141
-  jump b39(v143)
+  v144 = is.hole v143
+  br v144, b39, b40
 b38:
-  v144 = const nil
-  jump b39(v144)
-b39(v145: Ptr):
-  v146 = isnil v145
-  br v146, b40, b41
+  v146 = const nil
+  jump b41(v146)
+b39:
+  v145 = const nil
+  jump b41(v145)
 b40:
-  v147 = const "340282366920938463463374607431768211456"
-  v148 = call.runtime int_from_decimal(v147)
-  v149 = is.int v148
-  br v149, b42, b43
-b41:
-  v155 = const s8
-  v156 = call.runtime integer_of_str_tagged(v145, v155)
-  v157 = exc.pending
-  br v157, b47, b48
+  jump b41(v143)
+b41(v147: Ptr):
+  v148 = isnil v147
+  br v148, b42, b43
 b42:
-  jump b46(v148)
+  v149 = const "340282366920938463463374607431768211456"
+  v150 = call.runtime int_from_decimal(v149)
+  v151 = is.int v150
+  br v151, b44, b45
 b43:
-  v150 = unbox.ptr v148
-  v151 = const s8
-  v152 = call.runtime integer_of_str_tagged(v150, v151)
-  v153 = exc.pending
-  br v153, b44, b45
+  v157 = const s8
+  v158 = call.runtime integer_of_str_tagged(v147, v157)
+  v159 = exc.pending
+  br v159, b49, b50
 b44:
-  jump b3
+  jump b48(v150)
 b45:
-  jump b46(v152)
-b46(v154: Tagged):
-  jump b49(v154)
-b47:
+  v152 = unbox.ptr v150
+  v153 = const s8
+  v154 = call.runtime integer_of_str_tagged(v152, v153)
+  v155 = exc.pending
+  br v155, b46, b47
+b46:
   jump b3
-b48:
-  jump b49(v156)
-b49(v158: Tagged):
-  call.runtime puts_int_tagged(v158)
-  v159 = const "9223372036854775807"
-  v160 = call.runtime str_lit(v159)
-  v161 = call.runtime str_to_i_tagged(v160)
-  call.runtime puts_int_tagged(v161)
-  v162 = const "-9223372036854775808"
-  v163 = call.runtime str_lit(v162)
-  v164 = call.runtime str_to_i_tagged(v163)
-  call.runtime puts_int_tagged(v164)
-  v165 = const "9223372036854775808"
-  v166 = call.runtime str_lit(v165)
-  v167 = call.runtime str_to_i_tagged(v166)
-  call.runtime puts_int_tagged(v167)
-  v168 = const "-9223372036854775809"
-  v169 = call.runtime str_lit(v168)
-  v170 = call.runtime str_to_i_tagged(v169)
-  call.runtime puts_int_tagged(v170)
-  v171 = const ""
-  v172 = call.runtime str_lit(v171)
-  v173 = call.runtime str_to_i_tagged(v172)
-  call.runtime puts_int_tagged(v173)
-  v174 = const "_1"
-  v175 = call.runtime str_lit(v174)
-  v176 = call.runtime str_to_i_tagged(v175)
-  call.runtime puts_int_tagged(v176)
-  v177 = const "1_000"
-  v178 = call.runtime str_lit(v177)
-  v179 = call.runtime str_to_i_tagged(v178)
-  call.runtime puts_int_tagged(v179)
-  v180 = const "-0"
-  v181 = call.runtime str_lit(v180)
-  v182 = call.runtime str_to_i_tagged(v181)
-  call.runtime puts_int_tagged(v182)
+b47:
+  jump b48(v154)
+b48(v156: Tagged):
+  jump b51(v156)
+b49:
+  jump b3
+b50:
+  jump b51(v158)
+b51(v160: Tagged):
+  call.runtime puts_int_tagged(v160)
+  v161 = const "9223372036854775807"
+  v162 = call.runtime str_lit(v161)
+  v163 = call.runtime str_to_i_tagged(v162)
+  call.runtime puts_int_tagged(v163)
+  v164 = const "-9223372036854775808"
+  v165 = call.runtime str_lit(v164)
+  v166 = call.runtime str_to_i_tagged(v165)
+  call.runtime puts_int_tagged(v166)
+  v167 = const "9223372036854775808"
+  v168 = call.runtime str_lit(v167)
+  v169 = call.runtime str_to_i_tagged(v168)
+  call.runtime puts_int_tagged(v169)
+  v170 = const "-9223372036854775809"
+  v171 = call.runtime str_lit(v170)
+  v172 = call.runtime str_to_i_tagged(v171)
+  call.runtime puts_int_tagged(v172)
+  v173 = const ""
+  v174 = call.runtime str_lit(v173)
+  v175 = call.runtime str_to_i_tagged(v174)
+  call.runtime puts_int_tagged(v175)
+  v176 = const "_1"
+  v177 = call.runtime str_lit(v176)
+  v178 = call.runtime str_to_i_tagged(v177)
+  call.runtime puts_int_tagged(v178)
+  v179 = const "1_000"
+  v180 = call.runtime str_lit(v179)
+  v181 = call.runtime str_to_i_tagged(v180)
+  call.runtime puts_int_tagged(v181)
+  v182 = const "-0"
+  v183 = call.runtime str_lit(v182)
+  v184 = call.runtime str_to_i_tagged(v183)
+  call.runtime puts_int_tagged(v184)
   ret
 s0: tests/programs/bignum_parse.rb:1 <main>
 s1: tests/programs/bignum_parse.rb:2 <main>

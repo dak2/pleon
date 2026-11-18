@@ -61,12 +61,12 @@ b1:
   v8 = icmp.ne v6, v7
   br v8, b3, b4
 b2:
-  v24 = const 1
-  v25 = retag v2
-  v26 = iand v25, v24
-  v27 = const 0
-  v28 = icmp.ne v26, v27
-  br v28, b12, b13
+  v26 = const 1
+  v27 = retag v2
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  br v30, b14, b15
 b3:
   v10 = retag v1
   v11 = const 1
@@ -91,80 +91,92 @@ b8(v19: I64):
   br v20, b9, b10
 b9:
   v21 = array.get v0, v19
-  jump b11(v21)
+  v22 = is.hole v21
+  br v22, b11, b12
 b10:
-  v22 = const nil
-  jump b11(v22)
-b11(v23: Tagged):
-  jump b21(v23)
+  v24 = const nil
+  jump b13(v24)
+b11:
+  v23 = const nil
+  jump b13(v23)
 b12:
-  v30 = retag v2
-  v31 = const 1
-  v32 = isar v30, v31
-  jump b14(v32)
-b13:
-  v33 = const s0
-  v34 = call.runtime int_to_long(v2, v33)
-  jump b14(v34)
-b14(v29: I64):
-  v35 = array.len v0
-  v36 = const 0
-  v37 = icmp.slt v29, v36
-  br v37, b15, b16
+  jump b13(v21)
+b13(v25: Tagged):
+  jump b25(v25)
+b14:
+  v32 = retag v2
+  v33 = const 1
+  v34 = isar v32, v33
+  jump b16(v34)
 b15:
-  v38 = iadd.nsw v29, v35
-  jump b17(v38)
-b16:
-  jump b17(v29)
-b17(v39: I64):
-  v40 = icmp.ult v39, v35
-  br v40, b18, b19
+  v35 = const s0
+  v36 = call.runtime int_to_long(v2, v35)
+  jump b16(v36)
+b16(v31: I64):
+  v37 = array.len v0
+  v38 = const 0
+  v39 = icmp.slt v31, v38
+  br v39, b17, b18
+b17:
+  v40 = iadd.nsw v31, v37
+  jump b19(v40)
 b18:
-  v41 = array.get v0, v39
-  jump b20(v41)
-b19:
-  v42 = const nil
-  jump b20(v42)
-b20(v43: Tagged):
-  jump b21(v43)
-b21(v44: Tagged):
-  v45 = const 3
-  v46 = retag v45 fixnum
-  v47 = isnil v44
-  br v47, b22, b23
+  jump b19(v31)
+b19(v41: I64):
+  v42 = icmp.ult v41, v37
+  br v42, b20, b21
+b20:
+  v43 = array.get v0, v41
+  v44 = is.hole v43
+  br v44, b22, b23
+b21:
+  v46 = const nil
+  jump b24(v46)
 b22:
-  v48 = const false
-  jump b30
+  v45 = const nil
+  jump b24(v45)
 b23:
-  v49 = const 1
-  v50 = retag v44
-  v51 = iand v50, v49
-  v52 = retag v46
-  v53 = iand v52, v51
-  v54 = const 0
-  v55 = icmp.ne v53, v54
-  br v55, b24, b25
-b24:
-  v57 = retag v44
-  v58 = retag v46
-  v59 = icmp.eq v57, v58
-  jump b28
-b25:
-  v60 = call.runtime int_eq(v44, v46)
-  jump b29
+  jump b24(v43)
+b24(v47: Tagged):
+  jump b25(v47)
+b25(v48: Tagged):
+  v49 = const 3
+  v50 = retag v49 fixnum
+  v51 = isnil v48
+  br v51, b26, b27
 b26:
-  unreachable
+  v52 = const false
+  jump b34
 b27:
-  unreachable
+  v53 = const 1
+  v54 = retag v48
+  v55 = iand v54, v53
+  v56 = retag v50
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  br v59, b28, b29
 b28:
-  jump b31
-b29:
+  v61 = retag v48
+  v62 = retag v50
+  v63 = icmp.eq v61, v62
   jump b32
+b29:
+  v64 = call.runtime int_eq(v48, v50)
+  jump b33
 b30:
-  ret v48
+  unreachable
 b31:
-  ret v59
+  unreachable
 b32:
-  ret v60
+  jump b35
+b33:
+  jump b36
+b34:
+  ret v52
+b35:
+  ret v63
+b36:
+  ret v64
 s0: tests/programs/nil_forward.rb:2 Array#[] < tests/programs/nil_forward.rb:2 Object#either_is_one
 }

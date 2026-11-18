@@ -24,7 +24,7 @@ mod scalar;
 mod speculate;
 
 pub use rotate::rotate_tail_calls;
-pub use speculate::speculate;
+pub use speculate::{speculate, version_holes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Value(pub u32);
@@ -101,6 +101,7 @@ pub enum RuntimeFn {
     KeyErrorObj,
     StepError,
     ArraySlot,
+    HoleError,
     NegativeSize,
     RaiseObject,
     ExcTake,
@@ -198,7 +199,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 133;
+    pub const COUNT: usize = 134;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -241,6 +242,7 @@ impl RuntimeFn {
             RuntimeFn::KeyErrorObj => "pleon_rt_key_error_obj",
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
+            RuntimeFn::HoleError => "pleon_rt_hole_error",
             RuntimeFn::NegativeSize => "pleon_rt_negative_size",
             RuntimeFn::RaiseObject => "pleon_rt_raise_object",
             RuntimeFn::ExcTake => "pleon_rt_exc_take",
@@ -414,6 +416,7 @@ impl RuntimeFn {
             RuntimeFn::IndexError => sig(&[I64, I64], None).raises(),
             RuntimeFn::Alloc => sig(&[I64, I64, Raw], Some(Ptr)),
             RuntimeFn::ArraySlot => sig(&[Ptr, I64, I64], Some(Raw)).site(),
+            RuntimeFn::HoleError => sig(&[I64], None).raises(),
             RuntimeFn::HashFind => sig(&[Ptr, I64], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::HashFindObj => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::HashFindStr => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
@@ -480,6 +483,11 @@ impl RuntimeFn {
         }
     }
 
+    // Not only ArraySlot: message and to_s overrides run Ruby code that stores past an end.
+    pub fn may_pad(self) -> bool {
+        matches!(self, RuntimeFn::ArraySlot | RuntimeFn::ExcFullMessage)
+    }
+
     // Not an allowlist of collecting functions: a forgotten entry would free
     // a live object, while a forgotten entry here only costs a root.
     pub fn may_collect(self) -> bool {
@@ -510,6 +518,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrBufPushStr
                 | RuntimeFn::ArrayGrow
                 | RuntimeFn::ArraySlot
+                | RuntimeFn::HoleError
                 | RuntimeFn::ArrayShift
                 | RuntimeFn::ArrayEq
                 | RuntimeFn::ArrayReverse
@@ -745,6 +754,7 @@ impl RuntimeFn {
             RuntimeFn::ChrError => KIND_RANGE,
             RuntimeFn::ZeroDivision => KIND_ZERO_DIVISION,
             RuntimeFn::IndexError => KIND_INDEX,
+            RuntimeFn::HoleError => KIND_TYPE,
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
             RuntimeFn::StepError | RuntimeFn::NegativeSize => KIND_ARGUMENT,
             RuntimeFn::Exit | RuntimeFn::Abort => KIND_SYSTEM_EXIT,
@@ -1288,6 +1298,12 @@ pub enum Inst {
         index: Value,
         data: Option<Value>,
     },
+    // Not folded into `ArrayGet`: a hole reads as nil in `a[i]` but raises where
+    // the element must be a `T`, so each caller picks its arm.
+    IsHole {
+        dst: Value,
+        val: Value,
+    },
     // Not `ArrayFetch`: yields the index, counted from the start, for a store to reuse.
     ArrayIndex {
         dst: Value,
@@ -1409,6 +1425,10 @@ pub enum Inst {
     SlowRan {
         dst: Value,
     },
+    // Not a test per array: one flag says whether any typed array was padded.
+    HolesSeen {
+        dst: Value,
+    },
     SlowMark,
     SlowClear,
     // Not a branch on the old value: LLVM would keep a conditional store
@@ -1471,6 +1491,7 @@ macro_rules! operands {
             | Inst::ExcClass { .. }
             | Inst::ExcClear
             | Inst::SlowRan { .. }
+            | Inst::HolesSeen { .. }
             | Inst::SlowMark
             | Inst::SlowClear
             | Inst::Unreachable => {}
@@ -1492,6 +1513,7 @@ macro_rules! operands {
             | Inst::HasBit { mask: a, .. }
             | Inst::Box { val: a, .. }
             | Inst::IsNil { val: a, .. }
+            | Inst::IsHole { val: a, .. }
             | Inst::ClassOf { obj: a, .. }
             | Inst::Unbox { val: a, .. }
             | Inst::Test { val: a, .. }
@@ -1655,6 +1677,7 @@ impl Inst {
                 | Inst::ExcClass { .. }
                 | Inst::ExcClear
                 | Inst::SlowRan { .. }
+                | Inst::HolesSeen { .. }
                 | Inst::SlowMark
                 | Inst::SlowClear
                 | Inst::SlowSet { .. }
@@ -1689,6 +1712,7 @@ impl Inst {
                 | Inst::ClosureSet { .. }
                 | Inst::ArrayLen { .. }
                 | Inst::ArrayGet { .. }
+                | Inst::IsHole { .. }
                 | Inst::ArraySet { .. }
                 | Inst::ArrayData { .. }
                 | Inst::DataSet { .. }
@@ -1730,6 +1754,7 @@ impl Inst {
             | Inst::ConstSite { dst, .. }
             | Inst::ExcPending { dst }
             | Inst::SlowRan { dst }
+            | Inst::HolesSeen { dst }
             | Inst::ExcClass { dst }
             | Inst::ConstNil { dst }
             | Inst::TupleMake { dst, .. }
@@ -1765,6 +1790,7 @@ impl Inst {
             | Inst::ClosureGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
+            | Inst::IsHole { dst, .. }
             | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
@@ -1826,6 +1852,7 @@ impl Inst {
             | Inst::ConstSite { dst, .. }
             | Inst::ExcPending { dst }
             | Inst::SlowRan { dst }
+            | Inst::HolesSeen { dst }
             | Inst::ExcClass { dst }
             | Inst::ConstNil { dst }
             | Inst::TupleMake { dst, .. }
@@ -1861,6 +1888,7 @@ impl Inst {
             | Inst::ClosureGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
+            | Inst::IsHole { dst, .. }
             | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
@@ -2040,10 +2068,16 @@ pub struct Function {
     pub known: FxHashMap<Value, (i64, i64)>,
     // Not inlined: it runs only after an Integer leaves the fixnum range.
     pub cont: bool,
+    // Not speculated: it runs only after the hole flag is set, and a copy of it costs more than it saves.
+    pub hole_copy: bool,
+    // Not a caller that counts for inlining: LLVM drops it when nothing reaches it.
+    pub hole_wrapper: bool,
     // Not optnone: the rest of a caller's loop runs here after one slow path.
     pub cont_loop: bool,
     // Not an escape: what is handed to this function never comes back.
     pub handoff: Option<FuncId>,
+    // Not `handoff`: the hole copy may set the slow flag like any callee.
+    pub holes: Option<FuncId>,
     pub handoff_blocks: FxHashSet<BlockId>,
     pub quiet_callees: Arc<[bool]>,
     int_joins: Vec<BlockId>,
@@ -2300,7 +2334,9 @@ impl Function {
             | Inst::ConstShape { dst, .. }
             | Inst::ConstFn { dst, .. }
             | Inst::ConstSite { dst, .. } => self.operand(*dst, Repr::Raw),
-            Inst::ExcPending { dst } | Inst::SlowRan { dst } => self.operand(*dst, Repr::I8),
+            Inst::ExcPending { dst } | Inst::SlowRan { dst } | Inst::HolesSeen { dst } => {
+                self.operand(*dst, Repr::I8)
+            }
             Inst::ExcClass { dst } => self.operand(*dst, Repr::I64),
             Inst::CallIndirect { callee, args, .. } => {
                 self.operand(*callee, Repr::Raw)?;
@@ -2512,6 +2548,10 @@ impl Function {
             Inst::ArrayLen { dst: n, arr } | Inst::ArraySetLen { arr, len: n } => {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*n, Repr::I64)
+            }
+            Inst::IsHole { dst, val } => {
+                self.element(*val)?;
+                self.operand(*dst, Repr::I8)
             }
             Inst::HashLen { dst, hash } => {
                 self.operand(*hash, Repr::Ptr)?;
@@ -3907,6 +3947,7 @@ impl fmt::Display for Inst {
             }
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
+            Inst::IsHole { val, .. } => write!(f, "is.hole {val}"),
             Inst::SlotSet { slot, val } => write!(f, "slot.set {slot}, {val}"),
             Inst::ArraySetLen { arr, len } => write!(f, "array.setlen {arr}, {len}"),
             Inst::HashLen { hash, .. } => write!(f, "hash.len {hash}"),
@@ -3952,6 +3993,7 @@ impl fmt::Display for Inst {
             Inst::ExcClass { .. } => write!(f, "exc.class"),
             Inst::ExcClear => write!(f, "exc.clear"),
             Inst::SlowRan { .. } => write!(f, "slow.ran"),
+            Inst::HolesSeen { .. } => write!(f, "holes.seen"),
             Inst::SlowMark => write!(f, "slow.mark"),
             Inst::SlowClear => write!(f, "slow.clear"),
             Inst::SlowSet { value } => write!(f, "slow.set {value}"),
@@ -7502,6 +7544,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     index: i,
                     data: None,
                 });
+                if !elem_ty.has_nil() {
+                    cx.raise_on_hole(raw, i, None);
+                }
                 let x = cx.slot_read(raw, elem_ty);
                 let value = match method {
                     MethodId::ARRAY_MAP => out_elem.map(|(r, _)| r),
@@ -8803,21 +8848,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let nil = table.nil_uses.get(&NodeId::of(node));
                 if self.rescue || nil.is_some() {
                     let at = self.checked_index_or(arr, index, site, nil);
-                    return Some(self.slot_value(self.ty(node), |dst| Inst::ArrayGet {
-                        dst,
-                        arr,
-                        index: at,
-                        data: None,
-                    }));
+                    return Some(self.element_or_raise(self.ty(node), [arr, at], nil));
                 }
-                return Some(self.slot_value(self.ty(node), |dst| Inst::ArrayFetch {
+                let ty = self.ty(node);
+                let x = self.value(ty.repr(), |dst| Inst::ArrayFetch {
                     dst,
                     arr,
                     index,
                     site,
                     len: None,
                     data: None,
-                }));
+                });
+                if !ty.has_nil() {
+                    self.raise_on_hole(x, index, None);
+                }
+                return Some(self.slot_read(x, ty));
             }
             MethodId::SYSTEM_EXIT_STATUS | MethodId::SYSTEM_EXIT_SUCCESS => {
                 let obj = operands[0];
@@ -11027,12 +11072,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         })
                     }
                 };
-                let cur = self.slot_value(elem, |dst| Inst::ArrayGet {
-                    dst,
-                    arr: recv,
-                    index: at,
-                    data: None,
-                });
+                let cur = self.element_or_raise(elem, [recv, at], nil);
                 let before = self.clobbers;
                 self.at = operator;
                 let rhs = self.expr(value);
@@ -11212,6 +11252,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }),
             Take::No => {}
         }
+        let hole = (!elem.has_nil()).then(|| self.hole_arm(x, reported, opt));
         let x = self.coerce_slot(Some(x), elem, opt);
         let hit = self.arm(x, before);
         self.cur = e;
@@ -11229,7 +11270,86 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
         };
         let miss = self.arm(nil, Vec::new());
-        self.join([hit, miss], opt.value_repr())
+        self.join(
+            [Some(hit), hole, Some(miss)].into_iter().flatten(),
+            opt.value_repr(),
+        )
+    }
+
+    // Not the miss arm: the element exists, so `pop` and `shift` have taken it.
+    fn hole_arm(&mut self, x: Value, index: Value, opt: &Ty) -> Arm {
+        let hole = self.value(Repr::I8, |dst| Inst::IsHole { dst, val: x });
+        let (h, ok) = self.split(hole);
+        self.f.cold.insert(h);
+        let before = self.vars.clone();
+        self.cur = h;
+        let nil = match opt.has_nil() {
+            true => self.coerce(None, &Ty::Nil, opt),
+            false => {
+                let args = self.sited(smallvec![index]);
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::HoleError,
+                    args,
+                });
+                self.live = false;
+                None
+            }
+        };
+        let arm = self.arm(nil, before);
+        self.cur = ok;
+        self.live = true;
+        arm
+    }
+
+    // Not for a nilable element: a store past its end writes nil itself.
+    fn raise_on_hole(&mut self, x: Value, index: Value, nil: Option<&(usize, Cow<'static, str>)>) {
+        let hole = self.value(Repr::I8, |dst| Inst::IsHole { dst, val: x });
+        let b = self.f.new_block();
+        let saved = std::mem::replace(&mut self.cur, b);
+        match nil {
+            // Not labelled as `Array#[]`: CRuby's `[]` returns nil, so the error is the caller's.
+            Some(nil) => {
+                let labels = std::mem::take(&mut self.at.labels);
+                self.raise_message(nil);
+                self.at.labels = labels;
+            }
+            None => {
+                let args = self.sited(smallvec![index]);
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::HoleError,
+                    args,
+                });
+            }
+        }
+        self.push(Inst::Unreachable);
+        self.cur = saved;
+        self.f.cold.insert(b);
+        let holds = self.stored_holds();
+        self.branch_to(hole, b);
+        if holds && let Some(s) = &mut self.stored {
+            s.holds.push((self.cur, 0));
+        }
+    }
+
+    // Not `slot_value`: the hole test reads the slot word before a tuple is unboxed.
+    fn element_or_raise(
+        &mut self,
+        ty: &Ty,
+        [arr, index]: [Value; 2],
+        nil: Option<&(usize, Cow<'static, str>)>,
+    ) -> Value {
+        let x = self.value(ty.repr(), |dst| Inst::ArrayGet {
+            dst,
+            arr,
+            index,
+            data: None,
+        });
+        if !ty.has_nil() {
+            self.raise_on_hole(x, index, nil);
+        }
+        self.slot_read(x, ty)
     }
 
     fn multi_write(&mut self, w: &ruby_prism::MultiWriteNode<'pr>) -> Option<Value> {
@@ -12373,12 +12493,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn array_get(&mut self, arr: Value, index: Value, elem: &Ty) -> Option<Value> {
         elem.value_repr()?;
-        Some(self.slot_value(elem, |dst| Inst::ArrayGet {
-            dst,
-            arr,
-            index,
-            data: None,
-        }))
+        Some(self.element_or_raise(elem, [arr, index], None))
     }
 
     fn tuple_pat_parts(
@@ -13071,6 +13186,7 @@ pub mod tests {
         RuntimeFn::KeyErrorObj,
         RuntimeFn::StepError,
         RuntimeFn::ArraySlot,
+        RuntimeFn::HoleError,
         RuntimeFn::NegativeSize,
         RuntimeFn::GcRoot,
         RuntimeFn::RaiseObject,
@@ -13221,13 +13337,6 @@ pub mod tests {
             (M::ARRAY_EMPTY, "[1].empty?"),
             (M::INTEGER_TIMES, "2.times { |i| puts i }"),
             (M::INTEGER_UPTO, "1.upto(2) { |i| puts i }"),
-            (M::ARRAY_EACH, "[1].each { |i| puts i }"),
-            (
-                M::ARRAY_EACH_WITH_INDEX,
-                "[1].each_with_index { |a, i| puts a + i }",
-            ),
-            (M::ARRAY_MAP, "[1].map { |i| i + 1 }"),
-            (M::ARRAY_SELECT, "[1].select { |i| i > 0 }"),
             (M::NIL_P, "1.nil?"),
             (M::IS_A, "1.is_a?(Integer)"),
             (M::ARRAY_FIRST, "[1].first"),

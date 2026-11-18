@@ -1,1 +1,17 @@
 5
+5
+[1, 5, nil, nil, 9]
+nil
+false
+true
+[1, 5, 7, nil, 9]
+false
+9
+nil
+[1, 5, nil]
+[nil, 5, 1]
+
+5
+1
+nil
+[5, 1]

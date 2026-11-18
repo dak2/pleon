@@ -131,40 +131,48 @@ b1(v5: I64, v4: Tagged):
   br v7, b2, b3
 b2:
   v8 = array.get v0, v5
-  site.set s0
-  v9 = call.vtable [16](v8)
-  v10 = const 1
-  v11 = retag v4
-  v12 = iand v11, v10
-  v13 = retag v9
-  v14 = iand v13, v12
-  v15 = const 0
-  v16 = icmp.ne v14, v15
-  br v16, b4, b5
+  v9 = is.hole v8
+  br v9, b4, b5
 b3:
   ret v4
 b4:
-  v19 = retag v4
-  v20 = retag v9
-  v21 = const 1
-  v22 = ixor v20, v21
-  v23 = iadd.ovf v19, v22 else b5
-  v24 = retag v23
-  v25 = const true
-  jump b6(v24, v25)
+  v10 = const s0
+  call.runtime hole_error(v5, v10)
+  unreachable
 b5:
-  v26 = call.runtime int_add(v4, v9)
-  v27 = const 1
-  v28 = retag v26
-  v29 = iand v28, v27
-  v30 = const 0
-  v31 = icmp.ne v29, v30
-  jump b6(v26, v31)
-b6(v17: Tagged, v18: I8):
-  v32 = const 1
-  v33 = iadd.nsw v5, v32 nuw
-  jump b1(v33, v17)
-s0: tests/programs/interfaces.rb:29 block in Object#sized_total < tests/programs/interfaces.rb:29 Array#each < tests/programs/interfaces.rb:29 Object#sized_total
+  site.set s1
+  v11 = call.vtable [16](v8)
+  v12 = const 1
+  v13 = retag v4
+  v14 = iand v13, v12
+  v15 = retag v11
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b6, b7
+b6:
+  v21 = retag v4
+  v22 = retag v11
+  v23 = const 1
+  v24 = ixor v22, v23
+  v25 = iadd.ovf v21, v24 else b7
+  v26 = retag v25
+  v27 = const true
+  jump b8(v26, v27)
+b7:
+  v28 = call.runtime int_add(v4, v11)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b8(v28, v33)
+b8(v19: Tagged, v20: I8):
+  v34 = const 1
+  v35 = iadd.nsw v5, v34 nuw
+  jump b1(v35, v19)
+s0: tests/programs/interfaces.rb:29 Array#each < tests/programs/interfaces.rb:29 Object#sized_total
+s1: tests/programs/interfaces.rb:29 block in Object#sized_total < tests/programs/interfaces.rb:29 Array#each < tests/programs/interfaces.rb:29 Object#sized_total
 }
 extern fn _Sized#label(Ptr) -> Ptr
 extern fn _Sized#size(Ptr) -> Tagged

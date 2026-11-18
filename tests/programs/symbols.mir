@@ -25,12 +25,12 @@ b2:
   v19 = retag v10
   v20 = retag v6
   v21 = icmp.slt v19, v20
-  jump b31
+  jump b35
 b3:
   v22 = call.runtime int_cmp(v10, v6)
   v23 = const 0
   v24 = icmp.slt v22, v23
-  jump b32
+  jump b36
 b4:
   unreachable
 b5:
@@ -126,7 +126,7 @@ b7:
   v46 = iadd.nsw v42, v45 nuw
   v47 = retag v46 fixnum
   v48 = const true
-  jump b33
+  jump b37
 b8:
   v49 = call.runtime int_add(v10, v32)
   v50 = const 1
@@ -134,7 +134,7 @@ b8:
   v52 = iand v51, v50
   v53 = const 0
   v54 = icmp.ne v52, v53
-  jump b34
+  jump b38
 b9:
   unreachable
 b10:
@@ -216,89 +216,101 @@ b15(v125: Tagged, v126: I8):
   br v161, b16, b17
 b16:
   v162 = array.get v79, v160
-  jump b18(v162)
+  v163 = is.hole v162
+  br v163, b18, b19
 b17:
-  v163 = const nil
-  jump b18(v163)
-b18(v164: Ptr):
-  v165 = array.len v158
-  v166 = const 0
-  v167 = icmp.ult v166, v165
-  br v167, b19, b20
+  v165 = const nil
+  jump b20(v165)
+b18:
+  v164 = const nil
+  jump b20(v164)
 b19:
-  v168 = array.get v158, v166
-  jump b21(v168)
-b20:
-  v169 = const nil
-  jump b21(v169)
-b21(v170: Ptr):
-  v171 = const :"a"
-  v172 = icmp.eq v164, v171
-  call.runtime puts_bool(v172)
-  v173 = const :"a"
-  v174 = icmp.ne v164, v173
-  call.runtime puts_bool(v174)
-  v175 = const :"b"
-  v176 = icmp.eq v164, v175
+  jump b20(v162)
+b20(v166: Ptr):
+  v167 = array.len v158
+  v168 = const 0
+  v169 = icmp.ult v168, v167
+  br v169, b21, b22
+b21:
+  v170 = array.get v158, v168
+  v171 = is.hole v170
+  br v171, b23, b24
+b22:
+  v173 = const nil
+  jump b25(v173)
+b23:
+  v172 = const nil
+  jump b25(v172)
+b24:
+  jump b25(v170)
+b25(v174: Ptr):
+  v175 = const :"a"
+  v176 = icmp.eq v166, v175
   call.runtime puts_bool(v176)
   v177 = const :"a"
-  v178 = icmp.eq v170, v177
+  v178 = icmp.ne v166, v177
   call.runtime puts_bool(v178)
-  v179 = const :"a"
-  v180 = icmp.ne v170, v179
+  v179 = const :"b"
+  v180 = icmp.eq v166, v179
   call.runtime puts_bool(v180)
   v181 = const :"a"
-  v182 = icmp.eq v164, v181
-  br v182, b22, b23
-b22:
-  v183 = const "is a"
-  call.runtime puts_str(v183)
-  jump b27
-b23:
-  v185 = const :"b"
-  v186 = icmp.eq v164, v185
-  br v186, b24, b25
-b24:
-  v187 = const "is b"
-  call.runtime puts_str(v187)
-  jump b26
-b25:
-  v189 = const "other"
-  call.runtime puts_str(v189)
-  jump b26
+  v182 = icmp.eq v174, v181
+  call.runtime puts_bool(v182)
+  v183 = const :"a"
+  v184 = icmp.ne v174, v183
+  call.runtime puts_bool(v184)
+  v185 = const :"a"
+  v186 = icmp.eq v166, v185
+  br v186, b26, b27
 b26:
-  jump b27
+  v187 = const "is a"
+  call.runtime puts_str(v187)
+  jump b31
 b27:
-  v191 = const :"a"
-  v192 = icmp.eq v170, v191
-  br v192, b28, b29
+  v189 = const :"b"
+  v190 = icmp.eq v166, v189
+  br v190, b28, b29
 b28:
-  v193 = const "is a"
-  call.runtime puts_str(v193)
+  v191 = const "is b"
+  call.runtime puts_str(v191)
   jump b30
 b29:
-  v195 = const "other"
-  call.runtime puts_str(v195)
+  v193 = const "other"
+  call.runtime puts_str(v193)
   jump b30
 b30:
-  v197 = const :"a"
-  v198 = const "a"
-  v199 = call.runtime str_lit(v198)
-  v200 = icmp.eq v197, v199
-  call.runtime puts_bool(v200)
+  jump b31
+b31:
+  v195 = const :"a"
+  v196 = icmp.eq v174, v195
+  br v196, b32, b33
+b32:
+  v197 = const "is a"
+  call.runtime puts_str(v197)
+  jump b34
+b33:
+  v199 = const "other"
+  call.runtime puts_str(v199)
+  jump b34
+b34:
   v201 = const :"a"
   v202 = const "a"
   v203 = call.runtime str_lit(v202)
-  v204 = icmp.ne v201, v203
+  v204 = icmp.eq v201, v203
   call.runtime puts_bool(v204)
+  v205 = const :"a"
+  v206 = const "a"
+  v207 = call.runtime str_lit(v206)
+  v208 = icmp.ne v205, v207
+  call.runtime puts_bool(v208)
   ret
-b31:
+b35:
   br v21, b5, b6
-b32:
+b36:
   br v24, b5, b6
-b33:
+b37:
   jump b1(v47, v30)
-b34:
+b38:
   jump b1(v49, v30)
 s0: tests/programs/symbols.rb:35 <main>
 s1: tests/programs/symbols.rb:38 block in <main> < tests/programs/symbols.rb:36 Integer#times < tests/programs/symbols.rb:36 <main>

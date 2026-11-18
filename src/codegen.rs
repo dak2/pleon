@@ -493,6 +493,7 @@ struct Unit<'ctx, 'm> {
     gc_top: Option<GlobalValue<'ctx>>,
     exc_class: Option<GlobalValue<'ctx>>,
     slow_ran: Option<GlobalValue<'ctx>>,
+    holes: Option<GlobalValue<'ctx>>,
     rescue: bool,
     vtables: &'m [Vtable],
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
@@ -541,6 +542,7 @@ struct Tbaa<'ctx> {
     slot: MetadataValue<'ctx>,
     gvar: MetadataValue<'ctx>,
     slow: MetadataValue<'ctx>,
+    holes: MetadataValue<'ctx>,
     str_flags: MetadataValue<'ctx>,
     str_hash: MetadataValue<'ctx>,
     str_len: MetadataValue<'ctx>,
@@ -579,6 +581,7 @@ impl<'ctx> Tbaa<'ctx> {
         let slot = node(&[name("slot"), link(root), off(0)]);
         let gvar = node(&[name("gvar"), link(root), off(0)]);
         let slow = node(&[name("slow"), link(root), off(0)]);
+        let holes = node(&[name("holes"), link(root), off(0)]);
         let str_header = offset_of!(RString, header);
         let (flags_at, hash_at) = (
             str_header + offset_of!(Header, flags),
@@ -618,6 +621,7 @@ impl<'ctx> Tbaa<'ctx> {
             slot: node(&[link(slot), link(slot), off(0)]),
             gvar: node(&[link(gvar), link(gvar), off(0)]),
             slow: node(&[link(slow), link(slow), off(0)]),
+            holes: node(&[link(holes), link(holes), off(0)]),
             root,
             ivars: RefCell::default(),
         }
@@ -679,6 +683,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             gc_top: None,
             exc_class: None,
             slow_ran: None,
+            holes: None,
             rescue: false,
             vtables,
             vtable_globals: FxHashMap::default(),
@@ -952,6 +957,17 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         // Not default visibility: that makes every access go through the GOT.
         g.set_visibility(GlobalVisibility::Hidden);
         self.slow_ran = Some(g);
+        g
+    }
+
+    fn holes(&mut self) -> GlobalValue<'ctx> {
+        if let Some(g) = self.holes {
+            return g;
+        }
+        let g = (self.module).add_global(self.ctx.i8_type(), None, "pleon_rt_holes");
+        // Not default visibility: that makes every access go through the GOT.
+        g.set_visibility(GlobalVisibility::Hidden);
+        self.holes = Some(g);
         g
     }
 
@@ -2330,6 +2346,35 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
                 self.set(*dst, v);
             }
+            Inst::IsHole { dst, val } => {
+                let bd = self.b();
+                let c = match self.get(*val)? {
+                    BasicValueEnum::PointerValue(p) => bd.build_is_null(p, "").map_err(err)?,
+                    BasicValueEnum::FloatValue(f) => {
+                        let bits = bd.build_bit_cast(f, i64t, "").map_err(err)?;
+                        let hole = i64t.const_int(pleon_abi::HOLE_FLOAT, false);
+                        bd.build_int_compare(IntPredicate::EQ, bits.into_int_value(), hole, "")
+                            .map_err(err)?
+                    }
+                    v => {
+                        let v = v.into_int_value();
+                        let hole = match self.f.repr(*val) {
+                            Repr::Tagged => TAG_NIL,
+                            Repr::I8 => 2,
+                            // Not a test: a raw Integer array never pads.
+                            _ => {
+                                self.set(*dst, ctx.i8_type().const_zero());
+                                return Ok(());
+                            }
+                        };
+                        let hole = v.get_type().const_int(hole, false);
+                        bd.build_int_compare(IntPredicate::EQ, v, hole, "")
+                            .map_err(err)?
+                    }
+                };
+                let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
+                self.set(*dst, v);
+            }
             Inst::ClassOf { dst, obj } => {
                 let p = self.get(*obj)?.into_pointer_value();
                 let at = self.field_ptr(p, offset_of!(Header, class_id))?;
@@ -2935,6 +2980,19 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = (self.b().build_load(ctx.i8_type(), g, "")).map_err(err)?;
                 let load = v.as_instruction_value();
                 self.tag(load, self.unit.tbaa.slow)?;
+                if let Some(load) = load {
+                    load.set_metadata(self.unit.bool_range, ctx.get_kind_id("range"))
+                        .map_err(err)?;
+                    load.set_metadata(self.unit.invariant_load.1, ctx.get_kind_id("noundef"))
+                        .map_err(err)?;
+                }
+                self.set(*dst, v);
+            }
+            Inst::HolesSeen { dst } => {
+                let g = self.unit.holes().as_pointer_value();
+                let v = (self.b().build_load(ctx.i8_type(), g, "")).map_err(err)?;
+                let load = v.as_instruction_value();
+                self.tag(load, self.unit.tbaa.holes)?;
                 if let Some(load) = load {
                     load.set_metadata(self.unit.bool_range, ctx.get_kind_id("range"))
                         .map_err(err)?;

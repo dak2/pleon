@@ -52,54 +52,269 @@ b9:
   v25 = icmp.ult v24, v22
   br v25, b10, b11
 b10:
-  v26 = array.get v6, v24 fixnum
-  jump b12(v26)
+  v26 = array.get v6, v24
+  v27 = is.hole v26
+  br v27, b12, b13
 b11:
-  v27 = const nil
-  jump b12(v27)
-b12(v28: Tagged):
-  call.runtime puts_tagged(v28)
-  v29 = const 9
-  v30 = retag v29 fixnum
-  v31 = const 19
-  v32 = retag v31 fixnum
-  v33 = const 4
-  v34 = array.len v6
-  v35 = icmp.ult v33, v34
-  br v35, b13, b14
+  v29 = const nil
+  jump b14(v29)
+b12:
+  v28 = const nil
+  jump b14(v28)
 b13:
-  array.set v6, v33, v32
-  jump b21
-b14:
-  v36 = icmp.eq v33, v34
-  br v36, b15, b16
+  jump b14(v26)
+b14(v30: Tagged):
+  call.runtime puts_tagged(v30)
+  v31 = const 9
+  v32 = retag v31 fixnum
+  v33 = const 19
+  v34 = retag v33 fixnum
+  v35 = const 4
+  v36 = array.len v6
+  v37 = icmp.ult v35, v36
+  br v37, b15, b16
 b15:
-  array.push v6, v32
-  jump b20
+  array.set v6, v35, v34
+  jump b23
 b16:
-  v37 = const 0
-  v38 = icmp.slt v33, v37
-  jump b18
+  v38 = icmp.eq v35, v36
+  br v38, b17, b18
 b17:
-  v39 = iadd.nsw v33, v34
-  v40 = icmp.ult v39, v34
-  br v40, b19, b18
+  array.push v6, v34
+  jump b22
 b18:
-  v41 = const 0
-  v42 = const s1
-  v43 = call.runtime array_slot(v6, v33, v41, v42)
-  slot.set v43, v32
+  v39 = const 0
+  v40 = icmp.slt v35, v39
   jump b20
 b19:
-  array.set v6, v39, v32
-  jump b20
+  v41 = iadd.nsw v35, v36
+  v42 = icmp.ult v41, v36
+  br v42, b21, b20
 b20:
-  jump b21
+  v43 = const 0
+  v44 = const s1
+  v45 = call.runtime array_slot(v6, v35, v43, v44)
+  slot.set v45, v34
+  jump b22
 b21:
-  v44 = array.len v6
-  v45 = box.int v44 fixnum
-  call.runtime puts_int_tagged(v45)
+  array.set v6, v41, v34
+  jump b22
+b22:
+  jump b23
+b23:
+  v46 = array.len v6
+  v47 = box.int v46 fixnum
+  call.runtime puts_int_tagged(v47)
+  v48 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v48)
+  v49 = const 5
+  v50 = retag v49 fixnum
+  v51 = const 2
+  v52 = array.len v6
+  v53 = const 0
+  v54 = icmp.slt v51, v53
+  jump b25
+b24:
+  v55 = iadd.nsw v51, v52
+  jump b26(v55)
+b25:
+  jump b26(v51)
+b26(v56: I64):
+  v57 = icmp.ult v56, v52
+  br v57, b27, b28
+b27:
+  v58 = array.get v6, v56
+  v59 = is.hole v58
+  br v59, b29, b30
+b28:
+  v61 = const nil
+  jump b31(v61)
+b29:
+  v60 = const nil
+  jump b31(v60)
+b30:
+  jump b31(v58)
+b31(v62: Tagged):
+  v63 = call.runtime inspect_tagged(v62)
+  call.runtime puts_str(v63)
+  v64 = const 7
+  v65 = retag v64 fixnum
+  v66 = const 3
+  v67 = array.len v6
+  v68 = const 0
+  v69 = icmp.slt v66, v68
+  jump b33
+b32:
+  v70 = iadd.nsw v66, v67
+  jump b34(v70)
+b33:
+  jump b34(v66)
+b34(v71: I64):
+  v72 = icmp.ult v71, v67
+  br v72, b35, b36
+b35:
+  v73 = array.get v6, v71
+  v74 = is.hole v73
+  br v74, b37, b38
+b36:
+  v76 = const nil
+  jump b39(v76)
+b37:
+  v75 = const nil
+  jump b39(v75)
+b38:
+  jump b39(v73)
+b39(v77: Tagged):
+  v78 = const 3
+  v79 = retag v78 fixnum
+  v80 = isnil v77
+  br v80, b40, b41
+b40:
+  v81 = const false
+  jump b45(v81)
+b41:
+  v82 = const 1
+  v83 = retag v77
+  v84 = iand v83, v82
+  v85 = retag v79
+  v86 = iand v85, v84
+  v87 = const 0
+  v88 = icmp.ne v86, v87
+  br v88, b42, b43
+b42:
+  v90 = retag v77
+  v91 = retag v79
+  v92 = icmp.eq v90, v91
+  jump b70
+b43:
+  v93 = call.runtime int_eq(v77, v79)
+  jump b71
+b44:
+  unreachable
+b45(v94: I8):
+  call.runtime puts_bool(v94)
+  v95 = array.len v6
+  v96 = const 0
+  v97 = const 5
+  v98 = call.runtime array_slice(v6, v96, v95, v97)
+  v99 = call.runtime array_eq(v6, v98)
+  call.runtime puts_bool(v99)
+  v100 = const 5
+  v101 = retag v100 fixnum
+  v102 = const 15
+  v103 = retag v102 fixnum
+  v104 = const 2
+  v105 = array.len v98
+  v106 = icmp.ult v104, v105
+  br v106, b46, b47
+b46:
+  array.set v98, v104, v103
+  jump b54
+b47:
+  v107 = icmp.eq v104, v105
+  br v107, b48, b49
+b48:
+  array.push v98, v103
+  jump b53
+b49:
+  v108 = const 0
+  v109 = icmp.slt v104, v108
+  jump b51
+b50:
+  v110 = iadd.nsw v104, v105
+  v111 = icmp.ult v110, v105
+  br v111, b52, b51
+b51:
+  v112 = const 0
+  v113 = const s2
+  v114 = call.runtime array_slot(v98, v104, v112, v113)
+  slot.set v114, v103
+  jump b53
+b52:
+  array.set v98, v110, v103
+  jump b53
+b53:
+  jump b54
+b54:
+  v115 = call.runtime inspect_obj(v98)
+  call.runtime puts_str(v115)
+  v116 = call.runtime array_eq(v6, v98)
+  call.runtime puts_bool(v116)
+  v117 = array.len v6
+  v118 = const -1
+  v119 = iadd.nsw v117, v118
+  v120 = icmp.ult v119, v117
+  br v120, b55, b56
+b55:
+  v121 = array.get v6, v119
+  array.setlen v6, v119
+  v122 = is.hole v121
+  br v122, b57, b58
+b56:
+  v124 = const nil
+  jump b59(v124)
+b57:
+  v123 = const nil
+  jump b59(v123)
+b58:
+  jump b59(v121)
+b59(v125: Tagged):
+  call.runtime puts_tagged(v125)
+  v126 = array.len v6
+  v127 = const -1
+  v128 = iadd.nsw v126, v127
+  v129 = icmp.ult v128, v126
+  br v129, b60, b61
+b60:
+  v130 = array.get v6, v128
+  array.setlen v6, v128
+  v131 = is.hole v130
+  br v131, b62, b63
+b61:
+  v133 = const nil
+  jump b64(v133)
+b62:
+  v132 = const nil
+  jump b64(v132)
+b63:
+  jump b64(v130)
+b64(v134: Tagged):
+  v135 = call.runtime inspect_tagged(v134)
+  call.runtime puts_str(v135)
+  v136 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v136)
+  call.runtime array_reverse(v6)
+  v137 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v137)
+  call.runtime puts_array(v6)
+  v138 = array.len v6
+  v139 = const 0
+  v140 = icmp.ult v139, v138
+  br v140, b65, b66
+b65:
+  v141 = array.get v6, v139
+  call.runtime array_shift(v6)
+  v142 = is.hole v141
+  br v142, b67, b68
+b66:
+  v144 = const nil
+  jump b69(v144)
+b67:
+  v143 = const nil
+  jump b69(v143)
+b68:
+  jump b69(v141)
+b69(v145: Tagged):
+  v146 = call.runtime inspect_tagged(v145)
+  call.runtime puts_str(v146)
+  v147 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v147)
   ret
+b70:
+  jump b45(v92)
+b71:
+  jump b45(v93)
 s0: tests/programs/array_set_pad.rb:2 <main>
 s1: tests/programs/array_set_pad.rb:4 <main>
+s2: tests/programs/array_set_pad.rb:11 <main>
 }

@@ -5,7 +5,7 @@ b0:
   v3 = const 40
   v4 = const 155
   v5 = const class [0, 1, 2]
-  v197 = const nil
+  v199 = const nil
   v7 = const "child"
   v8 = call.runtime str_lit(v7)
   v9 = const 1
@@ -105,7 +105,8 @@ b8:
   br v65, b9(v63), b10
 b9(v66: I64):
   v72 = array.get v60, v66 fixnum
-  jump b17(v44)
+  v73 = is.hole v72
+  jump b15
 b10:
   v67 = const 0
   v68 = isub.wrap v67, v64
@@ -115,211 +116,219 @@ b10:
 b11:
   v71 = const s1
   call.runtime index_error(v63, v64, v71)
-  jump b13
+  jump b16
 b12:
   unreachable
 b13:
-  v73 = exc.class
-  v74 = const 145
-  v75 = const 42
-  v76 = isub.wrap v73, v74
-  v77 = icmp.ult v76, v75
-  br v77, b14, b15
-b14:
-  v78 = call.runtime exc_take()
+  v74 = const s1
+  call.runtime hole_error(v66, v74)
   jump b16
+b14:
+  unreachable
 b15:
-  jump b6
+  jump b20(v44)
 b16:
-  v79 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v78)
-  v80 = class.of v78
-  call.runtime puts_class(v80)
-  call.runtime errinfo_set(v79)
-  jump b17(v78)
-b17(v81: Ptr):
-  v82 = const 156
-  v83 = const "RsDbError"
-  call.runtime puts_str(v83)
-  v84 = class.of v13
-  v85 = icmp.eq v82, v84
-  call.runtime puts_bool(v85)
-  v86 = const 7
-  v87 = retag v86 fixnum
-  v88 = const 5
+  v75 = exc.class
+  v76 = const 145
+  v77 = const 42
+  v78 = isub.wrap v75, v76
+  v79 = icmp.ult v78, v77
+  br v79, b17, b18
+b17:
+  v80 = call.runtime exc_take()
+  jump b19
+b18:
+  jump b6
+b19:
+  v81 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v80)
+  v82 = class.of v80
+  call.runtime puts_class(v82)
+  call.runtime errinfo_set(v81)
+  jump b20(v80)
+b20(v83: Ptr):
+  v84 = const 156
+  v85 = const "RsDbError"
+  call.runtime puts_str(v85)
+  v86 = class.of v13
+  v87 = icmp.eq v84, v86
+  call.runtime puts_bool(v87)
+  v88 = const 7
   v89 = retag v88 fixnum
-  v90 = const 1
-  v91 = retag v87
-  v92 = iand v91, v90
+  v90 = const 5
+  v91 = retag v90 fixnum
+  v92 = const 1
   v93 = retag v89
   v94 = iand v93, v92
-  v95 = const 0
-  v96 = icmp.ne v94, v95
-  jump b18
-b18:
-  v98 = retag v87
-  v99 = retag v89
-  v100 = icmp.sgt v98, v99
-  jump b42
-b19:
-  v101 = call.runtime int_cmp(v87, v89)
-  v102 = const 0
-  v103 = icmp.sgt v101, v102
-  jump b43
-b20:
-  unreachable
+  v95 = retag v91
+  v96 = iand v95, v94
+  v97 = const 0
+  v98 = icmp.ne v96, v97
+  jump b21
 b21:
-  v104 = const 156
-  jump b29(v104)
-b22:
-  v105 = const 11
-  v106 = retag v105
-  v107 = const 1
-  v108 = retag v87
-  v109 = iand v108, v107
-  v110 = retag v106
-  v111 = iand v110, v109
-  v112 = const 0
-  v113 = icmp.ne v111, v112
-  br v113, b23, b24
-b23:
-  v115 = retag v87
-  v116 = retag v106
-  v117 = icmp.sgt v115, v116
-  jump b44
-b24:
-  v118 = call.runtime int_cmp(v87, v106)
-  v119 = const 0
-  v120 = icmp.sgt v118, v119
+  v100 = retag v89
+  v101 = retag v91
+  v102 = icmp.sgt v100, v101
   jump b45
-b25:
-  unreachable
-b26:
-  v121 = const 155
-  jump b28(v121)
-b27:
-  v122 = const 156
-  jump b28(v122)
-b28(v123: I64):
-  jump b29(v123)
-b29(v124: I64):
-  call.runtime puts_class(v124)
-  v125 = const 156
-  v126 = const "RsDbError"
-  call.runtime puts_str(v126)
-  v127 = const 5
-  v128 = retag v127 fixnum
-  v129 = const 1
-  v130 = retag v87
-  v131 = iand v130, v129
-  v132 = retag v128
-  v133 = iand v132, v131
-  v134 = const 0
-  v135 = icmp.ne v133, v134
-  jump b30
-b30:
-  v137 = retag v87
-  v138 = retag v128
-  v139 = icmp.sgt v137, v138
+b22:
+  v103 = call.runtime int_cmp(v89, v91)
+  v104 = const 0
+  v105 = icmp.sgt v103, v104
   jump b46
-b31:
-  v140 = call.runtime int_cmp(v87, v128)
-  v141 = const 0
-  v142 = icmp.sgt v140, v141
+b23:
+  unreachable
+b24:
+  v106 = const 156
+  jump b32(v106)
+b25:
+  v107 = const 11
+  v108 = retag v107
+  v109 = const 1
+  v110 = retag v89
+  v111 = iand v110, v109
+  v112 = retag v108
+  v113 = iand v112, v111
+  v114 = const 0
+  v115 = icmp.ne v113, v114
+  br v115, b26, b27
+b26:
+  v117 = retag v89
+  v118 = retag v108
+  v119 = icmp.sgt v117, v118
   jump b47
-b32:
-  unreachable
-b33:
-  v143 = const "a"
-  v144 = call.runtime str_lit(v143)
-  v145 = const 1
-  v146 = const 40
-  v147 = const 156
-  v148 = const class [0, 1, 2]
-  v149 = call.runtime alloc(v146, v147, v148)
-  ivar.set v149, 16, v144
-  v150 = box.ptr v149
-  jump b35(v150)
-b34:
-  v151 = const "b"
-  v152 = call.runtime str_lit(v151)
-  v153 = const 1
-  v154 = const 40
-  v155 = const 157
-  v156 = const class [0, 1, 2]
-  v157 = call.runtime alloc(v154, v155, v156)
-  ivar.set v157, 16, v152
-  v158 = box.ptr v157
-  jump b35(v158)
-b35(v159: Tagged):
-  v160 = unbox.ptr v159
-  v161 = class.of v160
-  call.runtime puts_class(v161)
-  v162 = const 11
-  v163 = retag v162 fixnum
-  v164 = const 1
-  v165 = retag v87
-  v166 = iand v165, v164
-  v167 = retag v163
-  v168 = iand v167, v166
-  v169 = const 0
-  v170 = icmp.ne v168, v169
-  jump b36
-b36:
-  v172 = retag v87
-  v173 = retag v163
-  v174 = icmp.sgt v172, v173
+b27:
+  v120 = call.runtime int_cmp(v89, v108)
+  v121 = const 0
+  v122 = icmp.sgt v120, v121
   jump b48
-b37:
-  v175 = call.runtime int_cmp(v87, v163)
-  v176 = const 0
-  v177 = icmp.sgt v175, v176
-  jump b49
-b38:
+b28:
   unreachable
+b29:
+  v123 = const 155
+  jump b31(v123)
+b30:
+  v124 = const 156
+  jump b31(v124)
+b31(v125: I64):
+  jump b32(v125)
+b32(v126: I64):
+  call.runtime puts_class(v126)
+  v127 = const 156
+  v128 = const "RsDbError"
+  call.runtime puts_str(v128)
+  v129 = const 5
+  v130 = retag v129 fixnum
+  v131 = const 1
+  v132 = retag v89
+  v133 = iand v132, v131
+  v134 = retag v130
+  v135 = iand v134, v133
+  v136 = const 0
+  v137 = icmp.ne v135, v136
+  jump b33
+b33:
+  v139 = retag v89
+  v140 = retag v130
+  v141 = icmp.sgt v139, v140
+  jump b49
+b34:
+  v142 = call.runtime int_cmp(v89, v130)
+  v143 = const 0
+  v144 = icmp.sgt v142, v143
+  jump b50
+b35:
+  unreachable
+b36:
+  v145 = const "a"
+  v146 = call.runtime str_lit(v145)
+  v147 = const 1
+  v148 = const 40
+  v149 = const 156
+  v150 = const class [0, 1, 2]
+  v151 = call.runtime alloc(v148, v149, v150)
+  ivar.set v151, 16, v146
+  v152 = box.ptr v151
+  jump b38(v152)
+b37:
+  v153 = const "b"
+  v154 = call.runtime str_lit(v153)
+  v155 = const 1
+  v156 = const 40
+  v157 = const 157
+  v158 = const class [0, 1, 2]
+  v159 = call.runtime alloc(v156, v157, v158)
+  ivar.set v159, 16, v154
+  v160 = box.ptr v159
+  jump b38(v160)
+b38(v161: Tagged):
+  v162 = unbox.ptr v161
+  v163 = class.of v162
+  call.runtime puts_class(v163)
+  v164 = const 11
+  v165 = retag v164 fixnum
+  v166 = const 1
+  v167 = retag v89
+  v168 = iand v167, v166
+  v169 = retag v165
+  v170 = iand v169, v168
+  v171 = const 0
+  v172 = icmp.ne v170, v171
+  jump b39
 b39:
-  v178 = const "a"
-  v179 = call.runtime str_lit(v178)
-  v180 = const 1
-  v181 = const 40
-  v182 = const 156
-  v183 = const class [0, 1, 2]
-  v184 = call.runtime alloc(v181, v182, v183)
-  ivar.set v184, 16, v179
-  v185 = box.ptr v184
-  jump b41(v185)
+  v174 = retag v89
+  v175 = retag v165
+  v176 = icmp.sgt v174, v175
+  jump b51
 b40:
-  v186 = const "b"
-  v187 = call.runtime str_lit(v186)
-  v188 = const 1
-  v189 = const 40
-  v190 = const 157
-  v191 = const class [0, 1, 2]
-  v192 = call.runtime alloc(v189, v190, v191)
-  ivar.set v192, 16, v187
-  v193 = box.ptr v192
-  jump b41(v193)
-b41(v194: Tagged):
-  v195 = unbox.ptr v194
-  v196 = class.of v195
-  call.runtime puts_class(v196)
-  ret
+  v177 = call.runtime int_cmp(v89, v165)
+  v178 = const 0
+  v179 = icmp.sgt v177, v178
+  jump b52
+b41:
+  unreachable
 b42:
-  jump b21
+  v180 = const "a"
+  v181 = call.runtime str_lit(v180)
+  v182 = const 1
+  v183 = const 40
+  v184 = const 156
+  v185 = const class [0, 1, 2]
+  v186 = call.runtime alloc(v183, v184, v185)
+  ivar.set v186, 16, v181
+  v187 = box.ptr v186
+  jump b44(v187)
 b43:
-  jump b21
-b44:
-  br v117, b26, b27
+  v188 = const "b"
+  v189 = call.runtime str_lit(v188)
+  v190 = const 1
+  v191 = const 40
+  v192 = const 157
+  v193 = const class [0, 1, 2]
+  v194 = call.runtime alloc(v191, v192, v193)
+  ivar.set v194, 16, v189
+  v195 = box.ptr v194
+  jump b44(v195)
+b44(v196: Tagged):
+  v197 = unbox.ptr v196
+  v198 = class.of v197
+  call.runtime puts_class(v198)
+  ret
 b45:
-  br v120, b26, b27
+  jump b24
 b46:
-  jump b33
+  jump b24
 b47:
-  jump b33
+  br v119, b29, b30
 b48:
-  jump b40
+  br v122, b29, b30
 b49:
-  jump b40
+  jump b36
+b50:
+  jump b36
+b51:
+  jump b43
+b52:
+  jump b43
 s0: tests/programs/class_values.rb:19 <main>
 s1: tests/programs/class_values.rb:26 Array#fetch < tests/programs/class_values.rb:26 <main>
 }

@@ -133,7 +133,8 @@ pub mod kernel;
 pub mod io;
 
 use exc::{
-    KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_RANGE, KIND_ZERO_DIVISION, raise_kind,
+    KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_INDEX, KIND_RANGE, KIND_TYPE, KIND_ZERO_DIVISION,
+    raise_kind,
 };
 
 pub use pleon_abi::*;
@@ -825,17 +826,20 @@ unsafe fn array_eq(a: *const RArray, b: *const RArray) -> bool {
         let x = core::slice::from_raw_parts((*a).ptr, (*a).len as usize);
         let y = core::slice::from_raw_parts((*b).ptr, (*b).len as usize);
         match ((*a).header.flags >> ELEM_SHIFT) & 0xff {
-            ELEM_FLOAT => x
-                .iter()
-                .zip(y)
-                .all(|(p, q)| f64::from_bits(*p) == f64::from_bits(*q)),
+            // Not `==` on the holes: they are nil, and nil equals nil.
+            ELEM_FLOAT => x.iter().zip(y).all(|(p, q)| {
+                p == q && *p == HOLE_FLOAT || f64::from_bits(*p) == f64::from_bits(*q)
+            }),
             ELEM_STRING => x.iter().zip(y).all(|(p, q)| {
                 p == q
-                    || RString::bytes(*p as *const RString) == RString::bytes(*q as *const RString)
+                    || *p != 0
+                        && *q != 0
+                        && RString::bytes(*p as *const RString)
+                            == RString::bytes(*q as *const RString)
             }),
-            ELEM_ARRAY => {
-                (x.iter().zip(y)).all(|(p, q)| array_eq(*p as *const RArray, *q as *const RArray))
-            }
+            ELEM_ARRAY => (x.iter().zip(y)).all(|(p, q)| {
+                p == q || *p != 0 && *q != 0 && array_eq(*p as *const RArray, *q as *const RArray)
+            }),
             ELEM_TAGGED => x.iter().zip(y).all(|(p, q)| tagged_eq(*p, *q)),
             _ => x == y,
         }
@@ -925,9 +929,11 @@ pub unsafe extern "C" fn pleon_rt_array_grow(arr: *mut RArray) -> *mut u64 {
     }
 }
 
-/// The slot `arr[index] = v` stores to, out of line: a negative index, an
-/// append, or a gap that `pad` (nonzero for a nilable element) fills with nil.
-///
+// Not thread-local: generated code reads it with plain loads.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static pleon_rt_holes: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
 /// # Safety
 /// `arr` must be a live array; `site` and `frame` as for `raise_kind`.
 #[unsafe(no_mangle)]
@@ -953,8 +959,14 @@ pub unsafe extern "C" fn pleon_rt_array_slot(
             return exc::scratch_slot();
         }
         if at >= len {
-            // Not Ruby's padding: nil does not fit the element type.
-            if at > len && pad == 0 {
+            let elem = (*arr).header.flags >> ELEM_SHIFT & 0xff;
+            let fill = if pad != 0 {
+                Some(TAG_NIL)
+            } else {
+                hole_word(elem)
+            };
+            // Not Ruby's padding: only an internal raw Integer array has no hole word.
+            if at > len && fill.is_none() {
                 raise_kind(
                     site,
                     frame,
@@ -967,9 +979,12 @@ pub unsafe extern "C" fn pleon_rt_array_slot(
             }
             let need = (at.checked_add(1).and_then(|n| usize::try_from(n).ok()))
                 .unwrap_or_else(|| capacity_overflow());
+            if at > len && pad == 0 {
+                pleon_rt_holes.store(1, core::sync::atomic::Ordering::Relaxed);
+            }
             reserve(arr, need);
             core::slice::from_raw_parts_mut((*arr).ptr.add(len as usize), (at - len) as usize)
-                .fill(TAG_NIL);
+                .fill(fill.unwrap_or(TAG_NIL));
             (*arr).len = need as i64;
         }
         (*arr).ptr.add(at as usize)
@@ -988,6 +1003,18 @@ pub unsafe extern "C" fn pleon_rt_index_error(
     let bounds = format_args!("index {index} outside of array bounds: {}...{len}", -len);
     // SAFETY: the caller passes its site and frame.
     unsafe { raise_kind(site, frame, KIND_INDEX, bounds) }
+}
+
+/// # Safety
+/// `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_hole_error(
+    index: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) {
+    let msg = format_args!("element {index} is nil, which the element type cannot hold");
+    unsafe { raise_kind(site, frame, KIND_TYPE, msg) }
 }
 
 /// # Safety
@@ -1016,23 +1043,29 @@ unsafe fn puts_array(out: &mut Stdout, arr: *const RArray) {
         }
         ELEM_BOOL => {
             for &slot in slots {
-                out.write_all(if slot as u8 != 0 {
-                    b"true\n"
-                } else {
-                    b"false\n"
+                out.write_all(match slot as u8 {
+                    0 => b"false\n",
+                    1 => b"true\n",
+                    _ => b"\n",
                 });
             }
         }
         ELEM_STRING => {
             for &slot in slots {
-                // SAFETY: each slot holds a live string.
+                if slot == TAG_NIL {
+                    out.write_all(b"\n");
+                    continue;
+                }
                 let bytes = unsafe { RString::bytes(slot as usize as *const RString) };
                 out.write_line(bytes);
             }
         }
         ELEM_ARRAY => {
             for &slot in slots {
-                // SAFETY: each slot holds a live array of the same kind of elements.
+                if slot == TAG_NIL {
+                    out.write_all(b"\n");
+                    continue;
+                }
                 unsafe { puts_array(out, slot as usize as *const RArray) };
             }
         }
@@ -1044,6 +1077,10 @@ unsafe fn puts_array(out: &mut Stdout, arr: *const RArray) {
         }
         ELEM_FLOAT => {
             for &slot in slots {
+                if slot == HOLE_FLOAT {
+                    out.write_all(b"\n");
+                    continue;
+                }
                 let mut line = format_float(f64::from_bits(slot));
                 line.push(b'\n');
                 out.write_all(line.as_bytes());
@@ -1479,6 +1516,27 @@ mod tests {
             let slots = core::slice::from_raw_parts(a.ptr, a.len as usize);
             assert_eq!(slots[1..], [7, 9, TAG_NIL, TAG_NIL, 11]);
         }
+    }
+
+    #[test]
+    fn padding_a_typed_array_fills_its_hole_word() {
+        for (elem, hole) in [
+            (ELEM_TAGGED, TAG_NIL),
+            (ELEM_FLOAT, HOLE_FLOAT),
+            (ELEM_BOOL, 2),
+        ] {
+            let arr = pleon_rt_array_new(0, i64::from(elem));
+            unsafe {
+                *pleon_rt_array_slot(arr, 2, 0, NO_SITE, NO_FRAME) = 1;
+                let a = &*arr;
+                let slots = core::slice::from_raw_parts(a.ptr, a.len as usize);
+                assert_eq!(slots, [hole, hole, 1]);
+            }
+        }
+        assert_eq!(
+            pleon_rt_holes.load(core::sync::atomic::Ordering::Relaxed),
+            1
+        );
     }
 
     const NO_SITE: *const Site = core::ptr::null();

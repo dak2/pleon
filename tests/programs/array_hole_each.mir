@@ -1,0 +1,100 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = const 7
+  v8 = retag v7 fixnum
+  v9 = const 2
+  v10 = array.len v4
+  v11 = icmp.ult v9, v10
+  br v11, b1, b2
+b1:
+  array.set v4, v9, v8
+  jump b9
+b2:
+  v12 = icmp.eq v9, v10
+  br v12, b3, b4
+b3:
+  array.push v4, v8
+  jump b8
+b4:
+  v13 = const 0
+  v14 = icmp.slt v9, v13
+  jump b6
+b5:
+  v15 = iadd.nsw v9, v10
+  v16 = icmp.ult v15, v10
+  br v16, b7, b6
+b6:
+  v17 = const 0
+  v18 = const s0
+  v19 = call.runtime array_slot(v4, v9, v17, v18)
+  slot.set v19, v8
+  jump b8
+b7:
+  array.set v4, v15, v8
+  jump b8
+b8:
+  jump b9
+b9:
+  v20 = array.len v4
+  v21 = box.int v20 fixnum
+  call.runtime puts_int_tagged(v21)
+  v22 = const 1
+  v23 = retag v22 fixnum
+  v24 = const 0
+  jump b10(v24, v23)
+b10(v26: I64, v25: Tagged):
+  v27 = array.len v4
+  v28 = icmp.slt v26, v27
+  br v28, b11, b12
+b11:
+  v29 = array.get v4, v26 fixnum
+  v30 = is.hole v29
+  br v30, b13, b14
+b12:
+  call.runtime puts_int_tagged(v25)
+  ret
+b13:
+  v31 = const s1
+  call.runtime hole_error(v26, v31)
+  unreachable
+b14:
+  v32 = const 1
+  v33 = retag v25
+  v34 = iand v33, v32
+  v35 = retag v29
+  v36 = iand v34, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  br v38, b15, b16
+b15:
+  v41 = retag v25
+  v42 = retag v29
+  v43 = const 1
+  v44 = ixor v42, v43
+  v45 = iadd.ovf v41, v44 else b16
+  v46 = retag v45
+  v47 = const true
+  jump b17(v46, v47)
+b16:
+  v48 = call.runtime int_add(v25, v29)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b17(v48, v53)
+b17(v39: Tagged, v40: I8):
+  v54 = const 1
+  v55 = iadd.nsw v26, v54 nuw
+  jump b10(v55, v39)
+s0: tests/programs/array_hole_each.rb:2 <main>
+s1: tests/programs/array_hole_each.rb:5 Array#each < tests/programs/array_hole_each.rb:5 <main>
+}

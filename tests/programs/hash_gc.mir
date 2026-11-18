@@ -44,135 +44,170 @@ b6(v24: Ptr):
   v26 = retag v25 fixnum
   v27 = const 0
   v28 = array.fetch v24, v27 at s3
-  v29 = call.runtime str_length(v28)
-  v30 = box.int v29 fixnum
-  v31 = const 3
-  v32 = retag v31 fixnum
-  v33 = const 1
-  v34 = retag v30
-  v35 = iand v34, v33
+  v29 = is.hole v28
+  br v29, b7, b8
+b7:
+  v30 = const s3
+  call.runtime hole_error(v27, v30)
+  unreachable
+b8:
+  v31 = call.runtime str_length(v28)
+  v32 = box.int v31 fixnum
+  v33 = const 3
+  v34 = retag v33 fixnum
+  v35 = const 1
   v36 = retag v32
   v37 = iand v36, v35
-  v38 = const 0
-  v39 = icmp.ne v37, v38
-  jump b7
-b7:
-  v41 = retag v30
-  v42 = retag v32
-  v43 = icmp.sgt v41, v42
-  jump b9(v43)
-b8:
-  v44 = call.runtime int_cmp(v30, v32)
-  v45 = const 0
-  v46 = icmp.sgt v44, v45
-  jump b9(v46)
-b9(v40: I8):
-  call.runtime puts_bool(v40)
-  v47 = const 6001
-  v48 = retag v47 fixnum
-  site.set s4
-  v49 = call f2(v48)
-  v50 = const :"a"
-  v51 = call.runtime hash_find_obj(v49, v50)
-  v52 = const 0
-  v53 = icmp.sge v51, v52
-  br v53, b10, b11
+  v38 = retag v34
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b9
+b9:
+  v43 = retag v32
+  v44 = retag v34
+  v45 = icmp.sgt v43, v44
+  jump b11(v45)
 b10:
-  v54 = hash.entry v49, v51
-  v55 = entry.value v54
-  jump b12(v55)
-b11:
-  v56 = const s5
-  call.runtime key_error_obj(v49, v50, v56)
-  unreachable
-b12(v57: Ptr):
-  v58 = const :"x"
-  v59 = call.runtime hash_find_obj(v57, v58)
-  v60 = const 0
-  v61 = icmp.sge v59, v60
-  br v61, b13, b14
+  v46 = call.runtime int_cmp(v32, v34)
+  v47 = const 0
+  v48 = icmp.sgt v46, v47
+  jump b11(v48)
+b11(v42: I8):
+  call.runtime puts_bool(v42)
+  v49 = const 6001
+  v50 = retag v49 fixnum
+  site.set s4
+  v51 = call f2(v50)
+  v52 = const :"a"
+  v53 = call.runtime hash_find_obj(v51, v52)
+  v54 = const 0
+  v55 = icmp.sge v53, v54
+  br v55, b12, b13
+b12:
+  v56 = hash.entry v51, v53
+  v57 = entry.value v56
+  jump b14(v57)
 b13:
-  v62 = hash.entry v57, v59
-  v63 = entry.value v62
-  jump b15(v63)
-b14:
-  v64 = const s5
-  call.runtime key_error_obj(v57, v58, v64)
+  v58 = const s5
+  call.runtime key_error_obj(v51, v52, v58)
   unreachable
-b15(v65: Ptr):
-  v66 = const 3
-  v67 = retag v66 fixnum
-  v68 = const 1
-  v69 = array.fetch v65, v68 at s6
-  call.runtime puts_int_tagged(v69)
-  v70 = const :"b"
-  v71 = call.runtime hash_find_obj(v49, v70)
-  v72 = const 0
-  v73 = icmp.sge v71, v72
-  br v73, b16, b17
+b14(v59: Ptr):
+  v60 = const :"x"
+  v61 = call.runtime hash_find_obj(v59, v60)
+  v62 = const 0
+  v63 = icmp.sge v61, v62
+  br v63, b15, b16
+b15:
+  v64 = hash.entry v59, v61
+  v65 = entry.value v64
+  jump b17(v65)
 b16:
-  v74 = hash.entry v49, v71
-  v75 = entry.value v74
-  jump b18(v75)
-b17:
-  v76 = const s7
-  call.runtime key_error_obj(v49, v70, v76)
+  v66 = const s5
+  call.runtime key_error_obj(v59, v60, v66)
   unreachable
-b18(v77: Ptr):
-  v78 = const :"z"
-  v79 = call.runtime hash_find_obj(v77, v78)
-  v80 = const 0
-  v81 = icmp.sge v79, v80
-  br v81, b19, b20
+b17(v67: Ptr):
+  v68 = const 3
+  v69 = retag v68 fixnum
+  v70 = const 1
+  v71 = array.fetch v67, v70 at s6
+  v72 = is.hole v71
+  br v72, b18, b19
+b18:
+  v73 = const s6
+  call.runtime hole_error(v70, v73)
+  unreachable
 b19:
-  v82 = hash.entry v77, v79
-  v83 = entry.value v82
-  jump b21(v83)
+  call.runtime puts_int_tagged(v71)
+  v74 = const :"b"
+  v75 = call.runtime hash_find_obj(v51, v74)
+  v76 = const 0
+  v77 = icmp.sge v75, v76
+  br v77, b20, b21
 b20:
-  v84 = const s7
-  call.runtime key_error_obj(v77, v78, v84)
+  v78 = hash.entry v51, v75
+  v79 = entry.value v78
+  jump b22(v79)
+b21:
+  v80 = const s7
+  call.runtime key_error_obj(v51, v74, v80)
   unreachable
-b21(v85: Ptr):
-  v86 = const 1
-  v87 = retag v86 fixnum
-  v88 = const 0
-  v89 = array.fetch v85, v88 at s8
-  call.runtime puts_int_tagged(v89)
-  v90 = const 6001
-  v91 = retag v90 fixnum
-  site.set s9
-  v92 = call f3(v91)
-  v93 = array.len v92
-  v94 = box.int v93 fixnum
-  call.runtime puts_int_tagged(v94)
-  v95 = const 119
-  v96 = retag v95 fixnum
-  v97 = const 59
-  v98 = array.fetch v92, v97 at s10
-  v99 = const 5901
-  v100 = retag v99 fixnum
-  v101 = retag v100
-  v102 = call.runtime hash_find(v98, v101)
-  v103 = const 0
-  v104 = icmp.sge v102, v103
-  br v104, b22, b23
-b22:
-  v105 = hash.entry v98, v102
-  v106 = entry.value v105
-  jump b24(v106)
+b22(v81: Ptr):
+  v82 = const :"z"
+  v83 = call.runtime hash_find_obj(v81, v82)
+  v84 = const 0
+  v85 = icmp.sge v83, v84
+  br v85, b23, b24
 b23:
-  v107 = const s11
-  call.runtime key_error(v98, v101, v107)
+  v86 = hash.entry v81, v83
+  v87 = entry.value v86
+  jump b25(v87)
+b24:
+  v88 = const s7
+  call.runtime key_error_obj(v81, v82, v88)
   unreachable
-b24(v108: Ptr):
-  call.runtime puts_str(v108)
-  v109 = const 1
-  v110 = retag v109 fixnum
+b25(v89: Ptr):
+  v90 = const 1
+  v91 = retag v90 fixnum
+  v92 = const 0
+  v93 = array.fetch v89, v92 at s8
+  v94 = is.hole v93
+  br v94, b26, b27
+b26:
+  v95 = const s8
+  call.runtime hole_error(v92, v95)
+  unreachable
+b27:
+  call.runtime puts_int_tagged(v93)
+  v96 = const 6001
+  v97 = retag v96 fixnum
+  site.set s9
+  v98 = call f3(v97)
+  v99 = array.len v98
+  v100 = box.int v99 fixnum
+  call.runtime puts_int_tagged(v100)
+  v101 = const 119
+  v102 = retag v101 fixnum
+  v103 = const 59
+  v104 = array.fetch v98, v103 at s10
+  v105 = is.hole v104
+  br v105, b28, b29
+b28:
+  v106 = const s10
+  call.runtime hole_error(v103, v106)
+  unreachable
+b29:
+  v107 = const 5901
+  v108 = retag v107 fixnum
+  v109 = retag v108
+  v110 = call.runtime hash_find(v104, v109)
   v111 = const 0
-  v112 = array.fetch v92, v111 at s12
-  v113 = hash.len v112
-  v114 = box.int v113 fixnum
-  call.runtime puts_int_tagged(v114)
+  v112 = icmp.sge v110, v111
+  br v112, b30, b31
+b30:
+  v113 = hash.entry v104, v110
+  v114 = entry.value v113
+  jump b32(v114)
+b31:
+  v115 = const s11
+  call.runtime key_error(v104, v109, v115)
+  unreachable
+b32(v116: Ptr):
+  call.runtime puts_str(v116)
+  v117 = const 1
+  v118 = retag v117 fixnum
+  v119 = const 0
+  v120 = array.fetch v98, v119 at s12
+  v121 = is.hole v120
+  br v121, b33, b34
+b33:
+  v122 = const s12
+  call.runtime hole_error(v119, v122)
+  unreachable
+b34:
+  v123 = hash.len v120
+  v124 = box.int v123 fixnum
+  call.runtime puts_int_tagged(v124)
   ret
 s0: tests/programs/hash_gc.rb:32 <main>
 s1: tests/programs/hash_gc.rb:34 Hash#fetch < tests/programs/hash_gc.rb:34 <main>

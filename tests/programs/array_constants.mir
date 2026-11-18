@@ -66,97 +66,105 @@ b1(v6: I64, v5: Tagged):
   br v8, b2, b3
 b2:
   v9 = array.get v3, v6
-  v10 = const 1
-  v11 = retag v5
-  v12 = iand v11, v10
-  v13 = retag v0
-  v14 = iand v13, v12
-  v15 = const 0
-  v16 = icmp.ne v14, v15
-  br v16, b4, b5
+  v10 = is.hole v9
+  br v10, b4, b5
 b3:
-  v56 = const 7
-  v57 = retag v56 fixnum
-  v58 = const 1
-  v59 = retag v5
-  v60 = iand v59, v58
-  v61 = retag v57
+  v58 = const 7
+  v59 = retag v58 fixnum
+  v60 = const 1
+  v61 = retag v5
   v62 = iand v61, v60
-  v63 = const 0
-  v64 = icmp.ne v62, v63
-  br v64, b10, b11
+  v63 = retag v59
+  v64 = iand v63, v62
+  v65 = const 0
+  v66 = icmp.ne v64, v65
+  br v66, b12, b13
 b4:
-  v19 = retag v5
-  v20 = retag v0
-  v21 = const 1
-  v22 = ixor v20, v21
-  v23 = iadd.ovf v19, v22 else b5
-  v24 = retag v23
-  v25 = const true
-  jump b6(v24, v25)
-b5:
-  v26 = call.runtime int_add(v5, v0)
-  v27 = const 1
-  v28 = retag v26
-  v29 = iand v28, v27
-  v30 = const 0
-  v31 = icmp.ne v29, v30
-  jump b6(v26, v31)
-b6(v17: Tagged, v18: I8):
-  v32 = const 1
-  v33 = retag v9
-  v34 = iand v33, v32
-  v35 = const 0
-  v36 = icmp.ne v34, v35
-  v37 = const false
-  v38 = select v36, v18, v37
-  br v38, b7, b8
-b7:
-  v41 = retag v17
-  v42 = retag v9
-  v43 = const 1
-  v44 = ixor v42, v43
-  v45 = iadd.ovf v41, v44 else b8
-  v46 = retag v45
-  v47 = const true
-  jump b9(v46, v47)
-b8:
-  v48 = call.runtime int_add(v17, v9)
-  v49 = const 1
-  v50 = retag v48
-  v51 = iand v50, v49
-  v52 = const 0
-  v53 = icmp.ne v51, v52
-  jump b9(v48, v53)
-b9(v39: Tagged, v40: I8):
-  v54 = const 1
-  v55 = iadd.nsw v6, v54 nuw
-  jump b1(v55, v39)
-b10:
-  v67 = retag v5
-  v68 = retag v57
-  v69 = const 1
-  v70 = ixor v68, v69
-  v71 = isar v67, v69
-  v72 = imul.ovf v71, v70 else b11
-  v73 = ior v72, v69
-  v74 = retag v73 fixnum
-  v75 = const true
-  jump b13
-b11:
-  v76 = call.runtime int_mul(v5, v57)
-  v77 = const 1
-  v78 = retag v76
-  v79 = iand v78, v77
-  v80 = const 0
-  v81 = icmp.ne v79, v80
-  jump b14
-b12:
+  v11 = const s0
+  call.runtime hole_error(v6, v11)
   unreachable
+b5:
+  v12 = const 1
+  v13 = retag v5
+  v14 = iand v13, v12
+  v15 = retag v0
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b6, b7
+b6:
+  v21 = retag v5
+  v22 = retag v0
+  v23 = const 1
+  v24 = ixor v22, v23
+  v25 = iadd.ovf v21, v24 else b7
+  v26 = retag v25
+  v27 = const true
+  jump b8(v26, v27)
+b7:
+  v28 = call.runtime int_add(v5, v0)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b8(v28, v33)
+b8(v19: Tagged, v20: I8):
+  v34 = const 1
+  v35 = retag v9
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  v39 = const false
+  v40 = select v38, v20, v39
+  br v40, b9, b10
+b9:
+  v43 = retag v19
+  v44 = retag v9
+  v45 = const 1
+  v46 = ixor v44, v45
+  v47 = iadd.ovf v43, v46 else b10
+  v48 = retag v47
+  v49 = const true
+  jump b11(v48, v49)
+b10:
+  v50 = call.runtime int_add(v19, v9)
+  v51 = const 1
+  v52 = retag v50
+  v53 = iand v52, v51
+  v54 = const 0
+  v55 = icmp.ne v53, v54
+  jump b11(v50, v55)
+b11(v41: Tagged, v42: I8):
+  v56 = const 1
+  v57 = iadd.nsw v6, v56 nuw
+  jump b1(v57, v41)
+b12:
+  v69 = retag v5
+  v70 = retag v59
+  v71 = const 1
+  v72 = ixor v70, v71
+  v73 = isar v69, v71
+  v74 = imul.ovf v73, v72 else b13
+  v75 = ior v74, v71
+  v76 = retag v75 fixnum
+  v77 = const true
+  jump b15
 b13:
-  ret v74
+  v78 = call.runtime int_mul(v5, v59)
+  v79 = const 1
+  v80 = retag v78
+  v81 = iand v80, v79
+  v82 = const 0
+  v83 = icmp.ne v81, v82
+  jump b16
 b14:
+  unreachable
+b15:
   ret v76
+b16:
+  ret v78
+s0: tests/programs/array_constants.rb:7 Array#each < tests/programs/array_constants.rb:7 Object#ac_spread
 }
 fn ac_scaled {
 b0(v0: F64):
@@ -178,38 +186,52 @@ b3(v9: I64):
   br v10, b4, b5
 b4:
   v11 = array.get v1, v9
-  jump b6(v11)
+  v12 = is.hole v11
+  br v12, b6, b7
 b5:
-  v12 = const s0
-  call.runtime index_error(v4, v5, v12)
+  v14 = const s0
+  call.runtime index_error(v4, v5, v14)
   unreachable
-b6(v13: F64):
-  v14 = fmul v13, v0
-  v15 = const 3
-  v16 = retag v15 fixnum
-  v17 = const 1
-  v18 = array.len v1
-  v19 = const 0
-  v20 = icmp.slt v17, v19
-  jump b8
+b6:
+  v13 = const s0
+  call.runtime hole_error(v4, v13)
+  unreachable
 b7:
-  v21 = iadd.nsw v17, v18
-  jump b9(v21)
-b8:
-  jump b9(v17)
-b9(v22: I64):
-  v23 = icmp.ult v22, v18
-  br v23, b10, b11
+  jump b8(v11)
+b8(v15: F64):
+  v16 = fmul v15, v0
+  v17 = const 3
+  v18 = retag v17 fixnum
+  v19 = const 1
+  v20 = array.len v1
+  v21 = const 0
+  v22 = icmp.slt v19, v21
+  jump b10
+b9:
+  v23 = iadd.nsw v19, v20
+  jump b11(v23)
 b10:
-  v24 = array.get v1, v22
-  jump b12(v24)
-b11:
-  v25 = const s0
-  call.runtime index_error(v17, v18, v25)
+  jump b11(v19)
+b11(v24: I64):
+  v25 = icmp.ult v24, v20
+  br v25, b12, b13
+b12:
+  v26 = array.get v1, v24
+  v27 = is.hole v26
+  br v27, b14, b15
+b13:
+  v29 = const s0
+  call.runtime index_error(v19, v20, v29)
   unreachable
-b12(v26: F64):
-  v27 = fadd v14, v26
-  ret v27
+b14:
+  v28 = const s0
+  call.runtime hole_error(v19, v28)
+  unreachable
+b15:
+  jump b16(v26)
+b16(v30: F64):
+  v31 = fadd v16, v30
+  ret v31
 s0: tests/programs/array_constants.rb:12 Array#[] < tests/programs/array_constants.rb:12 Object#ac_scaled
 }
 fn ac_grow {

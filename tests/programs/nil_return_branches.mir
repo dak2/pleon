@@ -188,18 +188,18 @@ b1:
   v12 = retag v1
   v13 = retag v3
   v14 = icmp.slt v12, v13
-  jump b13
+  jump b15
 b2:
   v15 = call.runtime int_cmp(v1, v3)
   v16 = const 0
   v17 = icmp.slt v15, v16
-  jump b14
+  jump b16
 b3:
   unreachable
 b4:
   v18 = const 1
   v19 = retag v18 fixnum
-  jump b12(v19)
+  jump b14(v19)
 b5:
   v20 = const 1
   v21 = retag v1
@@ -222,7 +222,8 @@ b8(v25: I64):
   br v32, b9(v25), b10
 b9(v33: I64):
   v41 = array.get v0, v33
-  jump b12(v41)
+  v42 = is.hole v41
+  br v42, b12, b13
 b10:
   v34 = const 0
   v35 = isub.wrap v34, v31
@@ -235,11 +236,19 @@ b11:
   v40 = const s1
   call.runtime raise_kind(v38, v39, v40)
   unreachable
-b12(v42: Tagged):
-  ret v42
+b12:
+  v43 = const 12
+  v44 = const "`pick_at` must return Integer, got nil"
+  v45 = const s1
+  call.runtime raise_kind(v43, v44, v45)
+  unreachable
 b13:
+  jump b14(v41)
+b14(v46: Tagged):
+  ret v46
+b15:
   br v14, b4, b5
-b14:
+b16:
   br v17, b4, b5
 s0: tests/programs/nil_return_branches.rb:10 Array#[] < tests/programs/nil_return_branches.rb:10 Object#pick_at
 s1: tests/programs/nil_return_branches.rb:10 Object#pick_at
@@ -260,16 +269,16 @@ b1:
   v12 = retag v1
   v13 = retag v3
   v14 = icmp.eq v12, v13
-  jump b28
+  jump b32
 b2:
   v15 = call.runtime int_eq(v1, v3)
-  jump b29
+  jump b33
 b3:
   unreachable
 b4:
   v16 = const "zero"
   v17 = call.runtime str_lit(v16)
-  jump b27(v17)
+  jump b31(v17)
 b5:
   v18 = const 3
   v19 = retag v18 fixnum
@@ -285,10 +294,10 @@ b6:
   v28 = retag v1
   v29 = retag v19
   v30 = icmp.eq v28, v29
-  jump b30
+  jump b34
 b7:
   v31 = call.runtime int_eq(v1, v19)
-  jump b31
+  jump b35
 b8:
   unreachable
 b9:
@@ -299,19 +308,20 @@ b9:
   v36 = icmp.ult v34, v35
   br v36, b11(v34), b12
 b10:
-  v46 = const 11
-  v47 = retag v46 fixnum
-  v48 = const 1
-  v49 = retag v1
-  v50 = iand v49, v48
-  v51 = retag v47
-  v52 = iand v51, v50
-  v53 = const 0
-  v54 = icmp.ne v52, v53
-  br v54, b14, b15
+  v50 = const 11
+  v51 = retag v50 fixnum
+  v52 = const 1
+  v53 = retag v1
+  v54 = iand v53, v52
+  v55 = retag v51
+  v56 = iand v55, v54
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  br v58, b16, b17
 b11(v37: I64):
   v45 = array.get v0, v37
-  jump b26(v45)
+  v46 = is.hole v45
+  br v46, b14, b15
 b12:
   v38 = const 0
   v39 = isub.wrap v38, v35
@@ -325,74 +335,91 @@ b13:
   call.runtime raise_kind(v42, v43, v44)
   unreachable
 b14:
-  v56 = retag v1
-  v57 = retag v47
-  v58 = icmp.sgt v56, v57
-  jump b32
+  v47 = const 12
+  v48 = const "`name_of` must return String, got nil"
+  v49 = const s1
+  call.runtime raise_kind(v47, v48, v49)
+  unreachable
 b15:
-  v59 = call.runtime int_cmp(v1, v47)
-  v60 = const 0
-  v61 = icmp.sgt v59, v60
-  jump b33
+  jump b30(v45)
 b16:
-  unreachable
+  v60 = retag v1
+  v61 = retag v51
+  v62 = icmp.sgt v60, v61
+  jump b36
 b17:
-  v62 = const 1
-  v63 = retag v1
-  v64 = iand v63, v62
-  v65 = const 0
-  v66 = icmp.ne v64, v65
-  br v66, b19, b20
+  v63 = call.runtime int_cmp(v1, v51)
+  v64 = const 0
+  v65 = icmp.sgt v63, v64
+  jump b37
 b18:
-  v84 = const "few"
-  v85 = call.runtime str_lit(v84)
-  jump b25(v85)
-b19:
-  v68 = retag v1
-  v69 = const 1
-  v70 = isar v68, v69
-  jump b21(v70)
-b20:
-  v71 = const s2
-  v72 = call.runtime int_to_long(v1, v71)
-  jump b21(v72)
-b21(v67: I64):
-  v73 = array.len v0
-  v74 = icmp.ult v67, v73
-  br v74, b22(v67), b23
-b22(v75: I64):
-  v83 = array.get v0, v75
-  jump b25(v83)
-b23:
-  v76 = const 0
-  v77 = isub.wrap v76, v73
-  v78 = isub.wrap v67, v77
-  v79 = icmp.ult v78, v73
-  br v79, b22(v78), b24
-b24:
-  v80 = const 12
-  v81 = const "`name_of` must return String, got nil"
-  v82 = const s3
-  call.runtime raise_kind(v80, v81, v82)
   unreachable
-b25(v86: Ptr):
-  jump b26(v86)
-b26(v87: Ptr):
-  jump b27(v87)
-b27(v88: Ptr):
-  ret v88
+b19:
+  v66 = const 1
+  v67 = retag v1
+  v68 = iand v67, v66
+  v69 = const 0
+  v70 = icmp.ne v68, v69
+  br v70, b21, b22
+b20:
+  v92 = const "few"
+  v93 = call.runtime str_lit(v92)
+  jump b29(v93)
+b21:
+  v72 = retag v1
+  v73 = const 1
+  v74 = isar v72, v73
+  jump b23(v74)
+b22:
+  v75 = const s2
+  v76 = call.runtime int_to_long(v1, v75)
+  jump b23(v76)
+b23(v71: I64):
+  v77 = array.len v0
+  v78 = icmp.ult v71, v77
+  br v78, b24(v71), b25
+b24(v79: I64):
+  v87 = array.get v0, v79
+  v88 = is.hole v87
+  br v88, b27, b28
+b25:
+  v80 = const 0
+  v81 = isub.wrap v80, v77
+  v82 = isub.wrap v71, v81
+  v83 = icmp.ult v82, v77
+  br v83, b24(v82), b26
+b26:
+  v84 = const 12
+  v85 = const "`name_of` must return String, got nil"
+  v86 = const s3
+  call.runtime raise_kind(v84, v85, v86)
+  unreachable
+b27:
+  v89 = const 12
+  v90 = const "`name_of` must return String, got nil"
+  v91 = const s3
+  call.runtime raise_kind(v89, v90, v91)
+  unreachable
 b28:
-  br v14, b4, b5
-b29:
-  br v15, b4, b5
-b30:
-  br v30, b9, b10
-b31:
-  br v31, b9, b10
+  jump b29(v87)
+b29(v94: Ptr):
+  jump b30(v94)
+b30(v95: Ptr):
+  jump b31(v95)
+b31(v96: Ptr):
+  ret v96
 b32:
-  br v58, b17, b18
+  br v14, b4, b5
 b33:
-  br v61, b17, b18
+  br v15, b4, b5
+b34:
+  br v30, b9, b10
+b35:
+  br v31, b9, b10
+b36:
+  br v62, b19, b20
+b37:
+  br v65, b19, b20
 s0: tests/programs/nil_return_branches.rb:16 Array#[] < tests/programs/nil_return_branches.rb:16 Object#name_of
 s1: tests/programs/nil_return_branches.rb:16 Object#name_of
 s2: tests/programs/nil_return_branches.rb:21 Array#[] < tests/programs/nil_return_branches.rb:21 Object#name_of
@@ -414,12 +441,12 @@ b1:
   v12 = retag v1
   v13 = retag v3
   v14 = icmp.sgt v12, v13
-  jump b14
+  jump b16
 b2:
   v15 = call.runtime int_cmp(v1, v3)
   v16 = const 0
   v17 = icmp.sgt v15, v16
-  jump b15
+  jump b17
 b3:
   unreachable
 b4:
@@ -446,7 +473,8 @@ b8(v23: I64):
   br v30, b9(v23), b10
 b9(v31: I64):
   v39 = array.get v0, v31
-  ret v39
+  v40 = is.hole v39
+  br v40, b12, b13
 b10:
   v32 = const 0
   v33 = isub.wrap v32, v29
@@ -460,25 +488,33 @@ b11:
   call.runtime raise_kind(v36, v37, v38)
   unreachable
 b12:
+  v41 = const 12
+  v42 = const "`early_at` must return Integer, got nil"
+  v43 = const s1
+  call.runtime raise_kind(v41, v42, v43)
   unreachable
 b13:
-  unreachable
+  ret v39
 b14:
-  br v14, b4, b16
+  unreachable
 b15:
-  br v17, b4, b17
+  unreachable
 b16:
-  jump b18
+  br v14, b4, b18
 b17:
-  jump b19
+  br v17, b4, b19
 b18:
-  v42 = const -1
-  v43 = retag v42
-  ret v43
+  jump b20
 b19:
-  v44 = const -1
-  v45 = retag v44
-  ret v45
+  jump b21
+b20:
+  v46 = const -1
+  v47 = retag v46
+  ret v47
+b21:
+  v48 = const -1
+  v49 = retag v48
+  ret v49
 s0: tests/programs/nil_return_branches.rb:27 Array#[] < tests/programs/nil_return_branches.rb:27 Object#early_at
 s1: tests/programs/nil_return_branches.rb:27 Object#early_at
 }

@@ -21,65 +21,73 @@ b1(v6: I64):
   br v8, b2, b3
 b2:
   v9 = array.get v4, v6 fixnum
-  v10 = const 3
-  v11 = retag v10 fixnum
-  v12 = const 1
-  v13 = retag v12 fixnum
-  v14 = const 1
-  v15 = retag v9
-  v16 = const 1
-  v17 = retag v13
-  v18 = const 1
-  v19 = const 0
-  v20 = icmp.ne v18, v19
-  jump b4
+  v10 = is.hole v9
+  jump b5
 b3:
   ret
 b4:
-  v22 = retag v9
-  v23 = retag v13
-  v24 = icmp.eq v22, v23
-  jump b12
+  v11 = const s0
+  call.runtime hole_error(v6, v11)
+  unreachable
 b5:
-  v25 = call.runtime int_eq(v9, v13)
-  jump b13
+  v12 = const 3
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v14 fixnum
+  v16 = const 1
+  v17 = retag v9
+  v18 = const 1
+  v19 = retag v15
+  v20 = const 1
+  v21 = const 0
+  v22 = icmp.ne v20, v21
+  jump b6
 b6:
-  unreachable
+  v24 = retag v9
+  v25 = retag v15
+  v26 = icmp.eq v24, v25
+  jump b14
 b7:
-  v26 = const s0
-  call.runtime zero_division(v26)
-  unreachable
+  v27 = call.runtime int_eq(v9, v15)
+  jump b15
 b8:
-  v27 = const 1
-  v28 = retag v11
-  v29 = const 1
-  v30 = retag v9
-  v31 = const 1
-  v32 = const 0
-  v33 = icmp.ne v31, v32
-  jump b9
+  unreachable
 b9:
-  v36 = unbox.int v11
-  v37 = unbox.int v9
-  v38 = idiv.floor.ovf v36, v37 else b10
-  v39 = box.int v38 fixnum
-  v40 = const true
-  jump b11(v39, v40)
+  v28 = const s1
+  call.runtime zero_division(v28)
+  unreachable
 b10:
-  v41 = call.runtime int_div(v11, v9)
-  v42 = const 1
-  v43 = retag v41
-  v44 = iand v43, v42
-  v45 = const 0
-  v46 = icmp.ne v44, v45
-  jump b11(v41, v46)
-b11(v34: Tagged, v35: I8):
-  v47 = const 1
-  v48 = iadd.nsw v6, v47 nuw
-  jump b1(v48)
+  v29 = const 1
+  v30 = retag v13
+  v31 = const 1
+  v32 = retag v9
+  v33 = const 1
+  v34 = const 0
+  v35 = icmp.ne v33, v34
+  jump b11
+b11:
+  v38 = unbox.int v13
+  v39 = unbox.int v9
+  v40 = idiv.floor.ovf v38, v39 else b12
+  v41 = box.int v40 fixnum
+  v42 = const true
+  jump b13(v41, v42)
 b12:
-  br v24, b7, b8
-b13:
-  br v25, b7, b8
-s0: tests/programs/bt_block_in_method.rb:2 Integer#/ < tests/programs/bt_block_in_method.rb:2 block in Object#bt_each_ratio < tests/programs/bt_block_in_method.rb:2 Array#each < tests/programs/bt_block_in_method.rb:2 Object#bt_each_ratio
+  v43 = call.runtime int_div(v13, v9)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b13(v43, v48)
+b13(v36: Tagged, v37: I8):
+  v49 = const 1
+  v50 = iadd.nsw v6, v49 nuw
+  jump b1(v50)
+b14:
+  br v26, b9, b10
+b15:
+  br v27, b9, b10
+s0: tests/programs/bt_block_in_method.rb:2 Array#each < tests/programs/bt_block_in_method.rb:2 Object#bt_each_ratio
+s1: tests/programs/bt_block_in_method.rb:2 Integer#/ < tests/programs/bt_block_in_method.rb:2 block in Object#bt_each_ratio < tests/programs/bt_block_in_method.rb:2 Array#each < tests/programs/bt_block_in_method.rb:2 Object#bt_each_ratio
 }

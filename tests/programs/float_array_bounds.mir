@@ -22,37 +22,51 @@ b3(v11: I64):
   br v12, b4, b5
 b4:
   v13 = array.get v3, v11
-  jump b6(v13)
+  v14 = is.hole v13
+  br v14, b6, b7
 b5:
-  v14 = const s0
-  call.runtime index_error(v6, v7, v14)
+  v16 = const s0
+  call.runtime index_error(v6, v7, v16)
   unreachable
-b6(v15: F64):
-  call.runtime puts_f64(v15)
-  v16 = const 7
-  v17 = retag v16 fixnum
-  v18 = const 3
-  v19 = array.len v3
-  v20 = const 0
-  v21 = icmp.slt v18, v20
-  jump b8
+b6:
+  v15 = const s0
+  call.runtime hole_error(v6, v15)
+  unreachable
 b7:
-  v22 = iadd.nsw v18, v19
-  jump b9(v22)
-b8:
-  jump b9(v18)
-b9(v23: I64):
-  v24 = icmp.ult v23, v19
-  br v24, b10, b11
+  jump b8(v13)
+b8(v17: F64):
+  call.runtime puts_f64(v17)
+  v18 = const 7
+  v19 = retag v18 fixnum
+  v20 = const 3
+  v21 = array.len v3
+  v22 = const 0
+  v23 = icmp.slt v20, v22
+  jump b10
+b9:
+  v24 = iadd.nsw v20, v21
+  jump b11(v24)
 b10:
-  v25 = array.get v3, v23
-  jump b12(v25)
-b11:
-  v26 = const s1
-  call.runtime index_error(v18, v19, v26)
+  jump b11(v20)
+b11(v25: I64):
+  v26 = icmp.ult v25, v21
+  br v26, b12, b13
+b12:
+  v27 = array.get v3, v25
+  v28 = is.hole v27
+  br v28, b14, b15
+b13:
+  v30 = const s1
+  call.runtime index_error(v20, v21, v30)
   unreachable
-b12(v27: F64):
-  call.runtime puts_f64(v27)
+b14:
+  v29 = const s1
+  call.runtime hole_error(v20, v29)
+  unreachable
+b15:
+  jump b16(v27)
+b16(v31: F64):
+  call.runtime puts_f64(v31)
   ret
 s0: tests/programs/float_array_bounds.rb:2 Array#[] < tests/programs/float_array_bounds.rb:2 <main>
 s1: tests/programs/float_array_bounds.rb:3 Array#[] < tests/programs/float_array_bounds.rb:3 <main>

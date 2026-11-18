@@ -11,202 +11,230 @@ b0:
   v6 = retag v5 fixnum
   v7 = const 0
   v8 = array.fetch v2, v7 at s1
-  call.runtime puts_str(v8)
-  v9 = const -1
-  v10 = retag v9 fixnum
-  v11 = const -1
-  v12 = array.fetch v2, v11 at s2
-  call.runtime puts_str(v12)
-  v13 = const "root"
-  v14 = call.runtime str_lit(v13)
-  v15 = const 32
-  v16 = const 38
-  v17 = const class [0, 1]
-  v18 = call.runtime alloc(v15, v16, v17)
-  site.set s3
-  call f2(v18, v14)
-  v19 = const 1
-  v20 = retag v19 fixnum
-  jump b1(v20)
-b1(v21: Tagged):
-  v22 = const 101
-  v23 = retag v22 fixnum
-  v24 = const 1
-  v25 = retag v21
-  v26 = iand v25, v24
-  v27 = retag v23
-  v28 = iand v27, v26
-  v29 = const 0
-  v30 = icmp.ne v28, v29
-  jump b2
+  v9 = is.hole v8
+  br v9, b1, b2
+b1:
+  v10 = const s1
+  call.runtime hole_error(v7, v10)
+  unreachable
 b2:
-  v32 = retag v21
-  v33 = retag v23
-  v34 = icmp.slt v32, v33
-  jump b19
+  call.runtime puts_str(v8)
+  v11 = const -1
+  v12 = retag v11 fixnum
+  v13 = const -1
+  v14 = array.fetch v2, v13 at s2
+  v15 = is.hole v14
+  br v15, b3, b4
 b3:
-  v35 = call.runtime int_cmp(v21, v23)
-  v36 = const 0
-  v37 = icmp.slt v35, v36
-  jump b20
+  v16 = const s2
+  call.runtime hole_error(v13, v16)
+  unreachable
 b4:
-  unreachable
-b5:
-  v38 = const "child "
-  v40 = call.runtime int_to_s_tagged(v21)
-  v41 = call.runtime str_concat(v38, v40)
-  v42 = const 32
-  v43 = const 38
-  v44 = const class [0, 1]
-  v45 = call.runtime alloc(v42, v43, v44)
-  site.set s4
-  call f2(v45, v41)
-  v46 = const "leaf"
-  v47 = call.runtime str_lit(v46)
-  v48 = const 32
-  v49 = const 38
-  v50 = const class [0, 1]
-  v51 = call.runtime alloc(v48, v49, v50)
-  site.set s5
-  call f2(v51, v47)
-  v52 = call f3(v45, v51)
-  site.set s6
-  v53 = call f3(v18, v45)
-  v54 = const 3
-  v55 = retag v54 fixnum
-  v56 = const 1
-  v57 = retag v21
-  v58 = iand v57, v56
-  v59 = retag v55
-  v60 = iand v59, v58
-  v61 = const 0
-  v62 = icmp.ne v60, v61
-  jump b7
+  call.runtime puts_str(v14)
+  v17 = const "root"
+  v18 = call.runtime str_lit(v17)
+  v19 = const 32
+  v20 = const 38
+  v21 = const class [0, 1]
+  v22 = call.runtime alloc(v19, v20, v21)
+  site.set s3
+  call f2(v22, v18)
+  v23 = const 1
+  v24 = retag v23 fixnum
+  jump b5(v24)
+b5(v25: Tagged):
+  v26 = const 101
+  v27 = retag v26 fixnum
+  v28 = const 1
+  v29 = retag v25
+  v30 = iand v29, v28
+  v31 = retag v27
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b6
 b6:
-  site.set s7
-  v78 = call f4(v18)
-  call.runtime puts_int_tagged(v78)
-  v79 = call f1(v18)
-  v80 = const "!"
-  v82 = call.runtime str_concat(v79, v80)
-  call.runtime puts_str(v82)
-  v83 = const 0
-  v84 = const 3
-  v85 = call.runtime array_new(v83, v84)
-  v86 = const 1
-  v87 = retag v86 fixnum
-  jump b10(v87)
+  v36 = retag v25
+  v37 = retag v27
+  v38 = icmp.slt v36, v37
+  jump b27
 b7:
-  v65 = retag v21
-  v66 = retag v55
-  v67 = const 1
-  v68 = ixor v66, v67
-  v69 = iadd.nsw v65, v68 nuw
-  v70 = retag v69 fixnum
-  v71 = const true
-  jump b21
+  v39 = call.runtime int_cmp(v25, v27)
+  v40 = const 0
+  v41 = icmp.slt v39, v40
+  jump b28
 b8:
-  v72 = call.runtime int_add(v21, v55)
-  v73 = const 1
-  v74 = retag v72
-  v75 = iand v74, v73
-  v76 = const 0
-  v77 = icmp.ne v75, v76
-  jump b22
-b9:
   unreachable
-b10(v88: Tagged):
-  v89 = const 41
-  v90 = retag v89 fixnum
-  v91 = const 1
-  v92 = retag v88
-  v93 = iand v92, v91
-  v94 = retag v90
-  v95 = iand v94, v93
-  v96 = const 0
-  v97 = icmp.ne v95, v96
+b9:
+  v42 = const "child "
+  v44 = call.runtime int_to_s_tagged(v25)
+  v45 = call.runtime str_concat(v42, v44)
+  v46 = const 32
+  v47 = const 38
+  v48 = const class [0, 1]
+  v49 = call.runtime alloc(v46, v47, v48)
+  site.set s4
+  call f2(v49, v45)
+  v50 = const "leaf"
+  v51 = call.runtime str_lit(v50)
+  v52 = const 32
+  v53 = const 38
+  v54 = const class [0, 1]
+  v55 = call.runtime alloc(v52, v53, v54)
+  site.set s5
+  call f2(v55, v51)
+  v56 = call f3(v49, v55)
+  site.set s6
+  v57 = call f3(v22, v49)
+  v58 = const 3
+  v59 = retag v58 fixnum
+  v60 = const 1
+  v61 = retag v25
+  v62 = iand v61, v60
+  v63 = retag v59
+  v64 = iand v63, v62
+  v65 = const 0
+  v66 = icmp.ne v64, v65
   jump b11
+b10:
+  site.set s7
+  v82 = call f4(v22)
+  call.runtime puts_int_tagged(v82)
+  v83 = call f1(v22)
+  v84 = const "!"
+  v86 = call.runtime str_concat(v83, v84)
+  call.runtime puts_str(v86)
+  v87 = const 0
+  v88 = const 3
+  v89 = call.runtime array_new(v87, v88)
+  v90 = const 1
+  v91 = retag v90 fixnum
+  jump b14(v91)
 b11:
-  v99 = retag v88
-  v100 = retag v90
-  v101 = icmp.slt v99, v100
-  jump b23
+  v69 = retag v25
+  v70 = retag v59
+  v71 = const 1
+  v72 = ixor v70, v71
+  v73 = iadd.nsw v69, v72 nuw
+  v74 = retag v73 fixnum
+  v75 = const true
+  jump b29
 b12:
-  v102 = call.runtime int_cmp(v88, v90)
-  v103 = const 0
-  v104 = icmp.slt v102, v103
-  jump b24
+  v76 = call.runtime int_add(v25, v59)
+  v77 = const 1
+  v78 = retag v76
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  jump b30
 b13:
   unreachable
-b14:
-  v105 = const "a"
-  v107 = call.runtime int_to_s_tagged(v88)
-  v108 = call.runtime str_concat(v105, v107)
-  v109 = const "b"
-  v111 = call.runtime int_to_s_tagged(v88)
-  v112 = call.runtime str_concat(v109, v111)
-  v113 = const 2
-  v114 = const 2
-  v115 = call.runtime array_new(v113, v114)
-  array.init v115, 0, v108
-  array.init v115, 1, v112
-  array.push v85, v115
-  v116 = const 3
-  v117 = retag v116 fixnum
-  v118 = const 1
-  v119 = retag v88
-  v120 = iand v119, v118
-  v121 = retag v117
-  v122 = iand v121, v120
-  v123 = const 0
-  v124 = icmp.ne v122, v123
-  jump b16
+b14(v92: Tagged):
+  v93 = const 41
+  v94 = retag v93 fixnum
+  v95 = const 1
+  v96 = retag v92
+  v97 = iand v96, v95
+  v98 = retag v94
+  v99 = iand v98, v97
+  v100 = const 0
+  v101 = icmp.ne v99, v100
+  jump b15
 b15:
-  v140 = const 39
-  v141 = retag v140 fixnum
-  v142 = const 19
-  v143 = array.fetch v85, v142 at s8
-  v144 = const 3
-  v145 = retag v144 fixnum
-  v146 = const 1
-  v147 = array.fetch v143, v146 at s8
-  call.runtime puts_str(v147)
-  ret
+  v103 = retag v92
+  v104 = retag v94
+  v105 = icmp.slt v103, v104
+  jump b31
 b16:
-  v127 = retag v88
-  v128 = retag v117
-  v129 = const 1
-  v130 = ixor v128, v129
-  v131 = iadd.nsw v127, v130 nuw
-  v132 = retag v131 fixnum
-  v133 = const true
-  jump b25
+  v106 = call.runtime int_cmp(v92, v94)
+  v107 = const 0
+  v108 = icmp.slt v106, v107
+  jump b32
 b17:
-  v134 = call.runtime int_add(v88, v117)
-  v135 = const 1
-  v136 = retag v134
-  v137 = iand v136, v135
-  v138 = const 0
-  v139 = icmp.ne v137, v138
-  jump b26
-b18:
   unreachable
+b18:
+  v109 = const "a"
+  v111 = call.runtime int_to_s_tagged(v92)
+  v112 = call.runtime str_concat(v109, v111)
+  v113 = const "b"
+  v115 = call.runtime int_to_s_tagged(v92)
+  v116 = call.runtime str_concat(v113, v115)
+  v117 = const 2
+  v118 = const 2
+  v119 = call.runtime array_new(v117, v118)
+  array.init v119, 0, v112
+  array.init v119, 1, v116
+  array.push v89, v119
+  v120 = const 3
+  v121 = retag v120 fixnum
+  v122 = const 1
+  v123 = retag v92
+  v124 = iand v123, v122
+  v125 = retag v121
+  v126 = iand v125, v124
+  v127 = const 0
+  v128 = icmp.ne v126, v127
+  jump b20
 b19:
-  br v34, b5, b6
+  v144 = const 39
+  v145 = retag v144 fixnum
+  v146 = const 19
+  v147 = array.fetch v89, v146 at s8
+  v148 = is.hole v147
+  br v148, b23, b24
 b20:
-  br v37, b5, b6
+  v131 = retag v92
+  v132 = retag v121
+  v133 = const 1
+  v134 = ixor v132, v133
+  v135 = iadd.nsw v131, v134 nuw
+  v136 = retag v135 fixnum
+  v137 = const true
+  jump b33
 b21:
-  jump b1(v70)
+  v138 = call.runtime int_add(v92, v121)
+  v139 = const 1
+  v140 = retag v138
+  v141 = iand v140, v139
+  v142 = const 0
+  v143 = icmp.ne v141, v142
+  jump b34
 b22:
-  jump b1(v72)
+  unreachable
 b23:
-  br v101, b14, b15
+  v149 = const s8
+  call.runtime hole_error(v146, v149)
+  unreachable
 b24:
-  br v104, b14, b15
+  v150 = const 3
+  v151 = retag v150 fixnum
+  v152 = const 1
+  v153 = array.fetch v147, v152 at s8
+  v154 = is.hole v153
+  br v154, b25, b26
 b25:
-  jump b10(v132)
+  v155 = const s8
+  call.runtime hole_error(v152, v155)
+  unreachable
 b26:
-  jump b10(v134)
+  call.runtime puts_str(v153)
+  ret
+b27:
+  br v38, b9, b10
+b28:
+  br v41, b9, b10
+b29:
+  jump b5(v74)
+b30:
+  jump b5(v76)
+b31:
+  br v105, b18, b19
+b32:
+  br v108, b18, b19
+b33:
+  jump b14(v136)
+b34:
+  jump b14(v138)
 s0: tests/programs/gc.rb:32 <main>
 s1: tests/programs/gc.rb:34 Array#fetch < tests/programs/gc.rb:34 <main>
 s2: tests/programs/gc.rb:35 Array#fetch < tests/programs/gc.rb:35 <main>

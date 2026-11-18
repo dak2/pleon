@@ -614,15 +614,23 @@ b1(v5: I64):
   br v7, b2, b3
 b2:
   v8 = array.get v0, v5
-  v9 = call.runtime str_length(v8)
-  v10 = box.int v9
-  v11 = call.runtime hash_insert_str(v3, v8)
-  v12 = hash.entry v3, v11
-  entry.setvalue v12, v10
-  v13 = const 1
-  v14 = iadd.nsw v5, v13
-  jump b1(v14)
+  v9 = is.hole v8
+  br v9, b4, b5
 b3:
   ret v3
+b4:
+  v10 = const s0
+  call.runtime hole_error(v5, v10)
+  unreachable
+b5:
+  v11 = call.runtime str_length(v8)
+  v12 = box.int v11
+  v13 = call.runtime hash_insert_str(v3, v8)
+  v14 = hash.entry v3, v13
+  entry.setvalue v14, v12
+  v15 = const 1
+  v16 = iadd.nsw v5, v15
+  jump b1(v16)
+s0: tests/programs/hashes.rb:23 Array#each < tests/programs/hashes.rb:23 Object#word_lengths
 }
 extern fn __array_count_of()

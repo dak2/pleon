@@ -53,12 +53,12 @@ b5:
   v41 = retag v12
   v42 = retag v32
   v43 = icmp.slt v41, v42
-  jump b45
+  jump b48
 b6:
   v44 = call.runtime int_cmp(v12, v32)
   v45 = const 0
   v46 = icmp.slt v44, v45
-  jump b46
+  jump b49
 b7:
   unreachable
 b8:
@@ -167,13 +167,13 @@ b26(v102: I64):
   v110 = icmp.ult v102, v109
   br v110, b29(v102), b30
 b27:
-  jump b33
+  jump b36
 b28:
   jump b26(v107)
 b29(v111: I64):
   v117 = array.get v101, v111 fixnum
-  call.runtime puts_int_tagged(v117)
-  jump b44
+  v118 = is.hole v117
+  jump b35
 b30:
   v112 = const 0
   v113 = isub.wrap v112, v109
@@ -182,81 +182,90 @@ b30:
   br v115, b29(v114), b31
 b31:
   v116 = const s1
-  jump b36
+  jump b39
 b32:
   unreachable
 b33:
-  v118 = exc.class
-  v119 = const 166
-  v120 = const 4
-  v121 = isub.wrap v118, v119
-  v122 = icmp.ult v121, v120
-  br v122, b34, b35
-b34:
-  exc.clear
-  jump b36
-b35:
+  v119 = const s1
+  call.runtime hole_error(v111, v119)
   jump b16
-b36:
-  v123 = const 9
-  v124 = retag v123 fixnum
-  v125 = const 1
-  v126 = retag v124
-  v127 = iand v126, v125
-  v128 = const 0
-  v129 = icmp.ne v127, v128
-  v130 = const false
-  v131 = select v129, v81, v130
-  br v131, b37, b38
-b37:
-  v133 = retag v80
-  v134 = retag v124
-  v135 = icmp.slt v133, v134
+b34:
+  unreachable
+b35:
+  call.runtime puts_int_tagged(v117)
   jump b47
+b36:
+  v120 = exc.class
+  v121 = const 166
+  v122 = const 4
+  v123 = isub.wrap v120, v121
+  v124 = icmp.ult v123, v122
+  br v124, b37, b38
+b37:
+  exc.clear
+  jump b39
 b38:
-  v136 = call.runtime int_cmp(v80, v124)
-  v137 = const 0
-  v138 = icmp.slt v136, v137
-  jump b48
+  jump b16
 b39:
-  unreachable
+  v125 = const 9
+  v126 = retag v125 fixnum
+  v127 = const 1
+  v128 = retag v126
+  v129 = iand v128, v127
+  v130 = const 0
+  v131 = icmp.ne v129, v130
+  v132 = const false
+  v133 = select v131, v81, v132
+  br v133, b40, b41
 b40:
-  unreachable
+  v135 = retag v80
+  v136 = retag v126
+  v137 = icmp.slt v135, v136
+  jump b50
 b41:
-  unreachable
+  v138 = call.runtime int_cmp(v80, v126)
+  v139 = const 0
+  v140 = icmp.slt v138, v139
+  jump b51
 b42:
   unreachable
 b43:
-  v139 = const "gave up at "
-  v140 = const 11
-  v141 = call.runtime strbuf_new(v140)
-  call.runtime strbuf_push_str(v141, v139)
-  call.runtime strbuf_push_int_tagged(v141, v80)
-  v142 = call.runtime strbuf_finish(v141)
-  call.runtime puts_str(v142)
-  jump b44
+  unreachable
 b44:
-  ret
+  unreachable
 b45:
-  br v43, b8, b49
+  unreachable
 b46:
-  br v46, b8, b50
+  v141 = const "gave up at "
+  v142 = const 11
+  v143 = call.runtime strbuf_new(v142)
+  call.runtime strbuf_push_str(v143, v141)
+  call.runtime strbuf_push_int_tagged(v143, v80)
+  v144 = call.runtime strbuf_finish(v143)
+  call.runtime puts_str(v144)
+  jump b47
 b47:
-  br v135, b51, b53
+  ret
 b48:
-  br v138, b52, b54
+  br v43, b8, b52
 b49:
-  jump b12
+  br v46, b8, b53
 b50:
-  jump b12
+  br v137, b54, b56
 b51:
-  jump b20(v80)
+  br v140, b55, b57
 b52:
-  jump b20(v80)
+  jump b12
 b53:
-  jump b43
+  jump b12
 b54:
-  jump b43
+  jump b20(v80)
+b55:
+  jump b20(v80)
+b56:
+  jump b46
+b57:
+  jump b46
 s0: tests/programs/rescue_retry.rb:5 <main> (highlighted)
 s1: tests/programs/rescue_retry.rb:16 Array#fetch < tests/programs/rescue_retry.rb:16 <main>
 }
