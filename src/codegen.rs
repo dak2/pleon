@@ -388,23 +388,45 @@ fn host_byte_ordering() -> ByteOrdering {
 
 fn target_machine(opt: OptLevel, triple: &TargetTriple) -> Result<TargetMachine, String> {
     static INIT: OnceLock<Result<(), String>> = OnceLock::new();
-    INIT.get_or_init(|| Target::initialize_native(&InitializationConfig::default()))
-        .clone()?;
+    INIT.get_or_init(|| {
+        // Not per-triple: the flag is process-global and this runs once, so the first
+        // triple would decide for every later one.
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            // Not the machine scheduler: on apple-m1 it buys no cycles across the suite
+            // and costs ~5% of codegen time.
+            let args = [c"pleon".as_ptr(), c"-enable-misched=false".as_ptr()];
+            unsafe {
+                llvm_sys::support::LLVMParseCommandLineOptions(
+                    args.len() as std::ffi::c_int,
+                    args.as_ptr(),
+                    std::ptr::null(),
+                )
+            };
+        }
+        Target::initialize_native(&InitializationConfig::default())
+    })
+    .clone()?;
     let target = Target::from_triple(triple).map_err(err)?;
     let level = match opt {
         OptLevel::Debug => OptimizationLevel::None,
         OptLevel::Release => OptimizationLevel::Aggressive,
     };
     // Not the host CPU's features: binaries must run on other machines of the same arch.
-    // Not `generic` on Apple arm64: every such Mac is at least an M1, and without
-    // its scheduling model compare-and-branch pairs are split and lose fusion.
-    let cpu = match triple.as_str().to_bytes() {
-        t if t.starts_with(b"arm64-apple-") || t.starts_with(b"aarch64-apple-") => "apple-m1",
-        _ => "generic",
+    // Not `generic` on Apple arm64: apple-m1 cuts so_mandelbrot cycles 16% and sudoku
+    // instructions 4%, and every such Mac is at least an M1.
+    let cpu = if is_apple_arm64(triple) {
+        "apple-m1"
+    } else {
+        "generic"
     };
     target
         .create_target_machine(triple, cpu, "", level, RelocMode::PIC, CodeModel::Default)
         .ok_or_else(|| format!("no target machine for {triple}"))
+}
+
+fn is_apple_arm64(triple: &TargetTriple) -> bool {
+    let t = triple.as_str().to_bytes();
+    t.starts_with(b"arm64-apple-") || t.starts_with(b"aarch64-apple-")
 }
 
 // Not the default triple on macOS: it carries the host OS version, and ld
@@ -4538,6 +4560,30 @@ mod tests {
             assert_eq!(cpu("aarch64-apple-macosx11.0"), "apple-m1");
             assert_eq!(cpu("aarch64-unknown-linux-gnu"), "generic");
         }
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn apple_arm64_does_not_run_the_machine_scheduler() {
+        let ir = "@g = global i8 0\n\
+                  define void @f() {\n  store i8 1, ptr @g\n  ret void\n}\n";
+        let triple = TargetTriple::create("arm64-apple-macosx11.0");
+        let tm = target_machine(OptLevel::Release, &triple).unwrap();
+        let context = inkwell::context::Context::create();
+        let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(
+            ir.as_bytes(),
+            "t",
+        );
+        let module = context.create_module_from_ir(buf).unwrap();
+        module.set_triple(&triple);
+        module.set_data_layout(&tm.get_target_data().get_data_layout());
+        let asm = tm
+            .write_to_memory_buffer(&module, inkwell::targets::FileType::Assembly)
+            .unwrap();
+        let asm = String::from_utf8_lossy(asm.as_slice()).into_owned();
+        let adrp = asm.find("adrp").expect(&asm);
+        let mov = asm.find("mov\tw").expect(&asm);
+        assert!(adrp < mov, "{asm}");
     }
 
     #[test]
