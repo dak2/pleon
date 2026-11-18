@@ -149,6 +149,7 @@ pub enum RuntimeFn {
     ArraySortBy,
     StrLit,
     StrDup,
+    StrB,
     StrUplus,
     StrUminus,
     StrFreeze,
@@ -167,6 +168,7 @@ pub enum RuntimeFn {
     StrSplit,
     StrStrip,
     StrAffix,
+    StrInclude,
     IntAdd,
     IntSub,
     IntMul,
@@ -199,7 +201,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 134;
+    pub const COUNT: usize = 136;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -320,6 +322,7 @@ impl RuntimeFn {
             RuntimeFn::ArraySortBy => "pleon_rt_array_sort_by",
             RuntimeFn::StrLit => "pleon_rt_str_lit",
             RuntimeFn::StrDup => "pleon_rt_str_dup",
+            RuntimeFn::StrB => "pleon_rt_str_b",
             RuntimeFn::StrUplus => "pleon_rt_str_uplus",
             RuntimeFn::StrUminus => "pleon_rt_str_uminus",
             RuntimeFn::StrFreeze => "pleon_rt_str_freeze",
@@ -338,6 +341,7 @@ impl RuntimeFn {
             RuntimeFn::StrSplit => "pleon_rt_str_split",
             RuntimeFn::StrStrip => "pleon_rt_str_strip",
             RuntimeFn::StrAffix => "pleon_rt_str_affix",
+            RuntimeFn::StrInclude => "pleon_rt_str_include",
         }
     }
 
@@ -362,9 +366,11 @@ impl RuntimeFn {
             RuntimeFn::ClockId => sig(&[I64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::FloatRound => sig(&[F64, I64], Some(F64)).effects(Effects::Pure),
             RuntimeFn::ArraySortBy => sig(&[Ptr, Ptr], Some(Ptr)),
-            RuntimeFn::StrLit | RuntimeFn::StrDup | RuntimeFn::StrUplus | RuntimeFn::StrUminus => {
-                sig(&[Ptr], Some(Ptr))
-            }
+            RuntimeFn::StrLit
+            | RuntimeFn::StrDup
+            | RuntimeFn::StrB
+            | RuntimeFn::StrUplus
+            | RuntimeFn::StrUminus => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::StrFreeze => sig(&[Ptr], None).effects(Effects::ArgWrite),
             RuntimeFn::StrFrozen => sig(&[Ptr], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::StrAppend => sig(&[Ptr, Ptr], None).site(),
@@ -381,6 +387,7 @@ impl RuntimeFn {
             RuntimeFn::StrSplit => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::StrStrip => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::StrAffix => sig(&[Ptr, Ptr, I64], Some(I8)).effects(Effects::ReadOnly),
+            RuntimeFn::StrInclude => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::ZeroDivision | RuntimeFn::NegativeSize => sig(&[], None).raises(),
             RuntimeFn::PutsF64 => sig(&[F64], None).effects(Effects::Output),
             RuntimeFn::PrintF64 => sig(&[F64], None).effects(Effects::Output),
@@ -566,6 +573,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrCmp
                 | RuntimeFn::StrIndex
                 | RuntimeFn::StrAffix
+                | RuntimeFn::StrInclude
         )
     }
 
@@ -593,6 +601,7 @@ impl RuntimeFn {
                 | RuntimeFn::InspectRest
                 | RuntimeFn::StrConcat
                 | RuntimeFn::StrDup
+                | RuntimeFn::StrB
                 | RuntimeFn::StrBytesTagged
                 | RuntimeFn::RangeToATagged
                 | RuntimeFn::StrSplit
@@ -611,6 +620,7 @@ impl RuntimeFn {
             | RuntimeFn::StrCmp
             | RuntimeFn::StrIndex
             | RuntimeFn::StrSplit
+            | RuntimeFn::StrInclude
             | RuntimeFn::StrAffix => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
@@ -626,6 +636,7 @@ impl RuntimeFn {
             | RuntimeFn::ExcBacktrace
             | RuntimeFn::ExcFullMessage
             | RuntimeFn::StrDup
+            | RuntimeFn::StrB
             | RuntimeFn::StrUplus
             | RuntimeFn::StrUminus
             | RuntimeFn::StrFreeze
@@ -1057,6 +1068,7 @@ pub enum Inst {
     ConstStr {
         dst: Value,
         val: Box<[u8]>,
+        binary: bool,
     },
     ConstSym {
         dst: Value,
@@ -3816,7 +3828,10 @@ impl fmt::Display for Inst {
         match self {
             Inst::ConstInt { val, .. } => write!(f, "const {val}"),
             Inst::ConstBool { val, .. } => write!(f, "const {val}"),
-            Inst::ConstStr { val, .. } => write!(f, "const {:?}", String::from_utf8_lossy(val)),
+            Inst::ConstStr { val, binary, .. } => {
+                let b = if *binary { ".b" } else { "" };
+                write!(f, "const{b} {:?}", String::from_utf8_lossy(val))
+            }
             Inst::ConstSym { name, .. } => write!(f, "const :{:?}", String::from_utf8_lossy(name)),
             Inst::ConstAddr { name, .. } => write!(f, "const.addr {name}"),
             Inst::ConstGet {
@@ -6458,7 +6473,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(string) = node.as_string_node() {
             let val = string.unescaped().into();
-            let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+            let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val,
+                binary: false,
+            });
             return Some(match string.is_frozen() {
                 true => lit,
                 false => self.str_lit(lit),
@@ -6891,6 +6910,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(_) => self.value(Repr::Ptr, |dst| Inst::ConstStr {
                     dst,
                     val: Box::default(),
+                    binary: false,
                 }),
                 None => {
                     let val = name == b"!=";
@@ -7624,6 +7644,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             None => self.value(Repr::Ptr, |dst| Inst::ConstStr {
                 dst,
                 val: b"r".as_slice().into(),
+                binary: false,
             }),
         };
         let size = i64::from(pleon_abi::IO_STATE_OFFSET) + 8;
@@ -8533,7 +8554,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let Some(v) = v else {
             let val: Box<[u8]> = b"nil"[..].into();
-            return self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+            return self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val,
+                binary: false,
+            });
         };
         match ty {
             Ty::Int => call(self, RuntimeFn::IntToSTagged, v),
@@ -8545,7 +8570,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let word = |cx: &mut Self, block, text: &[u8], restore| {
                     cx.cur = block;
                     let val: Box<[u8]> = text.into();
-                    let s = cx.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+                    let s = cx.value(Repr::Ptr, |dst| Inst::ConstStr {
+                        dst,
+                        val,
+                        binary: false,
+                    });
                     cx.arm(Some(s), restore)
                 };
                 let yes = word(self, t, b"true", before);
@@ -8566,7 +8595,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         // Not a runtime call: a class named by a constant needs no allocation.
         if let Some(name) = self.class_consts.get(&id) {
             let val = name.as_bytes().into();
-            return self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+            return self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val,
+                binary: false,
+            });
         }
         self.value(Repr::Ptr, |dst| Inst::CallRuntime {
             dst: Some(dst),
@@ -9251,6 +9284,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![operands[0], operands[1], end],
                 }));
             }
+            MethodId::STRING_INCLUDE => {
+                return Some(self.value(Repr::I8, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrInclude,
+                    args: smallvec![operands[0], operands[1]],
+                }));
+            }
             MethodId::STRING_MUL => {
                 let args = self.sited(smallvec![operands[0], operands[1]]);
                 return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -9420,6 +9460,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             _ => {}
         }
+        if method == MethodId::STRING_B {
+            if let Some(val) = self.literal_bytes(operands[0]) {
+                let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                    dst,
+                    val,
+                    binary: true,
+                });
+                return Some(self.str_lit(lit));
+            }
+        }
         if let Some(func) = check::builtin_for(method, overload).and_then(|b| b.runtime) {
             let args: Args = operands.iter().copied().collect();
             let Some(repr) = func.ret() else {
@@ -9532,6 +9582,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr {
                     dst,
                     val: Box::default(),
+                    binary: false,
                 });
                 self.str_lit(lit)
             }
@@ -9789,7 +9840,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // layout, so the literal is parsed where it runs.
     fn big_literal(&mut self, int: &ruby_prism::IntegerNode<'pr>) -> Value {
         let val = front::integer_decimal(int).into_bytes().into_boxed_slice();
-        let s = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+        let s = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+            dst,
+            val,
+            binary: false,
+        });
         self.int_runtime(RuntimeFn::IntFromDecimal, &[s])
     }
 
@@ -10713,7 +10768,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             val: kind as i64,
         });
         let val = msg.as_bytes().into();
-        let msg = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+        let msg = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+            dst,
+            val,
+            binary: false,
+        });
         let args = self.sited(smallvec![kind, msg]);
         self.push(Inst::CallRuntime {
             dst: None,
@@ -11057,7 +11116,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                                     val: kind as i64,
                                 });
                                 let val = msg.as_bytes().into();
-                                let msg = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+                                let msg = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                                    dst,
+                                    val,
+                                    binary: false,
+                                });
                                 (site, Some((kind, msg)))
                             }
                             None => (site, None),
@@ -11701,7 +11764,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let (func, val) = match piece {
                 front::Piece::Text(val) => {
                     let val = val.into();
-                    let s = self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val });
+                    let s = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                        dst,
+                        val,
+                        binary: false,
+                    });
                     (RuntimeFn::PrintStr, s)
                 }
                 _ => vals.next().expect("checked argument count"),
@@ -12029,6 +12096,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         })
     }
 
+    fn literal_bytes(&self, v: Value) -> Option<Box<[u8]>> {
+        let src = self.static_literal(v);
+        let insts = &self.f.blocks[self.cur.0 as usize].insts;
+        insts.iter().rev().find_map(|i| match i {
+            Inst::ConstStr {
+                dst,
+                val,
+                binary: false,
+            } if *dst == src => Some(val.clone()),
+            _ => None,
+        })
+    }
+
     fn static_literal(&self, v: Value) -> Value {
         let insts = &self.f.blocks[self.cur.0 as usize].insts;
         let lit = insts.iter().rev().find_map(|i| match i {
@@ -12053,7 +12133,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn const_str(&mut self, text: &[u8]) -> Value {
         let val: Box<[u8]> = text.into();
-        self.value(Repr::Ptr, |dst| Inst::ConstStr { dst, val })
+        self.value(Repr::Ptr, |dst| Inst::ConstStr {
+            dst,
+            val,
+            binary: false,
+        })
     }
 
     fn concat(&mut self, parts: &[Value]) -> Value {
@@ -13087,6 +13171,7 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::StrLength
         | RuntimeFn::StrAt
         | RuntimeFn::StrDup
+        | RuntimeFn::StrB
         | RuntimeFn::StrUplus
         | RuntimeFn::StrUminus
         | RuntimeFn::StrBufPushStr
@@ -13107,6 +13192,7 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::StrIndex
         | RuntimeFn::StrSplit
         | RuntimeFn::StrStrip
+        | RuntimeFn::StrInclude
         | RuntimeFn::StrAffix => true,
         _ => false,
     }
@@ -13234,6 +13320,7 @@ pub mod tests {
         RuntimeFn::ArraySortBy,
         RuntimeFn::StrLit,
         RuntimeFn::StrDup,
+        RuntimeFn::StrB,
         RuntimeFn::StrUplus,
         RuntimeFn::StrUminus,
         RuntimeFn::StrFreeze,
@@ -13252,6 +13339,7 @@ pub mod tests {
         RuntimeFn::StrSplit,
         RuntimeFn::StrStrip,
         RuntimeFn::StrAffix,
+        RuntimeFn::StrInclude,
         RuntimeFn::IntAdd,
         RuntimeFn::IntSub,
         RuntimeFn::IntMul,
@@ -13331,6 +13419,7 @@ pub mod tests {
             (M::STRING_FREEZE, "\"a\".freeze"),
             (M::STRING_FROZEN, "\"a\".frozen?"),
             (M::STRING_DUP, "\"a\".dup"),
+            (M::STRING_B, "\"a\".b"),
             (M::INTEGER_TO_S, "1.to_s"),
             (M::ARRAY_PUSH, "[1].push(2)"),
             (M::ARRAY_SIZE, "[1].size"),
@@ -14003,10 +14092,12 @@ pub mod tests {
             Inst::ConstStr {
                 dst: kept,
                 val: Box::default(),
+                binary: false,
             },
             Inst::ConstStr {
                 dst: dropped,
                 val: Box::default(),
+                binary: false,
             },
             Inst::CallRuntime {
                 dst: None,

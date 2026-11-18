@@ -195,6 +195,8 @@ impl MethodId {
     pub const FILE_OPEN: MethodId = MethodId(159);
     pub const FILE_OPEN_BLOCK: MethodId = MethodId(160);
     pub const FILE_DELETE: MethodId = MethodId(161);
+    pub const STRING_B: MethodId = MethodId(162);
+    pub const STRING_INCLUDE: MethodId = MethodId(163);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -257,6 +259,7 @@ impl MethodId {
                 | M::STRING_FREEZE
                 | M::STRING_FROZEN
                 | M::STRING_DUP
+                | M::STRING_B
                 | M::INTEGER_TO_S
                 | M::ARRAY_PUSH
                 | M::ARRAY_SIZE
@@ -615,6 +618,13 @@ const BUILTINS: &[Builtin] = &[
         MethodId::STRING_DUP,
         Ty::String,
         Some(RuntimeFn::StrDup),
+    ),
+    unary(
+        Ty::String,
+        "b",
+        MethodId::STRING_B,
+        Ty::String,
+        Some(RuntimeFn::StrB),
     ),
     integer_of(Ty::Int, INTEGER_OF_INT),
     integer_of(Ty::String, INTEGER_OF_STRING),
@@ -9991,6 +10001,7 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
         ("to_i", 0) => (MethodId::STRING_TO_I, &[], Ty::Int),
         ("start_with?", 1) => (MethodId::STRING_START_WITH, STRING, Ty::Bool),
         ("end_with?", 1) => (MethodId::STRING_END_WITH, STRING, Ty::Bool),
+        ("include?", 1) => (MethodId::STRING_INCLUDE, STRING, Ty::Bool),
         _ => return None,
     })
 }

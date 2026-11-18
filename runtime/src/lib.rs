@@ -832,10 +832,7 @@ unsafe fn array_eq(a: *const RArray, b: *const RArray) -> bool {
             }),
             ELEM_STRING => x.iter().zip(y).all(|(p, q)| {
                 p == q
-                    || *p != 0
-                        && *q != 0
-                        && RString::bytes(*p as *const RString)
-                            == RString::bytes(*q as *const RString)
+                    || *p != 0 && *q != 0 && string::eq(*p as *const RString, *q as *const RString)
             }),
             ELEM_ARRAY => (x.iter().zip(y)).all(|(p, q)| {
                 p == q || *p != 0 && *q != 0 && array_eq(*p as *const RArray, *q as *const RArray)
@@ -860,7 +857,7 @@ unsafe fn tagged_eq(p: u64, q: u64) -> bool {
         (false, false) => {}
         _ => return false,
     }
-    unsafe { RString::bytes(p as *const RString) == RString::bytes(q as *const RString) }
+    unsafe { string::eq(p as *const RString, q as *const RString) }
 }
 
 // Not `partial_cmp` alone: NaN makes it non-total, and `sort_by` may panic then.
@@ -1202,8 +1199,11 @@ pub unsafe extern "C" fn pleon_rt_str_concat(
     b: *const RString,
 ) -> *const RString {
     // SAFETY: generated code passes only live strings.
-    let (ab, bb) = unsafe { (RString::bytes(a), RString::bytes(b)) };
-    RString::new(&[ab, bb], &[a.cast(), b.cast()])
+    unsafe {
+        let (ab, bb) = (RString::bytes(a), RString::bytes(b));
+        let encoding = string::joined_binary((*a).header.flags, ab, (*b).header.flags, bb);
+        string::new_as(&[ab, bb], &[a.cast(), b.cast()], encoding)
+    }
 }
 
 /// # Safety
@@ -1211,7 +1211,7 @@ pub unsafe extern "C" fn pleon_rt_str_concat(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_str_eq(a: *const RString, b: *const RString) -> u8 {
     // SAFETY: generated code passes only live strings.
-    unsafe { u8::from(RString::bytes(a) == RString::bytes(b)) }
+    unsafe { u8::from(string::eq(a, b)) }
 }
 
 /// # Safety
@@ -1220,7 +1220,7 @@ pub unsafe extern "C" fn pleon_rt_str_eq(a: *const RString, b: *const RString) -
 pub unsafe extern "C" fn pleon_rt_str_length(s: *const RString) -> i64 {
     // SAFETY: generated code passes only live strings.
     let (bytes, flags) = unsafe { (RString::bytes(s), (*s).header.flags) };
-    if flags & FLAG_ASCII != 0 {
+    if string::bytewise(flags) {
         return bytes.len() as i64;
     }
     bytes.iter().filter(|&&b| b & 0xc0 != 0x80).count() as i64
@@ -1258,11 +1258,14 @@ pub extern "C" fn pleon_rt_puts_class(class_id: i64) {
     });
 }
 
-pub struct StrBuf(Vec<u8>);
+pub struct StrBuf(Vec<u8>, u32);
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_strbuf_new(cap: i64) -> *mut StrBuf {
-    Box::into_raw(Box::new(StrBuf(Vec::with_capacity(cap as usize))))
+    Box::into_raw(Box::new(StrBuf(
+        Vec::with_capacity(cap as usize),
+        FLAG_ASCII,
+    )))
 }
 
 /// # Safety
@@ -1270,7 +1273,11 @@ pub extern "C" fn pleon_rt_strbuf_new(cap: i64) -> *mut StrBuf {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_strbuf_push_str(buf: *mut StrBuf, s: *const RString) {
     // SAFETY: generated code passes a live builder and string.
-    unsafe { (*buf).0.extend_from_slice(RString::bytes(s)) };
+    unsafe {
+        let (have, add) = ((*buf).1, (*s).header.flags);
+        (*buf).1 = string::joined_binary(have, &(*buf).0, add, RString::bytes(s));
+        (*buf).0.extend_from_slice(RString::bytes(s));
+    }
 }
 
 /// # Safety
@@ -1279,7 +1286,7 @@ pub unsafe extern "C" fn pleon_rt_strbuf_push_str(buf: *mut StrBuf, s: *const RS
 pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RString {
     // SAFETY: the builder was boxed by `pleon_rt_strbuf_new` and is consumed here.
     let buf = unsafe { Box::from_raw(buf) };
-    RString::new(&[&buf.0], &[])
+    string::new_as(&[&buf.0], &[], buf.1)
 }
 
 /// # Safety
