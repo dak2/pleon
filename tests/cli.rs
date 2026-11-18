@@ -1216,6 +1216,31 @@ fn same_unit_generic_instances_are_internal() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+fn self_calls(mir: &str, name: &str) -> usize {
+    let index = mir
+        .lines()
+        .filter(|l| l.starts_with("fn ") || l.starts_with("extern fn "))
+        .position(|l| l.starts_with(&format!("fn {name} ")))
+        .unwrap();
+    let call = format!("= call f{index}(");
+    (mir_fn(mir, name).lines())
+        .filter(|l| l.contains(&call))
+        .count()
+}
+
+#[test]
+fn release_rotates_self_tail_calls_into_loops() {
+    let mir = promote_mir("tail_rotate", "main");
+    let fix = |name: &str| format!("_PLEONfix$Object.I.{name}");
+    assert_eq!(self_calls(&mir, &fix("tr_tarai")), 3, "{mir}");
+    for name in ["tr_swap", "tr_two", "tr_header_sites"] {
+        assert_eq!(self_calls(&mir, &fix(name)), 0, "{name}");
+    }
+    for name in ["tr_raise", "tr_wide"] {
+        assert_eq!(self_calls(&mir, &fix(name)), 1, "{name}");
+    }
+}
+
 #[test]
 fn release_drops_objects_nothing_reads() {
     let dir = std::env::temp_dir().join(format!("pleon-dead-alloc-{}", std::process::id()));

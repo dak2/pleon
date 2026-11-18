@@ -700,6 +700,7 @@ fn lower(
         for f in &mut funcs {
             f.cache_array_headers();
         }
+        mir::rotate_tail_calls(&mut funcs);
     }
     funcs
 }
