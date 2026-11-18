@@ -40,7 +40,7 @@ b3(v13: Tagged, v14: I8):
   v34 = const 1
   v35 = retag v34 fixnum
   v36 = const 32
-  v37 = const 32
+  v37 = const 34
   v38 = const class [0, 1]
   v39 = call.runtime alloc(v36, v37, v38)
   site.set s0
@@ -80,7 +80,7 @@ b12:
   jump b17
 b13:
   v48 = exc.class
-  v49 = const 169
+  v49 = const 171
   v50 = const 2
   v51 = isub.wrap v48, v49
   v52 = icmp.ult v51, v50
@@ -100,7 +100,7 @@ b17:
   v57 = const 9
   v58 = retag v57 fixnum
   v59 = const 32
-  v60 = const 32
+  v60 = const 34
   v61 = const class [0, 1]
   v62 = call.runtime alloc(v59, v60, v61)
   site.set s4
@@ -125,7 +125,7 @@ b21:
   v69 = const 1
   v70 = retag v69 fixnum
   v71 = const 32
-  v72 = const 32
+  v72 = const 34
   v73 = const class [0, 1]
   v74 = call.runtime alloc(v71, v72, v73)
   site.set s6
@@ -144,7 +144,7 @@ b25:
   jump b30
 b26:
   v78 = exc.class
-  v79 = const 169
+  v79 = const 171
   v80 = const 2
   v81 = isub.wrap v78, v79
   v82 = icmp.ult v81, v80
@@ -170,7 +170,7 @@ b32:
   jump b37
 b33:
   v88 = exc.class
-  v89 = const 169
+  v89 = const 171
   v90 = const 2
   v91 = isub.wrap v88, v89
   v92 = icmp.ult v91, v90
@@ -190,7 +190,7 @@ b37:
   v97 = const 13
   v98 = retag v97 fixnum
   v99 = const 32
-  v100 = const 32
+  v100 = const 34
   v101 = const class [0, 1]
   v102 = call.runtime alloc(v99, v100, v101)
   site.set s8
@@ -207,7 +207,7 @@ b39:
   v107 = const 1
   v108 = retag v107 fixnum
   v109 = const 32
-  v110 = const 32
+  v110 = const 34
   v111 = const class [0, 1]
   v112 = call.runtime alloc(v109, v110, v111)
   site.set s9
@@ -334,7 +334,7 @@ b10:
   jump b11(v47, v52)
 b11(v38: Tagged, v39: I8):
   v53 = const 32
-  v54 = const 32
+  v54 = const 34
   v55 = const class [0, 1]
   v56 = call.runtime alloc(v53, v54, v55)
   site.set s0

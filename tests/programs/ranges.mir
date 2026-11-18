@@ -1029,7 +1029,7 @@ b137(v760: Tagged, v761: I8):
   ivar.set v783, 24, v779
   ivar.set v783, 32, v779
   v784 = const 24
-  v785 = const 103
+  v785 = const 105
   v786 = const class [0]
   v787 = call.runtime alloc(v784, v785, v786)
   site.set s4
@@ -1082,7 +1082,7 @@ b140(v805: Tagged, v806: I8):
   ivar.set v823, 24, v795
   ivar.set v823, 32, v805
   v824 = const 24
-  v825 = const 103
+  v825 = const 105
   v826 = const class [0]
   v827 = call.runtime alloc(v824, v825, v826)
   site.set s7

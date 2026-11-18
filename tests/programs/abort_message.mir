@@ -11,7 +11,7 @@ b2:
   unreachable
 b3:
   v3 = exc.class
-  v4 = const 141
+  v4 = const 143
   v5 = const 1
   v6 = isub.wrap v3, v4
   v7 = icmp.ult v6, v5

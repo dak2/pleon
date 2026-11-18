@@ -80,7 +80,7 @@ b0:
   v47 = const 3
   v48 = retag v47 fixnum
   v49 = const 40
-  v50 = const 120
+  v50 = const 122
   v51 = const class [0, 1, 2]
   v123 = const nil
   v124 = const nil
@@ -92,7 +92,7 @@ b0:
   v55 = const 5
   v56 = retag v55 fixnum
   v57 = const 40
-  v58 = const 120
+  v58 = const 122
   v59 = const class [0, 1, 2]
   v127 = const nil
   v128 = const nil

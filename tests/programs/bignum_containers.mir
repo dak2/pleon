@@ -327,7 +327,7 @@ b39(v255: Ptr):
   jump b44
 b40:
   v256 = exc.class
-  v257 = const 165
+  v257 = const 167
   v258 = const 1
   v259 = isub.wrap v256, v257
   v260 = icmp.ult v259, v258
@@ -448,7 +448,7 @@ b62(v329: I8):
   v331 = box.int v330 fixnum
   call.runtime puts_int_tagged(v331)
   v332 = const 24
-  v333 = const 24
+  v333 = const 26
   v334 = const class [0]
   v335 = call.runtime alloc(v332, v333, v334)
   site.set s2
@@ -633,7 +633,7 @@ b97(v446: Tagged):
   jump b105
 b98:
   v447 = exc.class
-  v448 = const 171
+  v448 = const 173
   v449 = const 2
   v450 = isub.wrap v447, v448
   v451 = icmp.ult v450, v449
@@ -917,7 +917,7 @@ b144:
   v652 = call.runtime inspect_obj(v620)
   call.runtime puts_str(v652)
   v653 = const 16
-  v654 = const 25
+  v654 = const 27
   v655 = const class []
   v656 = call.runtime alloc(v653, v654, v655)
   site.set s9

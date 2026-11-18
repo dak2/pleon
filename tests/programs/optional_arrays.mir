@@ -796,7 +796,7 @@ b141(v489: Tagged):
   v490 = const 3
   v491 = retag v490 fixnum
   v492 = const 24
-  v493 = const 96
+  v493 = const 98
   v494 = const class [0]
   v495 = call.runtime alloc(v492, v493, v494)
   site.set s7
@@ -804,7 +804,7 @@ b141(v489: Tagged):
   v496 = const 5
   v497 = retag v496 fixnum
   v498 = const 24
-  v499 = const 96
+  v499 = const 98
   v500 = const class [0]
   v501 = call.runtime alloc(v498, v499, v500)
   call f8(v501, v497)

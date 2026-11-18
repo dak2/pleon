@@ -494,7 +494,7 @@ b71:
   array.init v361, 1, v356
   array.init v361, 2, v358
   v362 = const 24
-  v363 = const 121
+  v363 = const 123
   v364 = const class [0]
   v365 = call.runtime alloc(v362, v363, v364)
   site.set s4

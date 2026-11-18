@@ -53,9 +53,7 @@ b4:
   v42 = icmp.ne v40, v41
   jump b5(v37, v42)
 b5(v28: Tagged, v29: I8):
-  v43 = call.runtime hash_insert(v2, v12)
-  v44 = hash.entry v2, v43
-  entry.setvalue v44, v28
+  entry.setvalue v17, v28
   ret
 s0: tests/programs/bt_hash_op_write.rb:2 Hash#[] < tests/programs/bt_hash_op_write.rb:2 <main>
 }

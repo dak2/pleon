@@ -142,7 +142,7 @@ b22:
   v102 = box.int v101 fixnum
   call.runtime puts_int_tagged(v102)
   v103 = const 24
-  v104 = const 129
+  v104 = const 131
   v105 = const class [0]
   v106 = call.runtime alloc(v103, v104, v105)
   site.set s2
@@ -452,7 +452,7 @@ b4:
   v18 = const "negative"
   v20 = const 1
   v21 = const 40
-  v22 = const 157
+  v22 = const 159
   v23 = const class [0, 1, 2]
   v24 = call.runtime alloc(v21, v22, v23)
   ivar.set v24, 16, v18
@@ -576,7 +576,7 @@ b0(v0: Ptr, v1: Tagged, v2: Tagged, v3: Tagged):
 fn sr_alias {
 b0:
   v0 = const 32
-  v1 = const 130
+  v1 = const 132
   v2 = const class [0, 1]
   v12 = const nil
   v13 = const nil
@@ -662,7 +662,7 @@ b5:
   jump b6(v43, v48)
 b6(v34: Tagged, v35: I8):
   v49 = const 24
-  v50 = const 131
+  v50 = const 133
   v51 = const class [0]
   v56 = const nil
   site.set s0
@@ -682,7 +682,7 @@ b0(v0: Tagged):
   v1 = const 5
   v2 = retag v1 fixnum
   v3 = const 32
-  v4 = const 122
+  v4 = const 124
   v5 = const class [0, 1]
   v73 = const nil
   v74 = const nil
@@ -725,7 +725,7 @@ b6(v18: Tagged, v19: I8):
   v32 = const 5
   v33 = retag v32 fixnum
   v34 = const 32
-  v35 = const 122
+  v35 = const 124
   v36 = const class [0, 1]
   v75 = const nil
   v76 = const nil
@@ -796,7 +796,7 @@ s1: tests/programs/scalar_replace.rb:89 Object#sr_local
 fn sr_accessor {
 b0(v0: Tagged):
   v1 = const 24
-  v2 = const 123
+  v2 = const 125
   v3 = const class [0]
   v60 = const nil
   site.set s0
@@ -904,7 +904,7 @@ b2:
   jump b3(v20, v25)
 b3(v11: Tagged, v12: I8):
   v26 = const 32
-  v27 = const 122
+  v27 = const 124
   v28 = const class [0, 1]
   v29 = call.runtime alloc(v26, v27, v28)
   site.set s0
@@ -926,7 +926,7 @@ b0(v0: Ptr, v1: Tagged):
   v2 = const 1
   v3 = retag v2 fixnum
   v4 = const 32
-  v5 = const 122
+  v5 = const 124
   v6 = const class [0, 1]
   v7 = call.runtime alloc(v4, v5, v6)
   site.set s0
@@ -976,7 +976,7 @@ b2:
   jump b3(v21, v26)
 b3(v10: Tagged, v11: I8):
   v27 = const 32
-  v28 = const 122
+  v28 = const 124
   v29 = const class [0, 1]
   v30 = call.runtime alloc(v27, v28, v29)
   site.set s0
@@ -1000,7 +1000,7 @@ b0(v0: Tagged):
   v5 = const 11
   v6 = retag v5 fixnum
   v7 = const 32
-  v8 = const 122
+  v8 = const 124
   v9 = const class [0, 1]
   v10 = call.runtime alloc(v7, v8, v9)
   site.set s0
@@ -1135,7 +1135,7 @@ b0(v0: Tagged):
   v1 = const 15
   v2 = retag v1 fixnum
   v3 = const 32
-  v4 = const 122
+  v4 = const 124
   v5 = const class [0, 1]
   v6 = call.runtime alloc(v3, v4, v5)
   site.set s0
@@ -1181,7 +1181,7 @@ b4:
   v13 = const 3
   v14 = retag v13 fixnum
   v15 = const 32
-  v16 = const 122
+  v16 = const 124
   v17 = const class [0, 1]
   v18 = call.runtime alloc(v15, v16, v17)
   site.set s0
@@ -1218,7 +1218,7 @@ s0: tests/programs/scalar_replace.rb:135 Object#sr_union
 fn sr_tags {
 b0(v0: Tagged):
   v1 = const 32
-  v2 = const 124
+  v2 = const 126
   v3 = const class [0, 1]
   v70 = const nil
   v71 = const nil
@@ -1261,7 +1261,7 @@ b5:
   jump b6(v25, v30)
 b6(v16: Tagged, v17: I8):
   v31 = const 32
-  v32 = const 124
+  v32 = const 126
   v33 = const class [0, 1]
   v74 = const nil
   v75 = const nil
@@ -1317,7 +1317,7 @@ s1: tests/programs/scalar_replace.rb:141 Object#sr_tags
 fn sr_checked {
 b0(v0: Tagged):
   v1 = const 24
-  v2 = const 125
+  v2 = const 127
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -1331,7 +1331,7 @@ b2:
   jump b8(v6)
 b3:
   v7 = exc.class
-  v8 = const 157
+  v8 = const 159
   v9 = const 2
   v10 = isub.wrap v7, v8
   v11 = icmp.ult v10, v9
@@ -1356,7 +1356,7 @@ s0: tests/programs/scalar_replace.rb:146 Object#sr_checked
 fn sr_override {
 b0(v0: Tagged):
   v1 = const 24
-  v2 = const 127
+  v2 = const 129
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -1366,7 +1366,7 @@ b1:
   jump b3
 b2:
   v7 = const 24
-  v8 = const 128
+  v8 = const 130
   v9 = const class [0]
   v65 = const nil
   site.set s1
@@ -1461,7 +1461,7 @@ b0(v0: Tagged):
   v1 = const 5
   v2 = retag v1 fixnum
   v3 = const 32
-  v4 = const 122
+  v4 = const 124
   v5 = const class [0, 1]
   v35 = const nil
   v36 = const nil
@@ -1512,7 +1512,7 @@ s0: tests/programs/scalar_replace.rb:160 Object#sr_unused
 fn sr_branch_write {
 b0(v0: Tagged):
   v1 = const 24
-  v2 = const 123
+  v2 = const 125
   v3 = const class [0]
   v97 = const nil
   site.set s0
@@ -1657,7 +1657,7 @@ b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
   v3 = const 24
-  v4 = const 123
+  v4 = const 125
   v5 = const class [0]
   v76 = const nil
   site.set s0
@@ -1762,7 +1762,7 @@ s0: tests/programs/scalar_replace.rb:176 Object#sr_loop_write
 fn sr_early_write {
 b0(v0: Tagged):
   v1 = const 24
-  v2 = const 123
+  v2 = const 125
   v3 = const class [0]
   v57 = const nil
   site.set s0
@@ -1869,7 +1869,7 @@ b4(v14: I8, v101: I8):
   br v14, b5, b6
 b5:
   v21 = const 24
-  v22 = const 123
+  v22 = const 125
   v23 = const class [0]
   v100 = const nil
   site.set s0

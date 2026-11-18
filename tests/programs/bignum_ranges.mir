@@ -2029,7 +2029,7 @@ b290:
   unreachable
 b291:
   v1537 = exc.class
-  v1538 = const 157
+  v1538 = const 159
   v1539 = const 2
   v1540 = isub.wrap v1537, v1538
   v1541 = icmp.ult v1540, v1539

@@ -2,7 +2,7 @@ fn main {
 b0:
   v0 = const :"red"
   v1 = const 24
-  v2 = const 111
+  v2 = const 113
   v3 = const class [0]
   v4 = call.runtime alloc(v1, v2, v3)
   site.set s0
@@ -39,7 +39,7 @@ b5:
   site.set s1
   v26 = call f3(v9)
   v27 = const 24
-  v28 = const 111
+  v28 = const 113
   v29 = const class [0]
   v30 = call.runtime alloc(v27, v28, v29)
   call f2(v30, v26)

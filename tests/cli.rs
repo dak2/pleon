@@ -112,9 +112,11 @@ fn every_expected_file_has_a_source() {
 
 // Not compared past stdout: these raise where Ruby goes on, since an index
 // out of bounds raises instead of giving or padding with nil, and a nil
-// where RBS says Integer raises instead of flowing on.
-const DIVERGES: [&str; 12] = [
+// where RBS says Integer raises instead of flowing on. Also the NoMethodError
+// whose report Ruby follows with the source line and a caret.
+const DIVERGES: [&str; 13] = [
     "array_set_pad",
+    "array_update_missing",
     "bt_hash_op_write",
     "bt_index_op_write",
     "element_bit_op",
@@ -636,6 +638,16 @@ fn array_header_cache_rewrites_loop_accesses() {
     }
     let body = mir_fn(&mir, "_PLEONObject.I.hc_nil");
     assert!(body.contains(" nil_safe"), "{body}");
+}
+
+#[test]
+fn array_update_reads_back_the_element_it_wrote_without_loading_it() {
+    let mir = promote_mir("array_update", "main");
+    for name in ["au_bump", "au_min"] {
+        let body = mir_fn(&mir, &format!("_PLEONObject.I.{name}"));
+        let gets = body.lines().filter(|l| l.contains("= array.get "));
+        assert_eq!(gets.count(), 1, "{name}: {body}");
+    }
 }
 
 fn fixnum_gets(mir: &str, name: &str) -> usize {

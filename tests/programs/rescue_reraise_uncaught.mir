@@ -24,7 +24,7 @@ b0(v0: Tagged):
   v4 = call.runtime strbuf_finish(v3)
   v5 = const 1
   v6 = const 40
-  v7 = const 157
+  v7 = const 159
   v8 = const class [0, 1, 2]
   v9 = call.runtime alloc(v6, v7, v8)
   ivar.set v9, 16, v4
@@ -51,7 +51,7 @@ b2:
   jump b11
 b3:
   v2 = exc.class
-  v3 = const 157
+  v3 = const 159
   v4 = const 2
   v5 = isub.wrap v2, v3
   v6 = icmp.ult v5, v4

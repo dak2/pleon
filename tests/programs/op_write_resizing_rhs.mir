@@ -199,103 +199,41 @@ b22:
   v140 = icmp.ne v138, v139
   jump b23(v135, v140)
 b23(v126: Tagged, v127: I8):
-  v141 = array.len v111
-  v142 = icmp.ult v114, v141
-  br v142, b24, b25
-b24:
-  array.set v111, v114, v126
-  jump b32
-b25:
-  v143 = icmp.eq v114, v141
-  jump b27
-b26:
-  array.push v111, v126
-  jump b31
-b27:
-  v144 = const 0
-  v145 = icmp.slt v114, v144
-  jump b28
-b28:
-  v146 = iadd.nsw v114, v141
-  v147 = icmp.ult v146, v141
-  br v147, b30, b29
-b29:
-  v148 = const 0
-  v149 = const s7
-  v150 = call.runtime array_slot(v111, v114, v148, v149)
-  slot.set v150, v126
-  jump b31
-b30:
-  array.set v111, v146, v126
-  jump b31
-b31:
-  jump b32
-b32:
-  v151 = const 1
-  v152 = retag v151 fixnum
+  array.set v111, v115, v126
+  v141 = const 1
+  v142 = retag v141 fixnum
+  v143 = const 0
+  v144 = array.index v111, v143 at s7
+  v145 = array.get v111, v144
+  v146 = const 3
+  v147 = retag v146 fixnum
+  v148 = const 1
+  v149 = retag v145
+  v150 = iand v149, v148
+  v151 = retag v147
+  v152 = iand v151, v150
   v153 = const 0
-  v154 = array.index v111, v153 at s8
-  v155 = array.get v111, v154
-  v156 = const 3
-  v157 = retag v156 fixnum
-  v158 = const 1
-  v159 = retag v155
-  v160 = iand v159, v158
-  v161 = retag v157
-  v162 = iand v161, v160
-  v163 = const 0
-  v164 = icmp.ne v162, v163
-  br v164, b33, b34
-b33:
-  v167 = retag v155
-  v168 = retag v157
-  v169 = const 1
-  v170 = ixor v168, v169
-  v171 = iadd.ovf v167, v170 else b34
-  v172 = retag v171
-  v173 = const true
-  jump b35(v172, v173)
-b34:
-  v174 = call.runtime int_add(v155, v157)
-  v175 = const 1
-  v176 = retag v174
-  v177 = iand v176, v175
-  v178 = const 0
-  v179 = icmp.ne v177, v178
-  jump b35(v174, v179)
-b35(v165: Tagged, v166: I8):
-  v180 = array.len v111
-  v181 = icmp.ult v153, v180
-  br v181, b36, b37
-b36:
-  array.set v111, v153, v165
-  jump b44
-b37:
-  v182 = icmp.eq v153, v180
-  br v182, b38, b39
-b38:
-  array.push v111, v165
-  jump b43
-b39:
-  v183 = const 0
-  v184 = icmp.slt v153, v183
-  jump b41
-b40:
-  v185 = iadd.nsw v153, v180
-  v186 = icmp.ult v185, v180
-  br v186, b42, b41
-b41:
-  v187 = const 0
-  v188 = const s9
-  v189 = call.runtime array_slot(v111, v153, v187, v188)
-  slot.set v189, v165
-  jump b43
-b42:
-  array.set v111, v185, v165
-  jump b43
-b43:
-  jump b44
-b44:
+  v154 = icmp.ne v152, v153
+  br v154, b24, b25
+b24:
+  v157 = retag v145
+  v158 = retag v147
+  v159 = const 1
+  v160 = ixor v158, v159
+  v161 = iadd.ovf v157, v160 else b25
+  v162 = retag v161
+  v163 = const true
+  jump b26(v162, v163)
+b25:
+  v164 = call.runtime int_add(v145, v147)
+  v165 = const 1
+  v166 = retag v164
+  v167 = iand v166, v165
+  v168 = const 0
+  v169 = icmp.ne v167, v168
+  jump b26(v164, v169)
+b26(v155: Tagged, v156: I8):
+  array.set v111, v144, v155
   call.runtime puts_array(v111)
   ret
 s0: tests/programs/op_write_resizing_rhs.rb:16 Hash#[] < tests/programs/op_write_resizing_rhs.rb:16 <main>
@@ -305,9 +243,7 @@ s3: tests/programs/op_write_resizing_rhs.rb:21 Array#[] < tests/programs/op_writ
 s4: tests/programs/op_write_resizing_rhs.rb:21 <main>
 s5: tests/programs/op_write_resizing_rhs.rb:21 Integer#+ < tests/programs/op_write_resizing_rhs.rb:21 <main>
 s6: tests/programs/op_write_resizing_rhs.rb:24 Array#[] < tests/programs/op_write_resizing_rhs.rb:24 <main>
-s7: tests/programs/op_write_resizing_rhs.rb:24 Integer#+ < tests/programs/op_write_resizing_rhs.rb:24 <main>
-s8: tests/programs/op_write_resizing_rhs.rb:25 Array#[] < tests/programs/op_write_resizing_rhs.rb:25 <main>
-s9: tests/programs/op_write_resizing_rhs.rb:25 Integer#+ < tests/programs/op_write_resizing_rhs.rb:25 <main>
+s7: tests/programs/op_write_resizing_rhs.rb:25 Array#[] < tests/programs/op_write_resizing_rhs.rb:25 <main>
 }
 fn grow {
 b0(v0: Ptr):
