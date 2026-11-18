@@ -262,10 +262,10 @@ b4:
   v37 = retag v2
   v38 = retag v28
   v39 = icmp.eq v37, v38
-  jump b34
+  jump b36
 b5:
   v40 = call.runtime int_eq(v2, v28)
-  jump b35
+  jump b37
 b6:
   unreachable
 b7:
@@ -365,10 +365,10 @@ b18:
   v118 = retag v1
   v119 = retag v109
   v120 = icmp.eq v118, v119
-  jump b36
+  jump b38
 b19:
   v121 = call.runtime int_eq(v1, v109)
-  jump b37
+  jump b39
 b20:
   unreachable
 b21:
@@ -433,7 +433,8 @@ b30(v159: I64):
   br v166, b31(v159), b32
 b31(v167: I64):
   v175 = array.get v0, v167
-  ret v175
+  v176 = is.hole v175
+  br v176, b34, b35
 b32:
   v168 = const 0
   v169 = isub.wrap v168, v165
@@ -447,12 +448,20 @@ b33:
   call.runtime raise_kind(v172, v173, v174)
   unreachable
 b34:
-  br v39, b7, b8
+  v177 = const 12
+  v178 = const "`sci_cell` must return Integer, got nil"
+  v179 = const s2
+  call.runtime raise_kind(v177, v178, v179)
+  unreachable
 b35:
-  br v40, b7, b8
+  ret v175
 b36:
-  br v120, b7, b21
+  br v39, b7, b8
 b37:
+  br v40, b7, b8
+b38:
+  br v120, b7, b21
+b39:
   br v121, b7, b21
 s0: tests/programs/slow_copies_inlined.rb:2 Integer#% < tests/programs/slow_copies_inlined.rb:2 Object#sci_cell
 s1: tests/programs/slow_copies_inlined.rb:2 Array#[] < tests/programs/slow_copies_inlined.rb:2 Object#sci_cell

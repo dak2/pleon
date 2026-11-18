@@ -228,7 +228,8 @@ impl MethodId {
     }
 
     // Not raising anything CRuby would, nor running code that could: what a
-    // `rescue` clause may call without making `$!` observable.
+    // `rescue` clause may call without making `$!` observable. Not `each`,
+    // `map` and the like: a hole in the receiver raises TypeError.
     pub fn quiet(self) -> bool {
         use MethodId as M;
         matches!(
@@ -262,10 +263,6 @@ impl MethodId {
                 | M::ARRAY_EMPTY
                 | M::INTEGER_TIMES
                 | M::INTEGER_UPTO
-                | M::ARRAY_EACH
-                | M::ARRAY_EACH_WITH_INDEX
-                | M::ARRAY_MAP
-                | M::ARRAY_SELECT
                 | M::NIL_P
                 | M::IS_A
                 | M::ARRAY_FIRST

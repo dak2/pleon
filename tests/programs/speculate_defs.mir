@@ -53,10 +53,10 @@ b1:
   v14 = retag v3
   v15 = retag v5
   v16 = icmp.eq v14, v15
-  jump b18
+  jump b20
 b2:
   v17 = call.runtime int_eq(v3, v5)
-  jump b19
+  jump b21
 b3:
   unreachable
 b4:
@@ -104,16 +104,8 @@ b11(v39: I64):
   br v46, b12(v39), b13
 b12(v47: I64):
   v55 = array.get v0, v47
-  v56 = const 3
-  v57 = retag v56 fixnum
-  v58 = const 1
-  v59 = retag v55
-  v60 = iand v59, v58
-  v61 = retag v57
-  v62 = iand v61, v60
-  v63 = const 0
-  v64 = icmp.ne v62, v63
-  br v64, b15, b16
+  v56 = is.hole v55
+  br v56, b15, b16
 b13:
   v48 = const 0
   v49 = isub.wrap v48, v45
@@ -127,32 +119,49 @@ b14:
   call.runtime raise_kind(v52, v53, v54)
   unreachable
 b15:
-  v67 = retag v55
-  v68 = retag v57
-  v69 = const 1
-  v70 = ixor v68, v69
-  v71 = iadd.ovf v67, v70 else b16
-  v72 = retag v71
-  v73 = const true
-  jump b20
-b16:
-  v74 = call.runtime int_add(v55, v57)
-  v75 = const 1
-  v76 = retag v74
-  v77 = iand v76, v75
-  v78 = const 0
-  v79 = icmp.ne v77, v78
-  jump b21
-b17:
+  v57 = const 11
+  v58 = const "undefined method '+' for nil"
+  v59 = const s2
+  call.runtime raise_kind(v57, v58, v59)
   unreachable
+b16:
+  v60 = const 3
+  v61 = retag v60 fixnum
+  v62 = const 1
+  v63 = retag v55
+  v64 = iand v63, v62
+  v65 = retag v61
+  v66 = iand v65, v64
+  v67 = const 0
+  v68 = icmp.ne v66, v67
+  br v68, b17, b18
+b17:
+  v71 = retag v55
+  v72 = retag v61
+  v73 = const 1
+  v74 = ixor v72, v73
+  v75 = iadd.ovf v71, v74 else b18
+  v76 = retag v75
+  v77 = const true
+  jump b22
 b18:
-  jump b5
+  v78 = call.runtime int_add(v55, v61)
+  v79 = const 1
+  v80 = retag v78
+  v81 = iand v80, v79
+  v82 = const 0
+  v83 = icmp.ne v81, v82
+  jump b23
 b19:
-  jump b5
+  unreachable
 b20:
-  ret v72
+  jump b5
 b21:
-  ret v74
+  jump b5
+b22:
+  ret v76
+b23:
+  ret v78
 s0: tests/programs/speculate_defs.rb:2 Integer#% < tests/programs/speculate_defs.rb:2 Object#sd_next
 s1: tests/programs/speculate_defs.rb:2 Array#[] < tests/programs/speculate_defs.rb:2 Object#sd_next
 s2: tests/programs/speculate_defs.rb:2 Object#sd_next

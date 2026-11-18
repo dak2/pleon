@@ -24,13 +24,20 @@ b3(v12: I64):
   br v13, b4, b5
 b4:
   v14 = array.get v4, v12
-  jump b6(v14)
+  v15 = is.hole v14
+  br v15, b6, b7
 b5:
-  v15 = const s0
-  call.runtime index_error(v7, v8, v15)
+  v17 = const s0
+  call.runtime index_error(v7, v8, v17)
   unreachable
-b6(v16: F64):
-  call.runtime puts_f64(v16)
+b6:
+  v16 = const s0
+  call.runtime hole_error(v7, v16)
+  unreachable
+b7:
+  jump b8(v14)
+b8(v18: F64):
+  call.runtime puts_f64(v18)
   ret
 s0: tests/programs/float_array_negative_bounds.rb:2 Array#[] < tests/programs/float_array_negative_bounds.rb:2 <main>
 }

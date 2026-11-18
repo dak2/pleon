@@ -7,7 +7,7 @@ b0:
 b1:
   jump b3
 b2:
-  jump b36
+  jump b43
 b3:
   v1 = exc.class
   v2 = const 145
@@ -33,7 +33,7 @@ b8:
   v11 = const "undefined method '[]' for nil"
   v12 = const s1
   call.runtime raise_kind(v10, v11, v12)
-  jump b35
+  jump b42
 b9:
   v13 = const 1
   v14 = retag v13 fixnum
@@ -54,103 +54,124 @@ b13(v20: I64):
   br v21, b14, b15
 b14:
   v22 = array.get v8, v20
-  jump b16(v22)
+  v23 = is.hole v22
+  br v23, b16, b17
 b15:
-  v23 = const nil
-  jump b16(v23)
-b16(v24: Ptr):
-  v25 = box.ptr v24
-  call.runtime puts_tagged(v25)
-  v26 = call.runtime exc_backtrace(v6)
-  v27 = isnil v26
-  br v27, b17, b18
+  v25 = const nil
+  jump b18(v25)
+b16:
+  v24 = const nil
+  jump b18(v24)
 b17:
-  v28 = const 11
-  v29 = const "undefined method '[]' for nil"
-  v30 = const s2
-  call.runtime raise_kind(v28, v29, v30)
-  jump b35
-b18:
-  v31 = const 3
-  v32 = retag v31 fixnum
-  v33 = const 1
-  v34 = array.len v26
-  v35 = const 0
-  v36 = icmp.slt v33, v35
-  jump b21
+  jump b18(v22)
+b18(v26: Ptr):
+  v27 = box.ptr v26
+  call.runtime puts_tagged(v27)
+  v28 = call.runtime exc_backtrace(v6)
+  v29 = isnil v28
+  br v29, b19, b20
 b19:
-  unreachable
+  v30 = const 11
+  v31 = const "undefined method '[]' for nil"
+  v32 = const s2
+  call.runtime raise_kind(v30, v31, v32)
+  jump b42
 b20:
-  v37 = iadd.nsw v33, v34
-  jump b22(v37)
+  v33 = const 3
+  v34 = retag v33 fixnum
+  v35 = const 1
+  v36 = array.len v28
+  v37 = const 0
+  v38 = icmp.slt v35, v37
+  jump b23
 b21:
-  jump b22(v33)
-b22(v38: I64):
-  v39 = icmp.ult v38, v34
-  br v39, b23, b24
-b23:
-  v40 = array.get v26, v38
-  jump b25(v40)
-b24:
-  v41 = const nil
-  jump b25(v41)
-b25(v42: Ptr):
-  v43 = box.ptr v42
-  call.runtime puts_tagged(v43)
-  v44 = call.runtime exc_backtrace(v6)
-  v45 = isnil v44
-  br v45, b26, b27
-b26:
-  v46 = const 11
-  v47 = const "undefined method 'each' for nil"
-  v48 = const s3
-  call.runtime raise_kind(v46, v47, v48)
-  jump b35
-b27:
-  v49 = const 0
-  jump b29(v49)
-b28:
   unreachable
-b29(v50: I64):
-  v51 = array.len v44
-  v52 = icmp.slt v50, v51
-  br v52, b30, b31
+b22:
+  v39 = iadd.nsw v35, v36
+  jump b24(v39)
+b23:
+  jump b24(v35)
+b24(v40: I64):
+  v41 = icmp.ult v40, v36
+  br v41, b25, b26
+b25:
+  v42 = array.get v28, v40
+  v43 = is.hole v42
+  br v43, b27, b28
+b26:
+  v45 = const nil
+  jump b29(v45)
+b27:
+  v44 = const nil
+  jump b29(v44)
+b28:
+  jump b29(v42)
+b29(v46: Ptr):
+  v47 = box.ptr v46
+  call.runtime puts_tagged(v47)
+  v48 = call.runtime exc_backtrace(v6)
+  v49 = isnil v48
+  br v49, b30, b31
 b30:
-  v53 = array.get v44, v50
-  v54 = call.runtime str_length(v53)
-  v55 = box.int v54 fixnum
-  v56 = const 1
-  v57 = retag v56 fixnum
-  v58 = const 1
-  v59 = retag v55
-  v60 = iand v59, v58
-  v61 = retag v57
-  v62 = iand v61, v60
-  v63 = const 0
-  v64 = icmp.ne v62, v63
-  jump b32
+  v50 = const 11
+  v51 = const "undefined method 'each' for nil"
+  v52 = const s3
+  call.runtime raise_kind(v50, v51, v52)
+  jump b42
 b31:
-  call.runtime errinfo_set(v7)
-  jump b36
+  v53 = const 0
+  jump b33(v53)
 b32:
-  v66 = retag v55
-  v67 = retag v57
-  v68 = icmp.sgt v66, v67
-  jump b34(v68)
-b33:
-  v69 = call.runtime int_cmp(v55, v57)
-  v70 = const 0
-  v71 = icmp.sgt v69, v70
-  jump b34(v71)
-b34(v65: I8):
-  call.runtime puts_bool(v65)
-  v72 = const 1
-  v73 = iadd.nsw v50, v72 nuw
-  jump b29(v73)
+  unreachable
+b33(v54: I64):
+  v55 = array.len v48
+  v56 = icmp.slt v54, v55
+  br v56, b34, b35
+b34:
+  v57 = array.get v48, v54
+  v58 = is.hole v57
+  br v58, b36, b38
 b35:
   call.runtime errinfo_set(v7)
-  jump b6
+  jump b43
 b36:
+  v59 = const s3
+  call.runtime hole_error(v54, v59)
+  jump b42
+b37:
+  unreachable
+b38:
+  v60 = call.runtime str_length(v57)
+  v61 = box.int v60 fixnum
+  v62 = const 1
+  v63 = retag v62 fixnum
+  v64 = const 1
+  v65 = retag v61
+  v66 = iand v65, v64
+  v67 = retag v63
+  v68 = iand v67, v66
+  v69 = const 0
+  v70 = icmp.ne v68, v69
+  jump b39
+b39:
+  v72 = retag v61
+  v73 = retag v63
+  v74 = icmp.sgt v72, v73
+  jump b41(v74)
+b40:
+  v75 = call.runtime int_cmp(v61, v63)
+  v76 = const 0
+  v77 = icmp.sgt v75, v76
+  jump b41(v77)
+b41(v71: I8):
+  call.runtime puts_bool(v71)
+  v78 = const 1
+  v79 = iadd.nsw v54, v78 nuw
+  jump b33(v79)
+b42:
+  call.runtime errinfo_set(v7)
+  jump b6
+b43:
   ret
 s0: tests/programs/backtrace_index.rb:6 <main>
 s1: tests/programs/backtrace_index.rb:8 Array#[] < tests/programs/backtrace_index.rb:8 <main>

@@ -265,7 +265,9 @@ pub(super) fn fixnum_test(
 }
 
 // Not an array passed to another function: a callee may store a Bignum.
-fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
+type FixArrays = (FxHashSet<Value>, Vec<(Value, u32, Value)>, FxHashSet<Value>);
+
+fn fixnum_arrays(f: &Function) -> FixArrays {
     let news: Vec<(Value, Value)> = (f.blocks.iter())
         .flat_map(|b| &b.insts)
         .filter_map(|i| match *i {
@@ -278,7 +280,7 @@ fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
         })
         .collect();
     if news.is_empty() {
-        return (FxHashSet::default(), Vec::new());
+        return Default::default();
     }
     let mut consts: FxHashMap<Value, i64> = FxHashMap::default();
     let mut via: FxHashMap<Value, Value> = FxHashMap::default();
@@ -307,13 +309,23 @@ fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
         .map(|&(d, _)| d)
         .collect();
     if cands.is_empty() {
-        return (cands, Vec::new());
+        return Default::default();
     }
     let owner = |v: Value| via.get(&v).copied().unwrap_or(v);
     let mut stores = Vec::new();
     let mut escaped = Vec::new();
+    let mut slotted = FxHashSet::default();
     for (b, block) in f.blocks.iter().enumerate() {
         for inst in &block.insts {
+            if let Inst::CallRuntime {
+                func: RuntimeFn::ArraySlot,
+                ref args,
+                ..
+            } = *inst
+                && let Some(&arr) = args.first()
+            {
+                slotted.insert(owner(arr));
+            }
             let (held, stored): (SmallVec<[Value; 2]>, Option<(Value, Value)>) = match *inst {
                 Inst::ArrayLen { arr, .. }
                 | Inst::ArrayGet { arr, .. }
@@ -355,7 +367,7 @@ fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
             }
             let handoff = match inst {
                 Inst::Jump { target, .. } => f.handoff_blocks.contains(target),
-                Inst::CallStatic { func, .. } => f.handoff == Some(*func),
+                Inst::CallStatic { func, .. } => f.handoff == Some(*func) || f.holes == Some(*func),
                 _ => false,
             };
             for u in inst.uses() {
@@ -368,7 +380,11 @@ fn fixnum_arrays(f: &Function) -> (FxHashSet<Value>, Vec<(Value, u32, Value)>) {
     for arr in escaped {
         cands.remove(&arr);
     }
-    (cands, stores)
+    let holeless = (cands.iter())
+        .filter(|a| !slotted.contains(a))
+        .copied()
+        .collect();
+    (cands, stores, holeless)
 }
 
 struct Analysis<'f> {
@@ -384,6 +400,7 @@ struct Analysis<'f> {
     fixed: FxHashMap<Value, Vec<u32>>,
     foldable: FxHashSet<Value>,
     fix_arrays: FxHashSet<Value>,
+    holeless: FxHashSet<Value>,
     thresholds: Vec<i64>,
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
@@ -694,6 +711,7 @@ impl Analysis<'_> {
                 to: Boxed::Int,
                 ..
             } => any(at(val)),
+            Inst::IsHole { dst, .. } if self.holeless.contains(&dst) => any(Range::new(0, 0)),
             Inst::ArrayGet { arr, .. } | Inst::ArrayFetch { arr, .. }
                 if self.fix_arrays.contains(&arr) =>
             {
@@ -1343,7 +1361,32 @@ impl Function {
                 .filter_map(|i| Some((i.dst()?, i)))
                 .collect(),
         };
-        let (fix_arrays, stores) = fixnum_arrays(self);
+        let (fix_arrays, stores, holeless_arrays) = fixnum_arrays(self);
+        let holeless: FxHashSet<Value> = match holeless_arrays.is_empty() {
+            true => FxHashSet::default(),
+            false => {
+                let loads: FxHashMap<Value, Value> = (self.blocks.iter())
+                    .flat_map(|b| &b.insts)
+                    .filter_map(|i| match *i {
+                        Inst::ArrayGet { dst, arr, .. } | Inst::ArrayFetch { dst, arr, .. } => {
+                            Some((dst, arr))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                (self.blocks.iter())
+                    .flat_map(|b| &b.insts)
+                    .filter_map(|i| match *i {
+                        Inst::IsHole { dst, val }
+                            if loads.get(&val).is_some_and(|a| holeless_arrays.contains(a)) =>
+                        {
+                            Some(dst)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            }
+        };
         let mut foldable: FxHashSet<Value> = FxHashSet::default();
         let mut ands = Vec::new();
         let mut fixed: FxHashMap<Value, Vec<u32>> = FxHashMap::default();
@@ -1507,6 +1550,7 @@ impl Function {
             fixed,
             foldable,
             fix_arrays,
+            holeless,
             thresholds,
             bytes,
             order,

@@ -13,84 +13,107 @@ b0:
   v8 = retag v7 fixnum
   v9 = const 0
   v10 = array.fetch v6, v9 at s0 fixnum
-  v11 = const 3
-  v12 = retag v11 fixnum
-  v13 = const 1
-  v14 = array.len v6
-  v15 = icmp.ult v13, v14
-  br v15, b1(v13), b2
-b1(v16: I64):
-  v24 = array.get v6, v16 fixnum
-  v25 = const 1
-  v26 = retag v10
-  v27 = const 1
-  v28 = retag v24
-  v29 = const 1
-  v30 = const 0
-  v31 = icmp.ne v29, v30
-  jump b4
-b2:
-  v17 = const 0
-  v18 = isub.wrap v17, v14
-  v19 = isub.wrap v13, v18
-  v20 = icmp.ult v19, v14
-  br v20, b1(v19), b3
-b3:
-  v21 = const 12
-  v22 = const "nil can't be coerced into Integer"
-  v23 = const s1
-  call.runtime raise_kind(v21, v22, v23)
+  v11 = is.hole v10
+  jump b2
+b1:
+  v12 = const s0
+  call.runtime hole_error(v9, v12)
   unreachable
-b4:
-  v34 = retag v10
-  v35 = retag v24
-  v36 = ior v34, v35
-  v37 = retag v36 fixnum
-  v38 = const true
-  jump b6(v37, v38)
-b5:
-  v39 = const 1
-  v40 = call.runtime int_bits(v10, v24, v39)
-  v41 = const 1
-  v42 = retag v40
-  v43 = iand v42, v41
-  v44 = const 0
-  v45 = icmp.ne v43, v44
-  jump b6(v40, v45)
-b6(v32: Tagged, v33: I8):
-  call.runtime puts_int_tagged(v32)
-  v46 = const 5
-  v47 = retag v46 fixnum
-  v48 = const 2
-  v49 = array.fetch v6, v48 at s2 fixnum
-  v50 = const 3
-  v51 = retag v50 fixnum
-  v52 = const 1
-  v53 = retag v49
-  v54 = const 1
-  v55 = retag v51
-  v56 = const 1
-  v57 = const 0
-  v58 = icmp.ne v56, v57
+b2:
+  v13 = const 3
+  v14 = retag v13 fixnum
+  v15 = const 1
+  v16 = array.len v6
+  v17 = icmp.ult v15, v16
+  br v17, b3(v15), b4
+b3(v18: I64):
+  v26 = array.get v6, v18 fixnum
+  v27 = is.hole v26
   jump b7
+b4:
+  v19 = const 0
+  v20 = isub.wrap v19, v16
+  v21 = isub.wrap v15, v20
+  v22 = icmp.ult v21, v16
+  br v22, b3(v21), b5
+b5:
+  v23 = const 12
+  v24 = const "nil can't be coerced into Integer"
+  v25 = const s1
+  call.runtime raise_kind(v23, v24, v25)
+  unreachable
+b6:
+  v28 = const 12
+  v29 = const "nil can't be coerced into Integer"
+  v30 = const s1
+  call.runtime raise_kind(v28, v29, v30)
+  unreachable
 b7:
-  v61 = retag v49
-  v62 = retag v51
-  v63 = ior v61, v62
-  v64 = retag v63 fixnum
-  v65 = const true
-  jump b9(v64, v65)
+  v31 = const 1
+  v32 = retag v10
+  v33 = const 1
+  v34 = retag v26
+  v35 = const 1
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b8
 b8:
-  v66 = const 1
-  v67 = call.runtime int_bits(v49, v51, v66)
-  v68 = const 1
-  v69 = retag v67
-  v70 = iand v69, v68
-  v71 = const 0
-  v72 = icmp.ne v70, v71
-  jump b9(v67, v72)
-b9(v59: Tagged, v60: I8):
-  call.runtime puts_int_tagged(v59)
+  v40 = retag v10
+  v41 = retag v26
+  v42 = ior v40, v41
+  v43 = retag v42 fixnum
+  v44 = const true
+  jump b10(v43, v44)
+b9:
+  v45 = const 1
+  v46 = call.runtime int_bits(v10, v26, v45)
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b10(v46, v51)
+b10(v38: Tagged, v39: I8):
+  call.runtime puts_int_tagged(v38)
+  v52 = const 5
+  v53 = retag v52 fixnum
+  v54 = const 2
+  v55 = array.fetch v6, v54 at s2 fixnum
+  v56 = is.hole v55
+  jump b12
+b11:
+  v57 = const s2
+  call.runtime hole_error(v54, v57)
+  unreachable
+b12:
+  v58 = const 3
+  v59 = retag v58 fixnum
+  v60 = const 1
+  v61 = retag v55
+  v62 = const 1
+  v63 = retag v59
+  v64 = const 1
+  v65 = const 0
+  v66 = icmp.ne v64, v65
+  jump b13
+b13:
+  v69 = retag v55
+  v70 = retag v59
+  v71 = ior v69, v70
+  v72 = retag v71 fixnum
+  v73 = const true
+  jump b15(v72, v73)
+b14:
+  v74 = const 1
+  v75 = call.runtime int_bits(v55, v59, v74)
+  v76 = const 1
+  v77 = retag v75
+  v78 = iand v77, v76
+  v79 = const 0
+  v80 = icmp.ne v78, v79
+  jump b15(v75, v80)
+b15(v67: Tagged, v68: I8):
+  call.runtime puts_int_tagged(v67)
   ret
 s0: tests/programs/element_bit_op.rb:2 Array#[] < tests/programs/element_bit_op.rb:2 <main>
 s1: tests/programs/element_bit_op.rb:2 <main>

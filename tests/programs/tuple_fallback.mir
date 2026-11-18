@@ -24,145 +24,165 @@ b1(v12: I64):
   br v14, b2, b3
 b2:
   v15 = array.get v10, v12
-  call.runtime puts_tagged(v15)
-  v16 = const 1
-  v17 = iadd.nsw v12, v16 nuw
-  jump b1(v17)
+  v16 = is.hole v15
+  br v16, b4, b5
 b3:
-  v18 = const 5
-  v19 = retag v18 fixnum
-  v20 = const 2
-  v21 = array.len v10
-  v22 = const 0
-  v23 = icmp.slt v20, v22
-  jump b5
+  v20 = const 5
+  v21 = retag v20 fixnum
+  v22 = const 2
+  v23 = array.len v10
+  v24 = const 0
+  v25 = icmp.slt v22, v24
+  jump b7
 b4:
-  v24 = iadd.nsw v20, v21
-  jump b6(v24)
+  v17 = const s1
+  call.runtime hole_error(v12, v17)
+  unreachable
 b5:
-  jump b6(v20)
-b6(v25: I64):
-  v26 = icmp.ult v25, v21
-  br v26, b7, b8
+  call.runtime puts_tagged(v15)
+  v18 = const 1
+  v19 = iadd.nsw v12, v18 nuw
+  jump b1(v19)
+b6:
+  v26 = iadd.nsw v22, v23
+  jump b8(v26)
 b7:
-  v27 = array.get v10, v25
-  jump b9(v27)
-b8:
-  v28 = const nil
-  jump b9(v28)
-b9(v29: Tagged):
-  call.runtime puts_tagged(v29)
-  v30 = const 1
-  v31 = retag v30 fixnum
-  v32 = const "z"
-  v33 = call.runtime str_lit(v32)
-  v34 = box.ptr v33
-  v35 = const 0
-  v36 = array.len v10
-  v37 = icmp.ult v35, v36
-  br v37, b10, b11
+  jump b8(v22)
+b8(v27: I64):
+  v28 = icmp.ult v27, v23
+  br v28, b9, b10
+b9:
+  v29 = array.get v10, v27
+  v30 = is.hole v29
+  br v30, b11, b12
 b10:
-  array.set v10, v35, v34
-  jump b18
+  v32 = const nil
+  jump b13(v32)
 b11:
-  v38 = icmp.eq v35, v36
-  br v38, b12, b13
+  v31 = const nil
+  jump b13(v31)
 b12:
-  array.push v10, v34
-  jump b17
-b13:
+  jump b13(v29)
+b13(v33: Tagged):
+  call.runtime puts_tagged(v33)
+  v34 = const 1
+  v35 = retag v34 fixnum
+  v36 = const "z"
+  v37 = call.runtime str_lit(v36)
+  v38 = box.ptr v37
   v39 = const 0
-  v40 = icmp.slt v35, v39
-  jump b15
+  v40 = array.len v10
+  v41 = icmp.ult v39, v40
+  br v41, b14, b15
 b14:
-  v41 = iadd.nsw v35, v36
-  v42 = icmp.ult v41, v36
-  br v42, b16, b15
+  array.set v10, v39, v38
+  jump b22
 b15:
-  v43 = const 0
-  v44 = const s1
-  v45 = call.runtime array_slot(v10, v35, v43, v44)
-  slot.set v45, v34
-  jump b17
+  v42 = icmp.eq v39, v40
+  br v42, b16, b17
 b16:
-  array.set v10, v41, v34
-  jump b17
+  array.push v10, v38
+  jump b21
 b17:
-  jump b18
+  v43 = const 0
+  v44 = icmp.slt v39, v43
+  jump b19
 b18:
-  v46 = const 1
-  v47 = retag v46 fixnum
-  v48 = const 0
-  v49 = array.len v10
-  v50 = const 0
-  v51 = icmp.slt v48, v50
-  jump b20
+  v45 = iadd.nsw v39, v40
+  v46 = icmp.ult v45, v40
+  br v46, b20, b19
 b19:
-  v52 = iadd.nsw v48, v49
-  jump b21(v52)
+  v47 = const 0
+  v48 = const s2
+  v49 = call.runtime array_slot(v10, v39, v47, v48)
+  slot.set v49, v38
+  jump b21
 b20:
-  jump b21(v48)
-b21(v53: I64):
-  v54 = icmp.ult v53, v49
-  br v54, b22, b23
+  array.set v10, v45, v38
+  jump b21
+b21:
+  jump b22
 b22:
-  v55 = array.get v10, v53
-  jump b24(v55)
+  v50 = const 1
+  v51 = retag v50 fixnum
+  v52 = const 0
+  v53 = array.len v10
+  v54 = const 0
+  v55 = icmp.slt v52, v54
+  jump b24
 b23:
-  v56 = const nil
-  jump b24(v56)
-b24(v57: Tagged):
-  call.runtime puts_tagged(v57)
-  v58 = const "a"
-  v59 = call.runtime str_lit(v58)
-  v60 = const nil
-  v61 = const "c"
-  v62 = call.runtime str_lit(v61)
-  v63 = const 3
-  v64 = const 5
-  v65 = call.runtime array_new(v63, v64)
-  array.init v65, 0, v59
-  array.init v65, 1, v60
-  array.init v65, 2, v62
-  v66 = array.len v65
-  v67 = box.int v66 fixnum
-  call.runtime puts_int_tagged(v67)
-  v68 = const 3
-  v69 = retag v68 fixnum
-  v70 = const 1
-  v71 = array.len v65
-  v72 = const 0
-  v73 = icmp.slt v70, v72
-  jump b26
-b25:
-  v74 = iadd.nsw v70, v71
-  jump b27(v74)
+  v56 = iadd.nsw v52, v53
+  jump b25(v56)
+b24:
+  jump b25(v52)
+b25(v57: I64):
+  v58 = icmp.ult v57, v53
+  br v58, b26, b27
 b26:
-  jump b27(v70)
-b27(v75: I64):
-  v76 = icmp.ult v75, v71
-  br v76, b28, b29
+  v59 = array.get v10, v57
+  v60 = is.hole v59
+  br v60, b28, b29
+b27:
+  v62 = const nil
+  jump b30(v62)
 b28:
-  v77 = array.get v65, v75
-  jump b30(v77)
+  v61 = const nil
+  jump b30(v61)
 b29:
-  v78 = const nil
-  jump b30(v78)
-b30(v79: Ptr):
-  v80 = isnil v79
-  call.runtime puts_bool(v80)
-  v81 = const 3
-  v82 = retag v81 fixnum
-  v83 = const "one"
-  v84 = call.runtime str_lit(v83)
-  v85 = tuple (v82, v84)
-  v86 = v85.0
-  v87 = v85.1
-  call.runtime puts_int_tagged(v86)
-  call.runtime puts_str(v87)
+  jump b30(v59)
+b30(v63: Tagged):
+  call.runtime puts_tagged(v63)
+  v64 = const "a"
+  v65 = call.runtime str_lit(v64)
+  v66 = const nil
+  v67 = const "c"
+  v68 = call.runtime str_lit(v67)
+  v69 = const 3
+  v70 = const 5
+  v71 = call.runtime array_new(v69, v70)
+  array.init v71, 0, v65
+  array.init v71, 1, v66
+  array.init v71, 2, v68
+  v72 = array.len v71
+  v73 = box.int v72 fixnum
+  call.runtime puts_int_tagged(v73)
+  v74 = const 3
+  v75 = retag v74 fixnum
+  v76 = const 1
+  v77 = array.len v71
+  v78 = const 0
+  v79 = icmp.slt v76, v78
+  jump b32
+b31:
+  v80 = iadd.nsw v76, v77
+  jump b33(v80)
+b32:
+  jump b33(v76)
+b33(v81: I64):
+  v82 = icmp.ult v81, v77
+  br v82, b34, b35
+b34:
+  v83 = array.get v71, v81
+  jump b36(v83)
+b35:
+  v84 = const nil
+  jump b36(v84)
+b36(v85: Ptr):
+  v86 = isnil v85
+  call.runtime puts_bool(v86)
+  v87 = const 3
+  v88 = retag v87 fixnum
+  v89 = const "one"
+  v90 = call.runtime str_lit(v89)
+  v91 = tuple (v88, v90)
+  v92 = v91.0
+  v93 = v91.1
+  call.runtime puts_int_tagged(v92)
+  call.runtime puts_str(v93)
   ret
 s0: tests/programs/tuple_fallback.rb:8 <main>
-s1: tests/programs/tuple_fallback.rb:14 <main>
+s1: tests/programs/tuple_fallback.rb:11 Array#each < tests/programs/tuple_fallback.rb:11 <main>
+s2: tests/programs/tuple_fallback.rb:14 <main>
 }
 fn fallback_grow {
 b0:

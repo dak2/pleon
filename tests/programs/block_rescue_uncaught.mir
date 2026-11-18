@@ -28,64 +28,74 @@ b1(v6: I64):
   br v8, b2, b3
 b2:
   v9 = array.get v4, v6 fixnum
-  v10 = const "a "
-  v11 = const 2
-  v12 = call.runtime strbuf_new(v11)
-  call.runtime strbuf_push_str(v12, v10)
-  call.runtime strbuf_push_int_tagged(v12, v9)
-  v13 = call.runtime strbuf_finish(v12)
-  v14 = const 1
-  v15 = const 40
-  v16 = const 176
-  v17 = const class [0, 1, 2]
-  v18 = call.runtime alloc(v15, v16, v17)
-  ivar.set v18, 16, v13
-  v19 = const s0
-  call.runtime raise_object(v18, v19)
-  jump b6
+  v10 = is.hole v9
+  jump b7
 b3:
   ret
 b4:
-  unreachable
+  v11 = const s0
+  call.runtime hole_error(v6, v11)
+  jump b5
 b5:
-  unreachable
+  ret
 b6:
-  v20 = exc.class
-  v21 = const 145
-  v22 = const 42
-  v23 = isub.wrap v20, v21
-  v24 = icmp.ult v23, v22
-  br v24, b7, b8
+  unreachable
 b7:
-  v25 = call.runtime exc_take()
+  v12 = const "a "
+  v13 = const 2
+  v14 = call.runtime strbuf_new(v13)
+  call.runtime strbuf_push_str(v14, v12)
+  call.runtime strbuf_push_int_tagged(v14, v9)
+  v15 = call.runtime strbuf_finish(v14)
+  v16 = const 1
+  v17 = const 40
+  v18 = const 176
+  v19 = const class [0, 1, 2]
+  v20 = call.runtime alloc(v17, v18, v19)
+  ivar.set v20, 16, v15
+  v21 = const s1
+  call.runtime raise_object(v20, v21)
   jump b10
 b8:
-  jump b9
+  unreachable
 b9:
-  ret
+  unreachable
 b10:
-  v26 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v25)
-  v27 = const "b"
-  v29 = const 1
-  v30 = const 40
-  v31 = const 176
-  v32 = const class [0, 1, 2]
-  v33 = call.runtime alloc(v30, v31, v32)
-  ivar.set v33, 16, v27
-  v34 = const s1
-  call.runtime raise_object(v33, v34)
-  jump b13
+  v22 = exc.class
+  v23 = const 145
+  v24 = const 42
+  v25 = isub.wrap v22, v23
+  v26 = icmp.ult v25, v24
+  br v26, b11, b12
 b11:
-  unreachable
+  v27 = call.runtime exc_take()
+  jump b13
 b12:
-  unreachable
+  jump b5
 b13:
-  call.runtime errinfo_set(v26)
-  jump b9
+  v28 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v27)
+  v29 = const "b"
+  v31 = const 1
+  v32 = const 40
+  v33 = const 176
+  v34 = const class [0, 1, 2]
+  v35 = call.runtime alloc(v32, v33, v34)
+  ivar.set v35, 16, v29
+  v36 = const s2
+  call.runtime raise_object(v35, v36)
+  jump b16
 b14:
   unreachable
-s0: tests/programs/block_rescue_uncaught.rb:3 block in Object#bru_m < tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
-s1: tests/programs/block_rescue_uncaught.rb:5 block in Object#bru_m < tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
+b15:
+  unreachable
+b16:
+  call.runtime errinfo_set(v28)
+  jump b5
+b17:
+  unreachable
+s0: tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
+s1: tests/programs/block_rescue_uncaught.rb:3 block in Object#bru_m < tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
+s2: tests/programs/block_rescue_uncaught.rb:5 block in Object#bru_m < tests/programs/block_rescue_uncaught.rb:2 Array#each < tests/programs/block_rescue_uncaught.rb:2 Object#bru_m
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

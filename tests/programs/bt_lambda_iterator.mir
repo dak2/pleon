@@ -20,14 +20,21 @@ b1(v11: I64):
   br v13, b2, b3
 b2:
   v14 = array.get v9, v11 fixnum
-  v15 = closure.get v3, 16
-  site.set s0
-  v16 = call.indirect v15(v3, v14)
-  v17 = const 1
-  v18 = iadd.nsw v11, v17 nuw
-  jump b1(v18)
+  v15 = is.hole v14
+  jump b5
 b3:
   ret
+b4:
+  v16 = const s0
+  call.runtime hole_error(v11, v16)
+  unreachable
+b5:
+  v17 = closure.get v3, 16
+  site.set s0
+  v18 = call.indirect v17(v3, v14)
+  v19 = const 1
+  v20 = iadd.nsw v11, v19 nuw
+  jump b1(v20)
 s0: tests/programs/bt_lambda_iterator.rb:2 Array#each < tests/programs/bt_lambda_iterator.rb:2 <main>
 }
 fn _PLEONlambda0$main {

@@ -33,6 +33,11 @@ pub unsafe extern "C" fn pleon_rt_inspect_tagged(value: u64) -> *mut RString {
 
 // SAFETY: `word` must hold a value of element kind `elem`.
 unsafe fn word(out: &mut Vec<u8>, word: u64, elem: u32) {
+    // Not a value: a store past the end padded the slot with nil.
+    if pleon_abi::hole_word(elem) == Some(word) {
+        out.extend_from_slice(b"nil");
+        return;
+    }
     match elem {
         ELEM_INT => out.extend_from_slice(itoa::Buffer::new().format(word as i64).as_bytes()),
         ELEM_BOOL => out.extend_from_slice(if word as u8 != 0 { b"true" } else { b"false" }),

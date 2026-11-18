@@ -125,26 +125,36 @@ b27(v50: I64):
   br v52, b28, b29
 b28:
   v53 = array.get v48, v50 fixnum
-  v54 = const s4
-  call.runtime reraise(v54)
+  v54 = is.hole v53
   jump b32
 b29:
   call.runtime errinfo_set(v43)
-  jump b33
+  jump b36
 b30:
-  unreachable
+  v55 = const s4
+  call.runtime hole_error(v50, v55)
+  jump b35
 b31:
   unreachable
 b32:
+  v56 = const s5
+  call.runtime reraise(v56)
+  jump b35
+b33:
+  unreachable
+b34:
+  unreachable
+b35:
   call.runtime errinfo_set(v43)
   jump b14
-b33:
+b36:
   ret
 s0: tests/programs/reraise_method.rb:13 block in <main> < tests/programs/reraise_method.rb:6 Object#rm_wrap < tests/programs/reraise_method.rb:11 <main>
 s1: tests/programs/reraise_method.rb:15 block in <main> < tests/programs/reraise_method.rb:6 Object#rm_wrap < tests/programs/reraise_method.rb:11 <main>
 s2: tests/programs/reraise_method.rb:8 Object#rm_wrap < tests/programs/reraise_method.rb:11 <main>
 s3: tests/programs/reraise_method.rb:20 <main>
-s4: tests/programs/reraise_method.rb:22 block in <main> < tests/programs/reraise_method.rb:22 Array#each < tests/programs/reraise_method.rb:22 <main>
+s4: tests/programs/reraise_method.rb:22 Array#each < tests/programs/reraise_method.rb:22 <main>
+s5: tests/programs/reraise_method.rb:22 block in <main> < tests/programs/reraise_method.rb:22 Array#each < tests/programs/reraise_method.rb:22 <main>
 }
 fn rm_again {
 b0:

@@ -64,12 +64,12 @@ b2:
   v15 = retag v6
   v16 = retag v5
   v17 = icmp.slt v15, v16
-  jump b13
+  jump b15
 b3:
   v18 = call.runtime int_cmp(v6, v5)
   v19 = const 0
   v20 = icmp.slt v18, v19
-  jump b14
+  jump b16
 b4:
   unreachable
 b5:
@@ -93,48 +93,55 @@ b8:
 b9(v26: I64):
   v32 = array.index v0, v26 at s1
   v33 = array.get v0, v32
-  v34 = fmul v33, v1
-  array.set v0, v32, v34
-  v35 = const 3
-  v36 = retag v35 fixnum
-  v37 = const 1
-  v38 = retag v6
-  v39 = iand v38, v37
-  v40 = retag v36
-  v41 = iand v40, v39
-  v42 = const 0
-  v43 = icmp.ne v41, v42
-  jump b10
+  v34 = is.hole v33
+  br v34, b10, b11
 b10:
-  v46 = retag v6
-  v47 = retag v36
-  v48 = const 1
-  v49 = ixor v47, v48
-  v50 = iadd.nsw v46, v49 nuw
-  v51 = retag v50 fixnum
-  v52 = const true
-  jump b15
-b11:
-  v53 = call.runtime int_add(v6, v36)
-  v54 = const 1
-  v55 = retag v53
-  v56 = iand v55, v54
-  v57 = const 0
-  v58 = icmp.ne v56, v57
-  jump b16
-b12:
+  v35 = const s1
+  call.runtime hole_error(v32, v35)
   unreachable
+b11:
+  v36 = fmul v33, v1
+  array.set v0, v32, v36
+  v37 = const 3
+  v38 = retag v37 fixnum
+  v39 = const 1
+  v40 = retag v6
+  v41 = iand v40, v39
+  v42 = retag v38
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b12
+b12:
+  v48 = retag v6
+  v49 = retag v38
+  v50 = const 1
+  v51 = ixor v49, v50
+  v52 = iadd.nsw v48, v51 nuw
+  v53 = retag v52 fixnum
+  v54 = const true
+  jump b17
 b13:
-  br v17, b5, b17
+  v55 = call.runtime int_add(v6, v38)
+  v56 = const 1
+  v57 = retag v55
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  jump b18
 b14:
-  br v20, b5, b18
+  unreachable
 b15:
-  jump b1(v51)
+  br v17, b5, b19
 b16:
-  jump b1(v53)
+  br v20, b5, b20
 b17:
-  ret v0
+  jump b1(v53)
 b18:
+  jump b1(v55)
+b19:
+  ret v0
+b20:
   ret v0
 s0: tests/programs/float_scale_loop.rb:5 Float#* < tests/programs/float_scale_loop.rb:5 Object#scale_floats
 s1: tests/programs/float_scale_loop.rb:5 Array#[] < tests/programs/float_scale_loop.rb:5 Object#scale_floats
@@ -159,12 +166,12 @@ b2:
   v15 = retag v6
   v16 = retag v5
   v17 = icmp.slt v15, v16
-  jump b13
+  jump b15
 b3:
   v18 = call.runtime int_cmp(v6, v5)
   v19 = const 0
   v20 = icmp.slt v18, v19
-  jump b14
+  jump b16
 b4:
   unreachable
 b5:
@@ -188,48 +195,55 @@ b8:
 b9(v26: I64):
   v32 = array.index v0, v26 at s1
   v33 = array.get v0, v32
-  v34 = fmul v33, v1
-  array.set v0, v32, v34
-  v35 = const 5
-  v36 = retag v35 fixnum
-  v37 = const 1
-  v38 = retag v6
-  v39 = iand v38, v37
-  v40 = retag v36
-  v41 = iand v40, v39
-  v42 = const 0
-  v43 = icmp.ne v41, v42
-  jump b10
+  v34 = is.hole v33
+  br v34, b10, b11
 b10:
-  v46 = retag v6
-  v47 = retag v36
-  v48 = const 1
-  v49 = ixor v47, v48
-  v50 = iadd.nsw v46, v49 nuw
-  v51 = retag v50 fixnum
-  v52 = const true
-  jump b15
-b11:
-  v53 = call.runtime int_add(v6, v36)
-  v54 = const 1
-  v55 = retag v53
-  v56 = iand v55, v54
-  v57 = const 0
-  v58 = icmp.ne v56, v57
-  jump b16
-b12:
+  v35 = const s1
+  call.runtime hole_error(v32, v35)
   unreachable
+b11:
+  v36 = fmul v33, v1
+  array.set v0, v32, v36
+  v37 = const 5
+  v38 = retag v37 fixnum
+  v39 = const 1
+  v40 = retag v6
+  v41 = iand v40, v39
+  v42 = retag v38
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b12
+b12:
+  v48 = retag v6
+  v49 = retag v38
+  v50 = const 1
+  v51 = ixor v49, v50
+  v52 = iadd.nsw v48, v51 nuw
+  v53 = retag v52 fixnum
+  v54 = const true
+  jump b17
 b13:
-  br v17, b5, b17
+  v55 = call.runtime int_add(v6, v38)
+  v56 = const 1
+  v57 = retag v55
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  jump b18
 b14:
-  br v20, b5, b18
+  unreachable
 b15:
-  jump b1(v51)
+  br v17, b5, b19
 b16:
-  jump b1(v53)
+  br v20, b5, b20
 b17:
-  ret v0
+  jump b1(v53)
 b18:
+  jump b1(v55)
+b19:
+  ret v0
+b20:
   ret v0
 s0: tests/programs/float_scale_loop.rb:15 Float#* < tests/programs/float_scale_loop.rb:15 Object#skip_floats
 s1: tests/programs/float_scale_loop.rb:15 Array#[] < tests/programs/float_scale_loop.rb:15 Object#skip_floats

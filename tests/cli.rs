@@ -111,11 +111,12 @@ fn every_expected_file_has_a_source() {
 }
 
 // Not compared past stdout: these raise where Ruby goes on, since an index
-// out of bounds raises instead of giving or padding with nil, and a nil
-// where RBS says Integer raises instead of flowing on. Also the NoMethodError
-// whose report Ruby follows with the source line and a caret.
+// out of bounds raises instead of giving nil, a nil element raises where a
+// block takes the element type, and a nil where RBS says Integer raises
+// instead of flowing on. Also the NoMethodError whose report Ruby follows
+// with the source line and a caret.
 const DIVERGES: [&str; 13] = [
-    "array_set_pad",
+    "array_hole_each",
     "array_update_missing",
     "bt_hash_op_write",
     "bt_index_op_write",
@@ -619,8 +620,14 @@ fn promote_emit(test: &str, entry: &str, kind: &str) -> String {
     emitted
 }
 
+// Not the wrapper that tests the hole flag: its body is `<name>$fast`.
 fn mir_fn<'a>(mir: &'a str, name: &str) -> &'a str {
-    let body = mir.split(&format!("fn {name} ")).nth(1).unwrap();
+    let fast = format!("fn {name}$fast ");
+    let at = match mir.contains(&fast) {
+        true => fast,
+        false => format!("fn {name} "),
+    };
+    let body = mir.split(&at).nth(1).unwrap();
     body.split("\nfn ").next().unwrap()
 }
 
@@ -770,8 +777,14 @@ fn promote_drops_the_tag_test_of_a_loaded_fixnum_in_an_inner_times_loop() {
         .filter_map(|b| b.split([':', '(']).next())
         .collect();
     assert!(!slow.is_empty(), "{body}");
+    // Not the hand-off to `f$holes`: a store past the end raises that flag.
+    let holes: Vec<String> = (body.lines())
+        .filter_map(|l| l.trim_start().strip_suffix(" = holes.seen"))
+        .map(|v| format!("br {v},"))
+        .collect();
     let branches_to_slow = body.lines().any(|l| {
         l.trim_start().starts_with("br ")
+            && !holes.iter().any(|h| l.trim_start().starts_with(h.as_str()))
             && slow
                 .iter()
                 .any(|s| l.ends_with(&format!(", b{s}")) || l.contains(&format!(", b{s},")))
@@ -889,10 +902,21 @@ fn promote_keeps_a_callee_inlined_that_a_continuation_also_calls() {
     let ll = promote_emit("slow_copies_inlined", "inlined", "llvm-ir");
     let defined: Vec<&str> = ll.lines().filter(|l| l.starts_with("define ")).collect();
     for name in ["sci_neighbors", "sci_cell"] {
-        let fast = format!("@_PLEONObject.I.{name}(");
-        let slow = format!("@\"_PLEONslow$Object.I.{name}\"(");
-        assert!(!defined.iter().any(|l| l.contains(&fast)), "{name}");
-        assert!(defined.iter().any(|l| l.contains(&slow)), "{name}");
+        let fast = [
+            format!("@_PLEONObject.I.{name}("),
+            format!("@\"_PLEONObject.I.{name}$fast\"("),
+        ];
+        let slow = [
+            format!("@\"_PLEONslow$Object.I.{name}\"("),
+            format!("@\"_PLEONslow$Object.I.{name}$fast\"("),
+        ];
+        let has = |s: &[String]| {
+            defined
+                .iter()
+                .any(|l| s.iter().any(|s| l.contains(s.as_str())))
+        };
+        assert!(!has(&fast), "{name}");
+        assert!(has(&slow), "{name}");
     }
 }
 
@@ -1434,6 +1458,100 @@ fn an_inlined_callee_ivar_does_not_take_the_callers_fixnum_range() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+// Not in tests/programs: a new class in its shared sig/ renumbers the core
+// classes in every snapshot.
+#[test]
+fn a_message_override_that_pads_an_array_is_a_pad_point() {
+    let dir = std::env::temp_dir().join(format!("pleon-message-pads-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    let rb = dir.join("message_pads.rb");
+    std::fs::write(
+        &rb,
+        "class PadErr < StandardError\n  def initialize(xs)\n    @xs = xs\n    super(\"pad\")\n  end\n\n\
+         \x20 def message\n    @xs[@xs.size + 1] = true\n    \"padded\"\n  end\nend\n\n\
+         vs = [true]\nbegin\n  raise PadErr.new(vs)\nrescue => e\n\
+         \x20 puts e.full_message(highlight: false).size > 0\n  p vs[1]\n  p vs[2]\n  p vs\n\
+         \x20 x = vs[1]\n  puts x.nil?\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/message_pads.rbs"),
+        "class PadErr < StandardError\n  @xs: Array[bool]\n  def initialize: (Array[bool] xs) -> void\n  def message: () -> String\nend\n",
+    )
+    .unwrap();
+    for mode in MODES {
+        let mut cmd = pleon();
+        cmd.arg("run");
+        if mode.release {
+            cmd.arg("--release");
+        }
+        if mode.gc_stress {
+            cmd.env("PLEON_GC_STRESS", "1");
+        }
+        let out = cmd.arg(&rb).output().unwrap();
+        assert_eq!(
+            (text(&out.stdout), text(&out.stderr)),
+            (
+                "true\nnil\ntrue\n[true, nil, true]\ntrue\n".to_string(),
+                String::new()
+            ),
+            "{mode:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn emit_release(tag: &str, rb: &str, rbs: &str, kind: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("main.rb"), rb).unwrap();
+    std::fs::write(dir.join("sig/main.rbs"), rbs).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "--release", "--emit", kind])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ext = if kind == "mir" { "mir" } else { "ll" };
+    let emitted = read(dir.join(format!("main.{ext}")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    emitted
+}
+
+#[test]
+fn every_top_level_call_to_a_wrapper_tests_the_hole_flag() {
+    let rb = "def w_pad(xs, i)\n  xs[i] = 7\nend\n\n\
+              def w_total(xs)\n  t = 0\n  i = 0\n  while i < xs.size\n    v = xs[i]\n    t += v if v\n    i += 1\n  end\n  t\nend\n\n\
+              xs = [1, 2, 3]\nputs w_total(xs)\nw_pad(xs, 5)\n\
+              if xs.size > 3\n  puts w_total(xs)\nend\nputs w_total(xs)\n";
+    let rbs = "class Object\n  def w_pad: (Array[Integer] xs, Integer i) -> Integer\n  \
+               def w_total: (Array[Integer] xs) -> Integer\nend\n";
+    let mir = emit_release("wrapper-calls", rb, rbs, "mir");
+    let order: Vec<&str> = mir.lines().filter(|l| l.starts_with("fn ")).collect();
+    let wrapper = order
+        .iter()
+        .position(|l| l.starts_with("fn _PLEONObject.I.w_total {"))
+        .unwrap();
+    let top = mir.split("\nfn ").next().unwrap();
+    assert!(!top.contains(&format!("call f{wrapper}(")), "{top}");
+}
+
+#[test]
+fn a_value_constant_on_every_path_stays_constant_at_the_hand_off() {
+    let rb = "def matgen(n)\n  a = Array.new(n * n, 0.0)\n  i = 0\n  while i < n\n    j = 0\n    while j < n\n      \
+              a[i * n + j] = (1.0 / n / n) * (i - j) * (i + j)\n      j = j + 1\n    end\n    i = i + 1\n  end\n  a\nend\n\n\
+              def matmul(a, b, n)\n  c = Array.new(n * n, 0.0)\n  i = 0\n  while i < n\n    k = 0\n    while k < n\n      \
+              aik = a[i * n + k]\n      j = 0\n      while j < n\n        \
+              c[i * n + j] = c[i * n + j] + aik * b[k * n + j]\n        j = j + 1\n      end\n      k = k + 1\n    end\n    \
+              i = i + 1\n  end\n  c\nend\n\n\
+              n = 150\na = matgen(n)\nb = matgen(n)\nc = matmul(a, b, n)\n\
+              puts (c[0] * 1000000).to_i\nputs (c[n * n - 1] * 1000000).to_i\nputs \"done\"\n";
+    let rbs = "class Object\n  private\n\n  def matgen: (Integer n) -> Array[Float]\n  \
+               def matmul: (Array[Float] a, Array[Float] b, Integer n) -> Array[Float]\nend\n";
+    let ll = emit_release("hand-off-const", rb, rbs, "llvm-ir");
+    assert!(ll.contains("@_PLEONObject.I.matgen()"), "{ll}");
+}
+
 #[test]
 fn struct_and_data_classes() {
     let dir = std::env::temp_dir().join(format!("pleon-records-{}", std::process::id()));
@@ -1475,7 +1593,8 @@ fn promote_speculates_a_top_level_def_that_takes_an_array_without_a_loop() {
     let mir = speculate_defs_mir();
     for name in ["sd_next", "sd_sum"] {
         assert!(
-            mir.contains(&format!("fn _PLEONcont$Object.I.{name} ")),
+            mir.contains(&format!("fn _PLEONcont$Object.I.{name} "))
+                || mir.contains(&format!("fn _PLEONcont$Object.I.{name}$fast ")),
             "{name}: {mir}"
         );
     }

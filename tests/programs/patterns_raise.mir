@@ -161,115 +161,179 @@ b20(v84: I64):
   br v86, b21, b22
 b21:
   v87 = array.get v82, v84
-  v88 = closure.get v87, 16
-  site.set s6
-  call.indirect v88(v87)
-  v89 = exc.pending
-  br v89, b23, b24
+  v88 = is.hole v87
+  br v88, b23, b25
 b22:
-  v99 = const 3
-  v100 = retag v99 fixnum
-  v101 = const 5
+  v101 = const 3
   v102 = retag v101 fixnum
-  v103 = const 7
+  v103 = const 5
   v104 = retag v103 fixnum
-  v105 = const 3
-  v106 = const 5
-  v107 = call.runtime array_new(v105, v106)
-  array.init v107, 0, v100
-  array.init v107, 1, v102
-  array.init v107, 2, v104
-  v108 = array.len v107
-  v109 = const 1
-  v110 = icmp.sge v108, v109
-  br v110, b30, b31
+  v105 = const 7
+  v106 = retag v105 fixnum
+  v107 = const 3
+  v108 = const 5
+  v109 = call.runtime array_new(v107, v108)
+  array.init v109, 0, v102
+  array.init v109, 1, v104
+  array.init v109, 2, v106
+  v110 = array.len v109
+  v111 = const 1
+  v112 = icmp.sge v110, v111
+  br v112, b33, b34
 b23:
-  jump b25
+  v89 = const s6
+  call.runtime hole_error(v84, v89)
+  jump b3
 b24:
-  jump b29
+  unreachable
 b25:
-  v90 = exc.class
-  v91 = const 181
-  v92 = const 2
-  v93 = isub.wrap v90, v91
-  v94 = icmp.ult v93, v92
-  br v94, b26, b27
+  v90 = closure.get v87, 16
+  site.set s7
+  call.indirect v90(v87)
+  v91 = exc.pending
+  br v91, b26, b27
 b26:
-  v95 = call.runtime exc_take()
   jump b28
 b27:
-  jump b3
+  jump b32
 b28:
-  v96 = call.runtime exc_message(v95)
-  call.runtime puts_str(v96)
-  jump b29
+  v92 = exc.class
+  v93 = const 181
+  v94 = const 2
+  v95 = isub.wrap v92, v93
+  v96 = icmp.ult v95, v94
+  br v96, b29, b30
 b29:
-  v97 = const 1
-  v98 = iadd.nsw v84, v97 nuw
-  jump b20(v98)
+  v97 = call.runtime exc_take()
+  jump b31
 b30:
-  v121 = const 0
-  v122 = array.get v107, v121
-  v123 = array.len v107
-  v124 = const 0
-  v125 = array.get v107, v124
-  call.runtime puts_int_tagged(v125)
-  v126 = array.len v107
-  v127 = const 2
-  v128 = icmp.eq v126, v127
-  br v128, b33, b34
-b31:
-  v111 = call.runtime inspect_obj(v107)
-  v112 = call.runtime int_to_s(v108)
-  v113 = const " length mismatch (given "
-  v114 = const ", expected 1+)"
-  v115 = call.runtime str_concat(v111, v113)
-  v116 = call.runtime str_concat(v115, v112)
-  v117 = call.runtime str_concat(v116, v114)
-  v118 = call.runtime inspect_obj(v107)
-  v119 = const 0
-  v120 = const s7
-  call.runtime no_match(v118, v117, v119, v120)
   jump b3
+b31:
+  v98 = call.runtime exc_message(v97)
+  call.runtime puts_str(v98)
+  jump b32
 b32:
-  unreachable
+  v99 = const 1
+  v100 = iadd.nsw v84, v99 nuw
+  jump b20(v100)
 b33:
-  v139 = const 0
-  v140 = array.get v107, v139
-  v141 = const 1
-  v142 = array.get v107, v141
-  v143 = array.len v107
-  v144 = const 0
-  v145 = array.get v107, v144
-  v146 = const 1
-  v147 = array.get v107, v146
-  v148 = const "unreachable"
-  call.runtime puts_str(v148)
-  ret
+  v123 = const 0
+  v124 = array.get v109, v123
+  v125 = is.hole v124
+  br v125, b36, b38
 b34:
-  v129 = call.runtime inspect_obj(v107)
-  v130 = call.runtime int_to_s(v126)
-  v131 = const " length mismatch (given "
-  v132 = const ", expected 2)"
-  v133 = call.runtime str_concat(v129, v131)
-  v134 = call.runtime str_concat(v133, v130)
-  v135 = call.runtime str_concat(v134, v132)
-  v136 = call.runtime inspect_obj(v107)
-  v137 = const 0
-  v138 = const s8
-  call.runtime no_match(v136, v135, v137, v138)
+  v113 = call.runtime inspect_obj(v109)
+  v114 = call.runtime int_to_s(v110)
+  v115 = const " length mismatch (given "
+  v116 = const ", expected 1+)"
+  v117 = call.runtime str_concat(v113, v115)
+  v118 = call.runtime str_concat(v117, v114)
+  v119 = call.runtime str_concat(v118, v116)
+  v120 = call.runtime inspect_obj(v109)
+  v121 = const 0
+  v122 = const s8
+  call.runtime no_match(v120, v119, v121, v122)
   jump b3
 b35:
   unreachable
+b36:
+  v126 = const s8
+  call.runtime hole_error(v123, v126)
+  jump b3
+b37:
+  unreachable
+b38:
+  v127 = array.len v109
+  v128 = const 0
+  v129 = array.get v109, v128
+  v130 = is.hole v129
+  br v130, b39, b41
+b39:
+  v131 = const s8
+  call.runtime hole_error(v128, v131)
+  jump b3
+b40:
+  unreachable
+b41:
+  call.runtime puts_int_tagged(v129)
+  v132 = array.len v109
+  v133 = const 2
+  v134 = icmp.eq v132, v133
+  br v134, b42, b43
+b42:
+  v145 = const 0
+  v146 = array.get v109, v145
+  v147 = is.hole v146
+  br v147, b45, b47
+b43:
+  v135 = call.runtime inspect_obj(v109)
+  v136 = call.runtime int_to_s(v132)
+  v137 = const " length mismatch (given "
+  v138 = const ", expected 2)"
+  v139 = call.runtime str_concat(v135, v137)
+  v140 = call.runtime str_concat(v139, v136)
+  v141 = call.runtime str_concat(v140, v138)
+  v142 = call.runtime inspect_obj(v109)
+  v143 = const 0
+  v144 = const s9
+  call.runtime no_match(v142, v141, v143, v144)
+  jump b3
+b44:
+  unreachable
+b45:
+  v148 = const s9
+  call.runtime hole_error(v145, v148)
+  jump b3
+b46:
+  unreachable
+b47:
+  v149 = const 1
+  v150 = array.get v109, v149
+  v151 = is.hole v150
+  br v151, b48, b50
+b48:
+  v152 = const s9
+  call.runtime hole_error(v149, v152)
+  jump b3
+b49:
+  unreachable
+b50:
+  v153 = array.len v109
+  v154 = const 0
+  v155 = array.get v109, v154
+  v156 = is.hole v155
+  br v156, b51, b53
+b51:
+  v157 = const s9
+  call.runtime hole_error(v154, v157)
+  jump b3
+b52:
+  unreachable
+b53:
+  v158 = const 1
+  v159 = array.get v109, v158
+  v160 = is.hole v159
+  br v160, b54, b56
+b54:
+  v161 = const s9
+  call.runtime hole_error(v158, v161)
+  jump b3
+b55:
+  unreachable
+b56:
+  v162 = const "unreachable"
+  call.runtime puts_str(v162)
+  ret
 s0: tests/programs/patterns_raise.rb:42 <main>
 s1: tests/programs/patterns_raise.rb:43 <main>
 s2: tests/programs/patterns_raise.rb:44 <main>
 s3: tests/programs/patterns_raise.rb:45 <main>
 s4: tests/programs/patterns_raise.rb:46 <main>
 s5: tests/programs/patterns_raise.rb:49 <main>
-s6: tests/programs/patterns_raise.rb:64 block in <main> < tests/programs/patterns_raise.rb:63 Array#each < tests/programs/patterns_raise.rb:63 <main>
-s7: tests/programs/patterns_raise.rb:69 <main>
-s8: tests/programs/patterns_raise.rb:71 <main>
+s6: tests/programs/patterns_raise.rb:63 Array#each < tests/programs/patterns_raise.rb:63 <main>
+s7: tests/programs/patterns_raise.rb:64 block in <main> < tests/programs/patterns_raise.rb:63 Array#each < tests/programs/patterns_raise.rb:63 <main>
+s8: tests/programs/patterns_raise.rb:69 <main>
+s9: tests/programs/patterns_raise.rb:71 <main>
 }
 fn pat_try_pair {
 b0:
@@ -290,10 +354,8 @@ b0:
 b1:
   v21 = const 0
   v22 = array.get v7, v21
-  v23 = const 1
-  v24 = array.get v7, v23
-  v25 = is.int v22
-  br v25, b4, b5
+  v23 = is.hole v22
+  br v23, b4, b7
 b2:
   v11 = call.runtime inspect_obj(v7)
   v12 = call.runtime int_to_s(v8)
@@ -306,68 +368,106 @@ b2:
   v19 = const 0
   v20 = const s0
   call.runtime no_match(v18, v17, v19, v20)
-  jump b10
+  jump b23
 b3:
   unreachable
 b4:
-  v36 = is.int v24
-  br v36, b7, b8
+  v24 = const s0
+  call.runtime hole_error(v21, v24)
+  jump b5
 b5:
-  v26 = const "Integer"
-  v27 = call.runtime inspect_tagged(v22)
-  v28 = const " === "
-  v29 = const " does not return true"
-  v30 = call.runtime str_concat(v26, v28)
-  v31 = call.runtime str_concat(v30, v27)
-  v32 = call.runtime str_concat(v31, v29)
-  v33 = call.runtime inspect_obj(v7)
-  v34 = const 0
-  v35 = const s0
-  call.runtime no_match(v33, v32, v34, v35)
-  jump b10
+  ret
 b6:
   unreachable
 b7:
-  v47 = array.len v7
-  v48 = const 0
-  v49 = array.get v7, v48
-  v50 = const 1
-  v51 = array.get v7, v50
-  jump b15
+  v25 = const 1
+  v26 = array.get v7, v25
+  v27 = is.hole v26
+  br v27, b8, b10
 b8:
-  v37 = const "Integer"
-  v38 = call.runtime inspect_tagged(v24)
-  v39 = const " === "
-  v40 = const " does not return true"
-  v41 = call.runtime str_concat(v37, v39)
-  v42 = call.runtime str_concat(v41, v38)
-  v43 = call.runtime str_concat(v42, v40)
-  v44 = call.runtime inspect_obj(v7)
-  v45 = const 0
-  v46 = const s0
-  call.runtime no_match(v44, v43, v45, v46)
-  jump b10
+  v28 = const s0
+  call.runtime hole_error(v25, v28)
+  jump b5
 b9:
   unreachable
 b10:
-  v52 = exc.class
-  v53 = const 181
-  v54 = const 2
-  v55 = isub.wrap v52, v53
-  v56 = icmp.ult v55, v54
-  br v56, b11, b12
+  v29 = is.int v22
+  br v29, b11, b12
 b11:
-  v57 = call.runtime exc_take()
-  jump b14
+  v40 = is.int v26
+  br v40, b14, b15
 b12:
-  jump b13
+  v30 = const "Integer"
+  v31 = call.runtime inspect_tagged(v22)
+  v32 = const " === "
+  v33 = const " does not return true"
+  v34 = call.runtime str_concat(v30, v32)
+  v35 = call.runtime str_concat(v34, v31)
+  v36 = call.runtime str_concat(v35, v33)
+  v37 = call.runtime inspect_obj(v7)
+  v38 = const 0
+  v39 = const s0
+  call.runtime no_match(v37, v36, v38, v39)
+  jump b23
 b13:
-  ret
+  unreachable
 b14:
-  v58 = call.runtime exc_message(v57)
-  call.runtime puts_str(v58)
-  jump b15
+  v51 = array.len v7
+  v52 = const 0
+  v53 = array.get v7, v52
+  v54 = is.hole v53
+  br v54, b17, b19
 b15:
+  v41 = const "Integer"
+  v42 = call.runtime inspect_tagged(v26)
+  v43 = const " === "
+  v44 = const " does not return true"
+  v45 = call.runtime str_concat(v41, v43)
+  v46 = call.runtime str_concat(v45, v42)
+  v47 = call.runtime str_concat(v46, v44)
+  v48 = call.runtime inspect_obj(v7)
+  v49 = const 0
+  v50 = const s0
+  call.runtime no_match(v48, v47, v49, v50)
+  jump b23
+b16:
+  unreachable
+b17:
+  v55 = const s0
+  call.runtime hole_error(v52, v55)
+  jump b5
+b18:
+  unreachable
+b19:
+  v56 = const 1
+  v57 = array.get v7, v56
+  v58 = is.hole v57
+  br v58, b20, b22
+b20:
+  v59 = const s0
+  call.runtime hole_error(v56, v59)
+  jump b5
+b21:
+  unreachable
+b22:
+  jump b27
+b23:
+  v60 = exc.class
+  v61 = const 181
+  v62 = const 2
+  v63 = isub.wrap v60, v61
+  v64 = icmp.ult v63, v62
+  br v64, b24, b25
+b24:
+  v65 = call.runtime exc_take()
+  jump b26
+b25:
+  jump b5
+b26:
+  v66 = call.runtime exc_message(v65)
+  call.runtime puts_str(v66)
+  jump b27
+b27:
   ret
 s0: tests/programs/patterns_raise.rb:3 Object#pat_try_pair
 }
@@ -445,19 +545,8 @@ b0:
 b1:
   v20 = const 0
   v21 = array.get v6, v20
-  v22 = array.len v6
-  v23 = const 0
-  v24 = array.get v6, v23
-  v25 = const 1
-  v26 = retag v25 fixnum
-  v27 = const 1
-  v28 = retag v24
-  v29 = iand v28, v27
-  v30 = retag v26
-  v31 = iand v30, v29
-  v32 = const 0
-  v33 = icmp.ne v31, v32
-  br v33, b4, b5
+  v22 = is.hole v21
+  br v22, b4, b7
 b2:
   v10 = call.runtime inspect_obj(v6)
   v11 = call.runtime int_to_s(v7)
@@ -470,59 +559,88 @@ b2:
   v18 = const 0
   v19 = const s0
   call.runtime no_match(v17, v16, v18, v19)
-  jump b11
+  jump b18
 b3:
   unreachable
 b4:
-  v35 = retag v24
-  v36 = retag v26
-  v37 = icmp.sgt v35, v36
-  jump b17
+  v23 = const s0
+  call.runtime hole_error(v20, v23)
+  jump b5
 b5:
-  v38 = call.runtime int_cmp(v24, v26)
-  v39 = const 0
-  v40 = icmp.sgt v38, v39
-  jump b18
+  ret
 b6:
   unreachable
 b7:
-  call.runtime puts_int_tagged(v24)
-  jump b10
+  v24 = array.len v6
+  v25 = const 0
+  v26 = array.get v6, v25
+  v27 = is.hole v26
+  br v27, b8, b10
 b8:
-  v41 = const "guard clause does not return true"
-  v42 = call.runtime inspect_obj(v6)
-  v43 = const 0
-  v44 = const s0
-  call.runtime no_match(v42, v41, v43, v44)
-  jump b11
+  v28 = const s0
+  call.runtime hole_error(v25, v28)
+  jump b5
 b9:
   unreachable
 b10:
-  jump b16
+  v29 = const 1
+  v30 = retag v29 fixnum
+  v31 = const 1
+  v32 = retag v26
+  v33 = iand v32, v31
+  v34 = retag v30
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  br v37, b11, b12
 b11:
-  v45 = exc.class
-  v46 = const 181
-  v47 = const 2
-  v48 = isub.wrap v45, v46
-  v49 = icmp.ult v48, v47
-  br v49, b12, b13
+  v39 = retag v26
+  v40 = retag v30
+  v41 = icmp.sgt v39, v40
+  jump b23
 b12:
-  v50 = call.runtime exc_take()
-  jump b15
+  v42 = call.runtime int_cmp(v26, v30)
+  v43 = const 0
+  v44 = icmp.sgt v42, v43
+  jump b24
 b13:
-  jump b14
+  unreachable
 b14:
-  ret
+  call.runtime puts_int_tagged(v26)
+  jump b17
 b15:
-  v51 = call.runtime exc_message(v50)
-  call.runtime puts_str(v51)
-  jump b16
+  v45 = const "guard clause does not return true"
+  v46 = call.runtime inspect_obj(v6)
+  v47 = const 0
+  v48 = const s0
+  call.runtime no_match(v46, v45, v47, v48)
+  jump b18
 b16:
-  ret
+  unreachable
 b17:
-  br v37, b7, b8
+  jump b22
 b18:
-  br v40, b7, b8
+  v49 = exc.class
+  v50 = const 181
+  v51 = const 2
+  v52 = isub.wrap v49, v50
+  v53 = icmp.ult v52, v51
+  br v53, b19, b20
+b19:
+  v54 = call.runtime exc_take()
+  jump b21
+b20:
+  jump b5
+b21:
+  v55 = call.runtime exc_message(v54)
+  call.runtime puts_str(v55)
+  jump b22
+b22:
+  ret
+b23:
+  br v41, b14, b15
+b24:
+  br v44, b14, b15
 s0: tests/programs/patterns_raise.rb:18 Object#pat_try_case
 }
 fn pat_try_arms {

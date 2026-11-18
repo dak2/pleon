@@ -130,6 +130,13 @@ b2:
   jump b3(v12)
 b3(v7: I64):
   v13 = array.fetch v0, v7 at s0
+  v14 = is.hole v13
+  br v14, b4, b5
+b4:
+  v15 = const s0
+  call.runtime hole_error(v7, v15)
+  unreachable
+b5:
   ret v13
 s0: tests/programs/slow_copies_backtrace.rb:2 Array#fetch < tests/programs/slow_copies_backtrace.rb:2 Object#scb_inner
 }

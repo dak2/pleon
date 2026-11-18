@@ -2233,35 +2233,43 @@ b1(v5: I64, v4: Tagged):
   br v7, b2, b3
 b2:
   v8 = array.get v0, v5
-  v9 = const 1
-  v10 = retag v4
-  v11 = iand v10, v9
-  v12 = retag v8
-  v13 = iand v12, v11
-  v14 = const 0
-  v15 = icmp.ne v13, v14
-  br v15, b4, b5
+  v9 = is.hole v8
+  br v9, b4, b5
 b3:
   ret v4
 b4:
-  v18 = retag v4
-  v19 = retag v8
-  v20 = const 1
-  v21 = ixor v19, v20
-  v22 = iadd.ovf v18, v21 else b5
-  v23 = retag v22
-  v24 = const true
-  jump b6(v23, v24)
+  v10 = const s0
+  call.runtime hole_error(v5, v10)
+  unreachable
 b5:
-  v25 = call.runtime int_add(v4, v8)
-  v26 = const 1
-  v27 = retag v25
-  v28 = iand v27, v26
-  v29 = const 0
-  v30 = icmp.ne v28, v29
-  jump b6(v25, v30)
-b6(v16: Tagged, v17: I8):
-  v31 = const 1
-  v32 = iadd.nsw v5, v31 nuw
-  jump b1(v32, v16)
+  v11 = const 1
+  v12 = retag v4
+  v13 = iand v12, v11
+  v14 = retag v8
+  v15 = iand v14, v13
+  v16 = const 0
+  v17 = icmp.ne v15, v16
+  br v17, b6, b7
+b6:
+  v20 = retag v4
+  v21 = retag v8
+  v22 = const 1
+  v23 = ixor v21, v22
+  v24 = iadd.ovf v20, v23 else b7
+  v25 = retag v24
+  v26 = const true
+  jump b8(v25, v26)
+b7:
+  v27 = call.runtime int_add(v4, v8)
+  v28 = const 1
+  v29 = retag v27
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  jump b8(v27, v32)
+b8(v18: Tagged, v19: I8):
+  v33 = const 1
+  v34 = iadd.nsw v5, v33 nuw
+  jump b1(v34, v18)
+s0: tests/programs/ranges.rb:78 Array#sum
 }

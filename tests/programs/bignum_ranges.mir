@@ -2227,35 +2227,48 @@ b1(v5: I64, v4: Tagged):
   br v7, b2, b3
 b2:
   v8 = array.get v0, v5
-  v9 = const 1
-  v10 = retag v4
-  v11 = iand v10, v9
-  v12 = retag v8
-  v13 = iand v12, v11
-  v14 = const 0
-  v15 = icmp.ne v13, v14
-  br v15, b4, b5
+  v9 = is.hole v8
+  br v9, b4, b7
 b3:
   ret v4
 b4:
-  v18 = retag v4
-  v19 = retag v8
-  v20 = const 1
-  v21 = ixor v19, v20
-  v22 = iadd.ovf v18, v21 else b5
-  v23 = retag v22
-  v24 = const true
-  jump b6(v23, v24)
+  v10 = const s0
+  call.runtime hole_error(v5, v10)
+  jump b5
 b5:
-  v25 = call.runtime int_add(v4, v8)
-  v26 = const 1
-  v27 = retag v25
-  v28 = iand v27, v26
-  v29 = const 0
-  v30 = icmp.ne v28, v29
-  jump b6(v25, v30)
-b6(v16: Tagged, v17: I8):
-  v31 = const 1
-  v32 = iadd.nsw v5, v31 nuw
-  jump b1(v32, v16)
+  v11 = const nil
+  ret v11
+b6:
+  unreachable
+b7:
+  v12 = const 1
+  v13 = retag v4
+  v14 = iand v13, v12
+  v15 = retag v8
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b8, b9
+b8:
+  v21 = retag v4
+  v22 = retag v8
+  v23 = const 1
+  v24 = ixor v22, v23
+  v25 = iadd.ovf v21, v24 else b9
+  v26 = retag v25
+  v27 = const true
+  jump b10(v26, v27)
+b9:
+  v28 = call.runtime int_add(v4, v8)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b10(v28, v33)
+b10(v19: Tagged, v20: I8):
+  v34 = const 1
+  v35 = iadd.nsw v5, v34 nuw
+  jump b1(v35, v19)
+s0: tests/programs/bignum_ranges.rb:39 Array#sum
 }
