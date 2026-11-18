@@ -19,9 +19,11 @@ use crate::types::{ClassId, MethodDecl, Params, Repr, Ty};
 
 mod headers;
 mod ranges;
+mod rotate;
 mod scalar;
 mod speculate;
 
+pub use rotate::rotate_tail_calls;
 pub use speculate::speculate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
