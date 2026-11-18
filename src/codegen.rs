@@ -30,8 +30,8 @@ use inkwell::values::{
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
     ARRAY_GAP_MAX, ARRAY_GAP_SHIFT, CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT,
-    FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO, Header, RArray,
-    RFloat, RHash, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
+    FLAG_ASCII, FLAG_BINARY, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO,
+    Header, RArray, RFloat, RHash, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -485,7 +485,7 @@ struct Unit<'ctx, 'm> {
     overflow_fns: [Option<FunctionValue<'ctx>>; 3],
     float_fns: [Option<FunctionValue<'ctx>>; FUn::COUNT],
     float_bin_fns: [Option<FunctionValue<'ctx>>; 3],
-    strings: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
+    strings: FxHashMap<(Box<[u8]>, bool), GlobalValue<'ctx>>,
     c_strings: FxHashMap<std::sync::Arc<str>, GlobalValue<'ctx>>,
     symbols: FxHashMap<Box<[u8]>, GlobalValue<'ctx>>,
     classes: FxHashMap<std::sync::Arc<[u32]>, GlobalValue<'ctx>>,
@@ -926,12 +926,20 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
     }
 
     fn chars(&self) -> GlobalValue<'ctx> {
-        self.module.get_global("pleon_rt_chars").unwrap_or_else(|| {
+        self.char_table("pleon_rt_chars")
+    }
+
+    fn binary_chars(&self) -> GlobalValue<'ctx> {
+        self.char_table("pleon_rt_binary_chars")
+    }
+
+    fn char_table(&self, name: &str) -> GlobalValue<'ctx> {
+        self.module.get_global(name).unwrap_or_else(|| {
             let ty = self
                 .ctx
                 .i8_type()
                 .array_type(256 * size_of::<RString>() as u32);
-            let g = self.module.add_global(ty, None, "pleon_rt_chars");
+            let g = self.module.add_global(ty, None, name);
             g.set_constant(true);
             g.set_alignment(align_of::<RString>() as u32);
             g
@@ -1233,13 +1241,14 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
 
     // Not a call to the runtime per evaluation: MIR wraps a literal in
     // `StrLit` wherever a new object is observable.
-    fn string(&mut self, val: &[u8]) -> GlobalValue<'ctx> {
-        if let Some(&g) = self.strings.get(val) {
+    fn string(&mut self, val: &[u8], binary: bool) -> GlobalValue<'ctx> {
+        let key = (val.into(), binary);
+        if let Some(&g) = self.strings.get(&key) {
             return g;
         }
-        let g = self.static_string(val, CLASS_STRING, "");
+        let g = self.static_string(val, CLASS_STRING, "", binary);
         self.read_only(g, align_of::<RString>() as u32);
-        self.strings.insert(val.into(), g);
+        self.strings.insert(key, g);
         g
     }
 
@@ -1250,7 +1259,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             return *g;
         }
         let symbol = format!("_PLEONsym.{}", escape(&String::from_utf8_lossy(name)));
-        let g = self.static_string(name, CLASS_SYMBOL, &symbol);
+        let g = self.static_string(name, CLASS_SYMBOL, &symbol, false);
         g.set_constant(true);
         g.set_linkage(Linkage::LinkOnceODR);
         g.set_alignment(align_of::<RString>() as u32);
@@ -1308,17 +1317,25 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         count.set_constant(true);
     }
 
-    fn static_string(&mut self, val: &[u8], class_id: u32, name: &str) -> GlobalValue<'ctx> {
+    fn static_string(
+        &mut self,
+        val: &[u8],
+        class_id: u32,
+        name: &str,
+        binary: bool,
+    ) -> GlobalValue<'ctx> {
         let bytes = self.ctx.const_string(val, false);
         let bytes_g = self.module.add_global(bytes.get_type(), None, "");
         bytes_g.set_initializer(&bytes);
         self.read_only(bytes_g, 1);
 
-        let flags = if val.is_ascii() {
-            FLAG_STATIC | FLAG_FROZEN | FLAG_ASCII
-        } else {
-            FLAG_STATIC | FLAG_FROZEN
-        };
+        let mut flags = FLAG_STATIC | FLAG_FROZEN;
+        if val.is_ascii() {
+            flags |= FLAG_ASCII;
+        }
+        if binary {
+            flags |= FLAG_BINARY;
+        }
         let mut obj = [0u8; size_of::<RString>()];
         let header = offset_of!(RString, header);
         let put = |obj: &mut [u8], at: usize, b: &[u8]| obj[at..at + b.len()].copy_from_slice(b);
@@ -2183,8 +2200,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let i64t = ctx.i64_type();
         match inst {
             Inst::ConstInt { dst, val } => self.set(*dst, i64t.const_int(*val as u64, true)),
-            Inst::ConstStr { dst, val } => {
-                let g = self.unit.string(val);
+            Inst::ConstStr { dst, val, binary } => {
+                let g = self.unit.string(val, *binary);
                 self.set(*dst, g.as_pointer_value());
             }
             Inst::ConstSym { dst, name } => {
@@ -3290,13 +3307,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .build_load(i32t, flags_at, "")
             .map_err(err)?
             .into_int_value();
-        let bit = bd
-            .build_and(flags, i32t.const_int(FLAG_ASCII.into(), false), "")
-            .map_err(err)?;
-        let is_ascii = bd
+        self.tag(flags.as_instruction_value(), self.unit.tbaa.str_flags)?;
+        let encoding = i32t.const_int((FLAG_ASCII | FLAG_BINARY).into(), false);
+        let bit = bd.build_and(flags, encoding, "").map_err(err)?;
+        let bytewise = bd
             .build_int_compare(IntPredicate::NE, bit, i32t.const_zero(), "")
             .map_err(err)?;
-        bd.build_conditional_branch(is_ascii, ascii, slow)
+        bd.build_conditional_branch(bytewise, ascii, slow)
             .map_err(err)?;
         bd.position_at_end(ascii);
         let len = bd
@@ -3334,7 +3351,24 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let byte = bd.build_int_z_extend(byte, i64t, "").map_err(err)?;
         let size = i64t.const_int(size_of::<RString>() as u64, false);
         let offset = bd.build_int_mul(byte, size, "").map_err(err)?;
-        let chars = self.unit.chars().as_pointer_value();
+        let is_binary = bd
+            .build_int_compare(
+                IntPredicate::NE,
+                bd.build_and(flags, i32t.const_int(FLAG_BINARY.into(), false), "")
+                    .map_err(err)?,
+                i32t.const_zero(),
+                "",
+            )
+            .map_err(err)?;
+        let chars = bd
+            .build_select(
+                is_binary,
+                self.unit.binary_chars().as_pointer_value(),
+                self.unit.chars().as_pointer_value(),
+                "",
+            )
+            .map_err(err)?
+            .into_pointer_value();
         // SAFETY: a byte is below the 256 entries.
         let ch = unsafe { bd.build_in_bounds_gep(i8t, chars, &[offset], "") }.map_err(err)?;
         bd.build_unconditional_branch(join).map_err(err)?;
@@ -4628,10 +4662,8 @@ mod tests {
         let triple = TargetTriple::create("arm64-apple-macosx11.0");
         let tm = target_machine(OptLevel::Release, &triple).unwrap();
         let context = inkwell::context::Context::create();
-        let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(
-            ir.as_bytes(),
-            "t",
-        );
+        let buf =
+            inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(ir.as_bytes(), "t");
         let module = context.create_module_from_ir(buf).unwrap();
         module.set_triple(&triple);
         module.set_data_layout(&tm.get_target_data().get_data_layout());

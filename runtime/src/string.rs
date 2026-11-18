@@ -5,9 +5,53 @@ use pleon_abi::{STRIP_LEFT, STRIP_RIGHT};
 use crate::exc::{KIND_ARGUMENT, KIND_FROZEN, KIND_INDEX, KIND_RANGE, raise_kind};
 use crate::prelude::*;
 use crate::{
-    CLASS_STRING, FLAG_ASCII, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header, NativeFrame, RString,
-    Site, StringObj, capacity_overflow, gc,
+    CLASS_STRING, FLAG_ASCII, FLAG_BINARY, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header,
+    NativeFrame, RString, Site, StringObj, capacity_overflow, gc,
 };
+
+const ENCODING: u32 = FLAG_ASCII | FLAG_BINARY;
+
+pub(crate) fn bytewise(flags: u32) -> bool {
+    flags & ENCODING != 0
+}
+
+// Not the flag alone: `setbyte` clears FLAG_ASCII and never sets it back.
+fn ascii_only(flags: u32, bytes: &[u8]) -> bool {
+    flags & FLAG_ASCII != 0 || bytes.is_ascii()
+}
+
+// Not an Encoding::CompatibilityError: a non-ASCII `t` gives an ASCII-only `s` its encoding.
+pub(crate) fn joined_binary(s: u32, sb: &[u8], t: u32, tb: &[u8]) -> u32 {
+    if (s ^ t) & FLAG_BINARY == 0 {
+        return s & FLAG_BINARY | s & t & FLAG_ASCII;
+    }
+    if ascii_only(t, tb) {
+        s & FLAG_BINARY | s & FLAG_ASCII
+    } else if ascii_only(s, sb) {
+        t & FLAG_BINARY
+    } else {
+        s & FLAG_BINARY
+    }
+}
+
+// Not comparable by bytes alone: equal non-ASCII bytes in two encodings differ.
+#[inline]
+pub(crate) fn same_encoding(a: u32, b: u32, bytes: &[u8]) -> bool {
+    (a ^ b) & FLAG_BINARY == 0 || (a | b) & FLAG_ASCII != 0 || bytes.is_ascii()
+}
+
+pub(crate) unsafe fn eq(a: *const RString, b: *const RString) -> bool {
+    unsafe {
+        let bytes = RString::bytes(a);
+        bytes == RString::bytes(b) && same_encoding((*a).header.flags, (*b).header.flags, bytes)
+    }
+}
+
+pub(crate) fn new_as(parts: &[&[u8]], pins: &[*const Header], encoding: u32) -> *mut RString {
+    let s = RString::new(parts, pins);
+    unsafe { (*s).header.flags |= encoding & FLAG_BINARY };
+    s
+}
 
 const MIN_CAP: usize = 16;
 
@@ -26,7 +70,7 @@ fn shared(
         obj.write(RString {
             header: Header {
                 class_id: CLASS_STRING,
-                flags: flags & FLAG_ASCII | FLAG_SHARED,
+                flags: flags & ENCODING | FLAG_SHARED,
                 class: hash,
             },
             len,
@@ -56,7 +100,7 @@ unsafe fn copy_pinned(s: *const RString, pins: &[*const Header]) -> *mut RString
         all.extend_from_slice(pins);
         all.push(s.cast());
         let copy = RString::new(&[RString::bytes(s)], &all);
-        (*copy).header.flags = (*copy).header.flags & !FLAG_ASCII | (*s).header.flags & FLAG_ASCII;
+        (*copy).header.flags = (*copy).header.flags & !ENCODING | (*s).header.flags & ENCODING;
         (*copy).header.class = (*s).header.class;
         copy
     }
@@ -93,6 +137,15 @@ pub(crate) unsafe fn own_static(s: *const RString, pins: &[*const Header]) -> *c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_str_dup(s: *const RString) -> *mut RString {
     unsafe { copy(s) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_b(s: *const RString) -> *mut RString {
+    unsafe {
+        let c = copy(s);
+        (*c).header.flags |= FLAG_BINARY;
+        c
+    }
 }
 
 /// # Safety
@@ -137,7 +190,7 @@ pub unsafe extern "C" fn pleon_rt_str_freeze(s: *mut RString) {
 #[inline(never)]
 unsafe fn frozen_error(s: *const RString, site: *const Site, frame: *const NativeFrame) {
     let mut shown = Vec::new();
-    crate::inspect::string(&mut shown, unsafe { RString::bytes(s) });
+    unsafe { crate::inspect::rstring(&mut shown, s) };
     let shown = String::from_utf8_lossy(&shown);
     unsafe {
         raise_kind(
@@ -218,10 +271,14 @@ pub unsafe extern "C" fn pleon_rt_str_append(
             return frozen_error(s, site, frame);
         }
         let n = (*t).len;
+        let (sf, tf) = ((*s).header.flags, (*t).header.flags);
+        let encoding = joined_binary(sf, RString::bytes(s), tf, RString::bytes(t));
         reserve(s, n);
         // Not `t.ptr` read before `reserve`: for `s << s` the buffer moved.
         push(s, (*t).ptr, n);
-        (*s).header.flags &= (*t).header.flags | !FLAG_ASCII;
+        // Not `sf`: it predates `reserve`, which clears FLAG_SHARED.
+        let now = (*s).header.flags;
+        (*s).header.flags = now & !ENCODING | encoding;
     }
 }
 
@@ -234,7 +291,9 @@ pub unsafe extern "C" fn pleon_rt_str_append_cp(
     site: *const Site,
     frame: *const NativeFrame,
 ) {
-    let Some(c) = u32::try_from(cp).ok().filter(|&c| c <= 0x10ffff) else {
+    let binary = unsafe { (*s).header.flags & FLAG_BINARY != 0 };
+    let top = if binary { 0xff } else { 0x10ffff };
+    let Some(c) = u32::try_from(cp).ok().filter(|&c| c <= top) else {
         unsafe {
             raise_kind(
                 site,
@@ -261,7 +320,12 @@ pub unsafe extern "C" fn pleon_rt_str_append_cp(
             return frozen_error(s, site, frame);
         }
         let mut utf8 = [0; 4];
-        let bytes = c.encode_utf8(&mut utf8).as_bytes();
+        let bytes = if binary {
+            utf8[0] = c as u8;
+            &utf8[..1]
+        } else {
+            c.encode_utf8(&mut utf8).as_bytes()
+        };
         reserve(s, bytes.len());
         push(s, bytes.as_ptr(), bytes.len());
         if !c.is_ascii() {
@@ -393,7 +457,7 @@ pub unsafe extern "C" fn pleon_rt_str_slice(
 ) -> *const RString {
     unsafe {
         let bytes = RString::bytes(s);
-        let ascii = (*s).header.flags & FLAG_ASCII != 0;
+        let ascii = bytewise((*s).header.flags);
         let count = if ascii { bytes.len() } else { char_count(s) };
         let start = if index < 0 {
             index + count as i64
@@ -429,7 +493,14 @@ unsafe fn part(
         let bytes = &RString::bytes(s)[from..to];
         match bytes {
             [] => return &EMPTY.0,
-            [b] if b.is_ascii() => return &crate::kernel::CHARS.0[*b as usize],
+            [b] if b.is_ascii() => {
+                let table = if (*s).header.flags & FLAG_BINARY == 0 {
+                    &crate::kernel::CHARS.0[..]
+                } else {
+                    &crate::kernel::BINARY_CHARS.0[..]
+                };
+                return &table[*b as usize];
+            }
             _ => {}
         }
         fresh_part(s, from, to, pins)
@@ -451,10 +522,7 @@ unsafe fn fresh_part(
         let mut all: SmallPins = SmallPins::new();
         all.extend_from_slice(pins);
         all.push(s.cast());
-        let copy = RString::new(&[&RString::bytes(s)[from..to]], &all);
-        if flags & FLAG_ASCII != 0 {
-            (*copy).header.flags |= FLAG_ASCII;
-        }
+        let copy = new_as(&[&RString::bytes(s)[from..to]], &all, flags);
         copy
     }
 }
@@ -466,7 +534,7 @@ pub(crate) fn is_space(b: u8) -> bool {
 unsafe fn lead_count(s: *const RString, upto: usize) -> usize {
     unsafe {
         let bytes = RString::bytes(s);
-        if (*s).header.flags & FLAG_ASCII != 0 {
+        if bytewise((*s).header.flags) {
             return upto;
         }
         bytes[..upto].iter().filter(|&&b| b & 0xc0 != 0x80).count()
@@ -483,7 +551,7 @@ pub unsafe extern "C" fn pleon_rt_str_index(
 ) -> u64 {
     unsafe {
         let (bytes, needle) = (RString::bytes(s), RString::bytes(t));
-        let ascii = (*s).header.flags & FLAG_ASCII != 0;
+        let ascii = bytewise((*s).header.flags);
         let start = if start == 0 {
             0
         } else {
@@ -536,9 +604,10 @@ pub unsafe extern "C" fn pleon_rt_str_split(
                 }
             }
             [] => {
+                let binary = (*s).header.flags & FLAG_BINARY != 0;
                 let mut from = 0;
                 for at in 1..=bytes.len() {
-                    if at == bytes.len() || bytes[at] & 0xc0 != 0x80 {
+                    if at == bytes.len() || binary || bytes[at] & 0xc0 != 0x80 {
                         cuts.push((from, at));
                         from = at;
                     }
@@ -598,12 +667,26 @@ pub unsafe extern "C" fn pleon_rt_str_strip(s: *const RString, side: i64) -> *co
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_str_affix(s: *const RString, t: *const RString, end: i64) -> u8 {
     let (bytes, affix) = unsafe { (RString::bytes(s), RString::bytes(t)) };
-    let lead = |b: Option<&u8>| b.is_none_or(|&b| b & 0xc0 != 0x80);
+    let binary = unsafe { (*s).header.flags & FLAG_BINARY != 0 };
+    let lead = |b: Option<&u8>| binary || b.is_none_or(|&b| b & 0xc0 != 0x80);
     // Not a match that splits a character: CRuby compares whole characters.
     u8::from(match end {
         0 => bytes.starts_with(affix) && lead(bytes.get(affix.len())),
         _ => bytes.ends_with(affix) && lead(bytes.get(bytes.len() - affix.len())),
     })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_include(s: *const RString, t: *const RString) -> u8 {
+    let (bytes, needle) = unsafe { (RString::bytes(s), RString::bytes(t)) };
+    if unsafe { bytewise((*s).header.flags) } {
+        return u8::from(memchr::memmem::find(bytes, needle).is_some());
+    }
+    // Not a match that starts inside a character: CRuby skips those.
+    u8::from(
+        memchr::memmem::find_iter(bytes, needle)
+            .any(|at| bytes.get(at).is_none_or(|&b| b & 0xc0 != 0x80)),
+    )
 }
 
 /// # Safety
@@ -633,7 +716,7 @@ pub unsafe extern "C" fn pleon_rt_str_mul(
             raise_kind(site, frame, KIND_ARGUMENT, format_args!("argument too big"));
             return s.cast_mut();
         };
-        let out = RString::new(&[], &[s.cast()]);
+        let out = new_as(&[], &[s.cast()], (*s).header.flags);
         if total > 0 {
             reserve(out, total);
             let (src, dst) = ((*s).ptr, (*out).ptr.cast_mut());
@@ -658,7 +741,17 @@ pub unsafe extern "C" fn pleon_rt_str_mul(
 /// `a` and `b` must be live Strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_str_cmp(a: *const RString, b: *const RString) -> i64 {
-    unsafe { RString::bytes(a).cmp(RString::bytes(b)) as i64 }
+    unsafe {
+        let (fa, fb) = ((*a).header.flags, (*b).header.flags);
+        let bytes = RString::bytes(a);
+        let order = bytes.cmp(RString::bytes(b));
+        // Not 0 for equal bytes CRuby cannot compare: it orders by encoding
+        // index, where ASCII-8BIT comes first.
+        if order.is_eq() && !same_encoding(fa, fb, bytes) {
+            return if fa & FLAG_BINARY != 0 { -1 } else { 1 };
+        }
+        order as i64
+    }
 }
 
 type SmallPins = smallvec::SmallVec<[*const Header; 2]>;
@@ -677,6 +770,20 @@ mod tests {
 
     fn text(s: *const RString) -> &'static [u8] {
         unsafe { RString::bytes(s) }
+    }
+
+    #[test]
+    fn append_restores_ascii_flag_for_a_scanned_ascii_operand() {
+        let s = RString::new(&[b"ab"], &[]);
+        let t = RString::new(&[b"cd"], &[]);
+        unsafe {
+            (*t).header.flags = (*t).header.flags & !FLAG_ASCII | FLAG_BINARY;
+            pleon_rt_str_append(s, t, core::ptr::null(), core::ptr::null());
+            assert_eq!(text(s), b"abcd");
+            assert_ne!((*s).header.flags & FLAG_ASCII, 0);
+            assert_eq!((*s).header.flags & FLAG_BINARY, 0);
+            free(s);
+        }
     }
 
     #[test]
@@ -726,6 +833,28 @@ mod tests {
             assert!(!core::ptr::eq(key, s));
             assert_ne!((*key).header.flags & FLAG_FROZEN, 0);
             assert!(core::ptr::eq(frozen_key(key, &[]), key));
+            free(s);
+        }
+    }
+
+    #[test]
+    fn append_to_a_shared_copy_leaves_it_owned() {
+        static BYTES: [u8; 3] = *b"lit";
+        let lit = RString {
+            header: Header {
+                class_id: CLASS_STRING,
+                flags: FLAG_STATIC | FLAG_FROZEN | FLAG_ASCII,
+                class: core::ptr::null(),
+            },
+            len: 3,
+            ptr: BYTES.as_ptr(),
+            cap: 0,
+        };
+        unsafe {
+            let s = pleon_rt_str_lit(&lit).cast_mut();
+            assert_ne!((*s).header.flags & FLAG_SHARED, 0);
+            pleon_rt_str_append(s, s, core::ptr::null(), core::ptr::null());
+            assert_eq!((*s).header.flags & FLAG_SHARED, 0);
             free(s);
         }
     }

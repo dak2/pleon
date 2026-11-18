@@ -1,0 +1,282 @@
+fn main {
+b0:
+  v0 = const "a"
+  v2 = call.runtime str_uplus(v0)
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = const 401
+  v6 = retag v5 fixnum
+  v7 = const 0
+  v8 = const 200
+  v9 = const s0
+  call.runtime str_setbyte(v2, v7, v8, v9)
+  v10 = const 1
+  v11 = retag v10 fixnum
+  v12 = const 195
+  v13 = retag v12 fixnum
+  v14 = const 0
+  v15 = const 97
+  v16 = const s1
+  call.runtime str_setbyte(v2, v14, v15, v16)
+  v17 = const "a"
+  v19 = const.b "a"
+  v21 = call.runtime str_eq(v2, v19)
+  br v21, b1, b2
+b1:
+  v22 = const "true"
+  jump b3(v22)
+b2:
+  v23 = const "false"
+  jump b3(v23)
+b3(v24: Ptr):
+  call.runtime puts_str(v24)
+  v25 = const "a"
+  v27 = const.b "a"
+  v29 = call.runtime str_eq(v27, v2)
+  br v29, b4, b5
+b4:
+  v30 = const "true"
+  jump b6(v30)
+b5:
+  v31 = const "false"
+  jump b6(v31)
+b6(v32: Ptr):
+  call.runtime puts_str(v32)
+  v33 = const "a"
+  v35 = const.b "a"
+  v37 = call.runtime str_cmp(v2, v35)
+  v38 = box.int v37
+  call.runtime puts_int_tagged(v38)
+  v39 = const "é"
+  v41 = const.b "é"
+  v42 = call.runtime str_lit(v41)
+  v43 = const "é"
+  v45 = call.runtime str_uplus(v43)
+  v46 = call.runtime str_eq(v42, v45)
+  v47 = call.runtime str_eq(v45, v42)
+  br v46, b7, b8
+b7:
+  v48 = const "true"
+  jump b9(v48)
+b8:
+  v49 = const "false"
+  jump b9(v49)
+b9(v50: Ptr):
+  call.runtime puts_str(v50)
+  br v47, b10, b11
+b10:
+  v51 = const "true"
+  jump b12(v51)
+b11:
+  v52 = const "false"
+  jump b12(v52)
+b12(v53: Ptr):
+  call.runtime puts_str(v53)
+  v54 = tuple (v46, v47)
+  v55 = const 1
+  v56 = retag v55 fixnum
+  v57 = const 195
+  v58 = retag v57 fixnum
+  v59 = const 0
+  v60 = const 97
+  v61 = const s2
+  call.runtime str_setbyte(v45, v59, v60, v61)
+  v62 = const 3
+  v63 = retag v62 fixnum
+  v64 = const 195
+  v65 = retag v64 fixnum
+  v66 = const 1
+  v67 = const 97
+  v68 = const s2
+  call.runtime str_setbyte(v45, v66, v67, v68)
+  v69 = const 1
+  v70 = retag v69 fixnum
+  v71 = const 195
+  v72 = retag v71 fixnum
+  v73 = const 0
+  v74 = const 97
+  v75 = const s3
+  call.runtime str_setbyte(v42, v73, v74, v75)
+  v76 = const 3
+  v77 = retag v76 fixnum
+  v78 = const 195
+  v79 = retag v78 fixnum
+  v80 = const 1
+  v81 = const 97
+  v82 = const s3
+  call.runtime str_setbyte(v42, v80, v81, v82)
+  v83 = call.runtime str_eq(v42, v45)
+  v84 = call.runtime str_eq(v45, v42)
+  v85 = call.runtime str_cmp(v42, v45)
+  v86 = box.int v85
+  v87 = call.runtime str_cmp(v45, v42)
+  v88 = box.int v87
+  br v83, b13, b14
+b13:
+  v89 = const "true"
+  jump b15(v89)
+b14:
+  v90 = const "false"
+  jump b15(v90)
+b15(v91: Ptr):
+  call.runtime puts_str(v91)
+  br v84, b16, b17
+b16:
+  v92 = const "true"
+  jump b18(v92)
+b17:
+  v93 = const "false"
+  jump b18(v93)
+b18(v94: Ptr):
+  call.runtime puts_str(v94)
+  v95 = call.runtime int_to_s_tagged(v86)
+  call.runtime puts_str(v95)
+  v96 = call.runtime int_to_s_tagged(v88)
+  call.runtime puts_str(v96)
+  v97 = tuple (v83, v84, v86, v88)
+  v98 = const 1
+  v99 = const 132352
+  v100 = call.runtime hash_new(v98, v99)
+  v101 = const 3
+  v102 = retag v101 fixnum
+  v103 = call.runtime hash_insert_str(v100, v42)
+  v104 = hash.entry v100, v103
+  entry.setvalue v104, v102
+  v105 = call.runtime hash_find_str(v100, v45)
+  v106 = const 0
+  v107 = icmp.sge v105, v106
+  br v107, b19, b20
+b19:
+  v108 = hash.entry v100, v105
+  v109 = entry.value v108
+  jump b21(v109)
+b20:
+  v110 = const nil
+  jump b21(v110)
+b21(v111: Tagged):
+  v112 = call.runtime inspect_tagged(v111)
+  call.runtime puts_str(v112)
+  v113 = const "aa"
+  v115 = call.runtime hash_find_str(v100, v113)
+  v116 = const 0
+  v117 = icmp.sge v115, v116
+  br v117, b22, b23
+b22:
+  v118 = hash.entry v100, v115
+  v119 = entry.value v118
+  jump b24(v119)
+b23:
+  v120 = const nil
+  jump b24(v120)
+b24(v121: Tagged):
+  v122 = call.runtime inspect_tagged(v121)
+  call.runtime puts_str(v122)
+  v123 = const "é"
+  v125 = call.runtime str_uplus(v123)
+  v126 = const 1
+  v127 = retag v126 fixnum
+  v128 = const 195
+  v129 = retag v128 fixnum
+  v130 = const 0
+  v131 = const 97
+  v132 = const s4
+  call.runtime str_setbyte(v125, v130, v131, v132)
+  v133 = const 3
+  v134 = retag v133 fixnum
+  v135 = const 195
+  v136 = retag v135 fixnum
+  v137 = const 1
+  v138 = const 97
+  v139 = const s4
+  call.runtime str_setbyte(v125, v137, v138, v139)
+  v140 = const "é"
+  v142 = const.b "é"
+  v144 = const s5
+  call.runtime str_append(v125, v142, v144)
+  v145 = call.runtime inspect_obj(v125)
+  call.runtime puts_str(v145)
+  v146 = const "é"
+  v148 = const.b "é"
+  v149 = call.runtime str_lit(v148)
+  v150 = const 1
+  v151 = const 2
+  v152 = call.runtime array_new(v150, v151)
+  array.init v152, 0, v149
+  v153 = const "é"
+  v154 = call.runtime str_lit(v153)
+  v155 = const 1
+  v156 = const 2
+  v157 = call.runtime array_new(v155, v156)
+  array.init v157, 0, v154
+  v158 = call.runtime array_eq(v152, v157)
+  br v158, b25, b26
+b25:
+  v159 = const "true"
+  jump b27(v159)
+b26:
+  v160 = const "false"
+  jump b27(v160)
+b27(v161: Ptr):
+  call.runtime puts_str(v161)
+  v162 = const "é"
+  v164 = const.b "é"
+  v165 = call.runtime str_lit(v164)
+  v166 = const 1
+  v167 = const 2
+  v168 = call.runtime array_new(v166, v167)
+  array.init v168, 0, v165
+  v169 = const 1
+  v170 = const 3
+  v171 = call.runtime array_new(v169, v170)
+  array.init v171, 0, v168
+  v172 = const "é"
+  v173 = call.runtime str_lit(v172)
+  v174 = const 1
+  v175 = const 2
+  v176 = call.runtime array_new(v174, v175)
+  array.init v176, 0, v173
+  v177 = const 1
+  v178 = const 3
+  v179 = call.runtime array_new(v177, v178)
+  array.init v179, 0, v176
+  v180 = call.runtime array_eq(v171, v179)
+  br v180, b28, b29
+b28:
+  v181 = const "true"
+  jump b30(v181)
+b29:
+  v182 = const "false"
+  jump b30(v182)
+b30(v183: Ptr):
+  call.runtime puts_str(v183)
+  v184 = const "a"
+  v186 = const.b "a"
+  v187 = call.runtime str_lit(v186)
+  v188 = const 1
+  v189 = const 2
+  v190 = call.runtime array_new(v188, v189)
+  array.init v190, 0, v187
+  v191 = const "a"
+  v192 = call.runtime str_lit(v191)
+  v193 = const 1
+  v194 = const 2
+  v195 = call.runtime array_new(v193, v194)
+  array.init v195, 0, v192
+  v196 = call.runtime array_eq(v190, v195)
+  br v196, b31, b32
+b31:
+  v197 = const "true"
+  jump b33(v197)
+b32:
+  v198 = const "false"
+  jump b33(v198)
+b33(v199: Ptr):
+  call.runtime puts_str(v199)
+  ret
+s0: tests/programs/string_encoding_after_setbyte.rb:2 String#setbyte < tests/programs/string_encoding_after_setbyte.rb:2 <main>
+s1: tests/programs/string_encoding_after_setbyte.rb:3 String#setbyte < tests/programs/string_encoding_after_setbyte.rb:3 <main>
+s2: tests/programs/string_encoding_after_setbyte.rb:10 String#setbyte < tests/programs/string_encoding_after_setbyte.rb:10 <main>
+s3: tests/programs/string_encoding_after_setbyte.rb:11 String#setbyte < tests/programs/string_encoding_after_setbyte.rb:11 <main>
+s4: tests/programs/string_encoding_after_setbyte.rb:17 String#setbyte < tests/programs/string_encoding_after_setbyte.rb:17 <main>
+s5: tests/programs/string_encoding_after_setbyte.rb:18 <main>
+}

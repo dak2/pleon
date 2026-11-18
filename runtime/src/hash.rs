@@ -545,14 +545,13 @@ unsafe fn string_hash_fresh<const CACHE: bool>(s: *mut RString) -> u64 {
 
 // SAFETY: both must be live strings.
 unsafe fn string_eq(a: u64, b: u64) -> bool {
+    let (a, b) = (a as usize as *const RString, b as usize as *const RString);
     // SAFETY: the caller passes live strings.
-    let (a, b) = unsafe {
-        (
-            RString::bytes(a as usize as *const RString),
-            RString::bytes(b as usize as *const RString),
-        )
-    };
-    bytes_eq(a, b)
+    unsafe {
+        let bytes = RString::bytes(a);
+        bytes_eq(bytes, RString::bytes(b))
+            && crate::string::same_encoding((*a).header.flags, (*b).header.flags, bytes)
+    }
 }
 
 // Not bytes first: copies of one literal share their bytes.
@@ -563,7 +562,16 @@ unsafe fn string_same_hashed(a: u64, b: u64) -> bool {
         return true;
     }
     let (sa, sb) = (a as usize as *const RString, b as usize as *const RString);
-    unsafe { (*sa).len == (*sb).len && ((*sa).ptr == (*sb).ptr || string_eq(a, b)) }
+    unsafe {
+        (*sa).len == (*sb).len
+            && ((*sa).ptr == (*sb).ptr
+                && crate::string::same_encoding(
+                    (*sa).header.flags,
+                    (*sb).header.flags,
+                    RString::bytes(sa),
+                )
+                || string_eq(a, b))
+    }
 }
 
 // Not slice `==` for short keys: its out-of-line `memcmp` call dominated

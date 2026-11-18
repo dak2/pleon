@@ -103,10 +103,10 @@ pub unsafe extern "C" fn pleon_rt_putc_str(s: *const RString) {
 
 // Not read from Rust: generated code indexes the exported table.
 #[allow(dead_code)]
-pub(crate) struct Chars(pub(crate) [RString; 256]);
+pub(crate) struct Chars<const N: usize>(pub(crate) [RString; N]);
 
 // SAFETY: the strings are static and never written.
-unsafe impl Sync for Chars {}
+unsafe impl<const N: usize> Sync for Chars<N> {}
 
 static BYTES: [u8; 256] = {
     let mut b = [0u8; 256];
@@ -118,32 +118,42 @@ static BYTES: [u8; 256] = {
     b
 };
 
-// Not allocated per call: `print n.chr` in a loop would allocate every byte.
-// Not FLAG_ASCII only below 128: str_length counts a lone 0x80..0xBF as zero characters.
-// Not UTF-8 above 127: CRuby's `chr` there is a one-byte binary String.
-#[unsafe(export_name = "pleon_rt_chars")]
-pub(crate) static CHARS: Chars = {
+const fn char_table<const N: usize>(low: u32) -> Chars<N> {
     let mut c = [const {
         RString {
             header: Header {
                 class_id: crate::CLASS_STRING,
-                flags: crate::FLAG_STATIC | crate::FLAG_FROZEN | crate::FLAG_ASCII,
+                flags: 0,
                 class: core::ptr::null(),
             },
             len: 1,
             ptr: core::ptr::null(),
             cap: 0,
         }
-    }; 256];
+    }; N];
     let mut i = 0;
-    while i < 256 {
+    while i < N {
         c[i].ptr = &BYTES[i];
+        c[i].header.flags = if i > 127 {
+            crate::FLAG_STATIC | crate::FLAG_FROZEN | crate::FLAG_BINARY
+        } else {
+            crate::FLAG_STATIC | crate::FLAG_FROZEN | low
+        };
         let hash = pleon_abi::string_hash(&[i as u8]);
         c[i].header.class = core::ptr::without_provenance(hash as usize);
         i += 1;
     }
     Chars(c)
-};
+}
+
+// Not allocated per call: `print n.chr` in a loop would allocate every byte.
+// Not UTF-8 above 127: CRuby's `chr` there is a one-byte binary String.
+#[unsafe(export_name = "pleon_rt_chars")]
+pub(crate) static CHARS: Chars<256> = char_table(crate::FLAG_ASCII);
+
+// Not CHARS for a binary String's ASCII byte: its encoding is binary.
+#[unsafe(export_name = "pleon_rt_binary_chars")]
+pub(crate) static BINARY_CHARS: Chars<256> = char_table(crate::FLAG_ASCII | crate::FLAG_BINARY);
 
 const LEAD_CHUNK: usize = 32;
 
@@ -199,6 +209,12 @@ fn char_offset(index: i64, len: usize) -> Option<usize> {
 pub unsafe extern "C" fn pleon_rt_str_at(s: *const RString, index: i64) -> *const RString {
     // SAFETY: generated code passes only live strings.
     let (bytes, flags) = unsafe { (RString::bytes(s), (*s).header.flags) };
+    if flags & crate::FLAG_BINARY != 0 {
+        return match char_offset(index, bytes.len()).filter(|&i| i < bytes.len()) {
+            Some(i) => &BINARY_CHARS.0[bytes[i] as usize],
+            None => core::ptr::null(),
+        };
+    }
     if flags & crate::FLAG_ASCII != 0 {
         return match char_offset(index, bytes.len()).and_then(|i| bytes.get(i)) {
             Some(&b) => &CHARS.0[b as usize],
@@ -218,7 +234,7 @@ pub unsafe extern "C" fn pleon_rt_str_at(s: *const RString, index: i64) -> *cons
     let end = (start + 1..bytes.len())
         .find(|&i| bytes[i] & 0xc0 != 0x80)
         .unwrap_or(bytes.len());
-    if end - start == 1 {
+    if end - start == 1 && bytes[start].is_ascii() {
         return &CHARS.0[bytes[start] as usize];
     }
     RString::new(&[&bytes[start..end]], &[s.cast()])

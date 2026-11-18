@@ -41,6 +41,8 @@ pub const FLAG_SHARED: u32 = 16;
 // Not an `RInteger`: a `CLASS_INTEGER` object is a Bignum, which keeps its digits
 // in the runtime's own layout.
 pub const FLAG_BIG: u32 = 32;
+// Not a separate encoding word: ASCII-8BIT is the only encoding besides UTF-8.
+pub const FLAG_BINARY: u32 = 64;
 
 pub const BIT_AND: i64 = 0;
 pub const BIT_OR: i64 = 1;

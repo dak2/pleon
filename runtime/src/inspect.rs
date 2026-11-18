@@ -77,7 +77,7 @@ pub(crate) unsafe fn object(out: &mut Vec<u8>, obj: *const Header) {
     // SAFETY: `obj` is live, and its class ID says what follows the header.
     unsafe {
         match (*obj).class_id {
-            CLASS_STRING => string(out, RString::bytes(obj.cast())),
+            CLASS_STRING => rstring(out, obj.cast()),
             CLASS_SYMBOL => symbol(out, RString::bytes(obj.cast())),
             CLASS_INTEGER => {
                 debug_assert!(crate::bignum::is_big(obj));
@@ -194,7 +194,7 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
                     out.extend_from_slice(b": ");
                 }
                 _ => {
-                    string(out, RString::bytes(k));
+                    rstring(out, k);
                     out.extend_from_slice(b" => ");
                 }
             }
@@ -202,6 +202,61 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
         }
         out.push(b'}');
     }
+}
+
+pub(crate) unsafe fn rstring(out: &mut Vec<u8>, s: *const RString) {
+    unsafe {
+        let bytes = RString::bytes(s);
+        if (*s).header.flags & crate::FLAG_BINARY != 0 {
+            binary(out, bytes);
+        } else {
+            string(out, bytes);
+        }
+    }
+}
+
+const HEX: &[u8; 16] = b"0123456789ABCDEF";
+
+fn push_hex(out: &mut Vec<u8>, b: u8) {
+    out.extend_from_slice(&[
+        b'\\',
+        b'x',
+        HEX[usize::from(b >> 4)],
+        HEX[usize::from(b & 15)],
+    ]);
+}
+
+fn binary(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.reserve(bytes.len() + 2);
+    out.push(b'"');
+    let mut run = 0;
+    for (at, &b) in bytes.iter().enumerate() {
+        let escape: &[u8] = match b {
+            b'"' => b"\\\"",
+            b'\\' => b"\\\\",
+            b'\n' => b"\\n",
+            b'\r' => b"\\r",
+            b'\t' => b"\\t",
+            0x0c => b"\\f",
+            0x0b => b"\\v",
+            0x08 => b"\\b",
+            0x07 => b"\\a",
+            0x1b => b"\\e",
+            b'#' if matches!(bytes.get(at + 1), Some(b'{' | b'$' | b'@')) => b"\\#",
+            b' '..=b'~' => continue,
+            _ => {
+                out.extend_from_slice(&bytes[run..at]);
+                push_hex(out, b);
+                run = at + 1;
+                continue;
+            }
+        };
+        out.extend_from_slice(&bytes[run..at]);
+        out.extend_from_slice(escape);
+        run = at + 1;
+    }
+    out.extend_from_slice(&bytes[run..]);
+    out.push(b'"');
 }
 
 pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -245,8 +300,8 @@ pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
             run = at + c.len_utf8();
         }
         out.extend_from_slice(&valid.as_bytes()[run..]);
-        for b in bad {
-            let _ = write!(ByteSink(out), "\\x{b:02X}");
+        for &b in bad {
+            push_hex(out, b);
         }
         rest = &rest[valid.len() + bad.len()..];
     }
@@ -320,6 +375,9 @@ mod tests {
         assert_eq!(s(b"a\x01b\x7f\x1b\t\"\\"), r#""a\u0001b\u007F\e\t\"\\""#);
         assert_eq!(s(b"#{x}#$y#@z#"), r#""\#{x}\#$y\#@z#""#);
         assert_eq!(s(b"\xff"), r#""\xFF""#);
+        let mut out = Vec::new();
+        binary(&mut out, b"\0\x7f\xe3\x81\x82#{a}\n");
+        assert_eq!(out, br#""\x00\x7F\xE3\x81\x82\#{a}\n""#);
         assert_eq!(
             s("\u{3042}\0\x0b\x0c\x07\x08\r\n".as_bytes()),
             r#""あ\u0000\v\f\a\b\r\n""#
