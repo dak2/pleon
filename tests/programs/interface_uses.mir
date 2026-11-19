@@ -1,11 +1,11 @@
 fn main {
 b0:
   v0 = const 16
-  v1 = const 70
+  v1 = const 71
   v2 = const class []
   v3 = call.runtime alloc(v0, v1, v2)
   v4 = const 24
-  v5 = const 71
+  v5 = const 72
   v6 = const class [0]
   v7 = call.runtime alloc(v4, v5, v6)
   site.set s0
@@ -13,11 +13,11 @@ b0:
   v8 = call f5(v7)
   call.runtime puts_int_tagged(v8)
   v9 = const 16
-  v10 = const 69
+  v10 = const 70
   v11 = const class []
   v12 = call.runtime alloc(v9, v10, v11)
   v13 = const 24
-  v14 = const 71
+  v14 = const 72
   v15 = const class [0]
   v16 = call.runtime alloc(v13, v14, v15)
   site.set s1
@@ -25,11 +25,11 @@ b0:
   v17 = call f5(v16)
   call.runtime puts_int_tagged(v17)
   v18 = const 16
-  v19 = const 69
+  v19 = const 70
   v20 = const class []
   v21 = call.runtime alloc(v18, v19, v20)
   v22 = const 16
-  v23 = const 70
+  v23 = const 71
   v24 = const class []
   v25 = call.runtime alloc(v22, v23, v24)
   site.set s2
@@ -37,7 +37,7 @@ b0:
   v27 = call.vtable [14](v26)
   call.runtime puts_int_tagged(v27)
   v28 = const 16
-  v29 = const 69
+  v29 = const 70
   v30 = const class []
   v31 = call.runtime alloc(v28, v29, v30)
   site.set s3
@@ -48,14 +48,14 @@ b0:
   v34 = call f7(v33)
   call.runtime puts_int_tagged(v34)
   v35 = const 16
-  v36 = const 70
+  v36 = const 71
   v37 = const class []
   v38 = call.runtime alloc(v35, v36, v37)
   site.set s5
   v39 = call f8(v38)
   call.runtime puts_str(v39)
   v40 = const 16
-  v41 = const 69
+  v41 = const 70
   v42 = const class []
   v43 = call.runtime alloc(v40, v41, v42)
   site.set s6
@@ -174,7 +174,7 @@ s0: tests/programs/interface_uses.rb:24 Object#maybe
 }
 fn brick_or_other {
 b0(v0: Ptr):
-  v1 = is.class v0, 70
+  v1 = is.class v0, 71
   br v1, b1, b2
 b1:
   v2 = const "brick "

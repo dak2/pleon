@@ -115,13 +115,15 @@ fn every_expected_file_has_a_source() {
 // block takes the element type, and a nil where RBS says Integer raises
 // instead of flowing on. Also the NoMethodError or TypeError whose report
 // Ruby follows with the source line and a caret.
-const DIVERGES: [&str; 17] = [
+const DIVERGES: [&str; 19] = [
     "array_hole_each",
     "array_update_missing",
     "bt_hash_op_write",
     "bt_hash_op_write_nil_key",
     "bt_index_op_write",
     "bt_index_op_write_nil_index",
+    "elem_read_missing",
+    "elem_read_padded",
     "element_bit_op",
     "float_array_bounds",
     "float_array_negative_bounds",
@@ -659,6 +661,14 @@ fn array_update_reads_back_the_element_it_wrote_without_loading_it() {
         let gets = body.lines().filter(|l| l.contains("= array.get "));
         assert_eq!(gets.count(), 1, "{name}: {body}");
     }
+}
+
+#[test]
+fn promote_bounds_a_floor_remainder_by_its_divisor() {
+    let mir = promote_mir("index_in_size_loop", "main");
+    let body = mir_fn(&mir, "_PLEONObject.I.iis_sum");
+    let rem = body.lines().find(|l| l.contains("imod.floor")).unwrap();
+    assert!(rem.ends_with(" below"), "{body}");
 }
 
 fn fixnum_gets(mir: &str, name: &str) -> usize {

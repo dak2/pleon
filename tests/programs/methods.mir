@@ -96,7 +96,7 @@ b5:
 b6:
   v27 = unbox.int v0
   v28 = unbox.int v2
-  v29 = imod.floor v27, v28
+  v29 = imod.floor v27, v28 below
   v30 = box.int v29 fixnum
   v31 = const true
   jump b8(v30, v31)

@@ -210,7 +210,7 @@ b34:
 b35:
   v143 = unbox.int v116
   v144 = unbox.int v118
-  v145 = imod.floor v143, v144
+  v145 = imod.floor v143, v144 below
   v146 = box.int v145 fixnum
   v147 = const true
   jump b37(v146, v147)
@@ -432,7 +432,7 @@ b70:
 b71:
   v297 = unbox.int v233
   v298 = unbox.int v272
-  v299 = imod.floor v297, v298
+  v299 = imod.floor v297, v298 below
   v300 = box.int v299 fixnum
   v301 = const true
   jump b73(v300, v301)
@@ -584,7 +584,7 @@ b94:
 b95:
   v407 = unbox.int v368
   v408 = unbox.int v382
-  v409 = imod.floor v407, v408
+  v409 = imod.floor v407, v408 below
   v410 = box.int v409 fixnum
   v411 = const true
   jump b97(v410, v411)
@@ -1359,7 +1359,7 @@ b215(v941: Tagged, v942: I8):
   jump b220
 b216:
   v954 = exc.class
-  v955 = const 180
+  v955 = const 181
   v956 = const 1
   v957 = isub.wrap v954, v955
   v958 = icmp.ult v957, v956
@@ -1455,7 +1455,7 @@ b232(v1005: Tagged, v1006: I8):
   jump b237
 b233:
   v1018 = exc.class
-  v1019 = const 180
+  v1019 = const 181
   v1020 = const 1
   v1021 = isub.wrap v1018, v1019
   v1022 = icmp.ult v1021, v1020
@@ -1616,7 +1616,7 @@ b261:
   jump b269
 b262:
   v1114 = exc.class
-  v1115 = const 159
+  v1115 = const 160
   v1116 = const 2
   v1117 = isub.wrap v1114, v1115
   v1118 = icmp.ult v1117, v1116
@@ -1658,7 +1658,7 @@ b271:
   jump b279
 b272:
   v1130 = exc.class
-  v1131 = const 159
+  v1131 = const 160
   v1132 = const 2
   v1133 = isub.wrap v1130, v1131
   v1134 = icmp.ult v1133, v1132

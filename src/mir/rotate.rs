@@ -200,6 +200,7 @@ fn rotate(f: &mut Function, fi: u32) -> bool {
                         &mut f.fixnums,
                         &mut f.nuw,
                         &mut f.plain_rem,
+                        &mut f.below_div,
                         &mut f.nil_safe,
                         &mut f.present,
                     ] {

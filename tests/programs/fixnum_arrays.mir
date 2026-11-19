@@ -733,7 +733,7 @@ b25:
 b26:
   v77 = unbox.int v36
   v78 = unbox.int v52
-  v79 = imod.floor v77, v78
+  v79 = imod.floor v77, v78 below
   v80 = box.int v79 fixnum
   v81 = const true
   jump b28(v80, v81)
@@ -1162,7 +1162,7 @@ b11:
 b12:
   v56 = unbox.int v15
   v57 = unbox.int v31
-  v58 = imod.floor v56, v57
+  v58 = imod.floor v56, v57 below
   v59 = box.int v58 fixnum
   v60 = const true
   jump b14(v59, v60)
@@ -1406,7 +1406,7 @@ b11:
 b12:
   v57 = unbox.int v16
   v58 = unbox.int v32
-  v59 = imod.floor v57, v58
+  v59 = imod.floor v57, v58 below
   v60 = box.int v59 fixnum
   v61 = const true
   jump b14(v60, v61)
@@ -1677,7 +1677,7 @@ b26:
 b27:
   v93 = unbox.int v52
   v94 = unbox.int v68
-  v95 = imod.floor v93, v94
+  v95 = imod.floor v93, v94 below
   v96 = box.int v95 fixnum
   v97 = const true
   jump b29(v96, v97)
@@ -1902,7 +1902,7 @@ b11:
 b12:
   v68 = unbox.int v26
   v69 = unbox.int v43
-  v70 = imod.floor v68, v69
+  v70 = imod.floor v68, v69 below
   v71 = box.int v70 fixnum
   v72 = const true
   jump b14(v71, v72)
@@ -2134,7 +2134,7 @@ b20:
 b21:
   v67 = unbox.int v26
   v68 = unbox.int v42
-  v69 = imod.floor v67, v68
+  v69 = imod.floor v67, v68 below
   v70 = box.int v69 fixnum
   v71 = const true
   jump b23(v70, v71)
@@ -2339,7 +2339,7 @@ b11:
 b12:
   v55 = unbox.int v14
   v56 = unbox.int v30
-  v57 = imod.floor v55, v56
+  v57 = imod.floor v55, v56 below
   v58 = box.int v57 fixnum
   v59 = const true
   jump b14(v58, v59)
@@ -2541,7 +2541,7 @@ b11:
 b12:
   v56 = unbox.int v15
   v57 = unbox.int v31
-  v58 = imod.floor v56, v57
+  v58 = imod.floor v56, v57 below
   v59 = box.int v58 fixnum
   v60 = const true
   jump b14(v59, v60)

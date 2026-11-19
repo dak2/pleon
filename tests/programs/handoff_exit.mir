@@ -1,7 +1,7 @@
 fn main {
 b0:
   v0 = const 24
-  v1 = const 57
+  v1 = const 58
   v2 = const class [0]
   v3 = call.runtime alloc(v0, v1, v2)
   site.set s0
@@ -67,7 +67,7 @@ b6:
   v109 = call f5(v108)
   call.runtime puts_int_tagged(v109)
   v110 = const 24
-  v111 = const 58
+  v111 = const 59
   v112 = const class [0]
   v113 = call.runtime alloc(v110, v111, v112)
   site.set s5
@@ -221,7 +221,7 @@ b26:
 b27:
   v163 = unbox.int v136
   v164 = unbox.int v138
-  v165 = imod.floor v163, v164
+  v165 = imod.floor v163, v164 below
   v166 = box.int v165 fixnum
   v167 = const true
   jump b29(v166, v167)

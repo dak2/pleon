@@ -263,7 +263,7 @@ b9(v167: Tagged, v168: I8):
   v187 = const 501
   v188 = retag v187 fixnum
   v189 = const 24
-  v190 = const 68
+  v190 = const 69
   v191 = const class [0]
   v192 = call.runtime alloc(v189, v190, v191)
   site.set s0
@@ -404,7 +404,7 @@ b33(v273: Tagged):
   v275 = const 7
   v276 = retag v275 fixnum
   v277 = const 24
-  v278 = const 68
+  v278 = const 69
   v279 = const class [0]
   v280 = call.runtime alloc(v277, v278, v279)
   site.set s1

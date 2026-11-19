@@ -1,0 +1,106 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 1
+  v8 = retag v7 fixnum
+  v9 = const 0
+  v10 = array.len v6
+  v11 = const 0
+  v12 = icmp.slt v9, v11
+  jump b2
+b1:
+  v13 = iadd.nsw v9, v10
+  jump b3(v13)
+b2:
+  jump b3(v9)
+b3(v14: I64):
+  v15 = icmp.ult v14, v10
+  br v15, b4, b5
+b4:
+  v16 = array.get v6, v14 fixnum present
+  v17 = is.hole v16
+  jump b7
+b5:
+  v19 = const nil
+  jump b8(v19)
+b6:
+  v18 = const nil
+  jump b8(v18)
+b7:
+  jump b8(v16)
+b8(v20: Tagged):
+  v21 = const 3
+  v22 = retag v21 fixnum
+  v23 = const 1
+  v24 = array.len v6
+  v25 = const 0
+  v26 = icmp.slt v23, v25
+  jump b10
+b9:
+  v27 = iadd.nsw v23, v24
+  jump b11(v27)
+b10:
+  jump b11(v23)
+b11(v28: I64):
+  v29 = icmp.ult v28, v24
+  br v29, b12, b13
+b12:
+  v30 = array.get v6, v28 fixnum present
+  v31 = is.hole v30
+  jump b15
+b13:
+  v33 = const nil
+  jump b16(v33)
+b14:
+  v32 = const nil
+  jump b16(v32)
+b15:
+  jump b16(v30)
+b16(v34: Tagged):
+  v35 = const 2
+  v36 = const 5
+  v37 = call.runtime array_new(v35, v36)
+  array.init v37, 0, v20
+  array.init v37, 1, v34
+  v38 = call.runtime inspect_obj(v37)
+  call.runtime puts_str(v38)
+  v39 = const 1
+  v40 = retag v39 fixnum
+  v41 = const 0
+  v42 = array.fetch v6, v41 at s0 fixnum present
+  v43 = is.hole v42
+  jump b18
+b17:
+  v44 = const s0
+  call.runtime hole_error(v41, v44)
+  unreachable
+b18:
+  v45 = const 11
+  v46 = retag v45 fixnum
+  v47 = const 5
+  v48 = array.fetch v6, v47 at s0 fixnum present
+  v49 = is.hole v48
+  jump b20
+b19:
+  v50 = const s0
+  call.runtime hole_error(v47, v50)
+  unreachable
+b20:
+  v51 = const 2
+  v52 = const 5
+  v53 = call.runtime array_new(v51, v52)
+  array.init v53, 0, v42
+  array.init v53, 1, v48
+  v54 = call.runtime inspect_obj(v53)
+  call.runtime puts_str(v54)
+  ret
+s0: tests/programs/elem_read_missing.rb:3 Array#[] < tests/programs/elem_read_missing.rb:3 <main>
+}

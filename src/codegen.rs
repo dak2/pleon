@@ -2483,6 +2483,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 // chain. A variable `b` is canonicalized back to it by InstCombine.
                 let sum = bd.build_int_nsw_add(r, b, "").map_err(err)?;
                 let v = bd.build_select(adjust, sum, r, "").map_err(err)?;
+                if self.f.below_div.contains(dst) {
+                    let below = bd
+                        .build_int_compare(IntPredicate::ULT, v.into_int_value(), b, "")
+                        .map_err(err)?;
+                    self.assume(below)?;
+                }
                 self.set(*dst, v);
             }
             Inst::IBit { dst, op, a, b } => {
@@ -4425,6 +4431,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .map_err(|e| e.to_string())?;
             }
         }
+        Ok(())
+    }
+
+    fn assume(&self, cond: IntValue<'ctx>) -> Result<(), String> {
+        let f = Intrinsic::find("llvm.assume")
+            .and_then(|i| i.get_declaration(&self.unit.module, &[]))
+            .ok_or("missing intrinsic llvm.assume")?;
+        self.b().build_call(f, &[cond.into()], "").map_err(err)?;
         Ok(())
     }
 

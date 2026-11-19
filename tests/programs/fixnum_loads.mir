@@ -3,7 +3,7 @@ b0:
   v0 = const 7
   v1 = retag v0 fixnum
   v2 = const 24
-  v3 = const 53
+  v3 = const 54
   v4 = const class [0]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -15,7 +15,7 @@ b0:
   v9 = const 4611686018427387905
   v10 = retag v9 fixnum
   v11 = const 24
-  v12 = const 53
+  v12 = const 54
   v13 = const class [0]
   v14 = call.runtime alloc(v11, v12, v13)
   site.set s1
@@ -27,7 +27,7 @@ b0:
   v18 = const "4611686018427387904"
   v19 = call.runtime int_from_decimal(v18)
   v20 = const 24
-  v21 = const 53
+  v21 = const 54
   v22 = const class [0]
   v23 = call.runtime alloc(v20, v21, v22)
   site.set s2
@@ -172,7 +172,7 @@ b8(v86: Tagged, v87: I8):
   v126 = const 7
   v127 = retag v126 fixnum
   v128 = const 24
-  v129 = const 54
+  v129 = const 55
   v130 = const class [0]
   v131 = call.runtime alloc(v128, v129, v130)
   site.set s7
@@ -184,7 +184,7 @@ b8(v86: Tagged, v87: I8):
   v135 = const 4611686018427387905
   v136 = retag v135 fixnum
   v137 = const 24
-  v138 = const 54
+  v138 = const 55
   v139 = const class [0]
   v140 = call.runtime alloc(v137, v138, v139)
   site.set s8
@@ -196,7 +196,7 @@ b8(v86: Tagged, v87: I8):
   v144 = const "4611686018427387904"
   v145 = call.runtime int_from_decimal(v144)
   v146 = const 24
-  v147 = const 54
+  v147 = const 55
   v148 = const class [0]
   v149 = call.runtime alloc(v146, v147, v148)
   site.set s9
@@ -208,7 +208,7 @@ b8(v86: Tagged, v87: I8):
   v153 = const 7
   v154 = retag v153 fixnum
   v155 = const 24
-  v156 = const 55
+  v156 = const 56
   v157 = const class [0]
   v158 = call.runtime alloc(v155, v156, v157)
   site.set s10
@@ -231,7 +231,7 @@ b8(v86: Tagged, v87: I8):
   v168 = const 4611686018427387905
   v169 = retag v168 fixnum
   v170 = const 24
-  v171 = const 55
+  v171 = const 56
   v172 = const class [0]
   v173 = call.runtime alloc(v170, v171, v172)
   site.set s14
@@ -259,7 +259,7 @@ b8(v86: Tagged, v87: I8):
   v186 = const 7
   v187 = retag v186 fixnum
   v188 = const 24
-  v189 = const 55
+  v189 = const 56
   v190 = const class [0]
   v191 = call.runtime alloc(v188, v189, v190)
   site.set s19
@@ -267,7 +267,7 @@ b8(v86: Tagged, v87: I8):
   v192 = const 4611686018427387905
   v193 = retag v192 fixnum
   v194 = const 24
-  v195 = const 55
+  v195 = const 56
   v196 = const class [0]
   v197 = call.runtime alloc(v194, v195, v196)
   call f6(v197, v193)

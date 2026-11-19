@@ -231,7 +231,7 @@ b42(v129: Tagged, v130: I8):
   jump b47
 b43:
   v144 = exc.class
-  v145 = const 172
+  v145 = const 173
   v146 = const 1
   v147 = isub.wrap v144, v145
   v148 = icmp.ult v147, v146
@@ -286,7 +286,7 @@ b53(v160: Tagged, v161: I8):
   jump b58
 b54:
   v176 = exc.class
-  v177 = const 172
+  v177 = const 173
   v178 = const 1
   v179 = isub.wrap v176, v177
   v180 = icmp.ult v179, v178
@@ -344,7 +344,7 @@ b64(v196: Tagged, v197: I8):
   jump b72
 b65:
   v211 = exc.class
-  v212 = const 179
+  v212 = const 180
   v213 = const 1
   v214 = isub.wrap v211, v212
   v215 = icmp.ult v214, v213
@@ -432,7 +432,7 @@ b88(v246: Tagged):
   jump b96
 b89:
   v247 = exc.class
-  v248 = const 179
+  v248 = const 180
   v249 = const 1
   v250 = isub.wrap v247, v248
   v251 = icmp.ult v250, v249
@@ -533,7 +533,7 @@ b115:
   jump b123
 b116:
   v285 = exc.class
-  v286 = const 179
+  v286 = const 180
   v287 = const 1
   v288 = isub.wrap v285, v286
   v289 = icmp.ult v288, v287
@@ -596,7 +596,7 @@ b129(v307: I8):
   jump b137
 b130:
   v314 = exc.class
-  v315 = const 159
+  v315 = const 160
   v316 = const 2
   v317 = isub.wrap v314, v315
   v318 = icmp.ult v317, v316

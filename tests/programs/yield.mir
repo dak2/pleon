@@ -263,7 +263,7 @@ b36:
 b37:
   v192 = unbox.int v163
   v193 = unbox.int v167
-  v194 = imod.floor v192, v193
+  v194 = imod.floor v192, v193 below
   v195 = box.int v194 fixnum
   v196 = const true
   jump b39(v195, v196)
@@ -520,7 +520,7 @@ b79:
   array.init v367, 1, v362
   array.init v367, 2, v364
   v368 = const 24
-  v369 = const 123
+  v369 = const 124
   v370 = const class [0]
   v371 = call.runtime alloc(v368, v369, v370)
   site.set s6

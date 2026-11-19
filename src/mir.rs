@@ -2067,6 +2067,9 @@ pub struct Function {
     pub cold: FxHashSet<BlockId>,
     pub nuw: FxHashSet<Value>,
     pub plain_rem: FxHashSet<Value>,
+    // Not `plain_rem`: the dividend may be negative, but the divisor is positive, so the
+    // floor remainder is below it. LLVM cannot derive that from the select and add.
+    pub below_div: FxHashSet<Value>,
     // Not a plain load: the header cache reads these before the loop's own nil test.
     pub nil_safe: FxHashSet<Value>,
     // Not nil: their hole test folded away, and only a non-nil element type has one.
@@ -4057,6 +4060,7 @@ impl fmt::Display for Function {
                 let flag = match inst.dst() {
                     Some(d) if self.nuw.contains(&d) => " nuw",
                     Some(d) if self.plain_rem.contains(&d) => " plain",
+                    Some(d) if self.below_div.contains(&d) => " below",
                     Some(d) if self.nil_safe.contains(&d) => " nil_safe",
                     Some(d) if self.fixnums.contains(&d) => " fixnum",
                     _ => "",

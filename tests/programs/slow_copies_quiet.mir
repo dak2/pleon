@@ -3,7 +3,7 @@ b0:
   v0 = const 2.0
   v1 = const 0.0
   v2 = const 32
-  v3 = const 56
+  v3 = const 57
   v4 = const class []
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -282,7 +282,7 @@ b17:
 b18:
   v92 = unbox.int v6
   v93 = unbox.int v67
-  v94 = imod.floor v92, v93
+  v94 = imod.floor v92, v93 below
   v95 = box.int v94 fixnum
   v96 = const true
   jump b20(v95, v96)

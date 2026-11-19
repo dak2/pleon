@@ -1,0 +1,5 @@
+class Object
+  private
+
+  def iis_sum: (Array[Integer] a, Integer k, Integer n) -> Integer
+end

@@ -3,7 +3,7 @@ b0:
   v0 = const "dot"
   v1 = call.runtime str_lit(v0)
   v2 = const 24
-  v3 = const 64
+  v3 = const 65
   v4 = const class [0]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -13,14 +13,14 @@ b0:
   v8 = const 7
   v9 = retag v8 fixnum
   v10 = const 40
-  v11 = const 65
+  v11 = const 66
   v12 = const class [0, 1, 2]
   v13 = call.runtime alloc(v10, v11, v12)
   call f8(v13, v7, v9)
   v14 = const 9
   v15 = retag v14 fixnum
   v16 = const 40
-  v17 = const 66
+  v17 = const 67
   v18 = const class [0, 1, 2]
   v19 = call.runtime alloc(v16, v17, v18)
   call f11(v19, v15)
@@ -29,7 +29,7 @@ b0:
   v22 = const 11
   v23 = retag v22 fixnum
   v24 = const 40
-  v25 = const 67
+  v25 = const 68
   v26 = const class [0, 1, 2]
   v27 = call.runtime alloc(v24, v25, v26)
   call f13(v27, v21, v23)
@@ -57,7 +57,7 @@ b3:
   v67 = const 7
   v68 = retag v67 fixnum
   v69 = const 40
-  v70 = const 66
+  v70 = const 67
   v71 = const class [0, 1, 2]
   v72 = call.runtime alloc(v69, v70, v71)
   site.set s4
@@ -69,7 +69,7 @@ b3:
   v76 = const 15
   v77 = retag v76 fixnum
   v78 = const 40
-  v79 = const 65
+  v79 = const 66
   v80 = const class [0, 1, 2]
   v81 = call.runtime alloc(v78, v79, v80)
   site.set s5
@@ -129,7 +129,7 @@ b11:
   v93 = const 5
   v94 = retag v93 fixnum
   v95 = const 40
-  v96 = const 66
+  v96 = const 67
   v97 = const class [0, 1, 2]
   v98 = call.runtime alloc(v95, v96, v97)
   site.set s8
@@ -175,7 +175,7 @@ b19:
 b20:
   jump b21(v109)
 b21(v113: Ptr):
-  v114 = is.class v113, 66
+  v114 = is.class v113, 67
   call.runtime puts_bool(v114)
   ret
 s0: tests/programs/inheritance.rb:73 <main>
@@ -452,7 +452,7 @@ s0: tests/programs/inheritance.rb:61 Tri#sides
 }
 fn shape_kind {
 b0(v0: Ptr):
-  v1 = is.class v0, 65..67
+  v1 = is.class v0, 66..68
   br v1, b1, b2
 b1:
   v2 = const "rect-like "
