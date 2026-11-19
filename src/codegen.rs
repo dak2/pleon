@@ -61,6 +61,7 @@ const MEMORY_READ: u64 = 0b01_01_01_01_01_01;
 const MEMORY_ARG_WRITE: u64 = 0b11;
 const MEMORY_OUTPUT: u64 = 0b11_00;
 const MEMORY_OUTPUT_STR: u64 = 0b11_01;
+const MEMORY_BUF_WRITE: u64 = MEMORY_READ | MEMORY_ARG_WRITE | INACCESSIBLE_MEM_READWRITE;
 const INACCESSIBLE_MEM_SHIFT: u64 = 2;
 const MOD_REF: u64 = 0b11;
 const INACCESSIBLE_MEM_READWRITE: u64 = MOD_REF << INACCESSIBLE_MEM_SHIFT;
@@ -1536,6 +1537,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             Effects::ArgWrite => (Some(MEMORY_ARG_WRITE), true, false),
             Effects::Output => (Some(MEMORY_OUTPUT), false, false),
             Effects::OutputStr => (Some(MEMORY_OUTPUT_STR), false, false),
+            Effects::BufWrite => (Some(MEMORY_BUF_WRITE), false, false),
             Effects::Any => (None, false, false),
         };
         if let Some(memory) = memory {
@@ -1569,6 +1571,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         }
         if rf.effects() == Effects::OutputStr {
             self.add_value_attr(f, AttributeLoc::Param(0), "readonly", 0);
+            self.add_value_attr(f, AttributeLoc::Param(0), "captures", 0);
+        }
+        if rf.effects() == Effects::BufWrite {
             self.add_value_attr(f, AttributeLoc::Param(0), "captures", 0);
         }
         if rf.returns_array() {
@@ -4836,6 +4841,9 @@ mod tests {
             call(&mut f, RuntimeFn::ArrayGrow, &[s]),
             call(&mut f, RuntimeFn::PutsStr, &[s]),
             call(&mut f, RuntimeFn::ErrinfoGet, &[]),
+            call(&mut f, RuntimeFn::StrBufNew, &[i]),
+            call(&mut f, RuntimeFn::StrBufPushStr, &[raw, s]),
+            call(&mut f, RuntimeFn::StrBufFinish, &[raw]),
             call(&mut f, RuntimeFn::StepError, &[i, site]),
             Inst::Unreachable,
         ];
@@ -4935,6 +4943,21 @@ mod tests {
             errinfo.contains("memory(read") && errinfo.contains("willreturn"),
             "{errinfo}"
         );
+        let (_, strbuf_new) = attrs("@pleon_rt_strbuf_new");
+        assert!(
+            strbuf_new.contains("memory(inaccessiblemem: readwrite)")
+                && !strbuf_new.contains("willreturn"),
+            "{strbuf_new}"
+        );
+        let (push_decl, push) = attrs("@pleon_rt_strbuf_push_str");
+        assert!(
+            push.contains("memory(read, argmem: readwrite, inaccessiblemem: readwrite)")
+                && !push.contains("willreturn")
+                && push_decl.contains("captures(none)"),
+            "{push_decl} {push}"
+        );
+        let (finish_decl, _) = attrs("@pleon_rt_strbuf_finish");
+        assert!(!finish_decl.contains("captures("), "{finish_decl}");
         let (concat, _) = attrs("@pleon_rt_str_concat");
         assert!(concat.contains("noalias"), "{concat}");
         assert!(

@@ -281,6 +281,8 @@ pub(crate) trait StringObj {
     // Not `Self`: a string lives in the collector's heap, not by value.
     #[allow(clippy::new_ret_no_self)]
     fn new(parts: &[&[u8]], pins: &[*const Header]) -> *mut RString;
+    #[allow(clippy::new_ret_no_self)]
+    fn new_known(parts: &[&[u8]], pins: &[*const Header], ascii: bool) -> *mut RString;
 }
 
 impl StringObj for RString {
@@ -292,6 +294,11 @@ impl StringObj for RString {
     // Not borrowed from live strings by callers that allocate first: a
     // collection may free them, so callers pin what `parts` points into.
     fn new(parts: &[&[u8]], pins: &[*const Header]) -> *mut RString {
+        Self::new_known(parts, pins, false)
+    }
+
+    // Not a scan when `ascii` is set: the caller already knows the bytes are ASCII.
+    fn new_known(parts: &[&[u8]], pins: &[*const Header], ascii: bool) -> *mut RString {
         let len: usize = parts.iter().map(|p| p.len()).sum();
         let layout = Layout::from_size_align(size_of::<RString>() + len, align_of::<RString>())
             .unwrap_or_else(|_| capacity_overflow());
@@ -304,7 +311,7 @@ impl StringObj for RString {
                 core::ptr::copy_nonoverlapping(p.as_ptr(), at, p.len());
                 at = at.add(p.len());
             }
-            let bytes_are_ascii = core::slice::from_raw_parts(data, len).is_ascii();
+            let bytes_are_ascii = ascii || core::slice::from_raw_parts(data, len).is_ascii();
             obj.write(RString {
                 header: Header {
                     class_id: CLASS_STRING,
@@ -1260,12 +1267,41 @@ pub extern "C" fn pleon_rt_puts_class(class_id: i64) {
 
 pub struct StrBuf(Vec<u8>, u32);
 
+const SPARE_CAP_MAX: usize = 1 << 16;
+
+#[cfg(not(test))]
+struct SpareBuf(core::cell::UnsafeCell<Option<Box<StrBuf>>>);
+
+// Not a lock: generated programs are single-threaded.
+#[cfg(not(test))]
+unsafe impl Sync for SpareBuf {}
+
+// Not a fresh builder per interpolation: its malloc, growth and free cost as much as the string work.
+#[cfg(not(test))]
+static SPARE: SpareBuf = SpareBuf(core::cell::UnsafeCell::new(None));
+
+#[cfg(not(test))]
+fn with_spare<R>(f: impl FnOnce(&mut Option<Box<StrBuf>>) -> R) -> R {
+    f(unsafe { &mut *SPARE.0.get() })
+}
+
+// Not the static: Rust's test threads must not share a slot.
+#[cfg(test)]
+std::thread_local! {
+    static SPARE: core::cell::RefCell<Option<Box<StrBuf>>> = const { core::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn with_spare<R>(f: impl FnOnce(&mut Option<Box<StrBuf>>) -> R) -> R {
+    SPARE.with_borrow_mut(f)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pleon_rt_strbuf_new(cap: i64) -> *mut StrBuf {
-    Box::into_raw(Box::new(StrBuf(
-        Vec::with_capacity(cap as usize),
-        FLAG_ASCII,
-    )))
+    let mut buf = with_spare(Option::take).unwrap_or_else(|| Box::new(StrBuf(Vec::new(), 0)));
+    buf.0.reserve(cap as usize);
+    buf.1 = FLAG_ASCII;
+    Box::into_raw(buf)
 }
 
 /// # Safety
@@ -1285,8 +1321,17 @@ pub unsafe extern "C" fn pleon_rt_strbuf_push_str(buf: *mut StrBuf, s: *const RS
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_strbuf_finish(buf: *mut StrBuf) -> *mut RString {
     // SAFETY: the builder was boxed by `pleon_rt_strbuf_new` and is consumed here.
-    let buf = unsafe { Box::from_raw(buf) };
-    string::new_as(&[&buf.0], &[], buf.1)
+    let mut buf = unsafe { Box::from_raw(buf) };
+    let s = string::new_as(&[&buf.0], &[], buf.1);
+    if buf.0.capacity() <= SPARE_CAP_MAX {
+        buf.0.clear();
+        with_spare(|slot| {
+            if slot.is_none() {
+                *slot = Some(buf);
+            }
+        });
+    }
+    s
 }
 
 /// # Safety
@@ -1653,6 +1698,67 @@ mod tests {
             pleon_rt_strbuf_finish(buf)
         };
         assert_eq!(text(s), "x=ç");
+    }
+
+    #[test]
+    fn builder_resets_flag_and_bytes_when_reused() {
+        let (wide, plain) = (
+            RString::new(&["ç".as_bytes()], &[]),
+            RString::new(&[b"ab"], &[]),
+        );
+        unsafe {
+            let buf = pleon_rt_strbuf_new(2);
+            pleon_rt_strbuf_push_str(buf, wide);
+            let first = pleon_rt_strbuf_finish(buf);
+            assert_eq!((*first).header.flags & FLAG_ASCII, 0);
+            let buf = pleon_rt_strbuf_new(2);
+            pleon_rt_strbuf_push_str(buf, plain);
+            let second = pleon_rt_strbuf_finish(buf);
+            assert_eq!((*second).header.flags & FLAG_ASCII, FLAG_ASCII);
+            assert_eq!(text(second), "ab");
+        }
+    }
+
+    #[test]
+    fn builder_flags_ascii_only_builds_and_not_wide_ones() {
+        let (wide, plain) = (
+            RString::new(&["ç".as_bytes()], &[]),
+            RString::new(&[b"ab"], &[]),
+        );
+        unsafe {
+            let buf = pleon_rt_strbuf_new(2);
+            pleon_rt_strbuf_push_str(buf, plain);
+            pleon_rt_strbuf_push_float(buf, 1.5);
+            bignum::pleon_rt_strbuf_push_int_tagged(buf, 7 << 1 | 1);
+            let ascii = pleon_rt_strbuf_finish(buf);
+            assert_eq!(text(ascii), "ab1.57");
+            assert_eq!((*ascii).header.flags & FLAG_ASCII, FLAG_ASCII);
+            let buf = pleon_rt_strbuf_new(2);
+            pleon_rt_strbuf_push_str(buf, plain);
+            pleon_rt_strbuf_push_str(buf, wide);
+            let mixed = pleon_rt_strbuf_finish(buf);
+            assert_eq!((*mixed).header.flags & FLAG_ASCII, 0);
+            let buf = pleon_rt_strbuf_new(2);
+            pleon_rt_strbuf_push_str(buf, plain);
+            let again = pleon_rt_strbuf_finish(buf);
+            assert_eq!((*again).header.flags & FLAG_ASCII, FLAG_ASCII);
+        }
+    }
+
+    #[test]
+    fn consecutive_builds_reuse_one_builder() {
+        let buf = pleon_rt_strbuf_new(2);
+        unsafe { pleon_rt_strbuf_finish(buf) };
+        let again = pleon_rt_strbuf_new(2);
+        assert_eq!(again, buf);
+        unsafe { pleon_rt_strbuf_finish(again) };
+    }
+
+    #[test]
+    fn oversized_builder_is_not_retained() {
+        let buf = pleon_rt_strbuf_new((SPARE_CAP_MAX + 1) as i64);
+        unsafe { pleon_rt_strbuf_finish(buf) };
+        assert!(with_spare(|slot| slot.is_none()));
     }
 
     #[test]
