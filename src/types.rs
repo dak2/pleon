@@ -8,7 +8,7 @@ use ruby_rbs::node::{
     AttrIvarName, AttributeKind, AttributeVisibility, MethodDefinitionKind, MethodDefinitionNode,
     Node as RbsNode, RBSLocationRange, TypeNameNode,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::diag::Diagnostic;
@@ -313,6 +313,9 @@ pub struct Env {
     // The names of generic methods' type parameters, by `TyVarId`.
     pub ty_vars: Vec<Rc<str>>,
     pub globals: FxHashMap<Rc<str>, (Ty, Ty)>,
+    pub aliases: FxHashMap<Rc<str>, Ty>,
+    declared_aliases: FxHashSet<Rc<str>>,
+    failed_aliases: FxHashSet<Rc<str>>,
 }
 
 impl Env {
@@ -607,6 +610,168 @@ fn collect_rbs(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 
 const PRELUDE_RBS: &str = include_str!("core/prelude.rbs");
 
+// Not resolved where it is used: an alias names one type for the whole
+// program, so each is resolved once, in rounds while one names another.
+fn load_aliases(
+    parsed: &[(
+        Rc<str>,
+        &String,
+        ruby_rbs::node::SignatureNode<'_>,
+        Vec<usize>,
+    )],
+    env: &mut Env,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let mut pending: Vec<(
+        String,
+        &Rc<str>,
+        &&String,
+        ruby_rbs::node::TypeAliasNode<'_>,
+    )> = Vec::new();
+    for (path, src, sig, _) in parsed {
+        for decl in sig.declarations().iter() {
+            let RbsNode::TypeAlias(a) = decl else {
+                continue;
+            };
+            let at = a.location().start() as usize;
+            let Some(name) = top_level(&a.name()) else {
+                diags.push(Diagnostic::error_at(
+                    path,
+                    src,
+                    at,
+                    "namespaced type aliases are not supported yet",
+                ));
+                continue;
+            };
+            env.declared_aliases.insert(Rc::from(name.as_str()));
+            if a.type_params().iter().next().is_some() {
+                env.failed_aliases.insert(Rc::from(name.as_str()));
+                let msg = format!("`{name}`: type parameters are not supported yet");
+                diags.push(Diagnostic::error_at(path, src, at, msg));
+                continue;
+            }
+            if env.aliases.contains_key(name.as_str()) || pending.iter().any(|(n, ..)| *n == name) {
+                diags.push(Diagnostic::error_at(
+                    path,
+                    src,
+                    at,
+                    format!("`{name}` is declared twice"),
+                ));
+                continue;
+            }
+            pending.push((name, path, src, a));
+        }
+    }
+    loop {
+        let before = pending.len();
+        let mut failed = Vec::new();
+        for (name, path, src, a) in pending {
+            match resolve(env, &[], &a.type_()) {
+                Ok(ty) => {
+                    env.aliases.insert(Rc::from(name.as_str()), ty);
+                }
+                Err(e) => failed.push((name, path, src, a, e)),
+            }
+        }
+        if failed.len() == before {
+            report_stalled_aliases(env, diags, failed);
+            return;
+        }
+        pending = failed
+            .into_iter()
+            .map(|(n, p, s, a, _)| (n, p, s, a))
+            .collect();
+    }
+}
+
+fn recursive_alias(name: &str) -> String {
+    format!("recursive type alias `{name}` is not supported yet")
+}
+
+fn failed_alias(name: &str) -> String {
+    format!("type alias `{name}` is invalid")
+}
+
+enum ErrorKind {
+    Other,
+    // Not an error of its own: the alias it names has reported the cause.
+    NamesFailedAlias,
+    RecursiveAlias(Rc<str>),
+}
+
+struct ResolveError {
+    at: RBSLocationRange,
+    msg: String,
+    kind: ErrorKind,
+}
+
+impl ResolveError {
+    fn new(at: RBSLocationRange, msg: String, kind: ErrorKind) -> Self {
+        Self { at, msg, kind }
+    }
+}
+
+impl From<(RBSLocationRange, String)> for ResolveError {
+    fn from((at, msg): (RBSLocationRange, String)) -> Self {
+        Self::new(at, msg, ErrorKind::Other)
+    }
+}
+
+fn report_stalled_aliases(
+    env: &mut Env,
+    diags: &mut Vec<Diagnostic>,
+    failed: Vec<(
+        String,
+        &Rc<str>,
+        &&String,
+        ruby_rbs::node::TypeAliasNode<'_>,
+        ResolveError,
+    )>,
+) {
+    let targets: Vec<Option<String>> = failed
+        .iter()
+        .map(|f| {
+            let named = failed.iter().map(|o| &o.0);
+            named
+                .into_iter()
+                .find(|n| matches!(&f.4.kind, ErrorKind::RecursiveAlias(r) if **r == ***n))
+                .cloned()
+        })
+        .collect();
+    let mut poisoned: FxHashSet<&str> = failed
+        .iter()
+        .zip(&targets)
+        .filter(|(_, t)| t.is_none())
+        .map(|(f, _)| f.0.as_str())
+        .collect();
+    loop {
+        let before = poisoned.len();
+        for (f, t) in failed.iter().zip(&targets) {
+            if t.as_deref().is_some_and(|t| poisoned.contains(t)) {
+                poisoned.insert(&f.0);
+            }
+        }
+        if poisoned.len() == before {
+            break;
+        }
+    }
+    let cascades: Vec<bool> = targets
+        .iter()
+        .map(|t| t.as_deref().is_some_and(|t| poisoned.contains(t)))
+        .collect();
+    for ((name, path, src, _, e), cascade) in failed.into_iter().zip(cascades) {
+        env.failed_aliases.insert(Rc::from(name.as_str()));
+        if !cascade {
+            diags.push(Diagnostic::error_at(
+                path,
+                src,
+                e.at.start() as usize,
+                e.msg,
+            ));
+        }
+    }
+}
+
 pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
     let mut env = Env::default();
     let mut diags = Vec::new();
@@ -628,6 +793,9 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
         // Not before the program's names: core classes take the IDs after them.
         if pass == Pass::Members {
             rbs_core::load(&mut env, &mut diags);
+        }
+        if pass == Pass::Members {
+            load_aliases(&parsed, &mut env, &mut diags);
         }
         for (path, src, sig, line_starts) in &parsed {
             let mut cx = SigLoader {
@@ -1011,7 +1179,6 @@ impl SigLoader<'_> {
     }
 
     // Not an error on other declarations: nothing can refer to them yet.
-    // Not an error on other declarations: nothing can refer to them yet.
     fn declaration(&mut self, decl: &RbsNode<'_>, pass: Pass) {
         if let RbsNode::Global(g) = decl {
             if pass == Pass::Members {
@@ -1166,6 +1333,12 @@ impl SigLoader<'_> {
                     }
                 }
                 RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
+                RbsNode::TypeAlias(a) => {
+                    let name = a.name().name();
+                    self.env.failed_aliases.insert(Rc::from(name.as_str()));
+                    let msg = "type aliases inside a class or module are not supported yet";
+                    self.error(a.location(), msg);
+                }
                 other if interface => {
                     let msg = "interfaces can only declare methods yet";
                     self.error(location(&other), msg);
@@ -1516,7 +1689,11 @@ impl SigLoader<'_> {
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
         resolve(self.env, &self.vars, node)
-            .map_err(|(at, msg)| self.error(at, msg))
+            .map_err(|e| {
+                if !matches!(e.kind, ErrorKind::NamesFailedAlias) {
+                    self.error(e.at, e.msg);
+                }
+            })
             .ok()
     }
 }
@@ -1549,14 +1726,10 @@ pub fn annotation(env: &Env, vars: &[(Rc<str>, TyVarId)], text: &str) -> Result<
     let Some(RbsNode::TypeAlias(alias)) = decl else {
         return Err(format!("`{text}` is not a type"));
     };
-    resolve(env, vars, &alias.type_()).map_err(|(_, msg)| msg)
+    resolve(env, vars, &alias.type_()).map_err(|e| e.msg)
 }
 
-fn resolve(
-    env: &Env,
-    vars: &[(Rc<str>, TyVarId)],
-    node: &RbsNode<'_>,
-) -> Result<Ty, (RBSLocationRange, String)> {
+fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result<Ty, ResolveError> {
     let unsupported = || {
         let msg = match node {
             // S3: `untyped` would let any value through unchecked.
@@ -1566,7 +1739,7 @@ fn resolve(
                 "unsupported type; only Integer, Float, String, bool, nil, Array[T] and declared classes are supported yet"
             }
         };
-        Err((location(node), msg.to_string()))
+        Err((location(node), msg.to_string()).into())
     };
     match node {
         RbsNode::BoolType(_) => Ok(Ty::Bool),
@@ -1592,7 +1765,7 @@ fn resolve(
                     .any(|e| e.array_elem_kind().is_none() || e.untaggable())
             {
                 let msg = format!("`{}` is not supported", env.ruby_name(&ty));
-                return Err((location(node), msg));
+                return Err((location(node), msg).into());
             }
             Ok(ty)
         }
@@ -1609,7 +1782,7 @@ fn resolve(
                     // Not `Array[nil]`: its elements would have no slot to live in.
                     if elem.array_elem_kind().is_none() {
                         let msg = format!("`Array[{}]` is not supported", env.ruby_name(&elem));
-                        return Err((location(node), msg));
+                        return Err((location(node), msg).into());
                     }
                     Ok(Ty::Array(Box::new(elem)))
                 }
@@ -1620,21 +1793,21 @@ fn resolve(
                             "`Range[{}]` is not supported, only `Range[Integer]`",
                             env.ruby_name(&other)
                         );
-                        Err((location(node), msg))
+                        Err((location(node), msg).into())
                     }
                 },
                 (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
                     let (key, value) = (resolve(env, vars, &key)?, resolve(env, vars, &value)?);
                     Ty::hash(key, value).map_err(|ty| {
                         let msg = format!("`{}` is not supported", env.ruby_name(&ty));
-                        (location(node), msg)
+                        (location(node), msg).into()
                     })
                 }
                 (Some(name), None, _) => match env.class_named(name) {
                     Some(c) => Ok(Ty::Instance(c, Box::new([]))),
                     None if is_type_variable_name(name) => {
                         let msg = format!("`{name}` is not a type parameter of this method");
-                        Err((location(node), msg))
+                        Err((location(node), msg).into())
                     }
                     None => unsupported(),
                 },
@@ -1645,13 +1818,11 @@ fn resolve(
             let at = p.location();
             if p.block().is_some() || p.self_type().is_some() {
                 let msg = "procs that take a block or bind `self` are not supported yet";
-                return Err((at, msg.into()));
+                return Err((at, String::from(msg)).into());
             }
             let RbsNode::FunctionType(f) = p.type_() else {
-                return Err((
-                    at,
-                    "`^(?) -> T` is not allowed; declare the parameters".into(),
-                ));
+                let msg = "`^(?) -> T` is not allowed; declare the parameters";
+                return Err((at, msg.to_string()).into());
             };
             let only_required = f.optional_positionals().iter().next().is_none()
                 && f.rest_positionals().is_none()
@@ -1660,7 +1831,11 @@ fn resolve(
                 && f.optional_keywords().iter().next().is_none()
                 && f.rest_keywords().is_none();
             if !only_required {
-                return Err((at, "only required proc parameters are supported yet".into()));
+                return Err((
+                    at,
+                    "only required proc parameters are supported yet".to_string(),
+                )
+                    .into());
             }
             let params = positional_types(f.required_positionals())
                 .iter()
@@ -1672,6 +1847,32 @@ fn resolve(
                 r => resolve(env, vars, &r)?,
             };
             Ok(Ty::Proc(Arc::new(FnSig { params, ret })))
+        }
+        RbsNode::AliasType(a) if a.args().iter().next().is_none() => {
+            let tn = a.name();
+            let name = tn.name();
+            let name = name.as_str();
+            let ty = match tn.namespace().path().iter().next() {
+                None => env.aliases.get(name),
+                Some(_) => None,
+            };
+            match ty {
+                Some(ty) => Ok(ty.clone()),
+                None if env.failed_aliases.contains(name) => Err(ResolveError::new(
+                    location(node),
+                    failed_alias(name),
+                    ErrorKind::NamesFailedAlias,
+                )),
+                None if env.declared_aliases.contains(name) => Err(ResolveError::new(
+                    location(node),
+                    recursive_alias(name),
+                    ErrorKind::RecursiveAlias(Rc::from(name)),
+                )),
+                None => {
+                    let msg = format!("unknown type alias `{name}`");
+                    Err((location(node), msg).into())
+                }
+            }
         }
         RbsNode::VariableType(v) => {
             let name = v.name();
@@ -1695,12 +1896,12 @@ fn union(
     env: &Env,
     node: &RbsNode<'_>,
     members: impl IntoIterator<Item = Ty>,
-) -> Result<Ty, (RBSLocationRange, String)> {
+) -> Result<Ty, ResolveError> {
     let ty = Ty::union(members);
     // Not a union with a type parameter: its layout would vary per instantiation.
     if ty.has_var() {
         let msg = format!("`{}` is not supported yet", env.ruby_name(&ty));
-        return Err((location(node), msg));
+        return Err((location(node), msg).into());
     }
     // Not two arrays: a tagged value tells only that it holds some array, not
     // which element type.
@@ -1710,11 +1911,11 @@ fn union(
             .any(|t| *t != Ty::Int && t.slot_repr().is_some_and(|r| Boxed::of(r).is_none()))
         {
             let msg = format!("`{}` is not supported", env.ruby_name(&ty));
-            return Err((location(node), msg));
+            return Err((location(node), msg).into());
         }
         if ty.untaggable() {
             let msg = format!("`{}` is not supported", env.ruby_name(&ty));
-            return Err((location(node), msg));
+            return Err((location(node), msg).into());
         }
     }
     Ok(ty)
@@ -2180,6 +2381,80 @@ mod tests {
         assert_eq!((f.sig.ret.clone(), f.void), (Ty::Int, false));
         assert_eq!(&*f.site, "s.rbs:3:3");
         assert!(env.object_methods["g"].void);
+    }
+
+    #[test]
+    fn rejects_unknown_type_alias() {
+        let (env, diags) = load("class Object\n  def f: (missing x) -> Integer\nend\n");
+        assert!(!env.object_methods.contains_key("f"));
+        assert_eq!(diags, ["s.rbs:2:11: error: unknown type alias `missing`"]);
+    }
+
+    #[test]
+    fn rejects_mutually_recursive_type_aliases() {
+        let (_, diags) = load("type a = b\ntype b = a\n");
+        assert_eq!(
+            diags,
+            [
+                "s.rbs:1:10: error: recursive type alias `b` is not supported yet",
+                "s.rbs:2:10: error: recursive type alias `a` is not supported yet",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_self_referential_type_alias() {
+        let (_, diags) = load("type a = a\n");
+        assert_eq!(
+            diags,
+            ["s.rbs:1:10: error: recursive type alias `a` is not supported yet"]
+        );
+    }
+
+    #[test]
+    fn rejects_recursive_type_alias_through_a_generic() {
+        let (_, diags) = load("type json = Integer | Array[json]\n");
+        assert_eq!(
+            diags,
+            ["s.rbs:1:29: error: recursive type alias `json` is not supported yet"]
+        );
+    }
+
+    #[test]
+    fn rejects_generic_type_alias() {
+        let (_, diags) = load("type g[T] = Array[T]\n");
+        assert_eq!(
+            diags,
+            ["s.rbs:1:1: error: `g`: type parameters are not supported yet"]
+        );
+    }
+
+    #[test]
+    fn rejects_repeated_type_alias() {
+        let (env, diags) = load("type n = Integer\ntype n = String\n");
+        assert_eq!(env.aliases.get("n"), Some(&Ty::Int));
+        assert_eq!(diags, ["s.rbs:2:1: error: `n` is declared twice"]);
+    }
+
+    #[test]
+    fn reports_one_error_for_aliases_that_name_a_failed_one() {
+        let (env, diags) = load(
+            "type a = untyped\ntype b = a\ntype c = b\nclass Object\n  def f: (c x) -> Integer\nend\n",
+        );
+        assert!(!env.object_methods.contains_key("f"));
+        assert_eq!(
+            diags,
+            ["s.rbs:1:10: error: `untyped` is not allowed; write the type"]
+        );
+    }
+
+    #[test]
+    fn rejects_type_alias_inside_a_class() {
+        let (_, diags) = load("class Foo\n  type t = Integer\n  def f: () -> t\nend\n");
+        assert_eq!(
+            diags,
+            ["s.rbs:2:3: error: type aliases inside a class or module are not supported yet"]
+        );
     }
 
     #[test]
