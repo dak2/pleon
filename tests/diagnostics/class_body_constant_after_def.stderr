@@ -1,0 +1,1 @@
+tests/diagnostics/class_body_constant_after_def.rb:3:3: error: a constant must be assigned before the body's first `def` yet

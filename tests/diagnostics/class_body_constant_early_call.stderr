@@ -1,0 +1,1 @@
+tests/diagnostics/class_body_constant_early_call.rb:3:1: error: `cbe_top` calls `CbeLate3#at` before its definition

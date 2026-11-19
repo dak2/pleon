@@ -4090,6 +4090,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         load.set_metadata(align, ctx.get_kind_id("align"))
             .map_err(err)?;
+        let size = ctx.i64_type().const_int(size_of::<Header>() as u64, false);
+        let deref = ctx.metadata_node(&[size.into()]);
+        load.set_metadata(deref, ctx.get_kind_id("dereferenceable_or_null"))
+            .map_err(err)?;
         Ok(())
     }
 

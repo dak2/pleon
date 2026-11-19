@@ -2733,11 +2733,13 @@ impl Function {
         let order = self.reverse_postorder();
         let live_in = self.live_in_sets(&order);
         let mut unrooted = ValueSet::new(n);
+        // Not rooted: the constant's slot is itself a GC root and the GC does not move objects.
         for block in &self.blocks {
             for inst in &block.insts {
                 if let Inst::ConstStr { dst, .. }
                 | Inst::ConstSym { dst, .. }
-                | Inst::ConstMeta { dst, .. } = inst
+                | Inst::ConstMeta { dst, .. }
+                | Inst::ConstGet { dst, .. } = inst
                 {
                     unrooted.insert(dst.0);
                 }
@@ -4147,6 +4149,7 @@ pub fn lower_unit(
     };
     let main = Function::new(name);
     let mut cx = Lower::new(&checked.table, &unit_cx, top.clone(), main);
+    cx.unit_main = true;
     cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
         if let Some((class, size)) = checked.table.singletons.get(&NodeId::of(&stmt)) {
@@ -4159,6 +4162,9 @@ pub fn lower_unit(
                 }
             }
             cx.self_val = None;
+        }
+        if let Some(definition) = front::Definition::of(&stmt) {
+            cx.class_constants(&definition);
         } else if front::Method::of(&stmt).is_none()
             && !front::is_definition(&stmt)
             && front::require_path(&stmt).is_none()
@@ -5215,6 +5221,9 @@ struct Lower<'a, 'pr> {
     // store reuses, since tuples have no identity.
     boxes: FxHashMap<Value, Value>,
     const_gets: FxHashMap<Box<[u8]>, Value>,
+    // Not hoisted to the entry: `<main>` runs the assignment itself, and an
+    // inlined method reads the slot only after it.
+    unit_main: bool,
     gvar_names: FxHashMap<Box<[u8]>, Arc<str>>,
 }
 
@@ -5277,6 +5286,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             preset: FxHashMap::default(),
             boxes: FxHashMap::default(),
             const_gets: FxHashMap::default(),
+            unit_main: false,
             gvar_names: FxHashMap::default(),
         }
     }
@@ -5384,13 +5394,54 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.live = false;
     }
 
+    fn class_constants(&mut self, definition: &front::Definition<'pr>) {
+        for w in definition.body() {
+            let Some(name) = self.table.class_consts.get(&NodeId::of(&w)) else {
+                continue;
+            };
+            let cw = w.as_constant_write_node().expect("a constant write");
+            let Some(val) = self.expr(&cw.value()) else {
+                continue;
+            };
+            self.fill_const_slot(name.as_bytes(), val);
+            if self.unit_main {
+                self.const_gets.insert(name.as_bytes().into(), val);
+            }
+        }
+    }
+
+    fn fill_const_slot(&mut self, name: &[u8], val: Value) {
+        let name = self.gvar_name(name);
+        let slot = self.value(Repr::Raw, |dst| Inst::ConstAddr { dst, name });
+        self.push(Inst::SlotSet { slot, val });
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::GcRoot,
+            args: smallvec![slot],
+        });
+    }
+
+    fn unset_const_read(&mut self, node: &Node<'_>, name: &[u8], message: String) -> Option<Value> {
+        let v = self.const_get(name, true);
+        let ty = self.ty(node);
+        let nil = (pleon_abi::exc::KIND_NAME, Cow::Owned(message));
+        self.nil_checked(Some(v), ty, ty, &nil)
+    }
+
     // Not read again after a call: no code a method runs assigns the slot.
     fn const_get(&mut self, name: &[u8], nullable: bool) -> Value {
         if let Some(&v) = self.const_gets.get(name) {
             return v;
         }
+        let name_arc = self.gvar_name(name);
+        if self.unit_main {
+            return self.value(Repr::Ptr, |dst| Inst::ConstGet {
+                dst,
+                name: name_arc,
+                nullable,
+            });
+        }
         let dst = self.f.new_value(Repr::Ptr);
-        let name_arc = Arc::from(String::from_utf8_lossy(name));
         let entry = self.f.block_mut(BlockId(0));
         entry.insts.insert(
             0,
@@ -6551,6 +6602,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
             });
         }
+        if node.as_constant_read_node().is_some()
+            && let Some(name) = self.table.class_consts.get(&NodeId::of(node))
+        {
+            return Some(self.const_get(name.as_bytes(), false));
+        }
         if let Some(r) = node.as_constant_read_node()
             && self.table.global_consts.contains(&NodeId::of(node))
         {
@@ -6558,15 +6614,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             if !self.table.unset_consts.contains(&NodeId::of(node)) {
                 return Some(self.const_get(name, false));
             }
-            let v = self.const_get(name, true);
-            let ty = self.ty(node);
-            let name = String::from_utf8_lossy(name);
+            let display = String::from_utf8_lossy(name);
             let msg = match self.scope.cref() {
-                Some(cref) => format!("uninitialized constant {cref}::{name}"),
-                None => format!("uninitialized constant {name}"),
+                Some(cref) => format!("uninitialized constant {cref}::{display}"),
+                None => format!("uninitialized constant {display}"),
             };
-            let nil = (pleon_abi::exc::KIND_NAME, Cow::Owned(msg));
-            return self.nil_checked(Some(v), ty, ty, &nil);
+            return self.unset_const_read(node, name, msg);
         }
         let read = (node.as_local_variable_read_node().map(|r| r.name()))
             .or_else(|| node.as_constant_read_node().map(|r| r.name()));
@@ -6600,14 +6653,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             if let Some(val) = v
                 && self.table.global_consts.contains(&NodeId::of(node))
             {
-                let name = self.gvar_name(w.name().as_slice());
-                let slot = self.value(Repr::Raw, |dst| Inst::ConstAddr { dst, name });
-                self.push(Inst::SlotSet { slot, val });
-                self.push(Inst::CallRuntime {
-                    dst: None,
-                    func: RuntimeFn::GcRoot,
-                    args: smallvec![slot],
-                });
+                self.fill_const_slot(w.name().as_slice(), val);
             }
             return v;
         }

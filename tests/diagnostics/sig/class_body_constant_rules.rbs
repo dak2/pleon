@@ -1,0 +1,9 @@
+class CbrB
+  def f: () -> Integer
+end
+
+class CbrC
+end
+
+class CbrD
+end
