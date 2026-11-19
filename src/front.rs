@@ -789,7 +789,9 @@ impl<'u> Validator<'_, 'u> {
     }
 
     fn expr(&mut self, node: &Node<'_>) {
-        if node.as_constant_path_node().is_some() && process_clock(node).is_some() {
+        if node.as_constant_path_node().is_some()
+            && (process_clock(node).is_some() || math_const(node).is_some())
+        {
             return;
         }
         if node.as_integer_node().is_some()
@@ -852,9 +854,16 @@ impl<'u> Validator<'_, 'u> {
                 _ => self.error(node, "beginless and endless ranges are not supported yet"),
             }
         } else if let Some(paren) = node.as_parentheses_node() {
-            match inner(&paren) {
-                Some(inner) => self.expr(&inner),
-                None => self.error(node, "parentheses must hold exactly one expression"),
+            match paren.body().and_then(|b| b.as_statements_node()) {
+                Some(stmts) if stmts.body().len() > 1 => {
+                    for s in stmts.body().iter() {
+                        self.expr(&s);
+                    }
+                }
+                _ => match inner(&paren) {
+                    Some(inner) => self.expr(&inner),
+                    None => self.error(node, "empty parentheses are not supported yet"),
+                },
             }
         } else if let Some(w) = node.as_local_variable_write_node() {
             if self.is_block_param(w.name().as_slice()) {
@@ -1943,6 +1952,14 @@ pub fn block_body<'pr>(block: &BlockNode<'pr>) -> Option<Node<'pr>> {
     block.body()
 }
 
+pub fn last<'pr>(paren: &ruby_prism::ParenthesesNode<'pr>) -> Option<Node<'pr>> {
+    let body = paren.body()?;
+    match body.as_statements_node() {
+        Some(stmts) => stmts.body().iter().last(),
+        None => Some(body),
+    }
+}
+
 pub fn inner<'pr>(paren: &ruby_prism::ParenthesesNode<'pr>) -> Option<Node<'pr>> {
     let body = paren.body()?;
     let Some(stmts) = body.as_statements_node() else {
@@ -2179,6 +2196,19 @@ pub fn printf_pieces(format: &[u8]) -> Result<Vec<Piece>, String> {
         out.push(Piece::Text(text));
     }
     Ok(out)
+}
+
+pub fn math_const(node: &Node<'_>) -> Option<f64> {
+    let path = node.as_constant_path_node()?;
+    let parent = path.parent()?;
+    if parent.as_constant_read_node()?.name().as_slice() != b"Math" {
+        return None;
+    }
+    Some(match path.name()?.as_slice() {
+        b"PI" => core::f64::consts::PI,
+        b"E" => core::f64::consts::E,
+        _ => return None,
+    })
 }
 
 // Not the target's clock ID: `pleon_rt_clock_id` maps this to it.

@@ -2429,10 +2429,10 @@ impl Function {
             | Inst::IShift { dst, a, b, .. } => [dst, a, b]
                 .iter()
                 .try_for_each(|&&v| self.operand(v, Repr::I64)),
-            // Not only integers: symbols compare by address.
+            // Not only integers: symbols compare by address, bools by value.
             Inst::ICmp { dst, op, a, b } => {
                 let repr = match self.known(*a)? {
-                    Repr::Ptr if matches!(op, CmpOp::Eq | CmpOp::Ne) => Repr::Ptr,
+                    r @ (Repr::Ptr | Repr::I8) if matches!(op, CmpOp::Eq | CmpOp::Ne) => r,
                     _ => Repr::I64,
                 };
                 self.operand(*a, repr)?;
@@ -6224,7 +6224,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn ty(&self, node: &Node<'pr>) -> &'a Ty {
         if let Some(paren) = node.as_parentheses_node() {
-            return self.ty(&front::inner(&paren).expect("validated parentheses"));
+            return self.ty(&front::last(&paren).expect("validated parentheses"));
         }
         &self.table.node_types[&NodeId::of(node)]
     }
@@ -6484,6 +6484,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let val = float.value();
             return Some(self.node_value(node, |dst| Inst::ConstFloat { dst, val }));
         }
+        if let Some(val) = front::math_const(node) {
+            return Some(self.node_value(node, |dst| Inst::ConstFloat { dst, val }));
+        }
         if node.as_true_node().is_some() || node.as_false_node().is_some() {
             let val = node.as_true_node().is_some();
             return Some(self.node_value(node, |dst| Inst::ConstBool { dst, val }));
@@ -6511,7 +6514,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.interpolate(&string));
         }
         if let Some(paren) = node.as_parentheses_node() {
-            return self.expr(&front::inner(&paren).expect("validated parentheses"));
+            return match front::inner(&paren) {
+                Some(inner) => self.expr(&inner),
+                None => self.statements(paren.body().and_then(|b| b.as_statements_node())),
+            };
         }
         if node.as_constant_read_node().is_some()
             && self.table.argv_reads.contains(&NodeId::of(node))
@@ -9528,8 +9534,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let (a, b) = (operands[0], operands[1]);
         let op = match method {
-            MethodId::SYMBOL_EQ => CmpOp::Eq,
-            MethodId::SYMBOL_NE => CmpOp::Ne,
+            MethodId::SYMBOL_EQ | MethodId::BOOL_EQ => CmpOp::Eq,
+            MethodId::SYMBOL_NE | MethodId::BOOL_NE => CmpOp::Ne,
             m => unreachable!("no lowering for {m:?}"),
         };
         Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }))
@@ -13543,6 +13549,8 @@ pub mod tests {
             (M::EXCEPTION_CAUSE, "RuntimeError.new(\"x\").cause"),
             (M::SYSTEM_EXIT_STATUS, "SystemExit.new.status"),
             (M::SYSTEM_EXIT_SUCCESS, "SystemExit.new.success?"),
+            (M::BOOL_EQ, "true == false"),
+            (M::BOOL_NE, "true != false"),
         ];
         let (env, diags) = crate::types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
         assert!(diags.is_empty(), "{diags:?}");

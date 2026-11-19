@@ -1,0 +1,98 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 32
+  v5 = const 34
+  v6 = const class [0, 1]
+  v64 = const nil
+  v65 = const nil
+  site.set s0
+  site.set s1
+  v10 = const 1
+  v11 = retag v1
+  v12 = iand v11, v10
+  v13 = retag v3
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  jump b1
+b1:
+  v19 = retag v1
+  v20 = retag v3
+  v21 = const 1
+  v22 = ixor v20, v21
+  v23 = iadd.nsw v19, v22 nuw
+  v24 = retag v23 fixnum
+  v25 = const true
+  jump b3(v24, v25)
+b2:
+  v26 = call.runtime int_add(v1, v3)
+  v27 = const 1
+  v28 = retag v26
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b3(v26, v31)
+b3(v17: Tagged, v18: I8):
+  call.runtime puts_int_tagged(v17)
+  v32 = const 7
+  v33 = retag v32 fixnum
+  v34 = const 9
+  v35 = retag v34 fixnum
+  v36 = const 1
+  v37 = retag v33
+  v38 = iand v37, v36
+  v39 = retag v35
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
+  jump b4
+b4:
+  v45 = retag v33
+  v46 = retag v35
+  v47 = const 1
+  v48 = ixor v46, v47
+  v49 = isar v45, v47
+  v50 = imul.nsw v49, v48 nuw
+  v51 = ior v50, v47
+  v52 = retag v51 fixnum
+  v53 = const true
+  jump b6(v52, v53)
+b5:
+  v54 = call.runtime int_mul(v33, v35)
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b6(v54, v59)
+b6(v43: Tagged, v44: I8):
+  call.runtime puts_int_tagged(v43)
+  v60 = const "side"
+  call.runtime puts_str(v60)
+  v62 = const 15
+  v63 = retag v62 fixnum
+  call.runtime puts_int_tagged(v63)
+  ret
+s0: tests/programs/paren_statements.rb:9 <main>
+s1: tests/programs/paren_statements.rb:10 <main>
+}
+fn Vec2#initialize {
+b0(v0: Ptr, v1: Tagged, v2: Tagged):
+  ivar.set v0, 16, v1
+  ivar.set v0, 24, v2
+  ret
+}
+fn Vec2#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Vec2#y {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}

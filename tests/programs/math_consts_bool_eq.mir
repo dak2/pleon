@@ -1,0 +1,118 @@
+fn main {
+b0:
+  v0 = const 3.141592653589793
+  call.runtime puts_f64(v0)
+  v1 = const 2.718281828459045
+  call.runtime puts_f64(v1)
+  v2 = const 2.0
+  v3 = const 3.141592653589793
+  v4 = fmul v2, v3
+  v5 = const 9
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = retag v6
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  jump b1
+b1:
+  v13 = unbox.int v6
+  v14 = itof v13
+  jump b3(v14)
+b2:
+  v15 = call.runtime int_to_f(v6)
+  jump b3(v15)
+b3(v12: F64):
+  v16 = fdiv v4, v12
+  call.runtime puts_f64(v16)
+  v17 = const 7
+  v18 = retag v17 fixnum
+  v19 = const 5
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = retag v18
+  v23 = iand v22, v21
+  v24 = retag v20
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b4
+b4:
+  v29 = retag v18
+  v30 = retag v20
+  v31 = icmp.sgt v29, v30
+  jump b6(v31)
+b5:
+  v32 = call.runtime int_cmp(v18, v20)
+  v33 = const 0
+  v34 = icmp.sgt v32, v33
+  jump b6(v34)
+b6(v28: I8):
+  v35 = const 3
+  v36 = retag v35 fixnum
+  v37 = const 5
+  v38 = retag v37 fixnum
+  v39 = const 1
+  v40 = retag v36
+  v41 = iand v40, v39
+  v42 = retag v38
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b7
+b7:
+  v47 = retag v36
+  v48 = retag v38
+  v49 = icmp.sgt v47, v48
+  jump b9(v49)
+b8:
+  v50 = call.runtime int_cmp(v36, v38)
+  v51 = const 0
+  v52 = icmp.sgt v50, v51
+  jump b9(v52)
+b9(v46: I8):
+  v53 = icmp.eq v28, v46
+  v54 = icmp.ne v28, v46
+  v55 = const true
+  v56 = icmp.eq v28, v55
+  v57 = const false
+  v58 = icmp.ne v46, v57
+  jump b11
+b10:
+  v59 = const "true"
+  jump b12(v59)
+b11:
+  v60 = const "false"
+  jump b12(v60)
+b12(v61: Ptr):
+  call.runtime puts_str(v61)
+  jump b13
+b13:
+  v62 = const "true"
+  jump b15(v62)
+b14:
+  v63 = const "false"
+  jump b15(v63)
+b15(v64: Ptr):
+  call.runtime puts_str(v64)
+  jump b16
+b16:
+  v65 = const "true"
+  jump b18(v65)
+b17:
+  v66 = const "false"
+  jump b18(v66)
+b18(v67: Ptr):
+  call.runtime puts_str(v67)
+  jump b20
+b19:
+  v68 = const "true"
+  jump b21(v68)
+b20:
+  v69 = const "false"
+  jump b21(v69)
+b21(v70: Ptr):
+  call.runtime puts_str(v70)
+  v71 = tuple (v53, v54, v56, v58)
+  ret
+}

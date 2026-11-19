@@ -1,1 +1,0 @@
-tests/diagnostics/case_when_bool.rb:2:6: error: `when` cannot compare bool with bool yet
