@@ -10990,12 +10990,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let recv_node = w.receiver().expect("checked receiver");
         let index = (w.arguments().and_then(|a| a.arguments().first())).expect("checked index");
         let recv = self.expr(&recv_node).expect("checked container");
+        // Not the operator's label: a nil index raises before the operator runs.
+        let labels = std::mem::take(&mut self.at.labels);
         let src_key = self.expr(&index).expect("checked index with a value");
         let mut key = src_key;
         let recv_ty = self.used_ty(&recv_node);
+        // Not the operator's label: the bignum raises in the conversion,
+        // before the operator runs.
         if matches!(recv_ty, Ty::Array(_)) && self.f.repr(key) == Repr::Tagged {
             key = self.int_raw(key);
         }
+        self.at.labels = labels;
         let operator = self.at;
         // Not the operator's label: the read raises before the operator runs.
         self.at.labels = Labels::Op(recv_ty, b"[]");

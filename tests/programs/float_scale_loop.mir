@@ -143,7 +143,7 @@ b19:
   ret v0
 b20:
   ret v0
-s0: tests/programs/float_scale_loop.rb:5 Float#* < tests/programs/float_scale_loop.rb:5 Object#scale_floats
+s0: tests/programs/float_scale_loop.rb:5 Object#scale_floats
 s1: tests/programs/float_scale_loop.rb:5 Array#[] < tests/programs/float_scale_loop.rb:5 Object#scale_floats
 }
 fn skip_floats {
@@ -245,7 +245,7 @@ b19:
   ret v0
 b20:
   ret v0
-s0: tests/programs/float_scale_loop.rb:15 Float#* < tests/programs/float_scale_loop.rb:15 Object#skip_floats
+s0: tests/programs/float_scale_loop.rb:15 Object#skip_floats
 s1: tests/programs/float_scale_loop.rb:15 Array#[] < tests/programs/float_scale_loop.rb:15 Object#skip_floats
 }
 fn count_upto {

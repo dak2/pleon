@@ -1,0 +1,113 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 132352
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const "x"
+  v4 = const 7
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_str(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const 3
+  v9 = retag v8 fixnum
+  site.set s0
+  v10 = call f1(v9, v2)
+  call.runtime puts_int_tagged(v10)
+  v11 = const "x"
+  v12 = call.runtime str_lit(v11)
+  v13 = box.ptr v12
+  site.set s1
+  v14 = call f1(v13, v2)
+  call.runtime puts_int_tagged(v14)
+  v15 = const 5
+  v16 = retag v15 fixnum
+  site.set s2
+  v17 = call f2(v16, v2)
+  call.runtime puts_int_tagged(v17)
+  v18 = const "x"
+  v19 = call.runtime str_lit(v18)
+  v20 = box.ptr v19
+  site.set s3
+  v21 = call f2(v20, v2)
+  call.runtime puts_int_tagged(v21)
+  v22 = const "y"
+  v23 = call.runtime str_lit(v22)
+  v24 = box.ptr v23
+  site.set s4
+  v25 = call f2(v24, v2)
+  call.runtime puts_int_tagged(v25)
+  ret
+s0: tests/programs/nil_return_case_open.rb:16 <main>
+s1: tests/programs/nil_return_case_open.rb:17 <main>
+s2: tests/programs/nil_return_case_open.rb:18 <main>
+s3: tests/programs/nil_return_case_open.rb:19 <main>
+s4: tests/programs/nil_return_case_open.rb:20 <main>
+}
+fn open_lookup {
+b0(v0: Tagged, v1: Ptr):
+  v2 = is.int v0
+  br v2, b1, b2
+b1:
+  jump b9(v0)
+b2:
+  v3 = const true
+  br v3, b3, b4
+b3:
+  v4 = unbox.ptr v0
+  v5 = call.runtime hash_find_str(v1, v4)
+  v6 = const 0
+  v7 = icmp.sge v5, v6
+  br v7, b5, b6
+b4:
+  unreachable
+b5:
+  v8 = hash.entry v1, v5
+  v9 = entry.value v8
+  jump b7(v9)
+b6:
+  v10 = const 12
+  v11 = const "`open_lookup` must return Integer, got nil"
+  v12 = const s0
+  call.runtime raise_kind(v10, v11, v12)
+  unreachable
+b7(v13: Tagged):
+  jump b8(v13)
+b8(v14: Tagged):
+  jump b9(v14)
+b9(v15: Tagged):
+  ret v15
+s0: tests/programs/nil_return_case_open.rb:4 Hash#[] < tests/programs/nil_return_case_open.rb:4 Object#open_lookup
+}
+fn in_lookup {
+b0(v0: Tagged, v1: Ptr):
+  v2 = is.int v0
+  br v2, b1, b2
+b1:
+  jump b8(v0)
+b2:
+  jump b3
+b3:
+  v3 = unbox.ptr v0
+  v4 = call.runtime hash_find_str(v1, v3)
+  v5 = const 0
+  v6 = icmp.sge v4, v5
+  br v6, b4, b5
+b4:
+  v7 = hash.entry v1, v4
+  v8 = entry.value v7
+  jump b6(v8)
+b5:
+  v9 = const 12
+  v10 = const "`in_lookup` must return Integer, got nil"
+  v11 = const s0
+  call.runtime raise_kind(v9, v10, v11)
+  unreachable
+b6(v12: Tagged):
+  jump b7(v12)
+b7(v13: Tagged):
+  jump b8(v13)
+b8(v14: Tagged):
+  ret v14
+s0: tests/programs/nil_return_case_open.rb:11 Hash#[] < tests/programs/nil_return_case_open.rb:11 Object#in_lookup
+}

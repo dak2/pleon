@@ -1,0 +1,1 @@
+tests/diagnostics/nil_return_paren_when.rb:1:1: error: `paren_when` must return Integer as declared at tests/diagnostics/sig/nil_return_paren_when.rbs:2:3, but returns Integer?

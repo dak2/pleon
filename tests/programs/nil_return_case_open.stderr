@@ -1,0 +1,3 @@
+tests/programs/nil_return_case_open.rb:11:in 'Hash#[]': `in_lookup` must return Integer, got nil (TypeError)
+	from tests/programs/nil_return_case_open.rb:11:in 'Object#in_lookup'
+	from tests/programs/nil_return_case_open.rb:20:in '<main>'

@@ -1,0 +1,80 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = const 141
+  v8 = retag v7 fixnum
+  v9 = const s0
+  v10 = call.runtime int_pow(v6, v8, v9)
+  site.set s1
+  v11 = call f1(v4, v10)
+  ret
+s0: tests/programs/bt_index_op_write_bignum_index.rb:5 Integer#** < tests/programs/bt_index_op_write_bignum_index.rb:5 <main>
+s1: tests/programs/bt_index_op_write_bignum_index.rb:5 <main>
+}
+fn bignum_index_bump {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v1
+  v4 = iand v3, v2
+  v5 = const 0
+  v6 = icmp.ne v4, v5
+  br v6, b1, b2
+b1:
+  v8 = retag v1
+  v9 = const 1
+  v10 = isar v8, v9
+  jump b3(v10)
+b2:
+  v11 = const s0
+  v12 = call.runtime int_to_long(v1, v11)
+  jump b3(v12)
+b3(v7: I64):
+  v13 = array.index v0, v7 at s1
+  v14 = array.get v0, v13
+  v15 = is.hole v14
+  br v15, b4, b5
+b4:
+  v16 = const s1
+  call.runtime hole_error(v13, v16)
+  unreachable
+b5:
+  v17 = const 3
+  v18 = retag v17 fixnum
+  v19 = const 1
+  v20 = retag v14
+  v21 = iand v20, v19
+  v22 = retag v18
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  br v25, b6, b7
+b6:
+  v28 = retag v14
+  v29 = retag v18
+  v30 = const 1
+  v31 = ixor v29, v30
+  v32 = iadd.ovf v28, v31 else b7
+  v33 = retag v32
+  v34 = const true
+  jump b8(v33, v34)
+b7:
+  v35 = call.runtime int_add(v14, v18)
+  v36 = const 1
+  v37 = retag v35
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  jump b8(v35, v40)
+b8(v26: Tagged, v27: I8):
+  array.set v0, v13, v26
+  ret v26
+s0: tests/programs/bt_index_op_write_bignum_index.rb:2 Object#bignum_index_bump
+s1: tests/programs/bt_index_op_write_bignum_index.rb:2 Array#[] < tests/programs/bt_index_op_write_bignum_index.rb:2 Object#bignum_index_bump
+}

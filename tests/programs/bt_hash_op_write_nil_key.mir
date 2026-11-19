@@ -1,0 +1,72 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 132352
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const "a"
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_str(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const nil
+  site.set s0
+  v9 = call f1(v2, v8)
+  ret
+s0: tests/programs/bt_hash_op_write_nil_key.rb:5 <main>
+}
+fn nil_key_bump {
+b0(v0: Ptr, v1: Ptr):
+  v2 = isnil v1
+  br v2, b1, b2
+b1:
+  v3 = const 12
+  v4 = const "`[]` expects String, got nil"
+  v5 = const s0
+  call.runtime raise_kind(v3, v4, v5)
+  unreachable
+b2:
+  v6 = call.runtime hash_find_str(v0, v1)
+  v7 = const 0
+  v8 = icmp.sge v6, v7
+  br v8, b3, b4
+b3:
+  v10 = hash.entry v0, v6
+  v11 = entry.value v10
+  v12 = const 3
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v11
+  v16 = iand v15, v14
+  v17 = retag v13
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b5, b6
+b4:
+  v9 = const s1
+  call.runtime key_error_obj(v0, v1, v9)
+  unreachable
+b5:
+  v23 = retag v11
+  v24 = retag v13
+  v25 = const 1
+  v26 = ixor v24, v25
+  v27 = iadd.ovf v23, v26 else b6
+  v28 = retag v27
+  v29 = const true
+  jump b7(v28, v29)
+b6:
+  v30 = call.runtime int_add(v11, v13)
+  v31 = const 1
+  v32 = retag v30
+  v33 = iand v32, v31
+  v34 = const 0
+  v35 = icmp.ne v33, v34
+  jump b7(v30, v35)
+b7(v21: Tagged, v22: I8):
+  entry.setvalue v10, v21
+  ret v21
+s0: tests/programs/bt_hash_op_write_nil_key.rb:2 Object#nil_key_bump
+s1: tests/programs/bt_hash_op_write_nil_key.rb:2 Hash#[] < tests/programs/bt_hash_op_write_nil_key.rb:2 Object#nil_key_bump
+}
