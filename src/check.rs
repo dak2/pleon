@@ -197,6 +197,7 @@ impl MethodId {
     pub const FILE_DELETE: MethodId = MethodId(161);
     pub const STRING_B: MethodId = MethodId(162);
     pub const STRING_INCLUDE: MethodId = MethodId(163);
+    pub const STRING_GSUB: MethodId = MethodId(164);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -10162,6 +10163,7 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
     const INTS: &[Ty] = &[Ty::Int, Ty::Int];
     const STRING: &[Ty] = &[Ty::String];
     const STRING_INT: &[Ty] = &[Ty::String, Ty::Int];
+    const STRINGS: &[Ty] = &[Ty::String, Ty::String];
     let nilable = |t| Ty::union([t, Ty::Nil]);
     Some(match (name, argc) {
         ("[]", 2) => (MethodId::STRING_SLICE, INTS, nilable(Ty::String)),
@@ -10189,6 +10191,7 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
         ("start_with?", 1) => (MethodId::STRING_START_WITH, STRING, Ty::Bool),
         ("end_with?", 1) => (MethodId::STRING_END_WITH, STRING, Ty::Bool),
         ("include?", 1) => (MethodId::STRING_INCLUDE, STRING, Ty::Bool),
+        ("gsub", 2) => (MethodId::STRING_GSUB, STRINGS, Ty::String),
         _ => return None,
     })
 }

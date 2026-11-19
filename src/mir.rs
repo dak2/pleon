@@ -163,6 +163,7 @@ pub enum RuntimeFn {
     StrSetbyte,
     StrSlice,
     StrMul,
+    StrGsub,
     StrCmp,
     StrIndex,
     StrSplit,
@@ -201,7 +202,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 136;
+    pub const COUNT: usize = 137;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -336,6 +337,7 @@ impl RuntimeFn {
             RuntimeFn::StrSetbyte => "pleon_rt_str_setbyte",
             RuntimeFn::StrSlice => "pleon_rt_str_slice",
             RuntimeFn::StrMul => "pleon_rt_str_mul",
+            RuntimeFn::StrGsub => "pleon_rt_str_gsub",
             RuntimeFn::StrCmp => "pleon_rt_str_cmp",
             RuntimeFn::StrIndex => "pleon_rt_str_index",
             RuntimeFn::StrSplit => "pleon_rt_str_split",
@@ -382,6 +384,7 @@ impl RuntimeFn {
             RuntimeFn::StrSetbyte => sig(&[Ptr, I64, I64], None).site(),
             RuntimeFn::StrSlice => sig(&[Ptr, I64, I64], Some(Ptr)),
             RuntimeFn::StrMul => sig(&[Ptr, I64], Some(Ptr)).site(),
+            RuntimeFn::StrGsub => sig(&[Ptr, Ptr, Ptr], Some(Ptr)).site(),
             RuntimeFn::StrCmp => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::StrIndex => sig(&[Ptr, Ptr, I64], Some(Tagged)).effects(Effects::ReadOnly),
             RuntimeFn::StrSplit => sig(&[Ptr, Ptr], Some(Ptr)),
@@ -605,6 +608,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrBytesTagged
                 | RuntimeFn::RangeToATagged
                 | RuntimeFn::StrSplit
+                | RuntimeFn::StrGsub
         )
     }
 
@@ -622,6 +626,7 @@ impl RuntimeFn {
             | RuntimeFn::StrSplit
             | RuntimeFn::StrInclude
             | RuntimeFn::StrAffix => &[0, 1],
+            RuntimeFn::StrGsub => &[0, 1, 2],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
@@ -712,6 +717,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrUplus
                 | RuntimeFn::StrUminus
                 | RuntimeFn::StrMul
+                | RuntimeFn::StrGsub
                 | RuntimeFn::StrStrip
         )
     }
@@ -9303,6 +9309,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![operands[0], operands[1]],
                 }));
             }
+            MethodId::STRING_GSUB => {
+                let args = self.sited(smallvec![operands[0], operands[1], operands[2]]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrGsub,
+                    args,
+                }));
+            }
             MethodId::STRING_MUL => {
                 let args = self.sited(smallvec![operands[0], operands[1]]);
                 return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
@@ -13227,6 +13241,7 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::StrGetbyteFetch
         | RuntimeFn::StrSlice
         | RuntimeFn::StrMul
+        | RuntimeFn::StrGsub
         | RuntimeFn::StrCmp
         | RuntimeFn::StrIndex
         | RuntimeFn::StrSplit
@@ -13373,6 +13388,7 @@ pub mod tests {
         RuntimeFn::StrSetbyte,
         RuntimeFn::StrSlice,
         RuntimeFn::StrMul,
+        RuntimeFn::StrGsub,
         RuntimeFn::StrCmp,
         RuntimeFn::StrIndex,
         RuntimeFn::StrSplit,
