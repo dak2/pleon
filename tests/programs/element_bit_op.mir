@@ -12,7 +12,7 @@ b0:
   v7 = const 1
   v8 = retag v7 fixnum
   v9 = const 0
-  v10 = array.fetch v6, v9 at s0 fixnum
+  v10 = array.fetch v6, v9 at s0 fixnum present
   v11 = is.hole v10
   jump b2
 b1:
@@ -27,7 +27,7 @@ b2:
   v17 = icmp.ult v15, v16
   br v17, b3(v15), b4
 b3(v18: I64):
-  v26 = array.get v6, v18 fixnum
+  v26 = array.get v6, v18 fixnum present
   v27 = is.hole v26
   jump b7
 b4:
@@ -78,7 +78,7 @@ b10(v38: Tagged, v39: I8):
   v52 = const 5
   v53 = retag v52 fixnum
   v54 = const 2
-  v55 = array.fetch v6, v54 at s2 fixnum
+  v55 = array.fetch v6, v54 at s2 fixnum present
   v56 = is.hole v55
   jump b12
 b11:

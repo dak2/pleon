@@ -936,7 +936,7 @@ b109(v726: I64):
   v728 = icmp.slt v726, v727
   br v728, b110, b111
 b110:
-  v729 = array.get v724, v726 fixnum
+  v729 = array.get v724, v726 fixnum present
   v730 = is.hole v729
   jump b113
 b111:

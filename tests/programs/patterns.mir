@@ -389,7 +389,7 @@ b53:
   br v233, b54, b55
 b54:
   v234 = const 0
-  v235 = array.get v230, v234 fixnum
+  v235 = array.get v230, v234 fixnum present
   v236 = is.hole v235
   jump b57
 b55:
@@ -401,7 +401,7 @@ b56:
 b57:
   v238 = array.len v230
   v239 = const 0
-  v240 = array.get v230, v239 fixnum
+  v240 = array.get v230, v239 fixnum present
   v241 = is.hole v240
   jump b59
 b58:
@@ -1048,7 +1048,7 @@ b171(v639: I64):
   v641 = icmp.slt v639, v640
   br v641, b172, b173
 b172:
-  v642 = array.get v637, v639
+  v642 = array.get v637, v639 present
   v643 = is.hole v642
   jump b175
 b173:
@@ -1337,7 +1337,7 @@ b227(v795: I64):
   v797 = icmp.slt v795, v796
   br v797, b228, b229
 b228:
-  v798 = array.get v793, v795
+  v798 = array.get v793, v795 present
   v799 = is.hole v798
   jump b231
 b229:

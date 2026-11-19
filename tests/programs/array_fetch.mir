@@ -15,7 +15,7 @@ b0:
   v9 = const -5
   v10 = retag v9 fixnum
   v11 = const -3
-  v12 = array.fetch v8, v11 at s0 fixnum
+  v12 = array.fetch v8, v11 at s0 fixnum present
   v13 = is.hole v12
   jump b2
 b1:
@@ -27,7 +27,7 @@ b2:
   v15 = const 7
   v16 = retag v15 fixnum
   v17 = const 3
-  v18 = array.fetch v8, v17 at s1 fixnum
+  v18 = array.fetch v8, v17 at s1 fixnum present
   v19 = is.hole v18
   jump b4
 b3:

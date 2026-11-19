@@ -558,65 +558,64 @@ b135(v294: Tagged):
   v306 = icmp.ne v304, v305
   jump b136
 b136:
-  v308 = retag v297
-  v309 = retag v299
-  v310 = icmp.sgt v308, v309
+  v308 = unbox.int v299
+  v309 = icmp.sgt v296, v308
   jump b151
 b137:
-  v311 = call.runtime int_cmp(v297, v299)
-  v312 = const 0
-  v313 = icmp.sgt v311, v312
+  v310 = call.runtime int_cmp(v297, v299)
+  v311 = const 0
+  v312 = icmp.sgt v310, v311
   jump b152
 b138:
   unreachable
 b139:
-  v314 = call.runtime argv()
-  v315 = const 1
-  v316 = retag v315 fixnum
-  v317 = const 0
-  v318 = array.len v314
-  v319 = icmp.ult v317, v318
-  br v319, b141(v317), b142
+  v313 = call.runtime argv()
+  v314 = const 1
+  v315 = retag v314 fixnum
+  v316 = const 0
+  v317 = array.len v313
+  v318 = icmp.ult v316, v317
+  br v318, b141(v316), b142
 b140:
   unreachable
-b141(v320: I64):
-  v326 = array.get v314, v320
-  v327 = is.hole v326
-  br v327, b145, b147
+b141(v319: I64):
+  v325 = array.get v313, v319
+  v326 = is.hole v325
+  br v326, b145, b147
 b142:
-  v321 = const 0
-  v322 = isub.wrap v321, v318
-  v323 = isub.wrap v317, v322
-  v324 = icmp.ult v323, v318
-  br v324, b141(v323), b143
+  v320 = const 0
+  v321 = isub.wrap v320, v317
+  v322 = isub.wrap v316, v321
+  v323 = icmp.ult v322, v317
+  br v323, b141(v322), b143
 b143:
-  v325 = const s3
-  call.runtime index_error(v317, v318, v325)
+  v324 = const s3
+  call.runtime index_error(v316, v317, v324)
   jump b60
 b144:
   unreachable
 b145:
-  v328 = const s3
-  call.runtime hole_error(v320, v328)
+  v327 = const s3
+  call.runtime hole_error(v319, v327)
   jump b60
 b146:
   unreachable
 b147:
-  v329 = const s4
-  v330 = call.runtime integer_of_str_tagged(v326, v329)
-  v331 = exc.pending
-  br v331, b148, b149
+  v328 = const s4
+  v329 = call.runtime integer_of_str_tagged(v325, v328)
+  v330 = exc.pending
+  br v330, b148, b149
 b148:
   jump b60
 b149:
-  call.runtime puts_int_tagged(v330)
+  call.runtime puts_int_tagged(v329)
   jump b155
 b150:
   unreachable
 b151:
-  br v310, b139, b153
+  br v309, b139, b153
 b152:
-  br v313, b139, b154
+  br v312, b139, b154
 b153:
   jump b156
 b154:

@@ -1,7 +1,7 @@
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use super::{Args, Block, BlockId, Dominators, Function, Graph, Inst, Repr, Value};
+use super::{Args, Block, BlockId, Boxed, Dominators, Function, Graph, Inst, Repr, Value};
 
 // Not left to LLVM's tail-recursion pass: its loop re-enters at the entry
 // test, and when the call's result check is the latch it can exit, so
@@ -201,6 +201,7 @@ fn rotate(f: &mut Function, fi: u32) -> bool {
                         &mut f.nuw,
                         &mut f.plain_rem,
                         &mut f.nil_safe,
+                        &mut f.present,
                     ] {
                         if set.contains(d) {
                             set.insert(w);
@@ -264,6 +265,7 @@ fn pure(inst: &Inst) -> bool {
             | Inst::ConstNil { .. }
             | Inst::ConstFloat { .. }
             | Inst::Retag { .. }
+            | Inst::Unbox { to: Boxed::Int, .. }
             | Inst::IBit { .. }
             | Inst::ICmp { .. }
             | Inst::BNot { .. }

@@ -235,7 +235,7 @@ b26(v179: I64, v178: Tagged):
   v181 = icmp.slt v179, v180
   br v181, b27, b28
 b27:
-  v182 = array.get v176, v179 fixnum
+  v182 = array.get v176, v179 fixnum present
   v183 = is.hole v182
   jump b30
 b28:
@@ -450,7 +450,7 @@ b64(v316: I64):
   v318 = icmp.slt v316, v317
   br v318, b65, b66
 b65:
-  v319 = array.get v311, v316 fixnum
+  v319 = array.get v311, v316 fixnum present
   v320 = is.hole v319
   jump b68
 b66:
@@ -609,7 +609,7 @@ b86(v421: I64):
   v423 = icmp.slt v421, v422
   br v423, b87, b88
 b87:
-  v424 = array.get v419, v421 fixnum
+  v424 = array.get v419, v421 fixnum present
   v425 = is.hole v424
   jump b90
 b88:
@@ -679,7 +679,7 @@ b97(v463: I64):
   v465 = icmp.slt v463, v464
   br v465, b98, b99
 b98:
-  v466 = array.get v458, v463 fixnum
+  v466 = array.get v458, v463 fixnum present
   v467 = is.hole v466
   jump b101
 b99:
@@ -1061,7 +1061,7 @@ b1(v13: I64, v12: Tagged):
   v15 = icmp.slt v13, v14
   br v15, b2, b3
 b2:
-  v16 = array.get v10, v13 fixnum
+  v16 = array.get v10, v13 fixnum present
   v17 = is.hole v16
   jump b5
 b3:

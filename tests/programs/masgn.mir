@@ -382,7 +382,7 @@ b58(v246: I64):
   v247 = icmp.ult v246, v242
   br v247, b59, b60
 b59:
-  v248 = array.get v236, v246 fixnum
+  v248 = array.get v236, v246 fixnum present
   v249 = is.hole v248
   jump b62
 b60:

@@ -102,7 +102,7 @@ b1(v71: I64):
   v73 = icmp.slt v71, v72
   br v73, b2, b3
 b2:
-  v74 = array.get v69, v71 fixnum
+  v74 = array.get v69, v71 fixnum present
   v75 = is.hole v74
   jump b5
 b3:

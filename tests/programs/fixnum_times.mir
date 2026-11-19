@@ -127,7 +127,7 @@ b20(v60: I64):
   v66 = const 11
   v67 = const "undefined method '+' for nil"
   v68 = array.index v9, v60 else raise(v66, v67) at s1
-  v69 = array.get v9, v68
+  v69 = array.get v9, v68 present
   v70 = is.hole v69
   jump b22
 b21:
@@ -262,7 +262,7 @@ b38:
 b39:
   unreachable
 b40(v184: I64):
-  v192 = array.get v9, v184
+  v192 = array.get v9, v184 present
   v193 = is.hole v192
   jump b44
 b41:

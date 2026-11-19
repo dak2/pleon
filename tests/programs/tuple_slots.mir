@@ -896,7 +896,7 @@ b120(v597: I64):
   v599 = icmp.slt v597, v598
   br v599, b121, b122
 b121:
-  v600 = array.get v595, v597
+  v600 = array.get v595, v597 present
   v601 = is.hole v600
   jump b124
 b122:

@@ -321,7 +321,7 @@ b12(v205: Tagged, v206: I8):
   v233 = icmp.ult v232, v231
   br v233, b13, b14
 b13:
-  v234 = array.get v230, v232 fixnum
+  v234 = array.get v230, v232 fixnum present
   v235 = is.hole v234
   jump b16
 b14:
@@ -357,7 +357,7 @@ b20(v252: I64):
   v253 = icmp.ult v252, v248
   br v253, b21, b22
 b21:
-  v254 = array.get v244, v252 fixnum
+  v254 = array.get v244, v252 fixnum present
   v255 = is.hole v254
   jump b24
 b22:
@@ -387,7 +387,7 @@ b28(v267: I64):
   v268 = icmp.ult v267, v263
   br v268, b29, b30
 b29:
-  v269 = array.get v244, v267 fixnum
+  v269 = array.get v244, v267 fixnum present
   v270 = is.hole v269
   jump b32
 b30:

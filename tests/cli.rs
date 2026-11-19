@@ -663,7 +663,7 @@ fn array_update_reads_back_the_element_it_wrote_without_loading_it() {
 
 fn fixnum_gets(mir: &str, name: &str) -> usize {
     (mir_fn(mir, name).lines())
-        .filter(|l| l.contains("= array.get ") && l.ends_with(" fixnum"))
+        .filter(|l| l.contains("= array.get ") && l.contains(" fixnum"))
         .count()
 }
 
@@ -726,14 +726,14 @@ fn promote_treats_ivars_only_fixnum_literals_reach_as_fixnums() {
     for name in ["FiVec.I.length_sq", "FiVec.I.dot"] {
         let gets = ivar_lines(mir, name, "ivar.get ");
         assert!(
-            !gets.is_empty() && gets.iter().all(|l| l.ends_with(" fixnum")),
+            !gets.is_empty() && gets.iter().all(|l| l.contains(" fixnum")),
             "{name}"
         );
         assert!(ivar_lines(mir, name, ".ovf ").is_empty(), "{name}");
     }
     let step = ivar_lines(mir, "FiCounter.I.increment", "ivar.get ");
     assert_eq!(
-        step.iter().filter(|l| l.ends_with(" fixnum")).count(),
+        step.iter().filter(|l| l.contains(" fixnum")).count(),
         1,
         "{step:?}"
     );
@@ -745,7 +745,7 @@ fn promote_keeps_ivars_tagged_when_a_write_may_store_more_than_a_fixnum_literal(
     for name in ["FiOpen.I.square", "FiAccessor.I.twice"] {
         let gets = ivar_lines(mir, name, "ivar.get ");
         assert!(
-            gets.iter().all(|l| !l.ends_with(" fixnum")),
+            gets.iter().all(|l| !l.contains(" fixnum")),
             "{name}: {gets:?}"
         );
     }
@@ -1520,6 +1520,87 @@ fn emit_release(tag: &str, rb: &str, rbs: &str, kind: &str) -> String {
     let emitted = read(dir.join(format!("main.{ext}")));
     std::fs::remove_dir_all(&dir).unwrap();
     emitted
+}
+
+#[test]
+fn a_hole_free_loop_reads_its_index_array_without_bound_or_nil_tests() {
+    let rb = "def h_pad(xs, i)\n  xs[i] = 7\nend\n\n\
+              def h_count(bins, counts)\n  j = 0\n  while j < bins.length\n    counts[bins[j]] += 1\n    j += 1\n  end\n  counts\nend\n\n\
+              counts = Array.new(4, 0)\nh_pad(counts, 1)\np h_count([0, 1, 3, 1], counts)\n";
+    let rbs = "class Object\n  def h_pad: (Array[Integer] xs, Integer i) -> Integer\n  \
+               def h_count: (Array[Integer] bins, Array[Integer] counts) -> Array[Integer]\nend\n";
+    let ll = emit_release("hole-free-index", rb, rbs, "llvm-ir");
+    let unit = ll.split("define void @\"_PLEONunit$main").nth(1).unwrap();
+    let unit = unit.split("\n}\n").next().unwrap();
+    assert!(!unit.contains("@pleon_rt_raise_kind("), "{unit}");
+    assert_eq!(
+        unit.matches("call void @pleon_rt_index_error(").count(),
+        1,
+        "{unit}"
+    );
+}
+
+#[test]
+fn a_loop_bounded_by_length_minus_one_reads_its_index_array_without_a_bound_test() {
+    let rb = "def h_pad(xs, i)\n  xs[i] = 7\nend\n\n\
+              def h_le(bins, counts)\n  last = bins.length - 1\n  j = 0\n  while j <= last\n    counts[bins[j]] += 1\n    j += 1\n  end\n  counts\nend\n\n\
+              counts = Array.new(4, 0)\nh_pad(counts, 1)\np h_le([0, 1, 3, 1], counts)\n";
+    let rbs = "class Object\n  def h_pad: (Array[Integer] xs, Integer i) -> Integer\n  \
+               def h_le: (Array[Integer] bins, Array[Integer] counts) -> Array[Integer]\nend\n";
+    let dir = std::env::temp_dir().join(format!("pleon-hole-free-le-run-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("main.rb"), rb).unwrap();
+    std::fs::write(dir.join("sig/main.rbs"), rbs).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["run", "--release", "main.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(text(&out.stdout), "[1, 9, 0, 1]\n", "{}", text(&out.stderr));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let ll = emit_release("hole-free-le", rb, rbs, "llvm-ir");
+    let unit = ll.split("define void @\"_PLEONunit$main").nth(1).unwrap();
+    let unit = unit.split("\n}\n").next().unwrap();
+    assert!(!unit.contains("@pleon_rt_raise_kind("), "{unit}");
+    assert_eq!(
+        unit.matches("call void @pleon_rt_index_error(").count(),
+        1,
+        "{unit}"
+    );
+}
+
+#[test]
+fn a_hole_free_loop_over_strings_or_bools_marks_its_loads_present() {
+    let rb = "def s_pad(xs, i)\n  xs[i] = \"z\"\nend\n\n\
+              def s_len(xs)\n  t = 0\n  j = 0\n  while j < xs.length\n    t += xs[j].length\n    j += 1\n  end\n  t\nend\n\n\
+              def b_pad(xs, i)\n  xs[i] = true\nend\n\n\
+              def b_count(xs)\n  t = 0\n  j = 0\n  while j < xs.length\n    t += 1 if xs[j]\n    j += 1\n  end\n  t\nend\n\n\
+              ss = [\"a\", \"bc\"]\ns_pad(ss, 2)\nputs s_len(ss)\n\
+              bs = [true, false, true]\nb_pad(bs, 3)\nputs b_count(bs)\n";
+    let rbs = "class Object\n  def s_pad: (Array[String] xs, Integer i) -> String\n  \
+               def s_len: (Array[String] xs) -> Integer\n  \
+               def b_pad: (Array[bool] xs, Integer i) -> bool\n  \
+               def b_count: (Array[bool] xs) -> Integer\nend\n";
+    let mir = emit_release("present-loads", rb, rbs, "mir");
+    for name in ["s_len", "b_count"] {
+        let fast = mir
+            .split("\nfn ")
+            .find(|f| f.starts_with(&format!("_PLEONObject.I.{name}$fast ")))
+            .unwrap();
+        let load = fast.lines().find(|l| l.contains("array.get")).unwrap();
+        assert!(load.ends_with(" present"), "{name}: {fast}");
+    }
+    let dir = std::env::temp_dir().join(format!("pleon-present-run-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("main.rb"), rb).unwrap();
+    std::fs::write(dir.join("sig/main.rbs"), rbs).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["run", "--release", "main.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(text(&out.stdout), "4\n3\n", "{}", text(&out.stderr));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

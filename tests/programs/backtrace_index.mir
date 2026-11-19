@@ -154,20 +154,19 @@ b38:
   v70 = icmp.ne v68, v69
   jump b39
 b39:
-  v72 = retag v61
-  v73 = retag v63
-  v74 = icmp.sgt v72, v73
-  jump b41(v74)
+  v72 = unbox.int v63
+  v73 = icmp.sgt v60, v72
+  jump b41(v73)
 b40:
-  v75 = call.runtime int_cmp(v61, v63)
-  v76 = const 0
-  v77 = icmp.sgt v75, v76
-  jump b41(v77)
+  v74 = call.runtime int_cmp(v61, v63)
+  v75 = const 0
+  v76 = icmp.sgt v74, v75
+  jump b41(v76)
 b41(v71: I8):
   call.runtime puts_bool(v71)
-  v78 = const 1
-  v79 = iadd.nsw v54, v78 nuw
-  jump b33(v79)
+  v77 = const 1
+  v78 = iadd.nsw v54, v77 nuw
+  jump b33(v78)
 b42:
   call.runtime errinfo_set(v7)
   jump b6

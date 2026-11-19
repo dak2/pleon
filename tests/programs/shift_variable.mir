@@ -76,7 +76,7 @@ b1(v49: I64):
   v51 = icmp.slt v49, v50
   br v51, b2, b3
 b2:
-  v52 = array.get v47, v49 fixnum
+  v52 = array.get v47, v49 fixnum present
   v53 = is.hole v52
   jump b5
 b3:
@@ -103,7 +103,7 @@ b6(v56: I64):
   v58 = icmp.slt v56, v57
   br v58, b7, b8
 b7:
-  v59 = array.get v30, v56 fixnum
+  v59 = array.get v30, v56 fixnum present
   v60 = is.hole v59
   jump b10
 b8:
@@ -197,7 +197,7 @@ b17(v128: I64):
   v130 = icmp.slt v128, v129
   br v130, b18, b19
 b18:
-  v131 = array.get v126, v128 fixnum
+  v131 = array.get v126, v128 fixnum present
   v132 = is.hole v131
   jump b21
 b19:
@@ -312,7 +312,7 @@ b31(v216: I64):
   v218 = icmp.slt v216, v217
   br v218, b32, b33
 b32:
-  v219 = array.get v214, v216 fixnum
+  v219 = array.get v214, v216 fixnum present
   v220 = is.hole v219
   jump b35
 b33:
@@ -418,7 +418,7 @@ b45(v297: I64):
   v299 = icmp.slt v297, v298
   br v299, b46, b47
 b46:
-  v300 = array.get v30, v297 fixnum
+  v300 = array.get v30, v297 fixnum present
   v301 = is.hole v300
   jump b49
 b47:
@@ -606,7 +606,7 @@ b65(v442: I64):
   v444 = icmp.slt v442, v443
   br v444, b66, b67
 b66:
-  v445 = array.get v440, v442 fixnum
+  v445 = array.get v440, v442 fixnum present
   v446 = is.hole v445
   jump b69
 b67:
@@ -781,7 +781,7 @@ b85(v579: I64):
   v581 = icmp.slt v579, v580
   br v581, b86, b87
 b86:
-  v582 = array.get v30, v579 fixnum
+  v582 = array.get v30, v579 fixnum present
   v583 = is.hole v582
   jump b89
 b87:
@@ -1457,7 +1457,7 @@ b171(v1113: I64):
   v1115 = icmp.slt v1113, v1114
   br v1115, b172, b173
 b172:
-  v1116 = array.get v1111, v1113
+  v1116 = array.get v1111, v1113 present
   v1117 = is.hole v1116
   jump b175
 b173:
@@ -1514,7 +1514,7 @@ b176(v1137: I64):
   v1139 = icmp.slt v1137, v1138
   br v1139, b177, b178
 b177:
-  v1140 = array.get v1135, v1137 fixnum
+  v1140 = array.get v1135, v1137 fixnum present
   v1141 = is.hole v1140
   jump b180
 b178:
@@ -1676,7 +1676,7 @@ b203(v1249: I64):
   v1250 = icmp.ult v1249, v1245
   br v1250, b204, b205
 b204:
-  v1251 = array.get v1182, v1249 fixnum
+  v1251 = array.get v1182, v1249 fixnum present
   v1252 = is.hole v1251
   jump b207
 b205:

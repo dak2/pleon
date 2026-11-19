@@ -77,7 +77,7 @@ b11(v41: Tagged):
   v53 = icmp.ult v51, v52
   br v53, b12(v51), b13
 b12(v54: I64):
-  v60 = array.get v48, v54 fixnum
+  v60 = array.get v48, v54 fixnum present
   v61 = is.hole v60
   jump b18
 b13:
