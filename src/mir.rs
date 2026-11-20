@@ -2069,6 +2069,8 @@ pub struct Function {
     pub plain_rem: FxHashSet<Value>,
     // Not a plain load: the header cache reads these before the loop's own nil test.
     pub nil_safe: FxHashSet<Value>,
+    // Not nil: their hole test folded away, and only a non-nil element type has one.
+    pub present: FxHashSet<Value>,
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
     pub int_slow: FxHashSet<BlockId>,
@@ -3352,6 +3354,7 @@ impl Function {
                     | Inst::BNot { .. }
                     | Inst::IBit { .. }
                     | Inst::Retag { .. }
+                    | Inst::Unbox { to: Boxed::Int, .. }
                     | Inst::Select { .. }
             )
         };
@@ -4051,13 +4054,16 @@ impl fmt::Display for Function {
             }
             writeln!(f, ":")?;
             for inst in &block.insts {
-                match inst.dst() {
-                    Some(d) if self.nuw.contains(&d) => writeln!(f, "  {inst} nuw")?,
-                    Some(d) if self.plain_rem.contains(&d) => writeln!(f, "  {inst} plain")?,
-                    Some(d) if self.nil_safe.contains(&d) => writeln!(f, "  {inst} nil_safe")?,
-                    Some(d) if self.fixnums.contains(&d) => writeln!(f, "  {inst} fixnum")?,
-                    _ => writeln!(f, "  {inst}")?,
-                }
+                let flag = match inst.dst() {
+                    Some(d) if self.nuw.contains(&d) => " nuw",
+                    Some(d) if self.plain_rem.contains(&d) => " plain",
+                    Some(d) if self.nil_safe.contains(&d) => " nil_safe",
+                    Some(d) if self.fixnums.contains(&d) => " fixnum",
+                    _ => "",
+                };
+                // Not in the chain above: a fixnum load can be present too.
+                let present = inst.dst().is_some_and(|d| self.present.contains(&d));
+                writeln!(f, "  {inst}{flag}{}", if present { " present" } else { "" })?;
             }
         }
         for (i, site) in self.sites.iter().enumerate() {
@@ -5159,6 +5165,7 @@ struct Lower<'a, 'pr> {
     fixnum_flags: FxHashMap<Value, Value>,
     chr_bytes: FxHashMap<Value, Value>,
     tagged_from: FxHashMap<Value, Value>,
+    stepped: FxHashSet<Value>,
     fixnum_consts: FxHashMap<Value, i64>,
     shared: &'a UnitTable,
     defs: &'a [Option<front::Method<'pr>>],
@@ -5227,6 +5234,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             ctx: None,
             chr_bytes: FxHashMap::default(),
             tagged_from: FxHashMap::default(),
+            stepped: FxHashSet::default(),
             fixnum_consts: FxHashMap::default(),
             jumps: Vec::new(),
             sinks: Vec::new(),
@@ -10094,7 +10102,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     step,
                 });
             }
-            cx.int_paths(
+            let from_raw = matches!(func, RuntimeFn::IntAdd | RuntimeFn::IntSub)
+                && cx.tagged_from.contains_key(&a)
+                && cx.fixnum_consts.contains_key(&b);
+            let result = cx.int_paths(
                 fixnums,
                 Repr::Tagged,
                 |cx, on_ovf| {
@@ -10143,7 +10154,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     cx.value(Repr::Tagged, |dst| Inst::Retag { dst, val: r })
                 },
                 |cx| cx.int_runtime(func, &[a, b]),
-            )
+            );
+            if from_raw {
+                cx.stepped.insert(result);
+            }
+            result
         };
         let negate = |cx: &mut Self, func: RuntimeFn| {
             let fixnums = cx.int_fixnums(&[a]);
@@ -10195,7 +10210,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     fixnums,
                     Repr::I8,
                     |cx, _| {
-                        let (x, y) = (cx.int_word(a), cx.int_word(b));
+                        let raw = |cx: &Self, v| cx.tagged_from.get(&v).copied();
+                        // Not the tagged words for `length - 1` either: the bound check on `a[j]` under `j <= last` needs it.
+                        let (x, y) = match (raw(cx, a), raw(cx, b)) {
+                            (None, None)
+                                if !cx.stepped.contains(&a) && !cx.stepped.contains(&b) =>
+                            {
+                                // Not untagged here: two shifts on every compare (tak +16%).
+                                (cx.int_word(a), cx.int_word(b))
+                            }
+                            // Not the tagged words: SCEV cannot see through the tag, so
+                            // `i < a.length` would not cover the bound check on `a[i]`.
+                            (x, y) => (
+                                x.unwrap_or_else(|| cx.int_unbox(a)),
+                                y.unwrap_or_else(|| cx.int_unbox(b)),
+                            ),
+                        };
                         cx.value(Repr::I8, |dst| Inst::ICmp {
                             dst,
                             op,

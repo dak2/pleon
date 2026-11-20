@@ -1374,17 +1374,19 @@ impl Function {
                         _ => None,
                     })
                     .collect();
-                (self.blocks.iter())
+                let tests: Vec<(Value, Value)> = (self.blocks.iter())
                     .flat_map(|b| &b.insts)
                     .filter_map(|i| match *i {
                         Inst::IsHole { dst, val }
                             if loads.get(&val).is_some_and(|a| holeless_arrays.contains(a)) =>
                         {
-                            Some(dst)
+                            Some((dst, val))
                         }
                         _ => None,
                     })
-                    .collect()
+                    .collect();
+                self.present.extend(tests.iter().map(|&(_, val)| val));
+                tests.into_iter().map(|(dst, _)| dst).collect()
             }
         };
         let mut foldable: FxHashSet<Value> = FxHashSet::default();

@@ -2701,6 +2701,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let slot = self.slot_of(*arr, *data, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag_slot(v.as_instruction_value())?;
+                self.mark_present(*dst, v.as_instruction_value())?;
                 self.set(*dst, v);
             }
             Inst::ArrayIndex {
@@ -2732,6 +2733,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let slot = self.slot_of(*arr, *data, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag_slot(v.as_instruction_value())?;
+                self.mark_present(*dst, v.as_instruction_value())?;
                 self.set(*dst, v);
             }
             Inst::ArraySet {
@@ -4147,6 +4149,32 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(())
     }
 
+    // Not on a Float or raw Integer: no bit pattern there is free to mark as excluded.
+    fn mark_present(&self, dst: Value, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
+        let Some(inst) = inst.filter(|_| self.f.present.contains(&dst)) else {
+            return Ok(());
+        };
+        let ctx = self.unit.ctx;
+        let (kind, node) = match self.f.repr(dst) {
+            Repr::Ptr => ("nonnull", ctx.metadata_node(&[])),
+            Repr::Tagged => {
+                let ty = ctx.i64_type();
+                let nil = ty.const_int(TAG_NIL, false);
+                let after = ty.const_int(TAG_NIL.wrapping_add(1), false);
+                ("range", ctx.metadata_node(&[after.into(), nil.into()]))
+            }
+            Repr::I8 => {
+                let ty = ctx.i8_type();
+                (
+                    "range",
+                    ctx.metadata_node(&[ty.const_zero().into(), ty.const_int(2, false).into()]),
+                )
+            }
+            _ => return Ok(()),
+        };
+        inst.set_metadata(node, ctx.get_kind_id(kind)).map_err(err)
+    }
+
     fn narrow_known(&self, dst: Value, inst: Option<InstructionValue<'ctx>>) -> Result<(), String> {
         let (Some(&(lo, hi)), Some(inst)) = (self.f.known.get(&dst), inst) else {
             return Ok(());
@@ -4719,6 +4747,42 @@ mod tests {
             .collect();
         assert_eq!(global.len(), 1, "{global:?}");
         assert!(global[0].ends_with(&init), "{global:?}");
+    }
+
+    #[test]
+    fn a_present_element_load_excludes_nil_by_its_representation() {
+        let mut f = Function::new(method_symbol("Object", "present", false));
+        let (arr, i) = (f.new_value(Repr::Ptr), f.new_value(Repr::I64));
+        f.blocks[0].params = smallvec::smallvec![arr, i];
+        for repr in [Repr::Ptr, Repr::I8, Repr::Tagged] {
+            let dst = f.new_value(repr);
+            f.present.insert(dst);
+            f.blocks[0].insts.push(Inst::ArrayGet {
+                dst,
+                arr,
+                index: i,
+                data: None,
+            });
+        }
+        f.blocks[0].insts.push(Inst::Return { value: None });
+        let bytes = emit_bytes(OptLevel::Debug, |c, out| {
+            c.emit_unit(
+                &[f],
+                &Shared::default(),
+                &FxHashSet::default(),
+                Artifact::Ir,
+                out,
+            )
+        })
+        .unwrap();
+        let ir = String::from_utf8(bytes).unwrap();
+        let marked = |ty: &str, kind: &str| {
+            let at = format!("load {ty}, ptr");
+            ir.lines().any(|l| l.contains(&at) && l.contains(kind))
+        };
+        assert!(marked("ptr", "!nonnull"), "{ir}");
+        assert!(marked("i8", "!range"), "{ir}");
+        assert!(marked("i64", "!range"), "{ir}");
     }
 
     #[test]

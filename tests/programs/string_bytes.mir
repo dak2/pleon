@@ -558,187 +558,186 @@ b1(v5: Tagged):
   v14 = icmp.ne v12, v13
   jump b2
 b2:
-  v16 = retag v5
-  v17 = retag v7
-  v18 = icmp.slt v16, v17
+  v16 = unbox.int v5
+  v17 = icmp.slt v16, v6
   jump b39
 b3:
-  v19 = call.runtime int_cmp(v5, v7)
-  v20 = const 0
-  v21 = icmp.slt v19, v20
+  v18 = call.runtime int_cmp(v5, v7)
+  v19 = const 0
+  v20 = icmp.slt v18, v19
   jump b40
 b4:
   unreachable
 b5:
-  v22 = const 1
-  v23 = retag v5
-  v24 = iand v23, v22
-  v25 = const 0
-  v26 = icmp.ne v24, v25
+  v21 = const 1
+  v22 = retag v5
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
   jump b7
 b6:
   unreachable
 b7:
-  v28 = retag v5
-  v29 = const 1
-  v30 = isar v28, v29
-  jump b9(v30)
+  v27 = retag v5
+  v28 = const 1
+  v29 = isar v27, v28
+  jump b9(v29)
 b8:
-  v31 = const s0
-  v32 = call.runtime int_to_long(v5, v31)
-  v33 = exc.pending
-  br v33, b10, b11
-b9(v27: I64):
-  v35 = const s0
-  v36 = call.runtime str_getbyte_fetch(v0, v27, v35)
-  v37 = exc.pending
-  br v37, b13, b14
+  v30 = const s0
+  v31 = call.runtime int_to_long(v5, v30)
+  v32 = exc.pending
+  br v32, b10, b11
+b9(v26: I64):
+  v34 = const s0
+  v35 = call.runtime str_getbyte_fetch(v0, v26, v34)
+  v36 = exc.pending
+  br v36, b13, b14
 b10:
   jump b12
 b11:
-  jump b9(v32)
+  jump b9(v31)
 b12:
-  v34 = const nil
-  ret v34
+  v33 = const nil
+  ret v33
 b13:
   jump b12
 b14:
-  v38 = box.int v36 fixnum
-  v39 = const 1
-  v40 = retag v5
-  v41 = iand v40, v39
-  v42 = const 0
-  v43 = icmp.ne v41, v42
+  v37 = box.int v35 fixnum
+  v38 = const 1
+  v39 = retag v5
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
   jump b15
 b15:
-  v45 = retag v5
-  v46 = const 1
-  v47 = isar v45, v46
-  jump b17(v47)
+  v44 = retag v5
+  v45 = const 1
+  v46 = isar v44, v45
+  jump b17(v46)
 b16:
-  v48 = const s0
-  v49 = call.runtime int_to_long(v5, v48)
-  v50 = exc.pending
-  br v50, b18, b19
-b17(v44: I64):
-  v51 = call.runtime str_getbyte(v1, v44)
-  v52 = isnil v51
-  br v52, b20, b21
+  v47 = const s0
+  v48 = call.runtime int_to_long(v5, v47)
+  v49 = exc.pending
+  br v49, b18, b19
+b17(v43: I64):
+  v50 = call.runtime str_getbyte(v1, v43)
+  v51 = isnil v50
+  br v51, b20, b21
 b18:
   jump b12
 b19:
-  jump b17(v49)
+  jump b17(v48)
 b20:
-  v53 = const 12
-  v54 = const "nil can't be coerced into Integer"
-  v55 = const s0
-  call.runtime raise_kind(v53, v54, v55)
+  v52 = const 12
+  v53 = const "nil can't be coerced into Integer"
+  v54 = const s0
+  call.runtime raise_kind(v52, v53, v54)
   jump b12
 b21:
-  v56 = const 1
-  v57 = retag v38
-  v58 = iand v57, v56
-  v59 = retag v51
-  v60 = iand v59, v58
-  v61 = const 0
-  v62 = icmp.ne v60, v61
-  br v62, b23, b24
+  v55 = const 1
+  v56 = retag v37
+  v57 = iand v56, v55
+  v58 = retag v50
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  br v61, b23, b24
 b22:
   unreachable
 b23:
-  v65 = retag v38
-  v66 = retag v51
-  v67 = ixor v65, v66
-  v68 = const 1
-  v69 = ior v67, v68
-  v70 = retag v69 fixnum
-  v71 = const true
-  jump b25(v70, v71)
+  v64 = retag v37
+  v65 = retag v50
+  v66 = ixor v64, v65
+  v67 = const 1
+  v68 = ior v66, v67
+  v69 = retag v68 fixnum
+  v70 = const true
+  jump b25(v69, v70)
 b24:
-  v72 = const 2
-  v73 = call.runtime int_bits(v38, v51, v72)
-  v74 = const 1
-  v75 = retag v73
-  v76 = iand v75, v74
-  v77 = const 0
-  v78 = icmp.ne v76, v77
-  jump b25(v73, v78)
-b25(v63: Tagged, v64: I8):
-  v79 = const 1
-  v80 = retag v5
-  v81 = iand v80, v79
-  v82 = const 0
-  v83 = icmp.ne v81, v82
+  v71 = const 2
+  v72 = call.runtime int_bits(v37, v50, v71)
+  v73 = const 1
+  v74 = retag v72
+  v75 = iand v74, v73
+  v76 = const 0
+  v77 = icmp.ne v75, v76
+  jump b25(v72, v77)
+b25(v62: Tagged, v63: I8):
+  v78 = const 1
+  v79 = retag v5
+  v80 = iand v79, v78
+  v81 = const 0
+  v82 = icmp.ne v80, v81
   jump b26
 b26:
-  v85 = retag v5
-  v86 = const 1
-  v87 = isar v85, v86
-  jump b28(v87)
+  v84 = retag v5
+  v85 = const 1
+  v86 = isar v84, v85
+  jump b28(v86)
 b27:
-  v88 = const s1
-  v89 = call.runtime int_to_long(v5, v88)
-  v90 = exc.pending
-  br v90, b29, b30
-b28(v84: I64):
-  br v64, b31, b32
+  v87 = const s1
+  v88 = call.runtime int_to_long(v5, v87)
+  v89 = exc.pending
+  br v89, b29, b30
+b28(v83: I64):
+  br v63, b31, b32
 b29:
   jump b12
 b30:
-  jump b28(v89)
+  jump b28(v88)
 b31:
-  v92 = retag v63
-  v93 = const 1
-  v94 = isar v92, v93
-  jump b33(v94)
+  v91 = retag v62
+  v92 = const 1
+  v93 = isar v91, v92
+  jump b33(v93)
 b32:
-  v95 = call.runtime int_low_word(v63)
-  jump b33(v95)
-b33(v91: I64):
-  v96 = const s1
-  call.runtime str_setbyte(v2, v84, v91, v96)
-  v97 = exc.pending
-  br v97, b34, b35
+  v94 = call.runtime int_low_word(v62)
+  jump b33(v94)
+b33(v90: I64):
+  v95 = const s1
+  call.runtime str_setbyte(v2, v83, v90, v95)
+  v96 = exc.pending
+  br v96, b34, b35
 b34:
   jump b12
 b35:
-  v98 = const 3
-  v99 = retag v98 fixnum
-  v100 = const 1
-  v101 = retag v5
-  v102 = iand v101, v100
-  v103 = retag v99
-  v104 = iand v103, v102
-  v105 = const 0
-  v106 = icmp.ne v104, v105
+  v97 = const 3
+  v98 = retag v97 fixnum
+  v99 = const 1
+  v100 = retag v5
+  v101 = iand v100, v99
+  v102 = retag v98
+  v103 = iand v102, v101
+  v104 = const 0
+  v105 = icmp.ne v103, v104
   jump b36
 b36:
-  v109 = retag v5
-  v110 = retag v99
-  v111 = const 1
-  v112 = ixor v110, v111
-  v113 = iadd.nsw v109, v112 nuw
-  v114 = retag v113 fixnum
-  v115 = const true
+  v108 = retag v5
+  v109 = retag v98
+  v110 = const 1
+  v111 = ixor v109, v110
+  v112 = iadd.nsw v108, v111 nuw
+  v113 = retag v112 fixnum
+  v114 = const true
   jump b41
 b37:
-  v116 = call.runtime int_add(v5, v99)
-  v117 = const 1
-  v118 = retag v116
-  v119 = iand v118, v117
-  v120 = const 0
-  v121 = icmp.ne v119, v120
+  v115 = call.runtime int_add(v5, v98)
+  v116 = const 1
+  v117 = retag v115
+  v118 = iand v117, v116
+  v119 = const 0
+  v120 = icmp.ne v118, v119
   jump b42
 b38:
   unreachable
 b39:
-  br v18, b5, b43
+  br v17, b5, b43
 b40:
-  br v21, b5, b44
+  br v20, b5, b44
 b41:
-  jump b1(v114)
+  jump b1(v113)
 b42:
-  jump b1(v116)
+  jump b1(v115)
 b43:
   ret v2
 b44:

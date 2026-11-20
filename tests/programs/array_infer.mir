@@ -187,7 +187,7 @@ b21:
   v128 = const 1
   v129 = retag v128 fixnum
   v130 = const 0
-  v131 = array.fetch v125, v130 at s3 fixnum
+  v131 = array.fetch v125, v130 at s3 fixnum present
   v132 = is.hole v131
   jump b23
 b22:
@@ -236,7 +236,7 @@ b27(v164: I64):
   v166 = icmp.slt v164, v165
   br v166, b28, b29
 b28:
-  v167 = array.get v162, v164 fixnum
+  v167 = array.get v162, v164 fixnum present
   v168 = is.hole v167
   jump b31
 b29:

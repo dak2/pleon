@@ -10,7 +10,7 @@ b0:
   v6 = retag v5 fixnum
   v7 = const 5
   v8 = array.index v4, v7 at s0
-  v9 = array.get v4, v8
+  v9 = array.get v4, v8 present
   v10 = is.hole v9
   jump b2
 b1:

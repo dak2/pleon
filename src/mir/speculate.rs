@@ -1718,7 +1718,8 @@ fn version_one(funcs: &mut Vec<Function>, fi: usize, may: &[bool]) -> Option<Ver
         insts.extend(test);
     }
     for inst in s.blocks.iter_mut().flat_map(|b| &mut b.insts) {
-        if let Inst::IsHole { dst, .. } = *inst {
+        if let Inst::IsHole { dst, val } = *inst {
+            s.present.insert(val);
             *inst = Inst::ConstBool { dst, val: false };
         }
     }

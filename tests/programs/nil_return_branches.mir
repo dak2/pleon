@@ -119,56 +119,55 @@ b0(v0: Ptr, v1: Tagged):
   v10 = icmp.ne v8, v9
   br v10, b1, b2
 b1:
-  v12 = retag v1
-  v13 = retag v3
-  v14 = icmp.slt v12, v13
+  v12 = unbox.int v1
+  v13 = icmp.slt v12, v2
   jump b12
 b2:
-  v15 = call.runtime int_cmp(v1, v3)
-  v16 = const 0
-  v17 = icmp.slt v15, v16
+  v14 = call.runtime int_cmp(v1, v3)
+  v15 = const 0
+  v16 = icmp.slt v14, v15
   jump b13
 b3:
   unreachable
 b4:
-  v18 = const 1
-  v19 = retag v1
-  v20 = iand v19, v18
-  v21 = const 0
-  v22 = icmp.ne v20, v21
-  br v22, b6, b7
+  v17 = const 1
+  v18 = retag v1
+  v19 = iand v18, v17
+  v20 = const 0
+  v21 = icmp.ne v19, v20
+  br v21, b6, b7
 b5:
-  v35 = const ""
-  v36 = call.runtime str_lit(v35)
-  jump b11(v36)
+  v34 = const ""
+  v35 = call.runtime str_lit(v34)
+  jump b11(v35)
 b6:
-  v24 = retag v1
-  v25 = const 1
-  v26 = isar v24, v25
-  jump b8(v26)
+  v23 = retag v1
+  v24 = const 1
+  v25 = isar v23, v24
+  jump b8(v25)
 b7:
-  v27 = const s0
-  v28 = call.runtime int_to_long(v1, v27)
-  jump b8(v28)
-b8(v23: I64):
-  v29 = call.runtime str_at(v0, v23)
-  v30 = call.runtime str_lit(v29)
-  v31 = isnil v30
-  br v31, b9, b10
+  v26 = const s0
+  v27 = call.runtime int_to_long(v1, v26)
+  jump b8(v27)
+b8(v22: I64):
+  v28 = call.runtime str_at(v0, v22)
+  v29 = call.runtime str_lit(v28)
+  v30 = isnil v29
+  br v30, b9, b10
 b9:
-  v32 = const 12
-  v33 = const "`peek_at` must return String, got nil"
-  v34 = const s1
-  call.runtime raise_kind(v32, v33, v34)
+  v31 = const 12
+  v32 = const "`peek_at` must return String, got nil"
+  v33 = const s1
+  call.runtime raise_kind(v31, v32, v33)
   unreachable
 b10:
-  jump b11(v30)
-b11(v37: Ptr):
-  ret v37
+  jump b11(v29)
+b11(v36: Ptr):
+  ret v36
 b12:
-  br v14, b4, b5
+  br v13, b4, b5
 b13:
-  br v17, b4, b5
+  br v16, b4, b5
 s0: tests/programs/nil_return_branches.rb:3 String#[] < tests/programs/nil_return_branches.rb:3 Object#peek_at
 s1: tests/programs/nil_return_branches.rb:3 Object#peek_at
 }

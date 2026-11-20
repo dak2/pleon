@@ -90,7 +90,7 @@ b0:
   v58 = icmp.ult v57, v56
   br v58, b1, b2
 b1:
-  v59 = array.get v55, v57 fixnum
+  v59 = array.get v55, v57 fixnum present
   v60 = is.hole v59
   jump b4
 b2:

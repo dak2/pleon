@@ -44,7 +44,7 @@ b8(v22: I64, v21: Ptr):
   v24 = icmp.slt v22, v23
   br v24, b9, b10
 b9:
-  v25 = array.get v19, v22 fixnum
+  v25 = array.get v19, v22 fixnum present
   v26 = is.hole v25
   jump b13
 b10:
@@ -238,7 +238,7 @@ b51(v125: I64, v124: Ptr):
   v127 = icmp.slt v125, v126
   br v127, b52, b53
 b52:
-  v128 = array.get v122, v125 fixnum
+  v128 = array.get v122, v125 fixnum present
   v129 = is.hole v128
   jump b56
 b53:
@@ -376,7 +376,7 @@ b8(v23: I64, v22: Ptr):
   v25 = icmp.slt v23, v24
   br v25, b9, b10
 b9:
-  v26 = array.get v20, v23 fixnum
+  v26 = array.get v20, v23 fixnum present
   v27 = is.hole v26
   jump b13
 b10:
@@ -571,7 +571,7 @@ b8(v23: I64, v22: Ptr):
   v25 = icmp.slt v23, v24
   br v25, b9, b10
 b9:
-  v26 = array.get v20, v23 fixnum
+  v26 = array.get v20, v23 fixnum present
   v27 = is.hole v26
   jump b13
 b10:

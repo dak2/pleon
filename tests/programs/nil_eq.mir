@@ -42,7 +42,7 @@ b3(v29: I64):
   v30 = icmp.ult v29, v25
   br v30, b4, b5
 b4:
-  v31 = array.get v6, v29 fixnum
+  v31 = array.get v6, v29 fixnum present
   v32 = is.hole v31
   jump b7
 b5:
@@ -98,7 +98,7 @@ b17(v60: I64):
   v61 = icmp.ult v60, v56
   br v61, b18, b19
 b18:
-  v62 = array.get v6, v60 fixnum
+  v62 = array.get v6, v60 fixnum present
   v63 = is.hole v62
   jump b21
 b19:
@@ -154,7 +154,7 @@ b31(v91: I64):
   v92 = icmp.ult v91, v87
   br v92, b32, b33
 b32:
-  v93 = array.get v6, v91 fixnum
+  v93 = array.get v6, v91 fixnum present
   v94 = is.hole v93
   jump b35
 b33:
@@ -276,7 +276,7 @@ b60(v164: I64):
   v165 = icmp.ult v164, v160
   br v165, b61, b62
 b61:
-  v166 = array.get v6, v164 fixnum
+  v166 = array.get v6, v164 fixnum present
   v167 = is.hole v166
   jump b64
 b62:

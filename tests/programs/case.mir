@@ -25,7 +25,7 @@ b1(v14: I64):
   v16 = icmp.slt v14, v15
   br v16, b2, b3
 b2:
-  v17 = array.get v12, v14 fixnum
+  v17 = array.get v12, v14 fixnum present
   v18 = is.hole v17
   jump b5
 b3:

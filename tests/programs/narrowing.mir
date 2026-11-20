@@ -759,31 +759,30 @@ b6:
 b7:
   jump b11(v10)
 b8:
-  v23 = retag v12
-  v24 = retag v14
-  v25 = icmp.sgt v23, v24
+  v23 = unbox.int v14
+  v24 = icmp.sgt v11, v23
   jump b15
 b9:
-  v26 = call.runtime int_cmp(v12, v14)
-  v27 = const 0
-  v28 = icmp.sgt v26, v27
+  v25 = call.runtime int_cmp(v12, v14)
+  v26 = const 0
+  v27 = icmp.sgt v25, v26
   jump b16
 b10:
   unreachable
-b11(v29: I8):
-  br v29, b12, b13
+b11(v28: I8):
+  br v28, b12, b13
 b12:
   jump b14(v7)
 b13:
   jump b14(v3)
-b14(v30: Ptr):
-  v31 = const 1
-  v32 = iadd.nsw v4, v31 nuw
-  jump b1(v32, v30)
+b14(v29: Ptr):
+  v30 = const 1
+  v31 = iadd.nsw v4, v30 nuw
+  jump b1(v31, v29)
 b15:
-  jump b11(v25)
+  jump b11(v24)
 b16:
-  jump b11(v28)
+  jump b11(v27)
 s0: tests/programs/narrowing.rb:36 Array#each < tests/programs/narrowing.rb:36 Object#first_long
 }
 fn Box#item {

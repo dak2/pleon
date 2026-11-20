@@ -184,7 +184,7 @@ b20(v100: I64):
   v106 = const 11
   v107 = const "undefined method '+' for nil"
   v108 = array.index v51, v100 else raise(v106, v107) at s12
-  v109 = array.get v51, v108
+  v109 = array.get v51, v108 present
   v110 = is.hole v109
   jump b22
 b21:
@@ -329,7 +329,7 @@ b42(v228: I64):
   v229 = icmp.ult v228, v224
   br v229, b43, b44
 b43:
-  v230 = array.get v51, v228
+  v230 = array.get v51, v228 present
   v231 = is.hole v230
   jump b46
 b44:
@@ -990,7 +990,7 @@ b18(v97: I64):
   v104 = icmp.ult v97, v103
   br v104, b19(v97), b20
 b19(v105: I64):
-  v113 = array.get v3, v105
+  v113 = array.get v3, v105 present
   v114 = is.hole v113
   jump b23
 b20:
@@ -1019,7 +1019,7 @@ b23:
   v122 = icmp.ult v120, v121
   br v122, b24(v120), b25
 b24(v123: I64):
-  v131 = array.get v3, v123
+  v131 = array.get v3, v123 present
   v132 = is.hole v131
   jump b28
 b25:
@@ -1190,7 +1190,7 @@ b17(v67: I64):
   v74 = icmp.ult v67, v73
   br v74, b18(v67), b19
 b18(v75: I64):
-  v83 = array.get v9, v75 fixnum
+  v83 = array.get v9, v75 fixnum present
   v84 = is.hole v83
   jump b22
 b19:
