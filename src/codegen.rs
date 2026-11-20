@@ -1565,6 +1565,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             self.add_value_attr(f, AttributeLoc::Param(site), "noundef", 0);
             self.add_value_attr(f, AttributeLoc::Param(site), "nonnull", 0);
             self.add_value_attr(f, AttributeLoc::Param(site + 1), "noundef", 0);
+            self.add_value_attr(f, AttributeLoc::Param(site + 1), "nonnull", 0);
         }
         if rf.effects() == Effects::OutputStr {
             self.add_value_attr(f, AttributeLoc::Param(0), "readonly", 0);

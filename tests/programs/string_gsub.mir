@@ -1,0 +1,520 @@
+fn main {
+b0:
+  v0 = const "a\"b\"c"
+  v1 = call.runtime str_lit(v0)
+  site.set s0
+  v2 = call f1(v1)
+  v3 = exc.pending
+  br v3, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_str(v2)
+  v4 = const "abcb"
+  v6 = const "b"
+  v8 = const "[\\0|\\&|\\1|\\`|\\'|\\x|\\\\|]"
+  v10 = const s1
+  v11 = call.runtime str_gsub(v4, v6, v8, v10)
+  v12 = exc.pending
+  br v12, b4, b5
+b3:
+  ret
+b4:
+  jump b3
+b5:
+  v13 = call.runtime inspect_obj(v11)
+  call.runtime puts_str(v13)
+  v14 = const "abc"
+  v16 = const ""
+  v18 = const "-"
+  v20 = const s2
+  v21 = call.runtime str_gsub(v14, v16, v18, v20)
+  v22 = exc.pending
+  br v22, b6, b7
+b6:
+  jump b3
+b7:
+  v23 = call.runtime inspect_obj(v21)
+  call.runtime puts_str(v23)
+  v24 = const "あい"
+  v26 = const ""
+  v28 = const "-"
+  v30 = const s3
+  v31 = call.runtime str_gsub(v24, v26, v28, v30)
+  v32 = exc.pending
+  br v32, b8, b9
+b8:
+  jump b3
+b9:
+  call.runtime puts_str(v31)
+  v33 = const "abc"
+  v35 = const "b"
+  v37 = const "\\"
+  v39 = const s4
+  v40 = call.runtime str_gsub(v33, v35, v37, v39)
+  v41 = exc.pending
+  br v41, b10, b11
+b10:
+  jump b3
+b11:
+  v42 = call.runtime inspect_obj(v40)
+  call.runtime puts_str(v42)
+  v43 = const "aaa"
+  v45 = const "aa"
+  v47 = const "b"
+  v49 = const s5
+  v50 = call.runtime str_gsub(v43, v45, v47, v49)
+  v51 = exc.pending
+  br v51, b12, b13
+b12:
+  jump b3
+b13:
+  v52 = call.runtime inspect_obj(v50)
+  call.runtime puts_str(v52)
+  v53 = const "abc"
+  v55 = const "z"
+  v57 = const "y"
+  v59 = const s6
+  v60 = call.runtime str_gsub(v53, v55, v57, v59)
+  v61 = exc.pending
+  br v61, b14, b15
+b14:
+  jump b3
+b15:
+  v62 = call.runtime inspect_obj(v60)
+  call.runtime puts_str(v62)
+  v63 = const "x"
+  v64 = call.runtime str_lit(v63)
+  call.runtime str_freeze(v64)
+  v65 = const "y"
+  v67 = const "z"
+  v69 = const s7
+  v70 = call.runtime str_gsub(v64, v65, v67, v69)
+  v71 = exc.pending
+  br v71, b16, b17
+b16:
+  jump b3
+b17:
+  v72 = call.runtime str_frozen(v70)
+  br v72, b18, b19
+b18:
+  v73 = const "true"
+  jump b20(v73)
+b19:
+  v74 = const "false"
+  jump b20(v74)
+b20(v75: Ptr):
+  call.runtime puts_str(v75)
+  v76 = const "あ"
+  v78 = const.b "あ"
+  v80 = const 455
+  v81 = retag v80 fixnum
+  v82 = const 227
+  v83 = const 256
+  v84 = icmp.ult v82, v83
+  jump b21
+b21:
+  v86 = call.runtime int_chr(v82)
+  v88 = const "!"
+  v90 = const s9
+  v91 = call.runtime str_gsub(v78, v86, v88, v90)
+  v92 = exc.pending
+  br v92, b24, b25
+b22:
+  v85 = const s8
+  call.runtime chr_error(v82, v85)
+  jump b3
+b23:
+  unreachable
+b24:
+  jump b3
+b25:
+  v93 = call.runtime inspect_obj(v91)
+  call.runtime puts_str(v93)
+  v94 = const "abcb"
+  v96 = const "b"
+  v98 = const "\\\\\\0"
+  v100 = const s10
+  v101 = call.runtime str_gsub(v94, v96, v98, v100)
+  v102 = exc.pending
+  br v102, b26, b27
+b26:
+  jump b3
+b27:
+  v103 = call.runtime inspect_obj(v101)
+  call.runtime puts_str(v103)
+  v104 = const "abc"
+  v106 = const "b"
+  v108 = const "\\k<a>"
+  v110 = const s11
+  v111 = call.runtime str_gsub(v104, v106, v108, v110)
+  v112 = exc.pending
+  br v112, b28, b29
+b28:
+  jump b30
+b29:
+  jump b34
+b30:
+  v113 = exc.class
+  v114 = const 167
+  v115 = const 4
+  v116 = isub.wrap v113, v114
+  v117 = icmp.ult v116, v115
+  br v117, b31, b32
+b31:
+  v118 = call.runtime exc_take()
+  jump b33
+b32:
+  jump b3
+b33:
+  v119 = call.runtime exc_message(v118)
+  call.runtime puts_str(v119)
+  jump b34
+b34:
+  v120 = const "abc"
+  v122 = const "z"
+  v124 = const "\\k<a>"
+  v126 = const s12
+  v127 = call.runtime str_gsub(v120, v122, v124, v126)
+  v128 = exc.pending
+  br v128, b35, b36
+b35:
+  jump b3
+b36:
+  v129 = call.runtime inspect_obj(v127)
+  call.runtime puts_str(v129)
+  v130 = const "abc"
+  v132 = const "b"
+  v134 = const "\\k<a"
+  v136 = const s13
+  v137 = call.runtime str_gsub(v130, v132, v134, v136)
+  v138 = exc.pending
+  br v138, b37, b38
+b37:
+  jump b39
+b38:
+  jump b46
+b39:
+  v139 = exc.class
+  v140 = const 177
+  v141 = const 2
+  v142 = isub.wrap v139, v140
+  v143 = icmp.ult v142, v141
+  br v143, b40, b41
+b40:
+  v144 = call.runtime exc_take()
+  jump b42
+b41:
+  jump b3
+b42:
+  v145 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v144)
+  site.set s14
+  v146 = call.vtable [12](v144)
+  v147 = exc.pending
+  br v147, b43, b44
+b43:
+  jump b45
+b44:
+  call.runtime puts_str(v146)
+  call.runtime errinfo_set(v145)
+  jump b46
+b45:
+  call.runtime errinfo_set(v145)
+  jump b3
+b46:
+  v148 = const "abc"
+  v150 = const "b"
+  v152 = const "\\k"
+  v154 = const s15
+  v155 = call.runtime str_gsub(v148, v150, v152, v154)
+  v156 = exc.pending
+  br v156, b47, b48
+b47:
+  jump b3
+b48:
+  v157 = call.runtime inspect_obj(v155)
+  call.runtime puts_str(v157)
+  v158 = const ""
+  v160 = const ""
+  v162 = const "-"
+  v164 = const s16
+  v165 = call.runtime str_gsub(v158, v160, v162, v164)
+  v166 = exc.pending
+  br v166, b49, b50
+b49:
+  jump b3
+b50:
+  v167 = call.runtime inspect_obj(v165)
+  call.runtime puts_str(v167)
+  v168 = const "abc"
+  v170 = const "b"
+  v172 = const ""
+  v174 = const s17
+  v175 = call.runtime str_gsub(v168, v170, v172, v174)
+  v176 = exc.pending
+  br v176, b51, b52
+b51:
+  jump b3
+b52:
+  v177 = call.runtime inspect_obj(v175)
+  call.runtime puts_str(v177)
+  v178 = const "あい"
+  v180 = const "い"
+  v182 = const "\\`|\\'"
+  v184 = const s18
+  v185 = call.runtime str_gsub(v178, v180, v182, v184)
+  v186 = exc.pending
+  br v186, b53, b54
+b53:
+  jump b3
+b54:
+  v187 = call.runtime inspect_obj(v185)
+  call.runtime puts_str(v187)
+  v188 = const "あいあ"
+  v190 = const "あ"
+  v192 = const "\\&\\&"
+  v194 = const s19
+  v195 = call.runtime str_gsub(v188, v190, v192, v194)
+  v196 = exc.pending
+  br v196, b55, b56
+b55:
+  jump b3
+b56:
+  v197 = call.runtime inspect_obj(v195)
+  call.runtime puts_str(v197)
+  v198 = const "abc"
+  v200 = const "b"
+  v202 = const 511
+  v203 = retag v202 fixnum
+  v204 = const 255
+  v205 = const 256
+  v206 = icmp.ult v204, v205
+  jump b57
+b57:
+  v208 = call.runtime int_chr(v204)
+  v210 = const s21
+  v211 = call.runtime str_gsub(v198, v200, v208, v210)
+  v212 = exc.pending
+  br v212, b60, b61
+b58:
+  v207 = const s20
+  call.runtime chr_error(v204, v207)
+  jump b3
+b59:
+  unreachable
+b60:
+  jump b3
+b61:
+  v213 = call.runtime inspect_obj(v211)
+  call.runtime puts_str(v213)
+  v214 = const "abc"
+  v216 = const.b "abc"
+  v218 = const "b"
+  v220 = const "あ"
+  v222 = const s22
+  v223 = call.runtime str_gsub(v216, v218, v220, v222)
+  v224 = exc.pending
+  br v224, b62, b63
+b62:
+  jump b3
+b63:
+  v225 = call.runtime inspect_obj(v223)
+  call.runtime puts_str(v225)
+  v226 = const ""
+  v228 = const ""
+  v230 = const "\\k<a>"
+  v232 = const s23
+  v233 = call.runtime str_gsub(v226, v228, v230, v232)
+  v234 = exc.pending
+  br v234, b64, b65
+b64:
+  jump b66
+b65:
+  jump b73
+b66:
+  v235 = exc.class
+  v236 = const 167
+  v237 = const 4
+  v238 = isub.wrap v235, v236
+  v239 = icmp.ult v238, v237
+  br v239, b67, b68
+b67:
+  v240 = call.runtime exc_take()
+  jump b69
+b68:
+  jump b3
+b69:
+  v241 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v240)
+  site.set s24
+  v242 = call.vtable [12](v240)
+  v243 = exc.pending
+  br v243, b70, b71
+b70:
+  jump b72
+b71:
+  call.runtime puts_str(v242)
+  call.runtime errinfo_set(v241)
+  jump b73
+b72:
+  call.runtime errinfo_set(v241)
+  jump b3
+b73:
+  v244 = const "abc"
+  v245 = call.runtime str_lit(v244)
+  v246 = const "z"
+  v248 = const "y"
+  v250 = const s25
+  v251 = call.runtime str_gsub(v245, v246, v248, v250)
+  v252 = exc.pending
+  br v252, b74, b75
+b74:
+  jump b3
+b75:
+  v253 = call.runtime str_eq(v251, v245)
+  v254 = call.runtime str_frozen(v251)
+  br v253, b76, b77
+b76:
+  v255 = const "true"
+  jump b78(v255)
+b77:
+  v256 = const "false"
+  jump b78(v256)
+b78(v257: Ptr):
+  call.runtime puts_str(v257)
+  br v254, b79, b80
+b79:
+  v258 = const "true"
+  jump b81(v258)
+b80:
+  v259 = const "false"
+  jump b81(v259)
+b81(v260: Ptr):
+  call.runtime puts_str(v260)
+  v261 = tuple (v253, v254)
+  v262 = const "!"
+  v264 = const s26
+  call.runtime str_append(v251, v262, v264)
+  v265 = exc.pending
+  br v265, b82, b83
+b82:
+  jump b3
+b83:
+  v266 = call.runtime inspect_obj(v245)
+  call.runtime puts_str(v266)
+  v267 = call.runtime inspect_obj(v251)
+  call.runtime puts_str(v267)
+  v268 = tuple (v245, v251)
+  v269 = const "abc"
+  v270 = call.runtime str_lit(v269)
+  call.runtime str_freeze(v270)
+  v271 = const "z"
+  v273 = const "y"
+  v275 = const s27
+  v276 = call.runtime str_gsub(v270, v271, v273, v275)
+  v277 = exc.pending
+  br v277, b84, b85
+b84:
+  jump b3
+b85:
+  v278 = const "!"
+  v280 = const s28
+  call.runtime str_append(v276, v278, v280)
+  v281 = exc.pending
+  br v281, b86, b87
+b86:
+  jump b3
+b87:
+  v282 = call.runtime inspect_obj(v276)
+  call.runtime puts_str(v282)
+  v283 = const "あ"
+  v285 = const.b "あ"
+  v287 = const "z"
+  v289 = const "y"
+  v291 = const s29
+  v292 = call.runtime str_gsub(v285, v287, v289, v291)
+  v293 = exc.pending
+  br v293, b88, b89
+b88:
+  jump b3
+b89:
+  v294 = const 455
+  v295 = retag v294 fixnum
+  v296 = const 227
+  v297 = const 256
+  v298 = icmp.ult v296, v297
+  jump b90
+b90:
+  v300 = call.runtime int_chr(v296)
+  v302 = const "!"
+  v304 = const s29
+  v305 = call.runtime str_gsub(v292, v300, v302, v304)
+  v306 = exc.pending
+  br v306, b93, b94
+b91:
+  v299 = const s30
+  call.runtime chr_error(v296, v299)
+  jump b3
+b92:
+  unreachable
+b93:
+  jump b3
+b94:
+  v307 = call.runtime inspect_obj(v305)
+  call.runtime puts_str(v307)
+  ret
+s0: tests/programs/string_gsub.rb:5 <main>
+s1: tests/programs/string_gsub.rb:6 String#gsub < tests/programs/string_gsub.rb:6 <main>
+s2: tests/programs/string_gsub.rb:7 String#gsub < tests/programs/string_gsub.rb:7 <main>
+s3: tests/programs/string_gsub.rb:8 String#gsub < tests/programs/string_gsub.rb:8 <main>
+s4: tests/programs/string_gsub.rb:9 String#gsub < tests/programs/string_gsub.rb:9 <main>
+s5: tests/programs/string_gsub.rb:10 String#gsub < tests/programs/string_gsub.rb:10 <main>
+s6: tests/programs/string_gsub.rb:11 String#gsub < tests/programs/string_gsub.rb:11 <main>
+s7: tests/programs/string_gsub.rb:13 String#gsub < tests/programs/string_gsub.rb:13 <main>
+s8: tests/programs/string_gsub.rb:15 Integer#chr < tests/programs/string_gsub.rb:15 <main>
+s9: tests/programs/string_gsub.rb:15 String#gsub < tests/programs/string_gsub.rb:15 <main>
+s10: tests/programs/string_gsub.rb:16 String#gsub < tests/programs/string_gsub.rb:16 <main>
+s11: tests/programs/string_gsub.rb:18 String#gsub < tests/programs/string_gsub.rb:18 <main>
+s12: tests/programs/string_gsub.rb:22 String#gsub < tests/programs/string_gsub.rb:22 <main>
+s13: tests/programs/string_gsub.rb:24 String#gsub < tests/programs/string_gsub.rb:24 <main>
+s14: tests/programs/string_gsub.rb:26 <main>
+s15: tests/programs/string_gsub.rb:28 String#gsub < tests/programs/string_gsub.rb:28 <main>
+s16: tests/programs/string_gsub.rb:29 String#gsub < tests/programs/string_gsub.rb:29 <main>
+s17: tests/programs/string_gsub.rb:30 String#gsub < tests/programs/string_gsub.rb:30 <main>
+s18: tests/programs/string_gsub.rb:31 String#gsub < tests/programs/string_gsub.rb:31 <main>
+s19: tests/programs/string_gsub.rb:32 String#gsub < tests/programs/string_gsub.rb:32 <main>
+s20: tests/programs/string_gsub.rb:33 Integer#chr < tests/programs/string_gsub.rb:33 <main>
+s21: tests/programs/string_gsub.rb:33 String#gsub < tests/programs/string_gsub.rb:33 <main>
+s22: tests/programs/string_gsub.rb:34 String#gsub < tests/programs/string_gsub.rb:34 <main>
+s23: tests/programs/string_gsub.rb:36 String#gsub < tests/programs/string_gsub.rb:36 <main>
+s24: tests/programs/string_gsub.rb:38 <main>
+s25: tests/programs/string_gsub.rb:41 String#gsub < tests/programs/string_gsub.rb:41 <main>
+s26: tests/programs/string_gsub.rb:43 <main>
+s27: tests/programs/string_gsub.rb:45 String#gsub < tests/programs/string_gsub.rb:45 <main>
+s28: tests/programs/string_gsub.rb:46 <main>
+s29: tests/programs/string_gsub.rb:48 String#gsub < tests/programs/string_gsub.rb:48 <main>
+s30: tests/programs/string_gsub.rb:48 Integer#chr < tests/programs/string_gsub.rb:48 <main>
+}
+fn quote {
+b0(v0: Ptr):
+  v1 = const "\""
+  v3 = const "\""
+  v5 = const "\"\""
+  v7 = const s0
+  v8 = call.runtime str_gsub(v0, v3, v5, v7)
+  v9 = exc.pending
+  br v9, b1, b2
+b1:
+  jump b3
+b2:
+  v11 = call.runtime str_concat(v1, v8)
+  v12 = const "\""
+  v14 = call.runtime str_concat(v11, v12)
+  ret v14
+b3:
+  v10 = const nil
+  ret v10
+s0: tests/programs/string_gsub.rb:2 String#gsub < tests/programs/string_gsub.rb:2 Object#quote
+}
+extern fn Exception#message(Ptr) -> Ptr

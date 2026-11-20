@@ -2,7 +2,7 @@ use alloc::alloc::Layout;
 
 use pleon_abi::{STRIP_LEFT, STRIP_RIGHT};
 
-use crate::exc::{KIND_ARGUMENT, KIND_FROZEN, KIND_INDEX, KIND_RANGE, raise_kind};
+use crate::exc::{KIND_ARGUMENT, KIND_FROZEN, KIND_INDEX, KIND_RANGE, KIND_RUNTIME, raise_kind};
 use crate::prelude::*;
 use crate::{
     CLASS_STRING, FLAG_ASCII, FLAG_BINARY, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, Header,
@@ -687,6 +687,156 @@ pub unsafe extern "C" fn pleon_rt_str_include(s: *const RString, t: *const RStri
         memchr::memmem::find_iter(bytes, needle)
             .any(|at| bytes.get(at).is_none_or(|&b| b & 0xc0 != 0x80)),
     )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_gsub(
+    s: *const RString,
+    pat: *const RString,
+    rep: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *const RString {
+    unsafe {
+        let (bytes, p, r) = (RString::bytes(s), RString::bytes(pat), RString::bytes(rep));
+        let flags = (*s).header.flags;
+        // Not a match that starts inside a character: CRuby matches whole characters.
+        let lead = |at: usize| bytewise(flags) || bytes.get(at).is_none_or(|&b| b & 0xc0 != 0x80);
+        let group = group_ref(r);
+        let escapes = r.contains(&b'\\');
+        let finder = memchr::memmem::Finder::new(p);
+        let first = match p {
+            [] => 0,
+            _ => match finder.find(bytes) {
+                Some(k) => k,
+                None => return copy(s),
+            },
+        };
+        let mut out: *mut RString = core::ptr::null_mut();
+        let mut from = 0;
+        let mut at = first;
+        let mut hit = false;
+        while at <= bytes.len() {
+            let found = match p {
+                [] => Some(at),
+                _ => finder.find(&bytes[at..]).map(|k| at + k),
+            };
+            let Some(m) = found else {
+                break;
+            };
+            if !lead(m) {
+                at = m + 1;
+                continue;
+            }
+            match group {
+                GroupRef::None => {}
+                GroupRef::Name(name) => {
+                    let name = core::str::from_utf8(name).unwrap_or("?");
+                    raise_kind(
+                        site,
+                        frame,
+                        KIND_INDEX,
+                        format_args!("undefined group name reference: {name}"),
+                    );
+                    return new_as(&[], &[], flags);
+                }
+                GroupRef::Malformed => {
+                    raise_kind(
+                        site,
+                        frame,
+                        KIND_RUNTIME,
+                        format_args!("invalid group name reference format"),
+                    );
+                    return new_as(&[], &[], flags);
+                }
+            }
+            if out.is_null() {
+                out = new_as(&[], &[s.cast(), pat.cast(), rep.cast()], flags);
+                let grow = r.len().saturating_sub(p.len());
+                let n = match (grow, escapes) {
+                    (0, _) | (_, true) => 1,
+                    (_, false) if p.is_empty() => bytes.len() + 1,
+                    _ => finder.find_iter(bytes).count().max(1),
+                };
+                let total = grow
+                    .checked_mul(n)
+                    .and_then(|g| g.checked_add(bytes.len()))
+                    .unwrap_or_else(|| capacity_overflow());
+                reserve(out, total);
+            }
+            let mut emit = |part: &[u8]| {
+                reserve(out, part.len());
+                push(out, part.as_ptr(), part.len());
+            };
+            emit(&bytes[from..m]);
+            match escapes {
+                true => expand(&mut emit, r, bytes, m, m + p.len()),
+                false => emit(r),
+            }
+            hit = true;
+            from = m + p.len();
+            at = match p {
+                [] => from + 1,
+                _ => from,
+            };
+        }
+        if !hit {
+            return copy(s);
+        }
+        reserve(out, bytes.len() - from);
+        push(out, bytes[from..].as_ptr(), bytes.len() - from);
+        // Not FLAG_ASCII from a scan: left clear, `ascii_only` rescans when asked.
+        let encoding = joined_binary(flags, bytes, (*rep).header.flags, r);
+        (*out).header.flags = (*out).header.flags & !ENCODING | encoding & ENCODING;
+        out
+    }
+}
+
+// Not a plain copy of `rep`: CRuby reads `\0`, `\&`, `` \` ``, `\'` and `\\` in it
+// even for a String pattern, and a String pattern has no groups.
+fn expand(out: &mut impl FnMut(&[u8]), rep: &[u8], s: &[u8], from: usize, to: usize) {
+    let mut i = 0;
+    while i < rep.len() {
+        let (b, next) = (rep[i], rep.get(i + 1).copied());
+        match (b, next) {
+            (b'\\', Some(b'0' | b'&')) => out(&s[from..to]),
+            (b'\\', Some(b'1'..=b'9')) => {}
+            (b'\\', Some(b'`')) => out(&s[..from]),
+            (b'\\', Some(b'\'')) => out(&s[to..]),
+            (b'\\', Some(b'\\')) => out(b"\\"),
+            (b'\\', Some(c)) => out(&[b'\\', c]),
+            _ => {
+                let run = rep[i..]
+                    .iter()
+                    .position(|&c| c == b'\\')
+                    .unwrap_or(rep.len() - i);
+                out(&rep[i..i + run.max(1)]);
+                i += run.max(1);
+                continue;
+            }
+        }
+        i += 2;
+    }
+}
+
+enum GroupRef<'a> {
+    None,
+    Name(&'a [u8]),
+    Malformed,
+}
+
+fn group_ref(rep: &[u8]) -> GroupRef<'_> {
+    let mut i = 0;
+    while i + 2 < rep.len() {
+        if rep[i] == b'\\' && rep[i + 1] == b'k' && rep[i + 2] == b'<' {
+            return match rep[i + 3..].iter().position(|&c| c == b'>') {
+                Some(end) => GroupRef::Name(&rep[i + 3..i + 3 + end]),
+                None => GroupRef::Malformed,
+            };
+        }
+        i += if rep[i] == b'\\' { 2 } else { 1 };
+    }
+    GroupRef::None
 }
 
 /// # Safety
