@@ -654,7 +654,7 @@ b85:
   v444 = retag v443 fixnum
   v445 = tuple (v442, v444)
   v446 = const 32
-  v447 = const 115
+  v447 = const 116
   v448 = const class [0, 1]
   v449 = call.runtime alloc(v446, v447, v448)
   site.set s7

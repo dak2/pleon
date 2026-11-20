@@ -1,0 +1,2 @@
+tests/programs/elem_read_padded.rb:4:in 'Array#[]': element 1 is nil, which the element type cannot hold (TypeError)
+	from tests/programs/elem_read_padded.rb:4:in '<main>'

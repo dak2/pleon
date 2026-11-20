@@ -212,7 +212,7 @@ b37:
   jump b42
 b38:
   v116 = exc.class
-  v117 = const 159
+  v117 = const 160
   v118 = const 2
   v119 = isub.wrap v116, v117
   v120 = icmp.ult v119, v118
@@ -241,7 +241,7 @@ b44:
   jump b53
 b45:
   v129 = exc.class
-  v130 = const 159
+  v130 = const 160
   v131 = const 2
   v132 = isub.wrap v129, v130
   v133 = icmp.ult v132, v131
@@ -1392,7 +1392,7 @@ b4:
   v16 = const "deep"
   v18 = const 1
   v19 = const 40
-  v20 = const 159
+  v20 = const 160
   v21 = const class [0, 1, 2]
   v22 = call.runtime alloc(v19, v20, v21)
   ivar.set v22, 16, v16
@@ -1592,7 +1592,7 @@ b20:
   jump b42
 b21:
   v59 = exc.class
-  v60 = const 159
+  v60 = const 160
   v61 = const 2
   v62 = isub.wrap v59, v60
   v63 = icmp.ult v62, v61

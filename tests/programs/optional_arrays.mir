@@ -904,7 +904,7 @@ b177(v525: Tagged):
   v526 = const 3
   v527 = retag v526 fixnum
   v528 = const 24
-  v529 = const 98
+  v529 = const 99
   v530 = const class [0]
   v531 = call.runtime alloc(v528, v529, v530)
   site.set s7
@@ -912,7 +912,7 @@ b177(v525: Tagged):
   v532 = const 5
   v533 = retag v532 fixnum
   v534 = const 24
-  v535 = const 98
+  v535 = const 99
   v536 = const class [0]
   v537 = call.runtime alloc(v534, v535, v536)
   call f8(v537, v533)
@@ -1280,7 +1280,7 @@ b10:
 b11:
   v34 = unbox.int v5
   v35 = unbox.int v9
-  v36 = imod.floor v34, v35
+  v36 = imod.floor v34, v35 below
   v37 = box.int v36 fixnum
   v38 = const true
   jump b13(v37, v38)

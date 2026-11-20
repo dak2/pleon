@@ -363,7 +363,7 @@ b61:
 b62:
   v224 = unbox.int v195
   v225 = unbox.int v199
-  v226 = imod.floor v224, v225
+  v226 = imod.floor v224, v225 below
   v227 = box.int v226 fixnum
   v228 = const true
   jump b64(v227, v228)

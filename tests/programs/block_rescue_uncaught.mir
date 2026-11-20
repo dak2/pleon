@@ -49,7 +49,7 @@ b7:
   v15 = call.runtime strbuf_finish(v14)
   v16 = const 1
   v17 = const 40
-  v18 = const 176
+  v18 = const 177
   v19 = const class [0, 1, 2]
   v20 = call.runtime alloc(v17, v18, v19)
   ivar.set v20, 16, v15
@@ -62,7 +62,7 @@ b9:
   unreachable
 b10:
   v22 = exc.class
-  v23 = const 145
+  v23 = const 146
   v24 = const 42
   v25 = isub.wrap v22, v23
   v26 = icmp.ult v25, v24
@@ -78,7 +78,7 @@ b13:
   v29 = const "b"
   v31 = const 1
   v32 = const 40
-  v33 = const 176
+  v33 = const 177
   v34 = const class [0, 1, 2]
   v35 = call.runtime alloc(v32, v33, v34)
   ivar.set v35, 16, v29

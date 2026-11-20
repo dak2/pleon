@@ -139,7 +139,7 @@ b7:
   br v93, b9, b10
 b8:
   v99 = const 24
-  v100 = const 83
+  v100 = const 84
   v101 = const class [0]
   v102 = call.runtime alloc(v99, v100, v101)
   site.set s11

@@ -87,7 +87,7 @@ b16:
   jump b17
 b17:
   v53 = exc.class
-  v54 = const 180
+  v54 = const 181
   v55 = const 1
   v56 = isub.wrap v53, v54
   v57 = icmp.ult v56, v55

@@ -1214,6 +1214,7 @@ pub fn collect<'a, 'u>(
         reachable: true,
         skipped: FxHashSet::default(),
         fetch_read: None,
+        elem_reads: FxHashSet::default(),
         read_ivars: None,
         method: None,
         method_name: Cow::Borrowed(""),
@@ -1547,6 +1548,8 @@ struct Checker<'a, 'u> {
     reachable: bool,
     skipped: FxHashSet<NodeId>,
     fetch_read: Option<NodeId>,
+    // Not `T?`: an `Array[T?]` built from these would fit no `Array[T]`.
+    elem_reads: FxHashSet<NodeId>,
     read_ivars: Option<FxHashSet<Box<[u8]>>>,
     method: Option<MethodDecl>,
     method_name: Cow<'a, str>,
@@ -1642,6 +1645,7 @@ struct CallSite<'a, 'n> {
     explicit_self: bool,
     args: &'a [Node<'n>],
     used: bool,
+    want: Option<&'a Ty>,
 }
 
 enum Use<'a> {
@@ -3611,8 +3615,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                     None => None,
                 };
                 let name = if name == "[]"
-                    && self.fetch_read == Some(NodeId::of(node))
-                    && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
+                    && (self.fetch_read == Some(NodeId::of(node))
+                        && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
+                        || matches!(&receiver, Some(Ty::Array(e)) if !e.has_nil())
+                            && (self.elem_reads.contains(&NodeId::of(node))
+                                || index_in_size(&call).is_some_and(|idx| self.pure_int(&idx))))
                 {
                     "fetch".into()
                 } else {
@@ -3637,6 +3644,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                             explicit_self,
                             args: &args,
                             used,
+                            want,
                         };
                         self.block_call(site, &block)?
                     }
@@ -4994,6 +5002,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             explicit_self,
             args,
             used,
+            want: None,
         };
         let mut user = None;
         let instance;
@@ -5522,6 +5531,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     explicit_self: false,
                     args: &all,
                     used,
+                    want: None,
                 };
                 self.block_call(site, &block)
             }
@@ -5546,6 +5556,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             name,
             args,
             used,
+            want,
             ..
         } = site;
         if let Some((class, decl)) = self.user_site(&site)? {
@@ -5607,7 +5618,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             _ => smallvec::smallvec![Ty::Int],
         };
         let wants_value = matches!(method, MethodId::ARRAY_MAP | MethodId::ARRAY_SELECT);
-        let (value, breaks) = self.pass_block(node, name, block, &yielded, wants_value, None)?;
+        // Not `T?` for a block value where `Array[T]` is wanted: `xs.map { |j| a[j] }`.
+        let value_want = match (method, want) {
+            (MethodId::ARRAY_MAP, Some(Ty::Array(e))) if !e.has_nil() => Some(&**e),
+            _ => None,
+        };
+        let (value, breaks) =
+            self.pass_block(node, name, block, &yielded, wants_value, value_want)?;
         let ret = match (method, value) {
             (MethodId::ARRAY_MAP, None) if used => {
                 return self.error(node, "the block of `map` never gives a value");
@@ -6064,6 +6081,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             block: true,
             ..Jumps::default()
         });
+        if matches!(name, "map" | "new") && want.is_some_and(|w| !w.has_nil()) {
+            if let Some(body) = front::block_body(block) {
+                self.read_as_elem(&body);
+            }
+        }
         let ty = self.body(front::block_body(block), used, want);
         let jumps = self.jumps.pop().expect("pushed above");
         let reached = std::mem::replace(&mut self.reachable, reachable);
@@ -6559,6 +6581,68 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(t)
     }
 
+    // Only built-in methods run, so none can rebind the array.
+    fn pure_int(&self, e: &Node<'_>) -> bool {
+        if e.as_integer_node().is_some() {
+            return true;
+        }
+        let leaf = (e.as_local_variable_read_node().map(|r| r.name()))
+            .or_else(|| e.as_constant_read_node().map(|r| r.name()))
+            .or_else(|| e.as_instance_variable_read_node().map(|r| r.name()));
+        if let Some(name) = leaf {
+            let name = name.as_slice();
+            return match self.locals.index.get(name) {
+                Some(&i) => {
+                    let ty = held(&self.locals.narrow, i).or(self.locals.types[i].as_ref());
+                    ty == Some(&Ty::Int)
+                }
+                None => (self.literals.get(name)).is_some_and(|l| l.ty() == Ty::Int),
+            };
+        }
+        if let Some(p) = e.as_parentheses_node() {
+            return front::inner(&p).is_some_and(|i| self.pure_int(&i));
+        }
+        let Some(c) = e.as_call_node() else {
+            return false;
+        };
+        let ops = matches!(
+            c.name().as_slice(),
+            b"+" | b"-" | b"*" | b"/" | b"%" | b"&" | b"|" | b"^" | b"<<" | b">>" | b"-@" | b"~"
+        );
+        ops && c.block().is_none()
+            && c.receiver().is_some_and(|r| self.pure_int(&r))
+            && front::arg_values(&c).all(|a| self.pure_int(&a))
+    }
+
+    fn read_as_elem(&mut self, node: &Node<'_>) {
+        let arms = |cx: &mut Self, s: Option<ruby_prism::StatementsNode<'_>>| {
+            if let Some(last) = s.and_then(|s| s.body().iter().last()) {
+                cx.read_as_elem(&last);
+            }
+        };
+        if let Some(s) = node.as_statements_node() {
+            arms(self, Some(s));
+        } else if let Some(p) = node.as_parentheses_node() {
+            if let Some(b) = p.body() {
+                self.read_as_elem(&b);
+            }
+        } else if let Some(i) = node.as_if_node() {
+            arms(self, i.statements());
+            if let Some(next) = i.subsequent() {
+                self.read_as_elem(&next);
+            }
+        } else if let Some(u) = node.as_unless_node() {
+            arms(self, u.statements());
+            arms(self, u.else_clause().and_then(|e| e.statements()));
+        } else if let Some(e) = node.as_else_node() {
+            arms(self, e.statements());
+        } else if let Some(c) = node.as_call_node()
+            && c.name().as_slice() == b"[]"
+        {
+            self.elem_reads.insert(NodeId::of(node));
+        }
+    }
+
     fn element_receiver(&mut self, recv: &Node<'_>, ty: Ty, name: &str) -> Ty {
         if !ty.has_nil() || matches!(ty, Ty::Nil) || is_nil_method(name) {
             return ty;
@@ -6989,6 +7073,11 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         let mut elem: Option<Ty> = None;
         let mut tys: SmallVec<[Option<Ty>; 4]> = SmallVec::new();
+        if want_elem.is_some_and(|w| !w.has_nil()) {
+            for e in &elements {
+                self.read_as_elem(e);
+            }
+        }
         for e in &elements {
             // Not only the outer type: `[[1], []]` types the empty one by its
             // sibling. Not every element: `[[1, :a], [2, 3]]` holds two tuples.
@@ -9945,6 +10034,37 @@ fn runtime_eq(ty: &Ty) -> bool {
 
 pub fn without_nil(ty: &Ty) -> Ty {
     Ty::union(ty.members().iter().filter(|t| **t != Ty::Nil).cloned())
+}
+
+// Not any index: `a[e % a.size]` on a local or constant `a` is inside `a`
+// for every Integer `e` that cannot rebind `a`, so it never reads nil.
+fn index_in_size<'p>(call: &ruby_prism::CallNode<'p>) -> Option<Node<'p>> {
+    let recv = call.receiver()?;
+    let name = |n: &Node<'_>| {
+        n.as_local_variable_read_node()
+            .map(|r| r.name().as_slice().to_vec())
+            .or_else(|| {
+                n.as_constant_read_node()
+                    .map(|c| c.name().as_slice().to_vec())
+            })
+    };
+    let arr = name(&recv)?;
+    let mut args = front::arg_values(call);
+    let (Some(arg), None) = (args.next(), args.next()) else {
+        return None;
+    };
+    let m = arg.as_call_node().filter(|m| m.name().as_slice() == b"%")?;
+    let (Some(e), Some(size)) = (m.receiver(), front::arg_values(&m).next()) else {
+        return None;
+    };
+    let size = size.as_call_node()?;
+    (matches!(size.name().as_slice(), b"size" | b"length")
+        && size.arguments().is_none()
+        && size.block().is_none()
+        && size
+            .receiver()
+            .is_some_and(|r| name(&r).as_ref() == Some(&arr)))
+    .then_some(e)
 }
 
 fn last_value(body: Option<Node<'_>>) -> Option<Node<'_>> {

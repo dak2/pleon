@@ -860,12 +860,7 @@ pub fn speculate(funcs: &mut Vec<Function>, exported: &FxHashSet<String>) {
 
 fn speculate_one(funcs: &mut Vec<Function>, fi: usize) -> Option<FuncId> {
     let f = &funcs[fi];
-    if f.external
-        || f.cont
-        || f.hole_copy
-        || f.closure_bytes.is_some()
-        || f.block_arg.is_some()
-    {
+    if f.external || f.cont || f.hole_copy || f.closure_bytes.is_some() || f.block_arg.is_some() {
         return None;
     }
     let top_level = top_level_def(f);
@@ -1019,12 +1014,7 @@ fn touches_heap(f: &Function, heapy: &FxHashSet<u32>) -> bool {
 // Not a bare clear: it would erase a mark an outer caller still needs, so the
 // flag is put back when the call did not raise it.
 fn with_checks(f: &Function, flaggers: &FxHashSet<u32>) -> Option<Function> {
-    if f.external
-        || f.cont
-        || f.hole_copy
-        || f.closure_bytes.is_some()
-        || f.block_arg.is_some()
-    {
+    if f.external || f.cont || f.hole_copy || f.closure_bytes.is_some() || f.block_arg.is_some() {
         return None;
     }
     if flaggers.is_empty() {

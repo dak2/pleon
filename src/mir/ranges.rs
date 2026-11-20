@@ -191,6 +191,7 @@ struct Rewrites {
     proven: Vec<(usize, usize, Inst)>,
     nuw: Vec<Value>,
     plain_rem: Vec<Value>,
+    below_div: Vec<Value>,
     fixnums: Vec<Value>,
 }
 
@@ -942,8 +943,10 @@ impl Analysis<'_> {
                         continue;
                     }
                     Inst::IMod { dst, a, b } => {
-                        if at(a).nonneg() && at(b).lo > 0 {
+                        if at(b).lo > 0 && at(a).nonneg() {
                             out.plain_rem.push(dst);
+                        } else if at(b).nonneg() {
+                            out.below_div.push(dst);
                         }
                         continue;
                     }
@@ -1613,6 +1616,7 @@ impl Function {
         }
         self.nuw.extend(rewrites.nuw);
         self.plain_rem.extend(rewrites.plain_rem);
+        self.below_div.extend(rewrites.below_div);
         self.fixnums.extend(rewrites.fixnums);
     }
 }

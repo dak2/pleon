@@ -195,7 +195,7 @@ b31:
   jump b36
 b32:
   v120 = exc.class
-  v121 = const 161
+  v121 = const 162
   v122 = const 1
   v123 = isub.wrap v120, v121
   v124 = icmp.ult v123, v122
@@ -246,7 +246,7 @@ b43:
   jump b48
 b44:
   v146 = exc.class
-  v147 = const 161
+  v147 = const 162
   v148 = const 1
   v149 = isub.wrap v146, v147
   v150 = icmp.ult v149, v148
@@ -433,7 +433,7 @@ b79:
   jump b87
 b80:
   v251 = exc.class
-  v252 = const 180
+  v252 = const 181
   v253 = const 1
   v254 = isub.wrap v251, v252
   v255 = icmp.ult v254, v253

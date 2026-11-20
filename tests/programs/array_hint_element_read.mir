@@ -3,7 +3,7 @@ b0:
   v0 = const 3
   v1 = retag v0 fixnum
   v2 = const 32
-  v3 = const 93
+  v3 = const 94
   v4 = const class [0, 1]
   v5 = call.runtime alloc(v2, v3, v4)
   site.set s0
@@ -90,7 +90,7 @@ b10:
   jump b11(v56, v61)
 b11(v47: Tagged, v48: I8):
   v62 = const 32
-  v63 = const 93
+  v63 = const 94
   v64 = const class [0, 1]
   v65 = call.runtime alloc(v62, v63, v64)
   site.set s2
@@ -191,7 +191,7 @@ b24:
   v134 = const 15
   v135 = retag v134 fixnum
   v136 = const 32
-  v137 = const 93
+  v137 = const 94
   v138 = const class [0, 1]
   v139 = call.runtime alloc(v136, v137, v138)
   site.set s7
@@ -202,7 +202,7 @@ b24:
   v142 = const 11
   v143 = retag v142 fixnum
   v144 = const 32
-  v145 = const 93
+  v145 = const 94
   v146 = const class [0, 1]
   v147 = call.runtime alloc(v144, v145, v146)
   site.set s8

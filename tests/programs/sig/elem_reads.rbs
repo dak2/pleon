@@ -1,0 +1,17 @@
+class Note
+  attr_reader word: String
+  attr_reader tags: Array[String]
+  def initialize: (String word, Array[String] tags) -> void
+end
+
+class Object
+  private
+
+  def er_pick: (Array[String] words, Integer i) -> String
+  def er_note: (Array[String] words, Integer i, Array[String] tags) -> Note
+  def er_cycle: (Array[Integer] xs, Integer n) -> Array[Integer]
+  def er_pick_if: (Array[Integer] xs, bool flag) -> Array[Integer]
+  def er_build: (Array[Integer] xs) -> Array[Integer]
+  def er_one: (Array[Integer] xs, Integer i) -> Array[Integer]
+  def er_row: (Array[String] names, Integer i) -> Array[String]
+end
