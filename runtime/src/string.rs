@@ -522,8 +522,7 @@ unsafe fn fresh_part(
         let mut all: SmallPins = SmallPins::new();
         all.extend_from_slice(pins);
         all.push(s.cast());
-        let copy = new_as(&[&RString::bytes(s)[from..to]], &all, flags);
-        copy
+        new_as(&[&RString::bytes(s)[from..to]], &all, flags)
     }
 }
 
