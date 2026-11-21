@@ -1,0 +1,202 @@
+fn main {
+b0:
+  v0 = const :"a"
+  site.set s0
+  v1 = call f1(v0)
+  call.runtime puts_str(v1)
+  v2 = const :"b"
+  site.set s1
+  v3 = call f1(v2)
+  call.runtime puts_str(v3)
+  v4 = const :"a"
+  site.set s2
+  v5 = call f2(v4)
+  call.runtime puts_str(v5)
+  v6 = const :"b"
+  site.set s3
+  v7 = call f2(v6)
+  call.runtime puts_str(v7)
+  v8 = const :"a"
+  site.set s4
+  v9 = call f3(v8)
+  call.runtime puts_str(v9)
+  v10 = const nil
+  site.set s5
+  v11 = call f3(v10)
+  call.runtime puts_str(v11)
+  v12 = const :"a"
+  v13 = const :"b"
+  v14 = const 2
+  v15 = const 2
+  v16 = call.runtime array_new(v14, v15)
+  array.init v16, 0, v12
+  array.init v16, 1, v13
+  site.set s6
+  v17 = call f4(v16)
+  call.runtime puts_int_tagged(v17)
+  v18 = const 1
+  v19 = const 66816
+  v20 = call.runtime hash_new(v18, v19)
+  v21 = const :"a"
+  v22 = const 3
+  v23 = retag v22 fixnum
+  v24 = call.runtime hash_insert_obj(v20, v21)
+  v25 = hash.entry v20, v24
+  entry.setvalue v25, v23
+  site.set s7
+  v26 = call f5(v20)
+  call.runtime puts_int_tagged(v26)
+  v27 = const :"a"
+  v28 = const 1
+  v29 = const 2
+  v30 = call.runtime array_new(v28, v29)
+  array.init v30, 0, v27
+  site.set s8
+  v31 = call f6(v30)
+  call.runtime puts_bool(v31)
+  ret
+s0: tests/programs/symbol_literals.rb:17 <main>
+s1: tests/programs/symbol_literals.rb:18 <main>
+s2: tests/programs/symbol_literals.rb:28 <main>
+s3: tests/programs/symbol_literals.rb:29 <main>
+s4: tests/programs/symbol_literals.rb:35 <main>
+s5: tests/programs/symbol_literals.rb:36 <main>
+s6: tests/programs/symbol_literals.rb:42 <main>
+s7: tests/programs/symbol_literals.rb:48 <main>
+s8: tests/programs/symbol_literals.rb:54 <main>
+}
+fn sym_show {
+b0(v0: Ptr):
+  call.runtime puts_str(v0)
+  v1 = call.runtime inspect_obj(v0)
+  call.runtime puts_str(v1)
+  v2 = const "k="
+  v3 = const 2
+  v4 = call.runtime strbuf_new(v3)
+  call.runtime strbuf_push_str(v4, v2)
+  call.runtime strbuf_push_str(v4, v0)
+  v5 = call.runtime strbuf_finish(v4)
+  call.runtime puts_str(v5)
+  v6 = call.runtime inspect_obj(v0)
+  call.runtime puts_str(v6)
+  v7 = const 1
+  v8 = const 66816
+  v9 = call.runtime hash_new(v7, v8)
+  v10 = const 3
+  v11 = retag v10 fixnum
+  v12 = call.runtime hash_insert_obj(v9, v0)
+  v13 = hash.entry v9, v12
+  entry.setvalue v13, v11
+  v14 = call.runtime hash_find_obj(v9, v0)
+  v15 = const 0
+  v16 = icmp.sge v14, v15
+  br v16, b1, b2
+b1:
+  v17 = hash.entry v9, v14
+  v18 = entry.value v17
+  jump b3(v18)
+b2:
+  v19 = const nil
+  jump b3(v19)
+b3(v20: Tagged):
+  call.runtime puts_tagged(v20)
+  v21 = const :"x"
+  v22 = tuple (v0, v21)
+  v23 = const 2
+  v24 = box.int v23 fixnum
+  call.runtime puts_int_tagged(v24)
+  v25 = const :"a"
+  v26 = icmp.eq v0, v25
+  call.runtime puts_bool(v26)
+  v27 = const true
+  call.runtime puts_bool(v27)
+  v28 = const :"b"
+  v29 = icmp.eq v0, v28
+  br v29, b4, b5
+b4:
+  v30 = const :"z"
+  jump b6(v30)
+b5:
+  jump b6(v0)
+b6(v31: Ptr):
+  call.runtime puts_str(v31)
+  ret v0
+}
+fn w {
+b0(v0: Ptr):
+  v1 = const :"a"
+  v2 = icmp.eq v0, v1
+  br v2, b1, b2
+b1:
+  v3 = const "a"
+  v4 = call.runtime str_lit(v3)
+  jump b6(v4)
+b2:
+  v5 = const true
+  br v5, b3, b4
+b3:
+  v6 = const "b"
+  v7 = call.runtime str_lit(v6)
+  jump b5(v7)
+b4:
+  unreachable
+b5(v8: Ptr):
+  jump b6(v8)
+b6(v9: Ptr):
+  ret v9
+}
+fn opt {
+b0(v0: Ptr):
+  v1 = isnil v0
+  br v1, b1, b2
+b1:
+  v2 = const ""
+  jump b3(v2)
+b2:
+  v3 = call.runtime sym_to_s(v0)
+  jump b3(v3)
+b3(v4: Ptr):
+  ret v4
+}
+fn list {
+b0(v0: Ptr):
+  v1 = array.len v0
+  v2 = box.int v1
+  ret v2
+}
+fn tbl {
+b0(v0: Ptr):
+  v1 = const :"a"
+  v2 = call.runtime hash_find_obj(v0, v1)
+  v3 = const 0
+  v4 = icmp.sge v2, v3
+  br v4, b1, b2
+b1:
+  v5 = hash.entry v0, v2
+  v6 = entry.value v5
+  jump b3(v6)
+b2:
+  v7 = const nil
+  jump b3(v7)
+b3(v8: Tagged):
+  v9 = isnil v8
+  br v9, b4, b5
+b4:
+  v10 = const 1
+  v11 = retag v10 fixnum
+  jump b6(v11)
+b5:
+  jump b6(v8)
+b6(v12: Tagged):
+  ret v12
+}
+fn same {
+b0(v0: Ptr):
+  v1 = const :"a"
+  v2 = const 1
+  v3 = const 2
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = call.runtime array_eq(v0, v4)
+  ret v5
+}

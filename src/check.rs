@@ -773,13 +773,16 @@ fn builtin(receiver: Option<&Ty>, name: &str, arg: Option<&Ty>) -> Option<&'stat
         Some(r @ Ty::Union(m))
             if matches!(name, "==" | "!=")
                 && m.len() == 2
-                && m.contains(&Ty::Symbol)
+                && m.iter().any(Ty::is_symbol)
                 && r.has_nil() =>
         {
             Some(&symbol)
         }
         r => r,
     };
+    // Not a row of its own: `:a | :b` takes what any Symbol does.
+    let erased = arg.map(Ty::erased);
+    let arg = erased.as_deref();
     let mut rows = BY_NAME
         .get(name)?
         .iter()
@@ -1041,6 +1044,7 @@ pub struct TypeTable {
     pub bindings: FxHashMap<NodeId, Box<[Fill]>>,
     // `when` values: the `==` that compares the `case` subject with each.
     pub whens: FxHashMap<NodeId, (MethodId, u32)>,
+    pub when_exhausts: FxHashSet<NodeId>,
     // Calls that subclasses override: the slot in `Env::vtables`.
     pub virtuals: FxHashMap<NodeId, u32>,
     // Bare `super`s: each parameter passed on, as declared and as wanted.
@@ -1065,6 +1069,15 @@ pub struct TypeTable {
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
     pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
+    pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendArm {
+    pub name: Box<str>,
+    pub method: MethodId,
+    pub slot: Option<u32>,
+    pub ret: Ty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -3455,8 +3468,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             Ty::Nil
         } else if node.as_string_node().is_some() {
             Ty::String
-        } else if node.as_symbol_node().is_some() {
-            Ty::Symbol
+        } else if let Some(sym) = node.as_symbol_node() {
+            symbol_literal(&sym, want)
         } else if let Some(string) = node.as_interpolated_string_node() {
             let mut ok = true;
             for part in &string.parts() {
@@ -5346,6 +5359,22 @@ impl<'a, 'u> Checker<'a, 'u> {
         args: &[Node<'_>],
         used: bool,
     ) -> Option<Ty> {
+        // Not a class of its own: `:a | :b` answers what any Symbol does.
+        if let (Some(Ty::Symbols(set)), "==" | "!=", [arg]) = (&receiver, name, args)
+            && let Some(sym) = arg.as_symbol_node()
+            && let lit = String::from_utf8_lossy(sym.unescaped())
+            && !set.iter().any(|n| **n == *lit)
+        {
+            let msg = format!(
+                "`:{lit}` is never {}",
+                self.env.ruby_name(receiver.as_ref().expect("matched"))
+            );
+            return self.error(arg, msg);
+        }
+        let receiver = receiver.map(Ty::into_erased);
+        if front::is_dynamic_dispatch(name) {
+            return self.send(node, name, receiver, args, used);
+        }
         // Not rejected on `T?`: nil equals no `T`, so the comparison runs on `T`
         // once the receiver is not nil.
         if let (Some(r), "==" | "!=", [arg]) = (&receiver, name, args)
@@ -5896,7 +5925,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     ("Integer", Ty::Int)
                         | ("Float", Ty::Float)
                         | ("String", Ty::String)
-                        | ("Symbol", Ty::Symbol)
+                        | ("Symbol", Ty::Symbol | Ty::Symbols(_))
                         | ("NilClass", Ty::Nil)
                         | ("Array", Ty::Array(_) | Ty::Tuple(_))
                         | ("Hash", Ty::Hash(_))
@@ -6120,6 +6149,111 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some(Ty::Instance(c, _)) => env.lookup(*c, name).map(|(c, m)| (Some(c), m)),
             Some(_) => None,
         }
+    }
+
+    // Not a lookup by name at run time: the Symbol, or each one its type
+    // lists, names a method here, and the call branches on which it is.
+    fn send(
+        &mut self,
+        node: &Node<'_>,
+        via: &str,
+        receiver: Option<Ty>,
+        args: &[Node<'_>],
+        used: bool,
+    ) -> Option<Ty> {
+        let Some((selector, args)) = args.split_first() else {
+            return self.error(node, format!("`{via}` needs the name of a method"));
+        };
+        let ty = self.expr(selector, true)?;
+        let names: Box<[Box<str>]> = match (&ty, selector.as_symbol_node()) {
+            (_, Some(sym)) => Box::new([String::from_utf8_lossy(sym.unescaped()).into()]),
+            (Ty::Symbols(names), None) => names.clone(),
+            _ => {
+                let msg = format!(
+                    "C4: `{via}` needs a Symbol literal, or a value of a type such as `:a | :b`, got {}",
+                    self.env.ruby_name(&ty)
+                );
+                return self.error(selector, msg);
+            }
+        };
+        let env = self.env;
+        let mut arms: Vec<SendArm> = Vec::with_capacity(names.len());
+        let mut first: Option<(&str, Option<ClassId>, &MethodDecl)> = None;
+        for name in &names {
+            let Some((class, decl)) = self.user_decl(receiver.as_ref(), name) else {
+                let msg = format!(
+                    "`{via}` can only call a method this program defines yet, and `{name}` is not one"
+                );
+                return self.error(node, msg);
+            };
+            if decl.private && via == "public_send" {
+                return self.error(node, format!("`public_send` cannot call private `{name}`"));
+            }
+            if decl.block.is_some() || !decl.type_params.is_empty() {
+                let what = match decl.block {
+                    Some(_) => "takes a block",
+                    None => "is generic",
+                };
+                let msg = format!("`{name}` {what}, which `{via}` cannot call yet");
+                return self.error(node, msg);
+            }
+            if let Some((a, c, f)) = first
+                && (!f.same_params(decl)
+                    || f.params != decl.params
+                    || c.is_some() != class.is_some())
+            {
+                let msg = format!(
+                    "`{a}` and `{name}` must take the same parameters for `{via}` to call either"
+                );
+                return self.error(node, msg);
+            }
+            first.get_or_insert((name, class, decl));
+            if receiver.is_none() && class.is_some() {
+                self.initialized(node, Use::Call(name))?;
+            }
+            let method = self.user_method(node, class, name, decl, used)?;
+            let slot = match (class, &receiver) {
+                (None, _) => None,
+                (Some(_), Some(Ty::Instance(r, _))) => self.virtual_slot(node, *r, name)?,
+                (Some(_), _) => {
+                    let r = self
+                        .class
+                        .expect("an implicit call to a class's method is in it");
+                    self.virtual_slot(node, r, name)?
+                }
+            };
+            arms.push(SendArm {
+                name: name.clone(),
+                method,
+                slot,
+                ret: decl.sig.ret.clone(),
+            });
+        }
+        let (name, _, decl) = first.expect("`send` names a method");
+        let arg_tys = self.arg_types(args);
+        if !self.user_args(node, name, args, arg_tys, decl) {
+            return None;
+        }
+        let ret = env.union(arms.iter().map(|a| a.ret.clone()));
+        if ret.untaggable() {
+            let msg = format!(
+                "`{via}` calls methods that return {}, which has no one type",
+                env.ruby_name(&ret)
+            );
+            return self.error(node, msg);
+        }
+        let resolution = Resolution {
+            method: arms[0].method,
+            overload: 0,
+            sig: Arc::new(FnSig {
+                params: decl.sig.params.clone(),
+                ret: ret.clone(),
+            }),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        record(&mut self.checked.table.sends, node, arms.into());
+        Some(ret)
     }
 
     fn user_site(
@@ -7396,8 +7530,22 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not checked again for any argument: only a literal of literals, whose
     // check records nothing but its types, can become the wanted tuple.
     fn refit(&mut self, arg: &Node<'_>, got: Ty, want: &Ty) -> Ty {
-        let fits = match (&got, want, arg.as_array_node()) {
-            (Ty::Array(_), Ty::Tuple(ts), Some(a)) => a.elements().len() == ts.len(),
+        // Not `Symbol` for a literal outside the wanted set: the mismatch
+        // then names the literal.
+        if let (Ty::Symbol, Some(sym)) = (&got, arg.as_symbol_node())
+            && want.members().iter().any(|m| matches!(m, Ty::Symbols(_)))
+        {
+            let name = String::from_utf8_lossy(sym.unescaped());
+            let ty = Ty::Symbols(Box::new([name.into()]));
+            (self.checked.table.node_types).insert(NodeId::of(arg), ty.clone());
+            return ty;
+        }
+        let fits = match (&got, want) {
+            (Ty::Array(_), Ty::Tuple(ts)) => {
+                (arg.as_array_node()).is_some_and(|a| a.elements().len() == ts.len())
+            }
+            (Ty::Array(_), Ty::Array(_)) => arg.as_array_node().is_some() && want.has_symbol_set(),
+            (Ty::Hash(_), Ty::Hash(_)) => arg.as_hash_node().is_some() && want.has_symbol_set(),
             _ => false,
         };
         if !fits || !literal_of_literals(arg) {
@@ -8262,9 +8410,10 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not any union: a local that holds nil now and a `T` later, or a `T`
     // and then a `T?`, is the nil-flow Ruby code writes without annotations,
     // and an Integer that a Float is added to is how Ruby code mixes numbers.
+    // Not an error on `:a | :b` and then another Symbol: both are Symbols.
     fn nil_join(&self, old: &Ty, new: &Ty) -> Option<Ty> {
         let numeric = |t: &Ty| t.members().iter().all(|m| matches!(m, Ty::Int | Ty::Float));
-        if numeric(old) && numeric(new) {
+        if numeric(old) && numeric(new) || old.is_symbol() && new.is_symbol() {
             return Some(self.env.union([old.clone(), new.clone()]));
         }
         if !old.has_nil() && !new.has_nil() {
@@ -8494,6 +8643,27 @@ impl<'a, 'u> Checker<'a, 'u> {
             let ty = held(&self.locals.narrow, i).or(self.locals.types[i].as_ref())?;
             Some((i, ty))
         };
+        if let Some(call) = node.as_call_node()
+            && let eq @ ("==" | "!=") = &*String::from_utf8_lossy(call.name().as_slice())
+            && let Some((i, Ty::Symbols(set))) = call.receiver().and_then(|r| local(&r))
+            && let Some(sym) = (call.arguments().map(|a| a.arguments()))
+                .filter(|a| a.len() == 1)
+                .and_then(|a| a.first()?.as_symbol_node())
+        {
+            let name = String::from_utf8_lossy(sym.unescaped());
+            let side = |is: bool| -> Facts {
+                let names: Box<[Box<str>]> = (set.iter())
+                    .filter(|n| (***n == *name) == is)
+                    .cloned()
+                    .collect();
+                match names.is_empty() {
+                    true => Facts::new(),
+                    false => smallvec::smallvec![(i, Ty::Symbols(names))],
+                }
+            };
+            let (a, b) = (side(true), side(false));
+            return if eq == "==" { (a, b) } else { (b, a) };
+        }
         let ((i, ty), test) = if let Some(x) = local(node) {
             (x, Probe::Truthy)
         } else if let Some(call) = node.as_call_node() {
@@ -8678,6 +8848,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut saved = None;
         let mut matched: SmallVec<[Ty; 4]> = SmallVec::new();
         let mut all_classes = true;
+        let mut all_symbols = true;
         for (i, c) in conds.iter().enumerate() {
             let c = &c;
             if i == 1 {
@@ -8694,7 +8865,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                 continue;
             }
             all_classes = false;
-            let subject = &subj.ty;
+            let Some(symbol) = self.when_symbol(c, subj, &mut matched) else {
+                ok = false;
+                continue;
+            };
+            all_symbols &= symbol;
+            let subject = &*subj.ty.erased();
             let Some(ty) = self.expr(c, true) else {
                 ok = false;
                 continue;
@@ -8732,7 +8908,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             left,
             ..
         }) = subject.as_deref()
-            && all_classes
+            && (all_classes || all_symbols)
             && !matched.is_empty()
         {
             let then_: Facts = smallvec::smallvec![(*i, self.env.union(matched))];
@@ -9112,7 +9288,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             unreachable!("a hash member")
         };
         let (k, v) = &**kv;
-        if k != &Ty::Symbol {
+        if !k.is_symbol() {
             let msg = format!(
                 "a hash pattern needs Symbol keys, got {}",
                 self.env.ruby_name(&member)
@@ -9229,6 +9405,44 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let user = self.env.class_named(&self.full_name(&name)).is_some();
         user.then_some(Cow::Owned(name))
+    }
+
+    fn when_symbol(
+        &mut self,
+        c: &Node<'_>,
+        subject: &mut Subject,
+        matched: &mut SmallVec<[Ty; 4]>,
+    ) -> Option<bool> {
+        let (Ty::Symbols(set), Some(sym)) = (&subject.ty, c.as_symbol_node()) else {
+            return Some(false);
+        };
+        let name = String::from_utf8_lossy(sym.unescaped());
+        if !set.iter().any(|n| **n == *name) {
+            let msg = format!(
+                "`when :{name}` never matches {}",
+                self.env.ruby_name(&subject.ty)
+            );
+            return self.error(c, msg);
+        }
+        let mut rest = SmallVec::new();
+        for m in &subject.left {
+            let Ty::Symbols(s) = m else {
+                rest.push(m.clone());
+                continue;
+            };
+            if s.iter().any(|n| **n == *name) {
+                matched.push(Ty::Symbols(Box::new([name.as_ref().into()])));
+            }
+            let kept: Box<[Box<str>]> = s.iter().filter(|n| ***n != *name).cloned().collect();
+            if !kept.is_empty() {
+                rest.push(Ty::Symbols(kept));
+            }
+        }
+        if rest.is_empty() {
+            self.checked.table.when_exhausts.insert(NodeId::of(c));
+        }
+        subject.left = rest;
+        Some(true)
     }
 
     fn when_class(
@@ -9826,9 +10040,19 @@ const CORE_CLASSES: [&str; 7] = [
 ];
 
 // Not a call per element: MIR compares these slot by slot.
+// Not `Symbol` where `:a | :b` is wanted and holds it: the literal is that set's member.
+fn symbol_literal(sym: &ruby_prism::SymbolNode<'_>, want: Option<&Ty>) -> Ty {
+    let name = String::from_utf8_lossy(sym.unescaped());
+    let held = want.is_some_and(|w| w.holds_symbol(&name));
+    match held {
+        true => Ty::Symbols(Box::new([name.into()])),
+        false => Ty::Symbol,
+    }
+}
+
 fn comparable(ty: &Ty) -> bool {
     match ty {
-        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol => true,
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol | Ty::Symbols(_) => true,
         Ty::Tuple(ts) => ts.iter().all(comparable),
         _ => false,
     }
@@ -10308,6 +10532,12 @@ fn literal_of_literals(node: &Node<'_>) -> bool {
     if let Some(array) = node.as_array_node() {
         return array.elements().iter().all(|e| literal_of_literals(&e));
     }
+    if let Some(hash) = node.as_hash_node() {
+        return hash.elements().iter().all(|e| {
+            (e.as_assoc_node())
+                .is_some_and(|a| literal_of_literals(&a.key()) && literal_of_literals(&a.value()))
+        });
+    }
     node.as_integer_node().is_some()
         || node.as_float_node().is_some()
         || node.as_string_node().is_some()
@@ -10325,6 +10555,12 @@ fn unrecord_literal(table: &mut TypeTable, node: &Node<'_>) {
             unrecord_literal(table, &e);
         }
     }
+    if let Some(hash) = node.as_hash_node() {
+        for e in hash.elements().iter().filter_map(|e| e.as_assoc_node()) {
+            unrecord_literal(table, &e.key());
+            unrecord_literal(table, &e.value());
+        }
+    }
 }
 
 fn needs_want(node: &Node<'_>) -> bool {
@@ -10334,7 +10570,7 @@ fn needs_want(node: &Node<'_>) -> bool {
 // Not objects: Ruby prints them through `to_s`, which user classes may override.
 fn printable(ty: &Ty) -> bool {
     match ty {
-        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol => true,
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol | Ty::Symbols(_) => true,
         Ty::Array(elem) => printable(elem),
         // Not a union slot yet: each slot prints through its own type's `puts`.
         Ty::Tuple(ts) => ts
@@ -10526,7 +10762,7 @@ fn literal_value(node: &Node<'_>, lits: &Named<Literal>) -> Option<Literal> {
 // Not user `==`: the runtime compares only elements whose equality it knows.
 fn runtime_eq(ty: &Ty) -> bool {
     match ty {
-        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol | Ty::Nil => true,
+        Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol | Ty::Symbols(_) | Ty::Nil => true,
         Ty::Array(e) => runtime_eq(e),
         Ty::Union(m) => m
             .iter()
@@ -10549,7 +10785,7 @@ pub fn interpolable(ty: &Ty) -> Option<Interp> {
         return Some(Interp::Nothing);
     }
     match without_nil(ty) {
-        Ty::String | Ty::Symbol => Some(Interp::Str),
+        Ty::String | Ty::Symbol | Ty::Symbols(_) => Some(Interp::Str),
         Ty::Int => Some(Interp::Int),
         Ty::Float => Some(Interp::Float),
         Ty::Class(_) => Some(Interp::Class),

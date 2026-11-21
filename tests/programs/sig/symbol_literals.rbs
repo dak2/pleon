@@ -1,0 +1,8 @@
+class Object
+  def sym_show: (:a | :b t) -> (:a | :b)
+  def w: (:a | :b t) -> String
+  def opt: ((:a | :b)? t) -> String
+  def list: (Array[:a | :b] xs) -> Integer
+  def tbl: (Hash[:a | :b, Integer] h) -> Integer
+  def same: (Array[:a | :b] xs) -> bool
+end
