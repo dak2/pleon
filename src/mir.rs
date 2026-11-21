@@ -6337,6 +6337,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             op(w.binary_operator().as_slice())
         } else if let Some(w) = node.as_index_operator_write_node() {
             op(w.binary_operator().as_slice())
+        } else if let Some(w) = node.as_call_operator_write_node() {
+            op(w.binary_operator().as_slice())
         } else {
             let call = node.as_call_node()?;
             let resolved = self.table.calls.get(&NodeId::of(node));
@@ -6845,6 +6847,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let arg = self.expr(&w.value());
             let v = self.call_resolved(node, smallvec![recv], &[arg]);
             self.ivar_set(node, v, &Ty::Int);
+            return v;
+        }
+        if let Some(w) = node.as_call_operator_write_node() {
+            let (offset, ref ty) = self.table.attr_op_writes[&NodeId::of(node)];
+            let obj = self
+                .expr(&w.receiver().expect("checked receiver"))
+                .expect("an object");
+            let cur = self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
+            let arg = self.expr(&w.value());
+            let v = self.call_resolved(node, smallvec![cur], &[arg]);
+            let val = self.slot_word(v.expect("checked value"), ty);
+            self.push(Inst::IvarSet { obj, offset, val });
             return v;
         }
         if let Some(w) = node.as_instance_variable_or_write_node() {

@@ -1,0 +1,6 @@
+class Tally
+  @total: Integer
+  attr_accessor total: Integer
+  def initialize: () -> void
+  def split: (Integer n) -> Integer
+end

@@ -1040,6 +1040,12 @@ impl<'u> Validator<'_, 'u> {
             if self.index_write(node, index) {
                 self.expr(&w.value());
             }
+        } else if let Some(w) = node.as_call_operator_write_node() {
+            match w.receiver() {
+                Some(r) if !w.is_safe_navigation() => self.expr(&r),
+                _ => return self.error(node, "`.x op=` needs a receiver and no `&.` yet"),
+            }
+            self.operator_write(node, w.binary_operator().as_slice(), &w.value());
         } else if let Some(w) = node.as_instance_variable_or_write_node() {
             if self.in_method(node, IVAR_OUTSIDE) {
                 self.expr(&w.value());

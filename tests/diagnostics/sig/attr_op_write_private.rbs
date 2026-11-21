@@ -1,0 +1,7 @@
+class OpHidden
+  @n: Integer
+  def initialize: () -> void
+  def bump: (OpHidden other) -> Integer
+  private
+  attr_accessor n: Integer
+end

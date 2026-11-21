@@ -1064,6 +1064,7 @@ pub struct TypeTable {
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
+    pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -3652,6 +3653,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             let name = w.name().as_slice();
             self.ivar(node, name)?;
             self.operator_write(node, name, w.binary_operator().as_slice(), w.value())?
+        } else if let Some(w) = node.as_call_operator_write_node() {
+            self.attr_operator_write(node, &w)?
         } else if let Some(w) = node.as_instance_variable_or_write_node() {
             let name = w.name().as_slice();
             self.read(node, name)?;
@@ -4304,6 +4307,90 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let read = self.env.union([slot.clone(), Ty::Nil]);
         self.or_write(node, &read, &slot, &w.value())
+    }
+
+    // Not three method calls: only an `attr_accessor` no other class
+    // redefines, so the read and the store are the ivar's own.
+    fn attr_operator_write(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::CallOperatorWriteNode<'_>,
+    ) -> Option<Ty> {
+        let recv = w.receiver().expect("validated receiver");
+        let reader = String::from_utf8_lossy(w.read_name().as_slice()).into_owned();
+        let op = String::from_utf8_lossy(w.binary_operator().as_slice());
+        let recv_ty = self.expr(&recv, true)?;
+        let recv_ty = self.element_receiver(&recv, recv_ty, &reader);
+        let Ty::Instance(c, _) = &recv_ty else {
+            let msg = format!(
+                "`.{reader} op=` needs an `attr_accessor` of a class, got {}",
+                self.env.ruby_name(&recv_ty)
+            );
+            return self.error(node, msg);
+        };
+        let explicit_self = recv.as_self_node().is_some();
+        let (offset, ty) = match self.accessor_slot(*c, &reader, explicit_self) {
+            Ok(found) => found,
+            Err(msg) => return self.error(node, msg),
+        };
+        if op == "<<" {
+            let msg = format!("`.{reader} <<= v` is not supported yet");
+            return self.error(node, msg);
+        }
+        let result = self.call(node, &op, Some(ty.clone()), false, &[w.value()], true)?;
+        if result != ty {
+            let msg = format!(
+                "`{op}` gives {}, which `{reader}` cannot hold",
+                self.env.ruby_name(&result)
+            );
+            return self.error(node, msg);
+        }
+        record(&mut self.checked.table.attr_op_writes, node, (offset, ty));
+        Some(result)
+    }
+
+    fn accessor_slot(
+        &self,
+        c: ClassId,
+        name: &str,
+        explicit_self: bool,
+    ) -> Result<(u32, Ty), String> {
+        let needs = || {
+            let got = self.env.ruby_name(&Ty::Instance(c, Box::new([])));
+            format!("`.{name} op=` needs an `attr_accessor` of a class, got {got}")
+        };
+        let writer = format!("{name}=");
+        let found = |n: &str| self.env.lookup(c, n);
+        let (Some((owner, rd)), Some((writer_owner, wd))) = (found(name), found(&writer)) else {
+            return Err(needs());
+        };
+        if (rd.private || wd.private) && !explicit_self {
+            let class = &self.env.class(c).name;
+            return Err(format!("private accessor `{name}` called for {class}"));
+        }
+        if self.env.dispatch(c, name).is_some() || self.env.dispatch(c, &writer).is_some() {
+            let msg = format!("`.{name} op=` needs an accessor no other class redefines");
+            return Err(msg);
+        }
+        let only = |n: &str| match self.defs.get(n) {
+            Some(entries) => entries
+                .iter()
+                .find(|e| e.0 == Some(owner))
+                .map(|e| self.checked.shared.defs[e.1].kind),
+            None => None,
+        };
+        let (Some(DefKind::Reader(Some(offset))), Some(DefKind::Writer(Some(w)))) =
+            (only(name), only(&writer))
+        else {
+            return Err(needs());
+        };
+        if writer_owner != owner || w != offset {
+            return Err(needs());
+        }
+        let ivar = (self.env.class(owner).ivars.iter())
+            .find(|i| i.offset == Some(offset))
+            .ok_or_else(needs)?;
+        Ok((offset, ivar.ty.clone()))
     }
 
     fn new_(&mut self, node: &Node<'_>, class: &[u8], args: &[Node<'_>]) -> Option<Ty> {

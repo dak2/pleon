@@ -1,0 +1,5 @@
+class OpPushBag
+  @items: Array[Integer]
+  attr_accessor items: Array[Integer]
+  def initialize: () -> void
+end
