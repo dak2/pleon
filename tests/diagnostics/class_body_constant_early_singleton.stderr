@@ -1,1 +1,1 @@
-tests/diagnostics/class_body_constant_early_singleton.rb:2:3: error: only `def`, `class`, `module`, `attr_*`, `include`, `private`, `public` and `@ivar =` are supported in a class body yet
+tests/diagnostics/class_body_constant_early_singleton.rb:2:5: error: `#<Class:CbeSecond>#at` is called before its definition

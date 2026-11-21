@@ -1,0 +1,4 @@
+class CbbLate
+  self.@count: Integer
+  def self.bump: () -> Integer
+end

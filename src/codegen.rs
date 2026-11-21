@@ -1748,6 +1748,11 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if !f.name.starts_with(UNIT_PREFIX) && !exported.contains(&f.name) {
             func.set_linkage(Linkage::Internal);
         }
+        if f.body {
+            for attr in ["cold", "noinline", "minsize"] {
+                self.add_value_attr(func, AttributeLoc::Function, attr, 0);
+            }
+        }
         if f.cont {
             let attrs: &[&str] = match f.cont_loop {
                 true => &["cold", "noinline"],

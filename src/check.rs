@@ -2776,43 +2776,44 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not a method: the statements run once, where the class is defined, with
     // the singleton object as `self`, like an `initialize` of it.
     fn class_body(&mut self, node: &Node<'_>, definition: &front::Definition<'_>, c: ClassId) {
-        let writes: SmallVec<[Node<'_>; 2]> = (definition.body())
-            .filter(|d| d.as_instance_variable_write_node().is_some())
-            .collect();
-        let Some(meta) = self.env.class(c).meta else {
-            if let Some(w) = writes.first() {
-                let msg = format!(
-                    "`{}` is not declared; declare `self.@ivar: T` in `{}` in an RBS file",
-                    String::from_utf8_lossy(
-                        w.as_instance_variable_write_node()
-                            .expect("filtered")
-                            .name()
-                            .as_slice()
-                    ),
-                    self.env.class(c).name
-                );
-                self.error::<()>(w, msg);
-            }
-            return;
-        };
-        if writes.is_empty() && self.env.class(meta).ivars.iter().all(|i| i.ty.has_nil()) {
+        let code: SmallVec<[Node<'_>; 2]> = definition.body().filter(front::body_code).collect();
+        let meta = self.env.class(c).meta;
+        if meta.is_none()
+            && let Some(w) = code
+                .iter()
+                .find_map(|d| d.as_instance_variable_write_node())
+        {
+            let msg = format!(
+                "`{}` is not declared; declare `self.@ivar: T` in `{}` in an RBS file",
+                String::from_utf8_lossy(w.name().as_slice()),
+                self.env.class(c).name
+            );
+            self.error::<()>(&w.as_node(), msg);
             return;
         }
-        let name = Rc::clone(&self.env.class(c).name);
-        let size = self.env.class(meta).size;
-        record(&mut self.checked.table.singletons, node, (name, size));
+        let ivars = meta.is_some_and(|m| !self.env.class(m).ivars.iter().all(|i| i.ty.has_nil()));
+        if code.is_empty() && !ivars {
+            return;
+        }
+        if let Some(m) = meta {
+            let name = Rc::clone(&self.env.class(c).name);
+            let size = self.env.class(m).size;
+            record(&mut self.checked.table.singletons, node, (name, size));
+        }
         let outer = (std::mem::take(&mut self.locals), self.reachable);
         self.scopes.push(NodeId::of(node));
-        self.class = Some(meta);
-        self.in_init = true;
+        self.class = meta;
+        self.in_init = meta.is_some();
         self.in_body = true;
-        for ivar in &self.env.class(meta).ivars {
-            self.declare(&ivar.name, ivar.ty.clone(), ivar.ty.has_nil());
+        if let Some(m) = meta {
+            for ivar in &self.env.class(m).ivars {
+                self.declare(&ivar.name, ivar.ty.clone(), ivar.ty.has_nil());
+            }
         }
-        for w in &writes {
+        for w in &code {
             self.expr(w, false);
         }
-        if self.reachable {
+        if self.reachable && meta.is_some() {
             self.initialized(node, Use::Exit);
         }
         self.class = None;
@@ -4430,7 +4431,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, format!("undefined method `new` for module `{name}`"));
         }
         if self.in_body && env.lookup(c, "initialize").is_some() {
-            return self.error(node, "a class body cannot call methods yet");
+            self.initialized(node, Use::Call("initialize"))?;
         }
         match self.classes.get(&c) {
             Some(&(item, _)) => {
@@ -4693,10 +4694,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 format!("`{name}` returns void; its value cannot be used"),
             );
         }
-        // Not allowed yet: a method it reaches could read an ivar of the class
-        // before the body assigns it.
+        // Not before the body assigns every ivar of the class: a method it
+        // reaches could read one.
         if self.in_body {
-            return self.error(node, "a class body cannot call methods yet");
+            self.initialized(node, Use::Call(name))?;
         }
         let Some((index, _)) = self.def_entry(class, name) else {
             return self.extern_method(node, class, name, decl);

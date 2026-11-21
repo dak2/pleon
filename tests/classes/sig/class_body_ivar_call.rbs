@@ -1,0 +1,7 @@
+class CbiCalc
+  self.@x: Integer?
+  self.@y: Integer?
+  self.@n: Integer
+  def self.calc: () -> Integer
+  def self.x: () -> Integer?
+end

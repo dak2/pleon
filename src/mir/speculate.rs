@@ -352,14 +352,15 @@ fn specialize(
     let order = super::reverse_postorder(&graph);
     let slow = reachable_slow(&body, &order);
     let live = body.live_in_sets(&order);
-    let mut ins = hand_over(&live, &slow);
+    let remat = rematerialised(&body);
+    let mut ins = hand_over(&body, &remat, &live, &slow);
     ins.extend(body.params().iter().copied());
     ins.sort_unstable_by_key(|v| v.0);
     ins.dedup();
     let mut entries = vec![0];
     entries.extend(&slow);
     let cont = match ins.iter().all(|&v| plain(body.repr(v))) {
-        true => continuation(&body, &graph, &entries, &live, &ins),
+        true => continuation(&body, &graph, &entries, &live, &ins, &remat),
         false => None,
     };
     let Some(cont) = cont else {
@@ -443,13 +444,43 @@ fn specialize(
     Some(cont_id)
 }
 
-fn hand_over(live: &[super::ValueSet], slow: &[u32]) -> Vec<Value> {
+// Not handed over: a constant is made again in `f$cont`, since an argument would
+// make it a GC root there.
+fn hand_over(
+    f: &Function,
+    remat: &[(Value, &Inst)],
+    live: &[super::ValueSet],
+    slow: &[u32],
+) -> Vec<Value> {
+    let mut remade = super::ValueSet::new(f.value_reprs.len());
+    for &(v, _) in remat {
+        remade.insert(v.0);
+    }
     let mut ins: Vec<Value> = (slow.iter())
         .flat_map(|&s| live[s as usize].iter().map(Value))
+        .filter(|v| !remade.contains(v.0))
         .collect();
     ins.sort_unstable_by_key(|v| v.0);
     ins.dedup();
     ins
+}
+
+fn rematerialised(f: &Function) -> Vec<(Value, &Inst)> {
+    let mut remat: Vec<_> = (f.blocks.iter())
+        .flat_map(|b| &b.insts)
+        .filter(|i| {
+            matches!(
+                i,
+                Inst::ConstMeta { .. }
+                    | Inst::ConstStr { .. }
+                    | Inst::ConstSym { .. }
+                    | Inst::ConstGet { .. }
+            )
+        })
+        .filter_map(|i| Some((i.dst()?, i)))
+        .collect();
+    remat.sort_unstable_by_key(|(v, _)| v.0);
+    remat
 }
 
 // Not every Integer: only a param or recursive result that feeds Integer ops.
@@ -566,6 +597,7 @@ fn continuation(
     slow: &[u32],
     live: &[super::ValueSet],
     ins: &[Value],
+    remat: &[(Value, &Inst)],
 ) -> Option<Function> {
     let n = f.blocks.len();
     let mut reach = vec![false; n];
@@ -592,6 +624,16 @@ fn continuation(
         let p = c.new_value(f.repr(v));
         c.blocks[0].params.push(p);
         entry_env.insert(v, p);
+    }
+    for &(v, inst) in remat {
+        if !slow.iter().any(|&s| live[s as usize].contains(v.0)) {
+            continue;
+        }
+        let mut inst = inst.clone();
+        let q = c.new_value(f.repr(v));
+        *inst.dst_mut().expect("a constant has a result") = q;
+        c.blocks[0].insts.push(inst);
+        entry_env.insert(v, q);
     }
     let mut preds = vec![(0u32, 0u32); n];
     for b in (0..n).filter(|&b| reach[b]) {
@@ -895,7 +937,8 @@ fn speculate_one(funcs: &mut Vec<Function>, fi: usize) -> Option<FuncId> {
         }
     }
     let live = f.live_in_sets(&order);
-    let ins = hand_over(&live, &slow);
+    let remat = rematerialised(f);
+    let ins = hand_over(f, &remat, &live, &slow);
     // Not handed over: an object allocated here would escape into the
     // continuation's arguments, and LLVM could no longer remove it or
     // forward its fields. Not every allocation: one made once, before this
@@ -921,7 +964,7 @@ fn speculate_one(funcs: &mut Vec<Function>, fi: usize) -> Option<FuncId> {
     if entered {
         return specialize(funcs, fi, &entry, &guards);
     }
-    let cont = continuation(f, &graph, &slow, &live, &ins)?;
+    let cont = continuation(f, &graph, &slow, &live, &ins, &remat)?;
     let func = FuncId(funcs.len() as u32);
     let f = &mut funcs[fi];
     f.handoff = Some(func);
@@ -1648,11 +1691,12 @@ fn version_one(funcs: &mut Vec<Function>, fi: usize, may: &[bool]) -> Option<Ver
     points.insert(0, (0, entry, entry, None));
     let slow: Vec<u32> = points.iter().map(|p| p.2.0).collect();
     let live = s.live_in_sets(&order);
-    let ins = hand_over(&live, &slow);
+    let remat = rematerialised(&s);
+    let ins = hand_over(&s, &remat, &live, &slow);
     if !ins.iter().all(|&v| plain(s.repr(v))) {
         return None;
     }
-    let mut c = continuation(&s, &graph, &slow, &live, &ins)?;
+    let mut c = continuation(&s, &graph, &slow, &live, &ins, &remat)?;
     let defs: FxHashMap<Value, &Inst> = (s.blocks.iter())
         .flat_map(|b| &b.insts)
         .filter_map(|i| match *i {
