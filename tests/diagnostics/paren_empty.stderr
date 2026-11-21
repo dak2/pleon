@@ -1,0 +1,1 @@
+tests/diagnostics/paren_empty.rb:1:5: error: empty parentheses are not supported yet

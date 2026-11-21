@@ -198,6 +198,8 @@ impl MethodId {
     pub const STRING_B: MethodId = MethodId(162);
     pub const STRING_INCLUDE: MethodId = MethodId(163);
     pub const STRING_GSUB: MethodId = MethodId(164);
+    pub const BOOL_EQ: MethodId = MethodId(165);
+    pub const BOOL_NE: MethodId = MethodId(166);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -296,6 +298,8 @@ impl MethodId {
                 | M::FLOAT_TO_F
                 | M::SYMBOL_EQ
                 | M::SYMBOL_NE
+                | M::BOOL_EQ
+                | M::BOOL_NE
                 | M::SYMBOL_TO_S
                 | M::HASH_AT
                 | M::HASH_SET
@@ -656,6 +660,22 @@ const BUILTINS: &[Builtin] = &[
     unary(Ty::Int, "to_f", MethodId::INTEGER_TO_F, Ty::Float, None),
     unary(Ty::Int, "to_i", MethodId::INTEGER_TO_I, Ty::Int, None),
     unary(Ty::Float, "to_f", MethodId::FLOAT_TO_F, Ty::Float, None),
+    builtin_row(
+        Some(Ty::Bool),
+        "==",
+        Some(Ty::Bool),
+        Ty::Bool,
+        MethodId::BOOL_EQ,
+        None,
+    ),
+    builtin_row(
+        Some(Ty::Bool),
+        "!=",
+        Some(Ty::Bool),
+        Ty::Bool,
+        MethodId::BOOL_NE,
+        None,
+    ),
     builtin_row(
         Some(Ty::Symbol),
         "==",
@@ -3297,8 +3317,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             Ty::Range(Box::new(Ty::Int))
         } else if let Some(paren) = node.as_parentheses_node() {
-            let inner = front::inner(&paren).expect("validated");
-            return self.expr_as(&inner, used, want);
+            return match front::inner(&paren) {
+                Some(inner) => self.expr_as(&inner, used, want),
+                None => self.statements(
+                    paren.body().and_then(|b| b.as_statements_node()),
+                    used,
+                    want,
+                ),
+            };
         } else if let Some(r) = node.as_local_variable_read_node() {
             self.read(node, r.name().as_slice())?
         } else if let Some(w) = node.as_local_variable_write_node() {
@@ -3307,6 +3333,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.multi_write(node, &w, used)?
         } else if front::process_clock(node).is_some() {
             Ty::Int
+        } else if front::math_const(node).is_some() {
+            Ty::Float
         } else if let Some(w) = node.as_constant_write_node() {
             let name = w.name().as_slice();
             let taken = self.assigned_elsewhere(name);
@@ -3673,7 +3701,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     // widens again when its sibling makes the `if` a larger union.
     fn coerce(&mut self, node: &Node<'_>, to: Ty) {
         if let Some(paren) = node.as_parentheses_node() {
-            return self.coerce(&front::inner(&paren).expect("validated"), to);
+            return self.coerce(&front::last(&paren).expect("validated"), to);
         }
         self.widen(NodeId::of(node), to);
     }
