@@ -10,8 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use crate::check::{
-    self, Checked, DefInfo, DefKind, Fill, Interp, LambdaOwner, MethodId, NodeId, Promote,
-    Resolution, TypeTable, UnitTable,
+    self, Checked, DefInfo, DefKind, Fill, Interp, LambdaOwner, MethodId, NodeId, OrWriteTys,
+    Promote, Resolution, TypeTable, UnitTable,
 };
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
@@ -2119,6 +2119,13 @@ struct BelowFact {
     bounded: Value,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Carry {
+    Flag,
+    Yes,
+    No,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct StepSite {
     block: BlockId,
@@ -3112,17 +3119,30 @@ impl Function {
         if self.step_sites.is_empty() || self.below_facts.is_empty() {
             return;
         }
-        let mut threes = FxHashSet::default();
+        let mut words = FxHashMap::default();
         let mut ones = FxHashSet::default();
+        let mut below_max = FxHashSet::default();
         for inst in self.blocks.iter().flat_map(|b| &b.insts) {
-            match *inst {
-                Inst::ConstInt { dst, val: 3 } => {
-                    threes.insert(dst);
-                }
-                Inst::Retag { dst, val } if threes.contains(&val) => {
+            if let Inst::ConstInt { dst, val } = *inst {
+                words.insert(dst, val);
+            }
+        }
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::Retag { dst, val } = *inst
+                && let Some(&word) = words.get(&val)
+            {
+                if word == 3 {
                     ones.insert(dst);
                 }
-                _ => {}
+                if word & 1 == 1 && (word >> 1) < pleon_abi::FIXNUM_MAX {
+                    below_max.insert(dst);
+                }
+            }
+        }
+        let mut header_params: FxHashMap<Value, (BlockId, usize)> = FxHashMap::default();
+        for (i, b) in self.blocks.iter().enumerate() {
+            for (k, &p) in b.params.iter().enumerate() {
+                header_params.insert(p, (BlockId(i as u32), k));
             }
         }
         let n = self.blocks.len();
@@ -3137,25 +3157,81 @@ impl Function {
             entries[t as usize] += 1;
         }
         let dom = Dominators::cooper_harvey_kennedy(&Graph::from_edges(n, edges()));
+        let mut incoming: FxHashMap<BlockId, Vec<(u32, &[Value])>> = FxHashMap::default();
+        for (bi, b) in self.blocks.iter().enumerate() {
+            if let Some(last) = b.insts.last() {
+                for (t, args) in last.successors() {
+                    incoming.entry(t).or_default().push((bi as u32, args));
+                }
+            }
+        }
+        let chained: Vec<_> = self
+            .step_sites
+            .iter()
+            .filter(|s| ones.contains(&s.step))
+            .filter_map(|s| header_params.get(&s.value).map(|&(h, k)| (*s, h, k)))
+            // Not every block parameter: a join's flag is a phi LLVM cannot fold
+            // back, and it slowed sudoku by 28%.
+            .filter(|&(_, h, _)| {
+                incoming
+                    .get(&h)
+                    .is_some_and(|edges| edges.iter().any(|&(bi, _)| dom.dominates(h.0, bi)))
+            })
+            .collect();
         let mut rewrites = Vec::new();
         for fact in &self.below_facts {
-            let Some(Inst::Branch { cond, then_, else_ }) =
-                self.blocks[fact.join.0 as usize].insts.last()
-            else {
+            let join = &self.blocks[fact.join.0 as usize];
+            let Some(Inst::Branch { cond, then_, else_ }) = join.insts.last() else {
                 continue;
             };
-            let then_ = then_.0.0;
-            if *cond != fact.result || then_ == else_.0.0 || entries[then_ as usize] != 1 {
+            let negated = join
+                .insts
+                .iter()
+                .any(|i| matches!(*i, Inst::BNot { dst, a } if dst == *cond && a == fact.result));
+            let (cont, other) = match (*cond == fact.result, negated) {
+                (true, _) => (then_.0.0, else_.0.0),
+                (_, true) => (else_.0.0, then_.0.0),
+                _ => continue,
+            };
+            if cont == other || entries[cont as usize] != 1 {
                 continue;
             }
-            for site in self.step_sites.iter().filter(|s| {
-                s.value == fact.bounded && ones.contains(&s.step) && dom.dominates(then_, s.block.0)
-            }) {
-                rewrites.push((fact.join, *site));
+            for site in self
+                .step_sites
+                .iter()
+                .filter(|s| ones.contains(&s.step) && dom.dominates(cont, s.block.0))
+            {
+                if site.value == fact.bounded {
+                    rewrites.push((fact.join, *site, None));
+                }
+            }
+            for &(site, head, k) in &chained {
+                let kind = |bi: u32, arg: Value| {
+                    if arg == fact.bounded && dom.dominates(cont, bi) {
+                        Carry::Flag
+                    } else if below_max.contains(&arg) {
+                        Carry::Yes
+                    } else {
+                        Carry::No
+                    }
+                };
+                if site.value == fact.bounded {
+                    continue;
+                }
+                let carries: Vec<(u32, Carry)> = incoming
+                    .get(&head)
+                    .into_iter()
+                    .flatten()
+                    .map(|&(bi, args)| (bi, kind(bi, args[k])))
+                    .collect();
+                if carries.iter().any(|&(_, c)| c == Carry::Flag) {
+                    rewrites.push((fact.join, site, Some((head, carries))));
+                }
             }
         }
         let mut flags: FxHashMap<BlockId, Value> = FxHashMap::default();
-        for (join, site) in rewrites {
+        let mut head_flags: FxHashMap<(BlockId, BlockId), Value> = FxHashMap::default();
+        for (join, site, head) in rewrites {
             let Some(Inst::Branch { cond, then_, .. }) =
                 self.blocks[site.block.0 as usize].insts.last()
             else {
@@ -3180,6 +3256,12 @@ impl Function {
                     f
                 }
             };
+            let flag = match head {
+                None => flag,
+                Some((head, carries)) => *head_flags
+                    .entry((join, head))
+                    .or_insert_with(|| self.add_carried_flag(head, flag, &carries)),
+            };
             if let Some(Inst::Branch { cond, .. }) =
                 self.blocks[site.block.0 as usize].insts.last_mut()
             {
@@ -3190,6 +3272,50 @@ impl Function {
                 *inst = Inst::IAddNsw { dst, a, b };
             }
         }
+    }
+
+    // Not a proof by the header parameter alone: the flag says the value
+    // entered below the fixnum maximum or came from a taken `< n`, and any
+    // other edge says false.
+    fn add_carried_flag(&mut self, head: BlockId, flag: Value, carries: &[(u32, Carry)]) -> Value {
+        let carried = self.new_value(Repr::I8);
+        self.push_param(head, carried);
+        let mut edges = carries.iter();
+        for bi in 0..self.blocks.len() {
+            let Some(last) = self.blocks[bi].insts.last() else {
+                continue;
+            };
+            let sides = last.successors().filter(|&(t, _)| t == head).count();
+            for side in 0..sides {
+                let &(_, carry) = edges.next().expect("edges match the listing");
+                let arg = match carry {
+                    Carry::Flag => flag,
+                    Carry::Yes | Carry::No => {
+                        let val = self.new_value(Repr::I8);
+                        let block = &mut self.blocks[bi];
+                        let at = block.insts.len() - 1;
+                        block.insts.insert(
+                            at,
+                            Inst::ConstBool {
+                                dst: val,
+                                val: carry == Carry::Yes,
+                            },
+                        );
+                        val
+                    }
+                };
+                match self.blocks[bi].insts.last_mut() {
+                    Some(Inst::Jump { args, .. }) => args.push(arg),
+                    Some(Inst::Branch { then_, else_, .. }) => {
+                        let first = then_.0 == head;
+                        let edge = if first && side == 0 { then_ } else { else_ };
+                        edge.1.push(arg);
+                    }
+                    _ => unreachable!("only a jump or branch targets a block"),
+                }
+            }
+        }
+        carried
     }
 
     // Not set by the runtime compare: only the inline one proves two fixnums.
@@ -6197,6 +6323,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             || node.as_forwarding_super_node().is_some()
             || node.as_case_match_node().is_some()
             || node.as_match_required_node().is_some()
+            || node.as_index_or_write_node().is_some()
         {
             return Some(At {
                 offset: node.location().start(),
@@ -6720,6 +6847,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.ivar_set(node, v, &Ty::Int);
             return v;
         }
+        if let Some(w) = node.as_instance_variable_or_write_node() {
+            let table = self.table;
+            let OrWriteTys {
+                read: read_ty,
+                slot,
+            } = &table.or_writes[&NodeId::of(node)];
+            let read = self.ivar_get_as(node, read_ty);
+            return self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
+                cx.ivar_set(node, Some(v), slot);
+            });
+        }
+        if let Some(w) = node.as_index_or_write_node() {
+            return self.index_or_write(node, &w);
+        }
         if node.as_self_node().is_some() {
             return self.self_val;
         }
@@ -6765,12 +6906,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(n) = node.as_while_node() {
             self.nil_lifted(node);
-            self.loop_(&n.predicate(), n.statements(), true);
+            self.loop_(&n.predicate(), n.statements(), true, n.is_begin_modifier());
             return None;
         }
         if let Some(n) = node.as_until_node() {
             self.nil_lifted(node);
-            self.loop_(&n.predicate(), n.statements(), false);
+            self.loop_(&n.predicate(), n.statements(), false, n.is_begin_modifier());
             return None;
         }
         if let Some(begin) = node.as_begin_node() {
@@ -8066,6 +8207,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.hash_op(kv, out, method, overload, operands, nil)
     }
 
+    fn hash_find(&mut self, k: &Ty, hash: Value, key: Value) -> (Value, Value, Value, RuntimeFn) {
+        let key = self.key_word(key, k);
+        let (find, error) = match k.repr() {
+            Repr::Ptr if *k == Ty::String => (RuntimeFn::HashFindStr, RuntimeFn::KeyErrorObj),
+            Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
+            _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
+        };
+        let index = self.value(Repr::I64, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: find,
+            args: smallvec![hash, key],
+        });
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let found = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Ge,
+            a: index,
+            b: zero,
+        });
+        (index, found, key, error)
+    }
+
+    fn hash_value_at(&mut self, hash: Value, index: Value, v: &Ty) -> Value {
+        let entry = self.value(Repr::Raw, |dst| Inst::HashEntry { dst, hash, index });
+        self.value(v.repr(), |dst| Inst::EntryGet {
+            dst,
+            entry,
+            word: 1,
+        })
+    }
+
     fn hash_op(
         &mut self,
         (k, v): &(Ty, Ty),
@@ -8110,36 +8282,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             _ => {}
         }
-        let key = self.key_word(operands[1], k);
-        let (find, error) = match k.repr() {
-            Repr::Ptr if *k == Ty::String => (RuntimeFn::HashFindStr, RuntimeFn::KeyErrorObj),
-            Repr::Ptr => (RuntimeFn::HashFindObj, RuntimeFn::KeyErrorObj),
-            _ => (RuntimeFn::HashFind, RuntimeFn::KeyError),
-        };
-        let index = self.value(Repr::I64, |dst| Inst::CallRuntime {
-            dst: Some(dst),
-            func: find,
-            args: smallvec![hash, key],
-        });
-        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-        let found = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Ge,
-            a: index,
-            b: zero,
-        });
+        let (index, found, key, error) = self.hash_find(k, hash, operands[1]);
         if method == MethodId::HASH_KEY_P {
             return Some(found);
         }
         let (t, e) = self.split(found);
         let before = self.vars.clone();
         self.cur = t;
-        let entry = self.value(Repr::Raw, |dst| Inst::HashEntry { dst, hash, index });
-        let x = self.value(v.repr(), |dst| Inst::EntryGet {
-            dst,
-            entry,
-            word: 1,
-        });
+        let x = self.hash_value_at(hash, index, v);
         if method == MethodId::HASH_DELETE {
             self.push(Inst::CallRuntime {
                 dst: None,
@@ -8288,7 +8438,39 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    fn array_copy(&mut self, node: &Node<'pr>, arr: Value) -> Value {
+        let Ty::Array(elem) = self.ty(node) else {
+            unreachable!("checked Array copy")
+        };
+        let kind = elem.array_elem_kind().expect("checked storable");
+        let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(kind),
+        });
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArraySlice,
+            args: smallvec![arr, zero, len, kind],
+        })
+    }
+
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
+        if let Some(splat) = array
+            .elements()
+            .iter()
+            .next()
+            .and_then(|e| e.as_splat_node())
+        {
+            let source = splat.expression().expect("checked splat operand");
+            if matches!(self.used_ty(&source), Ty::Range(_)) {
+                let parts = self.range_parts(&source);
+                return self.range_call(MethodId::RANGE_TO_A, parts, &[]);
+            }
+            let arr = self.expr(&source).expect("checked Array");
+            return self.array_copy(node, arr);
+        }
         let elem = match self.ty(node) {
             Ty::Array(elem) => elem,
             ty @ Ty::Tuple(_) => {
@@ -8818,9 +9000,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
+        self.ivar_get_as(node, self.ty(node))
+    }
+
+    fn ivar_get_as(&mut self, node: &Node<'pr>, ty: &Ty) -> Option<Value> {
         let offset = *self.table.ivars.get(&NodeId::of(node))?;
         let obj = self.self_val.expect("checked ivar inside a class");
-        let v = self.slot_value(self.ty(node), |dst| Inst::IvarGet { dst, obj, offset });
+        let v = self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
         self.know_ivar(self.self_class, offset, v);
         Some(v)
     }
@@ -9155,24 +9341,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return Some(operands[0]);
             }
-            MethodId::ARRAY_DUP => {
-                let arr = operands[0];
-                let Ty::Array(elem) = self.ty(node) else {
-                    unreachable!("checked Array receiver")
-                };
-                let kind = elem.array_elem_kind().expect("checked storable");
-                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
-                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
-                    dst,
-                    val: i64::from(kind),
-                });
-                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
-                    dst: Some(dst),
-                    func: RuntimeFn::ArraySlice,
-                    args: smallvec![arr, zero, len, kind],
-                }));
-            }
+            MethodId::ARRAY_DUP => return Some(self.array_copy(node, operands[0])),
             MethodId::ARRAY_SIZE | MethodId::ARRAY_EMPTY => {
                 let arr = operands[0];
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
@@ -11401,22 +11570,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_AT => {
                 let i = operands[1];
                 reported = Some(i);
-                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-                let neg = self.value(Repr::I8, |dst| Inst::ICmp {
-                    dst,
-                    op: CmpOp::Lt,
-                    a: i,
-                    b: zero,
-                });
-                let (t, e) = self.split(neg);
-                let before = self.vars.clone();
-                self.cur = t;
-                let back = self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: len });
-                let from_end = self.arm(Some(back), before);
-                self.cur = e;
-                let from_start = self.arm(Some(i), Vec::new());
-                self.join([from_end, from_start], Some(Repr::I64))
-                    .expect("both arms are live")
+                self.wrap_negative_index(i, len)
             }
             MethodId::ARRAY_FIRST | MethodId::ARRAY_SHIFT => {
                 self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 })
@@ -11437,6 +11591,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             _ => Take::No,
         };
         self.get_or_nil([arr, len, index, reported], elem, opt, take)
+    }
+
+    fn wrap_negative_index(&mut self, i: Value, len: Value) -> Value {
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        let neg = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Lt,
+            a: i,
+            b: zero,
+        });
+        let (t, e) = self.split(neg);
+        let before = self.vars.clone();
+        self.cur = t;
+        let back = self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: len });
+        let from_end = self.arm(Some(back), before);
+        self.cur = e;
+        let from_start = self.arm(Some(i), Vec::new());
+        self.join([from_end, from_start], Some(Repr::I64))
+            .expect("both arms are live")
     }
 
     // Not two signed checks: a negative index is a huge unsigned one.
@@ -12040,6 +12213,117 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let v = self.coerce(v, &inner, joined);
         let lhs = self.arm(v, Vec::new());
         self.join([rhs, lhs], joined.value_repr())
+    }
+
+    // Not lowered as `x || (x = v)`: the store takes `v` as the slot holds
+    // it, while the result takes it as the `||=` gives it.
+    fn or_write(
+        &mut self,
+        node: &Node<'pr>,
+        read: Option<Value>,
+        (read_ty, slot): (&'a Ty, &'a Ty),
+        value: &Node<'pr>,
+        store: impl FnOnce(&mut Self, Value),
+    ) -> Option<Value> {
+        let read = read.expect("checked readable target");
+        let truthy = if *read_ty == Ty::Bool {
+            read
+        } else {
+            self.value(Repr::I8, |dst| Inst::Test {
+                dst,
+                val: read,
+                test: Test::Truthy,
+            })
+        };
+        self.or_branch(node, truthy, slot, value, store, |cx, result| {
+            let inner = check::without_nil(read_ty);
+            let x = match inner == *read_ty {
+                true => Some(read),
+                false => cx.unbox(Some(read), read_ty, &inner),
+            };
+            cx.coerce(x, &inner, result)
+        })
+    }
+
+    fn or_branch(
+        &mut self,
+        node: &Node<'pr>,
+        truthy: Value,
+        slot: &Ty,
+        value: &Node<'pr>,
+        store: impl FnOnce(&mut Self, Value),
+        hit: impl FnOnce(&mut Self, &Ty) -> Option<Value>,
+    ) -> Option<Value> {
+        let result = self.ty(node);
+        let (t, e) = self.split(truthy);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.cur = e;
+        let v = self.expr(value);
+        let vt = self.final_ty(value);
+        let stored = self.coerce(v, vt, slot).expect("checked stored value");
+        store(self, stored);
+        let r = self.coerce(v, vt, result);
+        let rhs = self.arm(r, before);
+        self.cur = t;
+        self.live = live;
+        let x = hit(self, result);
+        let lhs = self.arm(x, Vec::new());
+        self.join([rhs, lhs], result.value_repr())
+    }
+
+    fn index_or_write(
+        &mut self,
+        node: &Node<'pr>,
+        w: &ruby_prism::IndexOrWriteNode<'pr>,
+    ) -> Option<Value> {
+        let recv_node = w.receiver().expect("checked receiver");
+        let index = (w.arguments().and_then(|a| a.arguments().first())).expect("checked index");
+        let recv = self.expr(&recv_node).expect("checked container");
+        let key = self.expr(&index).expect("checked index with a value");
+        let table = self.table;
+        let OrWriteTys {
+            read: read_ty,
+            slot,
+        } = &table.or_writes[&NodeId::of(node)];
+        match self.used_ty(&recv_node) {
+            Ty::Array(elem) => {
+                let key = match self.f.repr(key) {
+                    Repr::Tagged => self.int_raw(key),
+                    _ => key,
+                };
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: recv });
+                let at = self.wrap_negative_index(key, len);
+                let read = self.get_or_nil([recv, len, at, key], elem, read_ty, Take::No);
+                self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
+                    let v = cx.slot_word(v, elem);
+                    cx.array_store(recv, key, v, true);
+                })
+            }
+            Ty::Hash(kv) if !slot.has_nil() && *slot != Ty::Bool => {
+                // Not a read of the stored word: a found value cannot be nil or false.
+                let (index, found, ..) = self.hash_find(&kv.0, recv, key);
+                self.or_branch(
+                    node,
+                    found,
+                    slot,
+                    &w.value(),
+                    |cx, v| {
+                        cx.hash_store(recv, (&kv.0, &kv.1), key, v);
+                    },
+                    |cx, result| {
+                        let x = cx.hash_value_at(recv, index, &kv.1);
+                        cx.coerce_slot(Some(x), &kv.1, result)
+                    },
+                )
+            }
+            Ty::Hash(kv) => {
+                let read = self.hash_op(kv, read_ty, MethodId::HASH_AT, 0, &[recv, key], None);
+                self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
+                    cx.hash_store(recv, (&kv.0, &kv.1), key, v);
+                })
+            }
+            _ => unreachable!("checked Array or Hash receiver"),
+        }
     }
 
     fn logical(&mut self, left: &Node<'pr>, right: &Node<'pr>, and: bool) -> Value {
@@ -13229,7 +13513,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         v
     }
 
-    fn loop_(&mut self, predicate: &Node<'pr>, body: Option<StatementsNode<'pr>>, while_: bool) {
+    // Not a copy of the body before the loop: `begin ... end while c` tests
+    // `c` after the body, as the loop's stop, so the body is lowered once.
+    fn loop_(
+        &mut self,
+        predicate: &Node<'pr>,
+        body: Option<StatementsNode<'pr>>,
+        while_: bool,
+        test_after: bool,
+    ) {
         let mut assigned = Assigned(FxHashSet::default(), false, self.blk());
         assigned.visit(predicate);
         if let Some(b) = &body {
@@ -13246,6 +13538,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             &assigned,
             None,
             |cx, _| {
+                if test_after {
+                    let (body, exit) = (cx.f.new_block(), cx.f.new_block());
+                    cx.push(Inst::Jump {
+                        target: body,
+                        args: SmallVec::new(),
+                    });
+                    return (body, exit);
+                }
                 let c = cx.cond(predicate);
                 let (t, e) = cx.split(c);
                 if while_ { (t, e) } else { (e, t) }
@@ -13259,7 +13559,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 let v = cx.statements(body);
                 cx.close_body(v);
-                (None, None)
+                if !test_after || !cx.live {
+                    return (None, None);
+                }
+                let c = cx.cond(predicate);
+                let stop = if while_ {
+                    cx.value(Repr::I8, |dst| Inst::BNot { dst, a: c })
+                } else {
+                    c
+                };
+                (None, Some(stop))
             },
         );
         self.close_sink(None, None);

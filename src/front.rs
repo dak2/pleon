@@ -924,11 +924,22 @@ impl<'u> Validator<'_, 'u> {
                 }
             }
         } else if let Some(array) = node.as_array_node() {
-            if array.is_contains_splat() {
-                return self.error(node, "splats in array literals are not supported yet");
+            let lone = array.elements().len() == 1
+                && array
+                    .elements()
+                    .iter()
+                    .all(|e| e.as_splat_node().is_some_and(|s| s.expression().is_some()));
+            if array.is_contains_splat() && !lone {
+                return self.error(
+                    node,
+                    "a splat in an array literal must be its only element yet",
+                );
             }
             for e in &array.elements() {
-                self.expr(&e);
+                match e.as_splat_node().and_then(|s| s.expression()) {
+                    Some(inner) => self.expr(&inner),
+                    None => self.expr(&e),
+                }
             }
         } else if let Some(hash) = node.as_hash_node() {
             for e in &hash.elements() {
@@ -975,24 +986,29 @@ impl<'u> Validator<'_, 'u> {
             }
             self.operator_write(node, w.binary_operator().as_slice(), &w.value());
         } else if let Some(w) = node.as_index_operator_write_node() {
-            let args = w.arguments().map(|a| a.arguments());
-            let one = args.as_ref().is_some_and(|a| a.len() == 1)
-                && args.iter().flat_map(NodeList::iter).all(|a| {
-                    a.as_splat_node().is_none()
-                        && a.as_keyword_hash_node().is_none()
-                        && a.as_block_argument_node().is_none()
-                });
-            if w.is_safe_navigation() || w.block().is_some() || !one {
-                return self.error(node, "`[]` with an operator takes exactly one index");
+            let index = IndexWrite {
+                receiver: w.receiver(),
+                args: w.arguments(),
+                block: w.block(),
+                safe: w.is_safe_navigation(),
+            };
+            if self.index_write(node, index) {
+                self.operator_write(node, w.binary_operator().as_slice(), &w.value());
             }
-            match w.receiver() {
-                Some(r) => self.expr(&r),
-                None => return self.error(node, "`[]` needs a receiver"),
+        } else if let Some(w) = node.as_index_or_write_node() {
+            let index = IndexWrite {
+                receiver: w.receiver(),
+                args: w.arguments(),
+                block: w.block(),
+                safe: w.is_safe_navigation(),
+            };
+            if self.index_write(node, index) {
+                self.expr(&w.value());
             }
-            for a in args.iter().flat_map(NodeList::iter) {
-                self.expr(&a);
+        } else if let Some(w) = node.as_instance_variable_or_write_node() {
+            if self.in_method(node, IVAR_OUTSIDE) {
+                self.expr(&w.value());
             }
-            self.operator_write(node, w.binary_operator().as_slice(), &w.value());
         } else if node.as_instance_variable_read_node().is_some() {
             self.in_method(node, IVAR_OUTSIDE);
         } else if let Some(w) = node.as_instance_variable_write_node() {
@@ -1064,9 +1080,9 @@ impl<'u> Validator<'_, 'u> {
             self.statements(n.statements());
             self.statements(n.else_clause().and_then(|e| e.statements()));
         } else if let Some(n) = node.as_while_node() {
-            self.loop_(node, n.is_begin_modifier(), &n.predicate(), n.statements());
+            self.loop_(&n.predicate(), n.statements());
         } else if let Some(n) = node.as_until_node() {
-            self.loop_(node, n.is_begin_modifier(), &n.predicate(), n.statements());
+            self.loop_(&n.predicate(), n.statements());
         } else if let Some(begin) = node.as_begin_node() {
             self.begin(&begin);
         } else if let Some(n) = node.as_rescue_modifier_node() {
@@ -1250,6 +1266,40 @@ impl<'u> Validator<'_, 'u> {
         ok
     }
 
+    fn index_write(
+        &mut self,
+        node: &Node<'_>,
+        IndexWrite {
+            receiver,
+            args,
+            block,
+            safe,
+        }: IndexWrite<'_>,
+    ) -> bool {
+        let args = args.map(|a| a.arguments());
+        let one = args.as_ref().is_some_and(|a| a.len() == 1)
+            && args.iter().flat_map(NodeList::iter).all(|a| {
+                a.as_splat_node().is_none()
+                    && a.as_keyword_hash_node().is_none()
+                    && a.as_block_argument_node().is_none()
+            });
+        if safe || block.is_some() || !one {
+            self.error(node, "`[]` with an operator takes exactly one index");
+            return false;
+        }
+        match receiver {
+            Some(r) => self.expr(&r),
+            None => {
+                self.error(node, "`[]` needs a receiver");
+                return false;
+            }
+        }
+        for a in args.iter().flat_map(NodeList::iter) {
+            self.expr(&a);
+        }
+        true
+    }
+
     fn operator_write(&mut self, node: &Node<'_>, op: &[u8], value: &Node<'_>) {
         let op = String::from_utf8_lossy(op);
         if check::arity(&op) == Some((true, 1)) {
@@ -1259,16 +1309,7 @@ impl<'u> Validator<'_, 'u> {
         }
     }
 
-    fn loop_(
-        &mut self,
-        node: &Node<'_>,
-        begin_modifier: bool,
-        predicate: &Node<'_>,
-        body: Option<StatementsNode<'_>>,
-    ) {
-        if begin_modifier {
-            return self.error(node, "unsupported syntax: `begin ... end while`");
-        }
+    fn loop_(&mut self, predicate: &Node<'_>, body: Option<StatementsNode<'_>>) {
         self.expr(predicate);
         let outer = std::mem::replace(&mut self.jump, Jump::Loop);
         self.statements(body);
@@ -1315,7 +1356,13 @@ impl<'u> Validator<'_, 'u> {
             }
             return;
         }
-        if let Some(c) = forbidden_call(&name) {
+        // Not on any receiver: `ROM.load` is a user's method, only Kernel's loads code.
+        if let Some(c) = forbidden_call(&name).filter(|&c| {
+            c != Constraint::NoRuntimeLoading
+                || call
+                    .receiver()
+                    .is_none_or(|r| constant_path(&r).is_some_and(|(_, p)| p == "Kernel"))
+        }) {
             return self.error_at(&at, format!("{}: `{name}` is not allowed", c.code()));
         }
         if receiver_less(call) && name == "require_relative" {
@@ -2232,6 +2279,13 @@ impl Constraint {
             Constraint::ReadOnlyReflection => "C6",
         }
     }
+}
+
+struct IndexWrite<'pr> {
+    receiver: Option<Node<'pr>>,
+    args: Option<ruby_prism::ArgumentsNode<'pr>>,
+    block: Option<ruby_prism::BlockArgumentNode<'pr>>,
+    safe: bool,
 }
 
 pub fn forbidden_call(name: &str) -> Option<Constraint> {

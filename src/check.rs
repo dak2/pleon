@@ -987,6 +987,12 @@ pub struct UnitTable {
 
 pub type Lifted = (Rc<[u8]>, Ty);
 
+#[derive(Debug)]
+pub struct OrWriteTys {
+    pub read: Ty,
+    pub slot: Ty,
+}
+
 #[derive(Debug, Default)]
 pub struct TypeTable {
     pub node_types: FxHashMap<NodeId, Ty>,
@@ -1057,6 +1063,7 @@ pub struct TypeTable {
     pub argv_reads: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
+    pub or_writes: FxHashMap<NodeId, OrWriteTys>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -3646,6 +3653,23 @@ impl<'a, 'u> Checker<'a, 'u> {
             let name = w.name().as_slice();
             self.ivar(node, name)?;
             self.operator_write(node, name, w.binary_operator().as_slice(), w.value())?
+        } else if let Some(w) = node.as_instance_variable_or_write_node() {
+            let name = w.name().as_slice();
+            self.read(node, name)?;
+            self.ivar(node, name)?;
+            let c = self.class.expect("validated ivar is in a class");
+            let declared = self
+                .env
+                .class(c)
+                .ivar(name)
+                .expect("checked ivar")
+                .ty
+                .clone();
+            let ty = self.or_write(node, &declared, &declared, &w.value())?;
+            self.assign(node, name, Some(declared))?;
+            ty
+        } else if let Some(w) = node.as_index_or_write_node() {
+            self.index_or_write(node, &w)?
         } else if node.as_self_node().is_some() {
             self.initialized(node, Use::SelfRef)?;
             let c = self.class.expect("validated `self` is in a class");
@@ -3722,9 +3746,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             });
             ty.filter(|_| ok)?
         } else if let Some(n) = node.as_while_node() {
-            self.loop_(&n.predicate(), n.statements(), false)?
+            self.loop_(&n.predicate(), n.statements(), false, n.is_begin_modifier())?
         } else if let Some(n) = node.as_until_node() {
-            self.loop_(&n.predicate(), n.statements(), true)?
+            self.loop_(&n.predicate(), n.statements(), true, n.is_begin_modifier())?
         } else if let Some(begin) = node.as_begin_node() {
             self.begin_(node, &begin, used, want)?
         } else if let Some(n) = node.as_rescue_modifier_node() {
@@ -4206,6 +4230,81 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         }
         Some(result)
+    }
+
+    // Not `x || (x = v)` typed as written: the store must hold `slot`
+    // whatever `x` was narrowed to, and the value is the truthy read or `v`.
+    fn or_write(&mut self, node: &Node<'_>, read: &Ty, slot: &Ty, value: &Node<'_>) -> Option<Ty> {
+        let falsy = read.has_nil() || read.members().contains(&Ty::Bool);
+        if !falsy {
+            let msg = format!(
+                "`||=` needs a target that can be nil or false, got {}",
+                self.env.ruby_name(read)
+            );
+            return self.error(node, msg);
+        }
+        let truthy = without_nil(read);
+        let vt = match needs_want(value) {
+            true => self.expr_want(value, &without_nil(slot))?,
+            false => self.expr(value, true)?,
+        };
+        if !self.env.fits(&vt, slot) {
+            let msg = format!(
+                "`||=` stores {} where {} is held",
+                self.env.ruby_name(&vt),
+                self.env.ruby_name(slot)
+            );
+            return self.error(value, msg);
+        }
+        let ty = self.env.union([truthy, vt]);
+        if ty.untaggable() {
+            let msg = format!(
+                "`||=` would give {}, which is not supported",
+                self.env.ruby_name(&ty)
+            );
+            return self.error(node, msg);
+        }
+        record(
+            &mut self.checked.table.or_writes,
+            node,
+            OrWriteTys {
+                read: read.clone(),
+                slot: slot.clone(),
+            },
+        );
+        Some(ty)
+    }
+
+    fn index_or_write(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::IndexOrWriteNode<'_>,
+    ) -> Option<Ty> {
+        let recv = w.receiver().expect("validated receiver");
+        let index = (w.arguments().and_then(|a| a.arguments().first())).expect("validated index");
+        let recv_ty = self.expr(&recv, true)?;
+        let (index_ty, slot) = match &recv_ty {
+            Ty::Array(e) if e.has_nil() => (Ty::Int, (**e).clone()),
+            Ty::Hash(kv) if kv.1 != Ty::Float => (kv.0.clone(), kv.1.clone()),
+            t => {
+                let msg = format!(
+                    "`[]` with `||=` needs an Array with nilable elements or a Hash, got {}",
+                    self.env.ruby_name(t)
+                );
+                return self.error(node, msg);
+            }
+        };
+        let got = self.expr_want(&index, &index_ty)?;
+        if got != index_ty {
+            let msg = format!(
+                "the index must be {}, got {}",
+                self.env.ruby_name(&index_ty),
+                self.env.ruby_name(&got)
+            );
+            return self.error(&index, msg);
+        }
+        let read = self.env.union([slot.clone(), Ty::Nil]);
+        self.or_write(node, &read, &slot, &w.value())
     }
 
     fn new_(&mut self, node: &Node<'_>, class: &[u8], args: &[Node<'_>]) -> Option<Ty> {
@@ -7298,6 +7397,39 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    // Not a general splat: `[*a]` alone copies an Array or a Range, which
+    // is all the element types allow without a union.
+    fn splat_copy(&mut self, node: &Node<'_>, splat: &ruby_prism::SplatNode<'_>) -> Option<Ty> {
+        let source = splat.expression().expect("validated splat operand");
+        let ty = self.expr(&source, true)?;
+        let method = match &ty {
+            Ty::Array(_) => MethodId::ARRAY_DUP,
+            Ty::Range(_) => MethodId::RANGE_TO_A,
+            t => {
+                let on = self.env.ruby_name(t);
+                return self.error(
+                    &source,
+                    format!("`*` in an array literal takes an Array or a Range, got {on}"),
+                );
+            }
+        };
+        let ret = match &ty {
+            Ty::Range(e) => Ty::Array(e.clone()),
+            t => t.clone(),
+        };
+        let resolution = Resolution {
+            method,
+            overload: 0,
+            sig: Arc::new(FnSig {
+                params: vec![],
+                ret: ret.clone(),
+            }),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ret)
+    }
+
     fn array(
         &mut self,
         node: &Node<'_>,
@@ -7305,6 +7437,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         want: Option<&Ty>,
     ) -> Option<Ty> {
         let elements: SmallVec<[Node<'_>; 4]> = array.elements().iter().collect();
+        if let Some(splat) = elements.first().and_then(|e| e.as_splat_node()) {
+            return self.splat_copy(node, &splat);
+        }
         if let Some(Ty::Tuple(_)) = want {
             return self.tuple_of(node, &elements, want);
         }
@@ -9433,11 +9568,15 @@ impl<'a, 'u> Checker<'a, 'u> {
         predicate: &Node<'_>,
         body: Option<StatementsNode<'_>>,
         until: bool,
+        test_after: bool,
     ) -> Option<Ty> {
         // Not narrowed at the head: a later iteration sees the body's writes.
         self.forget_writes(predicate);
         if let Some(b) = &body {
             self.forget_writes(&b.as_node());
+        }
+        if test_after {
+            return self.test_after_loop(predicate, body, until);
         }
         let facts = self.condition(predicate, false);
         // Not a fixed point: types never change and the body only adds
@@ -9454,6 +9593,38 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.restore(entry);
         self.reachable = reachable;
         // Not applied after a `break`: it leaves with the body's facts.
+        if let (Some((t, e)), Some(j)) = (&facts, &jumps) {
+            if j.breaks.is_empty() {
+                self.apply(if until { t } else { e });
+            }
+        }
+        facts.map(|_| Ty::Nil)
+    }
+
+    // Not always tested with the body's locals defined: a `next` can skip
+    // the writes before the test, and a `break` leaves before the test.
+    fn test_after_loop(
+        &mut self,
+        predicate: &Node<'_>,
+        body: Option<StatementsNode<'_>>,
+        until: bool,
+    ) -> Option<Ty> {
+        let (entry, reachable) = (self.snapshot(), self.reachable);
+        let narrow = self.locals.narrow.clone();
+        self.jumps.push(Jumps::default());
+        self.statements(body, false, None);
+        let jumps = self.jumps.pop();
+        self.locals.narrow = narrow;
+        let skippable = jumps.as_ref().is_some_and(|j| !j.nexts.is_empty());
+        let escapes = jumps.as_ref().is_some_and(|j| !j.breaks.is_empty());
+        self.reachable = reachable;
+        if skippable {
+            self.restore(entry.clone());
+        }
+        let facts = self.condition(predicate, false);
+        if escapes {
+            self.restore(entry);
+        }
         if let (Some((t, e)), Some(j)) = (&facts, &jumps) {
             if j.breaks.is_empty() {
                 self.apply(if until { t } else { e });
@@ -9756,6 +9927,14 @@ impl<'pr> Visit<'pr> for Captures {
     ) {
         self.use_self();
         ruby_prism::visit_instance_variable_operator_write_node(self, node);
+    }
+
+    fn visit_instance_variable_or_write_node(
+        &mut self,
+        node: &ruby_prism::InstanceVariableOrWriteNode<'pr>,
+    ) {
+        self.use_self();
+        ruby_prism::visit_instance_variable_or_write_node(self, node);
     }
 
     fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {

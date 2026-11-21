@@ -1,0 +1,4 @@
+tests/diagnostics/or_write.rb:6:14: error: `||=` needs a target that can be nil or false, got Integer
+tests/diagnostics/or_write.rb:10:1: error: `[]` with `||=` needs an Array with nilable elements or a Hash, got Array[Integer]
+tests/diagnostics/or_write.rb:12:1: error: `[]` with `||=` needs an Array with nilable elements or a Hash, got Hash[String, Float]
+tests/diagnostics/or_write.rb:14:14: error: `||=` stores Integer where String is held
