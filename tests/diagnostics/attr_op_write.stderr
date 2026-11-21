@@ -1,0 +1,2 @@
+tests/diagnostics/attr_op_write.rb:14:1: error: `.n op=` needs an `attr_accessor` of a class, got AttrOpBox
+tests/diagnostics/attr_op_write.rb:16:1: error: `.size op=` needs an `attr_accessor` of a class, got String

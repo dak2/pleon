@@ -1,0 +1,1 @@
+tests/diagnostics/attr_op_write_override.rb:14:1: error: `.n op=` needs an accessor no other class redefines

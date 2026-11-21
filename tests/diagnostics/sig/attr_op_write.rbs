@@ -1,0 +1,6 @@
+class AttrOpBox
+  @n: Integer
+  def initialize: () -> void
+  def n: () -> Integer
+  def n=: (Integer v) -> Integer
+end

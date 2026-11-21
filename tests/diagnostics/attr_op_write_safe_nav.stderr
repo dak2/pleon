@@ -1,0 +1,1 @@
+tests/diagnostics/attr_op_write_safe_nav.rb:10:1: error: `.x op=` needs a receiver and no `&.` yet
