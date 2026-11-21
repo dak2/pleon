@@ -403,7 +403,7 @@ impl RuntimeFn {
             RuntimeFn::StrAt => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::FloatToS => sig(&[F64], Some(Ptr)),
             RuntimeFn::IntFloatCmp => sig(&[I64, F64], Some(I64)).effects(Effects::Pure),
-            RuntimeFn::StrBufPushFloat => sig(&[Raw, F64], None),
+            RuntimeFn::StrBufPushFloat => sig(&[Raw, F64], None).effects(Effects::BufWrite),
             RuntimeFn::PutsI64 => sig(&[I64], None).effects(Effects::Output),
             RuntimeFn::BoxFloat => sig(&[F64], Some(Ptr)),
             RuntimeFn::StepError => sig(&[I64], None).raises(),
@@ -414,12 +414,13 @@ impl RuntimeFn {
             RuntimeFn::SymToS => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::StrLength => sig(&[Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::ArrayGrow => sig(&[Ptr], Some(Raw)),
+            // Not `captures(none)` on the builder: it is kept in the runtime's spare slot.
             RuntimeFn::StrBufFinish => sig(&[Raw], Some(Ptr)),
-            RuntimeFn::StrBufPushStr => sig(&[Raw, Ptr], None),
+            RuntimeFn::StrBufPushStr => sig(&[Raw, Ptr], None).effects(Effects::BufWrite),
             RuntimeFn::StrConcat => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::StrEq => sig(&[Ptr, Ptr], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::IntToS => sig(&[I64], Some(Ptr)),
-            RuntimeFn::StrBufNew => sig(&[I64], Some(Raw)),
+            RuntimeFn::StrBufNew => sig(&[I64], Some(Raw)).effects(Effects::Output),
             RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity | RuntimeFn::HashNew => {
                 sig(&[I64, I64], Some(Ptr))
             }
@@ -469,7 +470,7 @@ impl RuntimeFn {
             RuntimeFn::IntToSTagged => sig(&[Tagged], Some(Ptr)),
             RuntimeFn::PutsIntTagged => sig(&[Tagged], None).effects(Effects::Output),
             RuntimeFn::PrintIntTagged => sig(&[Tagged], None).effects(Effects::Output),
-            RuntimeFn::StrBufPushIntTagged => sig(&[Raw, Tagged], None),
+            RuntimeFn::StrBufPushIntTagged => sig(&[Raw, Tagged], None).effects(Effects::BufWrite),
             RuntimeFn::IntDiv => sig(&[Tagged, Tagged], Some(Tagged)),
             RuntimeFn::IntMod => sig(&[Tagged, Tagged], Some(Tagged)),
             RuntimeFn::IntPow => sig(&[Tagged, Tagged], Some(Tagged)).site(),
@@ -845,6 +846,7 @@ pub enum Effects {
     ArgWrite,
     Output,
     OutputStr,
+    BufWrite,
     Any,
 }
 

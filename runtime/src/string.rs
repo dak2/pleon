@@ -48,7 +48,7 @@ pub(crate) unsafe fn eq(a: *const RString, b: *const RString) -> bool {
 }
 
 pub(crate) fn new_as(parts: &[&[u8]], pins: &[*const Header], encoding: u32) -> *mut RString {
-    let s = RString::new(parts, pins);
+    let s = RString::new_known(parts, pins, encoding & FLAG_ASCII != 0);
     unsafe { (*s).header.flags |= encoding & FLAG_BINARY };
     s
 }
