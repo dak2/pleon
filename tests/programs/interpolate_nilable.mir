@@ -1,0 +1,501 @@
+fn main {
+b0:
+  v0 = const "a"
+  v1 = call.runtime str_lit(v0)
+  v2 = const "b"
+  v3 = call.runtime str_lit(v2)
+  v4 = const 2
+  v5 = const 2
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 1
+  v8 = retag v7 fixnum
+  v9 = const 0
+  v10 = array.len v6
+  v11 = const 0
+  v12 = icmp.slt v9, v11
+  jump b2
+b1:
+  v13 = iadd.nsw v9, v10
+  jump b3(v13)
+b2:
+  jump b3(v9)
+b3(v14: I64):
+  v15 = icmp.ult v14, v10
+  br v15, b4, b5
+b4:
+  v16 = array.get v6, v14
+  v17 = is.hole v16
+  br v17, b6, b7
+b5:
+  v19 = const nil
+  jump b8(v19)
+b6:
+  v18 = const nil
+  jump b8(v18)
+b7:
+  jump b8(v16)
+b8(v20: Ptr):
+  v21 = const 11
+  v22 = retag v21 fixnum
+  v23 = const 5
+  v24 = array.len v6
+  v25 = const 0
+  v26 = icmp.slt v23, v25
+  jump b10
+b9:
+  v27 = iadd.nsw v23, v24
+  jump b11(v27)
+b10:
+  jump b11(v23)
+b11(v28: I64):
+  v29 = icmp.ult v28, v24
+  br v29, b12, b13
+b12:
+  v30 = array.get v6, v28
+  v31 = is.hole v30
+  br v31, b14, b15
+b13:
+  v33 = const nil
+  jump b16(v33)
+b14:
+  v32 = const nil
+  jump b16(v32)
+b15:
+  jump b16(v30)
+b16(v34: Ptr):
+  v35 = const "x"
+  v36 = const "y"
+  v37 = const 2
+  v38 = call.runtime strbuf_new(v37)
+  call.runtime strbuf_push_str(v38, v35)
+  v39 = isnil v20
+  br v39, b17, b18
+b17:
+  jump b19
+b18:
+  call.runtime strbuf_push_str(v38, v20)
+  jump b19
+b19:
+  call.runtime strbuf_push_str(v38, v36)
+  v40 = call.runtime strbuf_finish(v38)
+  call.runtime puts_str(v40)
+  v41 = const "x"
+  v42 = const "y"
+  v43 = const 2
+  v44 = call.runtime strbuf_new(v43)
+  call.runtime strbuf_push_str(v44, v41)
+  v45 = isnil v34
+  br v45, b20, b21
+b20:
+  jump b22
+b21:
+  call.runtime strbuf_push_str(v44, v34)
+  jump b22
+b22:
+  call.runtime strbuf_push_str(v44, v42)
+  v46 = call.runtime strbuf_finish(v44)
+  call.runtime puts_str(v46)
+  v47 = isnil v34
+  br v47, b23, b24
+b23:
+  v48 = const ""
+  v49 = call.runtime str_lit(v48)
+  jump b25(v49)
+b24:
+  v50 = call.runtime str_dup(v34)
+  jump b25(v50)
+b25(v51: Ptr):
+  call.runtime puts_str(v51)
+  v52 = const 3
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = array.len v6
+  v56 = const 0
+  v57 = icmp.slt v54, v56
+  jump b27
+b26:
+  v58 = iadd.nsw v54, v55
+  jump b28(v58)
+b27:
+  jump b28(v54)
+b28(v59: I64):
+  v60 = icmp.ult v59, v55
+  br v60, b29, b30
+b29:
+  v61 = array.get v6, v59
+  v62 = is.hole v61
+  br v62, b31, b32
+b30:
+  v64 = const nil
+  jump b33(v64)
+b31:
+  v63 = const nil
+  jump b33(v63)
+b32:
+  jump b33(v61)
+b33(v65: Ptr):
+  v66 = isnil v65
+  br v66, b34, b35
+b34:
+  v67 = const ""
+  v68 = call.runtime str_lit(v67)
+  jump b36(v68)
+b35:
+  v69 = call.runtime str_dup(v65)
+  jump b36(v69)
+b36(v70: Ptr):
+  v71 = call.runtime str_frozen(v70)
+  call.runtime puts_bool(v71)
+  v72 = truthy v34
+  br v72, b37, b38
+b37:
+  v73 = const "never "
+  v74 = const 6
+  v75 = call.runtime strbuf_new(v74)
+  call.runtime strbuf_push_str(v75, v73)
+  call.runtime strbuf_push_str(v75, v34)
+  v76 = call.runtime strbuf_finish(v75)
+  call.runtime puts_str(v76)
+  jump b42
+b38:
+  v77 = const "none "
+  v78 = const "!"
+  v79 = const 6
+  v80 = call.runtime strbuf_new(v79)
+  call.runtime strbuf_push_str(v80, v77)
+  v81 = isnil v34
+  br v81, b39, b40
+b39:
+  jump b41
+b40:
+  call.runtime strbuf_push_str(v80, v34)
+  jump b41
+b41:
+  call.runtime strbuf_push_str(v80, v78)
+  v82 = call.runtime strbuf_finish(v80)
+  call.runtime puts_str(v82)
+  jump b42
+b42:
+  v83 = const 1
+  v84 = retag v83 fixnum
+  v85 = const 0
+  v86 = array.len v6
+  v87 = const 0
+  v88 = icmp.slt v85, v87
+  jump b44
+b43:
+  v89 = iadd.nsw v85, v86
+  jump b45(v89)
+b44:
+  jump b45(v85)
+b45(v90: I64):
+  v91 = icmp.ult v90, v86
+  br v91, b46, b47
+b46:
+  v92 = array.get v6, v90
+  v93 = is.hole v92
+  br v93, b48, b49
+b47:
+  v95 = const nil
+  jump b50(v95)
+b48:
+  v94 = const nil
+  jump b50(v94)
+b49:
+  jump b50(v92)
+b50(v96: Ptr):
+  v97 = truthy v96
+  br v97, b51, b52
+b51:
+  v98 = const "narrowed "
+  v99 = const 9
+  v100 = call.runtime strbuf_new(v99)
+  call.runtime strbuf_push_str(v100, v98)
+  call.runtime strbuf_push_str(v100, v96)
+  v101 = call.runtime strbuf_finish(v100)
+  call.runtime puts_str(v101)
+  jump b53
+b52:
+  jump b53
+b53:
+  v102 = const "lit "
+  v103 = const "|"
+  v104 = const 5
+  v105 = call.runtime strbuf_new(v104)
+  call.runtime strbuf_push_str(v105, v102)
+  call.runtime strbuf_push_str(v105, v103)
+  v106 = isnil v20
+  br v106, b54, b55
+b54:
+  jump b56
+b55:
+  call.runtime strbuf_push_str(v105, v20)
+  jump b56
+b56:
+  v107 = call.runtime strbuf_finish(v105)
+  call.runtime puts_str(v107)
+  v108 = const ""
+  call.runtime puts_str(v108)
+  v110 = const :"k"
+  v111 = const 1
+  v112 = const 2
+  v113 = call.runtime array_new(v111, v112)
+  array.init v113, 0, v110
+  v114 = const 1
+  v115 = retag v114 fixnum
+  v116 = const 0
+  v117 = array.len v113
+  v118 = const 0
+  v119 = icmp.slt v116, v118
+  jump b58
+b57:
+  v120 = iadd.nsw v116, v117
+  jump b59(v120)
+b58:
+  jump b59(v116)
+b59(v121: I64):
+  v122 = icmp.ult v121, v117
+  br v122, b60, b61
+b60:
+  v123 = array.get v113, v121
+  v124 = is.hole v123
+  br v124, b62, b63
+b61:
+  v126 = const nil
+  jump b64(v126)
+b62:
+  v125 = const nil
+  jump b64(v125)
+b63:
+  jump b64(v123)
+b64(v127: Ptr):
+  v128 = const "s="
+  v129 = const " t="
+  v130 = const 7
+  v131 = retag v130 fixnum
+  v132 = const 3
+  v133 = array.len v113
+  v134 = const 0
+  v135 = icmp.slt v132, v134
+  jump b66
+b65:
+  v136 = iadd.nsw v132, v133
+  jump b67(v136)
+b66:
+  jump b67(v132)
+b67(v137: I64):
+  v138 = icmp.ult v137, v133
+  br v138, b68, b69
+b68:
+  v139 = array.get v113, v137
+  v140 = is.hole v139
+  br v140, b70, b71
+b69:
+  v142 = const nil
+  jump b72(v142)
+b70:
+  v141 = const nil
+  jump b72(v141)
+b71:
+  jump b72(v139)
+b72(v143: Ptr):
+  v144 = const "!"
+  v145 = const 6
+  v146 = call.runtime strbuf_new(v145)
+  call.runtime strbuf_push_str(v146, v128)
+  v147 = isnil v127
+  br v147, b73, b74
+b73:
+  jump b75
+b74:
+  call.runtime strbuf_push_str(v146, v127)
+  jump b75
+b75:
+  call.runtime strbuf_push_str(v146, v129)
+  v148 = isnil v143
+  br v148, b76, b77
+b76:
+  jump b78
+b77:
+  call.runtime strbuf_push_str(v146, v143)
+  jump b78
+b78:
+  call.runtime strbuf_push_str(v146, v144)
+  v149 = call.runtime strbuf_finish(v146)
+  call.runtime puts_str(v149)
+  v150 = const 1
+  v151 = const 131584
+  v152 = call.runtime hash_new(v150, v151)
+  v153 = const "a"
+  v154 = const "b"
+  v155 = call.runtime str_lit(v154)
+  v156 = call.runtime hash_insert_str(v152, v153)
+  v157 = hash.entry v152, v156
+  entry.setvalue v157, v155
+  v158 = const "["
+  v159 = const "a"
+  v161 = call.runtime hash_find_str(v152, v159)
+  v162 = const 0
+  v163 = icmp.sge v161, v162
+  br v163, b79, b80
+b79:
+  v164 = hash.entry v152, v161
+  v165 = entry.value v164
+  jump b81(v165)
+b80:
+  v166 = const nil
+  jump b81(v166)
+b81(v167: Ptr):
+  v168 = const "|"
+  v169 = const "z"
+  v171 = call.runtime hash_find_str(v152, v169)
+  v172 = const 0
+  v173 = icmp.sge v171, v172
+  br v173, b82, b83
+b82:
+  v174 = hash.entry v152, v171
+  v175 = entry.value v174
+  jump b84(v175)
+b83:
+  v176 = const nil
+  jump b84(v176)
+b84(v177: Ptr):
+  v178 = const "]"
+  v179 = const 3
+  v180 = call.runtime strbuf_new(v179)
+  call.runtime strbuf_push_str(v180, v158)
+  v181 = isnil v167
+  br v181, b85, b86
+b85:
+  jump b87
+b86:
+  call.runtime strbuf_push_str(v180, v167)
+  jump b87
+b87:
+  call.runtime strbuf_push_str(v180, v168)
+  v182 = isnil v177
+  br v182, b88, b89
+b88:
+  jump b90
+b89:
+  call.runtime strbuf_push_str(v180, v177)
+  jump b90
+b90:
+  call.runtime strbuf_push_str(v180, v178)
+  v183 = call.runtime strbuf_finish(v180)
+  call.runtime puts_str(v183)
+  v184 = const 15
+  v185 = retag v184 fixnum
+  v186 = const nil
+  v187 = const 2
+  v188 = const 5
+  v189 = call.runtime array_new(v187, v188)
+  array.init v189, 0, v185
+  array.init v189, 1, v186
+  v190 = const 1
+  v191 = retag v190 fixnum
+  v192 = const 0
+  v193 = array.len v189
+  v194 = const 0
+  v195 = icmp.slt v192, v194
+  jump b92
+b91:
+  v196 = iadd.nsw v192, v193
+  jump b93(v196)
+b92:
+  jump b93(v192)
+b93(v197: I64):
+  v198 = icmp.ult v197, v193
+  br v198, b94, b95
+b94:
+  v199 = array.get v189, v197
+  jump b96(v199)
+b95:
+  v200 = const nil
+  jump b96(v200)
+b96(v201: Tagged):
+  v202 = const 3
+  v203 = retag v202 fixnum
+  v204 = const 1
+  v205 = array.len v189
+  v206 = const 0
+  v207 = icmp.slt v204, v206
+  jump b98
+b97:
+  v208 = iadd.nsw v204, v205
+  jump b99(v208)
+b98:
+  jump b99(v204)
+b99(v209: I64):
+  v210 = icmp.ult v209, v205
+  br v210, b100, b101
+b100:
+  v211 = array.get v189, v209
+  jump b102(v211)
+b101:
+  v212 = const nil
+  jump b102(v212)
+b102(v213: Tagged):
+  v214 = const "n="
+  v215 = const " m="
+  v216 = const " "
+  v217 = const 6
+  v218 = call.runtime strbuf_new(v217)
+  call.runtime strbuf_push_str(v218, v214)
+  v219 = isnil v201
+  br v219, b103, b104
+b103:
+  jump b105
+b104:
+  call.runtime strbuf_push_int_tagged(v218, v201)
+  jump b105
+b105:
+  call.runtime strbuf_push_str(v218, v215)
+  v220 = isnil v213
+  br v220, b106, b107
+b106:
+  jump b108
+b107:
+  call.runtime strbuf_push_int_tagged(v218, v213)
+  jump b108
+b108:
+  call.runtime strbuf_push_str(v218, v216)
+  v221 = isnil v201
+  br v221, b109, b110
+b109:
+  jump b111
+b110:
+  call.runtime strbuf_push_int_tagged(v218, v201)
+  jump b111
+b111:
+  v222 = isnil v213
+  br v222, b112, b113
+b112:
+  jump b114
+b113:
+  call.runtime strbuf_push_int_tagged(v218, v213)
+  jump b114
+b114:
+  v223 = call.runtime strbuf_finish(v218)
+  call.runtime puts_str(v223)
+  v224 = isnil v34
+  br v224, b115, b116
+b115:
+  v225 = const ""
+  v226 = call.runtime str_lit(v225)
+  jump b117(v226)
+b116:
+  v227 = call.runtime str_dup(v34)
+  jump b117(v227)
+b117(v228: Ptr):
+  v229 = const "z"
+  v231 = const s0
+  call.runtime str_append(v228, v229, v231)
+  call.runtime puts_str(v228)
+  v232 = call.runtime str_frozen(v228)
+  call.runtime puts_bool(v232)
+  ret
+s0: tests/programs/interpolate_nilable.rb:29 <main>
+}

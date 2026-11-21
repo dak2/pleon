@@ -14,4 +14,3 @@ if maybe(3)
   puts 1
 end
 x = "s"
-puts "#{x}"

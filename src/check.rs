@@ -3349,10 +3349,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .and_then(|s| s.body().first());
                 match embedded.map(|e| (self.expr(&e, true), e)) {
                     None => {}
-                    Some((
-                        Some(Ty::Int | Ty::Float | Ty::String | Ty::Symbol | Ty::Class(_)),
-                        _,
-                    )) => {}
+                    Some((Some(ty), _)) if interpolable(&ty).is_some() => {}
                     Some((Some(ty), e)) => {
                         let msg = format!("cannot interpolate {} yet", self.env.ruby_name(&ty));
                         ok = self.error::<()>(&e, msg).is_some();
@@ -10150,6 +10147,28 @@ fn runtime_eq(ty: &Ty) -> bool {
             .iter()
             .all(|t| matches!(t, Ty::Int | Ty::Bool | Ty::String | Ty::Nil)),
         _ => false,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Interp {
+    Nothing,
+    Str,
+    Int,
+    Float,
+    Class,
+}
+
+pub fn interpolable(ty: &Ty) -> Option<Interp> {
+    if *ty == Ty::Nil {
+        return Some(Interp::Nothing);
+    }
+    match without_nil(ty) {
+        Ty::String | Ty::Symbol => Some(Interp::Str),
+        Ty::Int => Some(Interp::Int),
+        Ty::Float => Some(Interp::Float),
+        Ty::Class(_) => Some(Interp::Class),
+        _ => None,
     }
 }
 

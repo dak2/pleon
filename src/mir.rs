@@ -10,8 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use crate::check::{
-    self, Checked, DefInfo, DefKind, Fill, LambdaOwner, MethodId, NodeId, Promote, Resolution,
-    TypeTable, UnitTable,
+    self, Checked, DefInfo, DefKind, Fill, Interp, LambdaOwner, MethodId, NodeId, Promote,
+    Resolution, TypeTable, UnitTable,
 };
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
@@ -4560,13 +4560,6 @@ enum Given {
     Arg(Option<Value>),
     Default,
     Flag(Value, u32, Option<Value>),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
-    Str,
-    Int,
-    Float,
 }
 
 // Not rescanned per join: each split would otherwise walk every instruction of the function.
@@ -9625,10 +9618,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.value(Repr::I8, |dst| Inst::Test { dst, val, test })
     }
 
+    fn push_part(&mut self, buf: Value, v: Value, part: Interp) {
+        let (func, v) = match part {
+            Interp::Str => (RuntimeFn::StrBufPushStr, v),
+            Interp::Int => (RuntimeFn::StrBufPushIntTagged, v),
+            Interp::Float => (RuntimeFn::StrBufPushFloat, v),
+            Interp::Class => (RuntimeFn::StrBufPushStr, self.class_name(v)),
+            Interp::Nothing => unreachable!("nil writes nothing"),
+        };
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func,
+            args: smallvec![buf, v],
+        });
+    }
+
     // Not pairwise `StrConcat`: k parts would allocate k-1 times and recopy
     // the prefix each time.
     fn interpolate(&mut self, string: &InterpolatedStringNode<'pr>) -> Value {
-        let mut parts: SmallVec<[(Value, Part); 4]> = SmallVec::new();
+        let mut parts: SmallVec<[(Value, Interp, Option<&Ty>); 4]> = SmallVec::new();
         let mut literal_len = 0;
         let mut embedded_only = true;
         for part in &string.parts() {
@@ -9638,23 +9646,27 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             let Some(embedded) = part.as_embedded_statements_node() else {
                 let v = self.expr(&part).expect("string literal part");
-                parts.push((v, Part::Str));
+                parts.push((v, Interp::Str, None));
                 continue;
             };
             // `#{}` is `nil.to_s`.
             let Some(e) = embedded.statements().and_then(|s| s.body().first()) else {
                 continue;
             };
-            let v = self.expr(&e).expect("checked Integer or String");
-            match self.ty(&e) {
-                Ty::String | Ty::Symbol => parts.push((v, Part::Str)),
-                Ty::Class(_) => {
+            let v = self.expr(&e);
+            let ty = self.ty(&e);
+            let part = check::interpolable(ty).expect("checked interpolable");
+            if part == Interp::Nothing {
+                continue;
+            }
+            let v = v.expect("an interpolated value");
+            match part {
+                _ if ty.has_nil() => parts.push((v, part, Some(ty))),
+                Interp::Class => {
                     let name = self.class_name(v);
-                    parts.push((name, Part::Str));
+                    parts.push((name, Interp::Str, None));
                 }
-                Ty::Int => parts.push((v, Part::Int)),
-                Ty::Float => parts.push((v, Part::Float)),
-                t => unreachable!("checked Integer, Float or String, got {t:?}"),
+                part => parts.push((v, part, None)),
             }
         }
         match parts[..] {
@@ -9666,15 +9678,42 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 self.str_lit(lit)
             }
-            [(v, Part::Str)] if embedded_only => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            [(v, Interp::Str, None)] if embedded_only => {
+                self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrDup,
+                    args: smallvec![v],
+                })
+            }
+            [(v, Interp::Str, None)] => v,
+            // Split on nil rather than a buffer: nil is a fresh empty string.
+            [(v, Interp::Str, Some(wide))] if embedded_only => {
+                let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: v });
+                let (t, e) = self.split(nil);
+                let (before, live) = (self.vars.clone(), self.live);
+                self.cur = t;
+                let empty = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                    dst,
+                    val: Box::default(),
+                    binary: false,
+                });
+                let empty = self.str_lit(empty);
+                let skip = self.arm(Some(empty), before);
+                self.cur = e;
+                self.live = live;
+                let s = self.unbox(Some(v), wide, &check::without_nil(wide));
+                let dup = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrDup,
+                    args: smallvec![s.expect("a string to copy")],
+                });
+                let copy = self.arm(Some(dup), Vec::new());
+                self.join([skip, copy], Some(Repr::Ptr))
+                    .expect("a joined string")
+            }
+            [(v, part, None)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                 dst: Some(dst),
-                func: RuntimeFn::StrDup,
-                args: smallvec![v],
-            }),
-            [(v, Part::Str)] => v,
-            [(v, part)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
-                dst: Some(dst),
-                func: if part == Part::Int {
+                func: if part == Interp::Int {
                     RuntimeFn::IntToSTagged
                 } else {
                     RuntimeFn::FloatToS
@@ -9691,16 +9730,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     func: RuntimeFn::StrBufNew,
                     args: smallvec![cap],
                 });
-                for (v, part) in parts {
-                    self.push(Inst::CallRuntime {
-                        dst: None,
-                        func: match part {
-                            Part::Str => RuntimeFn::StrBufPushStr,
-                            Part::Int => RuntimeFn::StrBufPushIntTagged,
-                            Part::Float => RuntimeFn::StrBufPushFloat,
-                        },
-                        args: smallvec![buf, v],
-                    });
+                for (v, part, nilable) in parts {
+                    let Some(wide) = nilable else {
+                        self.push_part(buf, v, part);
+                        continue;
+                    };
+                    let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: v });
+                    let (t, e) = self.split(nil);
+                    let (before, live) = (self.vars.clone(), self.live);
+                    self.cur = t;
+                    let skip = self.arm(None, before);
+                    self.cur = e;
+                    self.live = live;
+                    let v = self.unbox(Some(v), wide, &check::without_nil(wide));
+                    self.push_part(buf, v.expect("a value to write"), part);
+                    let write = self.arm(None, Vec::new());
+                    self.join([skip, write], None);
                 }
                 self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                     dst: Some(dst),
