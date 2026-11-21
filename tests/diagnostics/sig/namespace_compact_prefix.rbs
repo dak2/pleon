@@ -1,0 +1,5 @@
+module NsCpx
+  class Inner
+    def n: () -> Integer
+  end
+end

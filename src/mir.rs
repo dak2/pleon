@@ -4126,8 +4126,10 @@ pub fn lower_unit(
     for stmt in &unit.statements() {
         if let Some(def) = front::Method::of(&stmt) {
             nodes.push(def);
-        } else if let Some(definition) = front::Definition::of(&stmt) {
-            nodes.extend(definition.body().filter_map(|d| front::Method::of(&d)));
+        } else if front::is_definition(&stmt) {
+            for nested in front::definitions([stmt]) {
+                nodes.extend(nested.def.body().filter_map(|d| front::Method::of(&d)));
+            }
         }
     }
     let mut nodes = nodes.into_iter();
@@ -4152,23 +4154,11 @@ pub fn lower_unit(
     cx.unit_main = true;
     cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
-        if let Some((class, size)) = checked.table.singletons.get(&NodeId::of(&stmt)) {
-            let meta = cx.meta(class, *size);
-            cx.self_val = Some(meta);
-            let definition = front::Definition::of(&stmt).expect("a class body");
-            for w in definition.body() {
-                if w.as_instance_variable_write_node().is_some() {
-                    cx.expr(&w);
-                }
+        if front::is_definition(&stmt) {
+            for nested in front::definitions([stmt]) {
+                cx.definition(&nested.stmt, &nested.def);
             }
-            cx.self_val = None;
-        }
-        if let Some(definition) = front::Definition::of(&stmt) {
-            cx.class_constants(&definition);
-        } else if front::Method::of(&stmt).is_none()
-            && !front::is_definition(&stmt)
-            && front::require_path(&stmt).is_none()
-        {
+        } else if front::Method::of(&stmt).is_none() && front::require_path(&stmt).is_none() {
             cx.expr(&stmt);
         }
     }
@@ -5387,6 +5377,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.live = false;
     }
 
+    fn definition(&mut self, stmt: &Node<'pr>, definition: &front::Definition<'pr>) {
+        if let Some((class, size)) = self.table.singletons.get(&NodeId::of(stmt)) {
+            let meta = self.meta(class, *size);
+            self.self_val = Some(meta);
+            for w in definition.body() {
+                if w.as_instance_variable_write_node().is_some() {
+                    self.expr(&w);
+                }
+            }
+            self.self_val = None;
+        }
+        self.class_constants(definition);
+    }
+
     fn class_constants(&mut self, definition: &front::Definition<'pr>) {
         for w in definition.body() {
             let Some(name) = self.table.class_consts.get(&NodeId::of(&w)) else {
@@ -6582,7 +6586,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 args: smallvec![clock],
             }));
         }
-        if node.as_constant_read_node().is_some()
+        if front::is_constant_ref(node)
             && let Some(&lit) = self.table.literal_consts.get(&NodeId::of(node))
         {
             return Some(match lit {
@@ -6595,7 +6599,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
             });
         }
-        if node.as_constant_read_node().is_some()
+        if front::is_constant_ref(node)
             && let Some(name) = self.table.class_consts.get(&NodeId::of(node))
         {
             return Some(self.const_get(name.as_bytes(), false));
@@ -6855,7 +6859,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let receiver = call.receiver();
         let new = receiver
             .as_ref()
-            .filter(|r| r.as_constant_read_node().is_some())
+            .filter(|r| front::is_constant_ref(r))
             .and_then(|_| self.table.news.get(&id).cloned());
         if let Some(new) = new {
             let vals: SmallVec<[Option<Value>; 4]> =

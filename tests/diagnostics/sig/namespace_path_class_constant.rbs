@@ -1,0 +1,4 @@
+module NsPc
+  class Box
+  end
+end

@@ -859,6 +859,7 @@ pub struct DefInfo {
     pub decl: MethodDecl,
     pub node: NodeId,
     pub kind: DefKind,
+    pub nesting: Rc<[Rc<str>]>,
 }
 
 pub type Cell = (Rc<[u8]>, Ty);
@@ -964,6 +965,7 @@ pub struct Import {
 #[derive(Debug, Default)]
 pub struct Interface {
     pub defines: Vec<(Key, Diagnostic)>,
+    pub namespaces: FxHashSet<Key>,
     pub imports: Vec<Import>,
     pub reach: Vec<Box<[u32]>>,
     pub top: Box<[u32]>,
@@ -1242,12 +1244,14 @@ pub fn collect<'a, 'u>(
         method: None,
         method_name: Cow::Borrowed(""),
         class: None,
+        nesting: Rc::from([]),
         in_init: false,
         in_top_lambda: false,
         in_body: false,
         defs: FxHashMap::default(),
         classes: FxHashMap::default(),
         class_items: Vec::new(),
+        namespaces: FxHashSet::default(),
         latest: Vec::new(),
         current: None,
         block_calls: Vec::new(),
@@ -1353,26 +1357,12 @@ impl<'a, 'u> Collected<'a, 'u> {
             }
             if let Some(def) = front::Method::of(&stmt) {
                 cx.def(&stmt, &def, None);
-            } else if let Some(definition) = front::Definition::of(&stmt) {
-                let Some(c) = cx.defined_class(&stmt, &definition.name) else {
-                    continue;
-                };
-                if let Some(class) = stmt.as_class_node() {
-                    cx.inherits(&stmt, &class, c);
+            } else if front::is_definition(&stmt) {
+                for nested in front::definitions([stmt]) {
+                    cx.nesting = nested.nesting;
+                    cx.definition(&nested.stmt, &nested.def);
                 }
-                cx.includes(&stmt, &definition, c);
-                cx.class_spans.push((NodeId::of(&stmt), c));
-                cx.class_constants(&definition, c);
-                for d in definition.body() {
-                    if let Some(def) = front::Method::of(&d) {
-                        let owner = match def.singleton() {
-                            true => cx.env.class(c).meta,
-                            false => Some(c),
-                        };
-                        cx.def(&d, &def, owner);
-                    }
-                }
-                cx.class_body(&stmt, &definition, c);
+                cx.nesting = Rc::from([]);
             } else {
                 let kept = cx.lifting.len();
                 cx.lift_loop_writes(&stmt, unit.statements().iter().skip(at + 1));
@@ -1489,22 +1479,28 @@ impl Checking<'_, '_> {
         }
         let unit = cx.unit;
         let target = cx.checked.shared.defs[index].node;
-        let mut found = None;
-        for stmt in unit.statements().iter() {
-            found = match front::Definition::of(&stmt) {
-                Some(d) => d.body().find(|n| NodeId::of(n) == target),
-                None => (NodeId::of(&stmt) == target).then_some(stmt),
-            };
-            if found.is_some() {
-                break;
+        let nesting = Rc::clone(&cx.checked.shared.defs[index].nesting);
+        // Only the statement holding it is searched.
+        let found = unit.statements().iter().find_map(|stmt| {
+            let at = NodeId::of(&stmt);
+            if at == target {
+                return Some(stmt);
             }
-        }
+            if at.start > target.start || target.end > at.end {
+                return None;
+            }
+            front::definitions([stmt])
+                .into_iter()
+                .find_map(|nested| nested.def.body().find(|n| NodeId::of(n) == target))
+        });
         let node = found.expect("a generic def's node");
         let def = front::Method::of(&node).expect("a def");
+        cx.nesting = nesting;
         let body = std::mem::take(&mut cx.checked.table);
         cx.subst = Some((i as u32, args.into()));
         cx.def(&node, &def, class);
         cx.subst = None;
+        cx.nesting = Rc::from([]);
         let body = std::mem::replace(&mut cx.checked.table, body);
         cx.checked.shared.instances[i].body = Some((index, Box::new(body)));
         if cx.diagnostics.is_empty() {
@@ -1582,12 +1578,14 @@ struct Checker<'a, 'u> {
     method: Option<MethodDecl>,
     method_name: Cow<'a, str>,
     class: Option<ClassId>,
+    nesting: Rc<[Rc<str>]>,
     in_init: bool,
     in_top_lambda: bool,
     in_body: bool,
     defs: FxHashMap<Box<str>, SmallVec<[DefEntry; 1]>>,
     classes: FxHashMap<ClassId, (usize, u32)>,
     class_items: Vec<(ClassId, u32)>,
+    namespaces: FxHashSet<ClassId>,
     latest: Vec<usize>,
     current: Option<usize>,
     imports: FxHashMap<Key, u32>,
@@ -1697,7 +1695,8 @@ enum Callee<'pr> {
     Inherited(&'pr [u8]),
     Super,
     Explicit(&'pr [u8]),
-    New(&'pr [u8]),
+    New(Node<'pr>),
+    NewOf(Option<ClassId>),
 }
 
 #[derive(Default)]
@@ -1708,13 +1707,8 @@ impl<'pr> Visit<'pr> for Callees<'pr> {
         let name = node.name().as_slice();
         self.0.push(match node.receiver() {
             None => Callee::Implicit(name),
-            Some(r) => match r
-                .as_constant_read_node()
-                .filter(|_| front::class_call(node))
-            {
-                Some(c) => Callee::New(c.name().as_slice()),
-                None => Callee::Explicit(name),
-            },
+            Some(r) if front::class_call(node) => Callee::New(r),
+            Some(_) => Callee::Explicit(name),
         });
         ruby_prism::visit_call_node(self, node);
     }
@@ -1976,6 +1970,37 @@ impl<'a, 'u> Checker<'a, 'u> {
             .collect()
     }
 
+    fn definition(&mut self, stmt: &Node<'_>, definition: &front::Definition<'a>) {
+        self.compact_prefixes(stmt);
+        if definition.namespace_only() {
+            let Some(c) = self.env.class_named(&definition.name) else {
+                return;
+            };
+            self.class_spans.push((NodeId::of(stmt), c));
+            self.class_constants(definition, c);
+            return;
+        }
+        let Some(c) = self.defined_class(stmt, &definition.name) else {
+            return;
+        };
+        if let Some(class) = stmt.as_class_node() {
+            self.inherits(stmt, &class, c);
+        }
+        self.includes(stmt, definition, c);
+        self.class_spans.push((NodeId::of(stmt), c));
+        self.class_constants(definition, c);
+        for d in definition.body() {
+            if let Some(def) = front::Method::of(&d) {
+                let owner = match def.singleton() {
+                    true => self.env.class(c).meta,
+                    false => Some(c),
+                };
+                self.def(&d, &def, owner);
+            }
+        }
+        self.class_body(stmt, definition, c);
+    }
+
     fn defined_class(&self, node: &Node<'_>, name: &str) -> Option<ClassId> {
         let c = self.env.class_named(name)?;
         let &(_, start) = self.classes.get(&c)?;
@@ -1999,58 +2024,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         for stmt in &self.unit.statements() {
             if let Some(def) = front::Method::of(&stmt) {
                 self.collect_def(&stmt, &def, None, false, &mut called);
-                continue;
-            }
-            let Some(definition) = front::Definition::of(&stmt) else {
-                continue;
-            };
-            let name = &*definition.name;
-            let kind = if definition.module { "module" } else { "class" };
-            let found = self.env.class_named(name);
-            let Some(c) = found.filter(|&c| self.env.class(c).module == definition.module) else {
-                let declare = match &definition.record {
-                    Some((front::Record::Struct, _)) => format!("class {name} < Struct[...]"),
-                    Some((front::Record::Data, _)) => format!("class {name} < Data"),
-                    None => format!("{kind} {name}"),
-                };
-                let msg =
-                    format!("`{name}` has no RBS declaration; declare `{declare}` in an RBS file");
-                self.error::<()>(&stmt, msg);
-                continue;
-            };
-            if self.class_items.iter().any(|&(d, _)| d == c) {
-                let msg = format!("`{name}` is defined twice; reopening {kind}s is not supported");
-                self.error::<()>(&stmt, msg);
-                continue;
-            }
-            self.class_items.push((c, NodeId::of(&stmt).start));
-            if let Some((record, _)) = &definition.record {
-                self.collect_record(&stmt, *record, &definition.fields(), c, &mut called);
-                continue;
-            }
-            let mut private = false;
-            for d in definition.body() {
-                if let Some(def) = front::Method::of(&d) {
-                    if !def.singleton() {
-                        self.collect_def(&d, &def, Some(c), private, &mut called);
-                    } else if let Some(meta) = self.meta_of(&d, c, def.name()) {
-                        self.collect_def(&d, &def, Some(meta), false, &mut called);
-                    }
-                } else if let Some(attr) = front::attribute(&d) {
-                    self.collect_attribute(&d, attr, c, private, &mut called);
-                } else if let Some(p) = front::visibility(&d) {
-                    private = p;
+            } else if front::is_definition(&stmt) {
+                for nested in front::definitions([stmt]) {
+                    self.nesting = nested.nesting;
+                    self.collect_definition(&nested.stmt, &nested.def, &mut called);
                 }
-            }
-            let decl = self.env.class(c);
-            // Not the inherited ones: the inherited `initialize` assigns them.
-            let own = &decl.ivars[decl.own_ivars..];
-            let unassigned = own.iter().any(|i| !i.ty.has_nil());
-            if unassigned && self.def_entry(Some(c), "initialize").is_none() {
-                let msg = format!(
-                    "`{name}` declares instance variables, so it must define `initialize` to assign them"
-                );
-                self.error::<()>(&stmt, msg);
+                self.nesting = Rc::from([]);
             }
         }
         let defs = self.checked.shared.defs.len();
@@ -2151,8 +2130,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                     out.push(entry.1);
                 }
             }
-            Callee::New(class) => {
-                let class = self.env.class_named(&String::from_utf8_lossy(class));
+            Callee::New(_) => unreachable!("replaced by its class"),
+            Callee::NewOf(class) => {
                 let item = class.and_then(|c| self.classes.get(&c));
                 out.extend(item.map(|&(i, _)| i));
             }
@@ -2231,7 +2210,104 @@ impl<'a, 'u> Checker<'a, 'u> {
             decl,
             node: id,
             kind,
+            nesting: Rc::clone(&self.nesting),
         });
+    }
+
+    fn compact_prefixes(&mut self, stmt: &Node<'_>) {
+        let path = match (stmt.as_class_node(), stmt.as_module_node()) {
+            (Some(c), _) => c.constant_path(),
+            (_, Some(m)) => m.constant_path(),
+            _ => return,
+        };
+        let Some((absolute, written)) = front::constant_path(&path) else {
+            return;
+        };
+        let outer = (self.nesting.len().checked_sub(2)).map(|i| Rc::clone(&self.nesting[i]));
+        let mut prefix = String::new();
+        let mut segments: Vec<&str> = written.split("::").collect();
+        segments.pop();
+        for segment in segments {
+            if !prefix.is_empty() {
+                prefix.push_str("::");
+            }
+            prefix.push_str(segment);
+            let full = front::qualify(outer.as_ref(), absolute, &prefix);
+            match self.env.class_named(&full) {
+                Some(c) => self.used_at_definition(&path, c),
+                None => {
+                    let msg = format!("uninitialized constant `{prefix}`");
+                    self.error::<()>(&path, msg);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn collect_definition<'pr>(
+        &mut self,
+        stmt: &Node<'pr>,
+        definition: &front::Definition<'pr>,
+        called: &mut Vec<Vec<Callee<'pr>>>,
+    ) {
+        let name = &*definition.name;
+        let (kind, kinds) = match definition.module {
+            true => ("module", "modules"),
+            false => ("class", "classes"),
+        };
+        let found = self.env.class_named(name);
+        let Some(c) = found.filter(|&c| self.env.class(c).module == definition.module) else {
+            let declare = match &definition.record {
+                Some((front::Record::Struct, _)) => format!("class {name} < Struct[...]"),
+                Some((front::Record::Data, _)) => format!("class {name} < Data"),
+                None => format!("{kind} {name}"),
+            };
+            let msg =
+                format!("`{name}` has no RBS declaration; declare `{declare}` in an RBS file");
+            self.error::<()>(stmt, msg);
+            return;
+        };
+        // The one reopening rule: a later opening may only hold nested
+        // definitions and constants, since no method can run before it.
+        if self.class_items.iter().any(|&(d, _)| d == c) {
+            if !definition.namespace_only() {
+                let msg = format!("`{name}` is defined twice; reopening {kinds} is not supported");
+                self.error::<()>(stmt, msg);
+            }
+            return;
+        }
+        self.class_items.push((c, NodeId::of(stmt).start));
+        if definition.namespace_only() {
+            self.namespaces.insert(c);
+        }
+        if let Some((record, _)) = &definition.record {
+            self.collect_record(stmt, *record, &definition.fields(), c, called);
+            return;
+        }
+        let mut private = false;
+        for d in definition.body() {
+            if let Some(def) = front::Method::of(&d) {
+                if !def.singleton() {
+                    self.collect_def(&d, &def, Some(c), private, called);
+                } else if let Some(meta) = self.meta_of(&d, c, def.name()) {
+                    self.collect_def(&d, &def, Some(meta), false, called);
+                }
+            } else if let Some(attr) = front::attribute(&d) {
+                self.collect_attribute(&d, attr, c, private, called);
+            } else if let Some(p) = front::visibility(&d) {
+                private = p;
+            }
+        }
+        let decl = self.env.class(c);
+        // Not the inherited ones: the inherited `initialize` assigns them.
+        let own = &decl.ivars[decl.own_ivars..];
+        let unassigned = own.iter().any(|i| !i.ty.has_nil());
+        if unassigned && self.def_entry(Some(c), "initialize").is_none() {
+            let msg = format!(
+                "`{name}` declares instance variables, so it must define `initialize` to assign them"
+            );
+            self.error::<()>(stmt, msg);
+        }
     }
 
     fn collect_def<'pr>(
@@ -2258,8 +2334,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             callees.visit(&body);
         }
         for c in &mut callees.0 {
-            if let Callee::Super = c {
-                *c = Callee::Inherited(def.name());
+            match c {
+                Callee::Super => *c = Callee::Inherited(def.name()),
+                Callee::New(r) => *c = Callee::NewOf(self.class_ref(r)),
+                _ => {}
             }
         }
         called.push(callees.0);
@@ -2528,7 +2606,11 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn inherits(&mut self, node: &Node<'_>, class: &ruby_prism::ClassNode<'_>, c: ClassId) {
         let env = self.env;
         let decl = env.class(c);
-        let written = front::superclass_name(class).filter(|n| n != "Object");
+        // Not inside the class itself: Ruby reads the superclass before it opens.
+        let outer = &self.nesting[..self.nesting.len().saturating_sub(1)];
+        let written = front::superclass_name(class)
+            .map(|(absolute, path)| env.full_name(outer, absolute, &path))
+            .filter(|n| n != "Object");
         let declared = decl.superclass.map(|p| &*env.class(p).name);
         if written.as_deref() != declared {
             let msg = match declared {
@@ -2553,11 +2635,15 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn includes(&mut self, node: &Node<'_>, definition: &front::Definition<'_>, c: ClassId) {
         let env = self.env;
         let decl = env.class(c);
-        let written: SmallVec<[(&[u8], Node<'_>); 2]> = (definition.body())
-            .filter_map(|d| front::include_name(&d).map(|n| (n, d)))
+        let written: SmallVec<[(String, Node<'_>); 2]> = (definition.body())
+            .filter_map(|d| {
+                let name = front::include_name(&d)?;
+                let (absolute, path) = front::constant_path(&name)?;
+                Some((env.full_name(&self.nesting, absolute, &path), d))
+            })
             .collect();
-        let declared = decl.includes.iter().map(|&m| env.class(m).name.as_bytes());
-        if !written.iter().map(|&(n, _)| n).eq(declared) {
+        let declared = decl.includes.iter().map(|&m| &*env.class(m).name);
+        if !written.iter().map(|(n, _)| n.as_str()).eq(declared) {
             let names: Vec<_> = decl.includes.iter().map(|&m| &*env.class(m).name).collect();
             let msg = match names.is_empty() {
                 true => format!(
@@ -2600,14 +2686,28 @@ impl<'a, 'u> Checker<'a, 'u> {
         Rc::from(format!("{class}::{}", String::from_utf8_lossy(name)))
     }
 
+    fn const_ref<'n>(&self, node: &Node<'n>) -> Option<(ClassId, &'n [u8], &BodyConst)> {
+        if let Some(r) = node.as_constant_read_node() {
+            let name = r.name().as_slice();
+            let (c, found) = self.body_const(node, name)?;
+            return Some((c, name, found));
+        }
+        let path = node.as_constant_path_node()?;
+        let c = self.class_ref(&path.parent()?)?;
+        let name = path.name()?.as_slice();
+        Some((c, name, self.body_consts.get(&c)?.get(name)?))
+    }
+
     fn body_const(&self, node: &Node<'_>, name: &[u8]) -> Option<(ClassId, &BodyConst)> {
         if self.body_consts.is_empty() {
             return None;
         }
+        // Not only the innermost: Ruby also reads the enclosing
+        // definitions' constants, innermost first.
         let at = NodeId::of(node);
-        let &(_, c) = (self.class_spans.iter())
-            .find(|(span, _)| span.start <= at.start && at.end <= span.end)?;
-        Some((c, self.body_consts.get(&c)?.get(name)?))
+        (self.class_spans.iter().rev())
+            .filter(|(span, _)| span.start <= at.start && at.end <= span.end)
+            .find_map(|&(_, c)| Some((c, self.body_consts.get(&c)?.get(name)?)))
     }
 
     // Not past the first `def`: front rejects that, so no method can read one
@@ -2615,7 +2715,10 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn class_constants(&mut self, definition: &front::Definition<'_>, c: ClassId) {
         let mut lits = FxHashMap::default();
         for w in definition.body() {
-            let Some(cw) = w.as_constant_write_node() else {
+            let Some(cw) = w
+                .as_constant_write_node()
+                .filter(|_| !front::is_definition(&w))
+            else {
                 continue;
             };
             let name: Rc<[u8]> = Rc::from(cw.name().as_slice());
@@ -2970,9 +3073,8 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn raise_(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
         let class = (args.first())
-            .and_then(|n| n.as_constant_read_node())
-            .map(|c| c.name())
-            .filter(|name| !self.locals.index.contains_key(name.as_slice()));
+            .and_then(front::written_constant)
+            .filter(|name| !self.locals.index.contains_key(name.as_bytes()));
         let (c, source) = match args {
             [] => (
                 (self.handled_class()).unwrap_or_else(|| self.exception()),
@@ -2981,7 +3083,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             [_, rest @ ..] if class.is_some() && rest.len() <= 1 => {
                 let name = class.as_ref().expect("matched");
                 (
-                    self.exception_class(node, name.as_slice(), rest)?,
+                    self.exception_class(node, name.as_bytes(), rest)?,
                     RaiseSource::Built {
                         skip: 1,
                         message: None,
@@ -2991,7 +3093,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             [first] => match self.arg_types(args).into_iter().next().flatten()? {
                 Ty::String => {
                     let tys = SmallVec::from_iter([Some(Ty::String)]);
-                    let Ty::Instance(c, _) = self.new_typed(node, b"RuntimeError", args, tys)?
+                    let Ty::Instance(c, _) = self.new_typed(node, b"::RuntimeError", args, tys)?
                     else {
                         unreachable!("`new` gives an instance")
                     };
@@ -3150,13 +3252,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn singleton_receiver(&mut self, r: &Node<'_>, name: &str) -> Option<ClassId> {
-        let c = r.as_constant_read_node()?.name();
-        if self.locals.index.contains_key(c.as_slice()) {
-            return None;
-        }
-        let c = self
-            .env
-            .class_named(&String::from_utf8_lossy(c.as_slice()))?;
+        let c = self.class_ref(r)?;
         let meta = self.env.class(c).meta?;
         self.env.class(meta).methods.get(name)?;
         let ty = Ty::Instance(meta, Box::new([]));
@@ -3188,13 +3284,12 @@ impl<'a, 'u> Checker<'a, 'u> {
                 continue;
             };
             let class = call.receiver().and_then(|r| {
-                let r = r.as_constant_read_node()?;
-                let name = String::from_utf8_lossy(r.name().as_slice());
+                let (_, name) = front::constant_path(&r)?;
                 // Not instances: these `new`s make classes.
                 if matches!(&*name, "Struct" | "Data" | "Class" | "Module") {
                     return None;
                 }
-                self.env.class_named(&name)
+                self.class_ref(&r)
             });
             let Some(c) = class.filter(|&c| {
                 let decl = self.env.class(c);
@@ -3207,12 +3302,27 @@ impl<'a, 'u> Checker<'a, 'u> {
         out
     }
 
-    fn class_value(&self, name: &[u8]) -> Option<ClassId> {
-        if self.locals.index.contains_key(name) {
+    fn class_value(&self, node: &Node<'_>) -> Option<ClassId> {
+        let c = self.class_ref(node)?;
+        (!self.env.class(c).module).then_some(c)
+    }
+
+    // Ruby's lexical lookup: the enclosing namespaces, innermost first, then
+    // the top level. Not the ancestors' constants: a class is found through
+    // its namespace.
+    fn class_ref(&self, node: &Node<'_>) -> Option<ClassId> {
+        let (absolute, path) = front::constant_path(node)?;
+        if !absolute && !path.contains("::") && self.locals.index.contains_key(path.as_bytes()) {
             return None;
         }
-        let c = self.env.class_named(&String::from_utf8_lossy(name))?;
-        (!self.env.class(c).module).then_some(c)
+        self.env.class_path(&self.nesting, absolute, &path)
+    }
+
+    fn full_name(&self, written: &str) -> String {
+        match written.strip_prefix("::") {
+            Some(path) => path.to_string(),
+            None => self.env.full_name(&self.nesting, false, written),
+        }
     }
 
     // Not a call when no class the receiver may be overrides `message` or
@@ -3253,7 +3363,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         name: &[u8],
         args: &[Node<'_>],
     ) -> Option<ClassId> {
-        let text = String::from_utf8_lossy(name);
+        let text = self.full_name(&String::from_utf8_lossy(name));
         let other = match self.env.class_named(&text) {
             Some(c) => !self.is_exception(c),
             None => types::BUILTIN_CLASSES.contains(&&*text) || text == "Object",
@@ -3425,16 +3535,15 @@ impl<'a, 'u> Checker<'a, 'u> {
         {
             self.checked.table.argv_reads.insert(NodeId::of(node));
             Ty::Array(Box::new(Ty::String))
-        } else if let Some(c) =
-            (node.as_constant_read_node()).and_then(|r| self.class_value(r.name().as_slice()))
+        } else if let Some(c) = front::is_constant_ref(node)
+            .then(|| self.class_value(node))
+            .flatten()
         {
             let class = self.env.class(c);
             let value = (class.runtime_id, Rc::clone(&class.name));
             record(&mut self.checked.table.class_values, node, value);
             Ty::Class(c)
-        } else if let Some(r) = node.as_constant_read_node()
-            && let Some((c, found)) = self.body_const(node, r.name().as_slice())
-        {
+        } else if let Some((c, name, found)) = self.const_ref(node) {
             match found {
                 BodyConst::Literal(lit) => {
                     let lit = *lit;
@@ -3443,7 +3552,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
                 BodyConst::Array(ty) => {
                     let ty = ty.clone();
-                    let name = self.class_const_name(c, r.name().as_slice());
+                    let name = self.class_const_name(c, name);
                     record(&mut self.checked.table.class_consts, node, name);
                     ty
                 }
@@ -3701,14 +3810,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
             } else if let Some(class) = receiver
                 .as_ref()
-                .and_then(|r| r.as_constant_read_node())
                 .filter(|_| front::class_call(&call))
+                .and_then(front::written_constant)
             {
                 if call.block().is_some() {
-                    let on = String::from_utf8_lossy(class.name().as_slice());
-                    return self.error(node, format!("`{name}` for {on} does not take a block"));
+                    return self.error(node, format!("`{name}` for {class} does not take a block"));
                 }
-                self.new_(node, class.name().as_slice(), &args)?
+                self.new_(node, class.as_bytes(), &args)?
             } else if self
                 .block_param
                 .is_some_and(|b| front::block_call(&call, b))
@@ -3765,6 +3873,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                     (None, None) => self.call(node, &name, receiver, explicit_self, &args, used)?,
                 }
             }
+        } else if node.as_constant_path_node().is_some() {
+            let written = front::written_constant(node).unwrap_or_default();
+            let msg = match self.env.class_named(&self.full_name(&written)) {
+                Some(_) => {
+                    format!("`{written}` is a module; only calls on it are supported yet")
+                }
+                None => format!(
+                    "uninitialized constant `{written}`; it must be a class, or a literal \
+                     assigned in a class or module body above in this file"
+                ),
+            };
+            return self.error(node, msg);
         } else {
             unreachable!("validated")
         };
@@ -4100,7 +4220,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         args: &[Node<'_>],
         arg_tys: SmallVec<[Option<Ty>; 1]>,
     ) -> Option<Ty> {
-        let name = String::from_utf8_lossy(class);
+        let name = self.full_name(&String::from_utf8_lossy(class));
         let Some(c) = self.env.class_named(&name) else {
             let msg =
                 format!("`{name}` has no RBS declaration; declare `class {name}` in an RBS file");
@@ -5026,6 +5146,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             .zip(starts)
             .map(|(key, start)| (key, self.unit.error_offset(start, String::new())))
             .collect();
+        interface.namespaces = (self.namespaces.iter())
+            .map(|&c| Key::Class(Rc::clone(&self.env.class(c).name)))
+            .collect();
         self.checked.interface = interface;
     }
 
@@ -5098,7 +5221,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         }
         if let Some(class) = node.as_call_node().as_ref().and_then(front::is_a_class) {
-            return self.is_a(node, receiver.as_ref(), class);
+            return self.is_a(node, receiver.as_ref(), &class);
         }
         let mut arg_tys = self.arg_types(args);
         // Not an inferred element type: `puts []` prints one blank line whatever it holds.
@@ -5536,12 +5659,11 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     // Not `TrueClass` or `FalseClass`: a union holds bool, which is either.
-    fn is_a(&mut self, node: &Node<'_>, receiver: Option<&Ty>, class: &[u8]) -> Option<Ty> {
+    fn is_a(&mut self, node: &Node<'_>, receiver: Option<&Ty>, class: &str) -> Option<Ty> {
         let Some(receiver) = receiver else {
             return self.error(node, "`is_a?` needs a receiver");
         };
-        let class = String::from_utf8_lossy(class);
-        let test = match self.class_test(receiver, &class) {
+        let test = match self.class_test(receiver, class) {
             Ok(test) => test,
             Err(msg) => return self.error(node, msg),
         };
@@ -5560,10 +5682,11 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn class_test(&self, receiver: &Ty, class: &str) -> Result<Option<IsA>, String> {
         let env = self.env;
-        if env.class_named(class).is_some_and(|c| env.class(c).module) {
+        let user = env.class_named(&self.full_name(class));
+        if user.is_some_and(|c| env.class(c).module) {
             return Err(format!("`is_a?({class})` on a module is not supported yet"));
         }
-        let test = if let Some(c) = env.class_named(class) {
+        let test = if let Some(c) = user {
             let tested = Ty::Instance(c, Box::new([]));
             let mut may = false;
             let mut every = true;
@@ -7334,13 +7457,13 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn annotation(&self, text: &str) -> Result<Ty, String> {
         let Some(index) = self.current else {
-            return types::annotation(self.env, &[], text);
+            return types::annotation(self.env, &[], &self.nesting, text);
         };
         let params = &self.checked.shared.defs[index].decl.type_params;
         let vars: Vec<_> = (params.iter())
             .map(|&v| (Rc::clone(&self.env.ty_vars[v.0 as usize]), v))
             .collect();
-        let ty = types::annotation(self.env, &vars, text)?;
+        let ty = types::annotation(self.env, &vars, &self.nesting, text)?;
         Ok(match &self.subst {
             Some((_, args)) => ty.subst(
                 &params
@@ -8879,13 +9002,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         if c.as_nil_node().is_some() {
             return Some(Cow::Borrowed("NilClass"));
         }
-        let name = c.as_constant_read_node()?.name();
-        let name = String::from_utf8_lossy(name.as_slice());
-        if let Some(core) = CORE_CLASSES.iter().find(|core| **core == &*name) {
+        let name = front::written_constant(c)?;
+        if let Some(core) = CORE_CLASSES.iter().find(|core| **core == name) {
             return Some(Cow::Borrowed(core));
         }
-        let user = self.env.class_named(&name).is_some();
-        user.then(|| Cow::Owned(name.into_owned()))
+        let user = self.env.class_named(&self.full_name(&name)).is_some();
+        user.then_some(Cow::Owned(name))
     }
 
     fn when_class(
@@ -9127,9 +9249,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut classes = SmallVec::new();
         for e in &r.exceptions() {
             let text = front::class_ref(&e).expect("validated class name");
-            let class = (self.env.class_named(&text)).filter(|&c| {
-                !self.locals.index.contains_key(text.as_bytes()) && self.is_exception(c)
-            });
+            let class = self.class_ref(&e).filter(|&c| self.is_exception(c));
             match class {
                 Some(c) => classes.push(c),
                 None => {
@@ -9219,7 +9339,7 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     fn quiet_rescued(&self, r: &ruby_prism::RescueNode<'_>) -> SmallVec<[ClassId; 2]> {
         let mut out: SmallVec<[ClassId; 2]> = (r.exceptions().iter())
-            .filter_map(|e| self.env.class_named(&front::class_ref(&e)?))
+            .filter_map(|e| self.class_ref(&e))
             .filter(|&c| self.is_exception(c))
             .collect();
         if r.exceptions().iter().next().is_none() {
@@ -10612,9 +10732,15 @@ struct IvarWrites<'e, 'pr> {
     reinit: bool,
     writes: FxHashMap<(ClassId, Box<[u8]>), Vec<IvarWrite>>,
     opaque: FxHashSet<Box<[u8]>>,
+    ns: Vec<Rc<str>>,
 }
 
 impl<'pr> IvarWrites<'_, 'pr> {
+    fn full_name(&self, path: &Node<'_>) -> Option<String> {
+        let (absolute, path) = front::constant_path(path)?;
+        Some(front::qualify(self.ns.last(), absolute, &path))
+    }
+
     fn note(&mut self, name: &[u8], w: IvarWrite) {
         match self.scope {
             WriteScope::Class(c) => self.writes.entry((c, name.into())).or_default().push(w),
@@ -10652,22 +10778,33 @@ impl<'pr> IvarWrites<'_, 'pr> {
 }
 
 impl<'pr> Visit<'pr> for IvarWrites<'_, 'pr> {
+    // Not by scope: front allows `class` only where definitions go, so
+    // one inside a module or class is still a definition.
     fn visit_class_node(&mut self, node: &ruby_prism::ClassNode<'pr>) {
-        let named = (node.constant_path().as_constant_read_node()).and_then(|n| {
-            self.env
-                .class_named(&String::from_utf8_lossy(n.name().as_slice()))
-        });
-        let scope = match (self.scope, named) {
-            (WriteScope::Top, Some(c)) => WriteScope::Class(c),
-            _ => WriteScope::Opaque,
+        let full = self.full_name(&node.constant_path());
+        let named = full.as_deref().and_then(|n| self.env.class_named(n));
+        let scope = match named {
+            Some(c) => WriteScope::Class(c),
+            None => WriteScope::Opaque,
         };
+        let opened = full.is_some();
+        self.ns.extend(full.map(Rc::from));
         self.within(scope, |s| ruby_prism::visit_class_node(s, node));
+        if opened {
+            self.ns.pop();
+        }
     }
 
     fn visit_module_node(&mut self, node: &ruby_prism::ModuleNode<'pr>) {
+        let full = self.full_name(&node.constant_path());
+        let opened = full.is_some();
+        self.ns.extend(full.map(Rc::from));
         self.within(WriteScope::Opaque, |s| {
             ruby_prism::visit_module_node(s, node)
         });
+        if opened {
+            self.ns.pop();
+        }
     }
 
     fn visit_singleton_class_node(&mut self, node: &ruby_prism::SingletonClassNode<'pr>) {
@@ -10817,6 +10954,7 @@ pub fn fixnum_ivars(env: &Env, units: &[(&SourceUnit<'_>, &Checked)]) -> FixnumI
         reinit: false,
         writes: FxHashMap::default(),
         opaque: FxHashSet::default(),
+        ns: Vec::new(),
     };
     let mut sites: FxHashMap<u32, Vec<SmallVec<[Option<i64>; 4]>>> = FxHashMap::default();
     let mut opaque_news: FxHashSet<u32> = FxHashSet::default();
