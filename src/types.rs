@@ -327,6 +327,60 @@ impl Env {
         self.class_index.get(name).copied()
     }
 
+    // Not `A::B` as one name: Ruby finds `A` lexically, then `B` in it.
+    pub fn class_path(&self, ns: &[Rc<str>], absolute: bool, path: &str) -> Option<ClassId> {
+        if absolute || ns.is_empty() {
+            return self.class_named(path);
+        }
+        let (head, rest) = path.split_once("::").unwrap_or((path, ""));
+        let mut full = String::with_capacity(path.len() + 32);
+        for n in ns.iter().rev() {
+            full.clear();
+            full.push_str(n);
+            full.push_str("::");
+            full.push_str(head);
+            if self.class_index.contains_key(&full) {
+                if !rest.is_empty() {
+                    full.push_str("::");
+                    full.push_str(rest);
+                }
+                return self.class_named(&full);
+            }
+        }
+        self.class_named(path)
+    }
+
+    pub fn full_name(&self, ns: &[Rc<str>], absolute: bool, path: &str) -> String {
+        if absolute {
+            return path.to_string();
+        }
+        let (head, rest) = path
+            .split_once("::")
+            .map_or((path, None), |(h, r)| (h, Some(r)));
+        let mut full = self
+            .nested_name(ns, head)
+            .unwrap_or_else(|| head.to_string());
+        if let Some(rest) = rest {
+            full.push_str("::");
+            full.push_str(rest);
+        }
+        full
+    }
+
+    pub fn nested_name(&self, ns: &[Rc<str>], name: &str) -> Option<String> {
+        let mut full = String::new();
+        for n in ns.iter().rev() {
+            full.clear();
+            full.push_str(n);
+            full.push_str("::");
+            full.push_str(name);
+            if self.class_index.contains_key(&full) {
+                return Some(full);
+            }
+        }
+        None
+    }
+
     // Whether an instance of `a` is a `b`: `b` is `a`, one of its
     // superclasses, or a module one of them includes.
     pub fn is_subclass(&self, a: ClassId, b: ClassId) -> bool {
@@ -634,7 +688,8 @@ fn load_aliases(
                 continue;
             };
             let at = a.location().start() as usize;
-            let Some(name) = top_level(&a.name()) else {
+            let (_, name) = written_name(&a.name());
+            if name.contains("::") {
                 diags.push(Diagnostic::error_at(
                     path,
                     src,
@@ -642,7 +697,7 @@ fn load_aliases(
                     "namespaced type aliases are not supported yet",
                 ));
                 continue;
-            };
+            }
             env.declared_aliases.insert(Rc::from(name.as_str()));
             if a.type_params().iter().next().is_some() {
                 env.failed_aliases.insert(Rc::from(name.as_str()));
@@ -666,7 +721,7 @@ fn load_aliases(
         let before = pending.len();
         let mut failed = Vec::new();
         for (name, path, src, a) in pending {
-            match resolve(env, &[], &a.type_()) {
+            match resolve(env, &[], &[], &a.type_()) {
                 Ok(ty) => {
                     env.aliases.insert(Rc::from(name.as_str()), ty);
                 }
@@ -805,6 +860,7 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
                 env: &mut env,
                 diags: &mut diags,
                 vars: Vec::new(),
+                ns: Vec::new(),
             };
             for decl in sig.declarations().iter() {
                 cx.declaration(&decl, pass);
@@ -1130,6 +1186,7 @@ struct SigLoader<'a> {
     diags: &'a mut Vec<Diagnostic>,
     // The type parameters of the method being declared.
     vars: Vec<(Rc<str>, TyVarId)>,
+    ns: Vec<Rc<str>>,
 }
 
 impl SigLoader<'_> {
@@ -1212,12 +1269,8 @@ impl SigLoader<'_> {
         };
         let module = kind != "class";
         let interface = kind == "interface";
-        let Some(name) = top_level(&name) else {
-            if pass == Pass::Names {
-                self.error(at, format!("namespaced {kind}s are not supported yet"));
-            }
-            return;
-        };
+        let (absolute, rel) = written_name(&name);
+        let name = front::qualify(self.ns.last(), absolute, &rel);
         if generic {
             if pass == Pass::Names {
                 let msg = format!("`{name}`: type parameters and self types are not supported yet");
@@ -1235,19 +1288,31 @@ impl SigLoader<'_> {
                 return;
             }
             _ if pass == Pass::Names => {
-                if let Some(c) = self.env.class_named(&name) {
-                    if self.env.class(c).module != module {
+                match self.env.class_named(&name) {
+                    Some(c) if self.env.class(c).module != module => {
                         let msg = format!("`{name}` is declared as both a class and a module");
-                        self.error(at, msg);
+                        return self.error(at, msg);
                     }
-                    return;
+                    Some(_) => {}
+                    None => {
+                        let id = ClassId(self.env.classes.len() as u32);
+                        self.env.class_index.insert(name.clone(), id);
+                        let mut class = ClassDecl::new(&name, self.site(at.start() as usize));
+                        class.module = module;
+                        class.interface = interface;
+                        self.env.classes.push(class);
+                    }
                 }
-                let id = ClassId(self.env.classes.len() as u32);
-                self.env.class_index.insert(name.clone(), id);
-                let mut class = ClassDecl::new(&name, self.site(at.start() as usize));
-                class.module = module;
-                class.interface = interface;
-                self.env.classes.push(class);
+                self.ns.push(Rc::from(name));
+                for member in members.iter() {
+                    if matches!(
+                        member,
+                        RbsNode::Class(_) | RbsNode::Module(_) | RbsNode::Interface(_)
+                    ) {
+                        self.declaration(&member, Pass::Names);
+                    }
+                }
+                self.ns.pop();
                 return;
             }
             _ => match self.env.class_named(&name) {
@@ -1267,17 +1332,19 @@ impl SigLoader<'_> {
                 self.superclass(c, &sup);
             }
         }
+        self.ns.push(Rc::from(name));
         self.members(members, owner);
+        self.ns.pop();
     }
 
     fn superclass(&mut self, c: ClassId, sup: &ruby_rbs::node::ClassSuperNode<'_>) {
         // Not a class in the hierarchy: the fields are the class's own
         // attributes, and `Struct`'s own methods are not supported yet.
         let generic = sup.args().iter().next().is_some();
-        let sup_name = top_level(&sup.name());
-        let record = match sup_name.as_deref() {
-            Some("Struct") => Some(front::Record::Struct),
-            Some("Data") if !generic => Some(front::Record::Data),
+        let sup_name = type_name(self.env, &self.ns, &sup.name());
+        let record = match sup_name.as_str() {
+            "Struct" => Some(front::Record::Struct),
+            "Data" if !generic => Some(front::Record::Data),
             _ => None,
         };
         if record.is_some() {
@@ -1287,16 +1354,15 @@ impl SigLoader<'_> {
         if generic {
             return self.error(sup.location(), "generic superclasses are not supported yet");
         }
-        let parent = match sup_name.as_deref() {
-            Some("Object") => None,
-            Some(name) => match self.env.class_named(name) {
+        let parent = match sup_name.as_str() {
+            "Object" => None,
+            name => match self.env.class_named(name) {
                 Some(p) => Some(p),
                 None => {
                     let msg = format!("superclass `{name}` must be a class declared in RBS");
                     return self.error(sup.location(), msg);
                 }
             },
-            None => return self.error(sup.location(), "namespaced classes are not supported yet"),
         };
         if let Err(msg) = self.env.classes[c.0 as usize].inherit(parent) {
             self.error(sup.location(), msg);
@@ -1333,6 +1399,9 @@ impl SigLoader<'_> {
                     }
                 }
                 RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
+                RbsNode::Class(_) | RbsNode::Module(_) | RbsNode::Interface(_) if !interface => {
+                    self.declaration(&member, Pass::Members);
+                }
                 RbsNode::TypeAlias(a) => {
                     let name = a.name().name();
                     self.env.failed_aliases.insert(Rc::from(name.as_str()));
@@ -1418,7 +1487,9 @@ impl SigLoader<'_> {
         if i.args().iter().next().is_some() {
             return self.error(i.location(), "generic modules are not supported yet");
         }
-        let found = top_level(&i.name()).and_then(|n| self.env.class_named(&n));
+        let found = self
+            .env
+            .class_named(&type_name(self.env, &self.ns, &i.name()));
         let Some(m) = found.filter(|&m| self.env.class(m).module) else {
             return self.error(i.location(), "`include` takes a module declared in RBS");
         };
@@ -1688,7 +1759,7 @@ impl SigLoader<'_> {
     }
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
-        resolve(self.env, &self.vars, node)
+        resolve(self.env, &self.vars, &self.ns, node)
             .map_err(|e| {
                 if !matches!(e.kind, ErrorKind::NamesFailedAlias) {
                     self.error(e.at, e.msg);
@@ -1710,7 +1781,12 @@ fn is_type_variable_name(name: &str) -> bool {
     matches!(name.as_bytes(), [b'A'..=b'Z'])
 }
 
-pub fn annotation(env: &Env, vars: &[(Rc<str>, TyVarId)], text: &str) -> Result<Ty, String> {
+pub fn annotation(
+    env: &Env,
+    vars: &[(Rc<str>, TyVarId)],
+    ns: &[Rc<str>],
+    text: &str,
+) -> Result<Ty, String> {
     // Not a type parser of its own: ruby-rbs parses whole signatures only,
     // so the annotation becomes the body of a type alias, whose parameters
     // are what makes the method's type parameters variables.
@@ -1726,10 +1802,15 @@ pub fn annotation(env: &Env, vars: &[(Rc<str>, TyVarId)], text: &str) -> Result<
     let Some(RbsNode::TypeAlias(alias)) = decl else {
         return Err(format!("`{text}` is not a type"));
     };
-    resolve(env, vars, &alias.type_()).map_err(|e| e.msg)
+    resolve(env, vars, ns, &alias.type_()).map_err(|e| e.msg)
 }
 
-fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result<Ty, ResolveError> {
+fn resolve(
+    env: &Env,
+    vars: &[(Rc<str>, TyVarId)],
+    ns: &[Rc<str>],
+    node: &RbsNode<'_>,
+) -> Result<Ty, ResolveError> {
     let unsupported = || {
         let msg = match node {
             // S3: `untyped` would let any value through unchecked.
@@ -1744,14 +1825,16 @@ fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result
     match node {
         RbsNode::BoolType(_) => Ok(Ty::Bool),
         RbsNode::NilType(_) => Ok(Ty::Nil),
-        RbsNode::OptionalType(t) => union(env, node, [resolve(env, vars, &t.type_())?, Ty::Nil]),
+        RbsNode::OptionalType(t) => {
+            union(env, node, [resolve(env, vars, ns, &t.type_())?, Ty::Nil])
+        }
         RbsNode::UnionType(u) => {
-            let members = u.types().iter().map(|t| resolve(env, vars, &t));
+            let members = u.types().iter().map(|t| resolve(env, vars, ns, &t));
             union(env, node, members.collect::<Result<Vec<_>, _>>()?)
         }
         RbsNode::TupleType(t) => {
             let elems = (t.types().iter())
-                .map(|e| resolve(env, vars, &e))
+                .map(|e| resolve(env, vars, ns, &e))
                 .collect::<Result<Box<[_]>, _>>()?;
             let ty = Ty::Tuple(elems);
             let Ty::Tuple(elems) = &ty else {
@@ -1772,13 +1855,14 @@ fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result
         RbsNode::ClassInstanceType(t) => {
             let mut args = t.args().iter();
             let (first, second) = (args.next(), args.next());
-            match (top_level(&t.name()).as_deref(), first, second) {
+            let name = type_name(env, ns, &t.name());
+            match (Some(name.as_str()), first, second) {
                 (Some("Integer"), None, _) => Ok(Ty::Int),
                 (Some("Float"), None, _) => Ok(Ty::Float),
                 (Some("String"), None, _) => Ok(Ty::String),
                 (Some("Symbol"), None, _) => Ok(Ty::Symbol),
                 (Some("Array"), Some(elem), None) => {
-                    let elem = resolve(env, vars, &elem)?;
+                    let elem = resolve(env, vars, ns, &elem)?;
                     // Not `Array[nil]`: its elements would have no slot to live in.
                     if elem.array_elem_kind().is_none() {
                         let msg = format!("`Array[{}]` is not supported", env.ruby_name(&elem));
@@ -1786,7 +1870,7 @@ fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result
                     }
                     Ok(Ty::Array(Box::new(elem)))
                 }
-                (Some("Range"), Some(elem), None) => match resolve(env, vars, &elem)? {
+                (Some("Range"), Some(elem), None) => match resolve(env, vars, ns, &elem)? {
                     Ty::Int => Ok(Ty::Range(Box::new(Ty::Int))),
                     other => {
                         let msg = format!(
@@ -1797,7 +1881,10 @@ fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result
                     }
                 },
                 (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
-                    let (key, value) = (resolve(env, vars, &key)?, resolve(env, vars, &value)?);
+                    let (key, value) = (
+                        resolve(env, vars, ns, &key)?,
+                        resolve(env, vars, ns, &value)?,
+                    );
                     Ty::hash(key, value).map_err(|ty| {
                         let msg = format!("`{}` is not supported", env.ruby_name(&ty));
                         (location(node), msg).into()
@@ -1839,12 +1926,12 @@ fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result
             }
             let params = positional_types(f.required_positionals())
                 .iter()
-                .map(|t| resolve(env, vars, t))
+                .map(|t| resolve(env, vars, ns, t))
                 .collect::<Result<Vec<_>, _>>()?;
             // Not a type of its own: a `void` proc gives nil to its caller.
             let ret = match f.return_type() {
                 RbsNode::VoidType(_) => Ty::Nil,
-                r => resolve(env, vars, &r)?,
+                r => resolve(env, vars, ns, &r)?,
             };
             Ok(Ty::Proc(Arc::new(FnSig { params, ret })))
         }
@@ -1882,7 +1969,7 @@ fn resolve(env: &Env, vars: &[(Rc<str>, TyVarId)], node: &RbsNode<'_>) -> Result
             }
         }
         RbsNode::InterfaceType(t) if t.args().iter().next().is_none() => {
-            let c = top_level(&t.name()).and_then(|name| env.class_named(&name));
+            let c = env.class_named(&type_name(env, ns, &t.name()));
             match c.filter(|&c| env.class(c).interface) {
                 Some(c) => Ok(Ty::Instance(c, Box::new([]))),
                 None => unsupported(),
@@ -1921,17 +2008,25 @@ fn union(
     Ok(ty)
 }
 
-fn top_level(name: &TypeNameNode<'_>) -> Option<String> {
-    let mut path = name.namespace().path().iter();
-    let id = name.name();
-    let own = id.as_str();
-    match (path.next(), path.next()) {
-        (None, _) => Some(own.to_string()),
-        (Some(RbsNode::Symbol(ns)), None) if ns.as_str() == "Math" && own == "DomainError" => {
-            Some("Math::DomainError".to_string())
+fn written_name(name: &TypeNameNode<'_>) -> (bool, String) {
+    let ns = name.namespace();
+    let mut out = String::new();
+    for p in ns.path().iter() {
+        if let RbsNode::Symbol(s) = p {
+            out.push_str(s.as_str());
+            out.push_str("::");
         }
-        _ => None,
     }
+    out.push_str(name.name().as_str());
+    (ns.absolute(), out)
+}
+
+fn type_name(env: &Env, ns: &[Rc<str>], name: &TypeNameNode<'_>) -> String {
+    let (absolute, rel) = written_name(name);
+    if absolute || ns.is_empty() {
+        return rel;
+    }
+    env.full_name(ns, absolute, &rel)
 }
 
 fn location(node: &RbsNode<'_>) -> RBSLocationRange {
@@ -1974,7 +2069,17 @@ fn location(node: &RbsNode<'_>) -> RBSLocationRange {
         Prepend,
         Alias,
         ClassInstanceVariable,
-        ClassVariable
+        ClassVariable,
+        Class,
+        Module,
+        Interface,
+        Constant,
+        ClassAlias,
+        ModuleAlias,
+        TypeAlias,
+        Global,
+        MethodDefinition,
+        Use
     )
 }
 
@@ -2488,11 +2593,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            annotation(&env, &[], "Array[Integer]"),
+            annotation(&env, &[], &[], "Array[Integer]"),
             Ok(Ty::Array(Box::new(Ty::Int)))
         );
-        assert!(annotation(&env, &[], "Array[").is_err());
-        assert!(annotation(&env, &[], "untyped").is_err());
+        assert!(annotation(&env, &[], &[], "Array[").is_err());
+        assert!(annotation(&env, &[], &[], "untyped").is_err());
     }
 
     #[test]
@@ -2796,6 +2901,17 @@ end
         assert!(env.fits(&b, &Ty::union([a.clone(), Ty::Nil])));
         assert_eq!(env.union([a.clone(), b.clone()]), a);
         assert!(!env.fits(&Ty::Array(Box::new(b)), &Ty::Array(Box::new(a))));
+    }
+
+    // Not `A::B` as one name: `A` is found lexically first, as in Ruby, so the
+    // nearer `A` without a `B` hides the outer one that has it.
+    #[test]
+    fn relative_paths_find_their_head_lexically() {
+        let src = "module X\n  module A\n    class B\n    end\n  end\n  module Y\n    module A\n    end\n    def self.f: () -> A::B\n    def self.g: () -> ::X::A::B\n  end\nend\n";
+        let (env, diags) = load(src);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(diags[0].starts_with("s.rbs:9:"), "{diags:?}");
+        assert!(env.class_named("X::A::B").is_some());
     }
 
     #[test]

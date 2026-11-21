@@ -300,6 +300,7 @@ fn bindings(env: &mut Env, diags: &mut Vec<Diagnostic>) {
         env,
         diags,
         vars: Vec::new(),
+        ns: Vec::new(),
     };
     for decl in sig.declarations().iter() {
         cx.declaration(&decl, Pass::Members);
@@ -521,7 +522,7 @@ mod tests {
     impl Shape {
         fn of(env: &Env, text: &str) -> Option<Shape> {
             with_function_type(text, |f| {
-                let ty = |n: &RbsNode<'_>| crate::types::resolve(env, &[], n).ok();
+                let ty = |n: &RbsNode<'_>| crate::types::resolve(env, &[], &[], n).ok();
                 let pos = |l: NodeList<'_>| -> Option<Vec<Ty>> {
                     l.iter()
                         .map(|p| match p {
@@ -609,7 +610,7 @@ mod tests {
                 "boolish" => vec![None],
                 _ => Vec::new(),
             },
-            other => crate::types::resolve(env, &[], other)
+            other => crate::types::resolve(env, &[], &[], other)
                 .ok()
                 .into_iter()
                 .map(Some)

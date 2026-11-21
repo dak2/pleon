@@ -94,6 +94,21 @@ pub fn resolve(units: &[(&str, &Interface)], loaders: &[Vec<usize>]) -> Vec<Diag
     for (u, (_, i)) in units.iter().enumerate() {
         for (d, (key, at)) in i.defines.iter().enumerate() {
             if let Some(&(v, e)) = defined.get(key) {
+                let (here, there) = (
+                    i.namespaces.contains(key),
+                    units[v].1.namespaces.contains(key),
+                );
+                if here && there {
+                    continue;
+                }
+                // Not reported when either only holds nested definitions;
+                // the one with a body is what imports reach.
+                if here || there {
+                    if there {
+                        defined.insert(key, (u, d));
+                    }
+                    continue;
+                }
                 let first = &units[v].1.defines[e].1;
                 let msg = format!("`{key}` is defined twice; also at {}", site(first));
                 diags.push(with_message(at, msg));

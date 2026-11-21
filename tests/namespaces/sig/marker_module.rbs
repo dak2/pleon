@@ -1,0 +1,11 @@
+module Tagged
+end
+
+module Limits
+end
+
+class Widget
+  include Tagged
+  include Limits
+  def size: () -> Integer
+end

@@ -285,7 +285,6 @@ pub fn class_body<'pr>(class: &ClassNode<'pr>) -> impl Iterator<Item = Node<'pr>
     body.into_iter().flat_map(|b| b.body().iter())
 }
 
-// A top-level `class` or `module`: its name, whether it is a module, and its body.
 pub struct Definition<'pr> {
     pub name: Cow<'pr, str>,
     pub module: bool,
@@ -359,14 +358,72 @@ impl<'pr> Definition<'pr> {
             .unwrap_or_default()
     }
 
+    // Not a module with methods: only one holding definitions and constants
+    // may be opened again, since no method can run before a later opening.
+    pub fn namespace_only(&self) -> bool {
+        self.module
+            && self
+                .body()
+                .all(|s| is_definition(&s) || s.as_constant_write_node().is_some())
+    }
+
     pub fn body(&self) -> impl Iterator<Item = Node<'pr>> + '_ {
         let body = self.body.as_ref().and_then(|b| b.as_statements_node());
         body.into_iter().flat_map(|b| b.body().iter())
     }
 }
 
+pub struct Nested<'pr> {
+    pub stmt: Node<'pr>,
+    pub def: Definition<'pr>,
+    pub nesting: Rc<[Rc<str>]>,
+}
+
+pub fn definitions<'pr>(stmts: impl IntoIterator<Item = Node<'pr>>) -> Vec<Nested<'pr>> {
+    let mut out = Vec::new();
+    for stmt in stmts {
+        nested_in(stmt, &[], &mut out);
+    }
+    out
+}
+
+// The full name of a class or module written as `written` inside `outer`:
+// a definition is not searched for, so `A::B` in `O` is `O::A::B`.
+pub fn qualify(outer: Option<&Rc<str>>, absolute: bool, written: &str) -> String {
+    match outer {
+        Some(o) if !absolute => format!("{o}::{written}"),
+        _ => written.to_string(),
+    }
+}
+
+fn nested_in<'pr>(stmt: Node<'pr>, outer: &[Rc<str>], out: &mut Vec<Nested<'pr>>) {
+    let Some(mut def) = Definition::of(&stmt) else {
+        return;
+    };
+    let written = match (stmt.as_class_node(), stmt.as_module_node()) {
+        (Some(c), _) => constant_path(&c.constant_path()).map(|(a, w)| (a, w.into_owned())),
+        (_, Some(m)) => constant_path(&m.constant_path()).map(|(a, w)| (a, w.into_owned())),
+        _ => Some((false, def.name.clone().into_owned())),
+    };
+    let Some((absolute, written)) = written else {
+        return;
+    };
+    let full: Rc<str> = qualify(outer.last(), absolute, &written).into();
+    def.name = Cow::Owned(full.to_string());
+    let nesting: Rc<[Rc<str>]> = outer.iter().cloned().chain([full]).collect();
+    let body: SmallVec<[Node<'pr>; 8]> = def.body().filter(is_definition).collect();
+    out.push(Nested {
+        stmt,
+        def,
+        nesting: Rc::clone(&nesting),
+    });
+    for b in body {
+        nested_in(b, &nesting, out);
+    }
+}
+
 // The module of an `include M` in a class body.
-pub fn include_name<'pr>(stmt: &Node<'pr>) -> Option<&'pr [u8]> {
+pub fn include_name<'pr>(stmt: &Node<'pr>) -> Option<Node<'pr>> {
     let call = stmt.as_call_node()?;
     if call.receiver().is_some() || call.block().is_some() || call.name().as_slice() != b"include" {
         return None;
@@ -375,8 +432,7 @@ pub fn include_name<'pr>(stmt: &Node<'pr>) -> Option<&'pr [u8]> {
     let (Some(arg), 1) = (args.first(), args.len()) else {
         return None;
     };
-    let name = arg.as_constant_read_node()?.name();
-    Some(name.as_slice())
+    is_constant_ref(&arg).then_some(arg)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -432,10 +488,8 @@ pub fn class_name(class: &ClassNode<'_>) -> String {
     String::from_utf8_lossy(class.name().as_slice()).into_owned()
 }
 
-pub fn superclass_name(class: &ClassNode<'_>) -> Option<String> {
-    let sup = class.superclass()?;
-    let name = sup.as_constant_read_node()?.name();
-    Some(String::from_utf8_lossy(name.as_slice()).into_owned())
+pub fn superclass_name(class: &ClassNode<'_>) -> Option<(bool, String)> {
+    constant_path(&class.superclass()?).map(|(a, p)| (a, p.into_owned()))
 }
 
 const IVAR_OUTSIDE: &str = "instance variables are only supported in a class's methods";
@@ -475,22 +529,20 @@ impl<'u> Validator<'_, 'u> {
     // Not `class` in any position: one inside a branch or a method would
     // define a class at run time (C1).
     fn class(&mut self, node: &Node<'_>, class: &ClassNode<'u>) {
-        if class.constant_path().as_constant_read_node().is_none() {
-            return self.error(node, "namespaced classes are not supported yet");
+        if constant_path(&class.constant_path()).is_none() {
+            return self.error(node, "a class name must be a constant path");
         }
-        if let Some(sup) = class
-            .superclass()
-            .filter(|s| s.as_constant_read_node().is_none())
-        {
+        if let Some(sup) = class.superclass().filter(|s| constant_path(s).is_none()) {
             return self.error(&sup, "a superclass must be a class name");
         }
         if let Some(body) = class.body().filter(|b| b.as_statements_node().is_none()) {
             return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
         }
-        self.in_class = true;
+        let outer = std::mem::replace(&mut self.in_class, true);
         let mut defined = false;
         for stmt in class_body(class) {
-            if let Some(w) = stmt.as_constant_write_node() {
+            if self.nested_definition(&stmt) {
+            } else if let Some(w) = stmt.as_constant_write_node() {
                 self.body_constant(&stmt, &w, defined);
             } else if let Some(def) = stmt.as_def_node() {
                 defined = true;
@@ -506,11 +558,26 @@ impl<'u> Validator<'_, 'u> {
             } else if include_name(&stmt).is_none() && visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `attr_*`, `include`, `private`, `public` and `@ivar =` are supported in a class body yet",
+                    "only `def`, `class`, `module`, `attr_*`, `include`, `private`, `public` and `@ivar =` are supported in a class body yet",
                 );
             }
         }
-        self.in_class = false;
+        self.in_class = outer;
+    }
+
+    fn nested_definition(&mut self, stmt: &Node<'u>) -> bool {
+        if let Some(class) = stmt.as_class_node() {
+            self.class(stmt, &class);
+        } else if let Some(module) = stmt.as_module_node() {
+            self.module(stmt, &module);
+        } else if let Some((record, call)) =
+            (stmt.as_constant_write_node()).and_then(|w| record_call(&w.value()))
+        {
+            self.record(stmt, record, &call);
+        } else {
+            return false;
+        }
+        true
     }
 
     fn record(&mut self, node: &Node<'_>, record: Record, call: &CallNode<'_>) {
@@ -550,17 +617,18 @@ impl<'u> Validator<'_, 'u> {
     }
 
     fn module(&mut self, node: &Node<'u>, module: &ruby_prism::ModuleNode<'_>) {
-        if module.constant_path().as_constant_read_node().is_none() {
-            return self.error(node, "namespaced modules are not supported yet");
+        if constant_path(&module.constant_path()).is_none() {
+            return self.error(node, "a module name must be a constant path");
         }
         if let Some(body) = module.body().filter(|b| b.as_statements_node().is_none()) {
             return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
         }
         let def = Definition::of(node).expect("a module");
-        self.in_class = true;
+        let outer = std::mem::replace(&mut self.in_class, true);
         let mut defined = false;
         for stmt in def.body() {
-            if let Some(w) = stmt.as_constant_write_node() {
+            if self.nested_definition(&stmt) {
+            } else if let Some(w) = stmt.as_constant_write_node() {
                 self.body_constant(&stmt, &w, defined);
             } else if let Some(d) = stmt.as_def_node() {
                 defined = true;
@@ -572,11 +640,11 @@ impl<'u> Validator<'_, 'u> {
             } else if visibility(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `private`, `public` and `@ivar =` are supported in a module body yet",
+                    "only `def`, `class`, `module`, `private`, `public` and `@ivar =` are supported in a module body yet",
                 );
             }
         }
-        self.in_class = false;
+        self.in_class = outer;
     }
 
     // Not `def` in any position: one inside a branch or a method would
@@ -1046,13 +1114,21 @@ impl<'u> Validator<'_, 'u> {
         } else if node.as_def_node().is_some() {
             self.error(
                 node,
-                "`def` is only supported at the top level or in a class",
+                "`def` is only supported at the top level or in a class or module body",
             );
         } else if node.as_class_node().is_some() {
-            self.error(node, "`class` is only supported at the top level");
+            self.error(
+                node,
+                "`class` is only supported at the top level or in a class or module body",
+            );
         } else if node.as_module_node().is_some() {
-            self.error(node, "`module` is only supported at the top level");
-        } else if node.as_constant_read_node().is_some() {
+            self.error(
+                node,
+                "`module` is only supported at the top level or in a class or module body",
+            );
+        } else if node.as_constant_path_node().is_some() && constant_path(node).is_none() {
+            self.error(node, "only constant names are supported around `::` yet");
+        } else if node.as_constant_read_node().is_some() || node.as_constant_path_node().is_some() {
             // Not in a lambda or class body: a constant lives with the top-level
             // locals, and a method reads only a literal one, as an immediate.
             if self.lambdas > 0 || self.in_class && !self.in_def {
@@ -1720,10 +1796,12 @@ pub fn file_call(call: &CallNode<'_>) -> Option<&'static str> {
 }
 
 pub fn class_call(call: &CallNode<'_>) -> bool {
-    call.name().as_slice() == b"new"
-        && call
-            .receiver()
-            .is_some_and(|r| r.as_constant_read_node().is_some())
+    call.name().as_slice() == b"new" && call.receiver().is_some_and(|r| is_constant_ref(&r))
+}
+
+pub fn is_constant_ref(node: &Node<'_>) -> bool {
+    node.as_constant_read_node().is_some()
+        || (node.as_constant_path_node().is_some() && constant_path(node).is_some())
 }
 
 pub enum Method<'pr> {
@@ -2060,13 +2138,13 @@ pub fn negated<'pr>(node: &Node<'pr>) -> Option<Node<'pr>> {
     (plain && call.name().as_slice() == b"!").then(|| call.receiver())?
 }
 
-pub fn is_a_class<'pr>(call: &CallNode<'pr>) -> Option<&'pr [u8]> {
+pub fn is_a_class(call: &CallNode<'_>) -> Option<String> {
     if !matches!(call.name().as_slice(), b"is_a?" | b"kind_of?") || call.block().is_some() {
         return None;
     }
     let args = call.arguments()?.arguments();
-    match (args.len(), args.first()?.as_constant_read_node()) {
-        (1, Some(c)) => Some(c.name().as_slice()),
+    match args.len() {
+        1 => written_constant(&args.first()?),
         _ => None,
     }
 }
@@ -2171,12 +2249,30 @@ pub fn forbidden_call(name: &str) -> Option<Constraint> {
 }
 
 pub fn class_ref(node: &Node<'_>) -> Option<String> {
+    constant_path(node).map(|(_, path)| path.into_owned())
+}
+
+pub fn written_constant(node: &Node<'_>) -> Option<String> {
+    match constant_path(node)? {
+        (true, path) => Some(format!("::{path}")),
+        (false, path) => Some(path.into_owned()),
+    }
+}
+
+pub fn constant_path<'a>(node: &'a Node<'_>) -> Option<(bool, Cow<'a, str>)> {
     if let Some(c) = node.as_constant_read_node() {
-        return Some(String::from_utf8_lossy(c.name().as_slice()).into_owned());
+        return Some((false, String::from_utf8_lossy(c.name().as_slice())));
     }
     let path = node.as_constant_path_node()?;
-    path.parent()?.as_constant_read_node()?;
-    Some(String::from_utf8_lossy(node.location().as_slice()).into_owned())
+    let name = String::from_utf8_lossy(path.name()?.as_slice());
+    let Some(parent) = path.parent() else {
+        return Some((true, Cow::Owned(name.into_owned())));
+    };
+    let (absolute, mut out) = constant_path(&parent)?;
+    let out = out.to_mut();
+    out.push_str("::");
+    out.push_str(&name);
+    Some((absolute, Cow::Owned(std::mem::take(out))))
 }
 
 #[derive(Debug, PartialEq, Eq)]
