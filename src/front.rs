@@ -1420,19 +1420,23 @@ impl<'u> Validator<'_, 'u> {
         let arguments = call.arguments();
         let args = arguments.as_ref().map(|a| a.arguments());
         let receiver = call.receiver();
+        // Not any expression: the checker takes the method names from a
+        // Symbol literal, or from the type of a local.
         if is_dynamic_dispatch(&name)
-            && args
-                .as_ref()
-                .and_then(NodeList::first)
-                .is_none_or(|a| a.as_symbol_node().is_none())
+            && args.as_ref().and_then(NodeList::first).is_none_or(|a| {
+                a.as_symbol_node().is_none() && a.as_local_variable_read_node().is_none()
+            })
         {
             return self.error_at(
                 &at,
                 format!(
-                    "{}: `{name}` needs a Symbol literal as its first argument",
+                    "{}: `{name}` needs a Symbol literal or a local as its first argument",
                     Constraint::StaticDispatchOnly.code()
                 ),
             );
+        }
+        if is_dynamic_dispatch(&name) && call.block().is_some() {
+            return self.error_at(&at, format!("`{name}` with a block is not supported yet"));
         }
         let class_receiver = class_call(call) || math_fn(call).is_some();
         let constant_receiver = receiver
@@ -1473,12 +1477,11 @@ impl<'u> Validator<'_, 'u> {
                 };
                 return self.error_at(&at, format!("`{name}` {need} a receiver"));
             }
-            None if receiver.is_none() && !is_dynamic_dispatch(&name) => None,
+            None if receiver.is_none() => None,
             None if name == "+@" => {
                 return self.error_at(&at, "unary `+` is only supported on integer literals");
             }
-            None if receiver.is_some() && !is_dynamic_dispatch(&name) => None,
-            None => return self.error_at(&at, format!("unsupported method call `{name}`")),
+            None => None,
         };
         if call.is_safe_navigation() {
             return self.error_at(&at, "safe navigation `&.` is not supported");

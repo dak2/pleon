@@ -1,0 +1,7 @@
+tests/diagnostics/symbol_literals.rb:12:11: error: type mismatch: `sl_kind` expects :down | :up, got :dwon
+tests/diagnostics/symbol_literals.rb:13:11: error: type mismatch: `sl_kind` expects :down | :up, got Symbol
+tests/diagnostics/symbol_literals.rb:14:12: error: C4: `send` needs a Symbol literal, or a value of a type such as `:a | :b`, got Symbol
+tests/diagnostics/symbol_literals.rb:15:3: error: `send` can only call a method this program defines yet, and `puts` is not one
+tests/diagnostics/symbol_literals.rb:16:3: error: `public_send` cannot call private `hidden`
+tests/diagnostics/symbol_literals.rb:17:13: error: `:dwon` is never :down | :up
+tests/diagnostics/symbol_literals.rb:19:8: error: `when :dwon` never matches :down | :up

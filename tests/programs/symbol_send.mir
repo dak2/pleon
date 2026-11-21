@@ -1,0 +1,116 @@
+fn main {
+b0:
+  v0 = const :"key_down"
+  v1 = const 5
+  v2 = retag v1 fixnum
+  site.set s0
+  v3 = call f3(v0, v2)
+  call.runtime puts_int_tagged(v3)
+  v4 = const :"key_up"
+  v5 = const 5
+  v6 = retag v5 fixnum
+  site.set s1
+  v7 = call f3(v4, v6)
+  call.runtime puts_int_tagged(v7)
+  v8 = const :"key_up"
+  v9 = const 9
+  v10 = retag v9 fixnum
+  v11 = const 11
+  v12 = retag v11 fixnum
+  site.set s2
+  v13 = call f2(v10, v12)
+  call.runtime puts_int_tagged(v13)
+  ret
+s0: tests/programs/symbol_send.rb:13 <main>
+s1: tests/programs/symbol_send.rb:14 <main>
+s2: tests/programs/symbol_send.rb:15 <main>
+}
+fn key_down {
+b0(v0: Tagged, v1: Tagged):
+  v2 = const 1
+  v3 = retag v0
+  v4 = iand v3, v2
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = const 0
+  v8 = icmp.ne v6, v7
+  br v8, b1, b2
+b1:
+  v11 = retag v0
+  v12 = retag v1
+  v13 = const 1
+  v14 = ixor v12, v13
+  v15 = iadd.ovf v11, v14 else b2
+  v16 = retag v15
+  v17 = const true
+  jump b4
+b2:
+  v18 = call.runtime int_add(v0, v1)
+  v19 = const 1
+  v20 = retag v18
+  v21 = iand v20, v19
+  v22 = const 0
+  v23 = icmp.ne v21, v22
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v16
+b5:
+  ret v18
+}
+fn key_up {
+b0(v0: Tagged, v1: Tagged):
+  v2 = const 1
+  v3 = retag v0
+  v4 = iand v3, v2
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = const 0
+  v8 = icmp.ne v6, v7
+  br v8, b1, b2
+b1:
+  v11 = retag v0
+  v12 = retag v1
+  v13 = const 1
+  v14 = ixor v12, v13
+  v15 = isar v11, v13
+  v16 = imul.ovf v15, v14 else b2
+  v17 = ior v16, v13
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_mul(v0, v1)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn key_event {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const :"key_down"
+  v5 = icmp.eq v0, v4
+  br v5, b1, b2
+b1:
+  site.set s0
+  v6 = call f1(v1, v3)
+  jump b3(v6)
+b2:
+  site.set s0
+  v7 = call f2(v1, v3)
+  jump b3(v7)
+b3(v8: Tagged):
+  ret v8
+s0: tests/programs/symbol_send.rb:10 Object#key_event
+}

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,6 +39,7 @@ pub enum Ty {
     Bool,
     Nil,
     Symbol,
+    Symbols(Box<[Box<str>]>),
     String,
     Instance(ClassId, Box<[Ty]>),
     Array(Box<Ty>),
@@ -532,6 +534,8 @@ impl Env {
                     (Ty::Instance(a, _), Ty::Instance(b, _)) | (Ty::Class(a), Ty::Class(b)) => {
                         self.is_subclass(*a, *b)
                     }
+                    (Ty::Symbols(_), Ty::Symbol) => true,
+                    (Ty::Symbols(a), Ty::Symbols(b)) => a.iter().all(|n| b.contains(n)),
                     _ => t == w,
                 })
             })
@@ -566,6 +570,10 @@ impl Env {
             Ty::Bool => "bool".into(),
             Ty::Nil => "nil".into(),
             Ty::Symbol => "Symbol".into(),
+            Ty::Symbols(names) => {
+                let names: Vec<String> = names.iter().map(|n| format!(":{n}")).collect();
+                names.join(" | ")
+            }
             Ty::String => "String".into(),
             Ty::Instance(c, _) => self.class(*c).name.to_string(),
             Ty::Class(c) => format!("singleton({})", self.class(*c).name),
@@ -1829,6 +1837,14 @@ fn resolve(
     };
     match node {
         RbsNode::BoolType(_) => Ok(Ty::Bool),
+        RbsNode::LiteralType(l) => match l.literal() {
+            RbsNode::Symbol(sym) => Ok(Ty::Symbols(Box::new([sym.as_str().into()]))),
+            _ => Err((
+                location(node),
+                "only Symbol literal types are supported".to_string(),
+            )
+                .into()),
+        },
         RbsNode::NilType(_) => Ok(Ty::Nil),
         RbsNode::OptionalType(t) => {
             union(env, node, [resolve(env, vars, ns, &t.type_())?, Ty::Nil])
@@ -2268,6 +2284,7 @@ impl Ty {
             Ty::Bool => Repr::I8,
             Ty::Nil => Repr::None,
             Ty::Symbol
+            | Ty::Symbols(_)
             | Ty::String
             | Ty::Instance(..)
             | Ty::Array(_)
@@ -2288,7 +2305,7 @@ impl Ty {
             Ty::Float => Some(ELEM_FLOAT),
             Ty::Bool => Some(ELEM_BOOL),
             // Not an element kind of its own: a symbol is a static string.
-            Ty::String | Ty::Symbol => Some(ELEM_STRING),
+            Ty::String | Ty::Symbol | Ty::Symbols(_) => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
             Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) | Ty::Proc(_) | Ty::Tuple(_) => {
                 Some(ELEM_OBJECT)
@@ -2310,10 +2327,12 @@ impl Ty {
     // Not a Float in a tuple key: `eql?` on floats is not bitwise.
     pub fn hashable(&self) -> bool {
         match self {
-            Ty::Int | Ty::Symbol | Ty::String => true,
+            Ty::Int | Ty::Symbol | Ty::Symbols(_) | Ty::String => true,
             Ty::Tuple(elems) => elems.iter().all(|e| {
-                matches!(e, Ty::Int | Ty::Symbol | Ty::String | Ty::Bool)
-                    || matches!(e, Ty::Tuple(_)) && e.hashable()
+                matches!(
+                    e,
+                    Ty::Int | Ty::Symbol | Ty::Symbols(_) | Ty::String | Ty::Bool
+                ) || matches!(e, Ty::Tuple(_)) && e.hashable()
             }),
             _ => false,
         }
@@ -2321,7 +2340,7 @@ impl Ty {
 
     pub fn key_kind(&self) -> u32 {
         match self {
-            Ty::Symbol => pleon_abi::KEY_SYMBOL,
+            Ty::Symbol | Ty::Symbols(_) => pleon_abi::KEY_SYMBOL,
             Ty::String => pleon_abi::KEY_STRING,
             Ty::Tuple(_) => pleon_abi::KEY_TUPLE,
             Ty::Int => pleon_abi::KEY_INTEGER,
@@ -2356,6 +2375,7 @@ impl Ty {
                 t => flat.push(t),
             }
         }
+        merge_symbols(&mut flat);
         flat.sort_by_key(Ty::rank);
         flat.dedup();
         match flat.len() {
@@ -2371,6 +2391,7 @@ impl Ty {
             Ty::Float => (1, 0),
             Ty::Bool => (2, 0),
             Ty::Symbol => (3, 0),
+            Ty::Symbols(_) => (3, 1),
             Ty::String => (4, 0),
             Ty::Array(_) => (5, 0),
             Ty::Hash(_) => (5, 1),
@@ -2425,6 +2446,52 @@ impl Ty {
         false
     }
 
+    pub fn is_symbol(&self) -> bool {
+        matches!(self, Ty::Symbol | Ty::Symbols(_))
+    }
+
+    pub fn holds_symbol(&self, name: &str) -> bool {
+        self.members()
+            .iter()
+            .any(|m| matches!(m, Ty::Symbols(n) if n.iter().any(|n| **n == *name)))
+    }
+
+    pub fn has_symbol_set(&self) -> bool {
+        match self {
+            Ty::Symbols(_) => true,
+            Ty::Union(m) => m.iter().any(Ty::has_symbol_set),
+            Ty::Array(e) => e.has_symbol_set(),
+            Ty::Hash(kv) => kv.0.has_symbol_set() || kv.1.has_symbol_set(),
+            Ty::Tuple(ts) => ts.iter().any(Ty::has_symbol_set),
+            _ => false,
+        }
+    }
+
+    // Not a row of its own: `:a | :b` takes what any Symbol does.
+    pub fn erased(&self) -> Cow<'_, Ty> {
+        match self {
+            Ty::Symbols(_) => Cow::Owned(Ty::Symbol),
+            Ty::Union(m) if m.iter().any(|t| matches!(t, Ty::Symbols(_))) => {
+                let erased = m.iter().map(|t| match t {
+                    Ty::Symbols(_) => Ty::Symbol,
+                    t => t.clone(),
+                });
+                Cow::Owned(Ty::union(erased))
+            }
+            t => Cow::Borrowed(t),
+        }
+    }
+
+    pub fn into_erased(self) -> Ty {
+        match self {
+            Ty::Symbols(_) => Ty::Symbol,
+            Ty::Union(ref m) if m.iter().any(|t| matches!(t, Ty::Symbols(_))) => {
+                self.erased().into_owned()
+            }
+            t => t,
+        }
+    }
+
     pub fn has_nil(&self) -> bool {
         self.members().contains(&Ty::Nil)
     }
@@ -2435,6 +2502,33 @@ impl Ty {
             || (matches!(want, Ty::Union(_))
                 && self.members().iter().all(|t| want.members().contains(t)))
     }
+}
+
+// Not two members: `:a | :b` is one set of names, and beside `Symbol` it adds nothing.
+fn merge_symbols(flat: &mut SmallVec<[Ty; 4]>) {
+    let sets = flat.iter().filter(|t| matches!(t, Ty::Symbols(_))).count();
+    if sets == 0 {
+        return;
+    }
+    if flat.contains(&Ty::Symbol) {
+        flat.retain(|t| !matches!(t, Ty::Symbols(_)));
+        return;
+    }
+    if sets == 1 {
+        return;
+    }
+    let mut names: Vec<Box<str>> = flat
+        .iter()
+        .filter_map(|t| match t {
+            Ty::Symbols(n) => Some(n.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    flat.retain(|t| !matches!(t, Ty::Symbols(_)));
+    names.sort();
+    names.dedup();
+    flat.push(Ty::Symbols(names.into()));
 }
 
 fn is_nilable_object(members: &[Ty]) -> bool {

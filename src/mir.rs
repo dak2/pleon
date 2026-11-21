@@ -2084,6 +2084,8 @@ pub struct Function {
     pub present: FxHashSet<Value>,
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
+    // Not rooted: the runtime makes no Symbol, so a non-nil one is a static object.
+    pub statics: FxHashSet<Value>,
     pub int_slow: FxHashSet<BlockId>,
     pub slow_checks: Vec<SlowCheck>,
     // Not checked here: the entry that calls this body has tested them.
@@ -2165,6 +2167,14 @@ impl Function {
         let v = self.new_value(repr);
         self.push_param(BlockId(0), v);
         v
+    }
+
+    fn typed_param(&mut self, ty: &Ty) -> Option<Value> {
+        let v = self.param(ty.value_repr()?);
+        if matches!(ty, Ty::Symbol | Ty::Symbols(_)) {
+            self.statics.insert(v);
+        }
+        Some(v)
     }
 
     pub fn new(name: impl Into<String>) -> Self {
@@ -2752,7 +2762,7 @@ impl Function {
                 }
             }
         }
-        for v in &self.fixnums {
+        for v in self.fixnums.iter().chain(&self.statics) {
             unrooted.insert(v.0);
         }
         let mut roots = vec![false; n];
@@ -4602,7 +4612,7 @@ fn lower_lambda<'pr>(
     }
     cx.open_cells(info.node);
     for (p, ty) in params.iter().zip(&info.sig.params) {
-        let v = ty.value_repr().map(|r| cx.f.param(r));
+        let v = cx.f.typed_param(ty);
         cx.set_var(p, v);
     }
     // Not a lambda's `next`, which Prism rejects: a block's ends its run.
@@ -4644,9 +4654,8 @@ fn lower_def<'pr>(
         cx.self_val = Some(v);
         cx.self_class = class;
     }
-    let vals: SmallVec<[Option<Value>; 4]> = (sig.params.iter())
-        .map(|ty| ty.value_repr().map(|r| cx.f.param(r)))
-        .collect();
+    let vals: SmallVec<[Option<Value>; 4]> =
+        (sig.params.iter()).map(|ty| cx.f.typed_param(ty)).collect();
     let shape = &decl.params;
     let mask = (shape.flags() > 0).then(|| cx.f.param(Repr::I64));
     let given: SmallVec<[Given; 4]> = (vals.iter().zip(shape.flag_slots()))
@@ -5265,7 +5274,7 @@ fn core_class(ty: &Ty) -> Option<&'static str> {
         Ty::Int => "Integer",
         Ty::Float => "Float",
         Ty::String => "String",
-        Ty::Symbol => "Symbol",
+        Ty::Symbol | Ty::Symbols(_) => "Symbol",
         Ty::Array(_) => "Array",
         Ty::Hash(_) => "Hash",
         Ty::Range(_) => "Range",
@@ -7054,6 +7063,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             self.printf(&call);
             return None;
         }
+        if let Some(arms) = self.table.sends.get(&id) {
+            return self.send(node, &call, arms);
+        }
         let class_method = self.shared.in_class(res.method);
         let recv = match receiver {
             Some(_) if front::math_fn(&call).is_some() => None,
@@ -7153,6 +7165,64 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.union_call(node, &arms.0, &operands);
         }
         self.call(node, (res.method, res.overload), &operands)
+    }
+
+    // Not a lookup at run time: the checker listed each method the Symbol
+    // may name, and the last needs no test.
+    fn send(
+        &mut self,
+        node: &Node<'pr>,
+        call: &ruby_prism::CallNode<'pr>,
+        arms: &'a [check::SendArm],
+    ) -> Option<Value> {
+        let method = self.table.calls[&NodeId::of(node)].method;
+        let recv = match call.receiver() {
+            Some(r) => self.expr(&r),
+            None if self.shared.in_class(method) => {
+                Some(self.self_val.expect("checked call inside a class"))
+            }
+            None => None,
+        };
+        let mut values = front::arg_values(call);
+        let selector = values.next().expect("checked method name");
+        let selector = self.expr(&selector);
+        let vals: SmallVec<[Option<Value>; 4]> = values.map(|n| self.expr(&n)).collect();
+        let mut operands = Args::new();
+        operands.extend(recv);
+        self.pass(node, Some(method), &vals, &mut operands);
+        let ty = self.ty(node);
+        let (last, tested) = arms.split_last().expect("`send` names a method");
+        if tested.is_empty() {
+            return self.send_arm(last, ty, &operands);
+        }
+        let selector = selector.expect("a Symbol has a value");
+        let before = self.vars.clone();
+        let mut done = SmallVec::<[Arm; 4]>::new();
+        for arm in tested {
+            let name = arm.name.as_bytes().into();
+            let b = self.value(Repr::Ptr, |dst| Inst::ConstSym { dst, name });
+            let op = CmpOp::Eq;
+            let c = self.value(Repr::I8, |dst| Inst::ICmp {
+                dst,
+                op,
+                a: selector,
+                b,
+            });
+            let (t, e) = self.split(c);
+            self.cur = t;
+            let v = self.send_arm(arm, ty, &operands);
+            done.push(self.arm(v, before.clone()));
+            self.cur = e;
+        }
+        let v = self.send_arm(last, ty, &operands);
+        done.push(self.arm(v, Vec::new()));
+        self.join(done, ty.value_repr())
+    }
+
+    fn send_arm(&mut self, arm: &check::SendArm, ty: &Ty, operands: &Args) -> Option<Value> {
+        let dst = self.dispatch(&arm.ret, arm.method, arm.slot, operands);
+        ty.value_repr()?;
+        self.coerce(dst, &arm.ret, ty)
     }
 
     fn union_call(
@@ -8719,7 +8789,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Ty::Int => RuntimeFn::PutsIntTagged,
                 Ty::Bool => RuntimeFn::PutsBool,
                 Ty::Float => RuntimeFn::PutsF64,
-                Ty::String | Ty::Symbol => RuntimeFn::PutsStr,
+                Ty::String | Ty::Symbol | Ty::Symbols(_) => RuntimeFn::PutsStr,
                 Ty::Array(_) => RuntimeFn::PutsArray,
                 t => unreachable!("checked printable, got {t:?}"),
             };
@@ -8775,7 +8845,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn value_eq(&mut self, a: Value, b: Value, ty: &Ty) -> Value {
         match ty {
             Ty::Int => self.promote_integer(Promote::Cmp(CmpOp::Eq), &[a, b]),
-            Ty::Symbol => self.value(Repr::I8, |dst| Inst::ICmp {
+            Ty::Symbol | Ty::Symbols(_) => self.value(Repr::I8, |dst| Inst::ICmp {
                 dst,
                 op: CmpOp::Eq,
                 a,
@@ -9796,7 +9866,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return self.value(Repr::I8, |dst| Inst::BNot { dst, a });
             }
             (Ty::String, _) => Test::Class(pleon_abi::CLASS_STRING, pleon_abi::CLASS_STRING + 1),
-            (Ty::Symbol, _) => Test::Class(pleon_abi::CLASS_SYMBOL, pleon_abi::CLASS_SYMBOL + 1),
+            (Ty::Symbol | Ty::Symbols(_), _) => {
+                Test::Class(pleon_abi::CLASS_SYMBOL, pleon_abi::CLASS_SYMBOL + 1)
+            }
             (Ty::Array(_), _) => Test::Class(pleon_abi::CLASS_ARRAY, pleon_abi::CLASS_ARRAY + 1),
             (Ty::Hash(_), _) => Test::Class(pleon_abi::CLASS_HASH, pleon_abi::CLASS_HASH + 1),
             (Ty::Tuple(_), _) => Test::Class(pleon_abi::CLASS_TUPLE, pleon_abi::CLASS_TUPLE + 1),
@@ -13143,6 +13215,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     false,
                 ),
             };
+        }
+        if self.table.when_exhausts.contains(&NodeId::of(cond)) {
+            // Not a compare: the checker proved nothing else is left to match.
+            return (
+                self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true }),
+                true,
+            );
         }
         (self.when_value(subject, res, cond), false)
     }
