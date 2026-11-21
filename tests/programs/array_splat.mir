@@ -1,0 +1,135 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 7
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = array.len v8
+  v10 = const 0
+  v11 = const 5
+  v12 = call.runtime array_slice(v8, v10, v9, v11)
+  v13 = const 9
+  v14 = retag v13 fixnum
+  array.push v12, v14
+  v15 = call.runtime inspect_obj(v8)
+  call.runtime puts_str(v15)
+  v16 = call.runtime inspect_obj(v12)
+  call.runtime puts_str(v16)
+  v17 = tuple (v8, v12)
+  v18 = const 1
+  v19 = retag v18 fixnum
+  v20 = const 9
+  v21 = retag v20 fixnum
+  v22 = const s0
+  v23 = call.runtime range_to_a_tagged(v19, v21, v22)
+  v24 = call.runtime inspect_obj(v23)
+  call.runtime puts_str(v24)
+  v25 = const 3
+  v26 = retag v25 fixnum
+  v27 = const 7
+  v28 = retag v27 fixnum
+  v29 = const 3
+  v30 = retag v29 fixnum
+  v31 = const 1
+  v32 = retag v28
+  v33 = iand v32, v31
+  v34 = retag v30
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b1
+b1:
+  v40 = retag v28
+  v41 = retag v30
+  v42 = const 1
+  v43 = ixor v41, v42
+  v44 = isub.nsw v40, v43 nuw
+  v45 = retag v44 fixnum
+  v46 = const true
+  jump b3(v45, v46)
+b2:
+  v47 = call.runtime int_sub(v28, v30)
+  v48 = const 1
+  v49 = retag v47
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  jump b3(v47, v52)
+b3(v38: Tagged, v39: I8):
+  v53 = const s1
+  v54 = call.runtime range_to_a_tagged(v26, v38, v53)
+  v55 = call.runtime inspect_obj(v54)
+  call.runtime puts_str(v55)
+  v56 = const 5
+  v57 = retag v56 fixnum
+  v58 = const 11
+  v59 = retag v58 fixnum
+  v60 = const 40
+  v61 = const 6
+  v62 = const class [0, 1, 2]
+  v63 = call.runtime alloc(v60, v61, v62)
+  ivar.set v63, 16, v57
+  ivar.set v63, 24, v59
+  ivar.set v63, 32, v59
+  v64 = ivar.get v63, 16
+  v65 = ivar.get v63, 24
+  v66 = ivar.get v63, 32
+  v67 = const s2
+  v68 = call.runtime range_to_a_tagged(v64, v66, v67)
+  v69 = call.runtime inspect_obj(v68)
+  call.runtime puts_str(v69)
+  v70 = array.len v8
+  v71 = const 0
+  v72 = const 5
+  v73 = call.runtime array_slice(v8, v71, v70, v72)
+  v74 = array.len v73
+  v75 = const 0
+  v76 = icmp.ult v75, v74
+  br v76, b4, b5
+b4:
+  v77 = array.get v73, v75
+  v78 = is.hole v77
+  br v78, b6, b7
+b5:
+  v80 = const nil
+  jump b8(v80)
+b6:
+  v79 = const nil
+  jump b8(v79)
+b7:
+  jump b8(v77)
+b8(v81: Tagged):
+  v82 = const 1
+  v83 = icmp.ult v82, v74
+  br v83, b9, b10
+b9:
+  v84 = array.get v73, v82
+  v85 = is.hole v84
+  br v85, b11, b12
+b10:
+  v87 = const nil
+  jump b13(v87)
+b11:
+  v86 = const nil
+  jump b13(v86)
+b12:
+  jump b13(v84)
+b13(v88: Tagged):
+  v89 = call.runtime inspect_tagged(v81)
+  call.runtime puts_str(v89)
+  v90 = call.runtime inspect_tagged(v88)
+  call.runtime puts_str(v90)
+  v91 = tuple (v81, v88)
+  ret
+s0: tests/programs/array_splat.rb:5 <main>
+s1: tests/programs/array_splat.rb:6 <main>
+s2: tests/programs/array_splat.rb:8 <main>
+}

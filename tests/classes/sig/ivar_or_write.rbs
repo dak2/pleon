@@ -1,0 +1,12 @@
+class Cache
+  @name: String?
+  @ready: bool
+  @memo: Hash[Integer, Integer]
+  @slots: Array[Array[Integer]?]
+  def initialize: () -> void
+  def name: () -> String
+  def ready: () -> bool
+  def square: (Integer n) -> Integer
+  def slot: (Integer i) -> Array[Integer]
+  def slots: () -> Array[Array[Integer]?]
+end

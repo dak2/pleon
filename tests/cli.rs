@@ -44,6 +44,7 @@ fn snapshot_programs() -> Vec<PathBuf> {
     let mut v = files("tests/programs", "rb");
     v.extend(files("tests/class_body", "rb"));
     v.extend(files("tests/namespaces", "rb"));
+    v.extend(files("tests/classes", "rb"));
     v
 }
 
@@ -119,6 +120,7 @@ fn every_expected_file_has_a_source() {
     assert_no_orphans("tests/diagnostics", "stderr");
     assert_no_orphans("tests/class_body", "stdout");
     assert_no_orphans("tests/namespaces", "stdout");
+    assert_no_orphans("tests/classes", "stdout");
 }
 
 // Not compared past stdout: these raise where Ruby goes on, since an index

@@ -2,8 +2,9 @@ fn main {
 b0:
   v0 = const 1
   v1 = retag v0 fixnum
-  jump b1(v1)
-b1(v2: Tagged):
+  v149 = const true
+  jump b1(v1, v149)
+b1(v2: Tagged, v148: I8):
   v3 = const 3
   v4 = retag v3 fixnum
   v5 = const 1
@@ -13,13 +14,13 @@ b1(v2: Tagged):
   v9 = iand v8, v7
   v10 = const 0
   v11 = icmp.ne v9, v10
-  br v11, b2, b3
+  br v148, b2, b3
 b2:
   v14 = retag v2
   v15 = retag v4
   v16 = const 1
   v17 = ixor v15, v16
-  v18 = iadd.ovf v14, v17 else b3
+  v18 = iadd.nsw v14, v17
   v19 = retag v18
   v20 = const true
   jump b4(v19, v20)
@@ -53,14 +54,16 @@ b5:
   v41 = retag v12
   v42 = retag v32
   v43 = icmp.slt v41, v42
-  jump b48
+  v146 = const true
+  jump b7(v43, v146)
 b6:
   v44 = call.runtime int_cmp(v12, v32)
   v45 = const 0
   v46 = icmp.slt v44, v45
-  jump b49
-b7:
-  unreachable
+  v147 = const false
+  jump b7(v46, v147)
+b7(v40: I8, v145: I8):
+  br v40, b8, b9
 b8:
   v47 = const "flaky"
   v49 = const 1
@@ -73,7 +76,7 @@ b8:
   call.runtime raise_object(v53, v54)
   jump b13
 b9:
-  unreachable
+  jump b12
 b10:
   unreachable
 b11:
@@ -105,15 +108,16 @@ b17:
   call.runtime strbuf_push_str(v66, v64)
   v67 = call.runtime strbuf_finish(v66)
   call.runtime puts_str(v67)
-  jump b1(v12)
+  jump b1(v12, v145)
 b18:
   unreachable
 b19:
   call.runtime puts_int_tagged(v12)
   v68 = const 1
   v69 = retag v68 fixnum
-  jump b20(v69)
-b20(v70: Tagged):
+  v154 = const true
+  jump b20(v69, v154)
+b20(v70: Tagged, v153: I8):
   v71 = const 3
   v72 = retag v71 fixnum
   v73 = const 1
@@ -123,13 +127,13 @@ b20(v70: Tagged):
   v77 = iand v76, v75
   v78 = const 0
   v79 = icmp.ne v77, v78
-  br v79, b21, b22
+  br v153, b21, b22
 b21:
   v82 = retag v70
   v83 = retag v72
   v84 = const 1
   v85 = ixor v83, v84
-  v86 = iadd.ovf v82, v85 else b22
+  v86 = iadd.nsw v82, v85
   v87 = retag v86
   v88 = const true
   jump b23(v87, v88)
@@ -221,18 +225,20 @@ b40:
   v135 = retag v80
   v136 = retag v126
   v137 = icmp.slt v135, v136
-  jump b50
+  v151 = const true
+  jump b42(v137, v151)
 b41:
   v138 = call.runtime int_cmp(v80, v126)
   v139 = const 0
   v140 = icmp.slt v138, v139
-  jump b51
-b42:
-  unreachable
+  v152 = const false
+  jump b42(v140, v152)
+b42(v134: I8, v150: I8):
+  br v134, b43, b44
 b43:
-  unreachable
+  jump b20(v80, v150)
 b44:
-  unreachable
+  jump b46
 b45:
   unreachable
 b46:
@@ -246,26 +252,6 @@ b46:
   jump b47
 b47:
   ret
-b48:
-  br v43, b8, b52
-b49:
-  br v46, b8, b53
-b50:
-  br v137, b54, b56
-b51:
-  br v140, b55, b57
-b52:
-  jump b12
-b53:
-  jump b12
-b54:
-  jump b20(v80)
-b55:
-  jump b20(v80)
-b56:
-  jump b46
-b57:
-  jump b46
 s0: tests/programs/rescue_retry.rb:5 <main> (highlighted)
 s1: tests/programs/rescue_retry.rb:16 Array#fetch < tests/programs/rescue_retry.rb:16 <main>
 }
