@@ -371,6 +371,43 @@ impl<'pr> Definition<'pr> {
         let body = self.body.as_ref().and_then(|b| b.as_statements_node());
         body.into_iter().flat_map(|b| b.body().iter())
     }
+
+    pub fn members(&self) -> impl Iterator<Item = (Node<'pr>, Scope)> + '_ {
+        let mut scope = Scope::Public;
+        self.body().map(move |stmt| {
+            scope = scope_switch(&stmt).unwrap_or(scope);
+            (stmt, scope)
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Public,
+    Private,
+    ModuleFunction,
+}
+
+fn bare_call<'a>(stmt: &'a Node<'_>) -> Option<CallNode<'a>> {
+    let call = stmt.as_call_node()?;
+    let bare = call.receiver().is_none() && call.arguments().is_none() && call.block().is_none();
+    bare.then_some(call)
+}
+
+pub fn scope_switch(stmt: &Node<'_>) -> Option<Scope> {
+    match bare_call(stmt)?.name().as_slice() {
+        b"module_function" => Some(Scope::ModuleFunction),
+        _ => visibility(stmt),
+    }
+}
+
+// Not `module_function :name`: only the bare form is supported yet.
+pub fn module_function_with_arguments(stmt: &Node<'_>) -> bool {
+    stmt.as_call_node().is_some_and(|c| {
+        c.receiver().is_none()
+            && c.name().as_slice() == b"module_function"
+            && (c.arguments().is_some() || c.block().is_some())
+    })
 }
 
 pub struct Nested<'pr> {
@@ -472,14 +509,10 @@ pub fn is_attribute_name(name: &[u8]) -> bool {
 
 // Not `private def ...` or `private :name`: only the bare form, which
 // applies to the defs that follow.
-pub fn visibility(stmt: &Node<'_>) -> Option<bool> {
-    let call = stmt.as_call_node()?;
-    if call.receiver().is_some() || call.arguments().is_some() || call.block().is_some() {
-        return None;
-    }
-    match call.name().as_slice() {
-        b"private" => Some(true),
-        b"public" => Some(false),
+pub fn visibility(stmt: &Node<'_>) -> Option<Scope> {
+    match bare_call(stmt)?.name().as_slice() {
+        b"private" => Some(Scope::Private),
+        b"public" => Some(Scope::Public),
         _ => None,
     }
 }
@@ -637,10 +670,12 @@ impl<'u> Validator<'_, 'u> {
                 self.expr(&w.value());
             } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
                 self.block_method(&block);
-            } else if visibility(&stmt).is_none() {
+            } else if module_function_with_arguments(&stmt) {
+                self.error(&stmt, "only bare `module_function` is supported yet");
+            } else if scope_switch(&stmt).is_none() {
                 self.error(
                     &stmt,
-                    "only `def`, `class`, `module`, `private`, `public` and `@ivar =` are supported in a module body yet",
+                    "only `def`, `class`, `module`, `private`, `public`, `module_function` and `@ivar =` are supported in a module body yet",
                 );
             }
         }
@@ -1874,6 +1909,10 @@ impl<'pr> Method<'pr> {
         let sym = name.as_symbol_node()?;
         let raw = sym.content_loc();
         (raw.as_slice() == sym.unescaped()).then_some(Method::Block(call, block))
+    }
+
+    pub fn is_singleton(&self, scope: Scope) -> bool {
+        self.singleton() || scope == Scope::ModuleFunction
     }
 
     pub fn name(&self) -> &'pr [u8] {

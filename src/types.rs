@@ -1375,8 +1375,12 @@ impl SigLoader<'_> {
         let interface = owner.is_some_and(|c| self.env.class(c).interface);
         for member in members.iter() {
             match member {
+                // Not the private instance copy of `self?.`: only the module's
+                // own method is declared, as `module_function` callers use.
                 RbsNode::MethodDefinition(m)
-                    if m.kind() == MethodDefinitionKind::Singleton && !interface =>
+                    if (m.kind() == MethodDefinitionKind::Singleton
+                        || module && m.kind() == MethodDefinitionKind::SingletonInstance)
+                        && !interface =>
                 {
                     let Some(c) = owner else {
                         self.error(
@@ -1397,6 +1401,11 @@ impl SigLoader<'_> {
                     if let Err(msg) = self.declare_ivar(meta.0 as usize, name, ty) {
                         self.error(v.location(), msg);
                     }
+                }
+                RbsNode::MethodDefinition(m)
+                    if m.kind() == MethodDefinitionKind::SingletonInstance =>
+                {
+                    self.error(m.location(), "`def self?.` is only supported in a module");
                 }
                 RbsNode::MethodDefinition(m) => self.method(&m, owner, private),
                 RbsNode::Class(_) | RbsNode::Module(_) | RbsNode::Interface(_) if !interface => {
@@ -1601,10 +1610,6 @@ impl SigLoader<'_> {
 
     fn method(&mut self, m: &MethodDefinitionNode<'_>, owner: Option<ClassId>, private: bool) {
         let name = m.name().as_str().to_string();
-        if m.kind() == MethodDefinitionKind::SingletonInstance {
-            self.error(m.location(), "`def self?.` is not supported yet");
-            return;
-        }
         let mut overloads = m.overloads().iter();
         let (Some(RbsNode::MethodDefinitionOverload(overload)), None) =
             (overloads.next(), overloads.next())

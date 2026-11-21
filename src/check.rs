@@ -1996,14 +1996,15 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.includes(stmt, definition, c);
         self.class_spans.push((NodeId::of(stmt), c));
         self.class_constants(definition, c);
-        for d in definition.body() {
-            if let Some(def) = front::Method::of(&d) {
-                let owner = match def.singleton() {
-                    true => self.env.class(c).meta,
-                    false => Some(c),
-                };
-                self.def(&d, &def, owner);
-            }
+        for (d, scope) in definition.members() {
+            let Some(def) = front::Method::of(&d) else {
+                continue;
+            };
+            let owner = match def.is_singleton(scope) {
+                true => self.env.class(c).meta,
+                false => Some(c),
+            };
+            self.def(&d, &def, owner);
         }
         self.class_body(stmt, definition, c);
     }
@@ -2291,18 +2292,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.collect_record(stmt, *record, &definition.fields(), c, called);
             return;
         }
-        let mut private = false;
-        for d in definition.body() {
+        for (d, scope) in definition.members() {
+            let private = scope == front::Scope::Private;
             if let Some(def) = front::Method::of(&d) {
-                if !def.singleton() {
+                if !def.is_singleton(scope) {
                     self.collect_def(&d, &def, Some(c), private, called);
                 } else if let Some(meta) = self.meta_of(&d, c, def.name()) {
                     self.collect_def(&d, &def, Some(meta), false, called);
                 }
             } else if let Some(attr) = front::attribute(&d) {
                 self.collect_attribute(&d, attr, c, private, called);
-            } else if let Some(p) = front::visibility(&d) {
-                private = p;
             }
         }
         let decl = self.env.class(c);

@@ -1,0 +1,3 @@
+module BlockScope
+  def self?.b: () -> Integer
+end
