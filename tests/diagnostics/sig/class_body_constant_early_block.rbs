@@ -1,0 +1,7 @@
+class CbeLate2
+  def at: (Integer i) -> Integer
+end
+
+class Object
+  def cbe_run: () { () -> void } -> void
+end

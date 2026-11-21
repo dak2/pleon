@@ -38,6 +38,14 @@ fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
     v
 }
 
+// Not in tests/programs: a new class in its shared sig/ renumbers the core
+// classes in every snapshot there.
+fn snapshot_programs() -> Vec<PathBuf> {
+    let mut v = files("tests/programs", "rb");
+    v.extend(files("tests/class_body", "rb"));
+    v
+}
+
 fn rel(path: &Path) -> String {
     path.strip_prefix(root()).unwrap().display().to_string()
 }
@@ -108,6 +116,7 @@ fn every_expected_file_has_a_source() {
         assert_no_orphans("tests/programs", ext);
     }
     assert_no_orphans("tests/diagnostics", "stderr");
+    assert_no_orphans("tests/class_body", "stdout");
 }
 
 // Not compared past stdout: these raise where Ruby goes on, since an index
@@ -151,7 +160,7 @@ fn snapshots_match_ruby() {
     }
     let root_prefix = format!("{}/", root().display());
     let mut failures = Vec::new();
-    for rb in files("tests/programs", "rb") {
+    for rb in snapshot_programs() {
         let out = Command::new("ruby")
             .current_dir(root())
             .arg(rel(&rb))
@@ -183,7 +192,7 @@ fn snapshots_match_ruby() {
 #[test]
 fn run_prints_what_snapshots_say() {
     let root_prefix = format!("{}/", root().display());
-    for rb in files("tests/programs", "rb") {
+    for rb in snapshot_programs() {
         let stdout = read(rb.with_extension("stdout"));
         let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
         for mode in MODES {
@@ -1746,4 +1755,34 @@ fn scalar_replace_removes_allocs_across_blocks_and_unused_reads() {
     }
     let body = mir_fn(&mir, "_PLEONObject.I.sr_local");
     assert!(!body.contains("exc.pending"), "{body}");
+}
+
+#[test]
+fn class_body_array_constant_reads_need_no_null_check() {
+    let dir = std::env::temp_dir().join(format!("pleon-class-body-ir-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(
+        dir.join("a.rb"),
+        "class CbiTable\n  T = [3, 1, 4, 1, 5, 9, 2, 6]\n  def self.at(i) = T[i & 7]\nend\n\
+         s = 0\ni = 0\nwhile i < 1000\n  s += CbiTable.at(i)\n  i += 1\nend\np s\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/a.rbs"),
+        "class CbiTable\n  def self.at: (Integer i) -> Integer\nend\n",
+    )
+    .unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "a.rb", "--release", "--emit", "llvm-ir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ll = read(dir.join("a.ll"));
+    let load = ll
+        .lines()
+        .find(|l| l.contains("load ptr, ptr @\"_PLEONconst.CbiTable"));
+    assert!(load.is_some_and(|l| l.contains("!nonnull")), "{ll}");
+    assert!(!ll.contains("uninitialized constant"), "{ll}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

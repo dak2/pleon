@@ -488,8 +488,12 @@ impl<'u> Validator<'_, 'u> {
             return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
         }
         self.in_class = true;
+        let mut defined = false;
         for stmt in class_body(class) {
-            if let Some(def) = stmt.as_def_node() {
+            if let Some(w) = stmt.as_constant_write_node() {
+                self.body_constant(&stmt, &w, defined);
+            } else if let Some(def) = stmt.as_def_node() {
+                defined = true;
                 self.def(&stmt, &def);
             } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
                 self.block_method(&block);
@@ -525,6 +529,26 @@ impl<'u> Validator<'_, 'u> {
         }
     }
 
+    // Not after a `def`: that method could run before the assignment, where
+    // Ruby raises NameError.
+    fn body_constant(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::ConstantWriteNode<'_>,
+        defined: bool,
+    ) {
+        if defined {
+            return self.error(
+                node,
+                "a constant must be assigned before the body's first `def` yet",
+            );
+        }
+        // Not a class-body call: the value is checked to be literal arithmetic.
+        self.in_class = false;
+        self.expr(&w.value());
+        self.in_class = true;
+    }
+
     fn module(&mut self, node: &Node<'u>, module: &ruby_prism::ModuleNode<'_>) {
         if module.constant_path().as_constant_read_node().is_none() {
             return self.error(node, "namespaced modules are not supported yet");
@@ -534,8 +558,12 @@ impl<'u> Validator<'_, 'u> {
         }
         let def = Definition::of(node).expect("a module");
         self.in_class = true;
+        let mut defined = false;
         for stmt in def.body() {
-            if let Some(d) = stmt.as_def_node() {
+            if let Some(w) = stmt.as_constant_write_node() {
+                self.body_constant(&stmt, &w, defined);
+            } else if let Some(d) = stmt.as_def_node() {
+                defined = true;
                 self.def(&stmt, &d);
             } else if let Some(w) = stmt.as_instance_variable_write_node() {
                 self.expr(&w.value());

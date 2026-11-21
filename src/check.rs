@@ -1050,6 +1050,8 @@ pub struct TypeTable {
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
     pub unset_consts: FxHashSet<NodeId>,
+    // Not a top-level slot: `C::NAME` for an Array a class body assigns.
+    pub class_consts: FxHashMap<NodeId, Rc<str>>,
     pub argv_reads: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
@@ -1241,6 +1243,7 @@ pub fn collect<'a, 'u>(
         method_name: Cow::Borrowed(""),
         class: None,
         in_init: false,
+        in_top_lambda: false,
         in_body: false,
         defs: FxHashMap::default(),
         classes: FxHashMap::default(),
@@ -1278,6 +1281,8 @@ pub fn collect<'a, 'u>(
         literals: FxHashMap::default(),
         arrays: FxHashMap::default(),
         objects: FxHashMap::default(),
+        class_spans: Vec::new(),
+        body_consts: FxHashMap::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1356,6 +1361,8 @@ impl<'a, 'u> Collected<'a, 'u> {
                     cx.inherits(&stmt, &class, c);
                 }
                 cx.includes(&stmt, &definition, c);
+                cx.class_spans.push((NodeId::of(&stmt), c));
+                cx.class_constants(&definition, c);
                 for d in definition.body() {
                     if let Some(def) = front::Method::of(&d) {
                         let owner = match def.singleton() {
@@ -1576,6 +1583,7 @@ struct Checker<'a, 'u> {
     method_name: Cow<'a, str>,
     class: Option<ClassId>,
     in_init: bool,
+    in_top_lambda: bool,
     in_body: bool,
     defs: FxHashMap<Box<str>, SmallVec<[DefEntry; 1]>>,
     classes: FxHashMap<ClassId, (usize, u32)>,
@@ -1624,6 +1632,15 @@ struct Checker<'a, 'u> {
     literals: FxHashMap<Rc<[u8]>, Literal>,
     arrays: FxHashMap<Rc<[u8]>, Ty>,
     objects: FxHashMap<Rc<[u8]>, Ty>,
+    // Not `self`'s class: a `def self.x` still reads its body's constants.
+    class_spans: Vec<(NodeId, ClassId)>,
+    body_consts: FxHashMap<ClassId, FxHashMap<Rc<[u8]>, BodyConst>>,
+}
+
+#[derive(Clone)]
+enum BodyConst {
+    Literal(Literal),
+    Array(Ty),
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -2578,6 +2595,61 @@ impl<'a, 'u> Checker<'a, 'u> {
         meta
     }
 
+    fn class_const_name(&self, c: ClassId, name: &[u8]) -> Rc<str> {
+        let class = &self.env.class(c).name;
+        Rc::from(format!("{class}::{}", String::from_utf8_lossy(name)))
+    }
+
+    fn body_const(&self, node: &Node<'_>, name: &[u8]) -> Option<(ClassId, &BodyConst)> {
+        if self.body_consts.is_empty() {
+            return None;
+        }
+        let at = NodeId::of(node);
+        let &(_, c) = (self.class_spans.iter())
+            .find(|(span, _)| span.start <= at.start && at.end <= span.end)?;
+        Some((c, self.body_consts.get(&c)?.get(name)?))
+    }
+
+    // Not past the first `def`: front rejects that, so no method can read one
+    // before its assignment, where Ruby raises NameError.
+    fn class_constants(&mut self, definition: &front::Definition<'_>, c: ClassId) {
+        let mut lits = FxHashMap::default();
+        for w in definition.body() {
+            let Some(cw) = w.as_constant_write_node() else {
+                continue;
+            };
+            let name: Rc<[u8]> = Rc::from(cw.name().as_slice());
+            if (self.body_consts.get(&c)).is_some_and(|m| m.contains_key(&name)) {
+                let msg = format!(
+                    "constant `{}` is already assigned",
+                    String::from_utf8_lossy(&name)
+                );
+                self.error::<()>(&w, msg);
+                continue;
+            }
+            let value = cw.value();
+            if let Some(lit) = literal_value(&value, &lits) {
+                lits.insert(Rc::clone(&name), lit);
+                self.body_consts
+                    .entry(c)
+                    .or_default()
+                    .insert(name, BodyConst::Literal(lit));
+            } else if let Some(ty) = literal_array(&value, &lits) {
+                self.expr(&value, true);
+                let slot = self.class_const_name(c, &name);
+                record(&mut self.checked.table.class_consts, &w, slot);
+                self.body_consts
+                    .entry(c)
+                    .or_default()
+                    .insert(name, BodyConst::Array(ty));
+            } else {
+                let msg = "a class body constant must be an Integer, Float or bool literal, \
+                           or an Array of them, yet";
+                self.error::<()>(&w, msg);
+            }
+        }
+    }
+
     // Not a method: the statements run once, where the class is defined, with
     // the singleton object as `self`, like an `initialize` of it.
     fn class_body(&mut self, node: &Node<'_>, definition: &front::Definition<'_>, c: ClassId) {
@@ -3363,6 +3435,22 @@ impl<'a, 'u> Checker<'a, 'u> {
             let value = (class.runtime_id, Rc::clone(&class.name));
             record(&mut self.checked.table.class_values, node, value);
             Ty::Class(c)
+        } else if let Some(r) = node.as_constant_read_node()
+            && let Some((c, found)) = self.body_const(node, r.name().as_slice())
+        {
+            match found {
+                BodyConst::Literal(lit) => {
+                    let lit = *lit;
+                    record(&mut self.checked.table.literal_consts, node, lit);
+                    lit.ty()
+                }
+                BodyConst::Array(ty) => {
+                    let ty = ty.clone();
+                    let name = self.class_const_name(c, r.name().as_slice());
+                    record(&mut self.checked.table.class_consts, node, name);
+                    ty
+                }
+            }
         } else if let Some(r) = node.as_constant_read_node() {
             let name = r.name().as_slice();
             let from_method = self.method.is_some() && !self.locals.index.contains_key(name);
@@ -4227,7 +4315,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     // Not only the callee itself: Ruby raises when any method it reaches is
     // still undefined at the call.
     fn ordered(&mut self, node: &Node<'_>, item: usize) -> Option<()> {
-        if self.method.is_some() {
+        if self.method.is_some() && !self.in_top_lambda {
             return Some(());
         }
         let late = self.latest[item];
@@ -6304,7 +6392,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             false,
             Rc::from("its type"),
         );
+        let top_lambda = !block && self.method.is_none();
         let method = self.method.replace(decl);
+        let nested = self.in_top_lambda || top_lambda;
+        let in_top_lambda = std::mem::replace(&mut self.in_top_lambda, nested);
         let in_init = std::mem::replace(&mut self.in_init, false);
         let inferring = std::mem::replace(&mut self.inferring, sig.is_none());
         let jumps = std::mem::take(&mut self.jumps);
@@ -6332,6 +6423,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.jumps = jumps;
         self.inferring = inferring;
         self.in_init = in_init;
+        self.in_top_lambda = in_top_lambda;
         self.method = method;
         let reached = std::mem::replace(&mut self.reachable, reachable);
         self.restore(entry);

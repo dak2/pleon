@@ -1,0 +1,7 @@
+class CbeLate3
+  def at: (Integer i) -> Integer
+end
+
+class Object
+  def cbe_top: () -> Integer
+end
