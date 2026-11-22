@@ -286,88 +286,52 @@ fn classify {
 b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
-  v3 = const 1
-  v4 = retag v0
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
 b1:
-  v11 = retag v0
-  v12 = retag v2
-  v13 = icmp.eq v11, v12
-  jump b16
+  v6 = const nil
+  jump b9(v6)
 b2:
-  v14 = call.runtime int_eq(v0, v2)
-  jump b17
+  v7 = const 3
+  v8 = retag v7 fixnum
+  v9 = retag v0
+  v10 = retag v8
+  v11 = icmp.eq v9, v10
+  br v11, b3, b4
 b3:
-  unreachable
+  v12 = const 15
+  v13 = retag v12 fixnum
+  jump b8(v13)
 b4:
-  v15 = const nil
-  jump b15(v15)
-b5:
-  v16 = const 3
-  v17 = retag v16 fixnum
-  v18 = const 1
-  v19 = retag v0
+  v14 = const 11
+  v15 = retag v14 fixnum
+  v16 = const 1
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = retag v15
   v20 = iand v19, v18
-  v21 = retag v17
-  v22 = iand v21, v20
-  v23 = const 0
-  v24 = icmp.ne v22, v23
-  br v24, b6, b7
+  v21 = const 0
+  v22 = icmp.ne v20, v21
+  br v22, b5, b6
+b5:
+  v24 = retag v0
+  v25 = retag v15
+  v26 = icmp.sgt v24, v25
+  jump b7(v26)
 b6:
-  v26 = retag v0
-  v27 = retag v17
-  v28 = icmp.eq v26, v27
-  jump b18
-b7:
-  v29 = call.runtime int_eq(v0, v17)
-  jump b19
-b8:
-  unreachable
-b9:
-  v30 = const 15
-  v31 = retag v30 fixnum
-  jump b14(v31)
-b10:
-  v32 = const 11
-  v33 = retag v32 fixnum
-  v34 = const 1
-  v35 = retag v0
-  v36 = iand v35, v34
-  v37 = retag v33
-  v38 = iand v37, v36
-  v39 = const 0
-  v40 = icmp.ne v38, v39
-  br v40, b11, b12
-b11:
-  v42 = retag v0
-  v43 = retag v33
-  v44 = icmp.sgt v42, v43
-  jump b13(v44)
-b12:
-  v45 = call.runtime int_cmp(v0, v33)
-  v46 = const 0
-  v47 = icmp.sgt v45, v46
-  jump b13(v47)
-b13(v41: I8):
-  v48 = box.bool v41
-  jump b14(v48)
-b14(v49: Tagged):
-  jump b15(v49)
-b15(v50: Tagged):
-  ret v50
-b16:
-  br v13, b4, b5
-b17:
-  br v14, b4, b5
-b18:
-  br v28, b9, b10
-b19:
-  br v29, b9, b10
+  v27 = call.runtime int_cmp(v0, v15)
+  v28 = const 0
+  v29 = icmp.sgt v27, v28
+  jump b7(v29)
+b7(v23: I8):
+  v30 = box.bool v23
+  jump b8(v30)
+b8(v31: Tagged):
+  jump b9(v31)
+b9(v32: Tagged):
+  ret v32
 }
 fn neg_label {
 b0(v0: Tagged):

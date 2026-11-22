@@ -81,262 +81,181 @@ b0(v0: Tagged):
   v2 = retag v1 fixnum
   v3 = const 1
   v4 = retag v3 fixnum
-  v5 = const 1
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = retag v4
-  v9 = iand v8, v7
-  v10 = const 0
-  v11 = icmp.ne v9, v10
-  jump b1
+  v5 = retag v2
+  v6 = retag v4
+  v7 = icmp.eq v5, v6
+  jump b2
 b1:
-  v13 = retag v2
-  v14 = retag v4
-  v15 = icmp.eq v13, v14
-  jump b43
+  v8 = const s0
+  call.runtime zero_division(v8)
+  unreachable
 b2:
-  v16 = call.runtime int_eq(v2, v4)
-  jump b44
+  v9 = const 1
+  v10 = retag v0
+  v11 = iand v10, v9
+  v12 = retag v2
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
 b3:
-  unreachable
+  v18 = unbox.int v0
+  v19 = unbox.int v2
+  v20 = imod.floor v18, v19 below
+  v21 = box.int v20 fixnum
+  v22 = const true
+  jump b25
 b4:
-  v17 = const s0
-  call.runtime zero_division(v17)
-  unreachable
+  v23 = call.runtime int_mod(v0, v2)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b26
 b5:
-  v18 = const 1
-  v19 = retag v0
-  v20 = iand v19, v18
-  v21 = retag v2
-  v22 = iand v21, v20
-  v23 = const 0
-  v24 = icmp.ne v22, v23
-  br v24, b6, b7
+  unreachable
 b6:
-  v27 = unbox.int v0
-  v28 = unbox.int v2
-  v29 = imod.floor v27, v28 below
-  v30 = box.int v29 fixnum
-  v31 = const true
-  jump b8(v30, v31)
+  v34 = const "FizzBuzz"
+  v35 = call.runtime str_lit(v34)
+  jump b24(v35)
 b7:
-  v32 = call.runtime int_mod(v0, v2)
-  v33 = const 1
-  v34 = retag v32
-  v35 = iand v34, v33
-  v36 = const 0
-  v37 = icmp.ne v35, v36
-  jump b8(v32, v37)
-b8(v25: Tagged, v26: I8):
+  v36 = const 7
+  v37 = retag v36 fixnum
   v38 = const 1
   v39 = retag v38 fixnum
-  v40 = const 1
+  v40 = retag v37
   v41 = retag v39
-  v42 = iand v41, v40
-  v43 = const 0
-  v44 = icmp.ne v42, v43
-  v45 = const false
-  v46 = select v44, v26, v45
-  br v46, b9, b10
+  v42 = icmp.eq v40, v41
+  jump b9
+b8:
+  v43 = const s1
+  call.runtime zero_division(v43)
+  unreachable
 b9:
-  v48 = retag v25
-  v49 = retag v39
-  v50 = icmp.eq v48, v49
-  jump b45
+  v44 = const 1
+  v45 = retag v0
+  v46 = iand v45, v44
+  v47 = retag v37
+  v48 = iand v47, v46
+  v49 = const 0
+  v50 = icmp.ne v48, v49
+  br v50, b10, b11
 b10:
-  v51 = call.runtime int_eq(v25, v39)
-  jump b46
-b11:
-  unreachable
-b12:
-  v52 = const "FizzBuzz"
-  v53 = call.runtime str_lit(v52)
-  jump b42(v53)
-b13:
-  v54 = const 7
-  v55 = retag v54 fixnum
-  v56 = const 1
-  v57 = retag v56 fixnum
-  v58 = const 1
-  v59 = retag v55
-  v60 = iand v59, v58
-  v61 = retag v57
-  v62 = iand v61, v60
-  v63 = const 0
-  v64 = icmp.ne v62, v63
-  jump b14
-b14:
-  v66 = retag v55
-  v67 = retag v57
-  v68 = icmp.eq v66, v67
-  jump b47
-b15:
-  v69 = call.runtime int_eq(v55, v57)
-  jump b48
-b16:
-  unreachable
-b17:
-  v70 = const s1
-  call.runtime zero_division(v70)
-  unreachable
-b18:
-  v71 = const 1
-  v72 = retag v0
-  v73 = iand v72, v71
-  v74 = retag v55
-  v75 = iand v74, v73
-  v76 = const 0
-  v77 = icmp.ne v75, v76
-  br v77, b19, b20
-b19:
-  v80 = unbox.int v0
-  v81 = unbox.int v55
-  v82 = imod.floor v80, v81 below
-  v83 = box.int v82 fixnum
-  v84 = const true
-  jump b21(v83, v84)
-b20:
-  v85 = call.runtime int_mod(v0, v55)
-  v86 = const 1
-  v87 = retag v85
-  v88 = iand v87, v86
-  v89 = const 0
-  v90 = icmp.ne v88, v89
-  jump b21(v85, v90)
-b21(v78: Tagged, v79: I8):
-  v91 = const 1
-  v92 = retag v91 fixnum
-  v93 = const 1
-  v94 = retag v92
-  v95 = iand v94, v93
-  v96 = const 0
-  v97 = icmp.ne v95, v96
-  v98 = const false
-  v99 = select v97, v79, v98
-  br v99, b22, b23
-b22:
-  v101 = retag v78
-  v102 = retag v92
-  v103 = icmp.eq v101, v102
-  jump b49
-b23:
-  v104 = call.runtime int_eq(v78, v92)
-  jump b50
-b24:
-  unreachable
-b25:
-  v105 = const "Fizz"
-  v106 = call.runtime str_lit(v105)
-  jump b41(v106)
-b26:
-  v107 = const 11
-  v108 = retag v107 fixnum
-  v109 = const 1
-  v110 = retag v109 fixnum
-  v111 = const 1
-  v112 = retag v108
-  v113 = iand v112, v111
-  v114 = retag v110
-  v115 = iand v114, v113
-  v116 = const 0
-  v117 = icmp.ne v115, v116
+  v53 = unbox.int v0
+  v54 = unbox.int v37
+  v55 = imod.floor v53, v54 below
+  v56 = box.int v55 fixnum
+  v57 = const true
   jump b27
+b11:
+  v58 = call.runtime int_mod(v0, v37)
+  v59 = const 1
+  v60 = retag v58
+  v61 = iand v60, v59
+  v62 = const 0
+  v63 = icmp.ne v61, v62
+  jump b28
+b12:
+  unreachable
+b13:
+  v69 = const "Fizz"
+  v70 = call.runtime str_lit(v69)
+  jump b23(v70)
+b14:
+  v71 = const 11
+  v72 = retag v71 fixnum
+  v73 = const 1
+  v74 = retag v73 fixnum
+  v75 = retag v72
+  v76 = retag v74
+  v77 = icmp.eq v75, v76
+  jump b16
+b15:
+  v78 = const s2
+  call.runtime zero_division(v78)
+  unreachable
+b16:
+  v79 = const 1
+  v80 = retag v0
+  v81 = iand v80, v79
+  v82 = retag v72
+  v83 = iand v82, v81
+  v84 = const 0
+  v85 = icmp.ne v83, v84
+  br v85, b17, b18
+b17:
+  v88 = unbox.int v0
+  v89 = unbox.int v72
+  v90 = imod.floor v88, v89 below
+  v91 = box.int v90 fixnum
+  v92 = const true
+  jump b29
+b18:
+  v93 = call.runtime int_mod(v0, v72)
+  v94 = const 1
+  v95 = retag v93
+  v96 = iand v95, v94
+  v97 = const 0
+  v98 = icmp.ne v96, v97
+  jump b30
+b19:
+  unreachable
+b20:
+  v104 = const "Buzz"
+  v105 = call.runtime str_lit(v104)
+  jump b22(v105)
+b21:
+  v106 = call.runtime int_to_s_tagged(v0)
+  jump b22(v106)
+b22(v107: Ptr):
+  jump b23(v107)
+b23(v108: Ptr):
+  jump b24(v108)
+b24(v109: Ptr):
+  ret v109
+b25:
+  v110 = const 1
+  v111 = retag v110
+  v112 = retag v21
+  v113 = retag v111
+  v114 = icmp.eq v112, v113
+  br v114, b6, b7
+b26:
+  v115 = const 1
+  v116 = retag v115
+  v117 = retag v23
+  v118 = retag v116
+  v119 = icmp.eq v117, v118
+  br v119, b6, b7
 b27:
-  v119 = retag v108
-  v120 = retag v110
-  v121 = icmp.eq v119, v120
-  jump b51
+  v120 = const 1
+  v121 = retag v120
+  v122 = retag v56
+  v123 = retag v121
+  v124 = icmp.eq v122, v123
+  br v124, b13, b14
 b28:
-  v122 = call.runtime int_eq(v108, v110)
-  jump b52
+  v125 = const 1
+  v126 = retag v125
+  v127 = retag v58
+  v128 = retag v126
+  v129 = icmp.eq v127, v128
+  br v129, b13, b14
 b29:
-  unreachable
+  v130 = const 1
+  v131 = retag v130
+  v132 = retag v91
+  v133 = retag v131
+  v134 = icmp.eq v132, v133
+  br v134, b20, b21
 b30:
-  v123 = const s2
-  call.runtime zero_division(v123)
-  unreachable
-b31:
-  v124 = const 1
-  v125 = retag v0
-  v126 = iand v125, v124
-  v127 = retag v108
-  v128 = iand v127, v126
-  v129 = const 0
-  v130 = icmp.ne v128, v129
-  br v130, b32, b33
-b32:
-  v133 = unbox.int v0
-  v134 = unbox.int v108
-  v135 = imod.floor v133, v134 below
-  v136 = box.int v135 fixnum
-  v137 = const true
-  jump b34(v136, v137)
-b33:
-  v138 = call.runtime int_mod(v0, v108)
-  v139 = const 1
-  v140 = retag v138
-  v141 = iand v140, v139
-  v142 = const 0
-  v143 = icmp.ne v141, v142
-  jump b34(v138, v143)
-b34(v131: Tagged, v132: I8):
-  v144 = const 1
-  v145 = retag v144 fixnum
-  v146 = const 1
-  v147 = retag v145
-  v148 = iand v147, v146
-  v149 = const 0
-  v150 = icmp.ne v148, v149
-  v151 = const false
-  v152 = select v150, v132, v151
-  br v152, b35, b36
-b35:
-  v154 = retag v131
-  v155 = retag v145
-  v156 = icmp.eq v154, v155
-  jump b53
-b36:
-  v157 = call.runtime int_eq(v131, v145)
-  jump b54
-b37:
-  unreachable
-b38:
-  v158 = const "Buzz"
-  v159 = call.runtime str_lit(v158)
-  jump b40(v159)
-b39:
-  v160 = call.runtime int_to_s_tagged(v0)
-  jump b40(v160)
-b40(v161: Ptr):
-  jump b41(v161)
-b41(v162: Ptr):
-  jump b42(v162)
-b42(v163: Ptr):
-  ret v163
-b43:
-  jump b5
-b44:
-  jump b5
-b45:
-  br v50, b12, b13
-b46:
-  br v51, b12, b13
-b47:
-  jump b18
-b48:
-  jump b18
-b49:
-  br v103, b25, b26
-b50:
-  br v104, b25, b26
-b51:
-  jump b31
-b52:
-  jump b31
-b53:
-  br v156, b38, b39
-b54:
-  br v157, b38, b39
+  v135 = const 1
+  v136 = retag v135
+  v137 = retag v93
+  v138 = retag v136
+  v139 = icmp.eq v137, v138
+  br v139, b20, b21
 s0: tests/programs/fizzbuzz_strings.rb:2 Integer#% < tests/programs/fizzbuzz_strings.rb:2 Object#fizzbuzz
 s1: tests/programs/fizzbuzz_strings.rb:4 Integer#% < tests/programs/fizzbuzz_strings.rb:4 Object#fizzbuzz
 s2: tests/programs/fizzbuzz_strings.rb:6 Integer#% < tests/programs/fizzbuzz_strings.rb:6 Object#fizzbuzz

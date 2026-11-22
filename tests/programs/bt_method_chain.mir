@@ -16,62 +16,44 @@ b0(v0: Tagged):
   v2 = retag v1 fixnum
   v3 = const 1
   v4 = retag v3 fixnum
-  v5 = const 1
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = retag v4
-  v9 = iand v8, v7
-  v10 = const 0
-  v11 = icmp.ne v9, v10
+  v5 = retag v2
+  v6 = retag v4
+  v7 = icmp.eq v5, v6
   jump b1
 b1:
-  v13 = retag v2
-  v14 = retag v4
-  v15 = icmp.eq v13, v14
-  jump b9
+  v8 = const s0
+  call.runtime zero_division(v8)
+  unreachable
 b2:
-  v16 = call.runtime int_eq(v2, v4)
-  jump b10
+  v9 = const 1
+  v10 = retag v0
+  v11 = iand v10, v9
+  v12 = retag v2
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
 b3:
-  unreachable
+  v18 = unbox.int v0
+  v19 = unbox.int v2
+  v20 = idiv.floor.ovf v18, v19 else b4
+  v21 = box.int v20
+  v22 = const true
+  jump b6
 b4:
-  v17 = const s0
-  call.runtime zero_division(v17)
-  unreachable
+  v23 = call.runtime int_div(v0, v2)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b7
 b5:
-  v18 = const 1
-  v19 = retag v0
-  v20 = iand v19, v18
-  v21 = retag v2
-  v22 = iand v21, v20
-  v23 = const 0
-  v24 = icmp.ne v22, v23
-  br v24, b6, b7
-b6:
-  v27 = unbox.int v0
-  v28 = unbox.int v2
-  v29 = idiv.floor.ovf v27, v28 else b7
-  v30 = box.int v29
-  v31 = const true
-  jump b11
-b7:
-  v32 = call.runtime int_div(v0, v2)
-  v33 = const 1
-  v34 = retag v32
-  v35 = iand v34, v33
-  v36 = const 0
-  v37 = icmp.ne v35, v36
-  jump b12
-b8:
   unreachable
-b9:
-  jump b4
-b10:
-  jump b4
-b11:
-  ret v30
-b12:
-  ret v32
+b6:
+  ret v21
+b7:
+  ret v23
 s0: tests/programs/bt_method_chain.rb:2 Integer#/ < tests/programs/bt_method_chain.rb:2 Object#bt_quotient
 }
 fn bt_caller {

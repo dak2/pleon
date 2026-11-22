@@ -133,82 +133,64 @@ b26(v62: Tagged):
   v68 = retag v67 fixnum
   v69 = const 1
   v70 = retag v69 fixnum
-  v71 = const 1
-  v72 = retag v68
-  v73 = iand v72, v71
-  v74 = retag v70
-  v75 = iand v74, v73
-  v76 = const 0
-  v77 = icmp.ne v75, v76
+  v71 = retag v68
+  v72 = retag v70
+  v73 = icmp.eq v71, v72
   jump b27
 b27:
-  v79 = retag v68
-  v80 = retag v70
-  v81 = icmp.eq v79, v80
-  jump b41
+  v74 = const s3
+  call.runtime zero_division(v74)
+  jump b33
 b28:
-  v82 = call.runtime int_eq(v68, v70)
-  jump b42
+  unreachable
 b29:
-  unreachable
+  v75 = const 1
+  v76 = retag v66
+  v77 = iand v76, v75
+  v78 = retag v68
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  br v81, b30, b31
 b30:
-  v83 = const s3
-  call.runtime zero_division(v83)
-  jump b36
+  v84 = unbox.int v66
+  v85 = unbox.int v68
+  v86 = idiv.floor.ovf v84, v85 else b31
+  v87 = box.int v86
+  v88 = const true
+  jump b32(v87, v88)
 b31:
-  unreachable
-b32:
-  v84 = const 1
-  v85 = retag v66
-  v86 = iand v85, v84
-  v87 = retag v68
-  v88 = iand v87, v86
-  v89 = const 0
-  v90 = icmp.ne v88, v89
-  br v90, b33, b34
+  v89 = call.runtime int_div(v66, v68)
+  v90 = const 1
+  v91 = retag v89
+  v92 = iand v91, v90
+  v93 = const 0
+  v94 = icmp.ne v92, v93
+  jump b32(v89, v94)
+b32(v82: Tagged, v83: I8):
+  call.runtime puts_int_tagged(v82)
+  jump b37
 b33:
-  v93 = unbox.int v66
-  v94 = unbox.int v68
-  v95 = idiv.floor.ovf v93, v94 else b34
-  v96 = box.int v95
-  v97 = const true
-  jump b35(v96, v97)
+  v95 = exc.class
+  v96 = const 181
+  v97 = const 1
+  v98 = isub.wrap v95, v96
+  v99 = icmp.ult v98, v97
+  br v99, b34, b35
 b34:
-  v98 = call.runtime int_div(v66, v68)
-  v99 = const 1
-  v100 = retag v98
-  v101 = iand v100, v99
-  v102 = const 0
-  v103 = icmp.ne v101, v102
-  jump b35(v98, v103)
-b35(v91: Tagged, v92: I8):
-  call.runtime puts_int_tagged(v91)
-  jump b40
-b36:
-  v104 = exc.class
-  v105 = const 181
-  v106 = const 1
-  v107 = isub.wrap v104, v105
-  v108 = icmp.ult v107, v106
-  br v108, b37, b38
-b37:
-  v109 = call.runtime exc_take()
-  jump b39
-b38:
+  v100 = call.runtime exc_take()
+  jump b36
+b35:
   jump b6
-b39:
-  v110 = call.runtime exc_message(v109)
-  call.runtime puts_str(v110)
-  jump b40
-b40:
-  v111 = const 19
-  v112 = retag v111 fixnum
-  call.runtime puts_int_tagged(v112)
+b36:
+  v101 = call.runtime exc_message(v100)
+  call.runtime puts_str(v101)
+  jump b37
+b37:
+  v102 = const 19
+  v103 = retag v102 fixnum
+  call.runtime puts_int_tagged(v103)
   ret
-b41:
-  jump b30
-b42:
-  jump b30
 s0: tests/programs/rescue_rebind.rb:3 Array#fetch < tests/programs/rescue_rebind.rb:3 <main>
 s1: tests/programs/rescue_rebind.rb:9 Hash#fetch < tests/programs/rescue_rebind.rb:9 <main>
 s2: tests/programs/rescue_rebind.rb:13 Hash#fetch < tests/programs/rescue_rebind.rb:13 <main>

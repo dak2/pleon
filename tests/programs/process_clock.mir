@@ -359,8 +359,8 @@ b54:
   v245 = is.hole v244
   br v245, b56, b57
 b55:
-  v286 = call.runtime array_sort_by(v240, v235)
-  jump b66(v286)
+  v277 = call.runtime array_sort_by(v240, v235)
+  jump b63(v277)
 b56:
   v246 = const s7
   call.runtime hole_error(v241, v246)
@@ -370,66 +370,48 @@ b57:
   v248 = retag v247 fixnum
   v249 = const 1
   v250 = retag v249 fixnum
-  v251 = const 1
-  v252 = retag v248
-  v253 = iand v252, v251
-  v254 = retag v250
-  v255 = iand v254, v253
-  v256 = const 0
-  v257 = icmp.ne v255, v256
-  jump b58
+  v251 = retag v248
+  v252 = retag v250
+  v253 = icmp.eq v251, v252
+  jump b59
 b58:
-  v259 = retag v248
-  v260 = retag v250
-  v261 = icmp.eq v259, v260
-  jump b67
+  v254 = const s8
+  call.runtime zero_division(v254)
+  unreachable
 b59:
-  v262 = call.runtime int_eq(v248, v250)
-  jump b68
+  v255 = const 1
+  v256 = retag v244
+  v257 = iand v256, v255
+  v258 = retag v248
+  v259 = iand v258, v257
+  v260 = const 0
+  v261 = icmp.ne v259, v260
+  br v261, b60, b61
 b60:
-  unreachable
+  v264 = unbox.int v244
+  v265 = unbox.int v248
+  v266 = imod.floor v264, v265 below
+  v267 = box.int v266 fixnum
+  v268 = const true
+  jump b62(v267, v268)
 b61:
-  v263 = const s8
-  call.runtime zero_division(v263)
-  unreachable
-b62:
-  v264 = const 1
-  v265 = retag v244
-  v266 = iand v265, v264
-  v267 = retag v248
-  v268 = iand v267, v266
-  v269 = const 0
-  v270 = icmp.ne v268, v269
-  br v270, b63, b64
-b63:
-  v273 = unbox.int v244
-  v274 = unbox.int v248
-  v275 = imod.floor v273, v274 below
-  v276 = box.int v275 fixnum
-  v277 = const true
-  jump b65(v276, v277)
-b64:
-  v278 = call.runtime int_mod(v244, v248)
-  v279 = const 1
-  v280 = retag v278
-  v281 = iand v280, v279
-  v282 = const 0
-  v283 = icmp.ne v281, v282
-  jump b65(v278, v283)
-b65(v271: Tagged, v272: I8):
-  array.push v235, v271
-  v284 = const 1
-  v285 = iadd.nsw v241, v284 nuw
-  jump b53(v285, v237, v238, v239, v240)
-b66(v287: Ptr):
-  v288 = array.len v287
-  v289 = box.int v288 fixnum
-  call.runtime puts_int_tagged(v289)
+  v269 = call.runtime int_mod(v244, v248)
+  v270 = const 1
+  v271 = retag v269
+  v272 = iand v271, v270
+  v273 = const 0
+  v274 = icmp.ne v272, v273
+  jump b62(v269, v274)
+b62(v262: Tagged, v263: I8):
+  array.push v235, v262
+  v275 = const 1
+  v276 = iadd.nsw v241, v275 nuw
+  jump b53(v276, v237, v238, v239, v240)
+b63(v278: Ptr):
+  v279 = array.len v278
+  v280 = box.int v279 fixnum
+  call.runtime puts_int_tagged(v280)
   ret
-b67:
-  jump b62
-b68:
-  jump b62
 s0: tests/programs/process_clock.rb:1 Process.clock_gettime < tests/programs/process_clock.rb:1 <main>
 s1: tests/programs/process_clock.rb:2 Process.clock_gettime < tests/programs/process_clock.rb:2 <main>
 s2: tests/programs/process_clock.rb:14 Array#sort_by < tests/programs/process_clock.rb:14 <main>

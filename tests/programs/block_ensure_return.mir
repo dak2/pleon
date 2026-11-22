@@ -77,150 +77,106 @@ b0:
   v1 = retag v0 fixnum
   v2 = const 5
   v3 = retag v2 fixnum
-  v4 = const 1
-  v5 = retag v1
-  v6 = iand v5, v4
-  v7 = retag v3
-  v8 = iand v7, v6
-  v9 = const 0
-  v10 = icmp.ne v8, v9
-  jump b1
+  v4 = retag v1
+  v5 = retag v3
+  v6 = icmp.eq v4, v5
+  jump b2
 b1:
-  v12 = retag v1
-  v13 = retag v3
-  v14 = icmp.eq v12, v13
-  jump b25
+  v7 = const 15
+  v8 = retag v7
+  v9 = const 1
+  v10 = retag v1
+  v11 = iand v10, v9
+  v12 = retag v8
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
 b2:
-  v15 = call.runtime int_eq(v1, v3)
-  jump b26
+  jump b7
 b3:
-  unreachable
+  v18 = retag v1
+  v19 = retag v8
+  v20 = const 1
+  v21 = ixor v19, v20
+  v22 = isar v18, v20
+  v23 = imul.ovf v22, v21 else b4
+  v24 = ior v23, v20
+  v25 = retag v24
+  v26 = const true
+  jump b5(v25, v26)
 b4:
-  v16 = const 15
-  v17 = retag v16
-  v18 = const 1
-  v19 = retag v1
-  v20 = iand v19, v18
-  v21 = retag v17
-  v22 = iand v21, v20
-  v23 = const 0
-  v24 = icmp.ne v22, v23
-  br v24, b6, b7
-b5:
-  unreachable
+  v27 = call.runtime int_mul(v1, v8)
+  v28 = const 1
+  v29 = retag v27
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  jump b5(v27, v32)
+b5(v16: Tagged, v17: I8):
+  call.runtime puts_int_tagged(v1)
+  ret v16
 b6:
-  v27 = retag v1
-  v28 = retag v17
-  v29 = const 1
-  v30 = ixor v28, v29
-  v31 = isar v27, v29
-  v32 = imul.ovf v31, v30 else b7
-  v33 = ior v32, v29
-  v34 = retag v33
-  v35 = const true
-  jump b8(v34, v35)
+  unreachable
 b7:
-  v36 = call.runtime int_mul(v1, v17)
-  v37 = const 1
+  jump b8
+b8:
+  call.runtime puts_int_tagged(v1)
+  v33 = const 5
+  v34 = retag v33 fixnum
+  v35 = const 5
+  v36 = retag v35 fixnum
+  v37 = retag v34
   v38 = retag v36
-  v39 = iand v38, v37
-  v40 = const 0
-  v41 = icmp.ne v39, v40
-  jump b8(v36, v41)
-b8(v25: Tagged, v26: I8):
-  call.runtime puts_int_tagged(v1)
-  ret v25
+  v39 = icmp.eq v37, v38
+  jump b9
 b9:
-  unreachable
+  v40 = const 15
+  v41 = retag v40 fixnum
+  v42 = const 1
+  v43 = retag v34
+  v44 = iand v43, v42
+  v45 = retag v41
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b11
 b10:
-  unreachable
+  jump b15
 b11:
-  call.runtime puts_int_tagged(v1)
-  v42 = const 5
-  v43 = retag v42 fixnum
-  v44 = const 5
-  v45 = retag v44 fixnum
-  v46 = const 1
-  v47 = retag v43
-  v48 = iand v47, v46
-  v49 = retag v45
-  v50 = iand v49, v48
-  v51 = const 0
-  v52 = icmp.ne v50, v51
-  jump b12
+  v51 = retag v34
+  v52 = retag v41
+  v53 = const 1
+  v54 = ixor v52, v53
+  v55 = isar v51, v53
+  v56 = imul.nsw v55, v54 nuw
+  v57 = ior v56, v53
+  v58 = retag v57 fixnum
+  v59 = const true
+  jump b13(v58, v59)
 b12:
-  v54 = retag v43
-  v55 = retag v45
-  v56 = icmp.eq v54, v55
-  jump b27
-b13:
-  v57 = call.runtime int_eq(v43, v45)
-  jump b28
+  v60 = call.runtime int_mul(v34, v41)
+  v61 = const 1
+  v62 = retag v60
+  v63 = iand v62, v61
+  v64 = const 0
+  v65 = icmp.ne v63, v64
+  jump b13(v60, v65)
+b13(v49: Tagged, v50: I8):
+  call.runtime puts_int_tagged(v34)
+  ret v49
 b14:
   unreachable
 b15:
-  v58 = const 15
-  v59 = retag v58 fixnum
-  v60 = const 1
-  v61 = retag v43
-  v62 = iand v61, v60
-  v63 = retag v59
-  v64 = iand v63, v62
-  v65 = const 0
-  v66 = icmp.ne v64, v65
-  jump b17
+  jump b16
 b16:
-  jump b21
+  call.runtime puts_int_tagged(v34)
+  jump b17
 b17:
-  v69 = retag v43
-  v70 = retag v59
-  v71 = const 1
-  v72 = ixor v70, v71
-  v73 = isar v69, v71
-  v74 = imul.nsw v73, v72 nuw
-  v75 = ior v74, v71
-  v76 = retag v75 fixnum
-  v77 = const true
-  jump b19(v76, v77)
+  jump b18
 b18:
-  v78 = call.runtime int_mul(v43, v59)
-  v79 = const 1
-  v80 = retag v78
-  v81 = iand v80, v79
-  v82 = const 0
-  v83 = icmp.ne v81, v82
-  jump b19(v78, v83)
-b19(v67: Tagged, v68: I8):
-  call.runtime puts_int_tagged(v43)
+  v66 = const 1
+  v67 = retag v66
   ret v67
-b20:
-  unreachable
-b21:
-  jump b22
-b22:
-  call.runtime puts_int_tagged(v43)
-  jump b23
-b23:
-  jump b24
-b24:
-  v84 = const 1
-  v85 = retag v84
-  ret v85
-b25:
-  jump b29
-b26:
-  jump b30
-b27:
-  jump b15
-b28:
-  jump b15
-b29:
-  jump b31
-b30:
-  jump b32
-b31:
-  jump b11
-b32:
-  jump b11
 }
 extern fn Exception#message(Ptr) -> Ptr

@@ -34,58 +34,40 @@ b3(v11: Tagged, v12: I8):
   v27 = retag v26 fixnum
   v28 = const 1
   v29 = retag v28 fixnum
-  v30 = const 1
-  v31 = retag v27
-  v32 = iand v31, v30
-  v33 = retag v29
-  v34 = iand v33, v32
-  v35 = const 0
-  v36 = icmp.ne v34, v35
-  jump b4
+  v30 = retag v27
+  v31 = retag v29
+  v32 = icmp.eq v30, v31
+  jump b5
 b4:
-  v38 = retag v27
-  v39 = retag v29
-  v40 = icmp.eq v38, v39
-  jump b12
+  v33 = const s0
+  call.runtime zero_division(v33)
+  unreachable
 b5:
-  v41 = call.runtime int_eq(v27, v29)
-  jump b13
+  v34 = const 1
+  v35 = retag v27
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  v39 = const false
+  v40 = select v38, v12, v39
+  br v40, b6, b7
 b6:
-  unreachable
+  v43 = unbox.int v11
+  v44 = unbox.int v27
+  v45 = idiv.floor.ovf v43, v44 else b7
+  v46 = box.int v45
+  v47 = const true
+  jump b8(v46, v47)
 b7:
-  v42 = const s0
-  call.runtime zero_division(v42)
-  unreachable
-b8:
-  v43 = const 1
-  v44 = retag v27
-  v45 = iand v44, v43
-  v46 = const 0
-  v47 = icmp.ne v45, v46
-  v48 = const false
-  v49 = select v47, v12, v48
-  br v49, b9, b10
-b9:
-  v52 = unbox.int v11
-  v53 = unbox.int v27
-  v54 = idiv.floor.ovf v52, v53 else b10
-  v55 = box.int v54
-  v56 = const true
-  jump b11(v55, v56)
-b10:
-  v57 = call.runtime int_div(v11, v27)
-  v58 = const 1
-  v59 = retag v57
-  v60 = iand v59, v58
-  v61 = const 0
-  v62 = icmp.ne v60, v61
-  jump b11(v57, v62)
-b11(v50: Tagged, v51: I8):
-  call.runtime puts_int_tagged(v50)
+  v48 = call.runtime int_div(v11, v27)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b8(v48, v53)
+b8(v41: Tagged, v42: I8):
+  call.runtime puts_int_tagged(v41)
   ret
-b12:
-  jump b8
-b13:
-  jump b8
 s0: tests/programs/overflow_div.rb:2 Integer#/ < tests/programs/overflow_div.rb:2 <main>
 }

@@ -514,62 +514,44 @@ b4:
   v5 = retag v4 fixnum
   v6 = const 1
   v7 = retag v6 fixnum
-  v8 = const 1
-  v9 = retag v5
-  v10 = iand v9, v8
-  v11 = retag v7
-  v12 = iand v11, v10
-  v13 = const 0
-  v14 = icmp.ne v12, v13
-  jump b5
+  v8 = retag v5
+  v9 = retag v7
+  v10 = icmp.eq v8, v9
+  jump b6
 b5:
-  v16 = retag v5
-  v17 = retag v7
-  v18 = icmp.eq v16, v17
-  jump b13
+  v11 = const s0
+  call.runtime zero_division(v11)
+  unreachable
 b6:
-  v19 = call.runtime int_eq(v5, v7)
-  jump b14
+  v12 = const 1
+  v13 = retag v0
+  v14 = iand v13, v12
+  v15 = retag v5
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b7, b8
 b7:
-  unreachable
+  v21 = unbox.int v0
+  v22 = unbox.int v5
+  v23 = idiv.floor.ovf v21, v22 else b8
+  v24 = box.int v23 fixnum
+  v25 = const true
+  jump b10
 b8:
-  v20 = const s0
-  call.runtime zero_division(v20)
-  unreachable
+  v26 = call.runtime int_div(v0, v5)
+  v27 = const 1
+  v28 = retag v26
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b11
 b9:
-  v21 = const 1
-  v22 = retag v0
-  v23 = iand v22, v21
-  v24 = retag v5
-  v25 = iand v24, v23
-  v26 = const 0
-  v27 = icmp.ne v25, v26
-  br v27, b10, b11
-b10:
-  v30 = unbox.int v0
-  v31 = unbox.int v5
-  v32 = idiv.floor.ovf v30, v31 else b11
-  v33 = box.int v32 fixnum
-  v34 = const true
-  jump b15
-b11:
-  v35 = call.runtime int_div(v0, v5)
-  v36 = const 1
-  v37 = retag v35
-  v38 = iand v37, v36
-  v39 = const 0
-  v40 = icmp.ne v38, v39
-  jump b16
-b12:
   unreachable
-b13:
-  jump b9
-b14:
-  jump b9
-b15:
-  ret v33
-b16:
-  ret v35
+b10:
+  ret v24
+b11:
+  ret v26
 s0: tests/programs/narrowing.rb:7 Integer#/ < tests/programs/narrowing.rb:7 Object#halve
 }
 fn show_value {

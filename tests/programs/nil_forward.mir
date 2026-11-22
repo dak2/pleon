@@ -146,37 +146,13 @@ b25(v48: Tagged):
   br v51, b26, b27
 b26:
   v52 = const false
-  jump b34
+  jump b28(v52)
 b27:
-  v53 = const 1
-  v54 = retag v48
-  v55 = iand v54, v53
-  v56 = retag v50
-  v57 = iand v56, v55
-  v58 = const 0
-  v59 = icmp.ne v57, v58
-  br v59, b28, b29
-b28:
-  v61 = retag v48
-  v62 = retag v50
-  v63 = icmp.eq v61, v62
-  jump b32
-b29:
-  v64 = call.runtime int_eq(v48, v50)
-  jump b33
-b30:
-  unreachable
-b31:
-  unreachable
-b32:
-  jump b35
-b33:
-  jump b36
-b34:
-  ret v52
-b35:
-  ret v63
-b36:
-  ret v64
+  v53 = retag v48
+  v54 = retag v50
+  v55 = icmp.eq v53, v54
+  jump b28(v55)
+b28(v56: I8):
+  ret v56
 s0: tests/programs/nil_forward.rb:2 Array#[] < tests/programs/nil_forward.rb:2 Object#either_is_one
 }

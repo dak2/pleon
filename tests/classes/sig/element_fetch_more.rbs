@@ -1,0 +1,10 @@
+class Span
+  @ram: Array[Integer]
+  @lo: Integer
+  @hi: Integer
+  @op: Integer?
+
+  def initialize: () -> void
+  def pick: (Array[Integer] a) -> Integer
+  def band: (Integer addr) -> String
+end

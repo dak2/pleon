@@ -1,0 +1,12 @@
+class Cpu
+  @ram: Array[Integer]
+  @data: Integer
+  @lo: Integer
+  @hi: Integer
+  @op: Integer?
+
+  def initialize: () -> void
+  def load: (Integer addr, bool wide) -> Integer
+  def split: (Array[Integer] pair) -> Integer
+  def step: (Integer addr) -> String
+end

@@ -357,39 +357,21 @@ fn sym_or_str {
 b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
-  v3 = const 1
-  v4 = retag v0
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
 b1:
-  v11 = retag v0
-  v12 = retag v2
-  v13 = icmp.eq v11, v12
-  jump b7
+  v6 = const :"zero"
+  v7 = box.ptr v6
+  jump b3(v7)
 b2:
-  v14 = call.runtime int_eq(v0, v2)
-  jump b8
-b3:
-  unreachable
-b4:
-  v15 = const :"zero"
-  v16 = box.ptr v15
-  jump b6(v16)
-b5:
-  v17 = const "many"
-  v18 = call.runtime str_lit(v17)
-  v19 = box.ptr v18
-  jump b6(v19)
-b6(v20: Tagged):
-  ret v20
-b7:
-  br v13, b4, b5
-b8:
-  br v14, b4, b5
+  v8 = const "many"
+  v9 = call.runtime str_lit(v8)
+  v10 = box.ptr v9
+  jump b3(v10)
+b3(v11: Tagged):
+  ret v11
 }
 fn color_code {
 b0(v0: Ptr):

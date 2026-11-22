@@ -40,9 +40,9 @@ b7:
   v22 = is.hole v21
   jump b10
 b8:
-  v63 = const 1
-  v64 = iadd.nsw v6, v63 nuw
-  jump b1(v64)
+  v54 = const 1
+  v55 = iadd.nsw v6, v54 nuw
+  jump b1(v55)
 b9:
   v23 = const s1
   call.runtime hole_error(v18, v23)
@@ -52,61 +52,43 @@ b10:
   v25 = retag v24 fixnum
   v26 = const 1
   v27 = retag v26 fixnum
-  v28 = const 1
-  v29 = retag v21
-  v30 = const 1
-  v31 = retag v27
-  v32 = const 1
-  v33 = const 0
-  v34 = icmp.ne v32, v33
-  jump b11
+  v28 = retag v21
+  v29 = retag v27
+  v30 = icmp.eq v28, v29
+  br v30, b11, b12
 b11:
-  v36 = retag v21
-  v37 = retag v27
-  v38 = icmp.eq v36, v37
-  jump b19
+  v31 = const s2
+  call.runtime zero_division(v31)
+  unreachable
 b12:
-  v39 = call.runtime int_eq(v21, v27)
-  jump b20
+  v32 = const 1
+  v33 = retag v25
+  v34 = const 1
+  v35 = retag v21
+  v36 = const 1
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b13
 b13:
-  unreachable
+  v41 = unbox.int v25
+  v42 = unbox.int v21
+  v43 = idiv.floor.ovf v41, v42 else b14
+  v44 = box.int v43 fixnum
+  v45 = const true
+  jump b15(v44, v45)
 b14:
-  v40 = const s2
-  call.runtime zero_division(v40)
-  unreachable
-b15:
-  v41 = const 1
-  v42 = retag v25
-  v43 = const 1
-  v44 = retag v21
-  v45 = const 1
-  v46 = const 0
-  v47 = icmp.ne v45, v46
-  jump b16
-b16:
-  v50 = unbox.int v25
-  v51 = unbox.int v21
-  v52 = idiv.floor.ovf v50, v51 else b17
-  v53 = box.int v52 fixnum
-  v54 = const true
-  jump b18(v53, v54)
-b17:
-  v55 = call.runtime int_div(v25, v21)
-  v56 = const 1
-  v57 = retag v55
-  v58 = iand v57, v56
-  v59 = const 0
-  v60 = icmp.ne v58, v59
-  jump b18(v55, v60)
-b18(v48: Tagged, v49: I8):
-  call.runtime puts_int_tagged(v48)
-  v61 = const 1
-  v62 = iadd.nsw v18, v61 nuw
-  jump b6(v62)
-b19:
-  br v38, b14, b15
-b20:
-  br v39, b14, b15
+  v46 = call.runtime int_div(v25, v21)
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b15(v46, v51)
+b15(v39: Tagged, v40: I8):
+  call.runtime puts_int_tagged(v39)
+  v52 = const 1
+  v53 = iadd.nsw v18, v52 nuw
+  jump b6(v53)
 s0: tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>
 s1: tests/programs/bt_nested_blocks.rb:2 Array#each < tests/programs/bt_nested_blocks.rb:2 block in <main> < tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>
 s2: tests/programs/bt_nested_blocks.rb:3 Integer#/ < tests/programs/bt_nested_blocks.rb:3 block (2 levels) in <main> < tests/programs/bt_nested_blocks.rb:2 Array#each < tests/programs/bt_nested_blocks.rb:2 block in <main> < tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>

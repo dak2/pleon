@@ -4043,6 +4043,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
 
     fn truthy(&self, v: Value) -> Result<IntValue<'ctx>, String> {
         let v = self.int(v)?;
+        // Not a compare of the widened bool: its i1 is the condition itself.
+        if let Some(i) = v
+            .as_instruction()
+            .filter(|i| i.get_opcode() == InstructionOpcode::ZExt)
+            && let Some(BasicValueEnum::IntValue(c)) = i.get_operand(0).and_then(|o| o.value())
+            && c.get_type().get_bit_width() == 1
+        {
+            return Ok(c);
+        }
         self.b()
             .build_int_compare(IntPredicate::NE, v, v.get_type().const_zero(), "")
             .map_err(err)

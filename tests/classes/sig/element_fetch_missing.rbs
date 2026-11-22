@@ -1,0 +1,7 @@
+class Pair
+  @lo: Integer
+  @hi: Integer
+
+  def initialize: () -> void
+  def split: (Array[Integer] pair) -> Integer
+end

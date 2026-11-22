@@ -128,7 +128,7 @@ fn every_expected_file_has_a_source() {
 // block takes the element type, and a nil where RBS says Integer raises
 // instead of flowing on. Also the NoMethodError or TypeError whose report
 // Ruby follows with the source line and a caret.
-const DIVERGES: [&str; 21] = [
+const DIVERGES: [&str; 22] = [
     "array_hole_each",
     "array_update_missing",
     "bt_hash_op_write",
@@ -137,6 +137,7 @@ const DIVERGES: [&str; 21] = [
     "bt_index_op_write_nil_index",
     "elem_read_missing",
     "elem_read_padded",
+    "element_fetch_missing",
     "element_bit_op",
     "float_array_bounds",
     "float_array_negative_bounds",
@@ -642,6 +643,28 @@ fn promote_emit(test: &str, entry: &str, kind: &str) -> String {
 }
 
 // Not the wrapper that tests the hole flag: its body is `<name>$fast`.
+#[test]
+fn fetch_target_raises_on_the_miss_path() {
+    let dir = std::env::temp_dir().join(format!("pleon-fetch-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    for (from, to) in [
+        ("element_fetch_missing.rb", "main.rb"),
+        ("sig/element_fetch_missing.rbs", "sig/main.rbs"),
+    ] {
+        std::fs::copy(root().join("tests/classes").join(from), dir.join(to)).unwrap();
+    }
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "--emit", "mir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let mir = read(dir.join("main.mir"));
+    let body = mir_fn(&mir, "_PLEONPair.I.split");
+    assert!(!body.contains("isnil"), "{body}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 fn mir_fn<'a>(mir: &'a str, name: &str) -> &'a str {
     let fast = format!("fn {name}$fast ");
     let at = match mir.contains(&fast) {

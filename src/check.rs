@@ -1059,6 +1059,7 @@ pub struct TypeTable {
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
     pub nil_checks: FxHashMap<NodeId, (Ty, (usize, Cow<'static, str>))>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
+    pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
     pub unset_consts: FxHashSet<NodeId>,
@@ -1070,7 +1071,8 @@ pub struct TypeTable {
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
     pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
     pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
-    pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty, bool)>,
+    pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty)>,
+    pub fetch_targets: FxHashSet<NodeId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2937,11 +2939,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             self.coerce(&value, want.clone());
         }
-        record(
-            &mut self.checked.table.typed_consts,
-            node,
-            (name, want, false),
-        );
+        record(&mut self.checked.table.typed_consts, node, (name, want));
         Some(())
     }
 
@@ -3701,7 +3699,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
                 BodyConst::Typed(full, ty) => {
                     let ty = ty.clone();
-                    let entry = (Rc::clone(full), ty.clone(), false);
+                    let entry = (Rc::clone(full), ty.clone());
                     record(&mut self.checked.table.typed_consts, node, entry);
                     ty
                 }
@@ -3710,7 +3708,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             record(
                 &mut self.checked.table.typed_consts,
                 node,
-                (full, ty.clone(), false),
+                (full, ty.clone()),
             );
             ty
         } else if let Some(r) = node.as_constant_read_node() {
@@ -3786,8 +3784,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else if let Some(w) = node.as_instance_variable_write_node() {
             let name = w.name().as_slice();
             let c = self.class.expect("validated ivar is in a class");
-            let ty = match self.env.class(c).ivar(name) {
-                Some(ivar) => self.expr_want(&w.value(), &ivar.ty),
+            let ty = match self.env.class(c).ivar(name).map(|i| i.ty.clone()) {
+                Some(want) => (self.expr_want(&w.value(), &want))
+                    .map(|ty| self.nil_value(&w.value(), ty, &want, &None)),
                 None => self.expr(&w.value(), true),
             };
             self.ivar(node, name)?;
@@ -4445,7 +4444,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                 return self.error(node, msg);
             }
         };
-        let got = self.expr_want(&index, &index_ty)?;
+        let mut got = self.expr_want(&index, &index_ty)?;
+        if self.nil_narrows_to(&got, &index_ty) {
+            let nil = self.nil_operand_error(Some(&recv_ty), 0, "[]", &index_ty);
+            got = self.nil_check(&index, &got, nil);
+        }
         if got != index_ty {
             let msg = format!(
                 "the index must be {}, got {}",
@@ -7487,17 +7490,31 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.env.ruby_name(want)
         );
         let nil = (pleon_abi::exc::KIND_TYPE, Cow::Owned(msg));
+        self.nil_value(value, ty, want, &Some(nil))
+    }
+
+    fn nil_value(
+        &mut self,
+        value: &Node<'_>,
+        ty: Ty,
+        want: &Ty,
+        nil: &Option<(usize, Cow<'static, str>)>,
+    ) -> Ty {
+        if !self.nil_narrows_to(&ty, want) {
+            return ty;
+        }
         if is_branching(value) {
-            return match self.nil_return_arms(value, decl) {
+            return match self.nil_arms(value, want, nil) {
                 true => want.clone(),
                 false => ty,
             };
         }
         // Not a nil check on the read's `T?`: the element goes out as is, so
         // no box is made for a check that only unboxes it again.
-        let t = match self.element_as_t(value, || Some(nil.clone())) {
-            Some(t) => t,
-            None => self.nil_check(value, &ty, nil),
+        let t = match (self.element_as_t(value, || nil.clone()), nil) {
+            (Some(t), _) => t,
+            (None, Some(nil)) => self.nil_check(value, &ty, nil.clone()),
+            (None, None) => return ty,
         };
         if &t != want {
             self.coerce(value, want.clone());
@@ -7507,8 +7524,12 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     // Not one check on the joined `T?`: each arm's value is checked where it
     // is made, so an arm that is already `T` pays nothing.
-    fn nil_return_arms(&mut self, node: &Node<'_>, decl: &MethodDecl) -> bool {
-        let want = &decl.sig.ret;
+    fn nil_arms(
+        &mut self,
+        node: &Node<'_>,
+        want: &Ty,
+        nil: &Option<(usize, Cow<'static, str>)>,
+    ) -> bool {
         let (arms, levels) = branch_arms(node);
         let covered = node.as_case_node().is_some_and(|c| {
             (c.conditions().iter().last()).is_some_and(|w| self.skipped.contains(&NodeId::of(&w)))
@@ -7523,7 +7544,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             };
             let id = NodeId::of(&a);
             if is_branching(&a) {
-                if !self.nil_return_arms(&a, decl) {
+                if !self.nil_arms(&a, want, nil) {
                     return false;
                 }
                 continue;
@@ -7543,7 +7564,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             let Some(t) = t else { continue };
             match t.has_nil() {
                 true if self.nil_narrows_to(&t, want) => {
-                    self.nil_return(&a, t, decl);
+                    if &self.nil_value(&a, t, want, nil) != want {
+                        return false;
+                    }
                 }
                 false if self.env.fits(&t, want) => self.coerce(&a, want.clone()),
                 _ => return false,
@@ -7918,7 +7941,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         for (i, e) in elements.iter().enumerate() {
             let ty = match slots {
                 Some(ts) => {
-                    let got = self.expr_want(e, &ts[i]);
+                    let got =
+                        (self.expr_want(e, &ts[i])).map(|t| self.nil_value(e, t, &ts[i], &None));
                     match got {
                         Some(got) if got == ts[i] => Some(got),
                         Some(got) => {
@@ -8153,7 +8177,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                     }
                     let want = target.and_then(|t| self.target_want(t));
                     let ty = match want {
-                        Some(want) => self.expr_want(&e, &want),
+                        Some(want) => self
+                            .expr_want(&e, &want)
+                            .map(|t| self.nil_value(&e, t, &want, &None)),
                         None => self.expr(&e, true),
                     };
                     self.fetch_read = None;
@@ -8191,19 +8217,22 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             Src::Val(ty) => match array_parts(&ty) {
                 Some(elem) => {
-                    let one = elem_or_nil(elem);
                     for slot in lefts.iter_mut().chain(rights.iter_mut()) {
-                        *slot = Some(Src::Val(one.clone()));
+                        *slot = Some(Src::Elem(elem.clone()));
                     }
                     Some(Ty::Array(Box::new(elem.clone())))
                 }
                 None => return self.destructure(targets, Src::List(vec![Src::Val(ty)])),
             },
+            Src::Elem(elem) => {
+                return self.destructure(targets, Src::Val(elem_or_nil(&elem)));
+            }
             Src::List(items) => {
                 let n = items.len();
                 let all: SmallVec<[Ty; 4]> = (items.iter())
                     .filter_map(|i| match i {
                         Src::Val(ty) if *ty != Ty::Nil => Some(ty.clone()),
+                        Src::Elem(elem) => Some(elem_or_nil(elem)),
                         _ => None,
                     })
                     .collect();
@@ -8214,6 +8243,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                         front::Slot::Right(j) => rights[j] = Some(item),
                         front::Slot::Rest => match item {
                             Src::Val(ty) => rest.push(ty),
+                            Src::Elem(elem) => rest.push(elem_or_nil(&elem)),
                             Src::List(_) => unreachable!("only a nested target takes a list"),
                         },
                         front::Slot::Drop => {}
@@ -8277,8 +8307,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         if let Some(nested) = front::Targets::nested(target) {
             return self.destructure(&nested, src);
         }
-        let Src::Val(ty) = src else {
-            unreachable!("only a nested target takes a list")
+        let (ty, elem) = match src {
+            Src::Val(ty) => (ty, false),
+            Src::Elem(e) => (elem_or_nil(&e), true),
+            Src::List(_) => unreachable!("only a nested target takes a list"),
         };
         if let Some(t) = target.as_local_variable_target_node() {
             self.local_target(target, t.name().as_slice(), ty)?;
@@ -8288,6 +8320,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             let ty = match self.env.class(c).ivar(name) {
                 Some(ivar) => {
                     let want = ivar.ty.clone();
+                    let ty = match elem {
+                        true => self.missing_elem(target, ty, &want),
+                        false => ty,
+                    };
                     self.fit_target(target, ty, want)?
                 }
                 None => ty,
@@ -8322,14 +8358,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                 );
                 return self.error(target, msg);
             }
-            let fetch = !self.env.fits(&ty, &want) && ty.has_nil();
-            let got = if fetch { without_nil(&ty) } else { ty };
-            self.fit_target(target, got, want.clone())?;
-            record(
-                &mut self.checked.table.typed_consts,
-                target,
-                (full, want, fetch),
-            );
+            let ty = self.missing_elem(target, ty, &want);
+            self.fit_target(target, ty, want.clone())?;
+            record(&mut self.checked.table.typed_consts, target, (full, want));
         } else if let Some(t) = target.as_index_target_node() {
             let recv = t.receiver();
             let recv_ty = self.checked.table.node_types[&NodeId::of(&recv)].clone();
@@ -8349,6 +8380,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             unreachable!("validated target")
         }
         Some(())
+    }
+
+    fn missing_elem(&mut self, target: &Node<'_>, ty: Ty, want: &Ty) -> Ty {
+        if !self.nil_narrows_to(&ty, want) {
+            return ty;
+        }
+        self.checked.table.fetch_targets.insert(NodeId::of(target));
+        without_nil(&ty)
     }
 
     fn fit_target(&mut self, target: &Node<'_>, got: Ty, want: Ty) -> Option<Ty> {
@@ -9047,19 +9086,36 @@ impl<'a, 'u> Checker<'a, 'u> {
                 ok = false;
                 continue;
             };
-            if matches!((subject, &ty), (Ty::Int, Ty::Range(e)) if **e == Ty::Int) {
+            // Not rejected on `T?`: nil equals no `T`, so the comparison runs on
+            // `T` once the subject is not nil.
+            let inner = without_nil(subject);
+            // Not for other `T`: Symbol and the like compare nil-safe as is, so a
+            // guard would only add a branch.
+            let guard = subject.has_nil()
+                && !ty.has_nil()
+                && matches!(inner, Ty::Int | Ty::String)
+                && (ty == inner || matches!(ty, Ty::Range(_)));
+            if matches!((&inner, &ty), (Ty::Int, Ty::Range(e)) if **e == Ty::Int) {
                 record(
                     &mut self.checked.table.whens,
                     c,
                     (MethodId::RANGE_INCLUDE, 0),
                 );
+                if guard {
+                    let entry = (subject.clone(), inner.clone());
+                    record(&mut self.checked.table.when_guards, c, entry);
+                }
                 continue;
             }
-            let eq =
-                builtin(Some(subject), "==", Some(&ty)).filter(|b| b.param.as_ref() == Some(&ty));
+            let on = if guard { &inner } else { subject };
+            let eq = builtin(Some(on), "==", Some(&ty)).filter(|b| b.param.as_ref() == Some(&ty));
             match eq {
                 Some(b) => {
                     record(&mut self.checked.table.whens, c, (b.method, b.overload));
+                    if guard {
+                        let entry = (subject.clone(), inner.clone());
+                        record(&mut self.checked.table.when_guards, c, entry);
+                    }
                 }
                 None => {
                     let msg = format!(
@@ -10247,6 +10303,7 @@ struct Subject {
 #[derive(Clone)]
 enum Src {
     Val(Ty),
+    Elem(Ty),
     List(Vec<Src>),
 }
 

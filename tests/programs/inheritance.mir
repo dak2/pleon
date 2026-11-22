@@ -353,62 +353,44 @@ b3(v10: Tagged, v11: I8):
   v28 = retag v27 fixnum
   v29 = const 1
   v30 = retag v29 fixnum
-  v31 = const 1
-  v32 = retag v28
-  v33 = iand v32, v31
-  v34 = retag v30
-  v35 = iand v34, v33
-  v36 = const 0
-  v37 = icmp.ne v35, v36
-  jump b4
+  v31 = retag v28
+  v32 = retag v30
+  v33 = icmp.eq v31, v32
+  jump b5
 b4:
-  v39 = retag v28
-  v40 = retag v30
-  v41 = icmp.eq v39, v40
-  jump b12
+  v34 = const s0
+  call.runtime zero_division(v34)
+  unreachable
 b5:
-  v42 = call.runtime int_eq(v28, v30)
-  jump b13
+  v35 = const 1
+  v36 = retag v28
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  v40 = const false
+  v41 = select v39, v11, v40
+  br v41, b6, b7
 b6:
-  unreachable
+  v44 = unbox.int v10
+  v45 = unbox.int v28
+  v46 = idiv.floor.ovf v44, v45 else b7
+  v47 = box.int v46 fixnum
+  v48 = const true
+  jump b9
 b7:
-  v43 = const s0
-  call.runtime zero_division(v43)
-  unreachable
+  v49 = call.runtime int_div(v10, v28)
+  v50 = const 1
+  v51 = retag v49
+  v52 = iand v51, v50
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  jump b10
 b8:
-  v44 = const 1
-  v45 = retag v28
-  v46 = iand v45, v44
-  v47 = const 0
-  v48 = icmp.ne v46, v47
-  v49 = const false
-  v50 = select v48, v11, v49
-  br v50, b9, b10
-b9:
-  v53 = unbox.int v10
-  v54 = unbox.int v28
-  v55 = idiv.floor.ovf v53, v54 else b10
-  v56 = box.int v55 fixnum
-  v57 = const true
-  jump b14
-b10:
-  v58 = call.runtime int_div(v10, v28)
-  v59 = const 1
-  v60 = retag v58
-  v61 = iand v60, v59
-  v62 = const 0
-  v63 = icmp.ne v61, v62
-  jump b15
-b11:
   unreachable
-b12:
-  jump b8
-b13:
-  jump b8
-b14:
-  ret v56
-b15:
-  ret v58
+b9:
+  ret v47
+b10:
+  ret v49
 s0: tests/programs/inheritance.rb:57 Integer#/ < tests/programs/inheritance.rb:57 Tri#area
 }
 fn Tri#sides {
