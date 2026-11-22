@@ -1070,6 +1070,7 @@ pub struct TypeTable {
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
     pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
     pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
+    pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1660,6 +1661,7 @@ struct Checker<'a, 'u> {
 enum BodyConst {
     Literal(Literal),
     Array(Ty),
+    Typed(Rc<str>, Ty),
 }
 
 // A local a `begin`'s clauses read that its body is the first to assign: it
@@ -1999,6 +2001,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             };
             self.class_spans.push((NodeId::of(stmt), c));
             self.class_constants(definition, c);
+            self.class_body(stmt, definition, c);
             return;
         }
         let Some(c) = self.defined_class(stmt, &definition.name) else {
@@ -2718,6 +2721,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some((c, name, self.body_consts.get(&c)?.get(name)?))
     }
 
+    fn declared_path(&self, node: &Node<'_>) -> Option<(Rc<str>, Ty)> {
+        if self.env.constants.is_empty() {
+            return None;
+        }
+        let path = node.as_constant_path_node()?;
+        let c = self.class_ref(&path.parent()?)?;
+        let full = self.class_const_name(c, path.name()?.as_slice());
+        let ty = self.env.constants.get(&full)?.clone();
+        Some((full, ty))
+    }
+
     fn body_const(&self, node: &Node<'_>, name: &[u8]) -> Option<(ClassId, &BodyConst)> {
         if self.body_consts.is_empty() {
             return None;
@@ -2730,11 +2744,23 @@ impl<'a, 'u> Checker<'a, 'u> {
             .find_map(|&(_, c)| Some((c, self.body_consts.get(&c)?.get(name)?)))
     }
 
-    // Not past the first `def`: front rejects that, so no method can read one
-    // before its assignment, where Ruby raises NameError.
+    // Not after code the body runs: front rejects that, so no method can read
+    // one before its assignment, where Ruby raises NameError.
     fn class_constants(&mut self, definition: &front::Definition<'_>, c: ClassId) {
         let mut lits = FxHashMap::default();
+        let mut ran = false;
         for w in definition.body() {
+            if let Some(m) = w.as_multi_write_node() {
+                ran = true;
+                let rest = m.rest().and_then(|r| r.as_splat_node()?.expression());
+                let targets = (m.lefts().iter()).chain(rest).chain(m.rights().iter());
+                for t in targets {
+                    if let Some(t) = t.as_constant_target_node() {
+                        self.typed_const(&t.as_node(), c, t.name().as_slice(), None);
+                    }
+                }
+                continue;
+            }
             let Some(cw) = w
                 .as_constant_write_node()
                 .filter(|_| !front::is_definition(&w))
@@ -2742,22 +2768,27 @@ impl<'a, 'u> Checker<'a, 'u> {
                 continue;
             };
             let name: Rc<[u8]> = Rc::from(cw.name().as_slice());
-            if (self.body_consts.get(&c)).is_some_and(|m| m.contains_key(&name)) {
-                let msg = format!(
-                    "constant `{}` is already assigned",
-                    String::from_utf8_lossy(&name)
-                );
-                self.error::<()>(&w, msg);
+            let value = cw.value();
+            let lit = literal_value(&value, &lits);
+            let array = literal_array(&value, &lits).filter(|_| lit.is_none());
+            let own = lit.map(|l| l.ty());
+            if self.typed_const(&w, c, &name, own.as_ref()) {
+                ran = true;
                 continue;
             }
-            let value = cw.value();
-            if let Some(lit) = literal_value(&value, &lits) {
+            if let Some(lit) = lit {
                 lits.insert(Rc::clone(&name), lit);
                 self.body_consts
                     .entry(c)
                     .or_default()
                     .insert(name, BodyConst::Literal(lit));
-            } else if let Some(ty) = literal_array(&value, &lits) {
+            } else if let Some(ty) = array {
+                // Not read before its assignment is known: a typed value runs
+                // code that may call a method reading it.
+                if ran {
+                    let msg = "an Array constant must be assigned before a declared constant yet";
+                    self.error::<()>(&w, msg);
+                }
                 self.expr(&value, true);
                 let slot = self.class_const_name(c, &name);
                 record(&mut self.checked.table.class_consts, &w, slot);
@@ -2766,17 +2797,67 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .or_default()
                     .insert(name, BodyConst::Array(ty));
             } else {
-                let msg = "a class body constant must be an Integer, Float or bool literal, \
-                           or an Array of them, yet";
+                let msg = format!(
+                    "a class body constant must be an Integer, Float or bool literal, or an \
+                     Array of them, unless its type is declared, as `{}: T` in `{}` in RBS",
+                    String::from_utf8_lossy(&name),
+                    self.env.class(c).name
+                );
                 self.error::<()>(&w, msg);
             }
         }
     }
 
+    // Whether the constant is settled here: declared in RBS, which the body's
+    // `def`s then know, or an error when it is assigned twice. Not one that
+    // `own`, the type of a literal value, is exactly the declared type: that
+    // stays a literal, which a method reads without a slot.
+    fn typed_const(&mut self, node: &Node<'_>, c: ClassId, name: &[u8], own: Option<&Ty>) -> bool {
+        if (self.body_consts.get(&c)).is_some_and(|m| m.contains_key(name)) {
+            let msg = format!(
+                "constant `{}` is already assigned",
+                String::from_utf8_lossy(name)
+            );
+            self.error::<()>(node, msg);
+            return true;
+        }
+        if self.env.constants.is_empty() {
+            return false;
+        }
+        let full = self.class_const_name(c, name);
+        let Some(ty) = self.env.constants.get(&full).cloned() else {
+            return false;
+        };
+        if own == Some(&ty) {
+            return false;
+        }
+        let held = const_held(&ty);
+        if held.untaggable() {
+            let msg = format!(
+                "`{full}`: {} constants are not supported yet",
+                self.env.ruby_name(&ty)
+            );
+            self.error::<()>(node, msg);
+        }
+        (self.body_consts.entry(c).or_default()).insert(name.into(), BodyConst::Typed(full, ty));
+        true
+    }
+
     // Not a method: the statements run once, where the class is defined, with
     // the singleton object as `self`, like an `initialize` of it.
     fn class_body(&mut self, node: &Node<'_>, definition: &front::Definition<'_>, c: ClassId) {
-        let code: SmallVec<[Node<'_>; 2]> = definition.body().filter(front::body_code).collect();
+        let typed = |w: &Node<'_>| {
+            (w.as_constant_write_node()).is_some_and(|cw| {
+                let found = self
+                    .body_consts
+                    .get(&c)
+                    .and_then(|m| m.get(cw.name().as_slice()));
+                matches!(found, Some(BodyConst::Typed(..)))
+            })
+        };
+        let code: SmallVec<[Node<'_>; 2]> = (definition.body())
+            .filter(|w| front::body_code(w) || typed(w))
+            .collect();
         let meta = self.env.class(c).meta;
         if meta.is_none()
             && let Some(w) = code
@@ -2811,7 +2892,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
         }
         for w in &code {
-            self.expr(w, false);
+            match w.as_constant_write_node() {
+                Some(cw) => {
+                    self.typed_const_write(w, c, &cw);
+                }
+                None => {
+                    self.expr(w, false);
+                }
+            }
         }
         if self.reachable && meta.is_some() {
             self.initialized(node, Use::Exit);
@@ -2821,6 +2909,40 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.in_body = false;
         self.scopes.pop();
         (self.locals, self.reachable) = outer;
+    }
+
+    fn typed_const_write(
+        &mut self,
+        node: &Node<'_>,
+        c: ClassId,
+        w: &ruby_prism::ConstantWriteNode<'_>,
+    ) -> Option<()> {
+        let found = self
+            .body_consts
+            .get(&c)
+            .and_then(|m| m.get(w.name().as_slice()));
+        let Some(BodyConst::Typed(name, want)) = found.cloned() else {
+            unreachable!("a declared constant")
+        };
+        let value = w.value();
+        let got = self.expr_want(&value, &want)?;
+        if got != want {
+            if !self.env.fits(&got, &want) {
+                let msg = format!(
+                    "type mismatch: `{name}` is declared {}, got {}",
+                    self.env.ruby_name(&want),
+                    self.env.ruby_name(&got)
+                );
+                return self.error(&value, msg);
+            }
+            self.coerce(&value, want.clone());
+        }
+        record(
+            &mut self.checked.table.typed_consts,
+            node,
+            (name, want, false),
+        );
+        Some(())
     }
 
     fn used_at_definition(&mut self, node: &Node<'_>, c: ClassId) {
@@ -3577,7 +3699,20 @@ impl<'a, 'u> Checker<'a, 'u> {
                     record(&mut self.checked.table.class_consts, node, name);
                     ty
                 }
+                BodyConst::Typed(full, ty) => {
+                    let ty = ty.clone();
+                    let entry = (Rc::clone(full), ty.clone(), false);
+                    record(&mut self.checked.table.typed_consts, node, entry);
+                    ty
+                }
             }
+        } else if let Some((full, ty)) = self.declared_path(node) {
+            record(
+                &mut self.checked.table.typed_consts,
+                node,
+                (full, ty.clone(), false),
+            );
+            ty
         } else if let Some(r) = node.as_constant_read_node() {
             let name = r.name().as_slice();
             let from_method = self.method.is_some() && !self.locals.index.contains_key(name);
@@ -8159,6 +8294,42 @@ impl<'a, 'u> Checker<'a, 'u> {
             };
             self.ivar(target, name)?;
             self.assign(target, name, Some(ty))?;
+        } else if let Some(t) = target.as_constant_target_node() {
+            let name = t.name().as_slice();
+            let Some((_, BodyConst::Typed(full, want))) = self.body_const(target, name) else {
+                let name = String::from_utf8_lossy(name);
+                let at = NodeId::of(target);
+                let declared = (self.class_spans.iter())
+                    .filter(|(span, _)| span.start <= at.start && at.end <= span.end)
+                    .any(|&(_, c)| {
+                        let full = self.class_const_name(c, name.as_bytes());
+                        self.env.constants.contains_key(&full)
+                    });
+                let msg = match declared {
+                    true => format!("`{name}` must be assigned by a statement of the class body"),
+                    false => format!(
+                        "a constant assigned in a multiple assignment must have its type \
+                         declared, as `{name}: T` in the class in RBS"
+                    ),
+                };
+                return self.error(target, msg);
+            };
+            let (full, want) = (Rc::clone(full), want.clone());
+            if ty == Ty::Nil && !want.has_nil() {
+                let msg = format!(
+                    "`{full}` is declared {}, but the value has too few elements",
+                    self.env.ruby_name(&want)
+                );
+                return self.error(target, msg);
+            }
+            let fetch = !self.env.fits(&ty, &want) && ty.has_nil();
+            let got = if fetch { without_nil(&ty) } else { ty };
+            self.fit_target(target, got, want.clone())?;
+            record(
+                &mut self.checked.table.typed_consts,
+                target,
+                (full, want, fetch),
+            );
         } else if let Some(t) = target.as_index_target_node() {
             let recv = t.receiver();
             let recv_ty = self.checked.table.node_types[&NodeId::of(&recv)].clone();
@@ -10792,6 +10963,11 @@ pub fn interpolable(ty: &Ty) -> Option<Interp> {
         Ty::Class(_) => Some(Interp::Class),
         _ => None,
     }
+}
+
+// Not `T` alone: a constant starts unset, which reads as nil.
+pub fn const_held(ty: &Ty) -> Ty {
+    Ty::union([ty.clone(), Ty::Nil])
 }
 
 pub fn without_nil(ty: &Ty) -> Ty {

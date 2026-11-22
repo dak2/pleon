@@ -1,4 +1,4 @@
 tests/diagnostics/class_body_constant_rules.rb:5:1: error: `CbrB` is defined twice; reopening classes is not supported
-tests/diagnostics/class_body_constant_rules.rb:10:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, yet
-tests/diagnostics/class_body_constant_rules.rb:11:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, yet
+tests/diagnostics/class_body_constant_rules.rb:10:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, unless its type is declared, as `NAME: T` in `CbrC` in RBS
+tests/diagnostics/class_body_constant_rules.rb:11:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, unless its type is declared, as `OBJ: T` in `CbrC` in RBS
 tests/diagnostics/class_body_constant_rules.rb:18:6: error: uninitialized constant `N`; assign it in top-level code above

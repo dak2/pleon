@@ -1,0 +1,15 @@
+class TcrA
+  A: Integer
+  B: Integer
+  C: Integer
+end
+
+class TcrB
+  X: Integer
+  Y: Integer
+end
+
+class TcrC
+  F: Float
+  G: Float
+end

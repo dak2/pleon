@@ -1,0 +1,18 @@
+module TcEmu
+  class Cpu
+    MODES: Hash[Symbol, Array[Symbol?]]
+    TABLE: Array[Array[Symbol | Integer]]
+    CLK_1: Integer
+    CLK_2: Integer
+    CLK_3: Integer
+    def self.op: (Integer code, Symbol kind) -> void
+    def clocks: () -> Integer
+    def entry: (Integer i) -> Array[Symbol | Integer]?
+  end
+
+  class Ppu
+    NMT: Hash[Symbol, Array[Integer]]
+    def table: (Symbol mode) -> Array[Integer]?
+    def cpu_modes: () -> Integer
+  end
+end

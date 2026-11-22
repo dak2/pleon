@@ -1125,6 +1125,7 @@ pub enum Inst {
     GvarGet {
         dst: Value,
         name: Arc<str>,
+        constant: bool,
     },
     GvarSet {
         name: Arc<str>,
@@ -5401,6 +5402,7 @@ struct Lower<'a, 'pr> {
     // store reuses, since tuples have no identity.
     boxes: FxHashMap<Value, Value>,
     const_gets: FxHashMap<Box<[u8]>, Value>,
+    typed_const_gets: FxHashMap<Box<[u8]>, Value>,
     // Not hoisted to the entry: `<main>` runs the assignment itself, and an
     // inlined method reads the slot only after it.
     unit_main: bool,
@@ -5469,6 +5471,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             preset: FxHashMap::default(),
             boxes: FxHashMap::default(),
             const_gets: FxHashMap::default(),
+            typed_const_gets: FxHashMap::default(),
             unit_main: false,
             gvar_names: FxHashMap::default(),
             outlined: Vec::new(),
@@ -5589,8 +5592,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let code: Vec<Node<'pr>> = definition.body().filter(front::body_code).collect();
         let plain = definition.body().all(|w| {
-            front::body_code(&w)
-                || (!front::is_definition(&w) && w.as_constant_write_node().is_none())
+            !front::constants_only(&w)
+                && (front::body_code(&w)
+                    || (!front::is_definition(&w) && w.as_constant_write_node().is_none()))
         });
         if !self.unit_main || !self.live || code.len() < OUTLINE_MIN_STATEMENTS || !plain {
             return false;
@@ -5645,6 +5649,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         for w in definition.body() {
             if let Some(nested) = front::Definition::of(&w).filter(|_| front::is_definition(&w)) {
                 self.definition(&w, &nested);
+            } else if let Some((name, ty, _)) = self.table.typed_consts.get(&NodeId::of(&w)) {
+                let cw = w.as_constant_write_node().expect("a constant write");
+                self.self_val = meta;
+                let val = self.expr(&cw.value());
+                self.self_val = None;
+                self.const_set(name, val, ty);
             } else if let Some(name) = self.table.class_consts.get(&NodeId::of(&w)) {
                 let cw = w.as_constant_write_node().expect("a constant write");
                 let Some(val) = self.expr(&cw.value()) else {
@@ -5667,6 +5677,54 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
         }
         self.vars = outer_vars;
+    }
+
+    fn const_slot_get(&mut self, name: &str, ty: &Ty) -> Option<Value> {
+        if ty.has_nil()
+            && let Some(&v) = self.typed_const_gets.get(name.as_bytes())
+        {
+            return Some(v);
+        }
+        let held = check::const_held(ty);
+        let slot = self.gvar_name(name.as_bytes());
+        let repr = held.value_repr()?;
+        let v = Some(self.typed_const_load(name, slot, repr));
+        if ty.has_nil() {
+            return v;
+        }
+        let msg = format!("uninitialized constant {name}");
+        let nil = (pleon_abi::exc::KIND_NAME, Cow::Owned(msg));
+        self.nil_checked(v, &held, ty, &nil)
+    }
+
+    fn typed_const_load(&mut self, name: &str, slot: Arc<str>, repr: Repr) -> Value {
+        if let Some(&v) = self.typed_const_gets.get(name.as_bytes()) {
+            return v;
+        }
+        let inst = |dst| Inst::GvarGet {
+            dst,
+            name: slot,
+            constant: true,
+        };
+        if self.unit_main {
+            return self.value(repr, inst);
+        }
+        let dst = self.f.new_value(repr);
+        self.f.block_mut(BlockId(0)).insts.insert(0, inst(dst));
+        self.typed_const_gets.insert(name.as_bytes().into(), dst);
+        dst
+    }
+
+    fn const_set(&mut self, name: &str, val: Option<Value>, ty: &Ty) {
+        let val = self.coerce(val, ty, &check::const_held(ty));
+        let Some(val) = val else {
+            return;
+        };
+        let slot = self.gvar_name(name.as_bytes());
+        self.push(Inst::GvarSet { name: slot, val });
+        if self.unit_main {
+            self.typed_const_gets.insert(name.as_bytes().into(), val);
+        }
     }
 
     fn fill_const_slot(&mut self, name: &[u8], val: Value) {
@@ -6865,6 +6923,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         if front::is_constant_ref(node)
+            && let Some((name, ty, _)) = self.table.typed_consts.get(&NodeId::of(node))
+        {
+            return self.const_slot_get(name, ty);
+        }
+        if front::is_constant_ref(node)
             && let Some(name) = self.table.class_consts.get(&NodeId::of(node))
         {
             return Some(self.const_get(name.as_bytes(), false));
@@ -6945,7 +7008,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         {
             let name = self.gvar_name(g.name().as_slice());
             let repr = self.ty(node).value_repr().expect("a global holds a value");
-            return Some(self.value(repr, |dst| Inst::GvarGet { dst, name }));
+            return Some(self.value(repr, |dst| Inst::GvarGet {
+                dst,
+                name,
+                constant: false,
+            }));
         }
         if let Some(w) = node.as_global_variable_write_node() {
             let v = self.expr(&w.value());
@@ -12201,6 +12268,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => v,
             };
             self.ivar_set(target, v, &ty);
+        } else if let Some((name, want, fetch)) = table.typed_consts.get(&id) {
+            let v = match fetch {
+                true => {
+                    let narrow = check::without_nil(&ty);
+                    let msg = format!("{name}: the value has too few elements");
+                    let missing = (pleon_abi::exc::KIND_INDEX, Cow::Owned(msg));
+                    let v = self.nil_checked(v, &ty, &narrow, &missing);
+                    self.coerce(v, &narrow, want)
+                }
+                false => self.coerce(v, &ty, want),
+            };
+            self.const_set(name, v, want);
         } else {
             let (recv, index) = places[&id];
             self.preset.insert(id, v);

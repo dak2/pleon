@@ -315,6 +315,7 @@ pub struct Env {
     // The names of generic methods' type parameters, by `TyVarId`.
     pub ty_vars: Vec<Rc<str>>,
     pub globals: FxHashMap<Rc<str>, (Ty, Ty)>,
+    pub constants: FxHashMap<Rc<str>, Ty>,
     pub aliases: FxHashMap<Rc<str>, Ty>,
     declared_aliases: FxHashSet<Rc<str>>,
     failed_aliases: FxHashSet<Rc<str>>,
@@ -1234,6 +1235,30 @@ impl SigLoader<'_> {
         }
     }
 
+    // Not at the top level: a top-level constant is a local of the main
+    // program, typed by what it is assigned.
+    fn constant(&mut self, k: &ruby_rbs::node::ConstantNode<'_>, owner: Option<ClassId>) {
+        if owner.is_none() {
+            let msg = "constants can only be declared in a class or module yet";
+            return self.error(k.location(), msg);
+        }
+        let (absolute, rel) = written_name(&k.name());
+        let name: Rc<str> = Rc::from(front::qualify(self.ns.last(), absolute, &rel));
+        let Some(ty) = self.ty(&k.type_()) else {
+            return;
+        };
+        if ty.untaggable() || ty.has_var() {
+            let msg = format!(
+                "`{name}`: {} constants are not supported yet",
+                self.env.ruby_name(&ty)
+            );
+            return self.error(k.location(), msg);
+        }
+        if self.env.constants.insert(Rc::clone(&name), ty).is_some() {
+            self.error(k.location(), format!("`{name}` is declared twice"));
+        }
+    }
+
     fn error(&mut self, at: RBSLocationRange, message: impl Into<String>) {
         self.error_at(at.start() as usize, message);
     }
@@ -1245,6 +1270,12 @@ impl SigLoader<'_> {
 
     // Not an error on other declarations: nothing can refer to them yet.
     fn declaration(&mut self, decl: &RbsNode<'_>, pass: Pass) {
+        if let RbsNode::Constant(k) = decl {
+            if pass == Pass::Members {
+                self.constant(k, None);
+            }
+            return;
+        }
         if let RbsNode::Global(g) = decl {
             if pass == Pass::Members {
                 self.global(g);
@@ -1429,6 +1460,7 @@ impl SigLoader<'_> {
                     let msg = "interfaces can only declare methods yet";
                     self.error(location(&other), msg);
                 }
+                RbsNode::Constant(k) if !interface => self.constant(&k, owner),
                 RbsNode::Private(_) => private = true,
                 RbsNode::Public(_) => private = false,
                 RbsNode::Include(i) if owner.is_some() && !module => {

@@ -2238,14 +2238,27 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 }
                 self.set(*dst, v);
             }
-            Inst::GvarGet { dst, name } => {
+            Inst::GvarGet {
+                dst,
+                name,
+                constant,
+            } => {
                 let g = self.unit.gvar_slot(name);
-                let ty = self
-                    .unit
-                    .ty(self.f.repr(*dst))
-                    .ok_or("a global has a value")?;
+                let repr = self.f.repr(*dst);
+                let ty = self.unit.ty(repr).ok_or("a global has a value")?;
                 let v = (self.b().build_load(ty, g.as_pointer_value(), "")).map_err(err)?;
-                self.tag(v.as_instruction_value(), self.unit.tbaa.gvar)?;
+                let load = v.as_instruction_value().ok_or("a global is not a load")?;
+                self.tag(Some(load), self.unit.tbaa.gvar)?;
+                if *constant {
+                    match repr {
+                        Repr::Ptr => self.object_slot_metadata(load)?,
+                        _ => {
+                            let (_, empty) = self.unit.invariant_load;
+                            let noundef = self.unit.ctx.get_kind_id("noundef");
+                            load.set_metadata(empty, noundef).map_err(err)?;
+                        }
+                    }
+                }
                 self.set(*dst, v);
             }
             Inst::GvarSet { name, val } => {
