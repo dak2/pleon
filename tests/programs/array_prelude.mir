@@ -648,11 +648,11 @@ b125:
   jump b83
 b126:
   jump b83
-s0: tests/programs/array_prelude.rb:5 <main>
-s1: tests/programs/array_prelude.rb:6 <main>
+s0: tests/programs/array_prelude.rb:5 Array#count < tests/programs/array_prelude.rb:5 <main>
+s1: tests/programs/array_prelude.rb:6 Array#count < tests/programs/array_prelude.rb:6 <main>
 s2: tests/programs/array_prelude.rb:7 Array#count < tests/programs/array_prelude.rb:7 <main>
 s3: tests/programs/array_prelude.rb:8 Array#count < tests/programs/array_prelude.rb:8 <main>
-s4: tests/programs/array_prelude.rb:9 <main>
+s4: tests/programs/array_prelude.rb:9 Array#sum < tests/programs/array_prelude.rb:9 <main>
 s5: tests/programs/array_prelude.rb:10 Array#sum < tests/programs/array_prelude.rb:10 <main>
 s6: tests/programs/array_prelude.rb:11 Array#sum < tests/programs/array_prelude.rb:11 <main>
 s7: tests/programs/array_prelude.rb:12 Array#any? < tests/programs/array_prelude.rb:12 <main>
@@ -848,8 +848,6 @@ b33:
 s0: tests/programs/array_prelude.rb:19 Array#sum < tests/programs/array_prelude.rb:19 Object#prelude_around
 s1: tests/programs/array_prelude.rb:19 Array#count < tests/programs/array_prelude.rb:19 block in Object#prelude_around < tests/programs/array_prelude.rb:19 Array#sum < tests/programs/array_prelude.rb:19 Object#prelude_around
 }
-extern fn __array_count_of()
-extern fn __array_count_by()
 fn __array_sum {
 b0(v0: Ptr):
   v1 = const 1
@@ -900,13 +898,8 @@ b8(v18: Tagged, v19: I8):
   v33 = const 1
   v34 = iadd.nsw v5, v33 nuw
   jump b1(v34, v18)
-s0: tests/programs/array_prelude.rb:34 Array#sum
+s0:
 }
-extern fn __array_sum_by()
-extern fn __array_any?()
-extern fn __array_all?()
-extern fn __array_none?()
-extern fn __array_find_index()
 fn __array_count_of[Integer] {
 b0(v0: Ptr, v1: Tagged):
   v2 = const 1
@@ -994,7 +987,7 @@ b19:
   jump b14(v5)
 b20:
   jump b14(v5)
-s0: tests/programs/array_prelude.rb:24 Array#count
+s0:
 }
 fn __array_count_of[String] {
 b0(v0: Ptr, v1: Ptr):
@@ -1059,7 +1052,7 @@ b12:
   jump b11(v29)
 b13:
   jump b11(v31)
-s0: tests/programs/array_prelude.rb:24 Array#count
+s0:
 }
 fn __array_count_by[Integer] {
 b0(v0: Ptr, v1: Ptr):
@@ -1126,7 +1119,7 @@ b12:
   jump b11(v31)
 b13:
   jump b11(v33)
-s0: tests/programs/array_prelude.rb:29 Array#count
+s0:
 }
 fn __array_count_by[Float] {
 b0(v0: Ptr, v1: Ptr):
@@ -1193,7 +1186,7 @@ b12:
   jump b11(v31)
 b13:
   jump b11(v33)
-s0: tests/programs/array_prelude.rb:29 Array#count
+s0:
 }
 fn __array_sum_by[Integer] {
 b0(v0: Ptr, v1: Ptr):
@@ -1248,7 +1241,7 @@ b8(v22: Tagged, v23: I8):
   v37 = const 1
   v38 = iadd.nsw v7, v37 nuw
   jump b1(v38, v5, v22)
-s0: tests/programs/array_prelude.rb:39 Array#sum
+s0:
 }
 fn __array_sum_by[String] {
 b0(v0: Ptr, v1: Ptr):
@@ -1303,7 +1296,7 @@ b8(v22: Tagged, v23: I8):
   v37 = const 1
   v38 = iadd.nsw v7, v37 nuw
   jump b1(v38, v5, v22)
-s0: tests/programs/array_prelude.rb:39 Array#sum
+s0:
 }
 fn __array_any?[Integer] {
 b0(v0: Ptr, v1: Ptr):
@@ -1340,7 +1333,7 @@ b9:
   v13 = const 1
   v14 = iadd.nsw v4, v13
   jump b1(v14, v3)
-s0: tests/programs/array_prelude.rb:43 Array#any?
+s0:
 }
 fn __array_all?[Integer] {
 b0(v0: Ptr, v1: Ptr):
@@ -1377,7 +1370,7 @@ b9:
   v13 = const 1
   v14 = iadd.nsw v4, v13
   jump b1(v14, v3)
-s0: tests/programs/array_prelude.rb:47 Array#all?
+s0:
 }
 fn __array_none?[Integer] {
 b0(v0: Ptr, v1: Ptr):
@@ -1414,7 +1407,7 @@ b9:
   v13 = const 1
   v14 = iadd.nsw v4, v13
   jump b1(v14, v3)
-s0: tests/programs/array_prelude.rb:51 Array#none?
+s0:
 }
 fn __array_find_index[Integer] {
 b0(v0: Ptr, v1: Ptr):
@@ -1480,5 +1473,5 @@ b12(v24: Tagged, v25: I8):
   v39 = const 1
   v40 = iadd.nsw v7, v39 nuw
   jump b1(v40, v5, v24)
-s0: tests/programs/array_prelude.rb:56 Array#find_index
+s0:
 }

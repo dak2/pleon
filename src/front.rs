@@ -22,6 +22,8 @@ pub struct SourceUnit<'a> {
     annotations: OnceCell<Vec<(u32, u32)>>,
     pub ast: ruby_prism::ParseResult<'a>,
     pub prelude: u32,
+    original: &'a [u8],
+    pub wants_array_ops: std::cell::Cell<bool>,
 }
 
 impl SourceUnit<'_> {
@@ -110,8 +112,20 @@ fn line_column(source: &[u8], lines: &LineIndex, at: u32) -> (u32, u32) {
 }
 
 pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
+    parse_with(path, source, false)
+}
+
+pub fn with_array_ops<'a>(unit: &SourceUnit<'a>) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
+    parse_with(&unit.path, unit.original, true)
+}
+
+fn parse_with<'a>(
+    path: &str,
+    source: &'a [u8],
+    array_ops: bool,
+) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
     let unit = parse_only(path, source)?;
-    let Some(prelude) = prelude_for(&unit) else {
+    let Some(prelude) = prelude_for(&unit, array_ops) else {
         return Ok(unit);
     };
     // Not before the program: a def keeps the lines and offsets of the
@@ -132,6 +146,7 @@ pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Dia
     let joined: &'static [u8] = Box::leak(joined.into_boxed_slice());
     let mut unit = parse_only(path, joined)?;
     unit.prelude = start;
+    unit.original = source;
     Ok(unit)
 }
 
@@ -159,12 +174,14 @@ fn parse_only<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Di
         annotations: OnceCell::new(),
         ast,
         prelude: source.len() as u32,
+        original: source,
+        wants_array_ops: std::cell::Cell::new(false),
     })
 }
 
 const PRELUDE: &str = include_str!("core/prelude.rb");
 
-const PRELUDE_METHODS: [(&str, bool, usize, &str); 9] = [
+const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("count", false, 1, "__array_count_of"),
     ("count", true, 0, "__array_count_by"),
     ("sum", false, 0, "__array_sum"),
@@ -174,6 +191,20 @@ const PRELUDE_METHODS: [(&str, bool, usize, &str); 9] = [
     ("none?", true, 0, "__array_none?"),
     ("find_index", true, 0, "__array_find_index"),
     ("sort_by", true, 0, "__array_sort_by"),
+    ("include?", false, 1, "__array_include?"),
+    ("fill", false, 1, "__array_fill"),
+    ("concat", false, 1, "__array_concat"),
+    ("replace", false, 1, "__array_replace"),
+    ("+", false, 1, "__array_plus"),
+    ("*", false, 1, "__array_times"),
+    ("reverse", false, 0, "__array_reverse"),
+    ("rotate!", false, 1, "__array_rotate!"),
+    ("join", false, 1, "__array_join"),
+    ("join", false, 0, "__array_join0"),
+    ("[]", false, 2, "__array_slice"),
+    ("slice", false, 2, "__array_slice"),
+    ("slice!", false, 2, "__array_slice!"),
+    ("[]=", false, 3, "__array_splice"),
 ];
 
 pub fn prelude_method(name: &str, block: bool, args: usize) -> Option<&'static str> {
@@ -191,13 +222,19 @@ pub fn prelude_label(label: &str) -> Option<String> {
 
 // Not the whole prelude: only the defs of methods the unit calls by name,
 // so a unit that calls none parses and lowers as before.
-fn prelude_for(unit: &SourceUnit<'_>) -> Option<String> {
+fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool) -> Option<String> {
     struct Calls<'pr>(rustc_hash::FxHashSet<(&'pr [u8], bool, usize)>);
     impl<'pr> Visit<'pr> for Calls<'pr> {
         fn visit_call_node(&mut self, node: &CallNode<'pr>) {
             let args = node.arguments().map_or(0, |a| a.arguments().len());
             let name = node.name().as_slice();
-            self.0.insert((name, node.block().is_some(), args));
+            // Not every `+` and `*`: Integer arithmetic would pull in the defs.
+            // Not a type test: the checker asks for them when an Array
+            // that is not a literal wants one.
+            let array_op = matches!(name, b"+" | b"*");
+            if !array_op || node.receiver().is_some_and(|r| r.as_array_node().is_some()) {
+                self.0.insert((name, node.block().is_some(), args));
+            }
             ruby_prism::visit_call_node(self, node);
         }
     }
@@ -207,7 +244,9 @@ fn prelude_for(unit: &SourceUnit<'_>) -> Option<String> {
     for def in PRELUDE.split_inclusive("\nend\n").map(str::trim_start) {
         let name = def.strip_prefix("def ").and_then(|d| d.split('(').next());
         let called = (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
-            Some(d) == name && calls.0.contains(&(m.as_bytes(), block, args))
+            Some(d) == name
+                && (calls.0.contains(&(m.as_bytes(), block, args))
+                    || array_ops && matches!(m, "+" | "*"))
         });
         if called {
             out.push_str(def);

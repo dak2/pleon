@@ -136,6 +136,10 @@ pub enum RuntimeFn {
     ArrayShift,
     ArrayEq,
     ArrayReverse,
+    ArrayRotate,
+    ArrayFillFirst,
+    ArraySplice,
+    ArrayTimes,
     StrAt,
     WriteStr,
     FileOpen,
@@ -202,7 +206,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 137;
+    pub const COUNT: usize = 141;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -263,6 +267,10 @@ impl RuntimeFn {
             RuntimeFn::ExcBacktrace => "pleon_rt_exc_backtrace",
             RuntimeFn::ExcWithMessage => "pleon_rt_exc_with_message",
             RuntimeFn::ArraySlice => "pleon_rt_array_slice",
+            RuntimeFn::ArrayRotate => "pleon_rt_array_rotate",
+            RuntimeFn::ArrayFillFirst => "pleon_rt_array_fill_first",
+            RuntimeFn::ArraySplice => "pleon_rt_array_splice",
+            RuntimeFn::ArrayTimes => "pleon_rt_array_times",
             RuntimeFn::InspectObj => "pleon_rt_inspect_obj",
             RuntimeFn::InspectTagged => "pleon_rt_inspect_tagged",
             RuntimeFn::NoMatch => "pleon_rt_no_match",
@@ -453,6 +461,10 @@ impl RuntimeFn {
             RuntimeFn::ExcBacktrace => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::ExcWithMessage => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::ArraySlice => sig(&[Ptr, I64, I64, I64], Some(Ptr)),
+            RuntimeFn::ArrayRotate => sig(&[Ptr, I64], None),
+            RuntimeFn::ArrayFillFirst => sig(&[Ptr], None),
+            RuntimeFn::ArraySplice => sig(&[Ptr, I64, I64, Ptr], None),
+            RuntimeFn::ArrayTimes => sig(&[Ptr, I64, I64], Some(Ptr)),
             RuntimeFn::InspectObj => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::InspectTagged => sig(&[Tagged], Some(Ptr)),
             RuntimeFn::NoMatch => sig(&[Ptr, Ptr, I64], None).raises(),
@@ -599,6 +611,7 @@ impl RuntimeFn {
                 | RuntimeFn::ClassName
                 | RuntimeFn::ExcWithMessage
                 | RuntimeFn::ArraySlice
+                | RuntimeFn::ArrayTimes
                 | RuntimeFn::ArraySortBy
                 | RuntimeFn::InspectObj
                 | RuntimeFn::InspectTagged
@@ -666,6 +679,8 @@ impl RuntimeFn {
             RuntimeFn::IoWrite => &[0, 1],
             RuntimeFn::FileDelete | RuntimeFn::IoGets | RuntimeFn::IoClose => &[0],
             RuntimeFn::ArraySortBy => &[0, 1],
+            RuntimeFn::ArraySplice => &[0, 3],
+            RuntimeFn::ArrayRotate | RuntimeFn::ArrayFillFirst | RuntimeFn::ArrayTimes => &[0],
             RuntimeFn::RaiseKind => &[1],
             RuntimeFn::Alloc => &[2],
             _ => &[],
@@ -4238,6 +4253,16 @@ impl fmt::Display for Inst {
 impl fmt::Display for Function {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.external {
+            // Not printed: the placeholder of a prelude def, which a unit may
+            // carry without calling it, as it holds only a function id.
+            if self.params().is_empty()
+                && self
+                    .name
+                    .trim_start_matches("_PLEONObject.I.")
+                    .starts_with("__array_")
+            {
+                return Ok(());
+            }
             write!(f, "extern fn {}(", self.name)?;
             for (j, &p) in self.params().iter().enumerate() {
                 if j > 0 {
@@ -5389,6 +5414,7 @@ struct Lower<'a, 'pr> {
     raises: FxHashMap<(RuntimeFn, SiteId), BlockId>,
     last_site: Option<(BlockId, SiteId)>,
     called_from: Option<Arc<[SiteFrame]>>,
+    core_call: Option<Arc<str>>,
     closure_block: Option<ClosureBlock<'pr>>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
@@ -5461,6 +5487,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             raises: FxHashMap::default(),
             last_site: None,
             called_from: None,
+            core_call: None,
             closure_block: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
@@ -6415,7 +6442,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let label = (frames[i..end].iter().rev())
                 .find_map(|f| front::prelude_label(&f.label))
                 .map_or_else(|| Arc::clone(&frames[end - 1].label), Arc::from);
-            let line = frames.get(end).unwrap_or(&frames[end - 1]).line;
+            // Not a frame of its own when nothing is below it: the call's site
+            // holds it, at the line of the call.
+            let Some(caller) = frames.get(end) else {
+                break;
+            };
+            let line = caller.line;
             out.push(SiteFrame {
                 file: Arc::clone(&self.src.file),
                 line,
@@ -6439,10 +6471,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn call_site(&mut self) -> SiteId {
-        let frames = match &self.called_from {
-            Some(frames) => Box::from(&frames[..]),
-            None => self.frames(self.src.line(self.at.offset)).into(),
+        let mut frames: Vec<SiteFrame> = match &self.called_from {
+            Some(frames) => frames.to_vec(),
+            None => self.frames(self.src.line(self.at.offset)),
         };
+        if let Some(label) = &self.core_call {
+            let line = frames[0].line;
+            let file = Arc::clone(&frames[0].file);
+            let label = Arc::clone(label);
+            frames.insert(0, SiteFrame { file, line, label });
+        }
+        let frames = frames.into();
         self.intern(Site { frames, note: None })
     }
 
@@ -6450,6 +6489,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // method's frames too, at the same line.
     fn raise_site(&mut self, note: Option<Box<str>>) -> SiteId {
         let line = self.src.line(self.at.offset);
+        let note = note.filter(|_| line < self.src.prelude);
         let mut frames: Vec<SiteFrame> = (self.at.labels.names().into_iter())
             .map(|label| SiteFrame {
                 file: Arc::clone(&self.src.file),
@@ -7348,10 +7388,29 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn call_resolved(
         &mut self,
         node: &Node<'pr>,
-        mut operands: Args,
+        operands: Args,
         vals: &[Option<Value>],
     ) -> Option<Value> {
         let res = self.resolved(node);
+        let core = self.table.prelude_calls.contains(&NodeId::of(node));
+        let core = core.then(|| {
+            let call = node.as_call_node().expect("a prelude call");
+            let name = String::from_utf8_lossy(call.name().as_slice()).into_owned();
+            Arc::<str>::from(format!("Array#{name}"))
+        });
+        let outer = std::mem::replace(&mut self.core_call, core);
+        let v = self.call_resolved_in(node, res, operands, vals);
+        self.core_call = outer;
+        v
+    }
+
+    fn call_resolved_in(
+        &mut self,
+        node: &Node<'pr>,
+        res: &'a Resolution,
+        mut operands: Args,
+        vals: &[Option<Value>],
+    ) -> Option<Value> {
         self.pass(node, Some(res.method), vals, &mut operands);
         if let Some((wide, inner)) = self.table.nil_guards.get(&NodeId::of(node)) {
             let recv = operands[0];
@@ -9679,6 +9738,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(operands[0]);
             }
             MethodId::ARRAY_DUP => return Some(self.array_copy(node, operands[0])),
+            MethodId::ARRAY_CLEAR => {
+                let arr = operands[0];
+                let len = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                self.push(Inst::ArraySetLen { arr, len });
+                return Some(arr);
+            }
             MethodId::ARRAY_SIZE | MethodId::ARRAY_EMPTY => {
                 let arr = operands[0];
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
@@ -9907,6 +9972,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     b: zero,
                 }));
             }
+            MethodId::STRING_TO_S => return Some(operands[0]),
             MethodId::STRING_FREEZE => {
                 self.push(Inst::CallRuntime {
                     dst: None,
@@ -9996,6 +10062,68 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(self.value(Repr::F64, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func: RuntimeFn::ClockGettime,
+                    args,
+                }));
+            }
+            MethodId::ARRAY_SLICE_RAW => {
+                let Ty::Array(elem) = self.ty(node) else {
+                    unreachable!("checked Array slice")
+                };
+                let kind = elem.array_elem_kind().expect("checked storable");
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: i64::from(kind),
+                });
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArraySlice,
+                    args: smallvec![operands[0], operands[1], operands[2], kind],
+                }));
+            }
+            MethodId::ARRAY_ROTATE_RAW => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::ArrayRotate,
+                    args: smallvec![operands[0], operands[1]],
+                });
+                return Some(operands[0]);
+            }
+            MethodId::ARRAY_FILL_RAW => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::ArrayFillFirst,
+                    args: smallvec![operands[0]],
+                });
+                return Some(operands[0]);
+            }
+            MethodId::ARRAY_SPLICE_RAW => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::ArraySplice,
+                    args: smallvec![operands[0], operands[1], operands[2], operands[3]],
+                });
+                return Some(operands[0]);
+            }
+            MethodId::ARRAY_TIMES_RAW | MethodId::ARRAY_CAPACITY_RAW => {
+                let Ty::Array(elem) = self.ty(node) else {
+                    unreachable!("checked Array primitive")
+                };
+                let kind = elem.array_elem_kind().expect("checked storable");
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: i64::from(kind),
+                });
+                let (func, args) = if method == MethodId::ARRAY_TIMES_RAW {
+                    (
+                        RuntimeFn::ArrayTimes,
+                        smallvec![operands[0], operands[1], kind],
+                    )
+                } else {
+                    (RuntimeFn::ArrayWithCapacity, smallvec![operands[1], kind])
+                };
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func,
                     args,
                 }));
             }
@@ -10406,7 +10534,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             M::STRING_AT | M::STRING_GETBYTE | M::STRING_GETBYTE_FETCH | M::STRING_MUL => {
                 (&[1], &[], &[])
             }
-            M::STRING_SLICE => (&[1, 2], &[], &[]),
+            M::STRING_SLICE | M::ARRAY_SLICE_RAW | M::ARRAY_SPLICE_RAW => (&[1, 2], &[], &[]),
+            M::ARRAY_ROTATE_RAW | M::ARRAY_TIMES_RAW | M::ARRAY_CAPACITY_RAW => (&[1], &[], &[]),
             M::STRING_INDEX => (&[2], &[], &[]),
             M::STRING_SETBYTE => (&[1], &[], &[2]),
             M::FLOAT_ROUND_DIGITS => (&[1], &[], &[]),
@@ -11079,6 +11208,107 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         let left = cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
                         let args = cx.sited(smallvec![a, b, left]);
                         cx.int_runtime(RuntimeFn::IntShift, &args)
+                    },
+                )
+            }
+            // Not a shift of 1 to test: `(x >> i) & 1` is Ruby's answer for
+            // every `i`, a negative one or one past the width included.
+            Promote::Bit => {
+                let i = ops[1];
+                let fixnums = self.int_fixnums(&[a, i]);
+                self.int_paths(
+                    fixnums,
+                    Repr::Tagged,
+                    |cx, _| {
+                        let (x, i) = (cx.fixnum_value(a), cx.fixnum_value(i));
+                        let int = |cx: &mut Self, val| {
+                            cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val })
+                        };
+                        let (zero, top) = (int(cx, 0), int(cx, 63));
+                        let negative = cx.value(Repr::I8, |dst| Inst::ICmp {
+                            dst,
+                            op: CmpOp::Lt,
+                            a: i,
+                            b: zero,
+                        });
+                        // Not a shift by the raw index: past the width is poison, and
+                        // every bit there is the sign.
+                        let over = cx.value(Repr::I8, |dst| Inst::ICmp {
+                            dst,
+                            op: CmpOp::Gt,
+                            a: i,
+                            b: top,
+                        });
+                        let capped = cx.value(Repr::I64, |dst| Inst::Select {
+                            dst,
+                            cond: over,
+                            a: top,
+                            b: i,
+                        });
+                        let safe = cx.value(Repr::I64, |dst| Inst::Select {
+                            dst,
+                            cond: negative,
+                            a: zero,
+                            b: capped,
+                        });
+                        let shifted = cx.value(Repr::I64, |dst| Inst::IBit {
+                            dst,
+                            op: BitOp::Sar,
+                            a: x,
+                            b: safe,
+                        });
+                        let one = int(cx, 1);
+                        let bit = cx.value(Repr::I64, |dst| Inst::IBit {
+                            dst,
+                            op: BitOp::And,
+                            a: shifted,
+                            b: one,
+                        });
+                        let r = cx.value(Repr::I64, |dst| Inst::Select {
+                            dst,
+                            cond: negative,
+                            a: zero,
+                            b: bit,
+                        });
+                        cx.int_tag(r)
+                    },
+                    |cx| {
+                        // Not the shift path for a Bignum index: it raises RangeError,
+                        // and CRuby answers 0 below zero, else the sign bit.
+                        let index_fixnum = cx.int_fixnums(&[i]);
+                        cx.int_paths(
+                            index_fixnum,
+                            Repr::Tagged,
+                            |cx, _| {
+                                let shifted = cx.promote_integer(Promote::Shr, ops);
+                                let one = cx.tagged_int(1);
+                                cx.promote_integer(Promote::And, &[shifted, one])
+                            },
+                            |cx| {
+                                let zero = cx.tagged_int(0);
+                                let below = |cx: &mut Self, v| {
+                                    cx.promote_integer(Promote::Cmp(CmpOp::Lt), &[v, zero])
+                                };
+                                let (neg_i, neg_x) = (below(cx, i), below(cx, a));
+                                let (zero, one) = (
+                                    cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 }),
+                                    cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 }),
+                                );
+                                let sign = cx.value(Repr::I64, |dst| Inst::Select {
+                                    dst,
+                                    cond: neg_x,
+                                    a: one,
+                                    b: zero,
+                                });
+                                let r = cx.value(Repr::I64, |dst| Inst::Select {
+                                    dst,
+                                    cond: neg_i,
+                                    a: zero,
+                                    b: sign,
+                                });
+                                cx.int_tag(r)
+                            },
+                        )
                     },
                 )
             }
@@ -14208,6 +14438,10 @@ pub mod tests {
         RuntimeFn::ArrayShift,
         RuntimeFn::ArrayEq,
         RuntimeFn::ArrayReverse,
+        RuntimeFn::ArrayRotate,
+        RuntimeFn::ArrayFillFirst,
+        RuntimeFn::ArraySplice,
+        RuntimeFn::ArrayTimes,
         RuntimeFn::StrAt,
         RuntimeFn::WriteStr,
         RuntimeFn::FileOpen,
@@ -14319,6 +14553,7 @@ pub mod tests {
             (M::STRING_UPLUS, "+\"a\""),
             (M::STRING_UMINUS, "-\"a\""),
             (M::STRING_FREEZE, "\"a\".freeze"),
+            (M::STRING_TO_S, "\"a\".to_s"),
             (M::STRING_FROZEN, "\"a\".frozen?"),
             (M::STRING_DUP, "\"a\".dup"),
             (M::STRING_B, "\"a\".b"),
@@ -14338,6 +14573,7 @@ pub mod tests {
             (M::ARRAY_EQ, "[1] == [2]"),
             (M::ARRAY_NE, "[1] != [2]"),
             (M::ARRAY_REVERSE_BANG, "[1].reverse!"),
+            (M::ARRAY_CLEAR, "[1].clear"),
             (M::FLOAT_ADD, "1.0 + 2.0"),
             (M::FLOAT_SUB, "1.0 - 2.0"),
             (M::FLOAT_MUL, "1.0 * 2.0"),
@@ -14542,14 +14778,18 @@ pub mod tests {
             .filter_map(|rb| {
                 let src = std::fs::read(rb).unwrap();
                 let path = expect::rel(rb);
-                let unit = front::parse(&path, &src).unwrap();
+                let mut unit = front::parse(&path, &src).unwrap();
                 // Not lowered here: following requires is the CLI's, and
                 // tests/cli.rs runs these through it.
                 if !front::requires(&unit).is_empty() {
                     return None;
                 }
-                let checked = check::check_unit_with_core(&unit, &env)
-                    .unwrap_or_else(|d| panic!("{path}: {d:?}"));
+                let mut checked = check::check_unit_with_core(&unit, &env);
+                if unit.wants_array_ops.get() {
+                    unit = front::with_array_ops(&unit).unwrap();
+                    checked = check::check_unit_with_core(&unit, &env);
+                }
+                let checked = checked.unwrap_or_else(|d| panic!("{path}: {d:?}"));
                 let origin = Origin::main(&path);
                 let rescue = front::has_rescue(&unit);
                 let funcs = lower_unit(&unit, &checked, "main", &origin, rescue, |c, m| match c {

@@ -249,5 +249,5 @@ b8(v18: Tagged, v19: I8):
   v33 = const 1
   v34 = iadd.nsw v5, v33 nuw
   jump b1(v34, v18)
-s0: tests/programs/masgn_targets.rb:53 Array#sum
+s0:
 }

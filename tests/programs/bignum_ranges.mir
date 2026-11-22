@@ -2171,5 +2171,5 @@ b10(v19: Tagged, v20: I8):
   v34 = const 1
   v35 = iadd.nsw v5, v34 nuw
   jump b1(v35, v19)
-s0: tests/programs/bignum_ranges.rb:39 Array#sum
+s0:
 }

@@ -2038,8 +2038,16 @@ fn union(
     members: impl IntoIterator<Item = Ty>,
 ) -> Result<Ty, ResolveError> {
     let ty = Ty::union(members);
-    // Not a union with a type parameter: its layout would vary per instantiation.
-    if ty.has_var() {
+    // Not a union with a type parameter as a member: its layout would vary per
+    // instantiation. An Array or a Hash holding one is a pointer either way,
+    // and with only nil beside it no instance can make two arrays a union.
+    let nilable_container = matches!(
+        ty.members(),
+        [Ty::Nil, Ty::Array(_) | Ty::Hash(_)] | [Ty::Array(_) | Ty::Hash(_), Ty::Nil]
+    );
+    let by_members =
+        (ty.members().iter()).any(|t| t.has_var() && !matches!(t, Ty::Array(_) | Ty::Hash(_)));
+    if by_members || ty.has_var() && ty.members().len() > 1 && !nilable_container {
         let msg = format!("`{}` is not supported yet", env.ruby_name(&ty));
         return Err((location(node), msg).into());
     }
@@ -2704,6 +2712,17 @@ mod tests {
                 "s.rbs:2:11: error: `untyped` is not allowed; write the type",
                 "s.rbs:3:16: error: unsupported type; only Integer, Float, String, bool, nil, Array[T] and declared classes are supported yet",
             ]
+        );
+    }
+
+    #[test]
+    fn a_generic_array_joins_a_union_only_with_nil() {
+        let (_, diags) = load(
+            "class Object\n  def f: [E] (Array[E] a) -> Array[E]?\n  def g: [E] (Array[E] a, Array[Integer] b) -> (Array[E] | Array[Integer])\nend\n",
+        );
+        assert_eq!(
+            diags,
+            ["s.rbs:3:49: error: `Array[E] | Array[Integer]` is not supported yet"]
         );
     }
 

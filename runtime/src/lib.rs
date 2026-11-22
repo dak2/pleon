@@ -813,6 +813,89 @@ pub unsafe extern "C" fn pleon_rt_array_reverse(arr: *mut RArray) {
 }
 
 /// # Safety
+/// `arr` must be a live array and `0 < k < len`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_rotate(arr: *mut RArray, k: i64) {
+    unsafe { core::slice::from_raw_parts_mut((*arr).ptr, (*arr).len as usize) }
+        .rotate_left(k as usize);
+}
+
+/// # Safety
+/// `arr` must be a live array with at least one element.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_fill_first(arr: *mut RArray) {
+    let slots = unsafe { core::slice::from_raw_parts_mut((*arr).ptr, (*arr).len as usize) };
+    let v = slots[0];
+    slots.fill(v);
+}
+
+/// # Safety
+/// `arr` and `other` must be live arrays of one element type, and
+/// `start <= stop <= len`. `other` may be `arr`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_splice(
+    arr: *mut RArray,
+    start: i64,
+    stop: i64,
+    other: *const RArray,
+) {
+    unsafe {
+        let (start, stop) = (start as usize, stop as usize);
+        let len = (*arr).len as usize;
+        let m = (*other).len as usize;
+        // Not read in place when it is `arr`: reserving may move the buffer
+        // and the tail move overwrites it.
+        let copy: Vec<u64>;
+        let src: &[u64] = if core::ptr::eq(arr, other) {
+            copy = core::slice::from_raw_parts((*other).ptr, m).to_vec();
+            &copy
+        } else {
+            core::slice::from_raw_parts((*other).ptr, m)
+        };
+        let new_len = len - (stop - start) + m;
+        reserve(arr, new_len);
+        let ptr = (*arr).ptr;
+        core::ptr::copy(ptr.add(stop), ptr.add(start + m), len - stop);
+        core::ptr::copy_nonoverlapping(src.as_ptr(), ptr.add(start), m);
+        (*arr).len = new_len as i64;
+    }
+}
+
+/// # Safety
+/// `arr` must be a live array and `n * len` must not overflow a buffer size.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_times(
+    arr: *const RArray,
+    n: i64,
+    elem: i64,
+) -> *mut RArray {
+    let len = unsafe { (*arr).len } as usize;
+    let total = len
+        .checked_mul(n as usize)
+        .unwrap_or_else(|| capacity_overflow());
+    let out = array_pinned(total as i64, elem, &[arr.cast()]);
+    // SAFETY: `out` was reserved for `total` slots, `arr` holds `len`, and a
+    // collection in between cannot free `arr`, which was pinned.
+    unsafe {
+        let from = (*arr).ptr;
+        let to = (*out).ptr;
+        if len == 1 {
+            core::slice::from_raw_parts_mut(to, total).fill(*from);
+        } else if total > 0 {
+            core::ptr::copy_nonoverlapping(from, to, len);
+            let mut filled = len;
+            while filled < total {
+                let step = filled.min(total - filled);
+                core::ptr::copy_nonoverlapping(to, to.add(filled), step);
+                filled += step;
+            }
+        }
+        (*out).len = total as i64;
+    }
+    out
+}
+
+/// # Safety
 /// `a` and `b` must point to live `RArray`s of one element type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_array_eq(a: *const RArray, b: *const RArray) -> u8 {

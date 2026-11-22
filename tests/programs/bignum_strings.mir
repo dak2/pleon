@@ -1111,7 +1111,6 @@ s14: tests/programs/bignum_strings.rb:67 Array#sort_by < tests/programs/bignum_s
 s15: tests/programs/bignum_strings.rb:68 Array#each_with_index < tests/programs/bignum_strings.rb:68 <main>
 s16: tests/programs/bignum_strings.rb:75 Process.clock_gettime < tests/programs/bignum_strings.rb:75 <main>
 }
-extern fn __array_sort_by()
 fn __array_sort_by[Integer, Integer] {
 b0(v0: Ptr, v1: Ptr):
   v2 = array.len v0
@@ -1152,5 +1151,5 @@ b9:
   v17 = const 1
   v18 = iadd.nsw v7, v17
   jump b1(v18, v6)
-s0: tests/programs/bignum_strings.rb:77 Array#sort_by
+s0:
 }

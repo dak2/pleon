@@ -200,6 +200,15 @@ impl MethodId {
     pub const STRING_GSUB: MethodId = MethodId(164);
     pub const BOOL_EQ: MethodId = MethodId(165);
     pub const BOOL_NE: MethodId = MethodId(166);
+    pub const INTEGER_BIT: MethodId = MethodId(167);
+    pub const ARRAY_CLEAR: MethodId = MethodId(168);
+    pub const STRING_TO_S: MethodId = MethodId(169);
+    pub const ARRAY_SLICE_RAW: MethodId = MethodId(170);
+    pub const ARRAY_ROTATE_RAW: MethodId = MethodId(171);
+    pub const ARRAY_FILL_RAW: MethodId = MethodId(172);
+    pub const ARRAY_SPLICE_RAW: MethodId = MethodId(173);
+    pub const ARRAY_TIMES_RAW: MethodId = MethodId(174);
+    pub const ARRAY_CAPACITY_RAW: MethodId = MethodId(175);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -260,6 +269,7 @@ impl MethodId {
                 | M::STRING_UPLUS
                 | M::STRING_UMINUS
                 | M::STRING_FREEZE
+                | M::STRING_TO_S
                 | M::STRING_FROZEN
                 | M::STRING_DUP
                 | M::STRING_B
@@ -279,6 +289,7 @@ impl MethodId {
                 | M::ARRAY_EQ
                 | M::ARRAY_NE
                 | M::ARRAY_REVERSE_BANG
+                | M::ARRAY_CLEAR
                 | M::FLOAT_ADD
                 | M::FLOAT_SUB
                 | M::FLOAT_MUL
@@ -534,6 +545,7 @@ const BUILTINS: &[Builtin] = &[
     int_op("**", MethodId::INTEGER_POW, Ty::Int),
     int_op("<<", MethodId::INTEGER_SHL, Ty::Int),
     int_op(">>", MethodId::INTEGER_SHR, Ty::Int),
+    int_op("[]", MethodId::INTEGER_BIT, Ty::Int),
     unary(Ty::Int, "~", MethodId::INTEGER_INVERT, Ty::Int, None),
     unary(Ty::Int, "abs", MethodId::INTEGER_ABS, Ty::Int, None),
     unary(Ty::Int, "even?", MethodId::INTEGER_EVEN, Ty::Bool, None),
@@ -603,6 +615,7 @@ const BUILTINS: &[Builtin] = &[
         Ty::String,
         Some(RuntimeFn::StrUminus),
     ),
+    unary(Ty::String, "to_s", MethodId::STRING_TO_S, Ty::String, None),
     unary(
         Ty::String,
         "freeze",
@@ -1136,6 +1149,7 @@ pub struct Instance {
     pub name: String,
     pub args: Box<[Ty]>,
     pub decl: MethodDecl,
+    pub site: u32,
     // Where this unit defines it: the def, and the table of its body.
     pub body: Option<(usize, Box<TypeTable>)>,
 }
@@ -1495,7 +1509,7 @@ impl Checking<'_, '_> {
             Some(i) => i,
             None => {
                 let decl = cx.checked.shared.defs[index].decl.instantiate(args);
-                cx.instance(class, name, args.into(), &decl)
+                cx.instance(class, name, args.into(), &decl, 0)
             }
         } as usize;
         if cx.checked.shared.instances[i].body.is_some() {
@@ -1527,6 +1541,15 @@ impl Checking<'_, '_> {
         cx.nesting = Rc::from([]);
         let body = std::mem::replace(&mut cx.checked.table, body);
         cx.checked.shared.instances[i].body = Some((index, Box::new(body)));
+        // Not where the prelude def is written: the program never wrote it.
+        if cx.checked.shared.defs[index].node.start >= unit.prelude {
+            let at = cx.checked.shared.instances[i].site;
+            let label = front::prelude_label(&format!("Object#{name}")).unwrap_or_default();
+            for d in &mut cx.diagnostics {
+                let msg = format!("in `{label}`: {}", d.message);
+                *d = unit.error_offset(at, msg);
+            }
+        }
         if cx.diagnostics.is_empty() {
             Ok(true)
         } else {
@@ -1776,6 +1799,7 @@ pub enum Promote {
     Pow,
     Shl,
     Shr,
+    Bit,
     And,
     Or,
     Xor,
@@ -1834,6 +1858,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         M::INTEGER_POW => Promote::Pow,
         M::INTEGER_SHL => Promote::Shl,
         M::INTEGER_SHR => Promote::Shr,
+        M::INTEGER_BIT => Promote::Bit,
         M::INTEGER_AND => Promote::And,
         M::INTEGER_OR => Promote::Or,
         M::INTEGER_XOR => Promote::Xor,
@@ -1877,6 +1902,12 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::ARRAY_NE
         | M::ARRAY_EACH_WITH_INDEX
         | M::ARRAY_SORT_BY
+        | M::ARRAY_SLICE_RAW
+        | M::ARRAY_ROTATE_RAW
+        | M::ARRAY_FILL_RAW
+        | M::ARRAY_SPLICE_RAW
+        | M::ARRAY_TIMES_RAW
+        | M::ARRAY_CAPACITY_RAW
         | M::ARRAY_FETCH
         | M::ARRAY_SET
         | M::ARRAY_AT
@@ -1912,6 +1943,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::ARRAY_MAP
         | M::ARRAY_SELECT
         | M::ARRAY_REVERSE_BANG
+        | M::ARRAY_CLEAR
         | M::STRING_LENGTH
         | M::STRING_BYTESIZE
         | M::STRING_CMP
@@ -4024,8 +4056,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                 let block = front::block_pass(&call, self.block_param);
                 let prelude = (receiver.as_ref())
                     .filter(|r| matches!(r, Ty::Array(_)))
-                    .and_then(|_| front::prelude_method(&name, block.is_some(), args.len()))
-                    .filter(|def| self.def_entry(None, def).is_some());
+                    .and_then(|_| front::prelude_method(&name, block.is_some(), args.len()));
+                if prelude.is_some_and(|def| self.def_entry(None, def).is_none()) {
+                    self.unit.wants_array_ops.set(true);
+                }
+                let prelude = prelude.filter(|def| self.def_entry(None, def).is_some());
                 match (prelude, block) {
                     (Some(def), block) => {
                         let recv = call.receiver().expect("an Array receiver");
@@ -5097,7 +5132,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let inst = decl.instantiate(&args);
         if !args.iter().any(Ty::has_var) {
-            let i = self.instance(class, name, args.into(), &inst);
+            let i = self.instance(class, name, args.into(), &inst, NodeId::of(node).start);
             record(&mut self.checked.table.instance_calls, node, i);
         }
         Some(inst)
@@ -5127,6 +5162,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         method: &str,
         args: Box<[Ty]>,
         decl: &MethodDecl,
+        site: u32,
     ) -> u32 {
         if let Some(i) = self.find_instance(class, method, &args) {
             return i;
@@ -5141,6 +5177,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             name,
             args,
             decl: decl.clone(),
+            site,
             body: None,
         });
         instances.len() as u32 - 1
@@ -5852,9 +5889,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                     site.receiver.as_ref().expect("matched"),
                 ),
                 "size" | "length" | "count" => (MethodId::ARRAY_SIZE, &[][..], &Ty::Int),
-                "dup" | "reverse!" => (
+                "dup" | "reverse!" | "clear" => (
                     match name {
                         "dup" => MethodId::ARRAY_DUP,
+                        "clear" => MethodId::ARRAY_CLEAR,
                         _ => MethodId::ARRAY_REVERSE_BANG,
                     },
                     &[][..],
@@ -5885,6 +5923,39 @@ impl<'a, 'u> Checker<'a, 'u> {
                         site.receiver.as_ref().expect("matched"),
                     )
                 }
+                // Not public Ruby: the prelude copies a range it has checked to
+                // lie inside the array, and `__slice(0, 0)` is an empty one.
+                "__slice" => (
+                    MethodId::ARRAY_SLICE_RAW,
+                    &[Ty::Int, Ty::Int][..],
+                    site.receiver.as_ref().expect("matched"),
+                ),
+                // Not public Ruby: bulk primitives for the prelude, which has
+                // checked every index and count it passes.
+                "__rotate" => (
+                    MethodId::ARRAY_ROTATE_RAW,
+                    &[Ty::Int][..],
+                    site.receiver.as_ref().expect("matched"),
+                ),
+                "__fill_first" => (
+                    MethodId::ARRAY_FILL_RAW,
+                    &[][..],
+                    site.receiver.as_ref().expect("matched"),
+                ),
+                "__splice" => {
+                    let recv = site.receiver.as_ref().expect("matched");
+                    set_sig = Some(self.sigs.get_all(&[Ty::Int, Ty::Int, recv.clone()], recv));
+                    (MethodId::ARRAY_SPLICE_RAW, &[][..], recv)
+                }
+                "__times" | "__with_capacity" => (
+                    if name == "__times" {
+                        MethodId::ARRAY_TIMES_RAW
+                    } else {
+                        MethodId::ARRAY_CAPACITY_RAW
+                    },
+                    &[Ty::Int][..],
+                    site.receiver.as_ref().expect("matched"),
+                ),
                 "empty?" => (MethodId::ARRAY_EMPTY, &[][..], &Ty::Bool),
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
@@ -11308,7 +11379,7 @@ mod tests {
 
     fn check(src: &str) -> (Result<Checked, Vec<Diagnostic>>, usize, usize) {
         let unit = front::parse("a.rb", src.as_bytes()).unwrap();
-        let r = check_unit(&unit, &Env::default());
+        let r = check_unit(&unit, &types::load_env(&[]).0);
         let (mut exprs, mut calls) = (0, 0);
         count(&unit.statements(), &mut exprs, &mut calls);
         (r, exprs, calls)
