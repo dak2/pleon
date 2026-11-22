@@ -132,8 +132,8 @@ fn main() -> ExitCode {
         } => resolve(entry).and_then(|target| run(target, opt_level(release), &args)),
         Command::Check { entry } => resolve(entry)
             .and_then(|t| timing::stage("load", || load(t)))
-            .and_then(|program| {
-                let analysis = check_program(&program)?;
+            .and_then(|mut program| {
+                let analysis = check_program(&mut program)?;
                 // Not left to codegen: `check` never reaches it.
                 lower_all(&program, &analysis, OptLevel::Debug)
                     .iter()
@@ -253,6 +253,7 @@ struct Source {
     parent: Option<usize>,
     origin: mir::Origin,
     unit: front::SourceUnit<'static>,
+    arrayed: bool,
 }
 
 // Not in require order: units are kept in initialization order, each
@@ -368,6 +369,7 @@ impl Loader {
             parent,
             origin,
             unit,
+            arrayed: false,
         });
         Ok(())
     }
@@ -447,13 +449,45 @@ struct Analysis {
     shape_hash: cache::Key,
 }
 
-fn check_program(program: &Program) -> Result<Analysis, Failure> {
+// Not known before checking: whether a `+` or `*` on a local or a call is
+// Array's, so a unit that finds one without its def is parsed again with it.
+fn check_program(program: &mut Program) -> Result<Analysis, Failure> {
+    // Not in the loop: the env depends on the manifest and signatures, which
+    // re-parsing a unit does not change.
     let (env, env_hash) = timing::stage("env", || load_env(program))?;
+    loop {
+        let result = check_once(program, &env, env_hash);
+        let mut again = false;
+        for s in program.units.iter_mut().filter(|s| !s.arrayed) {
+            if s.unit.wants_array_ops.get() {
+                s.arrayed = true;
+                s.unit = front::with_array_ops(&s.unit).map_err(rejected)?;
+                again = true;
+            }
+        }
+        if !again {
+            return result;
+        }
+    }
+}
+
+fn wants_array_ops(program: &Program) -> bool {
+    program
+        .units
+        .iter()
+        .any(|s| !s.arrayed && s.unit.wants_array_ops.get())
+}
+
+fn check_once(
+    program: &Program,
+    env: &types::Env,
+    env_hash: cache::Key,
+) -> Result<Analysis, Failure> {
     let mut diags = Vec::new();
     let collected = timing::stage("collect", || {
         let mut collected = Vec::with_capacity(program.units.len());
         for s in &program.units {
-            match check::collect(&s.unit, &env) {
+            match check::collect(&s.unit, env) {
                 Ok(c) => collected.push(c),
                 Err(d) => diags.extend(d),
             }
@@ -462,7 +496,7 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     });
     report(&diags)?;
     let mut defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
-    defined.extend(check::core_defines(&env));
+    defined.extend(check::core_defines(env));
     let mut constants = FxHashMap::default();
     for (i, c) in collected.iter().enumerate() {
         for name in c.constants() {
@@ -480,8 +514,14 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
         }
         checking
     });
+    if wants_array_ops(program) {
+        return Err(Failure::Compile);
+    }
     report(&diags)?;
     let instantiated = timing::stage("instantiate", || check::instantiate(&mut checking));
+    if wants_array_ops(program) {
+        return Err(Failure::Compile);
+    }
     report(&instantiated.err().unwrap_or_default())?;
     let checked = timing::stage("finish", || {
         let mut checked = Vec::with_capacity(checking.len());
@@ -493,13 +533,16 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
         }
         checked
     });
+    if wants_array_ops(program) {
+        return Err(Failure::Compile);
+    }
     report(&diags)?;
     let mut checked = checked;
     let fixnum_ivars = timing::stage("ivars", || {
         let units: Vec<_> = (program.units.iter().map(|s| &s.unit))
             .zip(&checked)
             .collect();
-        check::fixnum_ivars(&env, &units)
+        check::fixnum_ivars(env, &units)
     });
     // Not every fact in every unit: one only a class's own methods read would
     // otherwise rebuild every unit when a `new` elsewhere changes it.
@@ -549,13 +592,13 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             .filter(|i| i.body.is_none())
             .map(|i| method_symbol(i.class.as_ref().map(|c| &*c.1), &i.name)),
     );
-    let vtables = vtables(&env, &defined);
+    let vtables = vtables(env, &defined);
     exported.extend(
         vtables
             .iter()
             .flat_map(|v| v.entries.iter().flatten().cloned()),
     );
-    let message_overrides = message_overrides(&env, &defined);
+    let message_overrides = message_overrides(env, &defined);
     exported.extend(
         (message_overrides.iter())
             .flat_map(|o| o.to_s.iter().chain(&o.message))
@@ -563,10 +606,10 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
             .cloned(),
     );
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
-    let class_names = class_names(&env);
-    let class_sizes = class_sizes(&env);
-    let exc_kinds = exc_kinds(&env);
-    let metas = metas(&env);
+    let class_names = class_names(env);
+    let class_sizes = class_sizes(env);
+    let exc_kinds = exc_kinds(env);
+    let metas = metas(env);
     let slotted: FxHashSet<&str> = (checked.iter())
         .flat_map(|c| c.table.typed_consts.values())
         .map(|(name, ..)| &**name)
@@ -887,7 +930,7 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
 }
 
 fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Failure> {
-    let program = timing::stage("load", || load(target))?;
+    let mut program = timing::stage("load", || load(target))?;
     // Not a plain path comparison: `-o` may name a source through a symlink.
     let out = output.canonicalize().ok();
     if program.units.iter().any(|s| out.as_ref() == Some(&s.abs)) {
@@ -896,7 +939,7 @@ fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Fai
             output.display()
         )));
     }
-    let analysis = check_program(&program)?;
+    let analysis = check_program(&mut program)?;
     Ok((program, analysis))
 }
 

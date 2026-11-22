@@ -12,6 +12,6 @@ tests/diagnostics/arrays.rb:21:6: error: cannot infer the element type of `[]`; 
 tests/diagnostics/arrays.rb:22:5: error: type mismatch: expected Integer, got an Array
 tests/diagnostics/arrays.rb:23:8: error: invalid type annotation `Array[Integer] junk`: cannot start a declaration
 tests/diagnostics/arrays.rb:26:3: error: must return void as declared at tests/diagnostics/sig/methods.rbs:11:3, got an Array
-tests/diagnostics/arrays.rb:28:1: error: wrong number of arguments to `[]` (given 2, expected 1)
+tests/diagnostics/arrays.rb:28:1: error: wrong number of arguments to `[]` (given 3, expected 1)
 tests/diagnostics/arrays.rb:29:1: error: wrong number of arguments to `first` (given 1, expected 0)
 tests/diagnostics/arrays.rb:30:1: error: wrong number of arguments to `pop` (given 1, expected 0)

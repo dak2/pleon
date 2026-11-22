@@ -1694,7 +1694,7 @@ s1: tests/programs/array_update.rb:23 Object#au_nested
 s2: tests/programs/array_update.rb:24 Array#[] < tests/programs/array_update.rb:24 Object#au_nested
 s3: tests/programs/array_update.rb:27 Object#au_nested
 s4: tests/programs/array_update.rb:27 Array#[] < tests/programs/array_update.rb:27 Object#au_nested
-s5: tests/programs/array_update.rb:30 Object#au_nested
+s5: tests/programs/array_update.rb:30 Array#sum < tests/programs/array_update.rb:30 Object#au_nested
 }
 fn au_alias_write {
 b0(v0: Ptr):
@@ -1866,5 +1866,5 @@ b8(v18: Tagged, v19: I8):
   v33 = const 1
   v34 = iadd.nsw v5, v33 nuw
   jump b1(v34, v18)
-s0: tests/programs/array_update.rb:74 Array#sum
+s0:
 }

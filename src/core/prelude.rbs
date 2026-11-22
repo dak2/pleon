@@ -10,4 +10,17 @@ class Object
   def __array_none?: [E] (Array[E] a) { (E) -> bool } -> bool
   def __array_find_index: [E] (Array[E] a) { (E) -> bool } -> Integer?
   def __array_sort_by: [E, K] (Array[E] a) { (E) -> K } -> Array[E]
+  def __array_include?: [E] (Array[E] a, E v) -> bool
+  def __array_fill: [E] (Array[E] a, E v) -> Array[E]
+  def __array_concat: [E] (Array[E] a, Array[E] b) -> Array[E]
+  def __array_replace: [E] (Array[E] a, Array[E] b) -> Array[E]
+  def __array_plus: [E] (Array[E] a, Array[E] b) -> Array[E]
+  def __array_times: [E] (Array[E] a, Integer n) -> Array[E]
+  def __array_reverse: [E] (Array[E] a) -> Array[E]
+  def __array_rotate!: [E] (Array[E] a, Integer n) -> Array[E]
+  def __array_join: [E] (Array[E] a, String sep) -> String
+  def __array_join0: [E] (Array[E] a) -> String
+  def __array_slice: [E] (Array[E] a, Integer start, Integer len) -> Array[E]?
+  def __array_slice!: [E] (Array[E] a, Integer start, Integer len) -> Array[E]?
+  def __array_splice: [E] (Array[E] a, Integer start, Integer len, Array[E] b) -> Array[E]
 end

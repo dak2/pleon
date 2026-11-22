@@ -633,4 +633,3 @@ b5:
   jump b1(v16)
 s0: tests/programs/hashes.rb:23 Array#each < tests/programs/hashes.rb:23 Object#word_lengths
 }
-extern fn __array_count_of()

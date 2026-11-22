@@ -50,3 +50,124 @@ def __array_sort_by(a)
   keys = a.map { |x| yield(x) }
   a.__sort_by(keys)
 end
+
+def __array_include?(a, v)
+  a.each do |x|
+    if x.nil?
+      return true if v.nil?
+    elsif v.nil?
+      nil
+    elsif x == v
+      return true
+    end
+  end
+  false
+end
+
+def __array_fill(a, v)
+  if a.size > 0
+    a[0] = v
+    a.__fill_first
+  end
+  a
+end
+
+def __array_concat(a, b)
+  n = a.size
+  a.__splice(n, n, b)
+end
+
+def __array_replace(a, b)
+  a.__splice(0, a.size, b)
+end
+
+def __array_plus(a, b)
+  r = a.__with_capacity(a.size + b.size)
+  r.__splice(0, 0, a)
+  n = r.size
+  r.__splice(n, n, b)
+end
+
+def __array_times(a, n)
+  raise ArgumentError, "negative argument" if n < 0
+  len = a.size
+  # Not for a Bignum: narrowing it below raises RangeError first, as CRuby's NUM2LONG does.
+  if len > 0 && n > 1152921504606846975 / len && n <= 9223372036854775807
+    raise ArgumentError, "argument too big"
+  end
+  a.__times(n)
+end
+
+def __array_reverse(a)
+  a.dup.reverse!
+end
+
+def __array_rotate!(a, n)
+  len = a.size
+  return a if len == 0
+  k = n % len
+  a.__rotate(k) if k != 0
+  a
+end
+
+def __array_join(a, sep)
+  s = +""
+  i = 0
+  n = a.size
+  while i < n
+    s << sep if i > 0
+    s << a.fetch(i).to_s
+    i += 1
+  end
+  s
+end
+
+def __array_join0(a)
+  s = +""
+  a.each { |x| s << x.to_s }
+  s
+end
+
+def __array_slice(a, start, len)
+  n = a.size
+  start += n if start < 0
+  return nil if start < 0 || start > n || len < 0
+  len = n - start if start + len > n
+  a.__slice(start, len)
+end
+
+def __array_slice!(a, start, len)
+  n = a.size
+  start += n if start < 0
+  return nil if start < 0 || start > n || len < 0
+  len = n - start if start + len > n
+  r = a.__slice(start, len)
+  a.__splice(start, start + len, r.__slice(0, 0))
+  r
+end
+
+def __array_splice(a, start, len, b)
+  n = a.size
+  if start < 0
+    raise IndexError, "index #{start} too small for array; minimum: -#{n}" if start + n < 0
+    start += n
+  end
+  raise IndexError, "negative length (#{len})" if len < 0
+  m = b.size
+  if start > n
+    if m > 0
+      c = b.__slice(0, m)
+      a[start] = c.fetch(0)
+      a.__splice(start + 1, start + 1, c.__slice(1, m - 1))
+    else
+      raise IndexError, "index #{start} past the end of an empty array" if n == 0
+      a[start] = a.fetch(0)
+      a.pop
+    end
+    return b
+  end
+  stop = start + len
+  stop = n if stop > n
+  a.__splice(start, stop, b)
+  b
+end

@@ -422,7 +422,6 @@ s6: tests/programs/process_clock.rb:19 Array#sort_by < tests/programs/process_cl
 s7: tests/programs/process_clock.rb:20 Array#sort_by < tests/programs/process_clock.rb:20 <main>
 s8: tests/programs/process_clock.rb:20 Integer#% < tests/programs/process_clock.rb:20 block in <main> < tests/programs/process_clock.rb:20 Array#sort_by < tests/programs/process_clock.rb:20 <main>
 }
-extern fn __array_sort_by()
 fn __array_sort_by[Integer, Integer] {
 b0(v0: Ptr, v1: Ptr):
   v2 = array.len v0
@@ -453,7 +452,7 @@ b5:
   v15 = const 1
   v16 = iadd.nsw v7, v15
   jump b1(v16, v6)
-s0: tests/programs/process_clock.rb:22 Array#sort_by
+s0:
 }
 fn __array_sort_by[String, String] {
 b0(v0: Ptr, v1: Ptr):
@@ -485,7 +484,7 @@ b5:
   v15 = const 1
   v16 = iadd.nsw v7, v15
   jump b1(v16, v6)
-s0: tests/programs/process_clock.rb:22 Array#sort_by
+s0:
 }
 fn __array_sort_by[Float, Float] {
 b0(v0: Ptr, v1: Ptr):
@@ -517,5 +516,5 @@ b5:
   v15 = const 1
   v16 = iadd.nsw v7, v15
   jump b1(v16, v6)
-s0: tests/programs/process_clock.rb:22 Array#sort_by
+s0:
 }

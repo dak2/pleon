@@ -25,6 +25,6 @@ puts []
 def ret_void
   return []
 end
-xs[0, 1]
+xs[0, 1, 2]
 xs.first(2)
 xs.pop(1)

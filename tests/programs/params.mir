@@ -816,4 +816,3 @@ b12(v41: Tagged, v42: I8):
   ret v60
 s0: tests/programs/params.rb:51 Spot#shift
 }
-extern fn __array_count_of()
