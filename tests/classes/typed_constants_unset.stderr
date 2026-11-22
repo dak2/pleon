@@ -1,0 +1,3 @@
+tests/classes/typed_constants_unset.rb:2:in 'Array#size': uninitialized constant TcuA::T (NameError)
+	from tests/classes/typed_constants_unset.rb:2:in 'TcuA.mk'
+	from tests/classes/typed_constants_unset.rb:3:in '<main>'

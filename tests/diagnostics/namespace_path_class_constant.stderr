@@ -1,2 +1,2 @@
-tests/diagnostics/namespace_path_class_constant.rb:6:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, yet
+tests/diagnostics/namespace_path_class_constant.rb:6:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, unless its type is declared, as `SIZES: T` in `NsPc` in RBS
 tests/diagnostics/namespace_path_class_constant.rb:9:6: error: uninitialized constant `NsPc::SIZES`; it must be a class, or a literal assigned in a class or module body above in this file

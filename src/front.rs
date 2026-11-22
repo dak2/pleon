@@ -334,13 +334,13 @@ pub fn body_code(stmt: &Node<'_>) -> bool {
         || module_function_with_arguments(stmt))
 }
 
-fn constants_only(stmt: &Node<'_>) -> bool {
+pub fn constants_only(stmt: &Node<'_>) -> bool {
     stmt.as_multi_write_node().is_some_and(|m| {
-        m.rest().is_none()
-            && m.rights().iter().next().is_none()
-            && m.lefts()
-                .iter()
-                .all(|t| t.as_constant_target_node().is_some())
+        let rest = m.rest().and_then(|r| r.as_splat_node()?.expression());
+        (m.lefts().iter())
+            .chain(rest)
+            .chain(m.rights().iter())
+            .all(|t| t.as_constant_target_node().is_some())
     })
 }
 
@@ -1294,10 +1294,12 @@ impl<'u> Validator<'_, 'u> {
             }
             self.expr(&t.receiver());
         } else if node.as_constant_target_node().is_some() {
-            self.error(
-                node,
-                "constants in a multiple assignment are not supported yet",
-            );
+            if !(self.in_body_code && !self.in_def && self.lambdas == 0) {
+                self.error(
+                    node,
+                    "constants in a multiple assignment are only supported in a class or module body yet",
+                );
+            }
         } else {
             self.error(node, format!("unsupported syntax: {}", kind(node)));
         }

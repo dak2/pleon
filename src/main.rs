@@ -567,10 +567,19 @@ fn check_program(program: &Program) -> Result<Analysis, Failure> {
     let class_sizes = class_sizes(&env);
     let exc_kinds = exc_kinds(&env);
     let metas = metas(&env);
-    let mut gvars: Vec<std::sync::Arc<str>> = env
-        .globals
-        .keys()
-        .map(|n| std::sync::Arc::from(&**n))
+    let slotted: FxHashSet<&str> = (checked.iter())
+        .flat_map(|c| c.table.typed_consts.values())
+        .map(|(name, ..)| &**name)
+        .collect();
+    let mut gvars: Vec<std::sync::Arc<str>> = (env.globals.keys())
+        .map(|n| &**n)
+        .chain(
+            env.constants
+                .keys()
+                .map(|n| &**n)
+                .filter(|n| slotted.contains(n)),
+        )
+        .map(std::sync::Arc::from)
         .collect();
     gvars.sort_unstable();
     Ok(Analysis {

@@ -1,0 +1,5 @@
+tests/diagnostics/typed_constants.rb:2:3: error: a class body constant must be an Integer, Float or bool literal, or an Array of them, unless its type is declared, as `NAMES: T` in `TdcBox` in RBS
+tests/diagnostics/typed_constants.rb:5:15: error: uninitialized constant `NAMES`; assign it in top-level code above
+tests/diagnostics/typed_constants.rb:3:11: error: type mismatch: `TdcBox::WRONG` is declared Array[String], got Array[Integer]
+tests/diagnostics/typed_constants.rb:4:3: error: a constant assigned in a multiple assignment must have its type declared, as `A: T` in the class in RBS
+tests/diagnostics/typed_constants.rb:4:6: error: a constant assigned in a multiple assignment must have its type declared, as `B: T` in the class in RBS
