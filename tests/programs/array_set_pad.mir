@@ -171,149 +171,131 @@ b39(v77: Tagged):
   br v80, b40, b41
 b40:
   v81 = const false
-  jump b45(v81)
+  jump b42(v81)
 b41:
-  v82 = const 1
-  v83 = retag v77
-  v84 = iand v83, v82
-  v85 = retag v79
-  v86 = iand v85, v84
+  v82 = retag v77
+  v83 = retag v79
+  v84 = icmp.eq v82, v83
+  jump b42(v84)
+b42(v85: I8):
+  call.runtime puts_bool(v85)
+  v86 = array.len v6
   v87 = const 0
-  v88 = icmp.ne v86, v87
-  br v88, b42, b43
-b42:
-  v90 = retag v77
-  v91 = retag v79
-  v92 = icmp.eq v90, v91
-  jump b70
+  v88 = const 5
+  v89 = call.runtime array_slice(v6, v87, v86, v88)
+  v90 = call.runtime array_eq(v6, v89)
+  call.runtime puts_bool(v90)
+  v91 = const 5
+  v92 = retag v91 fixnum
+  v93 = const 15
+  v94 = retag v93 fixnum
+  v95 = const 2
+  v96 = array.len v89
+  v97 = icmp.ult v95, v96
+  br v97, b43, b44
 b43:
-  v93 = call.runtime int_eq(v77, v79)
-  jump b71
-b44:
-  unreachable
-b45(v94: I8):
-  call.runtime puts_bool(v94)
-  v95 = array.len v6
-  v96 = const 0
-  v97 = const 5
-  v98 = call.runtime array_slice(v6, v96, v95, v97)
-  v99 = call.runtime array_eq(v6, v98)
-  call.runtime puts_bool(v99)
-  v100 = const 5
-  v101 = retag v100 fixnum
-  v102 = const 15
-  v103 = retag v102 fixnum
-  v104 = const 2
-  v105 = array.len v98
-  v106 = icmp.ult v104, v105
-  br v106, b46, b47
-b46:
-  array.set v98, v104, v103
-  jump b54
-b47:
-  v107 = icmp.eq v104, v105
-  br v107, b48, b49
-b48:
-  array.push v98, v103
-  jump b53
-b49:
-  v108 = const 0
-  v109 = icmp.slt v104, v108
+  array.set v89, v95, v94
   jump b51
+b44:
+  v98 = icmp.eq v95, v96
+  br v98, b45, b46
+b45:
+  array.push v89, v94
+  jump b50
+b46:
+  v99 = const 0
+  v100 = icmp.slt v95, v99
+  jump b48
+b47:
+  v101 = iadd.nsw v95, v96
+  v102 = icmp.ult v101, v96
+  br v102, b49, b48
+b48:
+  v103 = const 0
+  v104 = const s2
+  v105 = call.runtime array_slot(v89, v95, v103, v104)
+  slot.set v105, v94
+  jump b50
+b49:
+  array.set v89, v101, v94
+  jump b50
 b50:
-  v110 = iadd.nsw v104, v105
-  v111 = icmp.ult v110, v105
-  br v111, b52, b51
+  jump b51
 b51:
-  v112 = const 0
-  v113 = const s2
-  v114 = call.runtime array_slot(v98, v104, v112, v113)
-  slot.set v114, v103
-  jump b53
+  v106 = call.runtime inspect_obj(v89)
+  call.runtime puts_str(v106)
+  v107 = call.runtime array_eq(v6, v89)
+  call.runtime puts_bool(v107)
+  v108 = array.len v6
+  v109 = const -1
+  v110 = iadd.nsw v108, v109
+  v111 = icmp.ult v110, v108
+  br v111, b52, b53
 b52:
-  array.set v98, v110, v103
-  jump b53
+  v112 = array.get v6, v110
+  array.setlen v6, v110
+  v113 = is.hole v112
+  br v113, b54, b55
 b53:
-  jump b54
+  v115 = const nil
+  jump b56(v115)
 b54:
-  v115 = call.runtime inspect_obj(v98)
-  call.runtime puts_str(v115)
-  v116 = call.runtime array_eq(v6, v98)
-  call.runtime puts_bool(v116)
+  v114 = const nil
+  jump b56(v114)
+b55:
+  jump b56(v112)
+b56(v116: Tagged):
+  call.runtime puts_tagged(v116)
   v117 = array.len v6
   v118 = const -1
   v119 = iadd.nsw v117, v118
   v120 = icmp.ult v119, v117
-  br v120, b55, b56
-b55:
+  br v120, b57, b58
+b57:
   v121 = array.get v6, v119
   array.setlen v6, v119
   v122 = is.hole v121
-  br v122, b57, b58
-b56:
-  v124 = const nil
-  jump b59(v124)
-b57:
-  v123 = const nil
-  jump b59(v123)
+  br v122, b59, b60
 b58:
-  jump b59(v121)
-b59(v125: Tagged):
-  call.runtime puts_tagged(v125)
-  v126 = array.len v6
-  v127 = const -1
-  v128 = iadd.nsw v126, v127
-  v129 = icmp.ult v128, v126
-  br v129, b60, b61
+  v124 = const nil
+  jump b61(v124)
+b59:
+  v123 = const nil
+  jump b61(v123)
 b60:
-  v130 = array.get v6, v128
-  array.setlen v6, v128
-  v131 = is.hole v130
-  br v131, b62, b63
-b61:
-  v133 = const nil
-  jump b64(v133)
-b62:
-  v132 = const nil
-  jump b64(v132)
-b63:
-  jump b64(v130)
-b64(v134: Tagged):
-  v135 = call.runtime inspect_tagged(v134)
-  call.runtime puts_str(v135)
-  v136 = call.runtime inspect_obj(v6)
-  call.runtime puts_str(v136)
+  jump b61(v121)
+b61(v125: Tagged):
+  v126 = call.runtime inspect_tagged(v125)
+  call.runtime puts_str(v126)
+  v127 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v127)
   call.runtime array_reverse(v6)
-  v137 = call.runtime inspect_obj(v6)
-  call.runtime puts_str(v137)
+  v128 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v128)
   call.runtime puts_array(v6)
-  v138 = array.len v6
-  v139 = const 0
-  v140 = icmp.ult v139, v138
-  br v140, b65, b66
-b65:
-  v141 = array.get v6, v139
+  v129 = array.len v6
+  v130 = const 0
+  v131 = icmp.ult v130, v129
+  br v131, b62, b63
+b62:
+  v132 = array.get v6, v130
   call.runtime array_shift(v6)
-  v142 = is.hole v141
-  br v142, b67, b68
-b66:
-  v144 = const nil
-  jump b69(v144)
-b67:
-  v143 = const nil
-  jump b69(v143)
-b68:
-  jump b69(v141)
-b69(v145: Tagged):
-  v146 = call.runtime inspect_tagged(v145)
-  call.runtime puts_str(v146)
-  v147 = call.runtime inspect_obj(v6)
-  call.runtime puts_str(v147)
+  v133 = is.hole v132
+  br v133, b64, b65
+b63:
+  v135 = const nil
+  jump b66(v135)
+b64:
+  v134 = const nil
+  jump b66(v134)
+b65:
+  jump b66(v132)
+b66(v136: Tagged):
+  v137 = call.runtime inspect_tagged(v136)
+  call.runtime puts_str(v137)
+  v138 = call.runtime inspect_obj(v6)
+  call.runtime puts_str(v138)
   ret
-b70:
-  jump b45(v92)
-b71:
-  jump b45(v93)
 s0: tests/programs/array_set_pad.rb:2 <main>
 s1: tests/programs/array_set_pad.rb:4 <main>
 s2: tests/programs/array_set_pad.rb:11 <main>

@@ -18,132 +18,110 @@ fn ca_g {
 b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
-  v3 = const 1
-  v4 = retag v0
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
 b1:
-  v11 = retag v0
-  v12 = retag v2
-  v13 = icmp.eq v11, v12
-  jump b23
+  v6 = const "level "
+  v7 = const 6
+  v8 = call.runtime strbuf_new(v7)
+  call.runtime strbuf_push_str(v8, v6)
+  call.runtime strbuf_push_int_tagged(v8, v0)
+  v9 = call.runtime strbuf_finish(v8)
+  v10 = const 1
+  v11 = const 40
+  v12 = const 177
+  v13 = const class [0, 1, 2]
+  v14 = call.runtime alloc(v11, v12, v13)
+  ivar.set v14, 16, v9
+  v15 = const s0
+  call.runtime raise_object(v14, v15)
+  jump b3
 b2:
-  v14 = call.runtime int_eq(v0, v2)
-  jump b24
-b3:
-  unreachable
-b4:
-  v15 = const "level "
-  v16 = const 6
-  v17 = call.runtime strbuf_new(v16)
-  call.runtime strbuf_push_str(v17, v15)
-  call.runtime strbuf_push_int_tagged(v17, v0)
-  v18 = call.runtime strbuf_finish(v17)
-  v19 = const 1
-  v20 = const 40
-  v21 = const 177
-  v22 = const class [0, 1, 2]
-  v23 = call.runtime alloc(v20, v21, v22)
-  ivar.set v23, 16, v18
-  v24 = const s0
-  call.runtime raise_object(v23, v24)
   jump b6
+b3:
+  ret
+b4:
+  unreachable
 b5:
   unreachable
 b6:
-  ret
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const 1
+  v19 = retag v0
+  v20 = iand v19, v18
+  v21 = retag v17
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  br v24, b7, b8
 b7:
-  unreachable
+  v27 = retag v0
+  v28 = retag v17
+  v29 = const 1
+  v30 = ixor v28, v29
+  v31 = isub.ovf v27, v30 else b8
+  v32 = retag v31
+  v33 = const true
+  jump b9(v32, v33)
 b8:
-  unreachable
-b9:
-  v25 = const 3
-  v26 = retag v25 fixnum
-  v27 = const 1
-  v28 = retag v0
-  v29 = iand v28, v27
-  v30 = retag v26
-  v31 = iand v30, v29
-  v32 = const 0
-  v33 = icmp.ne v31, v32
-  br v33, b10, b11
-b10:
-  v36 = retag v0
-  v37 = retag v26
-  v38 = const 1
-  v39 = ixor v37, v38
-  v40 = isub.ovf v36, v39 else b11
-  v41 = retag v40
-  v42 = const true
-  jump b12(v41, v42)
-b11:
-  v43 = call.runtime int_sub(v0, v26)
-  v44 = const 1
-  v45 = retag v43
-  v46 = iand v45, v44
-  v47 = const 0
-  v48 = icmp.ne v46, v47
-  jump b12(v43, v48)
-b12(v34: Tagged, v35: I8):
+  v34 = call.runtime int_sub(v0, v17)
+  v35 = const 1
+  v36 = retag v34
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  jump b9(v34, v39)
+b9(v25: Tagged, v26: I8):
   site.set s1
-  call f1(v34)
-  v49 = exc.pending
-  br v49, b13, b14
+  call f1(v25)
+  v40 = exc.pending
+  br v40, b10, b11
+b10:
+  jump b12
+b11:
+  jump b19
+b12:
+  v41 = exc.class
+  v42 = const 146
+  v43 = const 42
+  v44 = isub.wrap v41, v42
+  v45 = icmp.ult v44, v43
+  br v45, b13, b14
 b13:
+  v46 = call.runtime exc_take()
   jump b15
 b14:
-  jump b22
+  jump b3
 b15:
-  v50 = exc.class
-  v51 = const 146
-  v52 = const 42
-  v53 = isub.wrap v50, v51
-  v54 = icmp.ult v53, v52
-  br v54, b16, b17
-b16:
-  v55 = call.runtime exc_take()
+  v47 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v46)
+  v48 = const "level "
+  v49 = const 6
+  v50 = call.runtime strbuf_new(v49)
+  call.runtime strbuf_push_str(v50, v48)
+  call.runtime strbuf_push_int_tagged(v50, v0)
+  v51 = call.runtime strbuf_finish(v50)
+  v52 = const 1
+  v53 = const 40
+  v54 = const 177
+  v55 = const class [0, 1, 2]
+  v56 = call.runtime alloc(v53, v54, v55)
+  ivar.set v56, 16, v51
+  v57 = const s2
+  call.runtime raise_object(v56, v57)
   jump b18
+b16:
+  unreachable
 b17:
-  jump b6
+  unreachable
 b18:
-  v56 = call.runtime errinfo_get()
-  call.runtime errinfo_set(v55)
-  v57 = const "level "
-  v58 = const 6
-  v59 = call.runtime strbuf_new(v58)
-  call.runtime strbuf_push_str(v59, v57)
-  call.runtime strbuf_push_int_tagged(v59, v0)
-  v60 = call.runtime strbuf_finish(v59)
-  v61 = const 1
-  v62 = const 40
-  v63 = const 177
-  v64 = const class [0, 1, 2]
-  v65 = call.runtime alloc(v62, v63, v64)
-  ivar.set v65, 16, v60
-  v66 = const s2
-  call.runtime raise_object(v65, v66)
-  jump b21
+  call.runtime errinfo_set(v47)
+  jump b3
 b19:
-  unreachable
-b20:
-  unreachable
-b21:
-  call.runtime errinfo_set(v56)
-  jump b6
-b22:
   ret
-b23:
-  br v13, b4, b25
-b24:
-  br v14, b4, b26
-b25:
-  jump b9
-b26:
-  jump b9
 s0: tests/programs/cause_chain_uncaught.rb:2 Object#ca_g
 s1: tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
 s2: tests/programs/cause_chain_uncaught.rb:6 Object#ca_g

@@ -52,74 +52,56 @@ b0(v0: Tagged):
   v2 = retag v1 fixnum
   v3 = const 1
   v4 = retag v3 fixnum
-  v5 = const 1
-  v6 = retag v0
-  v7 = iand v6, v5
-  v8 = retag v4
-  v9 = iand v8, v7
-  v10 = const 0
-  v11 = icmp.ne v9, v10
-  br v11, b1, b2
+  v5 = retag v0
+  v6 = retag v4
+  v7 = icmp.eq v5, v6
+  br v7, b1, b3
 b1:
-  v13 = retag v0
-  v14 = retag v4
-  v15 = icmp.eq v13, v14
-  jump b13
+  v8 = const s0
+  call.runtime zero_division(v8)
+  jump b8
 b2:
-  v16 = call.runtime int_eq(v0, v4)
-  jump b14
+  unreachable
 b3:
-  unreachable
+  v9 = const 1
+  v10 = retag v2
+  v11 = iand v10, v9
+  v12 = retag v0
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b4, b5
 b4:
-  v17 = const s0
-  call.runtime zero_division(v17)
-  jump b11
+  v18 = unbox.int v2
+  v19 = unbox.int v0
+  v20 = idiv.floor.ovf v18, v19 else b5
+  v21 = box.int v20 fixnum
+  v22 = const true
+  jump b10
 b5:
-  unreachable
+  v23 = call.runtime int_div(v2, v0)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b11
 b6:
-  v18 = const 1
-  v19 = retag v2
-  v20 = iand v19, v18
-  v21 = retag v0
-  v22 = iand v21, v20
-  v23 = const 0
-  v24 = icmp.ne v22, v23
-  br v24, b7, b8
-b7:
-  v27 = unbox.int v2
-  v28 = unbox.int v0
-  v29 = idiv.floor.ovf v27, v28 else b8
-  v30 = box.int v29 fixnum
-  v31 = const true
-  jump b15
-b8:
-  v32 = call.runtime int_div(v2, v0)
-  v33 = const 1
-  v34 = retag v32
-  v35 = iand v34, v33
-  v36 = const 0
-  v37 = icmp.ne v35, v36
-  jump b16
-b9:
   unreachable
-b10(v38: Tagged):
-  v39 = const "cleanup"
-  call.runtime puts_str(v39)
-  ret v38
+b7(v29: Tagged):
+  v30 = const "cleanup"
+  call.runtime puts_str(v30)
+  ret v29
+b8:
+  v34 = const "cleanup"
+  call.runtime puts_str(v34)
+  jump b9
+b9:
+  v36 = const nil
+  ret v36
+b10:
+  jump b7(v21)
 b11:
-  v43 = const "cleanup"
-  call.runtime puts_str(v43)
-  jump b12
-b12:
-  v45 = const nil
-  ret v45
-b13:
-  br v15, b4, b6
-b14:
-  br v16, b4, b6
-b15:
-  jump b10(v30)
-b16:
-  jump b10(v32)
+  jump b7(v23)
 s0: tests/programs/rescue_uncaught.rb:2 Integer#/ < tests/programs/rescue_uncaught.rb:2 Object#rs_divide
 }

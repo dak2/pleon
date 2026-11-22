@@ -655,12 +655,12 @@ b2:
   v16 = retag v5
   v17 = retag v7
   v18 = icmp.sgt v16, v17
-  jump b32
+  jump b26
 b3:
   v19 = call.runtime int_cmp(v5, v7)
   v20 = const 0
   v21 = icmp.sgt v19, v20
-  jump b33
+  jump b27
 b4:
   unreachable
 b5:
@@ -726,147 +726,120 @@ b12(v55: Tagged, v56: I8):
   v71 = retag v70 fixnum
   v72 = const 1
   v73 = retag v72 fixnum
-  v74 = const 1
-  v75 = retag v71
-  v76 = iand v75, v74
-  v77 = retag v73
-  v78 = iand v77, v76
-  v79 = const 0
-  v80 = icmp.ne v78, v79
-  jump b13
+  v74 = retag v71
+  v75 = retag v73
+  v76 = icmp.eq v74, v75
+  jump b14
 b13:
-  v82 = retag v71
-  v83 = retag v73
-  v84 = icmp.eq v82, v83
-  jump b34
+  v77 = const s0
+  call.runtime zero_division(v77)
+  unreachable
 b14:
-  v85 = call.runtime int_eq(v71, v73)
-  jump b35
+  v78 = const 1
+  v79 = retag v71
+  v80 = iand v79, v78
+  v81 = const 0
+  v82 = icmp.ne v80, v81
+  v83 = const false
+  v84 = select v82, v56, v83
+  jump b15
 b15:
-  unreachable
+  v87 = unbox.int v55
+  v88 = unbox.int v71
+  v89 = imod.floor v87, v88 below
+  v90 = box.int v89 fixnum
+  v91 = const true
+  jump b28
 b16:
-  v86 = const s0
-  call.runtime zero_division(v86)
-  unreachable
+  v92 = call.runtime int_mod(v55, v71)
+  v93 = const 1
+  v94 = retag v92
+  v95 = iand v94, v93
+  v96 = const 0
+  v97 = icmp.ne v95, v96
+  jump b29
 b17:
-  v87 = const 1
-  v88 = retag v71
-  v89 = iand v88, v87
-  v90 = const 0
-  v91 = icmp.ne v89, v90
-  v92 = const false
-  v93 = select v91, v56, v92
-  jump b18
-b18:
-  v96 = unbox.int v55
-  v97 = unbox.int v71
-  v98 = imod.floor v96, v97 below
-  v99 = box.int v98 fixnum
-  v100 = const true
-  jump b20(v99, v100)
-b19:
-  v101 = call.runtime int_mod(v55, v71)
-  v102 = const 1
-  v103 = retag v101
-  v104 = iand v103, v102
-  v105 = const 0
-  v106 = icmp.ne v104, v105
-  jump b20(v101, v106)
-b20(v94: Tagged, v95: I8):
-  v107 = const 1
-  v108 = retag v107 fixnum
-  v109 = const 1
-  v110 = retag v108
-  v111 = iand v110, v109
-  v112 = const 0
-  v113 = icmp.ne v111, v112
-  v114 = const false
-  v115 = select v113, v95, v114
-  jump b21
-b21:
-  v117 = retag v94
-  v118 = retag v108
-  v119 = icmp.eq v117, v118
-  jump b36
-b22:
-  v120 = call.runtime int_eq(v94, v108)
-  jump b37
-b23:
   unreachable
+b18:
+  unreachable
+b19:
+  unreachable
+b20:
+  unreachable
+b21:
+  v103 = const 3
+  v104 = retag v103 fixnum
+  v105 = const 1
+  v106 = retag v104
+  v107 = iand v106, v105
+  v108 = const 0
+  v109 = icmp.ne v107, v108
+  v110 = const false
+  v111 = select v109, v32, v110
+  jump b22
+b22:
+  v114 = retag v31
+  v115 = retag v104
+  v116 = const 1
+  v117 = ixor v115, v116
+  v118 = isub.nsw v114, v117
+  v119 = retag v118 fixnum
+  v120 = const true
+  jump b30
+b23:
+  v121 = call.runtime int_sub(v31, v104)
+  v122 = const 1
+  v123 = retag v121
+  v124 = iand v123, v122
+  v125 = const 0
+  v126 = icmp.ne v124, v125
+  jump b31
 b24:
   unreachable
 b25:
   unreachable
 b26:
-  unreachable
+  br v18, b5, b32
 b27:
-  v121 = const 3
-  v122 = retag v121 fixnum
-  v123 = const 1
-  v124 = retag v122
-  v125 = iand v124, v123
-  v126 = const 0
-  v127 = icmp.ne v125, v126
-  v128 = const false
-  v129 = select v127, v32, v128
-  jump b28
+  br v21, b5, b33
 b28:
-  v132 = retag v31
-  v133 = retag v122
-  v134 = const 1
-  v135 = ixor v133, v134
-  v136 = isub.nsw v132, v135
-  v137 = retag v136 fixnum
-  v138 = const true
-  jump b38
+  v128 = const 1
+  v129 = retag v128
+  v130 = retag v90
+  v131 = retag v129
+  v132 = icmp.eq v130, v131
+  br v132, b34, b40
 b29:
-  v139 = call.runtime int_sub(v31, v122)
-  v140 = const 1
-  v141 = retag v139
-  v142 = iand v141, v140
-  v143 = const 0
-  v144 = icmp.ne v142, v143
-  jump b39
+  v133 = const 1
+  v134 = retag v133
+  v135 = retag v92
+  v136 = retag v134
+  v137 = icmp.eq v135, v136
+  br v137, b35, b41
 b30:
-  unreachable
+  jump b36
 b31:
-  unreachable
+  jump b37
 b32:
-  br v18, b5, b40
+  ret v4
 b33:
-  br v21, b5, b41
+  ret v4
 b34:
-  jump b17
+  jump b38
 b35:
-  jump b17
+  jump b39
 b36:
-  br v119, b42, b48
+  jump b1(v119, v55)
 b37:
-  br v120, b43, b49
+  jump b1(v121, v55)
 b38:
-  jump b44
+  jump b1(v31, v55)
 b39:
-  jump b45
+  jump b1(v31, v55)
 b40:
-  ret v4
+  jump b21
 b41:
-  ret v4
-b42:
-  jump b46
-b43:
-  jump b47
-b44:
-  jump b1(v137, v55)
-b45:
-  jump b1(v139, v55)
-b46:
-  jump b1(v31, v55)
-b47:
-  jump b1(v31, v55)
-b48:
-  jump b27
-b49:
-  jump b27
+  jump b21
 s0: tests/programs/accumulator_bounds.rb:59 Integer#% < tests/programs/accumulator_bounds.rb:59 Object#ab_down
 }
 fn ab_triple_nested {

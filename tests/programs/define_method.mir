@@ -59,74 +59,48 @@ fn dm_add {
 b0(v0: Tagged, v1: Tagged):
   v2 = const 1
   v3 = retag v2 fixnum
-  v4 = const 1
-  v5 = retag v1
-  v6 = iand v5, v4
-  v7 = retag v3
-  v8 = iand v7, v6
-  v9 = const 0
-  v10 = icmp.ne v8, v9
-  br v10, b1, b2
+  v4 = retag v1
+  v5 = retag v3
+  v6 = icmp.eq v4, v5
+  br v6, b1, b2
 b1:
-  v12 = retag v1
-  v13 = retag v3
-  v14 = icmp.eq v12, v13
-  jump b11
+  ret v0
 b2:
-  v15 = call.runtime int_eq(v1, v3)
-  jump b12
+  jump b4
 b3:
   unreachable
 b4:
-  unreachable
+  v7 = const 1
+  v8 = retag v0
+  v9 = iand v8, v7
+  v10 = retag v1
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  br v13, b5, b6
 b5:
-  unreachable
+  v16 = retag v0
+  v17 = retag v1
+  v18 = const 1
+  v19 = ixor v17, v18
+  v20 = iadd.ovf v16, v19 else b6
+  v21 = retag v20
+  v22 = const true
+  jump b8
 b6:
-  unreachable
+  v23 = call.runtime int_add(v0, v1)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b9
 b7:
-  v16 = const 1
-  v17 = retag v0
-  v18 = iand v17, v16
-  v19 = retag v1
-  v20 = iand v19, v18
-  v21 = const 0
-  v22 = icmp.ne v20, v21
-  br v22, b8, b9
-b8:
-  v25 = retag v0
-  v26 = retag v1
-  v27 = const 1
-  v28 = ixor v26, v27
-  v29 = iadd.ovf v25, v28 else b9
-  v30 = retag v29
-  v31 = const true
-  jump b13
-b9:
-  v32 = call.runtime int_add(v0, v1)
-  v33 = const 1
-  v34 = retag v32
-  v35 = iand v34, v33
-  v36 = const 0
-  v37 = icmp.ne v35, v36
-  jump b14
-b10:
   unreachable
-b11:
-  br v14, b15, b17
-b12:
-  br v15, b16, b18
-b13:
-  ret v30
-b14:
-  ret v32
-b15:
-  ret v0
-b16:
-  ret v0
-b17:
-  jump b7
-b18:
-  jump b7
+b8:
+  ret v21
+b9:
+  ret v23
 }
 fn dm_greet {
 b0(v0: Ptr):

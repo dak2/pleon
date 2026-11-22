@@ -37,67 +37,49 @@ b7:
   v18 = retag v17 fixnum
   v19 = const 1
   v20 = retag v19 fixnum
-  v21 = const 1
-  v22 = retag v1
-  v23 = iand v22, v21
-  v24 = retag v20
-  v25 = iand v24, v23
-  v26 = const 0
-  v27 = icmp.ne v25, v26
+  v21 = retag v1
+  v22 = retag v20
+  v23 = icmp.eq v21, v22
   jump b8
 b8:
-  v29 = retag v1
-  v30 = retag v20
-  v31 = icmp.eq v29, v30
-  jump b19
+  v24 = const s1
+  call.runtime zero_division(v24)
+  jump b14
 b9:
-  v32 = call.runtime int_eq(v1, v20)
-  jump b20
+  unreachable
 b10:
-  unreachable
+  v25 = const 1
+  v26 = retag v18
+  v27 = iand v26, v25
+  v28 = retag v1
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  br v31, b11, b12
 b11:
-  v33 = const s1
-  call.runtime zero_division(v33)
-  jump b17
+  v34 = unbox.int v18
+  v35 = unbox.int v1
+  v36 = idiv.floor.ovf v34, v35 else b12
+  v37 = box.int v36
+  v38 = const true
+  jump b13(v37, v38)
 b12:
-  unreachable
-b13:
-  v34 = const 1
-  v35 = retag v18
-  v36 = iand v35, v34
-  v37 = retag v1
-  v38 = iand v37, v36
-  v39 = const 0
-  v40 = icmp.ne v38, v39
-  br v40, b14, b15
-b14:
-  v43 = unbox.int v18
-  v44 = unbox.int v1
-  v45 = idiv.floor.ovf v43, v44 else b15
-  v46 = box.int v45
-  v47 = const true
-  jump b16(v46, v47)
-b15:
-  v48 = call.runtime int_div(v18, v1)
-  v49 = const 1
-  v50 = retag v48
-  v51 = iand v50, v49
-  v52 = const 0
-  v53 = icmp.ne v51, v52
-  jump b16(v48, v53)
-b16(v41: Tagged, v42: I8):
-  call.runtime puts_int_tagged(v41)
+  v39 = call.runtime int_div(v18, v1)
+  v40 = const 1
+  v41 = retag v39
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b13(v39, v44)
+b13(v32: Tagged, v33: I8):
+  call.runtime puts_int_tagged(v32)
   call.runtime errinfo_set(v16)
-  jump b18
-b17:
+  jump b15
+b14:
   call.runtime errinfo_set(v16)
   jump b6
-b18:
+b15:
   ret
-b19:
-  jump b11
-b20:
-  jump b11
 s0: tests/programs/cause_zero_division_uncaught.rb:3 <main>
 s1: tests/programs/cause_zero_division_uncaught.rb:5 Integer#/ < tests/programs/cause_zero_division_uncaught.rb:5 <main>
 }

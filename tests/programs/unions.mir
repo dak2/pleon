@@ -219,74 +219,34 @@ fn find_word {
 b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
-  v3 = const 1
-  v4 = retag v0
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
 b1:
-  v11 = retag v0
-  v12 = retag v2
-  v13 = icmp.eq v11, v12
-  jump b14
+  v6 = const "zero"
+  v7 = call.runtime str_lit(v6)
+  ret v7
 b2:
-  v14 = call.runtime int_eq(v0, v2)
-  jump b15
+  jump b4
 b3:
   unreachable
 b4:
-  v15 = const "zero"
-  v16 = call.runtime str_lit(v15)
-  ret v16
+  v8 = const 3
+  v9 = retag v8 fixnum
+  v10 = retag v0
+  v11 = retag v9
+  v12 = icmp.eq v10, v11
+  br v12, b5, b6
 b5:
-  unreachable
+  v13 = const "one"
+  v14 = call.runtime str_lit(v13)
+  jump b7(v14)
 b6:
-  unreachable
-b7:
-  v17 = const 3
-  v18 = retag v17 fixnum
-  v19 = const 1
-  v20 = retag v0
-  v21 = iand v20, v19
-  v22 = retag v18
-  v23 = iand v22, v21
-  v24 = const 0
-  v25 = icmp.ne v23, v24
-  br v25, b8, b9
-b8:
-  v27 = retag v0
-  v28 = retag v18
-  v29 = icmp.eq v27, v28
-  jump b16
-b9:
-  v30 = call.runtime int_eq(v0, v18)
-  jump b17
-b10:
-  unreachable
-b11:
-  v31 = const "one"
-  v32 = call.runtime str_lit(v31)
-  jump b13(v32)
-b12:
-  v34 = const nil
-  jump b13(v34)
-b13(v33: Ptr):
-  ret v33
-b14:
-  br v13, b4, b18
-b15:
-  br v14, b4, b19
-b16:
-  br v29, b11, b12
-b17:
-  br v30, b11, b12
-b18:
-  jump b7
-b19:
-  jump b7
+  v16 = const nil
+  jump b7(v16)
+b7(v15: Ptr):
+  ret v15
 }
 fn describe {
 b0(v0: Tagged):

@@ -66,12 +66,12 @@ b1:
   v11 = retag v0
   v12 = retag v2
   v13 = icmp.slt v11, v12
-  jump b16
+  jump b13
 b2:
   v14 = call.runtime int_cmp(v0, v2)
   v15 = const 0
   v16 = icmp.slt v14, v15
-  jump b17
+  jump b14
 b3:
   unreachable
 b4:
@@ -79,24 +79,20 @@ b4:
 b5:
   v19 = const 1
   v20 = retag v19 fixnum
-  v21 = const 1
-  v22 = retag v0
-  v23 = iand v22, v21
-  v24 = retag v20
-  v25 = iand v24, v23
-  v26 = const 0
-  v27 = icmp.ne v25, v26
-  br v27, b7, b8
+  v21 = retag v0
+  v22 = retag v20
+  v23 = icmp.eq v21, v22
+  br v23, b7, b8
 b6:
   unreachable
 b7:
-  v29 = retag v0
-  v30 = retag v20
-  v31 = icmp.eq v29, v30
-  jump b18
+  v24 = const 1
+  v25 = retag v24 fixnum
+  ret v25
 b8:
-  v32 = call.runtime int_eq(v0, v20)
-  jump b19
+  v26 = const 3
+  v27 = retag v26 fixnum
+  ret v27
 b9:
   unreachable
 b10:
@@ -106,43 +102,17 @@ b11:
 b12:
   unreachable
 b13:
-  unreachable
+  br v13, b15, b5
 b14:
-  unreachable
+  br v16, b16, b5
 b15:
-  unreachable
+  v28 = const -1
+  v29 = retag v28
+  ret v29
 b16:
-  br v13, b20, b5
-b17:
-  br v16, b21, b5
-b18:
-  br v31, b22, b24
-b19:
-  br v32, b23, b25
-b20:
-  v37 = const -1
-  v38 = retag v37
-  ret v38
-b21:
-  v39 = const -1
-  v40 = retag v39
-  ret v40
-b22:
-  v41 = const 1
-  v42 = retag v41
-  ret v42
-b23:
-  v43 = const 1
-  v44 = retag v43
-  ret v44
-b24:
-  v45 = const 3
-  v46 = retag v45
-  ret v46
-b25:
-  v47 = const 3
-  v48 = retag v47
-  ret v48
+  v30 = const -1
+  v31 = retag v30
+  ret v31
 }
 fn first_multiple {
 b0(v0: Tagged, v1: Tagged):
@@ -155,150 +125,118 @@ b1(v4: Tagged):
 b2:
   v6 = const 1
   v7 = retag v6 fixnum
-  v8 = const 1
-  v9 = retag v1
-  v10 = iand v9, v8
-  v11 = retag v7
-  v12 = iand v11, v10
-  v13 = const 0
-  v14 = icmp.ne v12, v13
-  br v14, b4, b5
+  v8 = retag v1
+  v9 = retag v7
+  v10 = icmp.eq v8, v9
+  br v10, b4, b5
 b3:
-  v94 = const 1
-  v95 = retag v94
-  ret v95
+  v76 = const 1
+  v77 = retag v76
+  ret v77
 b4:
-  v16 = retag v1
-  v17 = retag v7
-  v18 = icmp.eq v16, v17
-  jump b28
+  v11 = const s0
+  call.runtime zero_division(v11)
+  unreachable
 b5:
-  v19 = call.runtime int_eq(v1, v7)
-  jump b29
+  v12 = const 1
+  v13 = retag v4
+  v14 = iand v13, v12
+  v15 = retag v1
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b6, b7
 b6:
-  unreachable
+  v21 = unbox.int v4
+  v22 = unbox.int v1
+  v23 = imod.floor v21, v22
+  v24 = box.int v23
+  v25 = const true
+  jump b8(v24, v25)
 b7:
-  v20 = const s0
-  call.runtime zero_division(v20)
-  unreachable
-b8:
-  v21 = const 1
-  v22 = retag v4
-  v23 = iand v22, v21
-  v24 = retag v1
-  v25 = iand v24, v23
-  v26 = const 0
-  v27 = icmp.ne v25, v26
-  br v27, b9, b10
+  v26 = call.runtime int_mod(v4, v1)
+  v27 = const 1
+  v28 = retag v26
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b8(v26, v31)
+b8(v19: Tagged, v20: I8):
+  v32 = const 1
+  v33 = retag v32 fixnum
+  v34 = retag v19
+  v35 = retag v33
+  v36 = icmp.eq v34, v35
+  br v36, b9, b10
 b9:
-  v30 = unbox.int v4
-  v31 = unbox.int v1
-  v32 = imod.floor v30, v31
-  v33 = box.int v32
-  v34 = const true
-  jump b11(v33, v34)
+  v37 = const 1
+  v38 = retag v4
+  v39 = iand v38, v37
+  v40 = retag v0
+  v41 = iand v40, v39
+  v42 = const 0
+  v43 = icmp.ne v41, v42
+  br v43, b11, b12
 b10:
-  v35 = call.runtime int_mod(v4, v1)
-  v36 = const 1
-  v37 = retag v35
-  v38 = iand v37, v36
-  v39 = const 0
-  v40 = icmp.ne v38, v39
-  jump b11(v35, v40)
-b11(v28: Tagged, v29: I8):
-  v41 = const 1
-  v42 = retag v41 fixnum
-  v43 = const 1
-  v44 = retag v42
-  v45 = iand v44, v43
-  v46 = const 0
-  v47 = icmp.ne v45, v46
-  v48 = const false
-  v49 = select v47, v29, v48
-  br v49, b12, b13
+  jump b14(v36)
+b11:
+  v45 = retag v4
+  v46 = retag v0
+  v47 = icmp.sge v45, v46
+  jump b22
 b12:
-  v51 = retag v28
-  v52 = retag v42
-  v53 = icmp.eq v51, v52
-  jump b14(v53)
+  v48 = call.runtime int_cmp(v4, v0)
+  v49 = const 0
+  v50 = icmp.sge v48, v49
+  jump b23
 b13:
-  v54 = call.runtime int_eq(v28, v42)
-  jump b14(v54)
-b14(v50: I8):
-  br v50, b15, b16
+  unreachable
+b14(v51: I8):
+  br v51, b15, b16
 b15:
-  v55 = const 1
-  v56 = retag v4
-  v57 = iand v56, v55
-  v58 = retag v0
-  v59 = iand v58, v57
-  v60 = const 0
-  v61 = icmp.ne v59, v60
-  br v61, b17, b18
-b16:
-  jump b20(v50)
-b17:
-  v63 = retag v4
-  v64 = retag v0
-  v65 = icmp.sge v63, v64
-  jump b30
-b18:
-  v66 = call.runtime int_cmp(v4, v0)
-  v67 = const 0
-  v68 = icmp.sge v66, v67
-  jump b31
-b19:
-  unreachable
-b20(v69: I8):
-  br v69, b21, b22
-b21:
   ret v4
-b22:
+b16:
+  jump b18
+b17:
+  unreachable
+b18:
+  v52 = const 3
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = retag v4
+  v56 = iand v55, v54
+  v57 = retag v53
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  br v60, b19, b20
+b19:
+  v63 = retag v4
+  v64 = retag v53
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = iadd.ovf v63, v66 else b20
+  v68 = retag v67
+  v69 = const true
   jump b24
+b20:
+  v70 = call.runtime int_add(v4, v53)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b25
+b21:
+  unreachable
+b22:
+  jump b14(v47)
 b23:
-  unreachable
+  jump b14(v50)
 b24:
-  v70 = const 3
-  v71 = retag v70 fixnum
-  v72 = const 1
-  v73 = retag v4
-  v74 = iand v73, v72
-  v75 = retag v71
-  v76 = iand v75, v74
-  v77 = const 0
-  v78 = icmp.ne v76, v77
-  br v78, b25, b26
+  jump b1(v68)
 b25:
-  v81 = retag v4
-  v82 = retag v71
-  v83 = const 1
-  v84 = ixor v82, v83
-  v85 = iadd.ovf v81, v84 else b26
-  v86 = retag v85
-  v87 = const true
-  jump b32
-b26:
-  v88 = call.runtime int_add(v4, v71)
-  v89 = const 1
-  v90 = retag v88
-  v91 = iand v90, v89
-  v92 = const 0
-  v93 = icmp.ne v91, v92
-  jump b33
-b27:
-  unreachable
-b28:
-  br v18, b7, b8
-b29:
-  br v19, b7, b8
-b30:
-  jump b20(v65)
-b31:
-  jump b20(v68)
-b32:
-  jump b1(v86)
-b33:
-  jump b1(v88)
+  jump b1(v70)
 s0: tests/programs/returns.rb:14 Integer#% < tests/programs/returns.rb:14 Object#first_multiple
 }
 fn clamp {

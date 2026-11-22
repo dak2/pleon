@@ -481,90 +481,54 @@ fn choose_pet {
 b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
-  v3 = const 1
-  v4 = retag v0
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
 b1:
-  v11 = retag v0
-  v12 = retag v2
-  v13 = icmp.eq v11, v12
-  jump b13
-b2:
-  v14 = call.runtime int_eq(v0, v2)
-  jump b14
-b3:
-  unreachable
-b4:
-  v15 = const "tama"
-  v16 = call.runtime str_lit(v15)
-  v17 = const 24
-  v18 = const 117
-  v19 = const class [0]
-  v20 = call.runtime alloc(v17, v18, v19)
+  v6 = const "tama"
+  v7 = call.runtime str_lit(v6)
+  v8 = const 24
+  v9 = const 117
+  v10 = const class [0]
+  v11 = call.runtime alloc(v8, v9, v10)
   site.set s0
-  call f2(v20, v16)
-  v21 = box.ptr v20
-  jump b12(v21)
-b5:
-  v22 = const 3
-  v23 = retag v22 fixnum
-  v24 = const 1
-  v25 = retag v0
-  v26 = iand v25, v24
-  v27 = retag v23
-  v28 = iand v27, v26
-  v29 = const 0
-  v30 = icmp.ne v28, v29
-  br v30, b6, b7
-b6:
-  v32 = retag v0
-  v33 = retag v23
-  v34 = icmp.eq v32, v33
-  jump b15
-b7:
-  v35 = call.runtime int_eq(v0, v23)
-  jump b16
-b8:
-  unreachable
-b9:
-  v36 = const "pochi"
-  v37 = call.runtime str_lit(v36)
-  v38 = const 24
-  v39 = const 118
-  v40 = const class [0]
-  v41 = call.runtime alloc(v38, v39, v40)
+  call f2(v11, v7)
+  v12 = box.ptr v11
+  jump b6(v12)
+b2:
+  v13 = const 3
+  v14 = retag v13 fixnum
+  v15 = retag v0
+  v16 = retag v14
+  v17 = icmp.eq v15, v16
+  br v17, b3, b4
+b3:
+  v18 = const "pochi"
+  v19 = call.runtime str_lit(v18)
+  v20 = const 24
+  v21 = const 118
+  v22 = const class [0]
+  v23 = call.runtime alloc(v20, v21, v22)
   site.set s1
-  call f6(v41, v37)
-  v42 = box.ptr v41
-  jump b11(v42)
-b10:
-  v43 = const "koro"
-  v44 = call.runtime str_lit(v43)
-  v45 = const 24
-  v46 = const 119
-  v47 = const class [0]
-  v48 = call.runtime alloc(v45, v46, v47)
+  call f6(v23, v19)
+  v24 = box.ptr v23
+  jump b5(v24)
+b4:
+  v25 = const "koro"
+  v26 = call.runtime str_lit(v25)
+  v27 = const 24
+  v28 = const 119
+  v29 = const class [0]
+  v30 = call.runtime alloc(v27, v28, v29)
   site.set s2
-  call f6(v48, v44)
-  v49 = box.ptr v48
-  jump b11(v49)
-b11(v50: Tagged):
-  jump b12(v50)
-b12(v51: Tagged):
-  ret v51
-b13:
-  br v13, b4, b5
-b14:
-  br v14, b4, b5
-b15:
-  br v34, b9, b10
-b16:
-  br v35, b9, b10
+  call f6(v30, v26)
+  v31 = box.ptr v30
+  jump b5(v31)
+b5(v32: Tagged):
+  jump b6(v32)
+b6(v33: Tagged):
+  ret v33
 s0: tests/programs/union_calls.rb:47 Object#choose_pet
 s1: tests/programs/union_calls.rb:49 Object#choose_pet
 s2: tests/programs/union_calls.rb:51 Object#choose_pet
@@ -699,42 +663,24 @@ fn small {
 b0(v0: Tagged):
   v1 = const 1
   v2 = retag v1 fixnum
-  v3 = const 1
-  v4 = retag v0
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
 b1:
-  v11 = retag v0
-  v12 = retag v2
-  v13 = icmp.eq v11, v12
-  jump b7
+  v6 = const 16
+  v7 = const 121
+  v8 = const class []
+  v9 = call.runtime alloc(v6, v7, v8)
+  v10 = box.ptr v9
+  jump b3(v10)
 b2:
-  v14 = call.runtime int_eq(v0, v2)
-  jump b8
-b3:
-  unreachable
-b4:
-  v15 = const 16
-  v16 = const 121
-  v17 = const class []
-  v18 = call.runtime alloc(v15, v16, v17)
-  v19 = box.ptr v18
-  jump b6(v19)
-b5:
-  v20 = const 16
-  v21 = const 122
-  v22 = const class []
-  v23 = call.runtime alloc(v20, v21, v22)
-  v24 = box.ptr v23
-  jump b6(v24)
-b6(v25: Tagged):
-  ret v25
-b7:
-  br v13, b4, b5
-b8:
-  br v14, b4, b5
+  v11 = const 16
+  v12 = const 122
+  v13 = const class []
+  v14 = call.runtime alloc(v11, v12, v13)
+  v15 = box.ptr v14
+  jump b3(v15)
+b3(v16: Tagged):
+  ret v16
 }

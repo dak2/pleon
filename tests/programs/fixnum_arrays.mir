@@ -110,12 +110,12 @@ b7:
   v70 = retag v61
   v71 = retag v58
   v72 = icmp.slt v70, v71
-  jump b48
+  jump b45
 b8:
   v73 = call.runtime int_cmp(v61, v58)
   v74 = const 0
   v75 = icmp.slt v73, v74
-  jump b49
+  jump b46
 b9:
   unreachable
 b10:
@@ -125,13 +125,13 @@ b10:
   v79 = retag v78 fixnum
   jump b12(v79)
 b11:
-  v221 = const 15
-  v222 = retag v221 fixnum
-  v223 = const 7
-  v224 = array.len v51
-  v225 = const 0
-  v226 = icmp.slt v223, v225
-  jump b41
+  v212 = const 15
+  v213 = retag v212 fixnum
+  v214 = const 7
+  v215 = array.len v51
+  v216 = const 0
+  v217 = icmp.slt v214, v216
+  jump b38
 b12(v80: Tagged):
   v81 = const 1
   v82 = retag v80
@@ -145,12 +145,12 @@ b13:
   v89 = retag v80
   v90 = retag v77
   v91 = icmp.slt v89, v90
-  jump b50
+  jump b47
 b14:
   v92 = call.runtime int_cmp(v80, v77)
   v93 = const 0
   v94 = icmp.slt v92, v93
-  jump b51
+  jump b48
 b15:
   unreachable
 b16:
@@ -161,16 +161,16 @@ b16:
   v99 = icmp.ne v97, v98
   jump b18
 b17:
-  v197 = const 3
-  v198 = retag v197 fixnum
-  v199 = const 1
-  v200 = retag v61
-  v201 = iand v200, v199
-  v202 = retag v198
-  v203 = iand v202, v201
-  v204 = const 0
-  v205 = icmp.ne v203, v204
-  jump b37
+  v188 = const 3
+  v189 = retag v188 fixnum
+  v190 = const 1
+  v191 = retag v61
+  v192 = iand v191, v190
+  v193 = retag v189
+  v194 = iand v193, v192
+  v195 = const 0
+  v196 = icmp.ne v194, v195
+  jump b34
 b18:
   v101 = retag v61
   v102 = const 1
@@ -198,172 +198,154 @@ b22:
   v115 = retag v114 fixnum
   v116 = const 1
   v117 = retag v116 fixnum
-  v118 = const 1
-  v119 = retag v115
-  v120 = iand v119, v118
-  v121 = retag v117
-  v122 = iand v121, v120
-  v123 = const 0
-  v124 = icmp.ne v122, v123
-  jump b23
+  v118 = retag v115
+  v119 = retag v117
+  v120 = icmp.eq v118, v119
+  jump b24
 b23:
-  v126 = retag v115
-  v127 = retag v117
-  v128 = icmp.eq v126, v127
-  jump b52
+  v121 = const s14
+  call.runtime zero_division(v121)
+  unreachable
 b24:
-  v129 = call.runtime int_eq(v115, v117)
-  jump b53
+  v122 = const 1
+  v123 = retag v80
+  v124 = iand v123, v122
+  v125 = retag v115
+  v126 = iand v125, v124
+  v127 = const 0
+  v128 = icmp.ne v126, v127
+  jump b25
 b25:
-  unreachable
+  v131 = unbox.int v80
+  v132 = unbox.int v115
+  v133 = imod.floor v131, v132 plain
+  v134 = box.int v133 fixnum
+  v135 = const true
+  jump b27(v134, v135)
 b26:
-  v130 = const s14
-  call.runtime zero_division(v130)
-  unreachable
-b27:
-  v131 = const 1
-  v132 = retag v80
-  v133 = iand v132, v131
-  v134 = retag v115
-  v135 = iand v134, v133
-  v136 = const 0
-  v137 = icmp.ne v135, v136
-  jump b28
+  v136 = call.runtime int_mod(v80, v115)
+  v137 = const 1
+  v138 = retag v136
+  v139 = iand v138, v137
+  v140 = const 0
+  v141 = icmp.ne v139, v140
+  jump b27(v136, v141)
+b27(v129: Tagged, v130: I8):
+  v142 = const 1
+  v143 = retag v109
+  v144 = iand v143, v142
+  v145 = const 0
+  v146 = icmp.ne v144, v145
+  v147 = const false
+  v148 = select v146, v130, v147
+  br v148, b28, b29
 b28:
-  v140 = unbox.int v80
-  v141 = unbox.int v115
-  v142 = imod.floor v140, v141 plain
-  v143 = box.int v142 fixnum
-  v144 = const true
-  jump b30(v143, v144)
+  v151 = retag v109
+  v152 = retag v129
+  v153 = const 1
+  v154 = ixor v152, v153
+  v155 = iadd.ovf v151, v154 else b29
+  v156 = retag v155
+  v157 = const true
+  jump b30(v156, v157)
 b29:
-  v145 = call.runtime int_mod(v80, v115)
-  v146 = const 1
-  v147 = retag v145
-  v148 = iand v147, v146
-  v149 = const 0
-  v150 = icmp.ne v148, v149
-  jump b30(v145, v150)
-b30(v138: Tagged, v139: I8):
-  v151 = const 1
-  v152 = retag v109
-  v153 = iand v152, v151
-  v154 = const 0
-  v155 = icmp.ne v153, v154
-  v156 = const false
-  v157 = select v155, v139, v156
-  br v157, b31, b32
-b31:
-  v160 = retag v109
-  v161 = retag v138
-  v162 = const 1
-  v163 = ixor v161, v162
-  v164 = iadd.ovf v160, v163 else b32
-  v165 = retag v164
-  v166 = const true
-  jump b33(v165, v166)
-b32:
-  v167 = call.runtime int_add(v109, v138)
-  v168 = const 1
-  v169 = retag v167
+  v158 = call.runtime int_add(v109, v129)
+  v159 = const 1
+  v160 = retag v158
+  v161 = iand v160, v159
+  v162 = const 0
+  v163 = icmp.ne v161, v162
+  jump b30(v158, v163)
+b30(v149: Tagged, v150: I8):
+  array.set v51, v108, v149
+  v164 = const 3
+  v165 = retag v164 fixnum
+  v166 = const 1
+  v167 = retag v80
+  v168 = iand v167, v166
+  v169 = retag v165
   v170 = iand v169, v168
   v171 = const 0
   v172 = icmp.ne v170, v171
-  jump b33(v167, v172)
-b33(v158: Tagged, v159: I8):
-  array.set v51, v108, v158
-  v173 = const 3
-  v174 = retag v173 fixnum
-  v175 = const 1
-  v176 = retag v80
-  v177 = iand v176, v175
-  v178 = retag v174
-  v179 = iand v178, v177
-  v180 = const 0
-  v181 = icmp.ne v179, v180
-  jump b34
+  jump b31
+b31:
+  v175 = retag v80
+  v176 = retag v165
+  v177 = const 1
+  v178 = ixor v176, v177
+  v179 = iadd.nsw v175, v178 nuw
+  v180 = retag v179 fixnum
+  v181 = const true
+  jump b49
+b32:
+  v182 = call.runtime int_add(v80, v165)
+  v183 = const 1
+  v184 = retag v182
+  v185 = iand v184, v183
+  v186 = const 0
+  v187 = icmp.ne v185, v186
+  jump b50
+b33:
+  unreachable
 b34:
-  v184 = retag v80
-  v185 = retag v174
-  v186 = const 1
-  v187 = ixor v185, v186
-  v188 = iadd.nsw v184, v187 nuw
-  v189 = retag v188 fixnum
-  v190 = const true
-  jump b54
+  v199 = retag v61
+  v200 = retag v189
+  v201 = const 1
+  v202 = ixor v200, v201
+  v203 = iadd.nsw v199, v202 nuw
+  v204 = retag v203 fixnum
+  v205 = const true
+  jump b51
 b35:
-  v191 = call.runtime int_add(v80, v174)
-  v192 = const 1
-  v193 = retag v191
-  v194 = iand v193, v192
-  v195 = const 0
-  v196 = icmp.ne v194, v195
-  jump b55
+  v206 = call.runtime int_add(v61, v189)
+  v207 = const 1
+  v208 = retag v206
+  v209 = iand v208, v207
+  v210 = const 0
+  v211 = icmp.ne v209, v210
+  jump b52
 b36:
   unreachable
 b37:
-  v208 = retag v61
-  v209 = retag v198
-  v210 = const 1
-  v211 = ixor v209, v210
-  v212 = iadd.nsw v208, v211 nuw
-  v213 = retag v212 fixnum
-  v214 = const true
-  jump b56
+  v218 = iadd.nsw v214, v215
+  jump b39(v218)
 b38:
-  v215 = call.runtime int_add(v61, v198)
-  v216 = const 1
-  v217 = retag v215
-  v218 = iand v217, v216
-  v219 = const 0
-  v220 = icmp.ne v218, v219
-  jump b57
-b39:
-  unreachable
+  jump b39(v214)
+b39(v219: I64):
+  v220 = icmp.ult v219, v215
+  br v220, b40, b41
 b40:
-  v227 = iadd.nsw v223, v224
-  jump b42(v227)
+  v221 = array.get v51, v219 present
+  v222 = is.hole v221
+  jump b43
 b41:
-  jump b42(v223)
-b42(v228: I64):
-  v229 = icmp.ult v228, v224
-  br v229, b43, b44
+  v224 = const nil
+  jump b44(v224)
+b42:
+  v223 = const nil
+  jump b44(v223)
 b43:
-  v230 = array.get v51, v228 present
-  v231 = is.hole v230
-  jump b46
-b44:
-  v233 = const nil
-  jump b47(v233)
-b45:
-  v232 = const nil
-  jump b47(v232)
-b46:
-  jump b47(v230)
-b47(v234: Tagged):
-  v235 = call.runtime inspect_tagged(v234)
-  call.runtime puts_str(v235)
+  jump b44(v221)
+b44(v225: Tagged):
+  v226 = call.runtime inspect_tagged(v225)
+  call.runtime puts_str(v226)
   ret
-b48:
+b45:
   br v72, b10, b11
-b49:
+b46:
   br v75, b10, b11
-b50:
+b47:
   br v91, b16, b17
-b51:
+b48:
   br v94, b16, b17
+b49:
+  jump b12(v180)
+b50:
+  jump b12(v182)
+b51:
+  jump b6(v204)
 b52:
-  jump b27
-b53:
-  jump b27
-b54:
-  jump b12(v189)
-b55:
-  jump b12(v191)
-b56:
-  jump b6(v213)
-b57:
-  jump b6(v215)
+  jump b6(v206)
 s0: tests/programs/fixnum_arrays.rb:37 <main>
 s1: tests/programs/fixnum_arrays.rb:38 <main>
 s2: tests/programs/fixnum_arrays.rb:39 <main>
@@ -682,170 +664,152 @@ b16:
   v45 = retag v36
   v46 = retag v0
   v47 = icmp.slt v45, v46
-  v156 = const true
-  jump b18(v47, v156)
+  v147 = const true
+  jump b18(v47, v147)
 b17:
   v48 = call.runtime int_cmp(v36, v0)
   v49 = const 0
   v50 = icmp.slt v48, v49
-  v157 = const false
-  jump b18(v50, v157)
-b18(v44: I8, v155: I8):
+  v148 = const false
+  jump b18(v50, v148)
+b18(v44: I8, v146: I8):
   br v44, b19, b20
 b19:
   v51 = const 7
   v52 = retag v51 fixnum
   v53 = const 1
   v54 = retag v53 fixnum
-  v55 = const 1
-  v56 = retag v52
-  v57 = iand v56, v55
-  v58 = retag v54
-  v59 = iand v58, v57
-  v60 = const 0
-  v61 = icmp.ne v59, v60
-  jump b21
+  v55 = retag v52
+  v56 = retag v54
+  v57 = icmp.eq v55, v56
+  jump b22
 b20:
   ret v35
 b21:
-  v63 = retag v52
-  v64 = retag v54
-  v65 = icmp.eq v63, v64
-  jump b43
+  v58 = const s2
+  call.runtime zero_division(v58)
+  unreachable
 b22:
-  v66 = call.runtime int_eq(v52, v54)
-  jump b44
+  v59 = const 1
+  v60 = retag v36
+  v61 = iand v60, v59
+  v62 = retag v52
+  v63 = iand v62, v61
+  v64 = const 0
+  v65 = icmp.ne v63, v64
+  br v65, b23, b24
 b23:
-  unreachable
+  v68 = unbox.int v36
+  v69 = unbox.int v52
+  v70 = imod.floor v68, v69 below
+  v71 = box.int v70 fixnum
+  v72 = const true
+  jump b25(v71, v72)
 b24:
-  v67 = const s2
-  call.runtime zero_division(v67)
-  unreachable
-b25:
-  v68 = const 1
-  v69 = retag v36
-  v70 = iand v69, v68
-  v71 = retag v52
-  v72 = iand v71, v70
-  v73 = const 0
-  v74 = icmp.ne v72, v73
-  br v74, b26, b27
+  v73 = call.runtime int_mod(v36, v52)
+  v74 = const 1
+  v75 = retag v73
+  v76 = iand v75, v74
+  v77 = const 0
+  v78 = icmp.ne v76, v77
+  jump b25(v73, v78)
+b25(v66: Tagged, v67: I8):
+  br v67, b26, b27
 b26:
-  v77 = unbox.int v36
-  v78 = unbox.int v52
-  v79 = imod.floor v77, v78 below
-  v80 = box.int v79 fixnum
-  v81 = const true
-  jump b28(v80, v81)
+  v80 = retag v66
+  v81 = const 1
+  v82 = isar v80, v81
+  jump b28(v82)
 b27:
-  v82 = call.runtime int_mod(v36, v52)
-  v83 = const 1
-  v84 = retag v82
-  v85 = iand v84, v83
-  v86 = const 0
-  v87 = icmp.ne v85, v86
-  jump b28(v82, v87)
-b28(v75: Tagged, v76: I8):
-  br v76, b29, b30
-b29:
-  v89 = retag v75
-  v90 = const 1
-  v91 = isar v89, v90
-  jump b31(v91)
+  v83 = const s3
+  v84 = call.runtime int_to_long(v66, v83)
+  jump b28(v84)
+b28(v79: I64):
+  v85 = array.len v10
+  v86 = icmp.ult v79, v85
+  br v86, b29(v79), b30
+b29(v87: I64):
+  v95 = array.get v10, v87
+  v96 = is.hole v95
+  br v96, b32, b33
 b30:
-  v92 = const s3
-  v93 = call.runtime int_to_long(v75, v92)
-  jump b31(v93)
-b31(v88: I64):
-  v94 = array.len v10
-  v95 = icmp.ult v88, v94
-  br v95, b32(v88), b33
-b32(v96: I64):
-  v104 = array.get v10, v96
-  v105 = is.hole v104
-  br v105, b35, b36
+  v88 = const 0
+  v89 = isub.wrap v88, v85
+  v90 = isub.wrap v79, v89
+  v91 = icmp.ult v90, v85
+  br v91, b29(v90), b31
+b31:
+  v92 = const 12
+  v93 = const "nil can't be coerced into Integer"
+  v94 = const s4
+  call.runtime raise_kind(v92, v93, v94)
+  unreachable
+b32:
+  v97 = const 12
+  v98 = const "nil can't be coerced into Integer"
+  v99 = const s4
+  call.runtime raise_kind(v97, v98, v99)
+  unreachable
 b33:
-  v97 = const 0
-  v98 = isub.wrap v97, v94
-  v99 = isub.wrap v88, v98
-  v100 = icmp.ult v99, v94
-  br v100, b32(v99), b34
+  v100 = const 1
+  v101 = retag v35
+  v102 = iand v101, v100
+  v103 = retag v95
+  v104 = iand v103, v102
+  v105 = const 0
+  v106 = icmp.ne v104, v105
+  br v106, b34, b35
 b34:
-  v101 = const 12
-  v102 = const "nil can't be coerced into Integer"
-  v103 = const s4
-  call.runtime raise_kind(v101, v102, v103)
-  unreachable
+  v109 = retag v35
+  v110 = retag v95
+  v111 = const 1
+  v112 = ixor v110, v111
+  v113 = iadd.ovf v109, v112 else b35
+  v114 = retag v113
+  v115 = const true
+  jump b36(v114, v115)
 b35:
-  v106 = const 12
-  v107 = const "nil can't be coerced into Integer"
-  v108 = const s4
-  call.runtime raise_kind(v106, v107, v108)
-  unreachable
-b36:
-  v109 = const 1
-  v110 = retag v35
-  v111 = iand v110, v109
-  v112 = retag v104
-  v113 = iand v112, v111
-  v114 = const 0
-  v115 = icmp.ne v113, v114
-  br v115, b37, b38
-b37:
-  v118 = retag v35
-  v119 = retag v104
-  v120 = const 1
-  v121 = ixor v119, v120
-  v122 = iadd.ovf v118, v121 else b38
-  v123 = retag v122
-  v124 = const true
-  jump b39(v123, v124)
-b38:
-  v125 = call.runtime int_add(v35, v104)
-  v126 = const 1
-  v127 = retag v125
+  v116 = call.runtime int_add(v35, v95)
+  v117 = const 1
+  v118 = retag v116
+  v119 = iand v118, v117
+  v120 = const 0
+  v121 = icmp.ne v119, v120
+  jump b36(v116, v121)
+b36(v107: Tagged, v108: I8):
+  v122 = const 3
+  v123 = retag v122 fixnum
+  v124 = const 1
+  v125 = retag v36
+  v126 = iand v125, v124
+  v127 = retag v123
   v128 = iand v127, v126
   v129 = const 0
   v130 = icmp.ne v128, v129
-  jump b39(v125, v130)
-b39(v116: Tagged, v117: I8):
-  v131 = const 3
-  v132 = retag v131 fixnum
-  v133 = const 1
-  v134 = retag v36
-  v135 = iand v134, v133
-  v136 = retag v132
-  v137 = iand v136, v135
-  v138 = const 0
-  v139 = icmp.ne v137, v138
-  br v155, b40, b41
-b40:
-  v142 = retag v36
-  v143 = retag v132
-  v144 = const 1
-  v145 = ixor v143, v144
-  v146 = iadd.nsw v142, v145
-  v147 = retag v146
-  v148 = const true
-  jump b45
-b41:
-  v149 = call.runtime int_add(v36, v132)
-  v150 = const 1
-  v151 = retag v149
-  v152 = iand v151, v150
-  v153 = const 0
-  v154 = icmp.ne v152, v153
-  jump b46
-b42:
+  br v146, b37, b38
+b37:
+  v133 = retag v36
+  v134 = retag v123
+  v135 = const 1
+  v136 = ixor v134, v135
+  v137 = iadd.nsw v133, v136
+  v138 = retag v137
+  v139 = const true
+  jump b40
+b38:
+  v140 = call.runtime int_add(v36, v123)
+  v141 = const 1
+  v142 = retag v140
+  v143 = iand v142, v141
+  v144 = const 0
+  v145 = icmp.ne v143, v144
+  jump b41
+b39:
   unreachable
-b43:
-  jump b25
-b44:
-  jump b25
-b45:
-  jump b15(v116, v147)
-b46:
-  jump b15(v116, v149)
+b40:
+  jump b15(v107, v138)
+b41:
+  jump b15(v107, v140)
 s0: tests/programs/fixnum_arrays.rb:16 Array#initialize < tests/programs/fixnum_arrays.rb:16 Array.new < tests/programs/fixnum_arrays.rb:16 Object#fa_mixed (highlighted)
 s1: tests/programs/fixnum_arrays.rb:17 Object#fa_mixed
 s2: tests/programs/fixnum_arrays.rb:21 Integer#% < tests/programs/fixnum_arrays.rb:21 Object#fa_mixed
@@ -1111,170 +1075,152 @@ b2:
   v24 = retag v15
   v25 = retag v0
   v26 = icmp.slt v24, v25
-  v135 = const true
-  jump b4(v26, v135)
+  v126 = const true
+  jump b4(v26, v126)
 b3:
   v27 = call.runtime int_cmp(v15, v0)
   v28 = const 0
   v29 = icmp.slt v27, v28
-  v136 = const false
-  jump b4(v29, v136)
-b4(v23: I8, v134: I8):
+  v127 = const false
+  jump b4(v29, v127)
+b4(v23: I8, v125: I8):
   br v23, b5, b6
 b5:
   v30 = const 7
   v31 = retag v30 fixnum
   v32 = const 1
   v33 = retag v32 fixnum
-  v34 = const 1
-  v35 = retag v31
-  v36 = iand v35, v34
-  v37 = retag v33
-  v38 = iand v37, v36
-  v39 = const 0
-  v40 = icmp.ne v38, v39
-  jump b7
+  v34 = retag v31
+  v35 = retag v33
+  v36 = icmp.eq v34, v35
+  jump b8
 b6:
   ret v14
 b7:
-  v42 = retag v31
-  v43 = retag v33
-  v44 = icmp.eq v42, v43
-  jump b29
+  v37 = const s0
+  call.runtime zero_division(v37)
+  unreachable
 b8:
-  v45 = call.runtime int_eq(v31, v33)
-  jump b30
+  v38 = const 1
+  v39 = retag v15
+  v40 = iand v39, v38
+  v41 = retag v31
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  br v44, b9, b10
 b9:
-  unreachable
+  v47 = unbox.int v15
+  v48 = unbox.int v31
+  v49 = imod.floor v47, v48 below
+  v50 = box.int v49 fixnum
+  v51 = const true
+  jump b11(v50, v51)
 b10:
-  v46 = const s0
-  call.runtime zero_division(v46)
-  unreachable
-b11:
-  v47 = const 1
-  v48 = retag v15
-  v49 = iand v48, v47
-  v50 = retag v31
-  v51 = iand v50, v49
-  v52 = const 0
-  v53 = icmp.ne v51, v52
-  br v53, b12, b13
+  v52 = call.runtime int_mod(v15, v31)
+  v53 = const 1
+  v54 = retag v52
+  v55 = iand v54, v53
+  v56 = const 0
+  v57 = icmp.ne v55, v56
+  jump b11(v52, v57)
+b11(v45: Tagged, v46: I8):
+  br v46, b12, b13
 b12:
-  v56 = unbox.int v15
-  v57 = unbox.int v31
-  v58 = imod.floor v56, v57 below
-  v59 = box.int v58 fixnum
-  v60 = const true
-  jump b14(v59, v60)
+  v59 = retag v45
+  v60 = const 1
+  v61 = isar v59, v60
+  jump b14(v61)
 b13:
-  v61 = call.runtime int_mod(v15, v31)
-  v62 = const 1
-  v63 = retag v61
-  v64 = iand v63, v62
-  v65 = const 0
-  v66 = icmp.ne v64, v65
-  jump b14(v61, v66)
-b14(v54: Tagged, v55: I8):
-  br v55, b15, b16
-b15:
-  v68 = retag v54
-  v69 = const 1
-  v70 = isar v68, v69
-  jump b17(v70)
+  v62 = const s1
+  v63 = call.runtime int_to_long(v45, v62)
+  jump b14(v63)
+b14(v58: I64):
+  v64 = array.len v9
+  v65 = icmp.ult v58, v64
+  br v65, b15(v58), b16
+b15(v66: I64):
+  v74 = array.get v9, v66 fixnum present
+  v75 = is.hole v74
+  jump b19
 b16:
-  v71 = const s1
-  v72 = call.runtime int_to_long(v54, v71)
-  jump b17(v72)
-b17(v67: I64):
-  v73 = array.len v9
-  v74 = icmp.ult v67, v73
-  br v74, b18(v67), b19
-b18(v75: I64):
-  v83 = array.get v9, v75 fixnum present
-  v84 = is.hole v83
-  jump b22
+  v67 = const 0
+  v68 = isub.wrap v67, v64
+  v69 = isub.wrap v58, v68
+  v70 = icmp.ult v69, v64
+  br v70, b15(v69), b17
+b17:
+  v71 = const 12
+  v72 = const "nil can't be coerced into Integer"
+  v73 = const s2
+  call.runtime raise_kind(v71, v72, v73)
+  unreachable
+b18:
+  v76 = const 12
+  v77 = const "nil can't be coerced into Integer"
+  v78 = const s2
+  call.runtime raise_kind(v76, v77, v78)
+  unreachable
 b19:
-  v76 = const 0
-  v77 = isub.wrap v76, v73
-  v78 = isub.wrap v67, v77
-  v79 = icmp.ult v78, v73
-  br v79, b18(v78), b20
+  v79 = const 1
+  v80 = retag v14
+  v81 = iand v80, v79
+  v82 = retag v74
+  v83 = iand v81, v81
+  v84 = const 0
+  v85 = icmp.ne v83, v84
+  br v85, b20, b21
 b20:
-  v80 = const 12
-  v81 = const "nil can't be coerced into Integer"
-  v82 = const s2
-  call.runtime raise_kind(v80, v81, v82)
-  unreachable
+  v88 = retag v14
+  v89 = retag v74
+  v90 = const 1
+  v91 = ixor v89, v90
+  v92 = iadd.ovf v88, v91 else b21
+  v93 = retag v92
+  v94 = const true
+  jump b22(v93, v94)
 b21:
-  v85 = const 12
-  v86 = const "nil can't be coerced into Integer"
-  v87 = const s2
-  call.runtime raise_kind(v85, v86, v87)
-  unreachable
-b22:
-  v88 = const 1
-  v89 = retag v14
-  v90 = iand v89, v88
-  v91 = retag v83
-  v92 = iand v90, v90
-  v93 = const 0
-  v94 = icmp.ne v92, v93
-  br v94, b23, b24
-b23:
-  v97 = retag v14
-  v98 = retag v83
-  v99 = const 1
-  v100 = ixor v98, v99
-  v101 = iadd.ovf v97, v100 else b24
-  v102 = retag v101
-  v103 = const true
-  jump b25(v102, v103)
-b24:
-  v104 = call.runtime int_add(v14, v83)
-  v105 = const 1
-  v106 = retag v104
+  v95 = call.runtime int_add(v14, v74)
+  v96 = const 1
+  v97 = retag v95
+  v98 = iand v97, v96
+  v99 = const 0
+  v100 = icmp.ne v98, v99
+  jump b22(v95, v100)
+b22(v86: Tagged, v87: I8):
+  v101 = const 3
+  v102 = retag v101 fixnum
+  v103 = const 1
+  v104 = retag v15
+  v105 = iand v104, v103
+  v106 = retag v102
   v107 = iand v106, v105
   v108 = const 0
   v109 = icmp.ne v107, v108
-  jump b25(v104, v109)
-b25(v95: Tagged, v96: I8):
-  v110 = const 3
-  v111 = retag v110 fixnum
-  v112 = const 1
-  v113 = retag v15
-  v114 = iand v113, v112
-  v115 = retag v111
-  v116 = iand v115, v114
-  v117 = const 0
-  v118 = icmp.ne v116, v117
-  br v134, b26, b27
-b26:
-  v121 = retag v15
-  v122 = retag v111
-  v123 = const 1
-  v124 = ixor v122, v123
-  v125 = iadd.nsw v121, v124
-  v126 = retag v125
-  v127 = const true
-  jump b31
-b27:
-  v128 = call.runtime int_add(v15, v111)
-  v129 = const 1
-  v130 = retag v128
-  v131 = iand v130, v129
-  v132 = const 0
-  v133 = icmp.ne v131, v132
-  jump b32
-b28:
+  br v125, b23, b24
+b23:
+  v112 = retag v15
+  v113 = retag v102
+  v114 = const 1
+  v115 = ixor v113, v114
+  v116 = iadd.nsw v112, v115
+  v117 = retag v116
+  v118 = const true
+  jump b26
+b24:
+  v119 = call.runtime int_add(v15, v102)
+  v120 = const 1
+  v121 = retag v119
+  v122 = iand v121, v120
+  v123 = const 0
+  v124 = icmp.ne v122, v123
+  jump b27
+b25:
   unreachable
-b29:
-  jump b11
-b30:
-  jump b11
-b31:
-  jump b1(v95, v126)
-b32:
-  jump b1(v95, v128)
+b26:
+  jump b1(v86, v117)
+b27:
+  jump b1(v86, v119)
 s0: tests/programs/fixnum_arrays.rb:47 Integer#% < tests/programs/fixnum_arrays.rb:47 Object#fa_const
 s1: tests/programs/fixnum_arrays.rb:47 Array#[] < tests/programs/fixnum_arrays.rb:47 Object#fa_const
 s2: tests/programs/fixnum_arrays.rb:47 Object#fa_const
@@ -1355,170 +1301,152 @@ b2:
   v25 = retag v16
   v26 = retag v0
   v27 = icmp.slt v25, v26
-  v136 = const true
-  jump b4(v27, v136)
+  v127 = const true
+  jump b4(v27, v127)
 b3:
   v28 = call.runtime int_cmp(v16, v0)
   v29 = const 0
   v30 = icmp.slt v28, v29
-  v137 = const false
-  jump b4(v30, v137)
-b4(v24: I8, v135: I8):
+  v128 = const false
+  jump b4(v30, v128)
+b4(v24: I8, v126: I8):
   br v24, b5, b6
 b5:
   v31 = const 7
   v32 = retag v31 fixnum
   v33 = const 1
   v34 = retag v33 fixnum
-  v35 = const 1
-  v36 = retag v32
-  v37 = iand v36, v35
-  v38 = retag v34
-  v39 = iand v38, v37
-  v40 = const 0
-  v41 = icmp.ne v39, v40
-  jump b7
+  v35 = retag v32
+  v36 = retag v34
+  v37 = icmp.eq v35, v36
+  jump b8
 b6:
   ret v15
 b7:
-  v43 = retag v32
-  v44 = retag v34
-  v45 = icmp.eq v43, v44
-  jump b29
+  v38 = const s1
+  call.runtime zero_division(v38)
+  unreachable
 b8:
-  v46 = call.runtime int_eq(v32, v34)
-  jump b30
+  v39 = const 1
+  v40 = retag v16
+  v41 = iand v40, v39
+  v42 = retag v32
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  br v45, b9, b10
 b9:
-  unreachable
+  v48 = unbox.int v16
+  v49 = unbox.int v32
+  v50 = imod.floor v48, v49 below
+  v51 = box.int v50 fixnum
+  v52 = const true
+  jump b11(v51, v52)
 b10:
-  v47 = const s1
-  call.runtime zero_division(v47)
-  unreachable
-b11:
-  v48 = const 1
-  v49 = retag v16
-  v50 = iand v49, v48
-  v51 = retag v32
-  v52 = iand v51, v50
-  v53 = const 0
-  v54 = icmp.ne v52, v53
-  br v54, b12, b13
+  v53 = call.runtime int_mod(v16, v32)
+  v54 = const 1
+  v55 = retag v53
+  v56 = iand v55, v54
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  jump b11(v53, v58)
+b11(v46: Tagged, v47: I8):
+  br v47, b12, b13
 b12:
-  v57 = unbox.int v16
-  v58 = unbox.int v32
-  v59 = imod.floor v57, v58 below
-  v60 = box.int v59 fixnum
-  v61 = const true
-  jump b14(v60, v61)
+  v60 = retag v46
+  v61 = const 1
+  v62 = isar v60, v61
+  jump b14(v62)
 b13:
-  v62 = call.runtime int_mod(v16, v32)
-  v63 = const 1
-  v64 = retag v62
-  v65 = iand v64, v63
-  v66 = const 0
-  v67 = icmp.ne v65, v66
-  jump b14(v62, v67)
-b14(v55: Tagged, v56: I8):
-  br v56, b15, b16
-b15:
-  v69 = retag v55
-  v70 = const 1
-  v71 = isar v69, v70
-  jump b17(v71)
+  v63 = const s2
+  v64 = call.runtime int_to_long(v46, v63)
+  jump b14(v64)
+b14(v59: I64):
+  v65 = array.len v9
+  v66 = icmp.ult v59, v65
+  br v66, b15(v59), b16
+b15(v67: I64):
+  v75 = array.get v9, v67
+  v76 = is.hole v75
+  br v76, b18, b19
 b16:
-  v72 = const s2
-  v73 = call.runtime int_to_long(v55, v72)
-  jump b17(v73)
-b17(v68: I64):
-  v74 = array.len v9
-  v75 = icmp.ult v68, v74
-  br v75, b18(v68), b19
-b18(v76: I64):
-  v84 = array.get v9, v76
-  v85 = is.hole v84
-  br v85, b21, b22
+  v68 = const 0
+  v69 = isub.wrap v68, v65
+  v70 = isub.wrap v59, v69
+  v71 = icmp.ult v70, v65
+  br v71, b15(v70), b17
+b17:
+  v72 = const 12
+  v73 = const "nil can't be coerced into Integer"
+  v74 = const s3
+  call.runtime raise_kind(v72, v73, v74)
+  unreachable
+b18:
+  v77 = const 12
+  v78 = const "nil can't be coerced into Integer"
+  v79 = const s3
+  call.runtime raise_kind(v77, v78, v79)
+  unreachable
 b19:
-  v77 = const 0
-  v78 = isub.wrap v77, v74
-  v79 = isub.wrap v68, v78
-  v80 = icmp.ult v79, v74
-  br v80, b18(v79), b20
+  v80 = const 1
+  v81 = retag v15
+  v82 = iand v81, v80
+  v83 = retag v75
+  v84 = iand v83, v82
+  v85 = const 0
+  v86 = icmp.ne v84, v85
+  br v86, b20, b21
 b20:
-  v81 = const 12
-  v82 = const "nil can't be coerced into Integer"
-  v83 = const s3
-  call.runtime raise_kind(v81, v82, v83)
-  unreachable
+  v89 = retag v15
+  v90 = retag v75
+  v91 = const 1
+  v92 = ixor v90, v91
+  v93 = iadd.ovf v89, v92 else b21
+  v94 = retag v93
+  v95 = const true
+  jump b22(v94, v95)
 b21:
-  v86 = const 12
-  v87 = const "nil can't be coerced into Integer"
-  v88 = const s3
-  call.runtime raise_kind(v86, v87, v88)
-  unreachable
-b22:
-  v89 = const 1
-  v90 = retag v15
-  v91 = iand v90, v89
-  v92 = retag v84
-  v93 = iand v92, v91
-  v94 = const 0
-  v95 = icmp.ne v93, v94
-  br v95, b23, b24
-b23:
-  v98 = retag v15
-  v99 = retag v84
-  v100 = const 1
-  v101 = ixor v99, v100
-  v102 = iadd.ovf v98, v101 else b24
-  v103 = retag v102
-  v104 = const true
-  jump b25(v103, v104)
-b24:
-  v105 = call.runtime int_add(v15, v84)
-  v106 = const 1
-  v107 = retag v105
+  v96 = call.runtime int_add(v15, v75)
+  v97 = const 1
+  v98 = retag v96
+  v99 = iand v98, v97
+  v100 = const 0
+  v101 = icmp.ne v99, v100
+  jump b22(v96, v101)
+b22(v87: Tagged, v88: I8):
+  v102 = const 3
+  v103 = retag v102 fixnum
+  v104 = const 1
+  v105 = retag v16
+  v106 = iand v105, v104
+  v107 = retag v103
   v108 = iand v107, v106
   v109 = const 0
   v110 = icmp.ne v108, v109
-  jump b25(v105, v110)
-b25(v96: Tagged, v97: I8):
-  v111 = const 3
-  v112 = retag v111 fixnum
-  v113 = const 1
-  v114 = retag v16
-  v115 = iand v114, v113
-  v116 = retag v112
-  v117 = iand v116, v115
-  v118 = const 0
-  v119 = icmp.ne v117, v118
-  br v135, b26, b27
-b26:
-  v122 = retag v16
-  v123 = retag v112
-  v124 = const 1
-  v125 = ixor v123, v124
-  v126 = iadd.nsw v122, v125
-  v127 = retag v126
-  v128 = const true
-  jump b31
-b27:
-  v129 = call.runtime int_add(v16, v112)
-  v130 = const 1
-  v131 = retag v129
-  v132 = iand v131, v130
-  v133 = const 0
-  v134 = icmp.ne v132, v133
-  jump b32
-b28:
+  br v126, b23, b24
+b23:
+  v113 = retag v16
+  v114 = retag v103
+  v115 = const 1
+  v116 = ixor v114, v115
+  v117 = iadd.nsw v113, v116
+  v118 = retag v117
+  v119 = const true
+  jump b26
+b24:
+  v120 = call.runtime int_add(v16, v103)
+  v121 = const 1
+  v122 = retag v120
+  v123 = iand v122, v121
+  v124 = const 0
+  v125 = icmp.ne v123, v124
+  jump b27
+b25:
   unreachable
-b29:
-  jump b11
-b30:
-  jump b11
-b31:
-  jump b1(v96, v127)
-b32:
-  jump b1(v96, v129)
+b26:
+  jump b1(v87, v118)
+b27:
+  jump b1(v87, v120)
 s0: tests/programs/fixnum_arrays.rb:59 Object#fa_passed
 s1: tests/programs/fixnum_arrays.rb:63 Integer#% < tests/programs/fixnum_arrays.rb:63 Object#fa_passed
 s2: tests/programs/fixnum_arrays.rb:63 Array#[] < tests/programs/fixnum_arrays.rb:63 Object#fa_passed
@@ -1552,12 +1480,12 @@ b1:
   v20 = retag v0
   v21 = retag v11
   v22 = icmp.sgt v20, v21
-  jump b44
+  jump b41
 b2:
   v23 = call.runtime int_cmp(v0, v11)
   v24 = const 0
   v25 = icmp.sgt v23, v24
-  jump b45
+  jump b42
 b3:
   unreachable
 b4:
@@ -1626,177 +1554,159 @@ b17:
   v61 = retag v52
   v62 = retag v0
   v63 = icmp.slt v61, v62
-  v172 = const true
-  jump b19(v63, v172)
+  v163 = const true
+  jump b19(v63, v163)
 b18:
   v64 = call.runtime int_cmp(v52, v0)
   v65 = const 0
   v66 = icmp.slt v64, v65
-  v173 = const false
-  jump b19(v66, v173)
-b19(v60: I8, v171: I8):
+  v164 = const false
+  jump b19(v66, v164)
+b19(v60: I8, v162: I8):
   br v60, b20, b21
 b20:
   v67 = const 7
   v68 = retag v67 fixnum
   v69 = const 1
   v70 = retag v69 fixnum
-  v71 = const 1
-  v72 = retag v68
-  v73 = iand v72, v71
-  v74 = retag v70
-  v75 = iand v74, v73
-  v76 = const 0
-  v77 = icmp.ne v75, v76
-  jump b22
+  v71 = retag v68
+  v72 = retag v70
+  v73 = icmp.eq v71, v72
+  jump b23
 b21:
   ret v51
 b22:
-  v79 = retag v68
-  v80 = retag v70
-  v81 = icmp.eq v79, v80
-  jump b46
+  v74 = const s1
+  call.runtime zero_division(v74)
+  unreachable
 b23:
-  v82 = call.runtime int_eq(v68, v70)
-  jump b47
+  v75 = const 1
+  v76 = retag v52
+  v77 = iand v76, v75
+  v78 = retag v68
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  br v81, b24, b25
 b24:
-  unreachable
+  v84 = unbox.int v52
+  v85 = unbox.int v68
+  v86 = imod.floor v84, v85 below
+  v87 = box.int v86 fixnum
+  v88 = const true
+  jump b26(v87, v88)
 b25:
-  v83 = const s1
-  call.runtime zero_division(v83)
-  unreachable
-b26:
-  v84 = const 1
-  v85 = retag v52
-  v86 = iand v85, v84
-  v87 = retag v68
-  v88 = iand v87, v86
-  v89 = const 0
-  v90 = icmp.ne v88, v89
-  br v90, b27, b28
+  v89 = call.runtime int_mod(v52, v68)
+  v90 = const 1
+  v91 = retag v89
+  v92 = iand v91, v90
+  v93 = const 0
+  v94 = icmp.ne v92, v93
+  jump b26(v89, v94)
+b26(v82: Tagged, v83: I8):
+  br v83, b27, b28
 b27:
-  v93 = unbox.int v52
-  v94 = unbox.int v68
-  v95 = imod.floor v93, v94 below
-  v96 = box.int v95 fixnum
-  v97 = const true
-  jump b29(v96, v97)
+  v96 = retag v82
+  v97 = const 1
+  v98 = isar v96, v97
+  jump b29(v98)
 b28:
-  v98 = call.runtime int_mod(v52, v68)
-  v99 = const 1
-  v100 = retag v98
-  v101 = iand v100, v99
-  v102 = const 0
-  v103 = icmp.ne v101, v102
-  jump b29(v98, v103)
-b29(v91: Tagged, v92: I8):
-  br v92, b30, b31
-b30:
-  v105 = retag v91
-  v106 = const 1
-  v107 = isar v105, v106
-  jump b32(v107)
+  v99 = const s2
+  v100 = call.runtime int_to_long(v82, v99)
+  jump b29(v100)
+b29(v95: I64):
+  v101 = array.len v9
+  v102 = icmp.ult v95, v101
+  br v102, b30(v95), b31
+b30(v103: I64):
+  v111 = array.get v9, v103
+  v112 = is.hole v111
+  br v112, b33, b34
 b31:
-  v108 = const s2
-  v109 = call.runtime int_to_long(v91, v108)
-  jump b32(v109)
-b32(v104: I64):
-  v110 = array.len v9
-  v111 = icmp.ult v104, v110
-  br v111, b33(v104), b34
-b33(v112: I64):
-  v120 = array.get v9, v112
-  v121 = is.hole v120
-  br v121, b36, b37
+  v104 = const 0
+  v105 = isub.wrap v104, v101
+  v106 = isub.wrap v95, v105
+  v107 = icmp.ult v106, v101
+  br v107, b30(v106), b32
+b32:
+  v108 = const 12
+  v109 = const "nil can't be coerced into Integer"
+  v110 = const s3
+  call.runtime raise_kind(v108, v109, v110)
+  unreachable
+b33:
+  v113 = const 12
+  v114 = const "nil can't be coerced into Integer"
+  v115 = const s3
+  call.runtime raise_kind(v113, v114, v115)
+  unreachable
 b34:
-  v113 = const 0
-  v114 = isub.wrap v113, v110
-  v115 = isub.wrap v104, v114
-  v116 = icmp.ult v115, v110
-  br v116, b33(v115), b35
+  v116 = const 1
+  v117 = retag v51
+  v118 = iand v117, v116
+  v119 = retag v111
+  v120 = iand v119, v118
+  v121 = const 0
+  v122 = icmp.ne v120, v121
+  br v122, b35, b36
 b35:
-  v117 = const 12
-  v118 = const "nil can't be coerced into Integer"
-  v119 = const s3
-  call.runtime raise_kind(v117, v118, v119)
-  unreachable
+  v125 = retag v51
+  v126 = retag v111
+  v127 = const 1
+  v128 = ixor v126, v127
+  v129 = iadd.ovf v125, v128 else b36
+  v130 = retag v129
+  v131 = const true
+  jump b37(v130, v131)
 b36:
-  v122 = const 12
-  v123 = const "nil can't be coerced into Integer"
-  v124 = const s3
-  call.runtime raise_kind(v122, v123, v124)
-  unreachable
-b37:
-  v125 = const 1
-  v126 = retag v51
-  v127 = iand v126, v125
-  v128 = retag v120
-  v129 = iand v128, v127
-  v130 = const 0
-  v131 = icmp.ne v129, v130
-  br v131, b38, b39
-b38:
-  v134 = retag v51
-  v135 = retag v120
-  v136 = const 1
-  v137 = ixor v135, v136
-  v138 = iadd.ovf v134, v137 else b39
-  v139 = retag v138
-  v140 = const true
-  jump b40(v139, v140)
-b39:
-  v141 = call.runtime int_add(v51, v120)
-  v142 = const 1
-  v143 = retag v141
+  v132 = call.runtime int_add(v51, v111)
+  v133 = const 1
+  v134 = retag v132
+  v135 = iand v134, v133
+  v136 = const 0
+  v137 = icmp.ne v135, v136
+  jump b37(v132, v137)
+b37(v123: Tagged, v124: I8):
+  v138 = const 3
+  v139 = retag v138 fixnum
+  v140 = const 1
+  v141 = retag v52
+  v142 = iand v141, v140
+  v143 = retag v139
   v144 = iand v143, v142
   v145 = const 0
   v146 = icmp.ne v144, v145
-  jump b40(v141, v146)
-b40(v132: Tagged, v133: I8):
-  v147 = const 3
-  v148 = retag v147 fixnum
-  v149 = const 1
-  v150 = retag v52
-  v151 = iand v150, v149
-  v152 = retag v148
-  v153 = iand v152, v151
-  v154 = const 0
-  v155 = icmp.ne v153, v154
-  br v171, b41, b42
-b41:
-  v158 = retag v52
-  v159 = retag v148
-  v160 = const 1
-  v161 = ixor v159, v160
-  v162 = iadd.nsw v158, v161
-  v163 = retag v162
-  v164 = const true
-  jump b48
-b42:
-  v165 = call.runtime int_add(v52, v148)
-  v166 = const 1
-  v167 = retag v165
-  v168 = iand v167, v166
-  v169 = const 0
-  v170 = icmp.ne v168, v169
-  jump b49
-b43:
+  br v162, b38, b39
+b38:
+  v149 = retag v52
+  v150 = retag v139
+  v151 = const 1
+  v152 = ixor v150, v151
+  v153 = iadd.nsw v149, v152
+  v154 = retag v153
+  v155 = const true
+  jump b43
+b39:
+  v156 = call.runtime int_add(v52, v139)
+  v157 = const 1
+  v158 = retag v156
+  v159 = iand v158, v157
+  v160 = const 0
+  v161 = icmp.ne v159, v160
+  jump b44
+b40:
   unreachable
+b41:
+  br v22, b45, b5
+b42:
+  br v25, b46, b5
+b43:
+  jump b16(v123, v154)
 b44:
-  br v22, b50, b5
+  jump b16(v123, v156)
 b45:
-  br v25, b51, b5
-b46:
-  jump b26
-b47:
-  jump b26
-b48:
-  jump b16(v132, v163)
-b49:
-  jump b16(v132, v165)
-b50:
   jump b6(v9)
-b51:
+b46:
   jump b6(v9)
 s0: tests/programs/fixnum_arrays.rb:72 Object#fa_aliased
 s1: tests/programs/fixnum_arrays.rb:76 Integer#% < tests/programs/fixnum_arrays.rb:76 Object#fa_aliased
@@ -1850,15 +1760,15 @@ b2:
   v35 = retag v26
   v36 = retag v0
   v37 = icmp.slt v35, v36
-  v147 = const true
-  jump b4(v37, v147)
+  v138 = const true
+  jump b4(v37, v138)
 b3:
   v38 = call.runtime int_cmp(v26, v0)
   v39 = const 0
   v40 = icmp.slt v38, v39
-  v148 = const false
-  jump b4(v40, v148)
-b4(v34: I8, v146: I8):
+  v139 = const false
+  jump b4(v40, v139)
+b4(v34: I8, v137: I8):
   br v34, b5, b6
 b5:
   v41 = ivar.get v4, 16
@@ -1866,155 +1776,137 @@ b5:
   v43 = retag v42 fixnum
   v44 = const 1
   v45 = retag v44 fixnum
-  v46 = const 1
-  v47 = retag v43
-  v48 = iand v47, v46
-  v49 = retag v45
-  v50 = iand v49, v48
-  v51 = const 0
-  v52 = icmp.ne v50, v51
-  jump b7
+  v46 = retag v43
+  v47 = retag v45
+  v48 = icmp.eq v46, v47
+  jump b8
 b6:
   ret v25
 b7:
-  v54 = retag v43
-  v55 = retag v45
-  v56 = icmp.eq v54, v55
-  jump b29
+  v49 = const s1
+  call.runtime zero_division(v49)
+  unreachable
 b8:
-  v57 = call.runtime int_eq(v43, v45)
-  jump b30
+  v50 = const 1
+  v51 = retag v26
+  v52 = iand v51, v50
+  v53 = retag v43
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  br v56, b9, b10
 b9:
-  unreachable
+  v59 = unbox.int v26
+  v60 = unbox.int v43
+  v61 = imod.floor v59, v60 below
+  v62 = box.int v61 fixnum
+  v63 = const true
+  jump b11(v62, v63)
 b10:
-  v58 = const s1
-  call.runtime zero_division(v58)
-  unreachable
-b11:
-  v59 = const 1
-  v60 = retag v26
-  v61 = iand v60, v59
-  v62 = retag v43
-  v63 = iand v62, v61
-  v64 = const 0
-  v65 = icmp.ne v63, v64
-  br v65, b12, b13
+  v64 = call.runtime int_mod(v26, v43)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b11(v64, v69)
+b11(v57: Tagged, v58: I8):
+  br v58, b12, b13
 b12:
-  v68 = unbox.int v26
-  v69 = unbox.int v43
-  v70 = imod.floor v68, v69 below
-  v71 = box.int v70 fixnum
-  v72 = const true
-  jump b14(v71, v72)
+  v71 = retag v57
+  v72 = const 1
+  v73 = isar v71, v72
+  jump b14(v73)
 b13:
-  v73 = call.runtime int_mod(v26, v43)
-  v74 = const 1
-  v75 = retag v73
-  v76 = iand v75, v74
-  v77 = const 0
-  v78 = icmp.ne v76, v77
-  jump b14(v73, v78)
-b14(v66: Tagged, v67: I8):
-  br v67, b15, b16
-b15:
-  v80 = retag v66
-  v81 = const 1
-  v82 = isar v80, v81
-  jump b17(v82)
+  v74 = const s2
+  v75 = call.runtime int_to_long(v57, v74)
+  jump b14(v75)
+b14(v70: I64):
+  v76 = array.len v41
+  v77 = icmp.ult v70, v76
+  br v77, b15(v70), b16
+b15(v78: I64):
+  v86 = array.get v41, v78
+  v87 = is.hole v86
+  br v87, b18, b19
 b16:
-  v83 = const s2
-  v84 = call.runtime int_to_long(v66, v83)
-  jump b17(v84)
-b17(v79: I64):
-  v85 = array.len v41
-  v86 = icmp.ult v79, v85
-  br v86, b18(v79), b19
-b18(v87: I64):
-  v95 = array.get v41, v87
-  v96 = is.hole v95
-  br v96, b21, b22
+  v79 = const 0
+  v80 = isub.wrap v79, v76
+  v81 = isub.wrap v70, v80
+  v82 = icmp.ult v81, v76
+  br v82, b15(v81), b17
+b17:
+  v83 = const 12
+  v84 = const "nil can't be coerced into Integer"
+  v85 = const s3
+  call.runtime raise_kind(v83, v84, v85)
+  unreachable
+b18:
+  v88 = const 12
+  v89 = const "nil can't be coerced into Integer"
+  v90 = const s3
+  call.runtime raise_kind(v88, v89, v90)
+  unreachable
 b19:
-  v88 = const 0
-  v89 = isub.wrap v88, v85
-  v90 = isub.wrap v79, v89
-  v91 = icmp.ult v90, v85
-  br v91, b18(v90), b20
+  v91 = const 1
+  v92 = retag v25
+  v93 = iand v92, v91
+  v94 = retag v86
+  v95 = iand v94, v93
+  v96 = const 0
+  v97 = icmp.ne v95, v96
+  br v97, b20, b21
 b20:
-  v92 = const 12
-  v93 = const "nil can't be coerced into Integer"
-  v94 = const s3
-  call.runtime raise_kind(v92, v93, v94)
-  unreachable
+  v100 = retag v25
+  v101 = retag v86
+  v102 = const 1
+  v103 = ixor v101, v102
+  v104 = iadd.ovf v100, v103 else b21
+  v105 = retag v104
+  v106 = const true
+  jump b22(v105, v106)
 b21:
-  v97 = const 12
-  v98 = const "nil can't be coerced into Integer"
-  v99 = const s3
-  call.runtime raise_kind(v97, v98, v99)
-  unreachable
-b22:
-  v100 = const 1
-  v101 = retag v25
-  v102 = iand v101, v100
-  v103 = retag v95
-  v104 = iand v103, v102
-  v105 = const 0
-  v106 = icmp.ne v104, v105
-  br v106, b23, b24
-b23:
-  v109 = retag v25
-  v110 = retag v95
-  v111 = const 1
-  v112 = ixor v110, v111
-  v113 = iadd.ovf v109, v112 else b24
-  v114 = retag v113
-  v115 = const true
-  jump b25(v114, v115)
-b24:
-  v116 = call.runtime int_add(v25, v95)
-  v117 = const 1
-  v118 = retag v116
+  v107 = call.runtime int_add(v25, v86)
+  v108 = const 1
+  v109 = retag v107
+  v110 = iand v109, v108
+  v111 = const 0
+  v112 = icmp.ne v110, v111
+  jump b22(v107, v112)
+b22(v98: Tagged, v99: I8):
+  v113 = const 3
+  v114 = retag v113 fixnum
+  v115 = const 1
+  v116 = retag v26
+  v117 = iand v116, v115
+  v118 = retag v114
   v119 = iand v118, v117
   v120 = const 0
   v121 = icmp.ne v119, v120
-  jump b25(v116, v121)
-b25(v107: Tagged, v108: I8):
-  v122 = const 3
-  v123 = retag v122 fixnum
-  v124 = const 1
-  v125 = retag v26
-  v126 = iand v125, v124
-  v127 = retag v123
-  v128 = iand v127, v126
-  v129 = const 0
-  v130 = icmp.ne v128, v129
-  br v146, b26, b27
-b26:
-  v133 = retag v26
-  v134 = retag v123
-  v135 = const 1
-  v136 = ixor v134, v135
-  v137 = iadd.nsw v133, v136
-  v138 = retag v137
-  v139 = const true
-  jump b31
-b27:
-  v140 = call.runtime int_add(v26, v123)
-  v141 = const 1
-  v142 = retag v140
-  v143 = iand v142, v141
-  v144 = const 0
-  v145 = icmp.ne v143, v144
-  jump b32
-b28:
+  br v137, b23, b24
+b23:
+  v124 = retag v26
+  v125 = retag v114
+  v126 = const 1
+  v127 = ixor v125, v126
+  v128 = iadd.nsw v124, v127
+  v129 = retag v128
+  v130 = const true
+  jump b26
+b24:
+  v131 = call.runtime int_add(v26, v114)
+  v132 = const 1
+  v133 = retag v131
+  v134 = iand v133, v132
+  v135 = const 0
+  v136 = icmp.ne v134, v135
+  jump b27
+b25:
   unreachable
-b29:
-  jump b11
-b30:
-  jump b11
-b31:
-  jump b1(v107, v138)
-b32:
-  jump b1(v107, v140)
+b26:
+  jump b1(v98, v129)
+b27:
+  jump b1(v98, v131)
 s0: tests/programs/fixnum_arrays.rb:85 Object#fa_closure
 s1: tests/programs/fixnum_arrays.rb:89 Integer#% < tests/programs/fixnum_arrays.rb:89 Object#fa_closure
 s2: tests/programs/fixnum_arrays.rb:89 Array#[] < tests/programs/fixnum_arrays.rb:89 Object#fa_closure
@@ -2083,176 +1975,158 @@ b11:
   v35 = retag v26
   v36 = retag v0
   v37 = icmp.slt v35, v36
-  v144 = const true
-  jump b13(v37, v144)
+  v135 = const true
+  jump b13(v37, v135)
 b12:
   v38 = call.runtime int_cmp(v26, v0)
   v39 = const 0
   v40 = icmp.slt v38, v39
-  v145 = const false
-  jump b13(v40, v145)
-b13(v34: I8, v143: I8):
+  v136 = const false
+  jump b13(v40, v136)
+b13(v34: I8, v134: I8):
   br v34, b14, b15
 b14:
   v41 = const 9
   v42 = retag v41 fixnum
   v43 = const 1
   v44 = retag v43 fixnum
-  v45 = const 1
-  v46 = retag v42
-  v47 = iand v46, v45
-  v48 = retag v44
-  v49 = iand v48, v47
-  v50 = const 0
-  v51 = icmp.ne v49, v50
-  jump b16
+  v45 = retag v42
+  v46 = retag v44
+  v47 = icmp.eq v45, v46
+  jump b17
 b15:
   ret v25
 b16:
-  v53 = retag v42
-  v54 = retag v44
-  v55 = icmp.eq v53, v54
-  jump b42
+  v48 = const s1
+  call.runtime zero_division(v48)
+  unreachable
 b17:
-  v56 = call.runtime int_eq(v42, v44)
-  jump b43
+  v49 = const 1
+  v50 = retag v26
+  v51 = iand v50, v49
+  v52 = retag v42
+  v53 = iand v52, v51
+  v54 = const 0
+  v55 = icmp.ne v53, v54
+  br v55, b18, b19
 b18:
-  unreachable
+  v58 = unbox.int v26
+  v59 = unbox.int v42
+  v60 = imod.floor v58, v59 below
+  v61 = box.int v60 fixnum
+  v62 = const true
+  jump b20(v61, v62)
 b19:
-  v57 = const s1
-  call.runtime zero_division(v57)
-  unreachable
-b20:
-  v58 = const 1
-  v59 = retag v26
-  v60 = iand v59, v58
-  v61 = retag v42
-  v62 = iand v61, v60
-  v63 = const 0
-  v64 = icmp.ne v62, v63
-  br v64, b21, b22
+  v63 = call.runtime int_mod(v26, v42)
+  v64 = const 1
+  v65 = retag v63
+  v66 = iand v65, v64
+  v67 = const 0
+  v68 = icmp.ne v66, v67
+  jump b20(v63, v68)
+b20(v56: Tagged, v57: I8):
+  br v57, b21, b22
 b21:
-  v67 = unbox.int v26
-  v68 = unbox.int v42
-  v69 = imod.floor v67, v68 below
-  v70 = box.int v69 fixnum
-  v71 = const true
-  jump b23(v70, v71)
+  v70 = retag v56
+  v71 = const 1
+  v72 = isar v70, v71
+  jump b23(v72)
 b22:
-  v72 = call.runtime int_mod(v26, v42)
-  v73 = const 1
-  v74 = retag v72
-  v75 = iand v74, v73
+  v73 = const s2
+  v74 = call.runtime int_to_long(v56, v73)
+  jump b23(v74)
+b23(v69: I64):
+  v75 = array.len v5
   v76 = const 0
-  v77 = icmp.ne v75, v76
-  jump b23(v72, v77)
-b23(v65: Tagged, v66: I8):
-  br v66, b24, b25
+  v77 = icmp.slt v69, v76
+  br v77, b24, b25
 b24:
-  v79 = retag v65
-  v80 = const 1
-  v81 = isar v79, v80
-  jump b26(v81)
+  v78 = iadd.nsw v69, v75
+  jump b26(v78)
 b25:
-  v82 = const s2
-  v83 = call.runtime int_to_long(v65, v82)
-  jump b26(v83)
-b26(v78: I64):
-  v84 = array.len v5
-  v85 = const 0
-  v86 = icmp.slt v78, v85
-  br v86, b27, b28
+  jump b26(v69)
+b26(v79: I64):
+  v80 = icmp.ult v79, v75
+  br v80, b27, b28
 b27:
-  v87 = iadd.nsw v78, v84
-  jump b29(v87)
+  v81 = array.get v5, v79
+  jump b29(v81)
 b28:
-  jump b29(v78)
-b29(v88: I64):
-  v89 = icmp.ult v88, v84
-  br v89, b30, b31
+  v82 = const nil
+  jump b29(v82)
+b29(v83: Tagged):
+  v84 = isnil v83
+  br v84, b30, b31
 b30:
-  v90 = array.get v5, v88
-  jump b32(v90)
+  v85 = const 3
+  v86 = retag v85 fixnum
+  v87 = const 1
+  v88 = retag v25
+  v89 = iand v88, v87
+  v90 = retag v86
+  v91 = iand v90, v89
+  v92 = const 0
+  v93 = icmp.ne v91, v92
+  br v93, b32, b33
 b31:
-  v91 = const nil
-  jump b32(v91)
-b32(v92: Tagged):
-  v93 = isnil v92
-  br v93, b33, b34
+  jump b35(v25)
+b32:
+  v96 = retag v25
+  v97 = retag v86
+  v98 = const 1
+  v99 = ixor v97, v98
+  v100 = iadd.ovf v96, v99 else b33
+  v101 = retag v100
+  v102 = const true
+  jump b39
 b33:
-  v94 = const 3
-  v95 = retag v94 fixnum
-  v96 = const 1
-  v97 = retag v25
-  v98 = iand v97, v96
-  v99 = retag v95
-  v100 = iand v99, v98
-  v101 = const 0
-  v102 = icmp.ne v100, v101
-  br v102, b35, b36
+  v103 = call.runtime int_add(v25, v86)
+  v104 = const 1
+  v105 = retag v103
+  v106 = iand v105, v104
+  v107 = const 0
+  v108 = icmp.ne v106, v107
+  jump b40
 b34:
-  jump b38(v25)
-b35:
-  v105 = retag v25
-  v106 = retag v95
-  v107 = const 1
-  v108 = ixor v106, v107
-  v109 = iadd.ovf v105, v108 else b36
-  v110 = retag v109
-  v111 = const true
-  jump b44
+  unreachable
+b35(v109: Tagged):
+  v110 = const 3
+  v111 = retag v110 fixnum
+  v112 = const 1
+  v113 = retag v26
+  v114 = iand v113, v112
+  v115 = retag v111
+  v116 = iand v115, v114
+  v117 = const 0
+  v118 = icmp.ne v116, v117
+  br v134, b36, b37
 b36:
-  v112 = call.runtime int_add(v25, v95)
-  v113 = const 1
-  v114 = retag v112
-  v115 = iand v114, v113
-  v116 = const 0
-  v117 = icmp.ne v115, v116
-  jump b45
+  v121 = retag v26
+  v122 = retag v111
+  v123 = const 1
+  v124 = ixor v122, v123
+  v125 = iadd.nsw v121, v124
+  v126 = retag v125
+  v127 = const true
+  jump b41
 b37:
+  v128 = call.runtime int_add(v26, v111)
+  v129 = const 1
+  v130 = retag v128
+  v131 = iand v130, v129
+  v132 = const 0
+  v133 = icmp.ne v131, v132
+  jump b42
+b38:
   unreachable
-b38(v118: Tagged):
-  v119 = const 3
-  v120 = retag v119 fixnum
-  v121 = const 1
-  v122 = retag v26
-  v123 = iand v122, v121
-  v124 = retag v120
-  v125 = iand v124, v123
-  v126 = const 0
-  v127 = icmp.ne v125, v126
-  br v143, b39, b40
 b39:
-  v130 = retag v26
-  v131 = retag v120
-  v132 = const 1
-  v133 = ixor v131, v132
-  v134 = iadd.nsw v130, v133
-  v135 = retag v134
-  v136 = const true
-  jump b46
+  jump b35(v101)
 b40:
-  v137 = call.runtime int_add(v26, v120)
-  v138 = const 1
-  v139 = retag v137
-  v140 = iand v139, v138
-  v141 = const 0
-  v142 = icmp.ne v140, v141
-  jump b47
+  jump b35(v103)
 b41:
-  unreachable
+  jump b10(v109, v126)
 b42:
-  jump b20
-b43:
-  jump b20
-b44:
-  jump b38(v110)
-b45:
-  jump b38(v112)
-b46:
-  jump b10(v118, v135)
-b47:
-  jump b10(v118, v137)
+  jump b10(v109, v128)
 s0: tests/programs/fixnum_arrays.rb:97 Object#fa_padded
 s1: tests/programs/fixnum_arrays.rb:101 Integer#% < tests/programs/fixnum_arrays.rb:101 Object#fa_padded
 s2: tests/programs/fixnum_arrays.rb:101 Array#[] < tests/programs/fixnum_arrays.rb:101 Object#fa_padded
@@ -2288,172 +2162,154 @@ b2:
   v23 = retag v14
   v24 = retag v0
   v25 = icmp.slt v23, v24
-  v132 = const true
-  jump b4(v25, v132)
+  v123 = const true
+  jump b4(v25, v123)
 b3:
   v26 = call.runtime int_cmp(v14, v0)
   v27 = const 0
   v28 = icmp.slt v26, v27
-  v133 = const false
-  jump b4(v28, v133)
-b4(v22: I8, v131: I8):
+  v124 = const false
+  jump b4(v28, v124)
+b4(v22: I8, v122: I8):
   br v22, b5, b6
 b5:
   v29 = const 7
   v30 = retag v29 fixnum
   v31 = const 1
   v32 = retag v31 fixnum
-  v33 = const 1
-  v34 = retag v30
-  v35 = iand v34, v33
-  v36 = retag v32
-  v37 = iand v36, v35
-  v38 = const 0
-  v39 = icmp.ne v37, v38
-  jump b7
+  v33 = retag v30
+  v34 = retag v32
+  v35 = icmp.eq v33, v34
+  jump b8
 b6:
   ret v13
 b7:
-  v41 = retag v30
-  v42 = retag v32
-  v43 = icmp.eq v41, v42
-  jump b33
+  v36 = const s0
+  call.runtime zero_division(v36)
+  unreachable
 b8:
-  v44 = call.runtime int_eq(v30, v32)
-  jump b34
+  v37 = const 1
+  v38 = retag v14
+  v39 = iand v38, v37
+  v40 = retag v30
+  v41 = iand v40, v39
+  v42 = const 0
+  v43 = icmp.ne v41, v42
+  br v43, b9, b10
 b9:
-  unreachable
+  v46 = unbox.int v14
+  v47 = unbox.int v30
+  v48 = imod.floor v46, v47 below
+  v49 = box.int v48 fixnum
+  v50 = const true
+  jump b11(v49, v50)
 b10:
-  v45 = const s0
-  call.runtime zero_division(v45)
-  unreachable
-b11:
-  v46 = const 1
-  v47 = retag v14
-  v48 = iand v47, v46
-  v49 = retag v30
-  v50 = iand v49, v48
-  v51 = const 0
-  v52 = icmp.ne v50, v51
-  br v52, b12, b13
+  v51 = call.runtime int_mod(v14, v30)
+  v52 = const 1
+  v53 = retag v51
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  jump b11(v51, v56)
+b11(v44: Tagged, v45: I8):
+  br v45, b12, b13
 b12:
-  v55 = unbox.int v14
-  v56 = unbox.int v30
-  v57 = imod.floor v55, v56 below
-  v58 = box.int v57 fixnum
-  v59 = const true
-  jump b14(v58, v59)
+  v58 = retag v44
+  v59 = const 1
+  v60 = isar v58, v59
+  jump b14(v60)
 b13:
-  v60 = call.runtime int_mod(v14, v30)
-  v61 = const 1
-  v62 = retag v60
-  v63 = iand v62, v61
+  v61 = const s1
+  v62 = call.runtime int_to_long(v44, v61)
+  jump b14(v62)
+b14(v57: I64):
+  v63 = array.len v8
   v64 = const 0
-  v65 = icmp.ne v63, v64
-  jump b14(v60, v65)
-b14(v53: Tagged, v54: I8):
-  br v54, b15, b16
+  v65 = icmp.slt v57, v64
+  br v65, b15, b16
 b15:
-  v67 = retag v53
-  v68 = const 1
-  v69 = isar v67, v68
-  jump b17(v69)
+  v66 = iadd.nsw v57, v63
+  jump b17(v66)
 b16:
-  v70 = const s1
-  v71 = call.runtime int_to_long(v53, v70)
-  jump b17(v71)
-b17(v66: I64):
-  v72 = array.len v8
-  v73 = const 0
-  v74 = icmp.slt v66, v73
-  br v74, b18, b19
+  jump b17(v57)
+b17(v67: I64):
+  v68 = icmp.ult v67, v63
+  br v68, b18, b19
 b18:
-  v75 = iadd.nsw v66, v72
-  jump b20(v75)
+  v69 = array.get v8, v67
+  jump b20(v69)
 b19:
-  jump b20(v66)
-b20(v76: I64):
-  v77 = icmp.ult v76, v72
-  br v77, b21, b22
+  v70 = const nil
+  jump b20(v70)
+b20(v71: Tagged):
+  v72 = isnil v71
+  br v72, b21, b22
 b21:
-  v78 = array.get v8, v76
-  jump b23(v78)
+  v73 = const 1
+  v74 = retag v73 fixnum
+  jump b23(v74)
 b22:
-  v79 = const nil
-  jump b23(v79)
-b23(v80: Tagged):
-  v81 = isnil v80
-  br v81, b24, b25
+  jump b23(v71)
+b23(v75: Tagged):
+  v76 = const 1
+  v77 = retag v13
+  v78 = iand v77, v76
+  v79 = retag v75
+  v80 = iand v79, v78
+  v81 = const 0
+  v82 = icmp.ne v80, v81
+  br v82, b24, b25
 b24:
-  v82 = const 1
-  v83 = retag v82 fixnum
-  jump b26(v83)
+  v85 = retag v13
+  v86 = retag v75
+  v87 = const 1
+  v88 = ixor v86, v87
+  v89 = iadd.ovf v85, v88 else b25
+  v90 = retag v89
+  v91 = const true
+  jump b26(v90, v91)
 b25:
-  jump b26(v80)
-b26(v84: Tagged):
-  v85 = const 1
-  v86 = retag v13
-  v87 = iand v86, v85
-  v88 = retag v84
-  v89 = iand v88, v87
-  v90 = const 0
-  v91 = icmp.ne v89, v90
-  br v91, b27, b28
-b27:
-  v94 = retag v13
-  v95 = retag v84
-  v96 = const 1
-  v97 = ixor v95, v96
-  v98 = iadd.ovf v94, v97 else b28
-  v99 = retag v98
-  v100 = const true
-  jump b29(v99, v100)
-b28:
-  v101 = call.runtime int_add(v13, v84)
-  v102 = const 1
-  v103 = retag v101
+  v92 = call.runtime int_add(v13, v75)
+  v93 = const 1
+  v94 = retag v92
+  v95 = iand v94, v93
+  v96 = const 0
+  v97 = icmp.ne v95, v96
+  jump b26(v92, v97)
+b26(v83: Tagged, v84: I8):
+  v98 = const 3
+  v99 = retag v98 fixnum
+  v100 = const 1
+  v101 = retag v14
+  v102 = iand v101, v100
+  v103 = retag v99
   v104 = iand v103, v102
   v105 = const 0
   v106 = icmp.ne v104, v105
-  jump b29(v101, v106)
-b29(v92: Tagged, v93: I8):
-  v107 = const 3
-  v108 = retag v107 fixnum
-  v109 = const 1
-  v110 = retag v14
-  v111 = iand v110, v109
-  v112 = retag v108
-  v113 = iand v112, v111
-  v114 = const 0
-  v115 = icmp.ne v113, v114
-  br v131, b30, b31
-b30:
-  v118 = retag v14
-  v119 = retag v108
-  v120 = const 1
-  v121 = ixor v119, v120
-  v122 = iadd.nsw v118, v121
-  v123 = retag v122
-  v124 = const true
-  jump b35
-b31:
-  v125 = call.runtime int_add(v14, v108)
-  v126 = const 1
-  v127 = retag v125
-  v128 = iand v127, v126
-  v129 = const 0
-  v130 = icmp.ne v128, v129
-  jump b36
-b32:
+  br v122, b27, b28
+b27:
+  v109 = retag v14
+  v110 = retag v99
+  v111 = const 1
+  v112 = ixor v110, v111
+  v113 = iadd.nsw v109, v112
+  v114 = retag v113
+  v115 = const true
+  jump b30
+b28:
+  v116 = call.runtime int_add(v14, v99)
+  v117 = const 1
+  v118 = retag v116
+  v119 = iand v118, v117
+  v120 = const 0
+  v121 = icmp.ne v119, v120
+  jump b31
+b29:
   unreachable
-b33:
-  jump b11
-b34:
-  jump b11
-b35:
-  jump b1(v92, v123)
-b36:
-  jump b1(v92, v125)
+b30:
+  jump b1(v83, v114)
+b31:
+  jump b1(v83, v116)
 s0: tests/programs/fixnum_arrays.rb:113 Integer#% < tests/programs/fixnum_arrays.rb:113 Object#fa_nilable
 s1: tests/programs/fixnum_arrays.rb:113 Array#[] < tests/programs/fixnum_arrays.rb:113 Object#fa_nilable
 }
@@ -2489,171 +2345,153 @@ b2:
   v24 = retag v15
   v25 = retag v0
   v26 = icmp.slt v24, v25
-  v136 = const true
-  jump b4(v26, v136)
+  v127 = const true
+  jump b4(v26, v127)
 b3:
   v27 = call.runtime int_cmp(v15, v0)
   v28 = const 0
   v29 = icmp.slt v27, v28
-  v137 = const false
-  jump b4(v29, v137)
-b4(v23: I8, v135: I8):
+  v128 = const false
+  jump b4(v29, v128)
+b4(v23: I8, v126: I8):
   br v23, b5, b6
 b5:
   v30 = const 7
   v31 = retag v30 fixnum
   v32 = const 1
   v33 = retag v32 fixnum
-  v34 = const 1
-  v35 = retag v31
-  v36 = iand v35, v34
-  v37 = retag v33
-  v38 = iand v37, v36
-  v39 = const 0
-  v40 = icmp.ne v38, v39
-  jump b7
+  v34 = retag v31
+  v35 = retag v33
+  v36 = icmp.eq v34, v35
+  jump b8
 b6:
-  v134 = tuple (v9, v14)
-  ret v134
+  v125 = tuple (v9, v14)
+  ret v125
 b7:
-  v42 = retag v31
-  v43 = retag v33
-  v44 = icmp.eq v42, v43
-  jump b29
+  v37 = const s0
+  call.runtime zero_division(v37)
+  unreachable
 b8:
-  v45 = call.runtime int_eq(v31, v33)
-  jump b30
+  v38 = const 1
+  v39 = retag v15
+  v40 = iand v39, v38
+  v41 = retag v31
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  br v44, b9, b10
 b9:
-  unreachable
+  v47 = unbox.int v15
+  v48 = unbox.int v31
+  v49 = imod.floor v47, v48 below
+  v50 = box.int v49 fixnum
+  v51 = const true
+  jump b11(v50, v51)
 b10:
-  v46 = const s0
-  call.runtime zero_division(v46)
-  unreachable
-b11:
-  v47 = const 1
-  v48 = retag v15
-  v49 = iand v48, v47
-  v50 = retag v31
-  v51 = iand v50, v49
-  v52 = const 0
-  v53 = icmp.ne v51, v52
-  br v53, b12, b13
+  v52 = call.runtime int_mod(v15, v31)
+  v53 = const 1
+  v54 = retag v52
+  v55 = iand v54, v53
+  v56 = const 0
+  v57 = icmp.ne v55, v56
+  jump b11(v52, v57)
+b11(v45: Tagged, v46: I8):
+  br v46, b12, b13
 b12:
-  v56 = unbox.int v15
-  v57 = unbox.int v31
-  v58 = imod.floor v56, v57 below
-  v59 = box.int v58 fixnum
-  v60 = const true
-  jump b14(v59, v60)
+  v59 = retag v45
+  v60 = const 1
+  v61 = isar v59, v60
+  jump b14(v61)
 b13:
-  v61 = call.runtime int_mod(v15, v31)
-  v62 = const 1
-  v63 = retag v61
-  v64 = iand v63, v62
-  v65 = const 0
-  v66 = icmp.ne v64, v65
-  jump b14(v61, v66)
-b14(v54: Tagged, v55: I8):
-  br v55, b15, b16
-b15:
-  v68 = retag v54
-  v69 = const 1
-  v70 = isar v68, v69
-  jump b17(v70)
+  v62 = const s1
+  v63 = call.runtime int_to_long(v45, v62)
+  jump b14(v63)
+b14(v58: I64):
+  v64 = array.len v9
+  v65 = icmp.ult v58, v64
+  br v65, b15(v58), b16
+b15(v66: I64):
+  v74 = array.get v9, v66
+  v75 = is.hole v74
+  br v75, b18, b19
 b16:
-  v71 = const s1
-  v72 = call.runtime int_to_long(v54, v71)
-  jump b17(v72)
-b17(v67: I64):
-  v73 = array.len v9
-  v74 = icmp.ult v67, v73
-  br v74, b18(v67), b19
-b18(v75: I64):
-  v83 = array.get v9, v75
-  v84 = is.hole v83
-  br v84, b21, b22
+  v67 = const 0
+  v68 = isub.wrap v67, v64
+  v69 = isub.wrap v58, v68
+  v70 = icmp.ult v69, v64
+  br v70, b15(v69), b17
+b17:
+  v71 = const 12
+  v72 = const "nil can't be coerced into Integer"
+  v73 = const s2
+  call.runtime raise_kind(v71, v72, v73)
+  unreachable
+b18:
+  v76 = const 12
+  v77 = const "nil can't be coerced into Integer"
+  v78 = const s2
+  call.runtime raise_kind(v76, v77, v78)
+  unreachable
 b19:
-  v76 = const 0
-  v77 = isub.wrap v76, v73
-  v78 = isub.wrap v67, v77
-  v79 = icmp.ult v78, v73
-  br v79, b18(v78), b20
+  v79 = const 1
+  v80 = retag v14
+  v81 = iand v80, v79
+  v82 = retag v74
+  v83 = iand v82, v81
+  v84 = const 0
+  v85 = icmp.ne v83, v84
+  br v85, b20, b21
 b20:
-  v80 = const 12
-  v81 = const "nil can't be coerced into Integer"
-  v82 = const s2
-  call.runtime raise_kind(v80, v81, v82)
-  unreachable
+  v88 = retag v14
+  v89 = retag v74
+  v90 = const 1
+  v91 = ixor v89, v90
+  v92 = iadd.ovf v88, v91 else b21
+  v93 = retag v92
+  v94 = const true
+  jump b22(v93, v94)
 b21:
-  v85 = const 12
-  v86 = const "nil can't be coerced into Integer"
-  v87 = const s2
-  call.runtime raise_kind(v85, v86, v87)
-  unreachable
-b22:
-  v88 = const 1
-  v89 = retag v14
-  v90 = iand v89, v88
-  v91 = retag v83
-  v92 = iand v91, v90
-  v93 = const 0
-  v94 = icmp.ne v92, v93
-  br v94, b23, b24
-b23:
-  v97 = retag v14
-  v98 = retag v83
-  v99 = const 1
-  v100 = ixor v98, v99
-  v101 = iadd.ovf v97, v100 else b24
-  v102 = retag v101
-  v103 = const true
-  jump b25(v102, v103)
-b24:
-  v104 = call.runtime int_add(v14, v83)
-  v105 = const 1
-  v106 = retag v104
+  v95 = call.runtime int_add(v14, v74)
+  v96 = const 1
+  v97 = retag v95
+  v98 = iand v97, v96
+  v99 = const 0
+  v100 = icmp.ne v98, v99
+  jump b22(v95, v100)
+b22(v86: Tagged, v87: I8):
+  v101 = const 3
+  v102 = retag v101 fixnum
+  v103 = const 1
+  v104 = retag v15
+  v105 = iand v104, v103
+  v106 = retag v102
   v107 = iand v106, v105
   v108 = const 0
   v109 = icmp.ne v107, v108
-  jump b25(v104, v109)
-b25(v95: Tagged, v96: I8):
-  v110 = const 3
-  v111 = retag v110 fixnum
-  v112 = const 1
-  v113 = retag v15
-  v114 = iand v113, v112
-  v115 = retag v111
-  v116 = iand v115, v114
-  v117 = const 0
-  v118 = icmp.ne v116, v117
-  br v135, b26, b27
-b26:
-  v121 = retag v15
-  v122 = retag v111
-  v123 = const 1
-  v124 = ixor v122, v123
-  v125 = iadd.nsw v121, v124
-  v126 = retag v125
-  v127 = const true
-  jump b31
-b27:
-  v128 = call.runtime int_add(v15, v111)
-  v129 = const 1
-  v130 = retag v128
-  v131 = iand v130, v129
-  v132 = const 0
-  v133 = icmp.ne v131, v132
-  jump b32
-b28:
+  br v126, b23, b24
+b23:
+  v112 = retag v15
+  v113 = retag v102
+  v114 = const 1
+  v115 = ixor v113, v114
+  v116 = iadd.nsw v112, v115
+  v117 = retag v116
+  v118 = const true
+  jump b26
+b24:
+  v119 = call.runtime int_add(v15, v102)
+  v120 = const 1
+  v121 = retag v119
+  v122 = iand v121, v120
+  v123 = const 0
+  v124 = icmp.ne v122, v123
+  jump b27
+b25:
   unreachable
-b29:
-  jump b11
-b30:
-  jump b11
-b31:
-  jump b1(v95, v126)
-b32:
-  jump b1(v95, v128)
+b26:
+  jump b1(v86, v117)
+b27:
+  jump b1(v86, v119)
 s0: tests/programs/fixnum_arrays.rb:125 Integer#% < tests/programs/fixnum_arrays.rb:125 Object#fa_returned
 s1: tests/programs/fixnum_arrays.rb:125 Array#[] < tests/programs/fixnum_arrays.rb:125 Object#fa_returned
 s2: tests/programs/fixnum_arrays.rb:125 Object#fa_returned

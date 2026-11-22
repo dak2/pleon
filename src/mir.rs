@@ -1487,6 +1487,11 @@ type Edge<'a> = (BlockId, &'a [Value]);
 
 const _: () = assert!(std::mem::size_of::<Inst>() <= 40);
 
+static TOO_FEW: (usize, Cow<'static, str>) = (
+    pleon_abi::exc::KIND_INDEX,
+    Cow::Borrowed("the value has too few elements"),
+);
+
 const I64_END: f64 = 9_223_372_036_854_775_808.0;
 const EXACT_INT_END: i64 = 1 << 53;
 
@@ -5649,7 +5654,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         for w in definition.body() {
             if let Some(nested) = front::Definition::of(&w).filter(|_| front::is_definition(&w)) {
                 self.definition(&w, &nested);
-            } else if let Some((name, ty, _)) = self.table.typed_consts.get(&NodeId::of(&w)) {
+            } else if let Some((name, ty)) = self.table.typed_consts.get(&NodeId::of(&w)) {
                 let cw = w.as_constant_write_node().expect("a constant write");
                 self.self_val = meta;
                 let val = self.expr(&cw.value());
@@ -6923,7 +6928,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         if front::is_constant_ref(node)
-            && let Some((name, ty, _)) = self.table.typed_consts.get(&NodeId::of(node))
+            && let Some((name, ty)) = self.table.typed_consts.get(&NodeId::of(node))
         {
             return self.const_slot_get(name, ty);
         }
@@ -7113,7 +7118,33 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let whens: SmallVec<[WhenNode<'pr>; 4]> = (n.conditions().iter())
                 .map(|w| w.as_when_node().expect("validated `when`"))
                 .collect();
-            return self.when_arms(node, subject, &whens, n.else_clause().as_ref());
+            let table = self.table;
+            let mut nil = None;
+            let guard =
+                whens
+                    .iter()
+                    .flat_map(|w| w.conditions().iter())
+                    .try_fold(None, |first, c| {
+                        table
+                            .when_guards
+                            .get(&NodeId::of(&c))
+                            .map(|(_, inner)| first.or(Some(inner)))
+                    });
+            let subject = match (subject, guard.flatten()) {
+                (Some((Some(a), ty)), Some(inner)) if ty.has_nil() => {
+                    // Not a test per `when`: one nil check, whose nil path goes to the `else`.
+                    let is_nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: a });
+                    let (t, e) = self.split(is_nil);
+                    let before = self.vars.clone();
+                    self.cur = t;
+                    nil = Some(self.arm(None, before));
+                    self.cur = e;
+                    let a = self.unbox(Some(a), ty, inner);
+                    Some((a, inner))
+                }
+                (subject, _) => subject,
+            };
+            return self.when_arms(node, subject, &whens, n.else_clause().as_ref(), nil);
         }
         if let Some(n) = node.as_unless_node() {
             let then_ = n.else_clause().and_then(|e| e.statements());
@@ -8240,6 +8271,34 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not a branch-free `&&`: MIR has no bitwise ops on bools, and LLVM
     // turns this diamond into a `select` anyway.
     fn range_include(&mut self, parts: RangeParts, x: Value) -> Value {
+        let lit = |cx: &Self, v: Value| cx.fixnum_consts.contains_key(&v);
+        if lit(self, parts.first) && lit(self, parts.max) && self.f.repr(x) == Repr::Tagged {
+            // Not the runtime compares on the bignum path: a bignum is outside every fixnum range.
+            let fixnums = self.int_fixnums(&[x]);
+            return self.int_paths(
+                fixnums,
+                Repr::I8,
+                |cx, _| {
+                    let le = |cx: &mut Self, a, b| {
+                        let (a, b) = (cx.int_word(a), cx.int_word(b));
+                        cx.value(Repr::I8, |dst| Inst::ICmp {
+                            dst,
+                            op: CmpOp::Le,
+                            a,
+                            b,
+                        })
+                    };
+                    let above = le(cx, parts.first, x);
+                    cx.choose(
+                        above,
+                        Repr::I8,
+                        |cx| le(cx, x, parts.max),
+                        |cx| cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+                    )
+                },
+                |cx| cx.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+            );
+        }
         let le = |cx: &mut Self, a, b| cx.promote_integer(Promote::Cmp(CmpOp::Le), &[a, b]);
         let above = le(self, parts.first, x);
         self.choose(
@@ -10832,21 +10891,36 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             Promote::Cmp(op) => {
                 let b = ops[1];
-                let fixnums = self.int_fixnums(&[a, b]);
-                let eq = self.int_paths(
-                    fixnums,
-                    Repr::I8,
-                    |cx, _| {
-                        let (x, y) = (cx.int_word(a), cx.int_word(b));
-                        cx.value(Repr::I8, |dst| Inst::ICmp {
-                            dst,
-                            op: CmpOp::Eq,
-                            a: x,
-                            b: y,
-                        })
-                    },
-                    |cx| cx.int_runtime(RuntimeFn::IntEq, &[a, b]),
-                );
+                let lit = |cx: &Self, v: Value| cx.fixnum_consts.contains_key(&v);
+                // Not the bignum path for a literal: bignums are normalised, so none equals a fixnum.
+                let eq = if (lit(self, a) || lit(self, b))
+                    && self.f.repr(a) == Repr::Tagged
+                    && self.f.repr(b) == Repr::Tagged
+                {
+                    let (x, y) = (self.int_word(a), self.int_word(b));
+                    self.value(Repr::I8, |dst| Inst::ICmp {
+                        dst,
+                        op: CmpOp::Eq,
+                        a: x,
+                        b: y,
+                    })
+                } else {
+                    let fixnums = self.int_fixnums(&[a, b]);
+                    self.int_paths(
+                        fixnums,
+                        Repr::I8,
+                        |cx, _| {
+                            let (x, y) = (cx.int_word(a), cx.int_word(b));
+                            cx.value(Repr::I8, |dst| Inst::ICmp {
+                                dst,
+                                op: CmpOp::Eq,
+                                a: x,
+                                b: y,
+                            })
+                        },
+                        |cx| cx.int_runtime(RuntimeFn::IntEq, &[a, b]),
+                    )
+                };
                 if op == CmpOp::Ne {
                     self.value(Repr::I8, |dst| Inst::BNot { dst, a: eq })
                 } else {
@@ -11870,7 +11944,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_SHIFT => Take::First,
             _ => Take::No,
         };
-        self.get_or_nil([arr, len, index, reported], elem, opt, take)
+        self.get_or_nil([arr, len, index, reported], elem, opt, take, None)
     }
 
     fn wrap_negative_index(&mut self, i: Value, len: Value) -> Value {
@@ -11899,6 +11973,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         elem: &Ty,
         opt: &Ty,
         take: Take,
+        missing: Option<&(usize, Cow<'static, str>)>,
     ) -> Option<Value> {
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -11924,13 +11999,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }),
             Take::No => {}
         }
-        let hole = (!elem.has_nil()).then(|| self.hole_arm(x, reported, opt));
+        let hole = (!elem.has_nil()).then(|| self.hole_arm(x, reported, opt, missing));
         let x = self.coerce_slot(Some(x), elem, opt);
         let hit = self.arm(x, before);
         self.cur = e;
-        let nil = match opt.has_nil() {
-            true => self.coerce(None, &Ty::Nil, opt),
-            false => {
+        let nil = match (opt.has_nil(), missing) {
+            (true, _) => self.coerce(None, &Ty::Nil, opt),
+            (false, Some(missing)) => {
+                self.raise_message(missing);
+                self.live = false;
+                None
+            }
+            (false, None) => {
                 let args = self.sited(smallvec![reported, len]);
                 self.push(Inst::CallRuntime {
                     dst: None,
@@ -11949,15 +12029,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     // Not the miss arm: the element exists, so `pop` and `shift` have taken it.
-    fn hole_arm(&mut self, x: Value, index: Value, opt: &Ty) -> Arm {
+    fn hole_arm(
+        &mut self,
+        x: Value,
+        index: Value,
+        opt: &Ty,
+        missing: Option<&(usize, Cow<'static, str>)>,
+    ) -> Arm {
         let hole = self.value(Repr::I8, |dst| Inst::IsHole { dst, val: x });
         let (h, ok) = self.split(hole);
         self.f.cold.insert(h);
         let before = self.vars.clone();
         self.cur = h;
-        let nil = match opt.has_nil() {
-            true => self.coerce(None, &Ty::Nil, opt),
-            false => {
+        let nil = match (opt.has_nil(), missing) {
+            (true, _) => self.coerce(None, &Ty::Nil, opt),
+            (false, Some(missing)) => {
+                self.raise_message(missing);
+                self.live = false;
+                None
+            }
+            (false, None) => {
                 let args = self.sited(smallvec![index]);
                 self.push(Inst::CallRuntime {
                     dst: None,
@@ -12120,8 +12211,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let opt = check::elem_or_nil(elem);
                 for (i, slot) in lefts.iter_mut().enumerate() {
                     let index = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: i as i64 });
-                    let x = self.get_or_nil([arr, len, index, index], elem, &opt, Take::No);
-                    *slot = Some(Rhs::Val(x, Cow::Owned(opt.clone())));
+                    let (want, miss) = self.fetched(&targets.lefts[i], elem, &opt);
+                    let x = self.get_or_nil([arr, len, index, index], elem, &want, Take::No, miss);
+                    *slot = Some(Rhs::Val(x, Cow::Owned(want.clone())));
                 }
                 if let Some((_, target)) = &targets.rest {
                     let fixed = (l + r) as i64;
@@ -12163,12 +12255,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                         a: start,
                         b: k,
                     });
-                    for (j, slot) in rights.iter_mut().enumerate() {
-                        let j = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: j as i64 });
+                    for (n, slot) in rights.iter_mut().enumerate() {
+                        let j = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: n as i64 });
                         let index =
                             self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: base, b: j });
-                        let x = self.get_or_nil([arr, len, index, index], elem, &opt, Take::No);
-                        *slot = Some(Rhs::Val(x, Cow::Owned(opt.clone())));
+                        let (want, miss) = self.fetched(&targets.rights[n], elem, &opt);
+                        let x =
+                            self.get_or_nil([arr, len, index, index], elem, &want, Take::No, miss);
+                        *slot = Some(Rhs::Val(x, Cow::Owned(want.clone())));
                     }
                 }
             }
@@ -12201,6 +12295,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         for (t, src) in targets.rights.iter().zip(rights) {
             self.bind(t, src.unwrap_or_else(nil), places);
+        }
+    }
+
+    // Not `T?` for a fetch target: the miss path raises instead of boxing a nil to check.
+    fn fetched(
+        &self,
+        target: &Node<'pr>,
+        elem: &Ty,
+        opt: &Ty,
+    ) -> (Ty, Option<&'static (usize, Cow<'static, str>)>) {
+        match !elem.has_nil() && self.table.fetch_targets.contains(&NodeId::of(target)) {
+            true => (elem.clone(), Some(&TOO_FEW)),
+            false => (opt.clone(), None),
         }
     }
 
@@ -12256,6 +12363,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         let table = self.table;
         let id = NodeId::of(target);
+        let (v, ty) = match table.fetch_targets.contains(&id) && ty.has_nil() {
+            true => {
+                let narrow = check::without_nil(&ty);
+                (
+                    self.nil_checked(v, &ty, &narrow, &TOO_FEW),
+                    Cow::Owned(narrow),
+                )
+            }
+            false => (v, ty),
+        };
         if let Some(t) = target.as_local_variable_target_node() {
             let v = match table.coercions.get(&id) {
                 Some(to) => self.coerce(v, &ty, to),
@@ -12268,17 +12385,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 None => v,
             };
             self.ivar_set(target, v, &ty);
-        } else if let Some((name, want, fetch)) = table.typed_consts.get(&id) {
-            let v = match fetch {
-                true => {
-                    let narrow = check::without_nil(&ty);
-                    let msg = format!("{name}: the value has too few elements");
-                    let missing = (pleon_abi::exc::KIND_INDEX, Cow::Owned(msg));
-                    let v = self.nil_checked(v, &ty, &narrow, &missing);
-                    self.coerce(v, &narrow, want)
-                }
-                false => self.coerce(v, &ty, want),
-            };
+        } else if let Some((name, want)) = table.typed_consts.get(&id) {
+            let v = self.coerce(v, &ty, want);
             self.const_set(name, v, want);
         } else {
             let (recv, index) = places[&id];
@@ -12585,7 +12693,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 };
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: recv });
                 let at = self.wrap_negative_index(key, len);
-                let read = self.get_or_nil([recv, len, at, key], elem, read_ty, Take::No);
+                let read = self.get_or_nil([recv, len, at, key], elem, read_ty, Take::No, None);
                 self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
                     let v = cx.slot_word(v, elem);
                     cx.array_store(recv, key, v, true);
@@ -12670,6 +12778,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         subject: Option<(Option<Value>, &'a Ty)>,
         whens: &[WhenNode<'pr>],
         else_: Option<&ElseNode<'pr>>,
+        nil: Option<Arm>,
     ) -> Option<Value> {
         let Some((w, rest)) = whens.split_first() else {
             return else_.and_then(|e| self.statements(e.statements()));
@@ -12706,9 +12815,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.live = live;
         let v = match rest.first().map(|n| n.as_node()) {
             _ if !self.live => None,
-            None => else_.and_then(|e| self.statements(e.statements())),
+            None => {
+                if let Some(nil) = nil {
+                    let fell = self.arm(None, Vec::new());
+                    self.join([fell, nil], None);
+                }
+                else_.and_then(|e| self.statements(e.statements()))
+            }
             Some(next) => {
-                let v = self.when_arms(&next, subject, rest, else_);
+                let v = self.when_arms(&next, subject, rest, else_, nil);
                 let table = self.table;
                 match table.coercions.get(&NodeId::of(&next)) {
                     Some(to) => self.coerce(v, self.ty(&next), to),
@@ -13429,16 +13544,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 true,
             );
         }
-        (self.when_value(subject, res, cond), false)
+        (self.when_value(subject, ty, res, cond), false)
     }
 
     fn when_value(
         &mut self,
         subject: Option<Value>,
+        ty: &Ty,
         res: (MethodId, u32),
         cond: &Node<'pr>,
     ) -> Value {
         let a = subject.expect("checked subject has a value");
+        let table = self.table;
+        let guard = table.when_guards.get(&NodeId::of(cond));
+        let Some((wide, inner)) = guard.filter(|_| ty.has_nil()) else {
+            return self.when_compare(a, res, cond);
+        };
+        let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: a });
+        let (t, e) = self.split(nil);
+        let before = self.vars.clone();
+        self.cur = t;
+        let no = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false });
+        let hit = self.arm(Some(no), before);
+        self.cur = e;
+        let a = self.unbox(Some(a), wide, inner).expect("a value type");
+        let v = self.when_compare(a, res, cond);
+        let miss = self.arm(Some(v), Vec::new());
+        self.join([hit, miss], Some(Repr::I8))
+            .expect("`==` gives a bool")
+    }
+
+    fn when_compare(&mut self, a: Value, res: (MethodId, u32), cond: &Node<'pr>) -> Value {
         if res.0 == MethodId::RANGE_INCLUDE {
             let parts = self.range_parts(cond);
             return self.range_include(parts, a);

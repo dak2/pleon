@@ -23,66 +23,48 @@ b4:
   v12 = retag v11 fixnum
   v13 = const 1
   v14 = retag v13 fixnum
-  v15 = const 1
-  v16 = retag v10
-  v17 = iand v16, v15
-  v18 = retag v14
-  v19 = iand v18, v17
-  v20 = const 0
-  v21 = icmp.ne v19, v20
+  v15 = retag v10
+  v16 = retag v14
+  v17 = icmp.eq v15, v16
   jump b6
 b5:
   ret
 b6:
-  v23 = retag v10
-  v24 = retag v14
-  v25 = icmp.eq v23, v24
-  jump b14
+  v18 = const s1
+  call.runtime zero_division(v18)
+  unreachable
 b7:
-  v26 = call.runtime int_eq(v10, v14)
-  jump b15
+  v19 = const 1
+  v20 = retag v12
+  v21 = iand v20, v19
+  v22 = retag v10
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  br v25, b8, b9
 b8:
-  unreachable
+  v28 = unbox.int v12
+  v29 = unbox.int v10
+  v30 = idiv.floor.ovf v28, v29 else b9
+  v31 = box.int v30
+  v32 = const true
+  jump b10(v31, v32)
 b9:
-  v27 = const s1
-  call.runtime zero_division(v27)
-  unreachable
-b10:
-  v28 = const 1
-  v29 = retag v12
-  v30 = iand v29, v28
-  v31 = retag v10
-  v32 = iand v31, v30
-  v33 = const 0
-  v34 = icmp.ne v32, v33
-  br v34, b11, b12
-b11:
-  v37 = unbox.int v12
-  v38 = unbox.int v10
-  v39 = idiv.floor.ovf v37, v38 else b12
-  v40 = box.int v39
-  v41 = const true
-  jump b13(v40, v41)
-b12:
-  v42 = call.runtime int_div(v12, v10)
-  v43 = const 1
-  v44 = retag v42
-  v45 = iand v44, v43
-  v46 = const 0
-  v47 = icmp.ne v45, v46
-  jump b13(v42, v47)
-b13(v35: Tagged, v36: I8):
-  array.set v7, v8, v35
-  v48 = const 1
-  v49 = iadd.nsw v8, v48
-  array.setlen v7, v49
-  v50 = const 1
-  v51 = iadd.nsw v8, v50
-  jump b3(v51)
-b14:
-  jump b9
-b15:
-  jump b9
+  v33 = call.runtime int_div(v12, v10)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b10(v33, v38)
+b10(v26: Tagged, v27: I8):
+  array.set v7, v8, v26
+  v39 = const 1
+  v40 = iadd.nsw v8, v39
+  array.setlen v7, v40
+  v41 = const 1
+  v42 = iadd.nsw v8, v41
+  jump b3(v42)
 s0: tests/programs/bt_array_new_block.rb:1 Array#initialize < tests/programs/bt_array_new_block.rb:1 Array.new < tests/programs/bt_array_new_block.rb:1 <main> (highlighted)
 s1: tests/programs/bt_array_new_block.rb:1 Integer#/ < tests/programs/bt_array_new_block.rb:1 block in <main> < tests/programs/bt_array_new_block.rb:1 Array#initialize < tests/programs/bt_array_new_block.rb:1 Array.new < tests/programs/bt_array_new_block.rb:1 <main>
 }
