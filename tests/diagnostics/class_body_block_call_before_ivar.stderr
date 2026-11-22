@@ -1,0 +1,1 @@
+tests/diagnostics/class_body_block_call_before_ivar.rb:4:17: error: `bump` is called before `@count` is assigned on every path

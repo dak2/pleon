@@ -1,0 +1,11 @@
+class CbnOuter
+  class Inner
+    module Deep
+    end
+  end
+end
+
+module CbnMod
+  class In
+  end
+end

@@ -2099,6 +2099,8 @@ pub struct Function {
     pub hole_copy: bool,
     // Not a caller that counts for inlining: LLVM drops it when nothing reaches it.
     pub hole_wrapper: bool,
+    // Not inlined or sized for speed: it runs once, at load.
+    pub body: bool,
     // Not optnone: the rest of a caller's loop runs here after one slow path.
     pub cont_loop: bool,
     // Not an escape: what is handed to this function never comes back.
@@ -2765,6 +2767,7 @@ impl Function {
         for v in self.fixnums.iter().chain(&self.statics) {
             unrooted.insert(v.0);
         }
+        self.unroot_params(&order, &mut unrooted);
         let mut roots = vec![false; n];
         for &b in &order {
             self.live_through(b, &live_in, |inst, live| {
@@ -2792,6 +2795,60 @@ impl Function {
             });
         }
         (roots, live_in)
+    }
+
+    // Not rooted: a param every incoming edge feeds an unrooted value, so a
+    // `const meta` kept across a join stays a constant.
+    fn unroot_params(&self, order: &[u32], unrooted: &mut ValueSet) {
+        let mut edges: Vec<(u32, &[Value])> = Vec::new();
+        for &b in order {
+            for inst in &self.blocks[b as usize].insts {
+                edges.extend(inst.successors().map(|(s, args)| (s.0, args)));
+            }
+        }
+        let mut candidate = ValueSet::new(self.value_reprs.len());
+        let mut fed = vec![false; self.blocks.len()];
+        for &(t, _) in &edges {
+            fed[t as usize] = true;
+        }
+        for &b in order.iter().filter(|&&b| b != 0 && fed[b as usize]) {
+            for p in &self.blocks[b as usize].params {
+                candidate.insert(p.0);
+            }
+        }
+        if candidate.iter().next().is_none() {
+            return;
+        }
+        let mut feeds: Vec<(u32, u32)> = Vec::new();
+        let mut work: Vec<u32> = Vec::new();
+        for &(t, args) in &edges {
+            for (i, p) in self.blocks[t as usize].params.iter().enumerate() {
+                if !candidate.contains(p.0) {
+                    continue;
+                }
+                match args.get(i) {
+                    Some(a) if candidate.contains(a.0) => feeds.push((a.0, p.0)),
+                    Some(a) if unrooted.contains(a.0) => {}
+                    _ => {
+                        candidate.remove(p.0);
+                        work.push(p.0);
+                    }
+                }
+            }
+        }
+        feeds.sort_unstable();
+        while let Some(v) = work.pop() {
+            let start = feeds.partition_point(|&(a, _)| a < v);
+            for &(_, p) in feeds[start..].iter().take_while(|&&(a, _)| a == v) {
+                if candidate.contains(p) {
+                    candidate.remove(p);
+                    work.push(p);
+                }
+            }
+        }
+        for v in candidate.iter() {
+            unrooted.insert(v);
+        }
     }
 
     // Walks block `b` backwards from its live-out set, calling `at` with each
@@ -4288,17 +4345,19 @@ pub fn lower_unit(
     let main = Function::new(name);
     let mut cx = Lower::new(&checked.table, &unit_cx, top.clone(), main);
     cx.unit_main = true;
+    cx.outline_base = (1 + defs.len() + checked.shared.externs.len()) as u32
+        + (checked.shared.lambdas.len() + checked.shared.instances.len()) as u32;
+    cx.unit_name = Arc::from(name);
     cx.open_cells(NodeId::of(&unit.ast.node()));
     for stmt in &unit.statements() {
-        if front::is_definition(&stmt) {
-            for nested in front::definitions([stmt]) {
-                cx.definition(&nested.stmt, &nested.def);
-            }
+        if let Some(def) = front::Definition::of(&stmt).filter(|_| front::is_definition(&stmt)) {
+            cx.definition(&stmt, &def);
         } else if front::Method::of(&stmt).is_none() && front::require_path(&stmt).is_none() {
             cx.expr(&stmt);
         }
     }
     cx.finish(None);
+    let outlined = std::mem::take(&mut cx.outlined);
     let mut funcs = vec![cx.f];
     for (info, def) in checked.shared.defs.iter().zip(&defs) {
         let name = method_symbol(info.class.as_ref().map(|c| &*c.1), &info.name);
@@ -4382,6 +4441,7 @@ pub fn lower_unit(
             None => Function::external(name, inst.class.is_some(), &inst.decl),
         });
     }
+    funcs.extend(outlined);
     scalar::replace_objects(&mut funcs);
     funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
@@ -4571,6 +4631,8 @@ fn method_label(class: Option<&str>, name: &str) -> Arc<str> {
 // Not a body with the caller's locals: a lambda may run after its scope
 // ends, so it reaches them through the cells its closure holds.
 // What every function of a unit lowers against.
+const OUTLINE_MIN_STATEMENTS: usize = 8;
+
 struct UnitCx<'a, 'pr> {
     shared: &'a UnitTable,
     defs: &'a [Option<front::Method<'pr>>],
@@ -5343,6 +5405,9 @@ struct Lower<'a, 'pr> {
     // inlined method reads the slot only after it.
     unit_main: bool,
     gvar_names: FxHashMap<Box<[u8]>, Arc<str>>,
+    outlined: Vec<Function>,
+    outline_base: u32,
+    unit_name: Arc<str>,
 }
 
 enum Narrow {
@@ -5406,6 +5471,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             const_gets: FxHashMap::default(),
             unit_main: false,
             gvar_names: FxHashMap::default(),
+            outlined: Vec::new(),
+            outline_base: 0,
+            unit_name: Arc::from(""),
         }
     }
 
@@ -5512,34 +5580,93 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.live = false;
     }
 
-    fn definition(&mut self, stmt: &Node<'pr>, definition: &front::Definition<'pr>) {
-        if let Some((class, size)) = self.table.singletons.get(&NodeId::of(stmt)) {
-            let meta = self.meta(class, *size);
-            self.self_val = Some(meta);
-            for w in definition.body() {
-                if w.as_instance_variable_write_node().is_some() {
-                    self.expr(&w);
-                }
-            }
-            self.self_val = None;
+    // Not outlined with a constant or a nested definition: a local would
+    // cross the call. Not outlined when short: inline, LLVM folds the ivar
+    // reads that follow the stores.
+    fn outlined_body(&mut self, stmt: &Node<'pr>, definition: &front::Definition<'pr>) -> bool {
+        let Some((class, size)) = self.table.singletons.get(&NodeId::of(stmt)) else {
+            return false;
+        };
+        let code: Vec<Node<'pr>> = definition.body().filter(front::body_code).collect();
+        let plain = definition.body().all(|w| {
+            front::body_code(&w)
+                || (!front::is_definition(&w) && w.as_constant_write_node().is_none())
+        });
+        if !self.unit_main || !self.live || code.len() < OUTLINE_MIN_STATEMENTS || !plain {
+            return false;
         }
-        self.class_constants(definition);
+        let func = FuncId(self.outline_base + self.outlined.len() as u32);
+        let name = format!("_PLEONbody{}${}", self.outlined.len(), self.unit_name);
+        let mut f = Function::new(name);
+        f.body = true;
+        let unit = UnitCx {
+            shared: self.shared,
+            defs: self.defs,
+            src: self.src,
+            rescue: self.rescue,
+        };
+        let mut sub = Lower::new(self.table, &unit, self.scope.clone(), f);
+        sub.open_cells(NodeId::of(stmt));
+        sub.self_val = Some(sub.meta(class, *size));
+        for w in &code {
+            if !sub.live {
+                break;
+            }
+            sub.at = At {
+                offset: w.location().start(),
+                labels: Labels::None,
+            };
+            sub.expr(w);
+        }
+        sub.finish(None);
+        self.outlined.push(sub.f);
+        let outer = self.at;
+        self.at = At {
+            offset: code[0].location().start(),
+            labels: Labels::None,
+        };
+        self.push(Inst::CallStatic {
+            dst: None,
+            func,
+            args: smallvec![],
+        });
+        self.at = outer;
+        true
     }
 
-    fn class_constants(&mut self, definition: &front::Definition<'pr>) {
+    fn definition(&mut self, stmt: &Node<'pr>, definition: &front::Definition<'pr>) {
+        if self.outlined_body(stmt, definition) {
+            return;
+        }
+        let meta = (self.table.singletons.get(&NodeId::of(stmt)))
+            .map(|(class, size)| self.meta(class, *size));
+        let outer_vars = std::mem::take(&mut self.vars);
+        self.open_cells(NodeId::of(stmt));
         for w in definition.body() {
-            let Some(name) = self.table.class_consts.get(&NodeId::of(&w)) else {
-                continue;
-            };
-            let cw = w.as_constant_write_node().expect("a constant write");
-            let Some(val) = self.expr(&cw.value()) else {
-                continue;
-            };
-            self.fill_const_slot(name.as_bytes(), val);
-            if self.unit_main {
-                self.const_gets.insert(name.as_bytes().into(), val);
+            if let Some(nested) = front::Definition::of(&w).filter(|_| front::is_definition(&w)) {
+                self.definition(&w, &nested);
+            } else if let Some(name) = self.table.class_consts.get(&NodeId::of(&w)) {
+                let cw = w.as_constant_write_node().expect("a constant write");
+                let Some(val) = self.expr(&cw.value()) else {
+                    continue;
+                };
+                self.fill_const_slot(name.as_bytes(), val);
+                if self.unit_main {
+                    self.const_gets.insert(name.as_bytes().into(), val);
+                }
+            } else if front::body_code(&w) && self.live {
+                let outer = self.at;
+                self.at = At {
+                    offset: w.location().start(),
+                    labels: Labels::None,
+                };
+                self.self_val = meta;
+                self.expr(&w);
+                self.self_val = None;
+                self.at = outer;
             }
         }
+        self.vars = outer_vars;
     }
 
     fn fill_const_slot(&mut self, name: &[u8], val: Value) {
@@ -14674,7 +14801,7 @@ pub mod tests {
             },
             Inst::Jump {
                 target: loop_,
-                args: smallvec![kept],
+                args: smallvec![fresh],
             },
         ];
         // The block param is live around the loop, across the next `to_s`.
@@ -14701,6 +14828,11 @@ pub mod tests {
             [kept, dropped, n, fresh, carried].map(|v| roots[v.0 as usize]),
             [false, false, false, false, true]
         );
+        let Inst::Jump { args, .. } = f.blocks[0].insts.last_mut().unwrap() else {
+            unreachable!()
+        };
+        *args = smallvec![kept];
+        assert!(!f.gc_roots()[carried.0 as usize]);
     }
 
     fn takes_i64_returns_i64() -> Function {

@@ -223,6 +223,7 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
         in_def: false,
         in_default: false,
         in_class: false,
+        in_body_code: false,
         lambdas: 0,
         jump: Jump::None,
         block_param: None,
@@ -319,6 +320,48 @@ pub fn record_call<'pr>(value: &Node<'pr>) -> Option<(Record, CallNode<'pr>)> {
         _ => return None,
     };
     Some((record, call))
+}
+
+// Not a declaration: a statement the class or module body runs once, where
+// it is defined.
+pub fn body_code(stmt: &Node<'_>) -> bool {
+    !(is_definition(stmt)
+        || stmt.as_constant_write_node().is_some()
+        || Method::of(stmt).is_some()
+        || attribute(stmt).is_some()
+        || include_name(stmt).is_some()
+        || scope_switch(stmt).is_some()
+        || module_function_with_arguments(stmt))
+}
+
+fn constants_only(stmt: &Node<'_>) -> bool {
+    stmt.as_multi_write_node().is_some_and(|m| {
+        m.rest().is_none()
+            && m.rights().iter().next().is_none()
+            && m.lefts()
+                .iter()
+                .all(|t| t.as_constant_target_node().is_some())
+    })
+}
+
+fn literal_ivar_write(stmt: &Node<'_>) -> bool {
+    stmt.as_instance_variable_write_node().is_some_and(|w| {
+        let v = w.value();
+        v.as_integer_node().is_some()
+            || v.as_float_node().is_some()
+            || v.as_string_node().is_some()
+            || v.as_symbol_node().is_some()
+            || v.as_nil_node().is_some()
+            || v.as_true_node().is_some()
+            || v.as_false_node().is_some()
+    })
+}
+
+fn runs_code(stmt: &Node<'_>) -> bool {
+    match Definition::of(stmt) {
+        Some(def) => def.body().any(|s| runs_code(&s)),
+        None => body_code(stmt) && !constants_only(stmt) && !literal_ivar_write(stmt),
+    }
 }
 
 pub fn is_definition(stmt: &Node<'_>) -> bool {
@@ -533,6 +576,7 @@ struct Validator<'a, 'u> {
     in_def: bool,
     in_default: bool,
     in_class: bool,
+    in_body_code: bool,
     // Lambdas around the node, and what `next` and `break` there leave.
     lambdas: u32,
     jump: Jump,
@@ -572,13 +616,13 @@ impl<'u> Validator<'_, 'u> {
             return self.error(&body, format!("unsupported syntax: {}", kind(&body)));
         }
         let outer = std::mem::replace(&mut self.in_class, true);
-        let mut defined = false;
+        let mut ran = false;
         for stmt in class_body(class) {
-            if self.nested_definition(&stmt) {
+            if let Some(runs) = self.nested_definition(&stmt) {
+                ran |= runs;
             } else if let Some(w) = stmt.as_constant_write_node() {
-                self.body_constant(&stmt, &w, defined);
+                self.body_constant(&stmt, &w, ran);
             } else if let Some(def) = stmt.as_def_node() {
-                defined = true;
                 self.def(&stmt, &def);
             } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
                 self.block_method(&block);
@@ -586,19 +630,26 @@ impl<'u> Validator<'_, 'u> {
                 if attribute_names(&stmt).is_none() {
                     self.error(&stmt, format!("`{name}` takes only Symbol literals"));
                 }
-            } else if let Some(w) = stmt.as_instance_variable_write_node() {
-                self.expr(&w.value());
-            } else if include_name(&stmt).is_none() && visibility(&stmt).is_none() {
-                self.error(
-                    &stmt,
-                    "only `def`, `class`, `module`, `attr_*`, `include`, `private`, `public` and `@ivar =` are supported in a class body yet",
-                );
+            } else if body_code(&stmt) {
+                self.body_code(&stmt, &mut ran);
             }
         }
         self.in_class = outer;
     }
 
-    fn nested_definition(&mut self, stmt: &Node<'u>) -> bool {
+    // Not code that runs first: `A, B = ...` assigns constants, and a literal
+    // reads none.
+    fn body_code(&mut self, stmt: &Node<'u>, ran: &mut bool) {
+        *ran |= runs_code(stmt);
+        // Not class-body rules: the code is validated as top-level code is.
+        self.in_class = false;
+        self.in_body_code = true;
+        self.stmt(stmt);
+        self.in_body_code = false;
+        self.in_class = true;
+    }
+
+    fn nested_definition(&mut self, stmt: &Node<'u>) -> Option<bool> {
         if let Some(class) = stmt.as_class_node() {
             self.class(stmt, &class);
         } else if let Some(module) = stmt.as_module_node() {
@@ -608,9 +659,9 @@ impl<'u> Validator<'_, 'u> {
         {
             self.record(stmt, record, &call);
         } else {
-            return false;
+            return None;
         }
-        true
+        Some(runs_code(stmt))
     }
 
     fn record(&mut self, node: &Node<'_>, record: Record, call: &CallNode<'_>) {
@@ -629,18 +680,13 @@ impl<'u> Validator<'_, 'u> {
         }
     }
 
-    // Not after a `def`: that method could run before the assignment, where
-    // Ruby raises NameError.
-    fn body_constant(
-        &mut self,
-        node: &Node<'_>,
-        w: &ruby_prism::ConstantWriteNode<'_>,
-        defined: bool,
-    ) {
-        if defined {
+    // Not after code the body runs: a method it calls could read the
+    // constant before the assignment, where Ruby raises NameError.
+    fn body_constant(&mut self, node: &Node<'_>, w: &ruby_prism::ConstantWriteNode<'_>, ran: bool) {
+        if ran {
             return self.error(
                 node,
-                "a constant must be assigned before the body's first `def` yet",
+                "a constant must be assigned before the code a class body runs yet",
             );
         }
         // Not a class-body call: the value is checked to be literal arithmetic.
@@ -658,25 +704,25 @@ impl<'u> Validator<'_, 'u> {
         }
         let def = Definition::of(node).expect("a module");
         let outer = std::mem::replace(&mut self.in_class, true);
-        let mut defined = false;
+        let mut ran = false;
         for stmt in def.body() {
-            if self.nested_definition(&stmt) {
+            if let Some(runs) = self.nested_definition(&stmt) {
+                ran |= runs;
             } else if let Some(w) = stmt.as_constant_write_node() {
-                self.body_constant(&stmt, &w, defined);
+                self.body_constant(&stmt, &w, ran);
             } else if let Some(d) = stmt.as_def_node() {
-                defined = true;
                 self.def(&stmt, &d);
-            } else if let Some(w) = stmt.as_instance_variable_write_node() {
-                self.expr(&w.value());
             } else if let Some(Method::Block(_, block)) = Method::of(&stmt) {
                 self.block_method(&block);
             } else if module_function_with_arguments(&stmt) {
                 self.error(&stmt, "only bare `module_function` is supported yet");
-            } else if scope_switch(&stmt).is_none() {
+            } else if attribute(&stmt).is_some() || include_name(&stmt).is_some() {
                 self.error(
                     &stmt,
-                    "only `def`, `class`, `module`, `private`, `public`, `module_function` and `@ivar =` are supported in a module body yet",
+                    "`attr_*` and `include` in a module body are not supported yet",
                 );
+            } else if body_code(&stmt) {
+                self.body_code(&stmt, &mut ran);
             }
         }
         self.in_class = outer;
@@ -1300,7 +1346,7 @@ impl<'u> Validator<'_, 'u> {
 
     // Not at the top level: `main` has no declared instance variables.
     fn in_method(&mut self, node: &Node<'_>, message: &str) -> bool {
-        let ok = self.in_class && self.in_def;
+        let ok = self.in_class && self.in_def || self.in_body_code;
         if !ok {
             self.error(node, message);
         }

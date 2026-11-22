@@ -1,1 +1,1 @@
-tests/diagnostics/singleton_call.rb:3:15: error: only `new` and `Math.sqrt` are supported on a class yet
+tests/diagnostics/singleton_call.rb:3:10: error: `#<Class:Conf>#bump` is called before its definition
