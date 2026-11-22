@@ -538,6 +538,7 @@ struct ArgvLoad<'ctx> {
 
 struct Tbaa<'ctx> {
     len: MetadataValue<'ctx>,
+    hash_len: MetadataValue<'ctx>,
     cap: MetadataValue<'ctx>,
     ptr: MetadataValue<'ctx>,
     slot: MetadataValue<'ctx>,
@@ -579,6 +580,8 @@ impl<'ctx> Tbaa<'ctx> {
             off(ptr),
         ]);
         let field = |at: usize| node(&[link(array), link(word), off(at)]);
+        let hash_len_at = offset_of!(RHash, len);
+        let hash = node(&[name("RHash"), link(word), off(hash_len_at)]);
         let slot = node(&[name("slot"), link(root), off(0)]);
         let gvar = node(&[name("gvar"), link(root), off(0)]);
         let slow = node(&[name("slow"), link(root), off(0)]);
@@ -617,6 +620,7 @@ impl<'ctx> Tbaa<'ctx> {
             str_ptr: str_field(ptr_ty, str_ptr_at),
             str_byte: node(&[link(bytes), link(bytes), off(0)]),
             len: field(len),
+            hash_len: node(&[link(hash), link(word), off(hash_len_at)]),
             cap: field(cap),
             ptr: field(ptr),
             slot: node(&[link(slot), link(slot), off(0)]),
@@ -2808,7 +2812,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.tag_slot(Some(store))?;
             }
             Inst::HashLen { dst, hash } => {
-                let len = self.word_field(*hash, offset_of!(RHash, len), None)?;
+                let tag = self.unit.tbaa.hash_len;
+                let len = self.word_field(*hash, offset_of!(RHash, len), Some(tag))?;
+                self.non_negative(len);
                 self.set(*dst, len);
             }
             Inst::HashEntry { dst, hash, index } => {

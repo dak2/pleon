@@ -1,0 +1,4 @@
+tests/diagnostics/literal_want.rb:3:16: error: array elements must share one type: Integer | Symbol and String
+tests/diagnostics/literal_want.rb:4:23: error: hash values must share one type: Integer | bool and String
+tests/diagnostics/literal_want.rb:12:11: error: type mismatch: `width` expects Symbol | Array[Integer | Symbol], got Array[Symbol | String]
+tests/diagnostics/literal_want.rb:13:11: error: type mismatch: `width` expects Symbol | Array[Integer | Symbol], got Hash[Symbol, Integer]

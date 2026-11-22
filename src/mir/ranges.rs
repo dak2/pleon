@@ -1323,7 +1323,13 @@ impl Function {
         let checks = |i: &Inst| {
             matches!(
                 i,
-                Inst::IAddOvf { .. } | Inst::ISubOvf { .. } | Inst::IMulOvf { .. }
+                Inst::IAddOvf { .. }
+                    | Inst::ISubOvf { .. }
+                    | Inst::IMulOvf { .. }
+                    | Inst::Box {
+                        from: Boxed::Int,
+                        ..
+                    }
             ) || matches!(i, Inst::Retag { dst, .. } if self.repr(*dst) == Repr::Tagged)
         };
         if !self.blocks.iter().flat_map(|b| &b.insts).any(checks) {

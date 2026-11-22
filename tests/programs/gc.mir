@@ -269,7 +269,7 @@ fn Node#size {
 b0(v0: Ptr):
   v1 = ivar.get v0, 24
   v2 = array.len v1
-  v3 = box.int v2
+  v3 = box.int v2 fixnum
   ret v3
 }
 fn churn {

@@ -634,6 +634,7 @@ impl RuntimeFn {
             | RuntimeFn::ArrayEq
             | RuntimeFn::StrAppend
             | RuntimeFn::HashInsertStr
+            | RuntimeFn::HashInsertObj
             | RuntimeFn::HashFindStr
             | RuntimeFn::StrCmp
             | RuntimeFn::StrIndex
@@ -2783,6 +2784,24 @@ impl Function {
                 {
                     unrooted.insert(dst.0);
                 }
+            }
+        }
+        // Not ConstStr or ConstGet: only a symbol's address is the object itself, never a boxed copy.
+        let mut symbols = ValueSet::new(n);
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::ConstSym { dst, .. } = inst {
+                symbols.insert(dst.0);
+            }
+        }
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::Box {
+                dst,
+                val,
+                from: Boxed::Ptr,
+            } = inst
+                && symbols.contains(val.0)
+            {
+                unrooted.insert(dst.0);
             }
         }
         for v in self.fixnums.iter().chain(&self.statics) {

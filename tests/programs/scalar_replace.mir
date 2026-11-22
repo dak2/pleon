@@ -1347,7 +1347,7 @@ b6:
 b7:
   v14 = call.runtime exc_message(v12)
   v15 = call.runtime str_length(v14)
-  v16 = box.int v15
+  v16 = box.int v15 fixnum
   jump b8(v16)
 b8(v17: Tagged):
   ret v17

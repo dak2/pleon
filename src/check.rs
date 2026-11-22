@@ -3645,9 +3645,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             Ty::String
         } else if let Some(array) = node.as_array_node() {
-            self.array(node, &array, want)?
+            self.array(node, &array, want.map(|w| literal_want(node, w)))?
         } else if let Some(hash) = node.as_hash_node() {
-            self.hash(node, &hash, want)?
+            self.hash(node, &hash, want.map(|w| literal_want(node, w)))?
         } else if let Some(lambda) = node.as_lambda_node() {
             self.lambda(node, &lambda, want)?
         } else if let Some(range) = node.as_range_node() {
@@ -4927,7 +4927,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             ("size" | "length", []) => (MethodId::TUPLE_SIZE, 0, Ty::Int),
             ("==" | "!=", [arg]) => {
                 let other = arg_tys[0].clone()?;
-                let other = &self.refit(arg, other, &tuple);
+                let other = &self.refit(arg, other, &tuple)?;
                 if other != &tuple {
                     let msg = format!(
                         "`{name}` compares {} only with the same shape, got {}",
@@ -5021,7 +5021,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let ty = match arg_tys[0].take() {
             Some(ty) => ty,
             None if is_empty_array(arg) => self.expr_want(arg, &Ty::Array(Box::new(Ty::Int)))?,
-            None if needs_want(arg) => self.expr(arg, true)?,
+            None if needs_want(arg) || arg.as_hash_node().is_some() => self.expr(arg, true)?,
             None => return None,
         };
         if !inspectable(&ty) {
@@ -7281,8 +7281,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut ok = true;
         for (i, ((arg, got), want)) in args.iter().zip(arg_tys).zip(params).enumerate() {
             let got = match got {
-                None if needs_want(arg) => self.expr_want(arg, want),
-                Some(got) => Some(self.refit(arg, got, want)),
+                None if needs_want(arg) || arg.as_hash_node().is_some() => {
+                    self.expr_want(arg, want)
+                }
+                Some(got) => self.refit(arg, got, want),
                 None => None,
             };
             match got {
@@ -7292,7 +7294,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Some(got) if self.nil_operand(node, (i, arg), &got, want, name) => {}
                 Some(got) if self.elem_hint(node, arg, &got, want) => {}
                 Some(got) => {
-                    if matches!(want, Ty::Array(_)) {
+                    if matches!(literal_want(arg, want), Ty::Array(_)) {
                         self.used_as_array(&got);
                     }
                     let msg = format!(
@@ -7735,7 +7737,8 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn arg_types(&mut self, args: &[Node<'_>]) -> SmallVec<[Option<Ty>; 1]> {
         args.iter()
             .map(|a| {
-                if needs_want(a) || a.as_keyword_hash_node().is_some() {
+                if needs_want(a) || a.as_hash_node().is_some() || a.as_keyword_hash_node().is_some()
+                {
                     None
                 } else {
                     self.expr(a, true)
@@ -7759,7 +7762,9 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     // Not checked again for any argument: only a literal of literals, whose
     // check records nothing but its types, can become the wanted tuple.
-    fn refit(&mut self, arg: &Node<'_>, got: Ty, want: &Ty) -> Ty {
+    // Not the element error when the literal fits `want` neither: the
+    // mismatch names the parameter's type, which the element error does not.
+    fn refit(&mut self, arg: &Node<'_>, got: Ty, want: &Ty) -> Option<Ty> {
         // Not `Symbol` for a literal outside the wanted set: the mismatch
         // then names the literal.
         if let (Ty::Symbol, Some(sym)) = (&got, arg.as_symbol_node())
@@ -7768,21 +7773,28 @@ impl<'a, 'u> Checker<'a, 'u> {
             let name = String::from_utf8_lossy(sym.unescaped());
             let ty = Ty::Symbols(Box::new([name.into()]));
             (self.checked.table.node_types).insert(NodeId::of(arg), ty.clone());
-            return ty;
+            return Some(ty);
         }
-        let fits = match (&got, want) {
+        let target = literal_want(arg, want);
+        let fits = match (&got, target) {
             (Ty::Array(_), Ty::Tuple(ts)) => {
                 (arg.as_array_node()).is_some_and(|a| a.elements().len() == ts.len())
             }
-            (Ty::Array(_), Ty::Array(_)) => arg.as_array_node().is_some() && want.has_symbol_set(),
-            (Ty::Hash(_), Ty::Hash(_)) => arg.as_hash_node().is_some() && want.has_symbol_set(),
+            (Ty::Array(_) | Ty::Tuple(_), Ty::Array(_)) => arg.as_array_node().is_some(),
+            (Ty::Hash(_), Ty::Hash(_)) => arg.as_hash_node().is_some(),
             _ => false,
         };
-        if !fits || !literal_of_literals(arg) {
-            return got;
+        if !fits || &got == target || !literal_of_literals(arg) {
+            return Some(got);
         }
         unrecord_literal(&mut self.checked.table, arg);
-        self.expr_want(arg, want).unwrap_or(got)
+        let errors = self.diagnostics.len();
+        let ty = self.expr_want(arg, target);
+        if ty.is_none() && !self.env.fits(&got, want) {
+            self.diagnostics.truncate(errors);
+            return Some(got);
+        }
+        ty
     }
 
     fn expr_want(&mut self, node: &Node<'_>, want: &Ty) -> Option<Ty> {
@@ -10828,6 +10840,24 @@ fn is_empty_array(node: &Node<'_>) -> bool {
 }
 
 // Not typed on its own either: a lambda's parameter types come from where it goes.
+// Not the whole union for an Array or Hash literal: `[1]` for
+// `Symbol | Array[Integer]` is checked as the Array. Not narrowed with two
+// candidates: either could be meant.
+fn literal_want<'t>(node: &Node<'_>, want: &'t Ty) -> &'t Ty {
+    let Ty::Union(members) = want else {
+        return want;
+    };
+    let mut fit = members.iter().filter(|m| match m {
+        Ty::Array(_) | Ty::Tuple(_) => node.as_array_node().is_some(),
+        Ty::Hash(_) => node.as_hash_node().is_some(),
+        _ => false,
+    });
+    match (fit.next(), fit.next()) {
+        (Some(m), None) => m,
+        _ => want,
+    }
+}
+
 fn literal_of_literals(node: &Node<'_>) -> bool {
     if let Some(array) = node.as_array_node() {
         return array.elements().iter().all(|e| literal_of_literals(&e));

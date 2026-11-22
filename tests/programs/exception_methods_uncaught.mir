@@ -135,7 +135,7 @@ b27:
   call.runtime puts_bool(v54)
   v55 = call.runtime exc_message(v50)
   v56 = call.runtime str_length(v55)
-  v57 = box.int v56
+  v57 = box.int v56 fixnum
   call.runtime puts_int_tagged(v57)
   v58 = const nil
   v59 = const 0
@@ -264,7 +264,7 @@ b55:
   br v107, b56, b57
 b56:
   v108 = array.len v106
-  v109 = box.int v108
+  v109 = box.int v108 fixnum
   call.runtime puts_int_tagged(v109)
   jump b58
 b57:
