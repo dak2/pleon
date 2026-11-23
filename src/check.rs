@@ -11,6 +11,8 @@ use crate::front::{self, SourceUnit};
 use crate::mir::{CmpOp, RuntimeFn};
 use crate::types::{self, ClassId, Env, FnSig, MethodDecl, Ty, TyVarId};
 
+mod init;
+
 // Not Prism's `node_id`: ruby-prism 2.1 does not expose it. Spans are unique
 // among the nodes M0 keys (literals and calls; parentheses are transparent).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1284,6 +1286,7 @@ pub fn collect<'a, 'u>(
         class: None,
         nesting: Rc::from([]),
         in_init: false,
+        init_summaries: FxHashMap::default(),
         in_top_lambda: false,
         in_body: false,
         defs: FxHashMap::default(),
@@ -1627,6 +1630,7 @@ struct Checker<'a, 'u> {
     class: Option<ClassId>,
     nesting: Rc<[Rc<str>]>,
     in_init: bool,
+    init_summaries: FxHashMap<(ClassId, ClassId, Rc<str>), Option<Rc<init::InitSummary>>>,
     in_top_lambda: bool,
     in_body: bool,
     defs: FxHashMap<Box<str>, SmallVec<[DefEntry; 1]>>,
@@ -3051,6 +3055,15 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.locals.defined[i] = true;
             }
         }
+        if early.is_some()
+            && let Some(s) = self.init_def(c, owner, &name)
+            && !s.needs.iter().any(|n| {
+                (self.locals.index.get(n))
+                    .is_some_and(|&i| !self.locals.defined.get(i).copied().unwrap_or(false))
+            })
+        {
+            early = None;
+        }
         if let Some(msg) = early {
             return self.error(node, msg);
         }
@@ -3142,13 +3155,34 @@ impl<'a, 'u> Checker<'a, 'u> {
         let Some(c) = self.class.filter(|_| self.in_init) else {
             return Some(());
         };
-        let missing = self.env.class(c).ivars.iter().find(|ivar| {
-            let i = self.locals.index[&*ivar.name];
-            !self.locals.defined.get(i).copied().unwrap_or(false)
-        });
-        let Some(missing) = missing else {
-            return Some(());
+        let unset = |cx: &Self, name: &[u8]| {
+            let i = cx.locals.index[name];
+            !cx.locals.defined.get(i).copied().unwrap_or(false)
         };
+        let ivars = &self.env.class(c).ivars;
+        if !ivars.iter().any(|ivar| unset(self, &ivar.name)) {
+            return Some(());
+        }
+        // Not an error for a method that reads only what is assigned: what it
+        // assigns on every path is assigned after the call.
+        if let Use::Call(name) = used
+            && !self.in_body
+            && name != "initialize"
+            && let Some(s) = self.init_call(c, name)
+            && !s
+                .needs
+                .iter()
+                .any(|n| self.locals.index.contains_key(n) && unset(self, n))
+        {
+            for n in &s.assigns {
+                if let Some(&i) = self.locals.index.get(n) {
+                    self.locals.defined[i] = true;
+                }
+            }
+            return Some(());
+        }
+        let missing = ivars.iter().find(|ivar| unset(self, &ivar.name));
+        let missing = missing.expect("found above");
         let ivar = String::from_utf8_lossy(&missing.name);
         let msg = match used {
             Use::Exit if self.in_body => {
@@ -6792,6 +6826,8 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     // Not definitely assigned after the block: it may run zero times.
+    // Not independent of `Scan` in `check/init.rs`, which repeats this for
+    // ivars across calls: keep the two in sync.
     fn block(
         &mut self,
         node: &Node<'_>,

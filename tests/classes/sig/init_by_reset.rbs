@@ -1,0 +1,40 @@
+class ResetCounter
+  @start: Integer
+  @count: Integer
+  @log: Array[Integer]
+  @mode: Symbol
+
+  def initialize: (Integer start) -> void
+  def reset: () -> void
+  def clear_log: () -> void
+  def tick: () -> String
+end
+
+class ResetGauge
+  @label: String
+  @width: Integer
+
+  def initialize: (bool wide) -> void
+  def setup: (bool wide) -> void
+  def show: () -> String
+end
+
+class ResetChannel
+  @rate: Integer
+  @level: Integer
+  @ready: bool
+
+  def initialize: (Integer rate) -> void
+  def reset: () -> void
+  def ready?: () -> bool
+end
+
+class ResetPulse < ResetChannel
+  @duty: Integer
+  @phase: Integer
+
+  def initialize: (Integer rate) -> void
+  def reset: () -> void
+  def ready?: () -> bool
+  def show: () -> String
+end
