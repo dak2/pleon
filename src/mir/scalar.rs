@@ -47,7 +47,7 @@ fn classify<'a>(inst: &'a Inst, obj: Value, summaries: &'a [Option<Summary>]) ->
         Inst::IsNil { val, .. } if *val == obj => Some(Use::Fold),
         Inst::Test {
             val,
-            test: Test::Class(..) | Test::Truthy,
+            test: Test::Class(..) | Test::ObjClass(..) | Test::Truthy,
             ..
         } if *val == obj => Some(Use::Fold),
         Inst::CallStatic { dst, func, args } if args.first() == Some(&obj) => {
@@ -530,7 +530,7 @@ impl Function {
             Inst::IsNil { dst, .. } => constant(dst, false),
             Inst::Test {
                 dst,
-                test: Test::Class(lo, hi),
+                test: Test::Class(lo, hi) | Test::ObjClass(lo, hi),
                 ..
             } => constant(dst, (lo..hi).contains(&class)),
             Inst::Test { dst, .. } => constant(dst, true),

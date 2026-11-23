@@ -1,0 +1,6 @@
+class MhBus
+  @fetch: Array[(^(Integer) -> Integer) | Array[Integer]]
+  def initialize: () -> void
+  def peek: (Integer addr) -> Integer
+  def read: (Integer addr) -> Integer
+end

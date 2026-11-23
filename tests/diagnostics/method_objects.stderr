@@ -1,0 +1,8 @@
+tests/diagnostics/method_objects.rb:3:13: error: `self` is used before `@read` is assigned on every path
+tests/diagnostics/method_objects.rb:20:12: error: C4: `method` needs a Symbol literal
+tests/diagnostics/method_objects.rb:24:5: error: `method` can only take a method this program defines yet, and `nope` is not one
+tests/diagnostics/method_objects.rb:28:5: error: `each_peek` takes a block, which a Method cannot call yet
+tests/diagnostics/method_objects.rb:32:5: error: `opt` takes optional or keyword parameters, which a Method cannot call yet
+tests/diagnostics/method_objects.rb:36:5: error: `method` can only take a method this program defines yet, and `first` is not one
+tests/diagnostics/method_objects.rb:43:15: error: `[nil] * n` cannot fill Array[Float] yet
+tests/diagnostics/method_objects.rb:47:5: error: `[]` on Array[Integer?] | ^(Integer) -> Integer needs an element type without nil

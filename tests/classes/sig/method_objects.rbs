@@ -1,0 +1,31 @@
+type mo_peek = (^(Integer) -> Integer) | Array[Integer]
+type mo_poke = ^(Integer, Integer) -> void
+
+class MoBus
+  @ram: Array[Integer]
+  @fetch: Array[mo_peek]
+  @store: Array[mo_poke]
+  def initialize: () -> void
+  def map: (Integer addr, mo_peek peek, mo_poke poke) -> void
+  def peek_hi: (Integer addr) -> Integer
+  def self.peek_lo: (Integer addr) -> Integer
+  def poke_ram: (Integer addr, Integer data) -> void
+  def self.poke_nop: (Integer _addr, Integer _data) -> void
+  def read: (Integer addr) -> Integer
+  def write: (Integer addr, Integer data) -> void
+end
+
+class MoChan
+  @scale: Integer
+  def initialize: (Integer scale) -> void
+  def out: (Integer x) -> Integer
+end
+
+class MoLoud < MoChan
+  def out: (Integer x) -> Integer
+end
+
+class Object
+  def mo_twice: (Integer x) -> Integer
+  def mo_apply: (^(Integer) -> Integer f, Integer x) -> Integer
+end

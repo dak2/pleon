@@ -890,6 +890,15 @@ pub struct LambdaInfo {
     pub captures: Vec<Rc<[u8]>>,
     pub uses_self: bool,
     pub owner: LambdaOwner,
+    // Not a lambda body when set: `recv.method(:name)`, whose function calls
+    // the method on the receiver kept where a lambda keeps `self`.
+    pub target: Option<MethodTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MethodTarget {
+    pub method: MethodId,
+    pub slot: Option<u32>,
 }
 
 // Not lowered when `Generic`: its types still name the method's type
@@ -1031,6 +1040,9 @@ pub struct TypeTable {
     pub static_ivar_writes: FxHashSet<NodeId>,
     // Not unit-wide: an instance checks the same literals again, into its own index.
     pub lambda_index: FxHashMap<NodeId, usize>,
+    // Not nil in these `[nil]` of `[nil] * n`: the Array's element excludes
+    // nil, so each slot holds a hole, and a read before a store raises.
+    pub hole_fills: FxHashSet<NodeId>,
     // Locals a lambda shares with the scope that owns them, by that scope's
     // node: they live in cells, created where the scope starts.
     pub cells: FxHashMap<NodeId, Vec<Cell>>,
@@ -3458,6 +3470,36 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    // Not `Array[nil]`: `[nil] * n` that fills an Array the caller wants is
+    // that Array, with nil for an element that holds it and holes otherwise.
+    fn filled(&mut self, r: &Node<'_>, elem: &Ty) -> Option<Ty> {
+        let want = Ty::Array(Box::new(elem.clone()));
+        let array = r.as_array_node().expect("matched `[nil]`");
+        let e = array.elements().iter().next().expect("matched `[nil]`");
+        let holed = matches!(
+            elem.array_elem_kind(),
+            Some(
+                pleon_abi::ELEM_TAGGED
+                    | pleon_abi::ELEM_STRING
+                    | pleon_abi::ELEM_ARRAY
+                    | pleon_abi::ELEM_OBJECT
+            )
+        );
+        if !elem.has_nil() {
+            if !holed {
+                let msg = format!("`[nil] * n` cannot fill {} yet", self.env.ruby_name(&want));
+                return self.error(r, msg);
+            }
+            self.checked.table.hole_fills.insert(NodeId::of(r));
+        }
+        record(&mut self.checked.table.node_types, &e, Ty::Nil);
+        if elem.has_nil() {
+            self.coerce(&e, elem.clone());
+        }
+        record(&mut self.checked.table.node_types, r, want.clone());
+        Some(want)
+    }
+
     fn singleton_receiver(&mut self, r: &Node<'_>, name: &str) -> Option<ClassId> {
         let c = self.class_ref(r)?;
         let meta = self.env.class(c).meta?;
@@ -4066,9 +4108,28 @@ impl<'a, 'u> Checker<'a, 'u> {
                 let explicit_self = receiver
                     .as_ref()
                     .is_some_and(|r| r.as_self_node().is_some());
+                let target = match (&*name, &args[..]) {
+                    ("method", [a]) => a
+                        .as_symbol_node()
+                        .map(|s| String::from_utf8_lossy(s.unescaped()).into_owned()),
+                    _ => None,
+                };
+                let own = receiver
+                    .as_ref()
+                    .and_then(|r| self.singleton_receiver(r, &name));
+                let meta = match (own, &receiver, target.as_deref()) {
+                    (Some(m), ..) => Some(m),
+                    (None, Some(r), Some(t)) => self.singleton_receiver(r, t),
+                    _ => None,
+                };
                 let receiver = match receiver {
-                    Some(r) if let Some(meta) = self.singleton_receiver(&r, &name) => {
-                        Some(Ty::Instance(meta, Box::new([])))
+                    Some(_) if let Some(meta) = meta => Some(Ty::Instance(meta, Box::new([]))),
+                    Some(r)
+                        if name == "*"
+                            && let Some(Ty::Array(elem)) = want
+                            && is_nil_array(&r) =>
+                    {
+                        Some(self.filled(&r, elem)?)
                     }
                     Some(r) => {
                         let ty = self.expr(&r, true)?;
@@ -5422,6 +5483,61 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(ret)
     }
 
+    // Not `T?` from the Array: like a read whose element excludes nil, an
+    // index outside it raises IndexError, so a table of readers and Arrays
+    // gives one value either way.
+    fn table_call(
+        &mut self,
+        site: &CallSite<'_, '_>,
+        elem: &Ty,
+        sig: &Arc<FnSig>,
+        arg_tys: SmallVec<[Option<Ty>; 1]>,
+    ) -> Option<Ty> {
+        let env = self.env;
+        let node = site.node;
+        if elem.has_nil() {
+            let msg = format!(
+                "`[]` on {} needs an element type without nil",
+                env.ruby_name(site.receiver.as_ref().expect("a union receiver"))
+            );
+            return self.error(node, msg);
+        }
+        if !self.args(node, "[]", site.args, arg_tys, &sig.params) {
+            return None;
+        }
+        let ret = env.union([elem.clone(), sig.ret.clone()]);
+        if ret.untaggable() {
+            let msg = format!(
+                "`[]` gives {} from the Array but {} from the Proc, which has no one type",
+                env.ruby_name(elem),
+                env.ruby_name(&sig.ret)
+            );
+            return self.error(node, msg);
+        }
+        let arm = |id: u32, method, ret: &Ty| UnionArm {
+            class: (id, id + 1),
+            method,
+            overload: 0,
+            slot: None,
+            ret: ret.clone(),
+        };
+        let arms = [
+            arm(pleon_abi::CLASS_ARRAY, MethodId::ARRAY_FETCH, elem),
+            arm(pleon_abi::CLASS_PROC, MethodId::PROC_CALL, &sig.ret),
+        ];
+        let resolution = Resolution {
+            method: MethodId::ARRAY_FETCH,
+            overload: 0,
+            sig: Arc::new(FnSig {
+                params: sig.params.clone(),
+                ret: ret.clone(),
+            }),
+            arms: Some(Box::new(UnionArms(arms.into()))),
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(ret)
+    }
+
     // Not checked here: whether another unit defines it, and loads first,
     // is up to linking, which sees every unit's interface.
     fn extern_method(
@@ -5584,6 +5700,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         let receiver = receiver.map(Ty::into_erased);
         if front::is_dynamic_dispatch(name) {
             return self.send(node, name, receiver, args, used);
+        }
+        if name == "method" && self.user_decl(receiver.as_ref(), name).is_none() {
+            return self.method_object(node, receiver, args);
         }
         // Not rejected on `T?`: nil equals no `T`, so the comparison runs on `T`
         // once the receiver is not nil.
@@ -5751,6 +5870,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             && (**m == [Ty::Int, Ty::Float] || **m == [Ty::Int, Ty::String])
         {
             return self.numeric_call(&site, m, arg_tys);
+        } else if let (Some(Ty::Union(m)), "[]") = (&site.receiver, name)
+            && let [Ty::Array(elem), Ty::Proc(sig)] = &m[..]
+            && sig.params == [Ty::Int]
+        {
+            return self.table_call(&site, elem, sig, arg_tys);
         } else if let Some(r @ Ty::Union(m)) = &site.receiver
             && let Some(module) = m.iter().find_map(|t| match t {
                 Ty::Instance(c, _) if env.class(*c).module => Some(&env.class(*c).name),
@@ -6500,6 +6624,90 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(ret)
     }
 
+    // Not a lookup by name at run time: the Symbol names the method here,
+    // and the Method is a closure whose function calls it on the receiver.
+    fn method_object(
+        &mut self,
+        node: &Node<'_>,
+        receiver: Option<Ty>,
+        args: &[Node<'_>],
+    ) -> Option<Ty> {
+        let [arg] = args else {
+            return self.error(node, "`method` takes the name of a method");
+        };
+        let Some(sym) = arg.as_symbol_node() else {
+            let msg = "C4: `method` needs a Symbol literal";
+            return self.error(arg, msg);
+        };
+        self.expr(arg, true)?;
+        let name = String::from_utf8_lossy(sym.unescaped()).into_owned();
+        let Some((class, decl)) = self.user_decl(receiver.as_ref(), &name) else {
+            let msg = format!(
+                "`method` can only take a method this program defines yet, and `{name}` is not one"
+            );
+            return self.error(node, msg);
+        };
+        let what = if decl.block.is_some() {
+            Some("takes a block")
+        } else if !decl.type_params.is_empty() {
+            Some("is generic")
+        } else if !decl.params.is_positional() {
+            Some("takes optional or keyword parameters")
+        } else {
+            None
+        };
+        if let Some(what) = what {
+            let msg = format!("`{name}` {what}, which a Method cannot call yet");
+            return self.error(node, msg);
+        }
+        // Not `Use::Call`: the Method may run later, but `self` escapes now.
+        if receiver.is_none() && class.is_some() {
+            self.initialized(node, Use::SelfRef)?;
+        }
+        let method = self.user_method(node, class, &name, decl, false)?;
+        let slot = match (class, &receiver) {
+            (None, _) => None,
+            (Some(_), Some(Ty::Instance(r, _))) => self.virtual_slot(node, *r, &name)?,
+            (Some(_), _) => {
+                let r = self
+                    .class
+                    .expect("an implicit call to a class's method is in it");
+                self.virtual_slot(node, r, &name)?
+            }
+        };
+        let sig = FnSig {
+            params: decl.sig.params.clone(),
+            ret: decl.sig.ret.clone(),
+        };
+        let owner = match (&self.method, &self.subst) {
+            (Some(m), _) if !m.type_params.is_empty() => LambdaOwner::Generic,
+            (_, Some((i, _))) => LambdaOwner::Instance(*i),
+            _ => LambdaOwner::Main,
+        };
+        let id = NodeId::of(node);
+        let target = Some(MethodTarget { method, slot });
+        let uses_self = class.is_some();
+        let lambdas = &mut self.checked.shared.lambdas;
+        // Not a thunk per site: equal ones differ in nothing the body reads.
+        let same = lambdas.iter().position(|l| {
+            l.target == target && l.owner == owner && l.uses_self == uses_self && l.sig == sig
+        });
+        if let Some(i) = same {
+            self.checked.table.lambda_index.insert(id, i);
+            return Some(Ty::Proc(Arc::new(sig)));
+        }
+        self.checked.table.lambda_index.insert(id, lambdas.len());
+        lambdas.push(LambdaInfo {
+            node: id,
+            sig: sig.clone(),
+            captures: Vec::new(),
+            uses_self,
+            owner,
+            target,
+        });
+        Some(Ty::Proc(Arc::new(sig)))
+    }
+
     fn user_site(
         &mut self,
         site: &CallSite<'_, '_>,
@@ -7171,6 +7379,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             captures: captured.into_iter().map(|(n, _)| n).collect(),
             uses_self,
             owner,
+            target: None,
         });
         Some(Ty::Proc(Arc::new(sig)))
     }
@@ -11334,6 +11543,13 @@ pub fn nil_conversion(name: &str) -> Option<Ty> {
         "to_s" => Some(Ty::String),
         _ => None,
     }
+}
+
+fn is_nil_array(node: &Node<'_>) -> bool {
+    node.as_array_node().is_some_and(|a| {
+        let elements = a.elements();
+        elements.len() == 1 && elements.iter().all(|e| e.as_nil_node().is_some())
+    })
 }
 
 fn nil_responds(name: &str) -> bool {

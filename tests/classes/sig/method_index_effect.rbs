@@ -1,0 +1,8 @@
+type mx_rd = (^(Integer) -> Integer) | Array[Integer]
+
+class MxCount
+  @n: Integer
+  def initialize: () -> void
+  def tick: (Integer k) -> Integer
+  def n: () -> Integer
+end
