@@ -1,0 +1,21 @@
+class MfBox
+  @k: Integer
+  def initialize: (Integer k) -> void
+  def scale: (Integer x) -> Integer
+  def run: () -> Array[Integer]
+end
+
+class MfTop
+  def self.twice: (Integer x) -> Integer
+end
+
+class MfTab
+  @t: Array[(Array[Integer]) | ^(Integer) -> String]
+  def initialize: () -> void
+  def name: (Integer i) -> String
+  def at: (Integer i) -> (Integer | String)
+end
+
+class Object
+  def mf_inc: (Integer x) -> Integer
+end

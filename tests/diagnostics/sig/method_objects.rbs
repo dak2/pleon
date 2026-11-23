@@ -1,0 +1,20 @@
+class MdBox
+  @read: ^(Integer) -> Integer
+  @size: Integer
+  def initialize: () -> void
+  def peek: (Integer addr) -> Integer
+  def each_peek: () { (Integer) -> void } -> void
+  def opt: (Integer a, ?Integer b) -> Integer
+  def pick: (Symbol name) -> ^(Integer) -> Integer
+  def missing: () -> ^(Integer) -> Integer
+  def blocky: () -> ^() -> void
+  def optional: () -> ^(Integer) -> Integer
+  def builtin: () -> ^() -> Integer
+end
+
+class MdTable
+  @maybe: Array[(^(Integer) -> Integer) | Array[Integer?]]
+  @floats: Array[Float]
+  def initialize: () -> void
+  def read: (Integer i) -> Integer?
+end

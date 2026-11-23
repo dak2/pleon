@@ -1077,6 +1077,9 @@ pub enum Test {
     Bool,
     // A class ID in `lo..hi`: a class and its subclasses.
     Class(u32, u32),
+    // Not `Class`: the operand is a live heap object, so it has a header
+    // and no tag or nil check stands before it.
+    ObjClass(u32, u32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1467,6 +1470,8 @@ pub enum Inst {
         dst: Value,
     },
     SlowMark,
+    // Not `SlowMark`: that flag says a slow path ran, this one that holes exist.
+    HolesMark,
     SlowClear,
     // Not a branch on the old value: LLVM would keep a conditional store
     // even though the flag is {0,1}.
@@ -1535,6 +1540,7 @@ macro_rules! operands {
             | Inst::SlowRan { .. }
             | Inst::HolesSeen { .. }
             | Inst::SlowMark
+            | Inst::HolesMark
             | Inst::SlowClear
             | Inst::Unreachable => {}
             Inst::SlowSet { value } => $f(value),
@@ -1721,6 +1727,7 @@ impl Inst {
                 | Inst::SlowRan { .. }
                 | Inst::HolesSeen { .. }
                 | Inst::SlowMark
+                | Inst::HolesMark
                 | Inst::SlowClear
                 | Inst::SlowSet { .. }
                 | Inst::IsNil { .. }
@@ -1855,6 +1862,7 @@ impl Inst {
             | Inst::SetSite { .. }
             | Inst::ExcClear
             | Inst::SlowMark
+            | Inst::HolesMark
             | Inst::SlowClear
             | Inst::SlowSet { .. }
             | Inst::Jump { .. }
@@ -1953,6 +1961,7 @@ impl Inst {
             | Inst::SetSite { .. }
             | Inst::ExcClear
             | Inst::SlowMark
+            | Inst::HolesMark
             | Inst::SlowClear
             | Inst::SlowSet { .. }
             | Inst::Jump { .. }
@@ -2453,6 +2462,7 @@ impl Function {
                     Test::Truthy => self.nilable(*val)?,
                     // Not tagged only: an object of a class with subclasses may be one.
                     Test::Class(..) if self.known(*val)? == Repr::Ptr => {}
+                    Test::ObjClass(..) => self.operand(*val, Repr::Ptr)?,
                     _ => self.operand(*val, Repr::Tagged)?,
                 }
                 self.operand(*dst, Repr::I8)
@@ -2679,6 +2689,7 @@ impl Function {
             | Inst::SetSite { .. }
             | Inst::ExcClear
             | Inst::SlowMark
+            | Inst::HolesMark
             | Inst::SlowClear
             | Inst::Jump { .. }
             | Inst::Unreachable => Ok(()),
@@ -4118,6 +4129,8 @@ impl fmt::Display for Inst {
                 Test::Bool => write!(f, "is.bool {val}"),
                 Test::Class(c, end) if *end == c + 1 => write!(f, "is.class {val}, {c}"),
                 Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
+                Test::ObjClass(c, end) if *end == c + 1 => write!(f, "is.obj.class {val}, {c}"),
+                Test::ObjClass(c, end) => write!(f, "is.obj.class {val}, {c}..{end}"),
             },
             Inst::IAddNsw { a, b, .. } => write!(f, "iadd.nsw {a}, {b}"),
             Inst::ISubNsw { a, b, .. } => write!(f, "isub.nsw {a}, {b}"),
@@ -4259,6 +4272,7 @@ impl fmt::Display for Inst {
             Inst::SlowRan { .. } => write!(f, "slow.ran"),
             Inst::HolesSeen { .. } => write!(f, "holes.seen"),
             Inst::SlowMark => write!(f, "slow.mark"),
+            Inst::HolesMark => write!(f, "holes.mark"),
             Inst::SlowClear => write!(f, "slow.clear"),
             Inst::SlowSet { value } => write!(f, "slow.set {value}"),
             Inst::ConstSite { site, .. } => write!(f, "const s{}", site.0),
@@ -4454,6 +4468,20 @@ pub fn lower_unit(
         lambdas.visit(&unit.ast.node());
     }
     for (i, info) in checked.shared.lambdas.iter().enumerate() {
+        if let Some(target) = info.target {
+            let name = format!("_PLEONmethod{i}${name}");
+            funcs.push(match info.owner {
+                LambdaOwner::Generic => Function::placeholder(name),
+                LambdaOwner::Main => {
+                    lower_method_fn(&checked.table, &unit_cx, &top, info, target, name)
+                }
+                LambdaOwner::Instance(k) => {
+                    let (_, table) = shared.instances[k as usize].body.as_ref().expect("a body");
+                    lower_method_fn(table, &unit_cx, &top, info, target, name)
+                }
+            });
+            continue;
+        }
         let (node, scope) = &lambdas.nodes[&info.node];
         let lambda = match node.as_lambda_node() {
             Some(l) => (front::lambda_params(&l), l.body(), false),
@@ -4738,6 +4766,36 @@ fn lower_lambda<'pr>(
     }
     let v = cx.body(body);
     let v = if block { cx.close_body(v) } else { v };
+    cx.finish(v);
+    cx.f
+}
+
+// Not the method's own function: a Method is called as a closure, so this
+// one takes the closure and passes its receiver on.
+fn lower_method_fn(
+    table: &TypeTable,
+    unit: &UnitCx<'_, '_>,
+    scope: &Scope,
+    info: &check::LambdaInfo,
+    target: check::MethodTarget,
+    name: String,
+) -> Function {
+    let mut f = Function::new(name);
+    f.ret = info.sig.ret.value_repr();
+    let mut cx = Lower::new(table, unit, scope.clone(), f);
+    // Not a frame of its own: a backtrace goes from the method to the caller.
+    cx.called_from = Some(Arc::from([]));
+    let obj = cx.f.param(Repr::Ptr);
+    cx.f.closure_bytes = Some(CLOSURE_SLOTS + 8 * u32::from(info.uses_self));
+    let mut operands = Args::new();
+    if info.uses_self {
+        let offset = CLOSURE_SLOTS;
+        operands.push(cx.value(Repr::Ptr, |dst| Inst::ClosureGet { dst, obj, offset }));
+    }
+    for ty in &info.sig.params {
+        operands.extend(cx.f.typed_param(ty));
+    }
+    let v = cx.dispatch(&info.sig.ret, target.method, target.slot, &operands);
     cx.finish(v);
     cx.f
 }
@@ -7276,6 +7334,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let mut operands = Args::new();
         let id = NodeId::of(node);
+        if self.table.lambda_index.contains_key(&id) {
+            let recv = call.receiver().map(|r| self.expr(&r).expect("an object"));
+            return Some(self.closure_on(node, recv));
+        }
         let raise = front::is_raise(&call)
             .then(|| self.table.raises.get(&id))
             .flatten();
@@ -7538,6 +7600,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let ty = self.ty(node);
         let repr = ty.value_repr();
         let recv = operands[0];
+        if arms[0].method == MethodId::ARRAY_FETCH {
+            return self.table_call(node, arms, operands);
+        }
         if arms[0].class.0 < pleon_abi::FIRST_USER_CLASS {
             return self.numeric_call(node, arms, operands);
         }
@@ -7606,6 +7671,45 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             done.push(self.arm(v, vars));
         }
         self.join(done, ty.value_repr())
+    }
+
+    // Not a class test on both: a word of `Array | Proc` that is no Array
+    // is the Proc.
+    fn table_call(
+        &mut self,
+        node: &Node<'pr>,
+        arms: &'a [check::UnionArm],
+        mut operands: Args,
+    ) -> Option<Value> {
+        let ty = self.ty(node);
+        let recv = operands[0];
+        let (lo, hi) = arms[0].class;
+        // Not a class test on the word: a table element is a Proc or an Array,
+        // never a tagged immediate or the hole, so it is a pointer.
+        let to = Boxed::Ptr;
+        let obj = self.value(Repr::Ptr, |dst| Inst::Unbox { dst, val: recv, to });
+        let test = Test::ObjClass(lo, hi);
+        let c = self.value(Repr::I8, |dst| Inst::Test {
+            dst,
+            val: obj,
+            test,
+        });
+        let (t, e) = self.split(c);
+        let before = self.vars.clone();
+        self.cur = t;
+        operands[0] = obj;
+        let v = self.call(node, (MethodId::ARRAY_FETCH, 0), &operands);
+        let v = self.coerce(v, &arms[0].ret, ty);
+        let hit = self.arm(v, before);
+        self.cur = e;
+        let v = self.call_closure(
+            operands[0],
+            operands.iter().copied(),
+            arms[1].ret.value_repr(),
+        );
+        let v = self.coerce(v, &arms[1].ret, ty);
+        let miss = self.arm(v, Vec::new());
+        self.join([hit, miss], ty.value_repr())
     }
 
     fn union_arm(&mut self, arm: &check::UnionArm, ty: &Ty, operands: &Args) -> Option<Value> {
@@ -8284,12 +8388,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn closure(&mut self, node: &Node<'pr>) -> Value {
+        self.closure_on(node, None)
+    }
+
+    // Not `self` for a Method: its receiver sits in that slot.
+    fn closure_on(&mut self, node: &Node<'pr>, recv: Option<Value>) -> Value {
         let table = self.table;
         let i = table.lambda_index[&NodeId::of(node)];
         let info = &self.shared.lambdas[i];
         let mut slots: SmallVec<[Value; 4]> = SmallVec::new();
         if info.uses_self {
-            slots.push(self.self_val.expect("a lambda in a method has `self`"));
+            slots.push(
+                recv.unwrap_or_else(|| self.self_val.expect("a lambda in a method has `self`")),
+            );
         }
         for name in &info.captures {
             match self.index.get(&name[..]).map(|&j| self.vars[j]) {
@@ -8899,6 +9010,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let kind = elem
             .array_elem_kind()
             .expect("the checker admits only storable elements");
+        if self.table.hole_fills.contains(&NodeId::of(node)) {
+            return self.hole_array(kind, elem);
+        }
         let elements = array.elements();
         let vals: SmallVec<[Value; 8]> = elements
             .iter()
@@ -8924,6 +9038,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let index = index as u32;
             self.push(Inst::ArrayInit { arr, index, val });
         }
+        arr
+    }
+
+    // Not padding through ArraySlot: that reallocates and calls the runtime
+    // for a word known at compile time.
+    fn hole_array(&mut self, kind: u32, elem: &Ty) -> Value {
+        let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(kind),
+        });
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArrayNew,
+            args: smallvec![one, kind],
+        });
+        let repr = elem.value_repr().expect("a holed element has a slot");
+        let val = self.value(repr, |dst| Inst::ConstNil { dst });
+        self.push(Inst::ArrayInit { arr, index: 0, val });
+        self.push(Inst::HolesMark);
         arr
     }
 
@@ -11959,6 +12093,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             )
         });
         builtin
+            && self.table.calls[&NodeId::of(node)].arms.is_none()
             && call.block().is_none()
             && call.receiver().is_some_and(|r| self.pure_index(&r))
             && front::arg_values(&call).all(|a| self.pure_index(&a))

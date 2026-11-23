@@ -3056,6 +3056,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 }
                 self.set(*dst, v);
             }
+            Inst::HolesMark => {
+                let g = self.unit.holes().as_pointer_value();
+                let store = self.b().build_store(g, ctx.i8_type().const_int(1, false));
+                self.tag(Some(store.map_err(err)?), self.unit.tbaa.holes)?;
+            }
             Inst::SlowMark | Inst::SlowClear => {
                 let g = self.unit.slow_ran().as_pointer_value();
                 let on = u64::from(matches!(inst, Inst::SlowMark));
@@ -3814,6 +3819,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.b().build_ptr_to_int(p, i64t, "").map_err(err)?;
                 return self.class_is(v, lo, hi);
             }
+            (BasicValueEnum::PointerValue(p), Test::ObjClass(lo, hi)) => {
+                let at = self.field_ptr(p, offset_of!(Header, class_id))?;
+                let id = self.load_class_id(at)?;
+                return self.class_range(id, lo, hi);
+            }
             // Not a tag check: a nullable pointer is true unless null.
             (BasicValueEnum::PointerValue(p), _) => {
                 return self.b().build_is_not_null(p, "").map_err(err);
@@ -3845,13 +3855,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.b().build_or(fixnum, boxed, "").map_err(err)
             }
             Test::Class(lo, hi) => self.class_is(v, lo, hi),
+            Test::ObjClass(..) => Err("an object class test on a non-pointer".into()),
         }
     }
 
     // Not a load on every value: only an object word has a header to read.
     fn class_is(&mut self, v: IntValue<'ctx>, lo: u32, hi: u32) -> Result<IntValue<'ctx>, String> {
         let ctx = self.unit.ctx;
-        let (i64t, i32t) = (ctx.i64_type(), ctx.i32_type());
+        let i64t = ctx.i64_type();
         let entry = self.b().get_insert_block().ok_or("no insert block")?;
         let (load, join) = (
             self.after("object")?,
@@ -3874,8 +3885,24 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .map_err(err)?;
         let at = self.field_ptr(p, offset_of!(Header, class_id))?;
         let id = self.load_class_id(at)?;
+        let same = self.class_range(id, lo, hi)?;
         let bd = self.b();
-        let same = if hi == lo + 1 {
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(ctx.bool_type(), "").map_err(err)?;
+        phi.add_incoming(&[(&ctx.bool_type().const_zero(), entry), (&same, load)]);
+        Ok(phi.as_basic_value().into_int_value())
+    }
+
+    fn class_range(
+        &mut self,
+        id: IntValue<'ctx>,
+        lo: u32,
+        hi: u32,
+    ) -> Result<IntValue<'ctx>, String> {
+        let i32t = self.unit.ctx.i32_type();
+        let bd = self.b();
+        Ok(if hi == lo + 1 {
             bd.build_int_compare(
                 IntPredicate::EQ,
                 id,
@@ -3894,12 +3921,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 "",
             )
             .map_err(err)?
-        };
-        bd.build_unconditional_branch(join).map_err(err)?;
-        bd.position_at_end(join);
-        let phi = bd.build_phi(ctx.bool_type(), "").map_err(err)?;
-        phi.add_incoming(&[(&ctx.bool_type().const_zero(), entry), (&same, load)]);
-        Ok(phi.as_basic_value().into_int_value())
+        })
     }
 
     fn unbox_int(&mut self, v: IntValue<'ctx>) -> Result<IntValue<'ctx>, String> {
