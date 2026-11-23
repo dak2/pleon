@@ -420,6 +420,17 @@ Dependencies flow downward. R2 is a prerequisite of C2, and R3 of C3; C2 is a pr
 
 M0 is built backend first in five PRs: (1) MIR → LLVM → `.o` → link for hand-built MIR, plus CI; (2) Prism parsing and subset validation; (3) a type table with built-in `Integer` and `puts`; (4) lowering to MIR; (5) CLI wiring and differential tests. (1) first landed on Cranelift and is ported to LLVM as its own PR.
 
+**M1 exit criteria.** M1 accepts the RBS-typed subset in the README Status table, across one or more files: classes, modules, blocks, lambdas, Method objects, and Integer, Float, String, Symbol, Array, Hash and Range values. Programs are checked against [dak2/pleon-bench](https://github.com/dak2/pleon-bench) at a commit pinned in the PR that closes M1. M1 is done when:
+
+- Each of the 74 programs in pleon-bench's Spinel suite (`spinel/`) passes `pleon check`, and its `pleon build --release` binary prints what CRuby 4.0 prints (`<name>.expected`). A program that cannot pass without breaking C1–C6 is dropped from this list, with the reason recorded in pleon-bench.
+- optcarrot, as `ruby-bench/fetch.sh` packs it, passes `pleon check` with no errors. `optcarrot.patch` may only drop or make raise code that `-b` never runs, and give one type to a value that changes type; one recorded exception is CPU's `@apu`/`@ppu` cycle, typed `APU?`/`PPU?` with nil narrowing at the call sites that `-b` runs (see the triage). `ruby optcarrot.rb` must print the same checksum with and without the patch.
+- The optcarrot binary from `pleon build --release`, run as packed (`-b`: 180 frames of `Lan_Master.nes`), prints the same `checksum:` line as CRuby and exits 0. Lines that report fps are not compared.
+- The debug build prints the same checksum, and so does the `--release` build under `PLEON_GC_STRESS=1` on a 10-frame run (`--frames 10`).
+- The Spinel suite's `--release` times against CRuby and CRuby + YJIT, and optcarrot's fps, are recorded in pleon-bench, so M2 starts from a measured baseline.
+- The README Status table is updated.
+
+[optcarrot-m1-triage.md](optcarrot-m1-triage.md) sorts what `pleon check` reports on optcarrot into compiler work and patch work. The optcarrot numbers assume dak2/pleon-bench#16 merges (code `-b` never runs, and one type per value that changes type); the CPU `@apu`/`@ppu` cycle is the recorded patch-policy exception; `String#%` and `String#tr` stay compiler work.
+
 **CI.** Every PR builds against a cached LLVM per OS and runs the differential tests in debug and `--release`. Release archives are built only on tags.
 
 ## Key risks and mitigations
