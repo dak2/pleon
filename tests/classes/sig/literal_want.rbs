@@ -1,0 +1,11 @@
+class Decoder
+  @ops: Array[Integer | Symbol]
+  @slots: Array[Integer?]
+  @flags: Hash[Symbol, Integer | bool]
+  @mode: Symbol | Hash[Symbol, Symbol]
+
+  def initialize: () -> void
+  def width: (Symbol | Array[Symbol | Integer] spec) -> Integer
+  def size_of: (Hash[Symbol, Integer | bool] h) -> Integer
+  def run: () -> void
+end

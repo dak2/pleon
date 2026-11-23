@@ -303,13 +303,13 @@ b4:
   unreachable
 b5:
   v11 = call.runtime str_length(v8)
-  v12 = box.int v11
+  v12 = box.int v11 fixnum
   v13 = retag v12
   v14 = call.runtime hash_insert(v3, v13)
   v15 = hash.entry v3, v14
   entry.setvalue v15, v8
   v16 = const 1
-  v17 = iadd.nsw v5, v16
+  v17 = iadd.nsw v5, v16 nuw
   jump b1(v17)
 s0: tests/programs/hash_hint_empty.rb:17 Array#each < tests/programs/hash_hint_empty.rb:17 Object#by_len
 }

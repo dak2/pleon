@@ -161,7 +161,7 @@ b3(v4: Ptr):
 fn list {
 b0(v0: Ptr):
   v1 = array.len v0
-  v2 = box.int v1
+  v2 = box.int v1 fixnum
   ret v2
 }
 fn tbl {

@@ -624,12 +624,12 @@ b4:
   unreachable
 b5:
   v11 = call.runtime str_length(v8)
-  v12 = box.int v11
+  v12 = box.int v11 fixnum
   v13 = call.runtime hash_insert_str(v3, v8)
   v14 = hash.entry v3, v13
   entry.setvalue v14, v12
   v15 = const 1
-  v16 = iadd.nsw v5, v15
+  v16 = iadd.nsw v5, v15 nuw
   jump b1(v16)
 s0: tests/programs/hashes.rb:23 Array#each < tests/programs/hashes.rb:23 Object#word_lengths
 }

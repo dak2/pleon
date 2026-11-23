@@ -358,6 +358,6 @@ b0:
   v1 = const 5
   v2 = call.runtime array_new(v0, v1)
   v3 = array.len v2
-  v4 = box.int v3
+  v4 = box.int v3 fixnum
   ret v4
 }

@@ -3478,7 +3478,7 @@ s0:
 fn __array_concat[Integer] {
 b0(v0: Ptr, v1: Ptr):
   v2 = array.len v0
-  v3 = box.int v2
+  v3 = box.int v2 fixnum
   call.runtime array_splice(v0, v2, v2, v1)
   ret v0
 }

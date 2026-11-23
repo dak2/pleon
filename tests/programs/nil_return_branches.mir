@@ -109,7 +109,7 @@ s8: tests/programs/nil_return_branches.rb:40 <main>
 fn peek_at {
 b0(v0: Ptr, v1: Tagged):
   v2 = call.runtime str_length(v0)
-  v3 = box.int v2
+  v3 = box.int v2 fixnum
   v4 = const 1
   v5 = retag v1
   v6 = iand v5, v4
