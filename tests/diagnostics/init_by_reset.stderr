@@ -1,0 +1,17 @@
+tests/diagnostics/init_by_reset.rb:3:5: error: `peek` is called before `@x` is assigned on every path
+tests/diagnostics/init_by_reset.rb:13:3: error: `initialize` must assign `@y` on every path
+tests/diagnostics/init_by_reset.rb:23:3: error: `initialize` must assign `@z` on every path
+tests/diagnostics/init_by_reset.rb:34:5: error: `hand` is called before `@w` is assigned on every path
+tests/diagnostics/init_by_reset.rb:33:3: error: `initialize` must assign `@w` on every path
+tests/diagnostics/init_by_reset.rb:49:5: error: `reset` is called before `@v` is assigned on every path
+tests/diagnostics/init_by_reset.rb:48:3: error: `initialize` must assign `@v` on every path
+tests/diagnostics/init_by_reset.rb:80:5: error: `reset` is called before `@duty` is assigned on every path
+tests/diagnostics/init_by_reset.rb:106:5: error: assign `@size` before `super`: `IrShape#initialize` may call methods that read it
+tests/diagnostics/init_by_reset.rb:117:5: error: `setup` is called before `@x` is assigned on every path
+tests/diagnostics/init_by_reset.rb:116:3: error: `initialize` must assign `@y` on every path
+tests/diagnostics/init_by_reset.rb:128:5: error: `setup` is called before `@x` is assigned on every path
+tests/diagnostics/init_by_reset.rb:127:3: error: `initialize` must assign `@y` on every path
+tests/diagnostics/init_by_reset.rb:153:5: error: assign `@b` before `super`: `IrDefaultBase#initialize` may call methods that read it
+tests/diagnostics/init_by_reset.rb:163:3: error: `initialize` must assign `@a` on every path
+tests/diagnostics/init_by_reset.rb:174:3: error: `initialize` must assign `@a` on every path
+tests/diagnostics/init_by_reset.rb:186:20: error: `initialize` must assign `@r` on every path
