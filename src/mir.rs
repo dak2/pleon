@@ -168,6 +168,14 @@ pub enum RuntimeFn {
     StrSlice,
     StrMul,
     StrGsub,
+    StrSub,
+    StrTr,
+    StrFormat,
+    StrFormatN,
+    FileBinread,
+    FileBinwrite,
+    FileReadable,
+    FileBasename,
     StrCmp,
     StrIndex,
     StrSplit,
@@ -209,7 +217,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 144;
+    pub const COUNT: usize = 152;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -352,6 +360,14 @@ impl RuntimeFn {
             RuntimeFn::StrSlice => "pleon_rt_str_slice",
             RuntimeFn::StrMul => "pleon_rt_str_mul",
             RuntimeFn::StrGsub => "pleon_rt_str_gsub",
+            RuntimeFn::StrSub => "pleon_rt_str_sub",
+            RuntimeFn::StrTr => "pleon_rt_str_tr",
+            RuntimeFn::StrFormat => "pleon_rt_str_format",
+            RuntimeFn::StrFormatN => "pleon_rt_str_format_n",
+            RuntimeFn::FileBinread => "pleon_rt_file_binread",
+            RuntimeFn::FileBinwrite => "pleon_rt_file_binwrite",
+            RuntimeFn::FileReadable => "pleon_rt_file_readable",
+            RuntimeFn::FileBasename => "pleon_rt_file_basename",
             RuntimeFn::StrCmp => "pleon_rt_str_cmp",
             RuntimeFn::StrIndex => "pleon_rt_str_index",
             RuntimeFn::StrSplit => "pleon_rt_str_split",
@@ -398,7 +414,17 @@ impl RuntimeFn {
             RuntimeFn::StrSetbyte => sig(&[Ptr, I64, I64], None).site(),
             RuntimeFn::StrSlice => sig(&[Ptr, I64, I64], Some(Ptr)),
             RuntimeFn::StrMul => sig(&[Ptr, I64], Some(Ptr)).site(),
-            RuntimeFn::StrGsub => sig(&[Ptr, Ptr, Ptr], Some(Ptr)).site(),
+            RuntimeFn::StrGsub | RuntimeFn::StrSub | RuntimeFn::StrTr => {
+                sig(&[Ptr, Ptr, Ptr], Some(Ptr)).site()
+            }
+            RuntimeFn::StrFormat => sig(&[Ptr, Tagged], Some(Ptr)).site(),
+            RuntimeFn::StrFormatN => {
+                sig(&[Ptr, I64, Tagged, Tagged, Tagged, Tagged], Some(Ptr)).site()
+            }
+            RuntimeFn::FileBinread => sig(&[Ptr], Some(Ptr)).site(),
+            RuntimeFn::FileBinwrite => sig(&[Ptr, Ptr], Some(I64)).site(),
+            RuntimeFn::FileReadable => sig(&[Ptr], Some(I8)).site(),
+            RuntimeFn::FileBasename => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::StrCmp => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::StrIndex => sig(&[Ptr, Ptr, I64], Some(Tagged)).effects(Effects::ReadOnly),
             RuntimeFn::StrSplit => sig(&[Ptr, Ptr], Some(Ptr)),
@@ -640,6 +666,12 @@ impl RuntimeFn {
                 | RuntimeFn::StrSplit
                 | RuntimeFn::StrGsub
                 | RuntimeFn::FiberNew
+                | RuntimeFn::StrSub
+                | RuntimeFn::StrTr
+                | RuntimeFn::StrFormat
+                | RuntimeFn::StrFormatN
+                | RuntimeFn::FileBinread
+                | RuntimeFn::FileBasename
         )
     }
 
@@ -658,7 +690,13 @@ impl RuntimeFn {
             | RuntimeFn::StrSplit
             | RuntimeFn::StrInclude
             | RuntimeFn::StrAffix => &[0, 1],
-            RuntimeFn::StrGsub => &[0, 1, 2],
+            RuntimeFn::StrGsub | RuntimeFn::StrSub | RuntimeFn::StrTr => &[0, 1, 2],
+            RuntimeFn::StrFormat
+            | RuntimeFn::StrFormatN
+            | RuntimeFn::FileBinread
+            | RuntimeFn::FileReadable
+            | RuntimeFn::FileBasename => &[0],
+            RuntimeFn::FileBinwrite => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
@@ -774,7 +812,7 @@ impl RuntimeFn {
     pub fn ret_range(self) -> Option<(i64, i64)> {
         match self {
             RuntimeFn::IntCmp => Some((-1, 2)),
-            RuntimeFn::IntEq | RuntimeFn::IntEven => Some((0, 2)),
+            RuntimeFn::IntEq | RuntimeFn::IntEven | RuntimeFn::FileReadable => Some((0, 2)),
             _ => None,
         }
     }
@@ -3214,14 +3252,26 @@ impl Function {
     // join may reach a mutation. Safe to run again after inlining.
     pub fn borrow_static_strings(&mut self) {
         let mut lits: FxHashMap<Value, Value> = FxHashMap::default();
+        // Not a use: the word of a String is the String, and the call that
+        // reads it is the use.
+        let mut words: FxHashMap<Value, Value> = FxHashMap::default();
         for inst in self.blocks.iter().flat_map(|b| &b.insts) {
-            if let Inst::CallRuntime {
-                dst: Some(dst),
-                func: RuntimeFn::StrLit,
-                args,
-            } = inst
-            {
-                lits.insert(*dst, args[0]);
+            match inst {
+                Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrLit,
+                    args,
+                } => {
+                    lits.insert(*dst, args[0]);
+                }
+                Inst::Box {
+                    dst,
+                    val,
+                    from: Boxed::Ptr,
+                } => {
+                    words.insert(*dst, *val);
+                }
+                _ => {}
             }
         }
         if lits.is_empty() {
@@ -3233,12 +3283,21 @@ impl Function {
                     for (i, a) in args.iter().enumerate() {
                         if !reads_string(*func, i) {
                             lits.remove(a);
+                            if let Some(s) = words.get(a) {
+                                lits.remove(s);
+                            }
                         }
                     }
                 }
                 Inst::IsNil { .. } | Inst::Test { .. } => {}
+                Inst::Box {
+                    from: Boxed::Ptr, ..
+                } => {}
                 _ => inst.for_each_use(|v| {
                     lits.remove(&v);
+                    if let Some(s) = words.get(&v) {
+                        lits.remove(s);
+                    }
                 }),
             }
         }
@@ -6728,6 +6787,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(MethodId::FIBER_RESUME) => Labels::Fixed(&["Fiber#resume"]),
                 Some(MethodId::FIBER_YIELD) => Labels::Fixed(&["Fiber.yield"]),
                 Some(MethodId::FIBER_NEW) => Labels::None,
+                Some(MethodId::FILE_BINREAD) => Labels::Fixed(&["IO.binread"]),
+                Some(MethodId::FILE_BINWRITE) => Labels::Fixed(&["IO.binwrite"]),
+                Some(MethodId::FILE_READABLE) => Labels::Fixed(&["File.readable?"]),
+                Some(MethodId::FILE_BASENAME) => Labels::Fixed(&["File.basename"]),
                 Some(MethodId::IO_WRITE) => match call.name().as_slice() {
                     b"puts" => Labels::Fixed(&["IO#write", "IO#puts"]),
                     _ => Labels::Fixed(&["IO#write", "IO#print"]),
@@ -9298,6 +9361,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    fn tagged_word(&mut self, v: Value) -> Value {
+        match self.f.repr(v) {
+            Repr::Tagged => v,
+            r => {
+                let from = Boxed::of(r).expect("checked formattable");
+                self.value(Repr::Tagged, |dst| Inst::Box { dst, val: v, from })
+            }
+        }
+    }
+
     fn slot_word(&mut self, v: Value, ty: &Ty) -> Value {
         match (ty, self.f.repr(v)) {
             (Ty::Tuple(_), Repr::Tuple(_)) => self.box_tuple(v, ty),
@@ -10333,11 +10406,61 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![operands[0], operands[1]],
                 }));
             }
-            MethodId::STRING_GSUB => {
+            MethodId::STRING_GSUB | MethodId::STRING_SUB | MethodId::STRING_TR => {
+                let func = match method {
+                    MethodId::STRING_GSUB => RuntimeFn::StrGsub,
+                    MethodId::STRING_SUB => RuntimeFn::StrSub,
+                    _ => RuntimeFn::StrTr,
+                };
                 let args = self.sited(smallvec![operands[0], operands[1], operands[2]]);
                 return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                     dst: Some(dst),
-                    func: RuntimeFn::StrGsub,
+                    func,
+                    args,
+                }));
+            }
+            MethodId::STRING_FORMAT => {
+                let call = node.as_call_node().expect("a call");
+                let first = call.arguments().and_then(|a| a.arguments().iter().next());
+                let arg = self.used_ty(&first.expect("checked one argument"));
+                if let (Some(&t), Ty::Tuple(ts)) = (operands.get(1), arg)
+                    && ts.len() <= 4
+                    && matches!(self.f.repr(t), Repr::Tuple(_))
+                    && ts.iter().all(|e| {
+                        e.value_repr()
+                            .is_none_or(|r| Boxed::of(r).is_some() || r == Repr::Tagged)
+                    })
+                {
+                    let mut args: Args = smallvec![operands[0]];
+                    args.push(self.value(Repr::I64, |dst| Inst::ConstInt {
+                        dst,
+                        val: ts.len() as i64,
+                    }));
+                    for i in 0..4 {
+                        let word = match ts.get(i).and_then(|e| self.tuple_get(t, i, e)) {
+                            Some(v) => self.tagged_word(v),
+                            None => self.value(Repr::Tagged, |dst| Inst::ConstNil { dst }),
+                        };
+                        args.push(word);
+                    }
+                    let args = self.sited(args);
+                    return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                        dst: Some(dst),
+                        func: RuntimeFn::StrFormatN,
+                        args,
+                    }));
+                }
+                let word = match operands.get(1).copied() {
+                    None => self.value(Repr::Tagged, |dst| Inst::ConstNil { dst }),
+                    Some(v) => {
+                        let v = self.slot_word(v, arg);
+                        self.tagged_word(v)
+                    }
+                };
+                let args = self.sited(smallvec![operands[0], word]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrFormat,
                     args,
                 }));
             }
@@ -10423,6 +10546,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return None;
             }
             MethodId::FILE_OPEN => return Some(self.file_open(overload, operands)),
+            MethodId::FILE_BINREAD | MethodId::FILE_BASENAME => {
+                let (func, args) = match method {
+                    MethodId::FILE_BINREAD => {
+                        (RuntimeFn::FileBinread, self.sited(smallvec![operands[0]]))
+                    }
+                    _ => (RuntimeFn::FileBasename, smallvec![operands[0]]),
+                };
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func,
+                    args,
+                }));
+            }
+            MethodId::FILE_BINWRITE => {
+                let args = self.sited(smallvec![operands[0], operands[1]]);
+                return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FileBinwrite,
+                    args,
+                }));
+            }
+            MethodId::FILE_READABLE => {
+                let args = self.sited(smallvec![operands[0]]);
+                return Some(self.value(Repr::I8, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FileReadable,
+                    args,
+                }));
+            }
             MethodId::FILE_DELETE => {
                 let args = self.sited(smallvec![operands[0]]);
                 return Some(self.value(Repr::I64, |dst| Inst::CallRuntime {
@@ -14742,6 +14894,14 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::StrSlice
         | RuntimeFn::StrMul
         | RuntimeFn::StrGsub
+        | RuntimeFn::StrSub
+        | RuntimeFn::StrTr
+        | RuntimeFn::StrFormat
+        | RuntimeFn::StrFormatN
+        | RuntimeFn::FileBinread
+        | RuntimeFn::FileBinwrite
+        | RuntimeFn::FileReadable
+        | RuntimeFn::FileBasename
         | RuntimeFn::StrCmp
         | RuntimeFn::StrIndex
         | RuntimeFn::StrSplit
@@ -14893,6 +15053,14 @@ pub mod tests {
         RuntimeFn::StrSlice,
         RuntimeFn::StrMul,
         RuntimeFn::StrGsub,
+        RuntimeFn::StrSub,
+        RuntimeFn::StrTr,
+        RuntimeFn::StrFormat,
+        RuntimeFn::StrFormatN,
+        RuntimeFn::FileBinread,
+        RuntimeFn::FileBinwrite,
+        RuntimeFn::FileReadable,
+        RuntimeFn::FileBasename,
         RuntimeFn::StrCmp,
         RuntimeFn::StrIndex,
         RuntimeFn::StrSplit,

@@ -51,6 +51,10 @@ unsafe fn with<R>(word: u64, f: impl FnOnce(&IBig) -> R) -> R {
     }
 }
 
+pub(crate) unsafe fn ibig_of(word: u64) -> IBig {
+    unsafe { with(word, IBig::clone) }
+}
+
 // Not left as a Bignum when it fits: CRuby normalizes, and `==`, Hash keys
 // and the inline fast paths rely on a fixnum being one word.
 pub fn word(value: IBig) -> u64 {
@@ -343,7 +347,7 @@ pub unsafe extern "C" fn pleon_rt_int_to_f(a: u64) -> f64 {
 
 // Not through f64 arithmetic: the integral part of a finite f64 is exact as
 // mantissa times a power of two.
-fn trunc_of(f: f64) -> IBig {
+pub(crate) fn trunc_of(f: f64) -> IBig {
     let bits = f.to_bits();
     let exp = ((bits >> 52) & 0x7ff) as i64;
     if exp == 0 {
@@ -393,7 +397,7 @@ pub unsafe extern "C" fn pleon_rt_float_to_int(
     1
 }
 
-fn from_digits(neg: bool, radix: u32, digits: &[u8]) -> IBig {
+pub(crate) fn from_digits(neg: bool, radix: u32, digits: &[u8]) -> IBig {
     let clean: Vec<u8>;
     let digits = if digits.contains(&b'_') {
         clean = digits.iter().copied().filter(|&b| b != b'_').collect();

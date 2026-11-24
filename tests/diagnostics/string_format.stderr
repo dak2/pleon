@@ -1,0 +1,1 @@
+tests/diagnostics/string_format.rb:2:6: error: `String#%` cannot format Hash[Symbol, Integer] yet

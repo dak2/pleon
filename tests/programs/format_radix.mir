@@ -1,0 +1,2188 @@
+fn main {
+b0:
+  v0 = const "%x %X %o %b %B"
+  v2 = const 511
+  v3 = retag v2 fixnum
+  v4 = const 511
+  v5 = retag v4 fixnum
+  v6 = const 511
+  v7 = retag v6 fixnum
+  v8 = const 11
+  v9 = retag v8 fixnum
+  v10 = const 11
+  v11 = retag v10 fixnum
+  v12 = const 5
+  v13 = const 5
+  v14 = call.runtime array_new(v12, v13)
+  array.init v14, 0, v3
+  array.init v14, 1, v5
+  array.init v14, 2, v7
+  array.init v14, 3, v9
+  array.init v14, 4, v11
+  v15 = box.ptr v14
+  v16 = const s0
+  v17 = call.runtime str_format(v0, v15, v16)
+  v18 = exc.pending
+  br v18, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_str(v17)
+  v19 = const "%x %o %b"
+  v21 = const -1
+  v22 = retag v21 fixnum
+  v23 = const -1
+  v24 = retag v23 fixnum
+  v25 = const -1
+  v26 = retag v25 fixnum
+  v27 = const 3
+  v28 = const 5
+  v29 = call.runtime array_new(v27, v28)
+  array.init v29, 0, v22
+  array.init v29, 1, v24
+  array.init v29, 2, v26
+  v30 = box.ptr v29
+  v31 = const s1
+  v32 = call.runtime str_format(v19, v30, v31)
+  v33 = exc.pending
+  br v33, b4, b5
+b3:
+  ret
+b4:
+  jump b3
+b5:
+  call.runtime puts_str(v32)
+  v34 = const "%x %o %b"
+  v36 = const -31
+  v37 = retag v36 fixnum
+  v38 = const -15
+  v39 = retag v38 fixnum
+  v40 = const -3
+  v41 = retag v40 fixnum
+  v42 = const 3
+  v43 = const 5
+  v44 = call.runtime array_new(v42, v43)
+  array.init v44, 0, v37
+  array.init v44, 1, v39
+  array.init v44, 2, v41
+  v45 = box.ptr v44
+  v46 = const s2
+  v47 = call.runtime str_format(v34, v45, v46)
+  v48 = exc.pending
+  br v48, b6, b7
+b6:
+  jump b3
+b7:
+  call.runtime puts_str(v47)
+  v49 = const "%x %o %b"
+  v51 = const -509
+  v52 = retag v51 fixnum
+  v53 = const -127
+  v54 = retag v53 fixnum
+  v55 = const -9
+  v56 = retag v55 fixnum
+  v57 = const 3
+  v58 = const 5
+  v59 = call.runtime array_new(v57, v58)
+  array.init v59, 0, v52
+  array.init v59, 1, v54
+  array.init v59, 2, v56
+  v60 = box.ptr v59
+  v61 = const s3
+  v62 = call.runtime str_format(v49, v60, v61)
+  v63 = exc.pending
+  br v63, b8, b9
+b8:
+  jump b3
+b9:
+  call.runtime puts_str(v62)
+  v64 = const "%x %o %b %d"
+  v66 = const -511
+  v67 = retag v66 fixnum
+  v68 = const -1023
+  v69 = retag v68 fixnum
+  v70 = const -2047
+  v71 = retag v70 fixnum
+  v72 = const -13
+  v73 = retag v72 fixnum
+  v74 = const 4
+  v75 = const 5
+  v76 = call.runtime array_new(v74, v75)
+  array.init v76, 0, v67
+  array.init v76, 1, v69
+  array.init v76, 2, v71
+  array.init v76, 3, v73
+  v77 = box.ptr v76
+  v78 = const s4
+  v79 = call.runtime str_format(v64, v77, v78)
+  v80 = exc.pending
+  br v80, b10, b11
+b10:
+  jump b3
+b11:
+  call.runtime puts_str(v79)
+  v81 = const "%08x|%08o|%08b"
+  v83 = const -1
+  v84 = retag v83 fixnum
+  v85 = const -1
+  v86 = retag v85 fixnum
+  v87 = const -1
+  v88 = retag v87 fixnum
+  v89 = const 3
+  v90 = const 5
+  v91 = call.runtime array_new(v89, v90)
+  array.init v91, 0, v84
+  array.init v91, 1, v86
+  array.init v91, 2, v88
+  v92 = box.ptr v91
+  v93 = const s5
+  v94 = call.runtime str_format(v81, v92, v93)
+  v95 = exc.pending
+  br v95, b12, b13
+b12:
+  jump b3
+b13:
+  call.runtime puts_str(v94)
+  v96 = const "%8x|%-8x|%8o|%-8b|"
+  v98 = const -1
+  v99 = retag v98 fixnum
+  v100 = const -1
+  v101 = retag v100 fixnum
+  v102 = const -17
+  v103 = retag v102 fixnum
+  v104 = const -5
+  v105 = retag v104 fixnum
+  v106 = const 4
+  v107 = const 5
+  v108 = call.runtime array_new(v106, v107)
+  array.init v108, 0, v99
+  array.init v108, 1, v101
+  array.init v108, 2, v103
+  array.init v108, 3, v105
+  v109 = box.ptr v108
+  v110 = const s6
+  v111 = call.runtime str_format(v96, v109, v110)
+  v112 = exc.pending
+  br v112, b14, b15
+b14:
+  jump b3
+b15:
+  call.runtime puts_str(v111)
+  v113 = const "%.8x|%.5o|%.6b"
+  v115 = const -1
+  v116 = retag v115 fixnum
+  v117 = const -1
+  v118 = retag v117 fixnum
+  v119 = const -1
+  v120 = retag v119 fixnum
+  v121 = const 3
+  v122 = const 5
+  v123 = call.runtime array_new(v121, v122)
+  array.init v123, 0, v116
+  array.init v123, 1, v118
+  array.init v123, 2, v120
+  v124 = box.ptr v123
+  v125 = const s7
+  v126 = call.runtime str_format(v113, v124, v125)
+  v127 = exc.pending
+  br v127, b16, b17
+b16:
+  jump b3
+b17:
+  call.runtime puts_str(v126)
+  v128 = const "%#x %#o %#b %#X %#B"
+  v130 = const -1
+  v131 = retag v130 fixnum
+  v132 = const -1
+  v133 = retag v132 fixnum
+  v134 = const -1
+  v135 = retag v134 fixnum
+  v136 = const -1
+  v137 = retag v136 fixnum
+  v138 = const -1
+  v139 = retag v138 fixnum
+  v140 = const 5
+  v141 = const 5
+  v142 = call.runtime array_new(v140, v141)
+  array.init v142, 0, v131
+  array.init v142, 1, v133
+  array.init v142, 2, v135
+  array.init v142, 3, v137
+  array.init v142, 4, v139
+  v143 = box.ptr v142
+  v144 = const s8
+  v145 = call.runtime str_format(v128, v143, v144)
+  v146 = exc.pending
+  br v146, b18, b19
+b18:
+  jump b3
+b19:
+  call.runtime puts_str(v145)
+  v147 = const "%#08x %#010b %#08o"
+  v149 = const -1
+  v150 = retag v149 fixnum
+  v151 = const -9
+  v152 = retag v151 fixnum
+  v153 = const -15
+  v154 = retag v153 fixnum
+  v155 = const 3
+  v156 = const 5
+  v157 = call.runtime array_new(v155, v156)
+  array.init v157, 0, v150
+  array.init v157, 1, v152
+  array.init v157, 2, v154
+  v158 = box.ptr v157
+  v159 = const s9
+  v160 = call.runtime str_format(v147, v158, v159)
+  v161 = exc.pending
+  br v161, b20, b21
+b20:
+  jump b3
+b21:
+  call.runtime puts_str(v160)
+  v162 = const "%#x %#o %#b %#X"
+  v164 = const 511
+  v165 = retag v164 fixnum
+  v166 = const 17
+  v167 = retag v166 fixnum
+  v168 = const 11
+  v169 = retag v168 fixnum
+  v170 = const 511
+  v171 = retag v170 fixnum
+  v172 = const 4
+  v173 = const 5
+  v174 = call.runtime array_new(v172, v173)
+  array.init v174, 0, v165
+  array.init v174, 1, v167
+  array.init v174, 2, v169
+  array.init v174, 3, v171
+  v175 = box.ptr v174
+  v176 = const s10
+  v177 = call.runtime str_format(v162, v175, v176)
+  v178 = exc.pending
+  br v178, b22, b23
+b22:
+  jump b3
+b23:
+  call.runtime puts_str(v177)
+  v179 = const "%#x %#o %#b %#d"
+  v181 = const 1
+  v182 = retag v181 fixnum
+  v183 = const 1
+  v184 = retag v183 fixnum
+  v185 = const 1
+  v186 = retag v185 fixnum
+  v187 = const 1
+  v188 = retag v187 fixnum
+  v189 = const 4
+  v190 = const 5
+  v191 = call.runtime array_new(v189, v190)
+  array.init v191, 0, v182
+  array.init v191, 1, v184
+  array.init v191, 2, v186
+  array.init v191, 3, v188
+  v192 = box.ptr v191
+  v193 = const s11
+  v194 = call.runtime str_format(v179, v192, v193)
+  v195 = exc.pending
+  br v195, b24, b25
+b24:
+  jump b3
+b25:
+  call.runtime puts_str(v194)
+  v196 = const "%+x %+o %+b % x % o % b"
+  v198 = const -509
+  v199 = retag v198 fixnum
+  v200 = const -15
+  v201 = retag v200 fixnum
+  v202 = const -9
+  v203 = retag v202 fixnum
+  v204 = const 511
+  v205 = retag v204 fixnum
+  v206 = const 17
+  v207 = retag v206 fixnum
+  v208 = const 11
+  v209 = retag v208 fixnum
+  v210 = const 6
+  v211 = const 5
+  v212 = call.runtime array_new(v210, v211)
+  array.init v212, 0, v199
+  array.init v212, 1, v201
+  array.init v212, 2, v203
+  array.init v212, 3, v205
+  array.init v212, 4, v207
+  array.init v212, 5, v209
+  v213 = box.ptr v212
+  v214 = const s12
+  v215 = call.runtime str_format(v196, v213, v214)
+  v216 = exc.pending
+  br v216, b26, b27
+b26:
+  jump b3
+b27:
+  call.runtime puts_str(v215)
+  v217 = const "%+d %+d % d % d %+x"
+  v219 = const 11
+  v220 = retag v219 fixnum
+  v221 = const -9
+  v222 = retag v221 fixnum
+  v223 = const 11
+  v224 = retag v223 fixnum
+  v225 = const -9
+  v226 = retag v225 fixnum
+  v227 = const 1
+  v228 = retag v227 fixnum
+  v229 = const 5
+  v230 = const 5
+  v231 = call.runtime array_new(v229, v230)
+  array.init v231, 0, v220
+  array.init v231, 1, v222
+  array.init v231, 2, v224
+  array.init v231, 3, v226
+  array.init v231, 4, v228
+  v232 = box.ptr v231
+  v233 = const s13
+  v234 = call.runtime str_format(v217, v232, v233)
+  v235 = exc.pending
+  br v235, b28, b29
+b28:
+  jump b3
+b29:
+  call.runtime puts_str(v234)
+  v236 = const "%05d|%-5d|%5d|%+05d|% 05d"
+  v238 = const -5
+  v239 = retag v238 fixnum
+  v240 = const -5
+  v241 = retag v240 fixnum
+  v242 = const -5
+  v243 = retag v242 fixnum
+  v244 = const 7
+  v245 = retag v244 fixnum
+  v246 = const 7
+  v247 = retag v246 fixnum
+  v248 = const 5
+  v249 = const 5
+  v250 = call.runtime array_new(v248, v249)
+  array.init v250, 0, v239
+  array.init v250, 1, v241
+  array.init v250, 2, v243
+  array.init v250, 3, v245
+  array.init v250, 4, v247
+  v251 = box.ptr v250
+  v252 = const s14
+  v253 = call.runtime str_format(v236, v251, v252)
+  v254 = exc.pending
+  br v254, b30, b31
+b30:
+  jump b3
+b31:
+  call.runtime puts_str(v253)
+  v255 = const "%.0d|%.0x|%.3d|%.5d|%.1d"
+  v257 = const 1
+  v258 = retag v257 fixnum
+  v259 = const 1
+  v260 = retag v259 fixnum
+  v261 = const 11
+  v262 = retag v261 fixnum
+  v263 = const -9
+  v264 = retag v263 fixnum
+  v265 = const 25
+  v266 = retag v265 fixnum
+  v267 = const 5
+  v268 = const 5
+  v269 = call.runtime array_new(v267, v268)
+  array.init v269, 0, v258
+  array.init v269, 1, v260
+  array.init v269, 2, v262
+  array.init v269, 3, v264
+  array.init v269, 4, v266
+  v270 = box.ptr v269
+  v271 = const s15
+  v272 = call.runtime str_format(v255, v270, v271)
+  v273 = exc.pending
+  br v273, b32, b33
+b32:
+  jump b3
+b33:
+  call.runtime puts_str(v272)
+  v274 = const "%010.4d|%-10.4d|%10.4d|"
+  v276 = const 85
+  v277 = retag v276 fixnum
+  v278 = const 85
+  v279 = retag v278 fixnum
+  v280 = const 85
+  v281 = retag v280 fixnum
+  v282 = const 3
+  v283 = const 5
+  v284 = call.runtime array_new(v282, v283)
+  array.init v284, 0, v277
+  array.init v284, 1, v279
+  array.init v284, 2, v281
+  v285 = box.ptr v284
+  v286 = const s16
+  v287 = call.runtime str_format(v274, v285, v286)
+  v288 = exc.pending
+  br v288, b34, b35
+b34:
+  jump b3
+b35:
+  call.runtime puts_str(v287)
+  v289 = const "%x %o %b %d"
+  v291 = const 5
+  v292 = retag v291 fixnum
+  v293 = const 129
+  v294 = retag v293 fixnum
+  v295 = const s17
+  v296 = call.runtime int_pow(v292, v294, v295)
+  v297 = exc.pending
+  br v297, b36, b37
+b36:
+  jump b3
+b37:
+  v298 = const 5
+  v299 = retag v298 fixnum
+  v300 = const 129
+  v301 = retag v300 fixnum
+  v302 = const s17
+  v303 = call.runtime int_pow(v299, v301, v302)
+  v304 = exc.pending
+  br v304, b38, b39
+b38:
+  jump b3
+b39:
+  v305 = const 5
+  v306 = retag v305 fixnum
+  v307 = const 129
+  v308 = retag v307 fixnum
+  v309 = const s17
+  v310 = call.runtime int_pow(v306, v308, v309)
+  v311 = exc.pending
+  br v311, b40, b41
+b40:
+  jump b3
+b41:
+  v312 = const 5
+  v313 = retag v312 fixnum
+  v314 = const 129
+  v315 = retag v314 fixnum
+  v316 = const s17
+  v317 = call.runtime int_pow(v313, v315, v316)
+  v318 = exc.pending
+  br v318, b42, b43
+b42:
+  jump b3
+b43:
+  v319 = const 4
+  v320 = const 5
+  v321 = call.runtime array_new(v319, v320)
+  array.init v321, 0, v296
+  array.init v321, 1, v303
+  array.init v321, 2, v310
+  array.init v321, 3, v317
+  v322 = box.ptr v321
+  v323 = const s18
+  v324 = call.runtime str_format(v289, v322, v323)
+  v325 = exc.pending
+  br v325, b44, b45
+b44:
+  jump b3
+b45:
+  call.runtime puts_str(v324)
+  v326 = const "%x %o %b %d"
+  v328 = const 5
+  v329 = retag v328 fixnum
+  v330 = const 129
+  v331 = retag v330 fixnum
+  v332 = const s19
+  v333 = call.runtime int_pow(v329, v331, v332)
+  v334 = exc.pending
+  br v334, b46, b47
+b46:
+  jump b3
+b47:
+  v335 = const 1
+  v336 = retag v333
+  v337 = iand v336, v335
+  v338 = const 0
+  v339 = icmp.ne v337, v338
+  br v339, b48, b49
+b48:
+  v342 = retag v333
+  v343 = const 2
+  v344 = isub.ovf v343, v342 else b49
+  v345 = retag v344
+  v346 = const true
+  jump b50(v345, v346)
+b49:
+  v347 = call.runtime int_neg(v333)
+  v348 = const 1
+  v349 = retag v347
+  v350 = iand v349, v348
+  v351 = const 0
+  v352 = icmp.ne v350, v351
+  jump b50(v347, v352)
+b50(v340: Tagged, v341: I8):
+  v353 = const 5
+  v354 = retag v353 fixnum
+  v355 = const 129
+  v356 = retag v355 fixnum
+  v357 = const s19
+  v358 = call.runtime int_pow(v354, v356, v357)
+  v359 = exc.pending
+  br v359, b51, b52
+b51:
+  jump b3
+b52:
+  v360 = const 1
+  v361 = retag v358
+  v362 = iand v361, v360
+  v363 = const 0
+  v364 = icmp.ne v362, v363
+  br v364, b53, b54
+b53:
+  v367 = retag v358
+  v368 = const 2
+  v369 = isub.ovf v368, v367 else b54
+  v370 = retag v369
+  v371 = const true
+  jump b55(v370, v371)
+b54:
+  v372 = call.runtime int_neg(v358)
+  v373 = const 1
+  v374 = retag v372
+  v375 = iand v374, v373
+  v376 = const 0
+  v377 = icmp.ne v375, v376
+  jump b55(v372, v377)
+b55(v365: Tagged, v366: I8):
+  v378 = const 5
+  v379 = retag v378 fixnum
+  v380 = const 129
+  v381 = retag v380 fixnum
+  v382 = const s19
+  v383 = call.runtime int_pow(v379, v381, v382)
+  v384 = exc.pending
+  br v384, b56, b57
+b56:
+  jump b3
+b57:
+  v385 = const 1
+  v386 = retag v383
+  v387 = iand v386, v385
+  v388 = const 0
+  v389 = icmp.ne v387, v388
+  br v389, b58, b59
+b58:
+  v392 = retag v383
+  v393 = const 2
+  v394 = isub.ovf v393, v392 else b59
+  v395 = retag v394
+  v396 = const true
+  jump b60(v395, v396)
+b59:
+  v397 = call.runtime int_neg(v383)
+  v398 = const 1
+  v399 = retag v397
+  v400 = iand v399, v398
+  v401 = const 0
+  v402 = icmp.ne v400, v401
+  jump b60(v397, v402)
+b60(v390: Tagged, v391: I8):
+  v403 = const 5
+  v404 = retag v403 fixnum
+  v405 = const 129
+  v406 = retag v405 fixnum
+  v407 = const s19
+  v408 = call.runtime int_pow(v404, v406, v407)
+  v409 = exc.pending
+  br v409, b61, b62
+b61:
+  jump b3
+b62:
+  v410 = const 1
+  v411 = retag v408
+  v412 = iand v411, v410
+  v413 = const 0
+  v414 = icmp.ne v412, v413
+  br v414, b63, b64
+b63:
+  v417 = retag v408
+  v418 = const 2
+  v419 = isub.ovf v418, v417 else b64
+  v420 = retag v419
+  v421 = const true
+  jump b65(v420, v421)
+b64:
+  v422 = call.runtime int_neg(v408)
+  v423 = const 1
+  v424 = retag v422
+  v425 = iand v424, v423
+  v426 = const 0
+  v427 = icmp.ne v425, v426
+  jump b65(v422, v427)
+b65(v415: Tagged, v416: I8):
+  v428 = const 4
+  v429 = const 5
+  v430 = call.runtime array_new(v428, v429)
+  array.init v430, 0, v340
+  array.init v430, 1, v365
+  array.init v430, 2, v390
+  array.init v430, 3, v415
+  v431 = box.ptr v430
+  v432 = const s20
+  v433 = call.runtime str_format(v326, v431, v432)
+  v434 = exc.pending
+  br v434, b66, b67
+b66:
+  jump b3
+b67:
+  call.runtime puts_str(v433)
+  v435 = const "%x %o %b"
+  v437 = const 5
+  v438 = retag v437 fixnum
+  v439 = const 127
+  v440 = retag v439 fixnum
+  v441 = const s21
+  v442 = call.runtime int_pow(v438, v440, v441)
+  v443 = exc.pending
+  br v443, b68, b69
+b68:
+  jump b3
+b69:
+  v444 = const 1
+  v445 = retag v442
+  v446 = iand v445, v444
+  v447 = const 0
+  v448 = icmp.ne v446, v447
+  br v448, b70, b71
+b70:
+  v451 = retag v442
+  v452 = const 2
+  v453 = isub.ovf v452, v451 else b71
+  v454 = retag v453
+  v455 = const true
+  jump b72(v454, v455)
+b71:
+  v456 = call.runtime int_neg(v442)
+  v457 = const 1
+  v458 = retag v456
+  v459 = iand v458, v457
+  v460 = const 0
+  v461 = icmp.ne v459, v460
+  jump b72(v456, v461)
+b72(v449: Tagged, v450: I8):
+  v462 = const 5
+  v463 = retag v462 fixnum
+  v464 = const 127
+  v465 = retag v464 fixnum
+  v466 = const s21
+  v467 = call.runtime int_pow(v463, v465, v466)
+  v468 = exc.pending
+  br v468, b73, b74
+b73:
+  jump b3
+b74:
+  v469 = const 1
+  v470 = retag v467
+  v471 = iand v470, v469
+  v472 = const 0
+  v473 = icmp.ne v471, v472
+  br v473, b75, b76
+b75:
+  v476 = retag v467
+  v477 = const 2
+  v478 = isub.ovf v477, v476 else b76
+  v479 = retag v478
+  v480 = const true
+  jump b77(v479, v480)
+b76:
+  v481 = call.runtime int_neg(v467)
+  v482 = const 1
+  v483 = retag v481
+  v484 = iand v483, v482
+  v485 = const 0
+  v486 = icmp.ne v484, v485
+  jump b77(v481, v486)
+b77(v474: Tagged, v475: I8):
+  v487 = const 5
+  v488 = retag v487 fixnum
+  v489 = const 127
+  v490 = retag v489 fixnum
+  v491 = const s21
+  v492 = call.runtime int_pow(v488, v490, v491)
+  v493 = exc.pending
+  br v493, b78, b79
+b78:
+  jump b3
+b79:
+  v494 = const 1
+  v495 = retag v492
+  v496 = iand v495, v494
+  v497 = const 0
+  v498 = icmp.ne v496, v497
+  br v498, b80, b81
+b80:
+  v501 = retag v492
+  v502 = const 2
+  v503 = isub.ovf v502, v501 else b81
+  v504 = retag v503
+  v505 = const true
+  jump b82(v504, v505)
+b81:
+  v506 = call.runtime int_neg(v492)
+  v507 = const 1
+  v508 = retag v506
+  v509 = iand v508, v507
+  v510 = const 0
+  v511 = icmp.ne v509, v510
+  jump b82(v506, v511)
+b82(v499: Tagged, v500: I8):
+  v512 = const 3
+  v513 = const 5
+  v514 = call.runtime array_new(v512, v513)
+  array.init v514, 0, v449
+  array.init v514, 1, v474
+  array.init v514, 2, v499
+  v515 = box.ptr v514
+  v516 = const s22
+  v517 = call.runtime str_format(v435, v515, v516)
+  v518 = exc.pending
+  br v518, b83, b84
+b83:
+  jump b3
+b84:
+  call.runtime puts_str(v517)
+  v519 = const "%x %o %b"
+  v521 = const 5
+  v522 = retag v521 fixnum
+  v523 = const 125
+  v524 = retag v523 fixnum
+  v525 = const s23
+  v526 = call.runtime int_pow(v522, v524, v525)
+  v527 = exc.pending
+  br v527, b85, b86
+b85:
+  jump b3
+b86:
+  v528 = const 5
+  v529 = retag v528 fixnum
+  v530 = const 125
+  v531 = retag v530 fixnum
+  v532 = const s23
+  v533 = call.runtime int_pow(v529, v531, v532)
+  v534 = exc.pending
+  br v534, b87, b88
+b87:
+  jump b3
+b88:
+  v535 = const 1
+  v536 = retag v533
+  v537 = iand v536, v535
+  v538 = const 0
+  v539 = icmp.ne v537, v538
+  br v539, b89, b90
+b89:
+  v542 = retag v533
+  v543 = const 2
+  v544 = isub.ovf v543, v542 else b90
+  v545 = retag v544
+  v546 = const true
+  jump b91(v545, v546)
+b90:
+  v547 = call.runtime int_neg(v533)
+  v548 = const 1
+  v549 = retag v547
+  v550 = iand v549, v548
+  v551 = const 0
+  v552 = icmp.ne v550, v551
+  jump b91(v547, v552)
+b91(v540: Tagged, v541: I8):
+  v553 = const 3
+  v554 = retag v553 fixnum
+  v555 = const 1
+  v556 = retag v554
+  v557 = iand v556, v555
+  v558 = const 0
+  v559 = icmp.ne v557, v558
+  v560 = const false
+  v561 = select v559, v541, v560
+  br v561, b92, b93
+b92:
+  v564 = retag v540
+  v565 = retag v554
+  v566 = const 1
+  v567 = ixor v565, v566
+  v568 = isub.ovf v564, v567 else b93
+  v569 = retag v568
+  v570 = const true
+  jump b94(v569, v570)
+b93:
+  v571 = call.runtime int_sub(v540, v554)
+  v572 = const 1
+  v573 = retag v571
+  v574 = iand v573, v572
+  v575 = const 0
+  v576 = icmp.ne v574, v575
+  jump b94(v571, v576)
+b94(v562: Tagged, v563: I8):
+  v577 = const 5
+  v578 = retag v577 fixnum
+  v579 = const 125
+  v580 = retag v579 fixnum
+  v581 = const s23
+  v582 = call.runtime int_pow(v578, v580, v581)
+  v583 = exc.pending
+  br v583, b95, b96
+b95:
+  jump b3
+b96:
+  v584 = const 3
+  v585 = retag v584 fixnum
+  v586 = const 1
+  v587 = retag v582
+  v588 = iand v587, v586
+  v589 = retag v585
+  v590 = iand v589, v588
+  v591 = const 0
+  v592 = icmp.ne v590, v591
+  br v592, b97, b98
+b97:
+  v595 = retag v582
+  v596 = retag v585
+  v597 = const 1
+  v598 = ixor v596, v597
+  v599 = isub.ovf v595, v598 else b98
+  v600 = retag v599
+  v601 = const true
+  jump b99(v600, v601)
+b98:
+  v602 = call.runtime int_sub(v582, v585)
+  v603 = const 1
+  v604 = retag v602
+  v605 = iand v604, v603
+  v606 = const 0
+  v607 = icmp.ne v605, v606
+  jump b99(v602, v607)
+b99(v593: Tagged, v594: I8):
+  v608 = const 3
+  v609 = const 5
+  v610 = call.runtime array_new(v608, v609)
+  array.init v610, 0, v526
+  array.init v610, 1, v562
+  array.init v610, 2, v593
+  v611 = box.ptr v610
+  v612 = const s24
+  v613 = call.runtime str_format(v519, v611, v612)
+  v614 = exc.pending
+  br v614, b100, b101
+b100:
+  jump b3
+b101:
+  call.runtime puts_str(v613)
+  v615 = const "%x %o %b %d"
+  v617 = const 5
+  v618 = retag v617 fixnum
+  v619 = const 201
+  v620 = retag v619 fixnum
+  v621 = const s25
+  v622 = call.runtime int_pow(v618, v620, v621)
+  v623 = exc.pending
+  br v623, b102, b103
+b102:
+  jump b3
+b103:
+  v624 = const 1
+  v625 = retag v622
+  v626 = iand v625, v624
+  v627 = const 0
+  v628 = icmp.ne v626, v627
+  br v628, b104, b105
+b104:
+  v631 = retag v622
+  v632 = const 2
+  v633 = isub.ovf v632, v631 else b105
+  v634 = retag v633
+  v635 = const true
+  jump b106(v634, v635)
+b105:
+  v636 = call.runtime int_neg(v622)
+  v637 = const 1
+  v638 = retag v636
+  v639 = iand v638, v637
+  v640 = const 0
+  v641 = icmp.ne v639, v640
+  jump b106(v636, v641)
+b106(v629: Tagged, v630: I8):
+  v642 = const 5
+  v643 = retag v642 fixnum
+  v644 = const 201
+  v645 = retag v644 fixnum
+  v646 = const s25
+  v647 = call.runtime int_pow(v643, v645, v646)
+  v648 = exc.pending
+  br v648, b107, b108
+b107:
+  jump b3
+b108:
+  v649 = const 1
+  v650 = retag v647
+  v651 = iand v650, v649
+  v652 = const 0
+  v653 = icmp.ne v651, v652
+  br v653, b109, b110
+b109:
+  v656 = retag v647
+  v657 = const 2
+  v658 = isub.ovf v657, v656 else b110
+  v659 = retag v658
+  v660 = const true
+  jump b111(v659, v660)
+b110:
+  v661 = call.runtime int_neg(v647)
+  v662 = const 1
+  v663 = retag v661
+  v664 = iand v663, v662
+  v665 = const 0
+  v666 = icmp.ne v664, v665
+  jump b111(v661, v666)
+b111(v654: Tagged, v655: I8):
+  v667 = const 3
+  v668 = retag v667 fixnum
+  v669 = const 1
+  v670 = retag v668
+  v671 = iand v670, v669
+  v672 = const 0
+  v673 = icmp.ne v671, v672
+  v674 = const false
+  v675 = select v673, v655, v674
+  br v675, b112, b113
+b112:
+  v678 = retag v654
+  v679 = retag v668
+  v680 = const 1
+  v681 = ixor v679, v680
+  v682 = iadd.ovf v678, v681 else b113
+  v683 = retag v682
+  v684 = const true
+  jump b114(v683, v684)
+b113:
+  v685 = call.runtime int_add(v654, v668)
+  v686 = const 1
+  v687 = retag v685
+  v688 = iand v687, v686
+  v689 = const 0
+  v690 = icmp.ne v688, v689
+  jump b114(v685, v690)
+b114(v676: Tagged, v677: I8):
+  v691 = const 5
+  v692 = retag v691 fixnum
+  v693 = const 131
+  v694 = retag v693 fixnum
+  v695 = const s25
+  v696 = call.runtime int_pow(v692, v694, v695)
+  v697 = exc.pending
+  br v697, b115, b116
+b115:
+  jump b3
+b116:
+  v698 = const 1
+  v699 = retag v696
+  v700 = iand v699, v698
+  v701 = const 0
+  v702 = icmp.ne v700, v701
+  br v702, b117, b118
+b117:
+  v705 = retag v696
+  v706 = const 2
+  v707 = isub.ovf v706, v705 else b118
+  v708 = retag v707
+  v709 = const true
+  jump b119(v708, v709)
+b118:
+  v710 = call.runtime int_neg(v696)
+  v711 = const 1
+  v712 = retag v710
+  v713 = iand v712, v711
+  v714 = const 0
+  v715 = icmp.ne v713, v714
+  jump b119(v710, v715)
+b119(v703: Tagged, v704: I8):
+  v716 = const 7
+  v717 = retag v716 fixnum
+  v718 = const 1
+  v719 = retag v717
+  v720 = iand v719, v718
+  v721 = const 0
+  v722 = icmp.ne v720, v721
+  v723 = const false
+  v724 = select v722, v704, v723
+  br v724, b120, b121
+b120:
+  v727 = retag v703
+  v728 = retag v717
+  v729 = const 1
+  v730 = ixor v728, v729
+  v731 = isub.ovf v727, v730 else b121
+  v732 = retag v731
+  v733 = const true
+  jump b122(v732, v733)
+b121:
+  v734 = call.runtime int_sub(v703, v717)
+  v735 = const 1
+  v736 = retag v734
+  v737 = iand v736, v735
+  v738 = const 0
+  v739 = icmp.ne v737, v738
+  jump b122(v734, v739)
+b122(v725: Tagged, v726: I8):
+  v740 = const 5
+  v741 = retag v740 fixnum
+  v742 = const 141
+  v743 = retag v742 fixnum
+  v744 = const s25
+  v745 = call.runtime int_pow(v741, v743, v744)
+  v746 = exc.pending
+  br v746, b123, b124
+b123:
+  jump b3
+b124:
+  v747 = const 1
+  v748 = retag v745
+  v749 = iand v748, v747
+  v750 = const 0
+  v751 = icmp.ne v749, v750
+  br v751, b125, b126
+b125:
+  v754 = retag v745
+  v755 = const 2
+  v756 = isub.ovf v755, v754 else b126
+  v757 = retag v756
+  v758 = const true
+  jump b127(v757, v758)
+b126:
+  v759 = call.runtime int_neg(v745)
+  v760 = const 1
+  v761 = retag v759
+  v762 = iand v761, v760
+  v763 = const 0
+  v764 = icmp.ne v762, v763
+  jump b127(v759, v764)
+b127(v752: Tagged, v753: I8):
+  v765 = const 4
+  v766 = const 5
+  v767 = call.runtime array_new(v765, v766)
+  array.init v767, 0, v629
+  array.init v767, 1, v676
+  array.init v767, 2, v725
+  array.init v767, 3, v752
+  v768 = box.ptr v767
+  v769 = const s26
+  v770 = call.runtime str_format(v615, v768, v769)
+  v771 = exc.pending
+  br v771, b128, b129
+b128:
+  jump b3
+b129:
+  call.runtime puts_str(v770)
+  v772 = const "%020x|%-30o|%+040b"
+  v774 = const 5
+  v775 = retag v774 fixnum
+  v776 = const 161
+  v777 = retag v776 fixnum
+  v778 = const s27
+  v779 = call.runtime int_pow(v775, v777, v778)
+  v780 = exc.pending
+  br v780, b130, b131
+b130:
+  jump b3
+b131:
+  v781 = const 5
+  v782 = retag v781 fixnum
+  v783 = const 161
+  v784 = retag v783 fixnum
+  v785 = const s27
+  v786 = call.runtime int_pow(v782, v784, v785)
+  v787 = exc.pending
+  br v787, b132, b133
+b132:
+  jump b3
+b133:
+  v788 = const 5
+  v789 = retag v788 fixnum
+  v790 = const 161
+  v791 = retag v790 fixnum
+  v792 = const s27
+  v793 = call.runtime int_pow(v789, v791, v792)
+  v794 = exc.pending
+  br v794, b134, b135
+b134:
+  jump b3
+b135:
+  v795 = const 3
+  v796 = const 5
+  v797 = call.runtime array_new(v795, v796)
+  array.init v797, 0, v779
+  array.init v797, 1, v786
+  array.init v797, 2, v793
+  v798 = box.ptr v797
+  v799 = const s28
+  v800 = call.runtime str_format(v772, v798, v799)
+  v801 = exc.pending
+  br v801, b136, b137
+b136:
+  jump b3
+b137:
+  call.runtime puts_str(v800)
+  v802 = const "%#x %#o %#b"
+  v804 = const 5
+  v805 = retag v804 fixnum
+  v806 = const 141
+  v807 = retag v806 fixnum
+  v808 = const s29
+  v809 = call.runtime int_pow(v805, v807, v808)
+  v810 = exc.pending
+  br v810, b138, b139
+b138:
+  jump b3
+b139:
+  v811 = const 5
+  v812 = retag v811 fixnum
+  v813 = const 141
+  v814 = retag v813 fixnum
+  v815 = const s29
+  v816 = call.runtime int_pow(v812, v814, v815)
+  v817 = exc.pending
+  br v817, b140, b141
+b140:
+  jump b3
+b141:
+  v818 = const 5
+  v819 = retag v818 fixnum
+  v820 = const 141
+  v821 = retag v820 fixnum
+  v822 = const s29
+  v823 = call.runtime int_pow(v819, v821, v822)
+  v824 = exc.pending
+  br v824, b142, b143
+b142:
+  jump b3
+b143:
+  v825 = const 3
+  v826 = const 5
+  v827 = call.runtime array_new(v825, v826)
+  array.init v827, 0, v809
+  array.init v827, 1, v816
+  array.init v827, 2, v823
+  v828 = box.ptr v827
+  v829 = const s30
+  v830 = call.runtime str_format(v802, v828, v829)
+  v831 = exc.pending
+  br v831, b144, b145
+b144:
+  jump b3
+b145:
+  call.runtime puts_str(v830)
+  v832 = const "%030x|%.30x|%#.30o"
+  v834 = const 5
+  v835 = retag v834 fixnum
+  v836 = const 141
+  v837 = retag v836 fixnum
+  v838 = const s31
+  v839 = call.runtime int_pow(v835, v837, v838)
+  v840 = exc.pending
+  br v840, b146, b147
+b146:
+  jump b3
+b147:
+  v841 = const 1
+  v842 = retag v839
+  v843 = iand v842, v841
+  v844 = const 0
+  v845 = icmp.ne v843, v844
+  br v845, b148, b149
+b148:
+  v848 = retag v839
+  v849 = const 2
+  v850 = isub.ovf v849, v848 else b149
+  v851 = retag v850
+  v852 = const true
+  jump b150(v851, v852)
+b149:
+  v853 = call.runtime int_neg(v839)
+  v854 = const 1
+  v855 = retag v853
+  v856 = iand v855, v854
+  v857 = const 0
+  v858 = icmp.ne v856, v857
+  jump b150(v853, v858)
+b150(v846: Tagged, v847: I8):
+  v859 = const 5
+  v860 = retag v859 fixnum
+  v861 = const 141
+  v862 = retag v861 fixnum
+  v863 = const s31
+  v864 = call.runtime int_pow(v860, v862, v863)
+  v865 = exc.pending
+  br v865, b151, b152
+b151:
+  jump b3
+b152:
+  v866 = const 1
+  v867 = retag v864
+  v868 = iand v867, v866
+  v869 = const 0
+  v870 = icmp.ne v868, v869
+  br v870, b153, b154
+b153:
+  v873 = retag v864
+  v874 = const 2
+  v875 = isub.ovf v874, v873 else b154
+  v876 = retag v875
+  v877 = const true
+  jump b155(v876, v877)
+b154:
+  v878 = call.runtime int_neg(v864)
+  v879 = const 1
+  v880 = retag v878
+  v881 = iand v880, v879
+  v882 = const 0
+  v883 = icmp.ne v881, v882
+  jump b155(v878, v883)
+b155(v871: Tagged, v872: I8):
+  v884 = const 5
+  v885 = retag v884 fixnum
+  v886 = const 141
+  v887 = retag v886 fixnum
+  v888 = const s31
+  v889 = call.runtime int_pow(v885, v887, v888)
+  v890 = exc.pending
+  br v890, b156, b157
+b156:
+  jump b3
+b157:
+  v891 = const 1
+  v892 = retag v889
+  v893 = iand v892, v891
+  v894 = const 0
+  v895 = icmp.ne v893, v894
+  br v895, b158, b159
+b158:
+  v898 = retag v889
+  v899 = const 2
+  v900 = isub.ovf v899, v898 else b159
+  v901 = retag v900
+  v902 = const true
+  jump b160(v901, v902)
+b159:
+  v903 = call.runtime int_neg(v889)
+  v904 = const 1
+  v905 = retag v903
+  v906 = iand v905, v904
+  v907 = const 0
+  v908 = icmp.ne v906, v907
+  jump b160(v903, v908)
+b160(v896: Tagged, v897: I8):
+  v909 = const 3
+  v910 = const 5
+  v911 = call.runtime array_new(v909, v910)
+  array.init v911, 0, v846
+  array.init v911, 1, v871
+  array.init v911, 2, v896
+  v912 = box.ptr v911
+  v913 = const s32
+  v914 = call.runtime str_format(v832, v912, v913)
+  v915 = exc.pending
+  br v915, b161, b162
+b161:
+  jump b3
+b162:
+  call.runtime puts_str(v914)
+  v916 = const "%d %i %u"
+  v918 = const 9223372036854775807
+  v919 = retag v918 fixnum
+  v920 = const "4611686018427387904"
+  v921 = call.runtime int_from_decimal(v920)
+  v922 = const "-4611686018427387905"
+  v923 = call.runtime int_from_decimal(v922)
+  v924 = const 3
+  v925 = const 5
+  v926 = call.runtime array_new(v924, v925)
+  array.init v926, 0, v919
+  array.init v926, 1, v921
+  array.init v926, 2, v923
+  v927 = box.ptr v926
+  v928 = const s33
+  v929 = call.runtime str_format(v916, v927, v928)
+  v930 = exc.pending
+  br v930, b163, b164
+b163:
+  jump b3
+b164:
+  call.runtime puts_str(v929)
+  v931 = const "%x %o"
+  v933 = const "9223372036854775807"
+  v934 = call.runtime int_from_decimal(v933)
+  v935 = const "-9223372036854775807"
+  v936 = call.runtime int_from_decimal(v935)
+  v937 = const 2
+  v938 = const 5
+  v939 = call.runtime array_new(v937, v938)
+  array.init v939, 0, v934
+  array.init v939, 1, v936
+  v940 = box.ptr v939
+  v941 = const s34
+  v942 = call.runtime str_format(v931, v940, v941)
+  v943 = exc.pending
+  br v943, b165, b166
+b165:
+  jump b3
+b166:
+  call.runtime puts_str(v942)
+  v944 = const "%s|%5s|%-5s|%.2s|%5.1s|"
+  v946 = const "abc"
+  v947 = call.runtime str_lit(v946)
+  v948 = const "ab"
+  v949 = call.runtime str_lit(v948)
+  v950 = const "ab"
+  v951 = call.runtime str_lit(v950)
+  v952 = const "abc"
+  v953 = call.runtime str_lit(v952)
+  v954 = const "xyz"
+  v955 = call.runtime str_lit(v954)
+  v956 = const 5
+  v957 = const 2
+  v958 = call.runtime array_new(v956, v957)
+  array.init v958, 0, v947
+  array.init v958, 1, v949
+  array.init v958, 2, v951
+  array.init v958, 3, v953
+  array.init v958, 4, v955
+  v959 = box.ptr v958
+  v960 = const s35
+  v961 = call.runtime str_format(v944, v959, v960)
+  v962 = exc.pending
+  br v962, b167, b168
+b167:
+  jump b3
+b168:
+  call.runtime puts_str(v961)
+  v963 = const "%s|%5s|%.2s|%-6.3s|"
+  v965 = const :"sym"
+  v966 = const :"ab"
+  v967 = const :"symbol"
+  v968 = const :"abcdef"
+  v969 = const 4
+  v970 = const 2
+  v971 = call.runtime array_new(v969, v970)
+  array.init v971, 0, v965
+  array.init v971, 1, v966
+  array.init v971, 2, v967
+  array.init v971, 3, v968
+  v972 = box.ptr v971
+  v973 = const s36
+  v974 = call.runtime str_format(v963, v972, v973)
+  v975 = exc.pending
+  br v975, b169, b170
+b169:
+  jump b3
+b170:
+  call.runtime puts_str(v974)
+  v976 = const "%s|%5s|%.1s|%3s|"
+  v978 = const "日本語"
+  v979 = call.runtime str_lit(v978)
+  v980 = const "日本"
+  v981 = call.runtime str_lit(v980)
+  v982 = const "日本語"
+  v983 = call.runtime str_lit(v982)
+  v984 = const "日"
+  v985 = call.runtime str_lit(v984)
+  v986 = const 4
+  v987 = const 2
+  v988 = call.runtime array_new(v986, v987)
+  array.init v988, 0, v979
+  array.init v988, 1, v981
+  array.init v988, 2, v983
+  array.init v988, 3, v985
+  v989 = box.ptr v988
+  v990 = const s37
+  v991 = call.runtime str_format(v976, v989, v990)
+  v992 = exc.pending
+  br v992, b171, b172
+b171:
+  jump b3
+b172:
+  call.runtime puts_str(v991)
+  v993 = const "%p|%7p|%.3p"
+  v995 = const "a"
+  v996 = call.runtime str_lit(v995)
+  v997 = const :"b"
+  v998 = const "abcdef"
+  v999 = call.runtime str_lit(v998)
+  v1000 = tuple (v996, v997, v999)
+  v1001 = const 3
+  v1002 = v1000.0
+  v1003 = box.ptr v1002
+  v1004 = v1000.1
+  v1005 = box.ptr v1004
+  v1006 = v1000.2
+  v1007 = box.ptr v1006
+  v1008 = const nil
+  v1009 = const s38
+  v1010 = call.runtime str_format_n(v993, v1001, v1003, v1005, v1007, v1008, v1009)
+  v1011 = exc.pending
+  br v1011, b173, b174
+b173:
+  jump b3
+b174:
+  call.runtime puts_str(v1010)
+  v1012 = const "%c|%3c|%-3c|%c|%c"
+  v1014 = const 131
+  v1015 = retag v1014 fixnum
+  v1016 = const 133
+  v1017 = retag v1016 fixnum
+  v1018 = const 135
+  v1019 = retag v1018 fixnum
+  v1020 = const "日本"
+  v1021 = call.runtime str_lit(v1020)
+  v1022 = const 52171
+  v1023 = retag v1022 fixnum
+  v1024 = tuple (v1015, v1017, v1019, v1021, v1023)
+  v1025 = v1024.0
+  v1026 = v1024.1
+  v1027 = v1024.2
+  v1028 = v1024.3
+  v1029 = v1024.4
+  v1030 = const 56
+  v1031 = const 9
+  v1032 = const shape [5, 5, 5, 2, 5]
+  v1033 = call.runtime alloc(v1030, v1031, v1032)
+  ivar.set v1033, 16, v1025
+  ivar.set v1033, 24, v1026
+  ivar.set v1033, 32, v1027
+  ivar.set v1033, 40, v1028
+  ivar.set v1033, 48, v1029
+  v1034 = box.ptr v1033
+  v1035 = const s39
+  v1036 = call.runtime str_format(v1012, v1034, v1035)
+  v1037 = exc.pending
+  br v1037, b175, b176
+b175:
+  jump b3
+b176:
+  call.runtime puts_str(v1036)
+  v1038 = const "%5.1f|%-8.3e|%+g|%08.2f"
+  v1040 = const 3.14159
+  v1041 = const 1234.5
+  v1042 = const 0.5
+  v1043 = const -2.5
+  v1044 = const 4
+  v1045 = const 6
+  v1046 = call.runtime array_new(v1044, v1045)
+  array.init v1046, 0, v1040
+  array.init v1046, 1, v1041
+  array.init v1046, 2, v1042
+  array.init v1046, 3, v1043
+  v1047 = box.ptr v1046
+  v1048 = const s40
+  v1049 = call.runtime str_format(v1038, v1047, v1048)
+  v1050 = exc.pending
+  br v1050, b177, b178
+b177:
+  jump b3
+b178:
+  call.runtime puts_str(v1049)
+  v1051 = const "%02x %5.1f %s"
+  v1053 = const 21
+  v1054 = retag v1053 fixnum
+  v1055 = const 2.5
+  v1056 = const "s"
+  v1057 = call.runtime str_lit(v1056)
+  v1058 = tuple (v1054, v1055, v1057)
+  v1059 = const 3
+  v1060 = v1058.0
+  v1061 = v1058.1
+  v1062 = box.float v1061
+  v1063 = v1058.2
+  v1064 = box.ptr v1063
+  v1065 = const nil
+  v1066 = const s41
+  v1067 = call.runtime str_format_n(v1051, v1059, v1060, v1062, v1064, v1065, v1066)
+  v1068 = exc.pending
+  br v1068, b179, b180
+b179:
+  jump b3
+b180:
+  call.runtime puts_str(v1067)
+  v1069 = const "%x"
+  v1071 = const 511
+  v1072 = retag v1071 fixnum
+  v1073 = const s42
+  v1074 = call.runtime str_format(v1069, v1072, v1073)
+  v1075 = exc.pending
+  br v1075, b181, b182
+b181:
+  jump b3
+b182:
+  call.runtime puts_str(v1074)
+  v1076 = const "%08.3f"
+  v1078 = const 1.5
+  v1079 = box.float v1078
+  v1080 = const s43
+  v1081 = call.runtime str_format(v1076, v1079, v1080)
+  v1082 = exc.pending
+  br v1082, b183, b184
+b183:
+  jump b3
+b184:
+  call.runtime puts_str(v1081)
+  v1083 = const "%.3s"
+  v1085 = const "abcdef"
+  v1087 = box.ptr v1085
+  v1088 = const s44
+  v1089 = call.runtime str_format(v1083, v1087, v1088)
+  v1090 = exc.pending
+  br v1090, b185, b186
+b185:
+  jump b3
+b186:
+  call.runtime puts_str(v1089)
+  v1091 = const "%*d|%-*d|%.*f"
+  v1093 = const 13
+  v1094 = retag v1093 fixnum
+  v1095 = const 85
+  v1096 = retag v1095 fixnum
+  v1097 = const 13
+  v1098 = retag v1097 fixnum
+  v1099 = const 85
+  v1100 = retag v1099 fixnum
+  v1101 = const 5
+  v1102 = retag v1101 fixnum
+  v1103 = const 1.5
+  v1104 = tuple (v1094, v1096, v1098, v1100, v1102, v1103)
+  v1105 = v1104.0
+  v1106 = v1104.1
+  v1107 = v1104.2
+  v1108 = v1104.3
+  v1109 = v1104.4
+  v1110 = v1104.5
+  v1111 = const 64
+  v1112 = const 9
+  v1113 = const shape [5, 5, 5, 5, 5, 6]
+  v1114 = call.runtime alloc(v1111, v1112, v1113)
+  ivar.set v1114, 16, v1105
+  ivar.set v1114, 24, v1106
+  ivar.set v1114, 32, v1107
+  ivar.set v1114, 40, v1108
+  ivar.set v1114, 48, v1109
+  ivar.set v1114, 56, v1110
+  v1115 = box.ptr v1114
+  v1116 = const s45
+  v1117 = call.runtime str_format(v1091, v1115, v1116)
+  v1118 = exc.pending
+  br v1118, b187, b188
+b187:
+  jump b3
+b188:
+  call.runtime puts_str(v1117)
+  v1119 = const "5"
+  v1120 = call.runtime str_lit(v1119)
+  v1121 = call.runtime str_to_i_tagged(v1120)
+  v1122 = const "%0"
+  v1123 = const "d|%-"
+  v1124 = const "d|%"
+  v1125 = const "x"
+  v1126 = const 10
+  v1127 = call.runtime strbuf_new(v1126)
+  call.runtime strbuf_push_str(v1127, v1122)
+  call.runtime strbuf_push_int_tagged(v1127, v1121)
+  call.runtime strbuf_push_str(v1127, v1123)
+  call.runtime strbuf_push_int_tagged(v1127, v1121)
+  call.runtime strbuf_push_str(v1127, v1124)
+  call.runtime strbuf_push_int_tagged(v1127, v1121)
+  call.runtime strbuf_push_str(v1127, v1125)
+  v1128 = call.runtime strbuf_finish(v1127)
+  v1129 = const 3
+  v1130 = retag v1129 fixnum
+  v1131 = const 5
+  v1132 = retag v1131 fixnum
+  v1133 = const 511
+  v1134 = retag v1133 fixnum
+  v1135 = const 3
+  v1136 = const 5
+  v1137 = call.runtime array_new(v1135, v1136)
+  array.init v1137, 0, v1130
+  array.init v1137, 1, v1132
+  array.init v1137, 2, v1134
+  v1138 = box.ptr v1137
+  v1139 = const s46
+  v1140 = call.runtime str_format(v1128, v1138, v1139)
+  v1141 = exc.pending
+  br v1141, b189, b190
+b189:
+  jump b3
+b190:
+  call.runtime puts_str(v1140)
+  v1142 = const "hello world"
+  v1144 = const "a-y"
+  v1146 = const "b-z"
+  v1148 = const s47
+  v1149 = call.runtime str_tr(v1142, v1144, v1146, v1148)
+  v1150 = exc.pending
+  br v1150, b191, b192
+b191:
+  jump b3
+b192:
+  call.runtime puts_str(v1149)
+  v1151 = const "hello world"
+  v1153 = const "^aeiou"
+  v1155 = const "*"
+  v1157 = const s48
+  v1158 = call.runtime str_tr(v1151, v1153, v1155, v1157)
+  v1159 = exc.pending
+  br v1159, b193, b194
+b193:
+  jump b3
+b194:
+  call.runtime puts_str(v1158)
+  v1160 = const "hello world"
+  v1162 = const "^aeiou"
+  v1164 = const ""
+  v1166 = const s49
+  v1167 = call.runtime str_tr(v1160, v1162, v1164, v1166)
+  v1168 = exc.pending
+  br v1168, b195, b196
+b195:
+  jump b3
+b196:
+  call.runtime puts_str(v1167)
+  v1169 = const "hello"
+  v1171 = const "el"
+  v1173 = const "ip"
+  v1175 = const s50
+  v1176 = call.runtime str_tr(v1169, v1171, v1173, v1175)
+  v1177 = exc.pending
+  br v1177, b197, b198
+b197:
+  jump b3
+b198:
+  call.runtime puts_str(v1176)
+  v1178 = const "hello"
+  v1180 = const "a-z"
+  v1182 = const "A-Z"
+  v1184 = const s51
+  v1185 = call.runtime str_tr(v1178, v1180, v1182, v1184)
+  v1186 = exc.pending
+  br v1186, b199, b200
+b199:
+  jump b3
+b200:
+  call.runtime puts_str(v1185)
+  v1187 = const "hello"
+  v1189 = const "lo"
+  v1191 = const ""
+  v1193 = const s52
+  v1194 = call.runtime str_tr(v1187, v1189, v1191, v1193)
+  v1195 = exc.pending
+  br v1195, b201, b202
+b201:
+  jump b3
+b202:
+  call.runtime puts_str(v1194)
+  v1196 = const "hello"
+  v1198 = const "l"
+  v1200 = const "xyz"
+  v1202 = const s53
+  v1203 = call.runtime str_tr(v1196, v1198, v1200, v1202)
+  v1204 = exc.pending
+  br v1204, b203, b204
+b203:
+  jump b3
+b204:
+  call.runtime puts_str(v1203)
+  v1205 = const "hello"
+  v1207 = const "elo"
+  v1209 = const "0-1"
+  v1211 = const s54
+  v1212 = call.runtime str_tr(v1205, v1207, v1209, v1211)
+  v1213 = exc.pending
+  br v1213, b205, b206
+b205:
+  jump b3
+b206:
+  call.runtime puts_str(v1212)
+  v1214 = const "hello"
+  v1216 = const "ll"
+  v1218 = const "ab"
+  v1220 = const s55
+  v1221 = call.runtime str_tr(v1214, v1216, v1218, v1220)
+  v1222 = exc.pending
+  br v1222, b207, b208
+b207:
+  jump b3
+b208:
+  call.runtime puts_str(v1221)
+  v1223 = const "hello"
+  v1225 = const "a-el"
+  v1227 = const "xyz"
+  v1229 = const s56
+  v1230 = call.runtime str_tr(v1223, v1225, v1227, v1229)
+  v1231 = exc.pending
+  br v1231, b209, b210
+b209:
+  jump b3
+b210:
+  call.runtime puts_str(v1230)
+  v1232 = const "a-b-c"
+  v1234 = const "-"
+  v1236 = const "_"
+  v1238 = const s57
+  v1239 = call.runtime str_tr(v1232, v1234, v1236, v1238)
+  v1240 = exc.pending
+  br v1240, b211, b212
+b211:
+  jump b3
+b212:
+  call.runtime puts_str(v1239)
+  v1241 = const "a-b-c"
+  v1243 = const "a\\-c"
+  v1245 = const "xyz"
+  v1247 = const s58
+  v1248 = call.runtime str_tr(v1241, v1243, v1245, v1247)
+  v1249 = exc.pending
+  br v1249, b213, b214
+b213:
+  jump b3
+b214:
+  call.runtime puts_str(v1248)
+  v1250 = const "a^b"
+  v1252 = const "^"
+  v1254 = const "x"
+  v1256 = const s59
+  v1257 = call.runtime str_tr(v1250, v1252, v1254, v1256)
+  v1258 = exc.pending
+  br v1258, b215, b216
+b215:
+  jump b3
+b216:
+  call.runtime puts_str(v1257)
+  v1259 = const "a^b"
+  v1261 = const "a^"
+  v1263 = const "xy"
+  v1265 = const s60
+  v1266 = call.runtime str_tr(v1259, v1261, v1263, v1265)
+  v1267 = exc.pending
+  br v1267, b217, b218
+b217:
+  jump b3
+b218:
+  call.runtime puts_str(v1266)
+  v1268 = const "日本語 text"
+  v1270 = const "日"
+  v1272 = const "月"
+  v1274 = const s61
+  v1275 = call.runtime str_tr(v1268, v1270, v1272, v1274)
+  v1276 = exc.pending
+  br v1276, b219, b220
+b219:
+  jump b3
+b220:
+  call.runtime puts_str(v1275)
+  v1277 = const "日本語 text"
+  v1279 = const "^日"
+  v1281 = const "?"
+  v1283 = const s62
+  v1284 = call.runtime str_tr(v1277, v1279, v1281, v1283)
+  v1285 = exc.pending
+  br v1285, b221, b222
+b221:
+  jump b3
+b222:
+  call.runtime puts_str(v1284)
+  v1286 = const "日本語 text"
+  v1288 = const "a-z"
+  v1290 = const "A-Z"
+  v1292 = const s63
+  v1293 = call.runtime str_tr(v1286, v1288, v1290, v1292)
+  v1294 = exc.pending
+  br v1294, b223, b224
+b223:
+  jump b3
+b224:
+  call.runtime puts_str(v1293)
+  v1295 = const "日本語"
+  v1297 = const "^a"
+  v1299 = const "x"
+  v1301 = const s64
+  v1302 = call.runtime str_tr(v1295, v1297, v1299, v1301)
+  v1303 = exc.pending
+  br v1303, b225, b226
+b225:
+  jump b3
+b226:
+  call.runtime puts_str(v1302)
+  v1304 = const "日本語"
+  v1306 = const "あ-ん"
+  v1308 = const "ア-ン"
+  v1310 = const s65
+  v1311 = call.runtime str_tr(v1304, v1306, v1308, v1310)
+  v1312 = exc.pending
+  br v1312, b227, b228
+b227:
+  jump b3
+b228:
+  call.runtime puts_str(v1311)
+  v1313 = const "ひらがな"
+  v1315 = const "あ-ん"
+  v1317 = const "ア-ン"
+  v1319 = const s66
+  v1320 = call.runtime str_tr(v1313, v1315, v1317, v1319)
+  v1321 = exc.pending
+  br v1321, b229, b230
+b229:
+  jump b3
+b230:
+  call.runtime puts_str(v1320)
+  v1322 = const "abc"
+  v1324 = const "a-c"
+  v1326 = const "日本語"
+  v1328 = const s67
+  v1329 = call.runtime str_tr(v1322, v1324, v1326, v1328)
+  v1330 = exc.pending
+  br v1330, b231, b232
+b231:
+  jump b3
+b232:
+  call.runtime puts_str(v1329)
+  v1331 = const "naïve café"
+  v1333 = const "éï"
+  v1335 = const "ei"
+  v1337 = const s68
+  v1338 = call.runtime str_tr(v1331, v1333, v1335, v1337)
+  v1339 = exc.pending
+  br v1339, b233, b234
+b233:
+  jump b3
+b234:
+  call.runtime puts_str(v1338)
+  v1340 = const "naïve café"
+  v1342 = const "a-z"
+  v1344 = const ""
+  v1346 = const s69
+  v1347 = call.runtime str_tr(v1340, v1342, v1344, v1346)
+  v1348 = exc.pending
+  br v1348, b235, b236
+b235:
+  jump b3
+b236:
+  call.runtime puts_str(v1347)
+  v1349 = const "a"
+  v1351 = const "z-a"
+  v1353 = const "x"
+  v1355 = const s70
+  v1356 = call.runtime str_tr(v1349, v1351, v1353, v1355)
+  v1357 = exc.pending
+  br v1357, b237, b238
+b237:
+  jump b239
+b238:
+  jump b243
+b239:
+  v1358 = exc.class
+  v1359 = const 160
+  v1360 = const 2
+  v1361 = isub.wrap v1358, v1359
+  v1362 = icmp.ult v1361, v1360
+  br v1362, b240, b241
+b240:
+  v1363 = call.runtime exc_take()
+  jump b242
+b241:
+  jump b3
+b242:
+  v1364 = call.runtime exc_message(v1363)
+  call.runtime puts_str(v1364)
+  jump b243
+b243:
+  v1365 = const "The quick brown fox jumps over the lazy dog. "
+  v1367 = const 41
+  v1368 = retag v1367 fixnum
+  v1369 = const 20
+  v1370 = const s71
+  v1371 = call.runtime str_mul(v1365, v1369, v1370)
+  v1372 = exc.pending
+  br v1372, b244, b245
+b244:
+  jump b3
+b245:
+  v1373 = const "a-y"
+  v1375 = const "b-z"
+  v1377 = const s72
+  v1378 = call.runtime str_tr(v1371, v1373, v1375, v1377)
+  v1379 = exc.pending
+  br v1379, b246, b247
+b246:
+  jump b3
+b247:
+  v1380 = const 1
+  v1381 = retag v1380 fixnum
+  v1382 = const 101
+  v1383 = retag v1382 fixnum
+  v1384 = const 0
+  v1385 = const 50
+  v1386 = call.runtime str_slice(v1378, v1384, v1385)
+  v1387 = call.runtime str_lit(v1386)
+  v1388 = box.ptr v1387
+  call.runtime puts_tagged(v1388)
+  v1389 = const "a-y"
+  v1391 = const "b-z"
+  v1393 = const s73
+  v1394 = call.runtime str_tr(v1371, v1389, v1391, v1393)
+  v1395 = exc.pending
+  br v1395, b248, b249
+b248:
+  jump b3
+b249:
+  v1396 = const -99
+  v1397 = retag v1396 fixnum
+  v1398 = const 101
+  v1399 = retag v1398 fixnum
+  v1400 = const -50
+  v1401 = const 50
+  v1402 = call.runtime str_slice(v1394, v1400, v1401)
+  v1403 = call.runtime str_lit(v1402)
+  v1404 = box.ptr v1403
+  call.runtime puts_tagged(v1404)
+  v1405 = const "^a-z"
+  v1407 = const "_"
+  v1409 = const s74
+  v1410 = call.runtime str_tr(v1371, v1405, v1407, v1409)
+  v1411 = exc.pending
+  br v1411, b250, b251
+b250:
+  jump b3
+b251:
+  v1412 = const 1
+  v1413 = retag v1412 fixnum
+  v1414 = const 101
+  v1415 = retag v1414 fixnum
+  v1416 = const 0
+  v1417 = const 50
+  v1418 = call.runtime str_slice(v1410, v1416, v1417)
+  v1419 = call.runtime str_lit(v1418)
+  v1420 = box.ptr v1419
+  call.runtime puts_tagged(v1420)
+  v1421 = const "aeiou"
+  v1423 = const ""
+  v1425 = const s75
+  v1426 = call.runtime str_tr(v1371, v1421, v1423, v1425)
+  v1427 = exc.pending
+  br v1427, b252, b253
+b252:
+  jump b3
+b253:
+  v1428 = const 1
+  v1429 = retag v1428 fixnum
+  v1430 = const 101
+  v1431 = retag v1430 fixnum
+  v1432 = const 0
+  v1433 = const 50
+  v1434 = call.runtime str_slice(v1426, v1432, v1433)
+  v1435 = call.runtime str_lit(v1434)
+  v1436 = box.ptr v1435
+  call.runtime puts_tagged(v1436)
+  v1437 = const "aeiou"
+  v1439 = const ""
+  v1441 = const s76
+  v1442 = call.runtime str_tr(v1371, v1437, v1439, v1441)
+  v1443 = exc.pending
+  br v1443, b254, b255
+b254:
+  jump b3
+b255:
+  v1444 = call.runtime str_length(v1442)
+  v1445 = box.int v1444 fixnum
+  call.runtime puts_int_tagged(v1445)
+  v1446 = const "a-z"
+  v1448 = const "A-Z"
+  v1450 = const s77
+  v1451 = call.runtime str_tr(v1371, v1446, v1448, v1450)
+  v1452 = exc.pending
+  br v1452, b256, b257
+b256:
+  jump b3
+b257:
+  v1453 = call.runtime str_length(v1451)
+  v1454 = box.int v1453 fixnum
+  call.runtime puts_int_tagged(v1454)
+  v1455 = const "日本語"
+  v1457 = call.runtime str_concat(v1371, v1455)
+  v1458 = const "a-z日"
+  v1460 = const "A-Z月"
+  v1462 = const s78
+  v1463 = call.runtime str_tr(v1457, v1458, v1460, v1462)
+  v1464 = exc.pending
+  br v1464, b258, b259
+b258:
+  jump b3
+b259:
+  v1465 = const -119
+  v1466 = retag v1465 fixnum
+  v1467 = const 121
+  v1468 = retag v1467 fixnum
+  v1469 = const -60
+  v1470 = const 60
+  v1471 = call.runtime str_slice(v1463, v1469, v1470)
+  v1472 = call.runtime str_lit(v1471)
+  v1473 = box.ptr v1472
+  call.runtime puts_tagged(v1473)
+  v1474 = const "日本語"
+  v1476 = call.runtime str_concat(v1371, v1474)
+  v1477 = const "^a-z"
+  v1479 = const "*"
+  v1481 = const s79
+  v1482 = call.runtime str_tr(v1476, v1477, v1479, v1481)
+  v1483 = exc.pending
+  br v1483, b260, b261
+b260:
+  jump b3
+b261:
+  v1484 = const -119
+  v1485 = retag v1484 fixnum
+  v1486 = const 121
+  v1487 = retag v1486 fixnum
+  v1488 = const -60
+  v1489 = const 60
+  v1490 = call.runtime str_slice(v1482, v1488, v1489)
+  v1491 = call.runtime str_lit(v1490)
+  v1492 = box.ptr v1491
+  call.runtime puts_tagged(v1492)
+  v1493 = const "日本語"
+  v1495 = call.runtime str_concat(v1371, v1493)
+  v1496 = const "a-z"
+  v1498 = const ""
+  v1500 = const s80
+  v1501 = call.runtime str_tr(v1495, v1496, v1498, v1500)
+  v1502 = exc.pending
+  br v1502, b262, b263
+b262:
+  jump b3
+b263:
+  v1503 = call.runtime str_length(v1501)
+  v1504 = box.int v1503 fixnum
+  call.runtime puts_int_tagged(v1504)
+  v1505 = const "^o"
+  v1507 = const ""
+  v1509 = const s81
+  v1510 = call.runtime str_tr(v1371, v1505, v1507, v1509)
+  v1511 = exc.pending
+  br v1511, b264, b265
+b264:
+  jump b3
+b265:
+  v1512 = call.runtime str_length(v1510)
+  v1513 = box.int v1512 fixnum
+  call.runtime puts_int_tagged(v1513)
+  v1514 = const "o"
+  v1516 = const "0"
+  v1518 = const s82
+  v1519 = call.runtime str_tr(v1371, v1514, v1516, v1518)
+  v1520 = exc.pending
+  br v1520, b266, b267
+b266:
+  jump b3
+b267:
+  v1521 = const 1
+  v1522 = retag v1521 fixnum
+  v1523 = const 101
+  v1524 = retag v1523 fixnum
+  v1525 = const 0
+  v1526 = const 50
+  v1527 = call.runtime str_slice(v1519, v1525, v1526)
+  v1528 = call.runtime str_lit(v1527)
+  v1529 = box.ptr v1528
+  call.runtime puts_tagged(v1529)
+  ret
+s0: tests/programs/format_radix.rb:1 String#% < tests/programs/format_radix.rb:1 <main>
+s1: tests/programs/format_radix.rb:2 String#% < tests/programs/format_radix.rb:2 <main>
+s2: tests/programs/format_radix.rb:3 String#% < tests/programs/format_radix.rb:3 <main>
+s3: tests/programs/format_radix.rb:4 String#% < tests/programs/format_radix.rb:4 <main>
+s4: tests/programs/format_radix.rb:5 String#% < tests/programs/format_radix.rb:5 <main>
+s5: tests/programs/format_radix.rb:6 String#% < tests/programs/format_radix.rb:6 <main>
+s6: tests/programs/format_radix.rb:7 String#% < tests/programs/format_radix.rb:7 <main>
+s7: tests/programs/format_radix.rb:8 String#% < tests/programs/format_radix.rb:8 <main>
+s8: tests/programs/format_radix.rb:9 String#% < tests/programs/format_radix.rb:9 <main>
+s9: tests/programs/format_radix.rb:10 String#% < tests/programs/format_radix.rb:10 <main>
+s10: tests/programs/format_radix.rb:11 String#% < tests/programs/format_radix.rb:11 <main>
+s11: tests/programs/format_radix.rb:12 String#% < tests/programs/format_radix.rb:12 <main>
+s12: tests/programs/format_radix.rb:13 String#% < tests/programs/format_radix.rb:13 <main>
+s13: tests/programs/format_radix.rb:14 String#% < tests/programs/format_radix.rb:14 <main>
+s14: tests/programs/format_radix.rb:15 String#% < tests/programs/format_radix.rb:15 <main>
+s15: tests/programs/format_radix.rb:16 String#% < tests/programs/format_radix.rb:16 <main>
+s16: tests/programs/format_radix.rb:17 String#% < tests/programs/format_radix.rb:17 <main>
+s17: tests/programs/format_radix.rb:18 Integer#** < tests/programs/format_radix.rb:18 <main>
+s18: tests/programs/format_radix.rb:18 String#% < tests/programs/format_radix.rb:18 <main>
+s19: tests/programs/format_radix.rb:19 Integer#** < tests/programs/format_radix.rb:19 <main>
+s20: tests/programs/format_radix.rb:19 String#% < tests/programs/format_radix.rb:19 <main>
+s21: tests/programs/format_radix.rb:20 Integer#** < tests/programs/format_radix.rb:20 <main>
+s22: tests/programs/format_radix.rb:20 String#% < tests/programs/format_radix.rb:20 <main>
+s23: tests/programs/format_radix.rb:21 Integer#** < tests/programs/format_radix.rb:21 <main>
+s24: tests/programs/format_radix.rb:21 String#% < tests/programs/format_radix.rb:21 <main>
+s25: tests/programs/format_radix.rb:22 Integer#** < tests/programs/format_radix.rb:22 <main>
+s26: tests/programs/format_radix.rb:22 String#% < tests/programs/format_radix.rb:22 <main>
+s27: tests/programs/format_radix.rb:23 Integer#** < tests/programs/format_radix.rb:23 <main>
+s28: tests/programs/format_radix.rb:23 String#% < tests/programs/format_radix.rb:23 <main>
+s29: tests/programs/format_radix.rb:24 Integer#** < tests/programs/format_radix.rb:24 <main>
+s30: tests/programs/format_radix.rb:24 String#% < tests/programs/format_radix.rb:24 <main>
+s31: tests/programs/format_radix.rb:25 Integer#** < tests/programs/format_radix.rb:25 <main>
+s32: tests/programs/format_radix.rb:25 String#% < tests/programs/format_radix.rb:25 <main>
+s33: tests/programs/format_radix.rb:26 String#% < tests/programs/format_radix.rb:26 <main>
+s34: tests/programs/format_radix.rb:27 String#% < tests/programs/format_radix.rb:27 <main>
+s35: tests/programs/format_radix.rb:28 String#% < tests/programs/format_radix.rb:28 <main>
+s36: tests/programs/format_radix.rb:29 String#% < tests/programs/format_radix.rb:29 <main>
+s37: tests/programs/format_radix.rb:30 String#% < tests/programs/format_radix.rb:30 <main>
+s38: tests/programs/format_radix.rb:31 String#% < tests/programs/format_radix.rb:31 <main>
+s39: tests/programs/format_radix.rb:32 String#% < tests/programs/format_radix.rb:32 <main>
+s40: tests/programs/format_radix.rb:33 String#% < tests/programs/format_radix.rb:33 <main>
+s41: tests/programs/format_radix.rb:34 String#% < tests/programs/format_radix.rb:34 <main>
+s42: tests/programs/format_radix.rb:35 String#% < tests/programs/format_radix.rb:35 <main>
+s43: tests/programs/format_radix.rb:36 String#% < tests/programs/format_radix.rb:36 <main>
+s44: tests/programs/format_radix.rb:37 String#% < tests/programs/format_radix.rb:37 <main>
+s45: tests/programs/format_radix.rb:38 String#% < tests/programs/format_radix.rb:38 <main>
+s46: tests/programs/format_radix.rb:40 String#% < tests/programs/format_radix.rb:40 <main>
+s47: tests/programs/format_radix.rb:42 String#tr < tests/programs/format_radix.rb:42 <main>
+s48: tests/programs/format_radix.rb:43 String#tr < tests/programs/format_radix.rb:43 <main>
+s49: tests/programs/format_radix.rb:44 String#tr < tests/programs/format_radix.rb:44 <main>
+s50: tests/programs/format_radix.rb:45 String#tr < tests/programs/format_radix.rb:45 <main>
+s51: tests/programs/format_radix.rb:46 String#tr < tests/programs/format_radix.rb:46 <main>
+s52: tests/programs/format_radix.rb:47 String#tr < tests/programs/format_radix.rb:47 <main>
+s53: tests/programs/format_radix.rb:48 String#tr < tests/programs/format_radix.rb:48 <main>
+s54: tests/programs/format_radix.rb:49 String#tr < tests/programs/format_radix.rb:49 <main>
+s55: tests/programs/format_radix.rb:50 String#tr < tests/programs/format_radix.rb:50 <main>
+s56: tests/programs/format_radix.rb:51 String#tr < tests/programs/format_radix.rb:51 <main>
+s57: tests/programs/format_radix.rb:52 String#tr < tests/programs/format_radix.rb:52 <main>
+s58: tests/programs/format_radix.rb:53 String#tr < tests/programs/format_radix.rb:53 <main>
+s59: tests/programs/format_radix.rb:54 String#tr < tests/programs/format_radix.rb:54 <main>
+s60: tests/programs/format_radix.rb:55 String#tr < tests/programs/format_radix.rb:55 <main>
+s61: tests/programs/format_radix.rb:56 String#tr < tests/programs/format_radix.rb:56 <main>
+s62: tests/programs/format_radix.rb:57 String#tr < tests/programs/format_radix.rb:57 <main>
+s63: tests/programs/format_radix.rb:58 String#tr < tests/programs/format_radix.rb:58 <main>
+s64: tests/programs/format_radix.rb:59 String#tr < tests/programs/format_radix.rb:59 <main>
+s65: tests/programs/format_radix.rb:60 String#tr < tests/programs/format_radix.rb:60 <main>
+s66: tests/programs/format_radix.rb:61 String#tr < tests/programs/format_radix.rb:61 <main>
+s67: tests/programs/format_radix.rb:62 String#tr < tests/programs/format_radix.rb:62 <main>
+s68: tests/programs/format_radix.rb:63 String#tr < tests/programs/format_radix.rb:63 <main>
+s69: tests/programs/format_radix.rb:64 String#tr < tests/programs/format_radix.rb:64 <main>
+s70: tests/programs/format_radix.rb:66 String#tr < tests/programs/format_radix.rb:66 <main>
+s71: tests/programs/format_radix.rb:70 String#* < tests/programs/format_radix.rb:70 <main>
+s72: tests/programs/format_radix.rb:71 String#tr < tests/programs/format_radix.rb:71 <main>
+s73: tests/programs/format_radix.rb:72 String#tr < tests/programs/format_radix.rb:72 <main>
+s74: tests/programs/format_radix.rb:73 String#tr < tests/programs/format_radix.rb:73 <main>
+s75: tests/programs/format_radix.rb:74 String#tr < tests/programs/format_radix.rb:74 <main>
+s76: tests/programs/format_radix.rb:75 String#tr < tests/programs/format_radix.rb:75 <main>
+s77: tests/programs/format_radix.rb:76 String#tr < tests/programs/format_radix.rb:76 <main>
+s78: tests/programs/format_radix.rb:77 String#tr < tests/programs/format_radix.rb:77 <main>
+s79: tests/programs/format_radix.rb:78 String#tr < tests/programs/format_radix.rb:78 <main>
+s80: tests/programs/format_radix.rb:79 String#tr < tests/programs/format_radix.rb:79 <main>
+s81: tests/programs/format_radix.rb:80 String#tr < tests/programs/format_radix.rb:80 <main>
+s82: tests/programs/format_radix.rb:81 String#tr < tests/programs/format_radix.rb:81 <main>
+}

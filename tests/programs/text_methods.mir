@@ -1,0 +1,826 @@
+fn main {
+b0:
+  v0 = const 59.94
+  v1 = const "fps: %.2f (in the last 10 frames)"
+  v3 = box.float v0
+  v4 = const s0
+  v5 = call.runtime str_format(v1, v3, v4)
+  v6 = exc.pending
+  br v6, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_str(v5)
+  v7 = const 98313
+  v8 = retag v7 fixnum
+  v9 = const 11
+  v10 = retag v9 fixnum
+  v11 = const "PC:%04X A:%02X X:%3d : %s"
+  v13 = const -13
+  v14 = retag v13 fixnum
+  v15 = const "nop"
+  v16 = call.runtime str_lit(v15)
+  v17 = tuple (v8, v10, v14, v16)
+  v18 = const 4
+  v19 = v17.0
+  v20 = v17.1
+  v21 = v17.2
+  v22 = v17.3
+  v23 = box.ptr v22
+  v24 = const s1
+  v25 = call.runtime str_format_n(v11, v18, v19, v20, v21, v23, v24)
+  v26 = exc.pending
+  br v26, b4, b5
+b3:
+  ret
+b4:
+  jump b3
+b5:
+  call.runtime puts_str(v25)
+  v27 = const "%x %o %b %+d % d"
+  v29 = const -509
+  v30 = retag v29 fixnum
+  v31 = const 17
+  v32 = retag v31 fixnum
+  v33 = const 11
+  v34 = retag v33 fixnum
+  v35 = const 7
+  v36 = retag v35 fixnum
+  v37 = const 9
+  v38 = retag v37 fixnum
+  v39 = const 5
+  v40 = const 5
+  v41 = call.runtime array_new(v39, v40)
+  array.init v41, 0, v30
+  array.init v41, 1, v32
+  array.init v41, 2, v34
+  array.init v41, 3, v36
+  array.init v41, 4, v38
+  v42 = box.ptr v41
+  v43 = const s2
+  v44 = call.runtime str_format(v27, v42, v43)
+  v45 = exc.pending
+  br v45, b6, b7
+b6:
+  jump b3
+b7:
+  call.runtime puts_str(v44)
+  v46 = const "%-6s|%6.2s|"
+  v48 = const "ab"
+  v49 = call.runtime str_lit(v48)
+  v50 = const "xyz"
+  v51 = call.runtime str_lit(v50)
+  v52 = const 2
+  v53 = const 2
+  v54 = call.runtime array_new(v52, v53)
+  array.init v54, 0, v49
+  array.init v54, 1, v51
+  v55 = box.ptr v54
+  v56 = const s3
+  v57 = call.runtime str_format(v46, v55, v56)
+  v58 = exc.pending
+  br v58, b8, b9
+b8:
+  jump b3
+b9:
+  call.runtime puts_str(v57)
+  v59 = const "%e %g %08.3f"
+  v61 = const 12345.678
+  v62 = const 0.0001234
+  v63 = const -1.23456
+  v64 = const 3
+  v65 = const 6
+  v66 = call.runtime array_new(v64, v65)
+  array.init v66, 0, v61
+  array.init v66, 1, v62
+  array.init v66, 2, v63
+  v67 = box.ptr v66
+  v68 = const s4
+  v69 = call.runtime str_format(v59, v67, v68)
+  v70 = exc.pending
+  br v70, b10, b11
+b10:
+  jump b3
+b11:
+  call.runtime puts_str(v69)
+  v71 = const "%s and %p"
+  v73 = const nil
+  v74 = const "q"
+  v75 = call.runtime str_lit(v74)
+  v76 = const 2
+  v77 = const 5
+  v78 = call.runtime array_new(v76, v77)
+  array.init v78, 0, v73
+  array.init v78, 1, v75
+  v79 = box.ptr v78
+  v80 = const s5
+  v81 = call.runtime str_format(v71, v79, v80)
+  v82 = exc.pending
+  br v82, b12, b13
+b12:
+  jump b3
+b13:
+  call.runtime puts_str(v81)
+  v83 = const "%c%c"
+  v85 = const 145
+  v86 = retag v85 fixnum
+  v87 = const "i!"
+  v88 = call.runtime str_lit(v87)
+  v89 = tuple (v86, v88)
+  v90 = const 2
+  v91 = v89.0
+  v92 = v89.1
+  v93 = box.ptr v92
+  v94 = const nil
+  v95 = const nil
+  v96 = const s6
+  v97 = call.runtime str_format_n(v83, v90, v91, v93, v94, v95, v96)
+  v98 = exc.pending
+  br v98, b14, b15
+b14:
+  jump b3
+b15:
+  call.runtime puts_str(v97)
+  v99 = const "%d%%"
+  v101 = const 5
+  v102 = retag v101 fixnum
+  v103 = const 141
+  v104 = retag v103 fixnum
+  v105 = const s7
+  v106 = call.runtime int_pow(v102, v104, v105)
+  v107 = exc.pending
+  br v107, b16, b17
+b16:
+  jump b3
+b17:
+  v108 = const s8
+  v109 = call.runtime str_format(v99, v106, v108)
+  v110 = exc.pending
+  br v110, b18, b19
+b18:
+  jump b3
+b19:
+  call.runtime puts_str(v109)
+  v111 = const "%d %d"
+  v113 = const 3
+  v114 = retag v113 fixnum
+  v115 = const 1
+  v116 = const 5
+  v117 = call.runtime array_new(v115, v116)
+  array.init v117, 0, v114
+  v118 = box.ptr v117
+  v119 = const s9
+  v120 = call.runtime str_format(v111, v118, v119)
+  v121 = exc.pending
+  br v121, b20, b21
+b20:
+  jump b22
+b21:
+  call.runtime puts_str(v120)
+  jump b26
+b22:
+  v122 = exc.class
+  v123 = const 160
+  v124 = const 2
+  v125 = isub.wrap v122, v123
+  v126 = icmp.ult v125, v124
+  br v126, b23, b24
+b23:
+  v127 = call.runtime exc_take()
+  jump b25
+b24:
+  jump b3
+b25:
+  v128 = call.runtime exc_message(v127)
+  call.runtime puts_str(v128)
+  jump b26
+b26:
+  v129 = const "%d"
+  v131 = const "abc"
+  v133 = box.ptr v131
+  v134 = const s10
+  v135 = call.runtime str_format(v129, v133, v134)
+  v136 = exc.pending
+  br v136, b27, b28
+b27:
+  jump b29
+b28:
+  call.runtime puts_str(v135)
+  jump b33
+b29:
+  v137 = exc.class
+  v138 = const 160
+  v139 = const 2
+  v140 = isub.wrap v137, v138
+  v141 = icmp.ult v140, v139
+  br v141, b30, b31
+b30:
+  v142 = call.runtime exc_take()
+  jump b32
+b31:
+  jump b3
+b32:
+  v143 = call.runtime exc_message(v142)
+  call.runtime puts_str(v143)
+  jump b33
+b33:
+  v144 = const "--profile-mode"
+  v146 = const "-"
+  v148 = const "_"
+  v150 = const s11
+  v151 = call.runtime str_tr(v144, v146, v148, v150)
+  v152 = exc.pending
+  br v152, b34, b35
+b34:
+  jump b3
+b35:
+  call.runtime puts_str(v151)
+  v153 = const "hello"
+  v155 = const "a-y"
+  v157 = const "b-z"
+  v159 = const s12
+  v160 = call.runtime str_tr(v153, v155, v157, v159)
+  v161 = exc.pending
+  br v161, b36, b37
+b36:
+  jump b3
+b37:
+  call.runtime puts_str(v160)
+  v162 = const "hello"
+  v164 = const "^l"
+  v166 = const "*"
+  v168 = const s13
+  v169 = call.runtime str_tr(v162, v164, v166, v168)
+  v170 = exc.pending
+  br v170, b38, b39
+b38:
+  jump b3
+b39:
+  call.runtime puts_str(v169)
+  v171 = const "hello"
+  v173 = const "lo"
+  v175 = const ""
+  v177 = const s14
+  v178 = call.runtime str_tr(v171, v173, v175, v177)
+  v179 = exc.pending
+  br v179, b40, b41
+b40:
+  jump b3
+b41:
+  call.runtime puts_str(v178)
+  v180 = const "a"
+  v182 = const "z-a"
+  v184 = const "x"
+  v186 = const s15
+  v187 = call.runtime str_tr(v180, v182, v184, v186)
+  v188 = exc.pending
+  br v188, b42, b43
+b42:
+  jump b44
+b43:
+  jump b48
+b44:
+  v189 = exc.class
+  v190 = const 160
+  v191 = const 2
+  v192 = isub.wrap v189, v190
+  v193 = icmp.ult v192, v191
+  br v193, b45, b46
+b45:
+  v194 = call.runtime exc_take()
+  jump b47
+b46:
+  jump b3
+b47:
+  v195 = call.runtime exc_message(v194)
+  call.runtime puts_str(v195)
+  jump b48
+b48:
+  v196 = const "out-MODE-MODE.dump"
+  v198 = const "MODE"
+  v200 = const "cpu"
+  v202 = const s16
+  v203 = call.runtime str_sub(v196, v198, v200, v202)
+  v204 = exc.pending
+  br v204, b49, b50
+b49:
+  jump b3
+b50:
+  call.runtime puts_str(v203)
+  v205 = const "a.b.c"
+  v207 = const "."
+  v209 = const "\\0\\0"
+  v211 = const s17
+  v212 = call.runtime str_sub(v205, v207, v209, v211)
+  v213 = exc.pending
+  br v213, b51, b52
+b51:
+  jump b3
+b52:
+  call.runtime puts_str(v212)
+  v214 = const "/tmp/pleon_text_methods_test.sav"
+  v216 = const "\0\u{1}é"
+  v218 = const s18
+  v219 = call.runtime file_binwrite(v214, v216, v218)
+  v220 = exc.pending
+  br v220, b53, b54
+b53:
+  jump b3
+b54:
+  v221 = box.int v219
+  call.runtime puts_int_tagged(v221)
+  v222 = const s19
+  v223 = call.runtime file_binread(v214, v222)
+  v224 = exc.pending
+  br v224, b55, b56
+b55:
+  jump b3
+b56:
+  v225 = call.runtime str_bytes_tagged(v223)
+  v226 = call.runtime inspect_obj(v225)
+  call.runtime puts_str(v226)
+  v227 = call.runtime str_bytesize(v223)
+  v228 = box.int v227 fixnum
+  call.runtime puts_int_tagged(v228)
+  v229 = const s20
+  v230 = call.runtime file_readable(v214, v229)
+  v231 = exc.pending
+  br v231, b57, b58
+b57:
+  jump b3
+b58:
+  call.runtime puts_bool(v230)
+  v232 = const s21
+  v233 = call.runtime file_delete(v214, v232)
+  v234 = exc.pending
+  br v234, b59, b60
+b59:
+  jump b3
+b60:
+  v235 = box.int v233
+  v236 = const s22
+  v237 = call.runtime file_readable(v214, v236)
+  v238 = exc.pending
+  br v238, b61, b62
+b61:
+  jump b3
+b62:
+  call.runtime puts_bool(v237)
+  v239 = const "/roms/Lan_Master.nes"
+  v241 = call.runtime file_basename(v239)
+  call.runtime puts_str(v241)
+  v242 = const "dir/"
+  v244 = call.runtime file_basename(v242)
+  call.runtime puts_str(v244)
+  v245 = const "/"
+  v247 = call.runtime file_basename(v245)
+  call.runtime puts_str(v247)
+  v248 = const s23
+  v249 = call.runtime file_binread(v214, v248)
+  v250 = exc.pending
+  br v250, b63, b64
+b63:
+  jump b65
+b64:
+  jump b72
+b65:
+  v251 = exc.class
+  v252 = const 184
+  v253 = const 4
+  v254 = isub.wrap v251, v252
+  v255 = icmp.ult v254, v253
+  br v255, b66, b67
+b66:
+  v256 = call.runtime exc_take()
+  jump b68
+b67:
+  jump b3
+b68:
+  v257 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v256)
+  site.set s24
+  v258 = call.vtable [12](v256)
+  v259 = exc.pending
+  br v259, b69, b70
+b69:
+  jump b71
+b70:
+  call.runtime puts_str(v258)
+  call.runtime errinfo_set(v257)
+  jump b72
+b71:
+  call.runtime errinfo_set(v257)
+  jump b3
+b72:
+  v260 = const "Lan_"
+  v262 = const "Master"
+  v264 = const "M"
+  v266 = const "m"
+  v268 = const s25
+  v269 = call.runtime str_tr(v262, v264, v266, v268)
+  v270 = exc.pending
+  br v270, b73, b74
+b73:
+  jump b3
+b74:
+  v271 = call.runtime str_concat(v260, v269)
+  v272 = const "/roms/"
+  v274 = call.runtime str_concat(v272, v271)
+  v275 = const ".nes"
+  v277 = call.runtime str_concat(v274, v275)
+  v278 = call.runtime file_basename(v277)
+  call.runtime puts_str(v278)
+  v279 = const "a"
+  v281 = const "a"
+  v283 = const "A"
+  v285 = const s26
+  v286 = call.runtime str_tr(v279, v281, v283, v285)
+  v287 = exc.pending
+  br v287, b75, b76
+b75:
+  jump b3
+b76:
+  v288 = const "%d and then "
+  v290 = call.runtime str_concat(v288, v286)
+  v291 = const "9999999999999999999999"
+  v293 = call.runtime str_length(v286)
+  v294 = box.int v293 fixnum
+  v295 = call.runtime int_to_s_tagged(v294)
+  v296 = call.runtime str_concat(v291, v295)
+  v297 = box.ptr v296
+  v298 = const s27
+  v299 = call.runtime str_format(v290, v297, v298)
+  v300 = exc.pending
+  br v300, b77, b78
+b77:
+  jump b3
+b78:
+  call.runtime puts_str(v299)
+  v301 = const "%x then "
+  v303 = call.runtime str_concat(v301, v286)
+  v304 = const "0x"
+  v306 = const "ffffffffffffffffffff"
+  v308 = call.runtime str_concat(v304, v306)
+  v309 = call.runtime str_length(v286)
+  v310 = box.int v309 fixnum
+  v311 = call.runtime int_to_s_tagged(v310)
+  v312 = call.runtime str_concat(v308, v311)
+  v313 = box.ptr v312
+  v314 = const s28
+  v315 = call.runtime str_format(v303, v313, v314)
+  v316 = exc.pending
+  br v316, b79, b80
+b79:
+  jump b3
+b80:
+  call.runtime puts_str(v315)
+  v317 = const "%2147483648d"
+  v319 = const 3
+  v320 = retag v319 fixnum
+  v321 = const s29
+  v322 = call.runtime str_format(v317, v320, v321)
+  v323 = exc.pending
+  br v323, b81, b82
+b81:
+  jump b83
+b82:
+  call.runtime puts_str(v322)
+  jump b90
+b83:
+  v324 = exc.class
+  v325 = const 160
+  v326 = const 2
+  v327 = isub.wrap v324, v325
+  v328 = icmp.ult v327, v326
+  br v328, b84, b85
+b84:
+  v329 = call.runtime exc_take()
+  jump b86
+b85:
+  jump b3
+b86:
+  v330 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v329)
+  v331 = class.of v329
+  v332 = call.runtime class_name(v331)
+  v333 = const ": "
+  site.set s30
+  v334 = call.vtable [12](v329)
+  v335 = exc.pending
+  br v335, b87, b88
+b87:
+  jump b89
+b88:
+  v336 = const 2
+  v337 = call.runtime strbuf_new(v336)
+  call.runtime strbuf_push_str(v337, v332)
+  call.runtime strbuf_push_str(v337, v333)
+  call.runtime strbuf_push_str(v337, v334)
+  v338 = call.runtime strbuf_finish(v337)
+  call.runtime puts_str(v338)
+  call.runtime errinfo_set(v330)
+  jump b90
+b89:
+  call.runtime errinfo_set(v330)
+  jump b3
+b90:
+  v339 = const "%.2147483648d"
+  v341 = const 3
+  v342 = retag v341 fixnum
+  v343 = const s31
+  v344 = call.runtime str_format(v339, v342, v343)
+  v345 = exc.pending
+  br v345, b91, b92
+b91:
+  jump b93
+b92:
+  call.runtime puts_str(v344)
+  jump b100
+b93:
+  v346 = exc.class
+  v347 = const 160
+  v348 = const 2
+  v349 = isub.wrap v346, v347
+  v350 = icmp.ult v349, v348
+  br v350, b94, b95
+b94:
+  v351 = call.runtime exc_take()
+  jump b96
+b95:
+  jump b3
+b96:
+  v352 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v351)
+  v353 = class.of v351
+  v354 = call.runtime class_name(v353)
+  v355 = const ": "
+  site.set s32
+  v356 = call.vtable [12](v351)
+  v357 = exc.pending
+  br v357, b97, b98
+b97:
+  jump b99
+b98:
+  v358 = const 2
+  v359 = call.runtime strbuf_new(v358)
+  call.runtime strbuf_push_str(v359, v354)
+  call.runtime strbuf_push_str(v359, v355)
+  call.runtime strbuf_push_str(v359, v356)
+  v360 = call.runtime strbuf_finish(v359)
+  call.runtime puts_str(v360)
+  call.runtime errinfo_set(v352)
+  jump b100
+b99:
+  call.runtime errinfo_set(v352)
+  jump b3
+b100:
+  v361 = const "%*d"
+  v363 = const 5
+  v364 = retag v363 fixnum
+  v365 = const 63
+  v366 = retag v365 fixnum
+  v367 = const s33
+  v368 = call.runtime int_pow(v364, v366, v367)
+  v369 = exc.pending
+  br v369, b101, b102
+b101:
+  jump b105
+b102:
+  v370 = const 3
+  v371 = retag v370 fixnum
+  v372 = const 2
+  v373 = const 5
+  v374 = call.runtime array_new(v372, v373)
+  array.init v374, 0, v368
+  array.init v374, 1, v371
+  v375 = box.ptr v374
+  v376 = const s34
+  v377 = call.runtime str_format(v361, v375, v376)
+  v378 = exc.pending
+  br v378, b103, b104
+b103:
+  jump b105
+b104:
+  call.runtime puts_str(v377)
+  jump b112
+b105:
+  v379 = exc.class
+  v380 = const 174
+  v381 = const 2
+  v382 = isub.wrap v379, v380
+  v383 = icmp.ult v382, v381
+  br v383, b106, b107
+b106:
+  v384 = call.runtime exc_take()
+  jump b108
+b107:
+  jump b3
+b108:
+  v385 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v384)
+  v386 = class.of v384
+  v387 = call.runtime class_name(v386)
+  v388 = const ": "
+  site.set s35
+  v389 = call.vtable [12](v384)
+  v390 = exc.pending
+  br v390, b109, b110
+b109:
+  jump b111
+b110:
+  v391 = const 2
+  v392 = call.runtime strbuf_new(v391)
+  call.runtime strbuf_push_str(v392, v387)
+  call.runtime strbuf_push_str(v392, v388)
+  call.runtime strbuf_push_str(v392, v389)
+  v393 = call.runtime strbuf_finish(v392)
+  call.runtime puts_str(v393)
+  call.runtime errinfo_set(v385)
+  jump b112
+b111:
+  call.runtime errinfo_set(v385)
+  jump b3
+b112:
+  v394 = const "%.*d"
+  v396 = const 5
+  v397 = retag v396 fixnum
+  v398 = const 63
+  v399 = retag v398 fixnum
+  v400 = const s36
+  v401 = call.runtime int_pow(v397, v399, v400)
+  v402 = exc.pending
+  br v402, b113, b114
+b113:
+  jump b117
+b114:
+  v403 = const 3
+  v404 = retag v403 fixnum
+  v405 = const 2
+  v406 = const 5
+  v407 = call.runtime array_new(v405, v406)
+  array.init v407, 0, v401
+  array.init v407, 1, v404
+  v408 = box.ptr v407
+  v409 = const s37
+  v410 = call.runtime str_format(v394, v408, v409)
+  v411 = exc.pending
+  br v411, b115, b116
+b115:
+  jump b117
+b116:
+  call.runtime puts_str(v410)
+  jump b124
+b117:
+  v412 = exc.class
+  v413 = const 174
+  v414 = const 2
+  v415 = isub.wrap v412, v413
+  v416 = icmp.ult v415, v414
+  br v416, b118, b119
+b118:
+  v417 = call.runtime exc_take()
+  jump b120
+b119:
+  jump b3
+b120:
+  v418 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v417)
+  v419 = class.of v417
+  v420 = call.runtime class_name(v419)
+  v421 = const ": "
+  site.set s38
+  v422 = call.vtable [12](v417)
+  v423 = exc.pending
+  br v423, b121, b122
+b121:
+  jump b123
+b122:
+  v424 = const 2
+  v425 = call.runtime strbuf_new(v424)
+  call.runtime strbuf_push_str(v425, v420)
+  call.runtime strbuf_push_str(v425, v421)
+  call.runtime strbuf_push_str(v425, v422)
+  v426 = call.runtime strbuf_finish(v425)
+  call.runtime puts_str(v426)
+  call.runtime errinfo_set(v418)
+  jump b124
+b123:
+  call.runtime errinfo_set(v418)
+  jump b3
+b124:
+  v427 = const "%.*d"
+  v429 = const -1
+  v430 = retag v429 fixnum
+  v431 = const 3
+  v432 = retag v431 fixnum
+  v433 = const 2
+  v434 = const 5
+  v435 = call.runtime array_new(v433, v434)
+  array.init v435, 0, v430
+  array.init v435, 1, v432
+  v436 = box.ptr v435
+  v437 = const s39
+  v438 = call.runtime str_format(v427, v436, v437)
+  v439 = exc.pending
+  br v439, b125, b126
+b125:
+  jump b3
+b126:
+  call.runtime puts_str(v438)
+  v440 = const "hello"
+  v442 = const "el"
+  v444 = const "^x"
+  v446 = const s40
+  v447 = call.runtime str_tr(v440, v442, v444, v446)
+  v448 = exc.pending
+  br v448, b127, b128
+b127:
+  jump b3
+b128:
+  call.runtime puts_str(v447)
+  v449 = const "/dev/full"
+  v451 = const "x"
+  v453 = const s41
+  v454 = call.runtime file_binwrite(v449, v451, v453)
+  v455 = exc.pending
+  br v455, b129, b130
+b129:
+  jump b131
+b130:
+  v456 = box.int v454
+  jump b138
+b131:
+  v457 = exc.class
+  v458 = const 184
+  v459 = const 4
+  v460 = isub.wrap v457, v458
+  v461 = icmp.ult v460, v459
+  br v461, b132, b133
+b132:
+  v462 = call.runtime exc_take()
+  jump b134
+b133:
+  jump b3
+b134:
+  v463 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v462)
+  site.set s42
+  v464 = call.vtable [12](v462)
+  v465 = exc.pending
+  br v465, b135, b136
+b135:
+  jump b137
+b136:
+  call.runtime puts_str(v464)
+  call.runtime errinfo_set(v463)
+  jump b138
+b137:
+  call.runtime errinfo_set(v463)
+  jump b3
+b138:
+  ret
+s0: tests/programs/text_methods.rb:2 String#% < tests/programs/text_methods.rb:2 <main>
+s1: tests/programs/text_methods.rb:5 String#% < tests/programs/text_methods.rb:5 <main>
+s2: tests/programs/text_methods.rb:6 String#% < tests/programs/text_methods.rb:6 <main>
+s3: tests/programs/text_methods.rb:7 String#% < tests/programs/text_methods.rb:7 <main>
+s4: tests/programs/text_methods.rb:8 String#% < tests/programs/text_methods.rb:8 <main>
+s5: tests/programs/text_methods.rb:9 String#% < tests/programs/text_methods.rb:9 <main>
+s6: tests/programs/text_methods.rb:10 String#% < tests/programs/text_methods.rb:10 <main>
+s7: tests/programs/text_methods.rb:11 Integer#** < tests/programs/text_methods.rb:11 <main>
+s8: tests/programs/text_methods.rb:11 String#% < tests/programs/text_methods.rb:11 <main>
+s9: tests/programs/text_methods.rb:13 String#% < tests/programs/text_methods.rb:13 <main>
+s10: tests/programs/text_methods.rb:18 String#% < tests/programs/text_methods.rb:18 <main>
+s11: tests/programs/text_methods.rb:23 String#tr < tests/programs/text_methods.rb:23 <main>
+s12: tests/programs/text_methods.rb:24 String#tr < tests/programs/text_methods.rb:24 <main>
+s13: tests/programs/text_methods.rb:25 String#tr < tests/programs/text_methods.rb:25 <main>
+s14: tests/programs/text_methods.rb:26 String#tr < tests/programs/text_methods.rb:26 <main>
+s15: tests/programs/text_methods.rb:28 String#tr < tests/programs/text_methods.rb:28 <main>
+s16: tests/programs/text_methods.rb:32 String#sub < tests/programs/text_methods.rb:32 <main>
+s17: tests/programs/text_methods.rb:33 String#sub < tests/programs/text_methods.rb:33 <main>
+s18: tests/programs/text_methods.rb:36 IO.binwrite < tests/programs/text_methods.rb:36 <main>
+s19: tests/programs/text_methods.rb:37 IO.binread < tests/programs/text_methods.rb:37 <main>
+s20: tests/programs/text_methods.rb:40 File.readable? < tests/programs/text_methods.rb:40 <main>
+s21: tests/programs/text_methods.rb:41 File.delete < tests/programs/text_methods.rb:41 <main>
+s22: tests/programs/text_methods.rb:42 File.readable? < tests/programs/text_methods.rb:42 <main>
+s23: tests/programs/text_methods.rb:47 IO.binread < tests/programs/text_methods.rb:47 <main>
+s24: tests/programs/text_methods.rb:49 <main>
+s25: tests/programs/text_methods.rb:52 String#tr < tests/programs/text_methods.rb:52 <main>
+s26: tests/programs/text_methods.rb:55 String#tr < tests/programs/text_methods.rb:55 <main>
+s27: tests/programs/text_methods.rb:56 String#% < tests/programs/text_methods.rb:56 <main>
+s28: tests/programs/text_methods.rb:57 String#% < tests/programs/text_methods.rb:57 <main>
+s29: tests/programs/text_methods.rb:59 String#% < tests/programs/text_methods.rb:59 <main>
+s30: tests/programs/text_methods.rb:61 <main>
+s31: tests/programs/text_methods.rb:64 String#% < tests/programs/text_methods.rb:64 <main>
+s32: tests/programs/text_methods.rb:66 <main>
+s33: tests/programs/text_methods.rb:69 Integer#** < tests/programs/text_methods.rb:69 <main>
+s34: tests/programs/text_methods.rb:69 String#% < tests/programs/text_methods.rb:69 <main>
+s35: tests/programs/text_methods.rb:71 <main>
+s36: tests/programs/text_methods.rb:74 Integer#** < tests/programs/text_methods.rb:74 <main>
+s37: tests/programs/text_methods.rb:74 String#% < tests/programs/text_methods.rb:74 <main>
+s38: tests/programs/text_methods.rb:76 <main>
+s39: tests/programs/text_methods.rb:78 String#% < tests/programs/text_methods.rb:78 <main>
+s40: tests/programs/text_methods.rb:79 String#tr < tests/programs/text_methods.rb:79 <main>
+s41: tests/programs/text_methods.rb:81 IO.binwrite < tests/programs/text_methods.rb:81 <main>
+s42: tests/programs/text_methods.rb:83 <main>
+}
+extern fn Exception#message(Ptr) -> Ptr

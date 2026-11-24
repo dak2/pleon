@@ -130,6 +130,8 @@ mod bignum;
 
 mod string;
 
+mod format;
+
 pub mod kernel;
 
 pub mod io;

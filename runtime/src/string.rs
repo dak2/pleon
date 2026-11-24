@@ -638,6 +638,181 @@ pub unsafe extern "C" fn pleon_rt_str_split(
     }
 }
 
+struct TrSet {
+    negated: bool,
+    ranges: Vec<(u32, u32)>,
+}
+
+impl TrSet {
+    // Not for `to`: only the source set is negated, a leading `^` there is a character.
+    fn parse(chars: &[u32], negatable: bool) -> Result<TrSet, (u32, u32)> {
+        let negated = negatable && chars.len() > 1 && chars[0] == u32::from(b'^');
+        let mut i = usize::from(negated);
+        let mut ranges = Vec::new();
+        while i < chars.len() {
+            let c = chars[i];
+            if c == u32::from(b'\\') && i + 1 < chars.len() {
+                ranges.push((chars[i + 1], chars[i + 1]));
+                i += 2;
+            } else if i + 2 < chars.len() && chars[i + 1] == u32::from(b'-') {
+                let end = chars[i + 2];
+                if c > end {
+                    return Err((c, end));
+                }
+                ranges.push((c, end));
+                i += 3;
+            } else {
+                ranges.push((c, c));
+                i += 1;
+            }
+        }
+        Ok(TrSet { negated, ranges })
+    }
+
+    // Not the first match: CRuby's table keeps the last entry for a character.
+    fn index(&self, c: u32) -> Option<u64> {
+        let mut at = 0u64;
+        let mut found = None;
+        for &(lo, hi) in &self.ranges {
+            if (lo..=hi).contains(&c) {
+                found = Some(at + u64::from(c - lo));
+            }
+            at += u64::from(hi - lo) + 1;
+        }
+        found
+    }
+
+    fn len(&self) -> u64 {
+        self.ranges
+            .iter()
+            .map(|&(lo, hi)| u64::from(hi - lo) + 1)
+            .sum()
+    }
+
+    fn nth(&self, mut k: u64) -> Option<u32> {
+        for &(lo, hi) in &self.ranges {
+            let n = u64::from(hi - lo) + 1;
+            if k < n {
+                return Some(lo + k as u32);
+            }
+            k -= n;
+        }
+        None
+    }
+}
+
+fn chars_of(bytes: &[u8], bytewise: bool) -> Option<Vec<u32>> {
+    match bytewise {
+        true => Some(bytes.iter().map(|&b| u32::from(b)).collect()),
+        false => Some(
+            core::str::from_utf8(bytes)
+                .ok()?
+                .chars()
+                .map(u32::from)
+                .collect(),
+        ),
+    }
+}
+
+enum TrError {
+    Utf8,
+    Range(u32, u32),
+}
+
+#[derive(Clone, Copy)]
+enum Tr {
+    Keep,
+    Drop,
+    Put(u32),
+}
+
+fn tr_bytes(s: &[u8], from: &[u8], to: &[u8], binary: bool) -> Result<Vec<u8>, TrError> {
+    let decode = |b: &[u8]| chars_of(b, binary).ok_or(TrError::Utf8);
+    let (f, t) = (decode(from)?, decode(to)?);
+    // Not lazily collected: an invalid receiver must raise before any output.
+    let text = match binary {
+        true => None,
+        false => Some(core::str::from_utf8(s).map_err(|_| TrError::Utf8)?),
+    };
+    let f = TrSet::parse(&f, true).map_err(|(a, b)| TrError::Range(a, b))?;
+    let t = TrSet::parse(&t, false).map_err(|(a, b)| TrError::Range(a, b))?;
+    let last = t.len().checked_sub(1).and_then(|k| t.nth(k));
+    let map = |c: u32| {
+        let mapped = match (f.negated, f.index(c)) {
+            (false, Some(k)) => Some(t.nth(k).or(last)),
+            (true, None) => Some(last),
+            _ => None,
+        };
+        match mapped {
+            None => Tr::Keep,
+            Some(Some(r)) => Tr::Put(r),
+            Some(None) => Tr::Drop,
+        }
+    };
+    // Not for short receivers: building the table would cost more than mapping them.
+    let table: Option<Vec<Tr>> = (s.len() >= 256).then(|| (0..256).map(map).collect());
+    let lookup = |c: u32| match &table {
+        Some(t) if c < 256 => t[c as usize],
+        _ => map(c),
+    };
+    let mut out = Vec::with_capacity(s.len());
+    let mut put = |c: u32| match (binary, char::from_u32(c)) {
+        (false, Some(ch)) => out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes()),
+        _ => out.push(c as u8),
+    };
+    let mut step = |c: u32| match lookup(c) {
+        Tr::Keep => put(c),
+        Tr::Put(r) => put(r),
+        Tr::Drop => {}
+    };
+    match text {
+        Some(text) => text.chars().for_each(|c| step(u32::from(c))),
+        None => s.iter().for_each(|&b| step(u32::from(b))),
+    }
+    Ok(out)
+}
+
+/// # Safety
+/// `s`, `from` and `to` must be live Strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_tr(
+    s: *const RString,
+    from: *const RString,
+    to: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *const RString {
+    unsafe {
+        let flags = (*s).header.flags;
+        let binary = flags & FLAG_BINARY != 0;
+        let bytes = |x: *const RString| RString::bytes(x);
+        match tr_bytes(bytes(s), bytes(from), bytes(to), binary) {
+            Ok(out) => {
+                let ascii = if out.is_ascii() { FLAG_ASCII } else { 0 };
+                new_as(&[&out], &[], flags & FLAG_BINARY | ascii)
+            }
+            Err(e) => {
+                match e {
+                    TrError::Utf8 => {
+                        let msg = format_args!("invalid byte sequence in UTF-8");
+                        raise_kind(site, frame, KIND_ARGUMENT, msg);
+                    }
+                    TrError::Range(a, b) => {
+                        let show = |c: u32| char::from_u32(c).unwrap_or('?');
+                        let msg = format_args!(
+                            "invalid range \"{}-{}\" in string transliteration",
+                            show(a),
+                            show(b)
+                        );
+                        raise_kind(site, frame, KIND_ARGUMENT, msg);
+                    }
+                }
+                new_as(&[], &[], flags)
+            }
+        }
+    }
+}
+
 /// # Safety
 /// `s` must be a live String.
 #[unsafe(no_mangle)]
@@ -695,6 +870,28 @@ pub unsafe extern "C" fn pleon_rt_str_gsub(
     rep: *const RString,
     site: *const Site,
     frame: *const NativeFrame,
+) -> *const RString {
+    unsafe { replace(s, pat, rep, site, frame, false) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_str_sub(
+    s: *const RString,
+    pat: *const RString,
+    rep: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *const RString {
+    unsafe { replace(s, pat, rep, site, frame, true) }
+}
+
+unsafe fn replace(
+    s: *const RString,
+    pat: *const RString,
+    rep: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+    once: bool,
 ) -> *const RString {
     unsafe {
         let (bytes, p, r) = (RString::bytes(s), RString::bytes(pat), RString::bytes(rep));
@@ -754,6 +951,7 @@ pub unsafe extern "C" fn pleon_rt_str_gsub(
                 let grow = r.len().saturating_sub(p.len());
                 let n = match (grow, escapes) {
                     (0, _) | (_, true) => 1,
+                    _ if once => 1,
                     (_, false) if p.is_empty() => bytes.len() + 1,
                     _ => finder.find_iter(bytes).count().max(1),
                 };
@@ -774,6 +972,9 @@ pub unsafe extern "C" fn pleon_rt_str_gsub(
             }
             hit = true;
             from = m + p.len();
+            if once {
+                break;
+            }
             at = match p {
                 [] => from + 1,
                 _ => from,
@@ -919,6 +1120,120 @@ mod tests {
 
     fn text(s: *const RString) -> &'static [u8] {
         unsafe { RString::bytes(s) }
+    }
+
+    #[test]
+    fn tr_matches_cruby() {
+        let cases: &[(&str, &str, &str, &str)] = &[
+            ("foo-bar", "-", "_", "foo_bar"),
+            ("hello", "el", "ip", "hippo"),
+            ("hello", "a-y", "b-z", "ifmmp"),
+            ("hello", "^l", "*", "**ll*"),
+            ("hello", "lo", "", "he"),
+            ("hello", "a-z", "A", "AAAAA"),
+            ("a-b", "a-", "x", "xxb"),
+            ("a^b", "^", "x", "axb"),
+            ("a^b", "\\^a", "xy", "yxb"),
+            ("日本語", "本", "x", "日x語"),
+            ("abc", "", "x", "abc"),
+            ("a-c", "-ac", "xyz", "yxz"),
+            ("abc", "a\\-c", "xyz", "xbz"),
+            ("hello", "el", "a-b", "habbo"),
+            ("hello", "^el", "a-c", "cellc"),
+            ("l", "ll", "ab", "b"),
+            ("hello", "el", "^x", "h^xxo"),
+        ];
+        for &(s, from, to, want) in cases {
+            let n = |x: &str| RString::new(&[x.as_bytes()], &[]);
+            let out = unsafe {
+                pleon_rt_str_tr(n(s), n(from), n(to), core::ptr::null(), core::ptr::null())
+            };
+            assert_eq!(text(out), want.as_bytes(), "{s:?}.tr({from:?}, {to:?})");
+        }
+    }
+
+    #[test]
+    fn tr_rejects_invalid_utf8_unless_binary() {
+        let bad = b"a\xffb";
+        assert!(matches!(
+            tr_bytes(bad, b"a", b"b", false),
+            Err(TrError::Utf8)
+        ));
+        assert!(matches!(
+            tr_bytes(b"ab", b"\xff", b"b", false),
+            Err(TrError::Utf8)
+        ));
+        assert_eq!(
+            tr_bytes(bad, b"a", b"b", true).ok(),
+            Some(b"b\xffb".to_vec())
+        );
+    }
+
+    #[test]
+    fn tr_table_matches_direct_mapping_on_long_receivers() {
+        let long = "ab-c日本語^xyz ".repeat(64);
+        let cases: &[(&str, &str)] = &[
+            ("a-c", "A-C"),
+            ("^a-c", "*"),
+            ("a-cx", "xy"),
+            ("aab", "xyz"),
+            ("日a", "月"),
+            ("^日", ""),
+            ("a-z", ""),
+            ("b", "日"),
+        ];
+        for &(from, to) in cases {
+            let head: String = long.chars().take(30).collect();
+            let short = tr_bytes(head.as_bytes(), from.as_bytes(), to.as_bytes(), false);
+            let direct: String = head
+                .chars()
+                .flat_map(|c| {
+                    tr_bytes(
+                        c.to_string().as_bytes(),
+                        from.as_bytes(),
+                        to.as_bytes(),
+                        false,
+                    )
+                    .ok()
+                })
+                .map(|v| String::from_utf8(v).unwrap())
+                .collect();
+            assert_eq!(String::from_utf8(short.ok().unwrap()).unwrap(), direct);
+            let big = tr_bytes(long.as_bytes(), from.as_bytes(), to.as_bytes(), false).ok();
+            let per_char: String = long
+                .chars()
+                .flat_map(|c| {
+                    tr_bytes(
+                        c.to_string().as_bytes(),
+                        from.as_bytes(),
+                        to.as_bytes(),
+                        false,
+                    )
+                    .ok()
+                })
+                .map(|v| String::from_utf8(v).unwrap())
+                .collect();
+            assert_eq!(
+                String::from_utf8(big.unwrap()).unwrap(),
+                per_char,
+                "{from} {to}"
+            );
+        }
+    }
+
+    #[test]
+    fn sub_replaces_only_the_first_match() {
+        let n = |x: &str| RString::new(&[x.as_bytes()], &[]);
+        let out = unsafe {
+            pleon_rt_str_sub(
+                n("a-MODE-MODE"),
+                n("MODE"),
+                n("cpu"),
+                core::ptr::null(),
+                core::ptr::null(),
+            )
+        };
+        assert_eq!(text(out), b"a-cpu-MODE");
     }
 
     #[test]

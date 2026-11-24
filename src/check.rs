@@ -214,6 +214,13 @@ impl MethodId {
     pub const FIBER_NEW: MethodId = MethodId(176);
     pub const FIBER_RESUME: MethodId = MethodId(177);
     pub const FIBER_YIELD: MethodId = MethodId(178);
+    pub const STRING_SUB: MethodId = MethodId(179);
+    pub const STRING_TR: MethodId = MethodId(180);
+    pub const STRING_FORMAT: MethodId = MethodId(181);
+    pub const FILE_BINREAD: MethodId = MethodId(182);
+    pub const FILE_BINWRITE: MethodId = MethodId(183);
+    pub const FILE_READABLE: MethodId = MethodId(184);
+    pub const FILE_BASENAME: MethodId = MethodId(185);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1963,6 +1970,8 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::KERNEL_PRINTF
         | M::SYSTEM_EXIT_STATUS
         | M::FILE_DELETE
+        | M::FILE_BINWRITE
+        | M::STRING_FORMAT
         | M::PROCESS_CLOCK_GETTIME
         | M::KERNEL_PUTS
         | M::KERNEL_PRINT
@@ -4342,6 +4351,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         let file_ty = Ty::Instance(file, Box::new([]));
         let (method, params, ret) = match (name, block) {
             ("delete", None) => (MethodId::FILE_DELETE, vec![Ty::String], Ty::Int),
+            ("binread", None) => (MethodId::FILE_BINREAD, vec![Ty::String], Ty::String),
+            ("binwrite", None) => (
+                MethodId::FILE_BINWRITE,
+                vec![Ty::String, Ty::String],
+                Ty::Int,
+            ),
+            ("readable?", None) => (MethodId::FILE_READABLE, vec![Ty::String], Ty::Bool),
+            ("basename", None) => (MethodId::FILE_BASENAME, vec![Ty::String], Ty::String),
             ("open" | "new", _) if !(1..=2).contains(&args.len()) => {
                 let msg = format!(
                     "wrong number of arguments to `File.{name}` (given {}, expected 1..2)",
@@ -6344,6 +6361,18 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             let sig = self.sigs.get(Some(union), &Ty::Int);
             (MethodId::KERNEL_INTEGER, INTEGER_OF_UNION, sig)
+        } else if let (Some(Ty::String), "%", Some(arg), 1) =
+            (&site.receiver, name, &first, args.len())
+        {
+            if !formattable(arg, true) {
+                let msg = format!("`String#%` cannot format {} yet", env.ruby_name(arg));
+                return self.error(node, msg);
+            }
+            (
+                MethodId::STRING_FORMAT,
+                0,
+                self.sigs.get(Some(arg), &Ty::String),
+            )
         } else if let (Some(Ty::String), Some((method, params, ret))) =
             (&site.receiver, string_method(name, args.len()))
         {
@@ -11679,6 +11708,17 @@ fn ivar_reads(unit: &SourceUnit<'_>) -> FxHashSet<Box<[u8]>> {
     reads.0
 }
 
+// Not any object: the runtime formats these without calling Ruby's `to_s`.
+fn formattable(ty: &Ty, outer: bool) -> bool {
+    match ty {
+        Ty::Int | Ty::Float | Ty::String | Ty::Nil | Ty::Bool | Ty::Symbol | Ty::Symbols(_) => true,
+        Ty::Union(m) => m.iter().all(|t| formattable(t, outer)),
+        Ty::Array(e) if outer => formattable(e, false),
+        Ty::Tuple(ts) if outer => ts.iter().all(|t| formattable(t, false)),
+        _ => false,
+    }
+}
+
 // Not rows of `BUILTINS`: they take two arguments or give a union or an Array.
 fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty)> {
     const INT: &[Ty] = &[Ty::Int];
@@ -11714,6 +11754,8 @@ fn string_method(name: &str, argc: usize) -> Option<(MethodId, &'static [Ty], Ty
         ("end_with?", 1) => (MethodId::STRING_END_WITH, STRING, Ty::Bool),
         ("include?", 1) => (MethodId::STRING_INCLUDE, STRING, Ty::Bool),
         ("gsub", 2) => (MethodId::STRING_GSUB, STRINGS, Ty::String),
+        ("sub", 2) => (MethodId::STRING_SUB, STRINGS, Ty::String),
+        ("tr", 2) => (MethodId::STRING_TR, STRINGS, Ty::String),
         _ => return None,
     })
 }

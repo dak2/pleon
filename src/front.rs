@@ -1969,6 +1969,10 @@ pub fn file_call(call: &CallNode<'_>) -> Option<&'static str> {
         b"open" => "open",
         b"new" => "new",
         b"delete" => "delete",
+        b"binread" => "binread",
+        b"binwrite" => "binwrite",
+        b"readable?" => "readable?",
+        b"basename" => "basename",
         _ => return None,
     })
 }
