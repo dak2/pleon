@@ -115,7 +115,7 @@ fn main() -> ExitCode {
             match emit {
                 None => {
                     let output = output.unwrap_or_else(|| PathBuf::from(&stem));
-                    build(target, &output, opt)
+                    build(target, &output, opt, true)
                 }
                 Some(kind) => {
                     let output = output
@@ -134,6 +134,7 @@ fn main() -> ExitCode {
             .and_then(|t| timing::stage("load", || load(t)))
             .and_then(|mut program| {
                 let analysis = check_program(&mut program)?;
+                report_skipped(&program);
                 // Not left to codegen: `check` never reaches it.
                 lower_all(&program, &analysis, OptLevel::Debug)
                     .iter()
@@ -451,13 +452,16 @@ struct Analysis {
 
 // Not known before checking: whether a `+` or `*` on a local or a call is
 // Array's, so a unit that finds one without its def is parsed again with it.
+// Not known before checking either: whether a body that never runs passes it,
+// so a failed check is repeated without such bodies.
 fn check_program(program: &mut Program) -> Result<Analysis, Failure> {
     // Not in the loop: the env depends on the manifest and signatures, which
     // re-parsing a unit does not change.
     let (env, env_hash) = timing::stage("env", || load_env(program))?;
+    let mut first_errors = None;
     loop {
-        let result = check_once(program, &env, env_hash);
         let mut again = false;
+        let result = check_once(program, &env, env_hash, &mut again, &mut first_errors);
         for s in program.units.iter_mut().filter(|s| !s.arrayed) {
             if s.unit.wants_array_ops.get() {
                 s.arrayed = true;
@@ -482,7 +486,27 @@ fn check_once(
     program: &Program,
     env: &types::Env,
     env_hash: cache::Key,
+    again: &mut bool,
+    first_errors: &mut Option<Vec<Diagnostic>>,
 ) -> Result<Analysis, Failure> {
+    program.units.iter().for_each(|s| s.unit.dead_arms.reset());
+    // Not printed when another check follows: it may not find them.
+    let mut report_last = |diags: &[Diagnostic]| {
+        if diag::has_errors(diags) {
+            let arms: Vec<_> = program.units.iter().map(|s| &s.unit.dead_arms).collect();
+            if front::DeadArms::drop_more(&arms) {
+                *again = true;
+                first_errors.get_or_insert_with(|| diags.to_vec());
+                return Err(Failure::Compile);
+            }
+            // Not these errors: dropping a body can add ones the program does
+            // not have, hiding the cause.
+            if let Some(first) = first_errors {
+                return report(first);
+            }
+        }
+        report(diags)
+    };
     let mut diags = Vec::new();
     let collected = timing::stage("collect", || {
         let mut collected = Vec::with_capacity(program.units.len());
@@ -494,7 +518,7 @@ fn check_once(
         }
         collected
     });
-    report(&diags)?;
+    report_last(&diags)?;
     let mut defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
     defined.extend(check::core_defines(env));
     let mut constants = FxHashMap::default();
@@ -517,12 +541,12 @@ fn check_once(
     if wants_array_ops(program) {
         return Err(Failure::Compile);
     }
-    report(&diags)?;
+    report_last(&diags)?;
     let instantiated = timing::stage("instantiate", || check::instantiate(&mut checking));
     if wants_array_ops(program) {
         return Err(Failure::Compile);
     }
-    report(&instantiated.err().unwrap_or_default())?;
+    report_last(&instantiated.err().unwrap_or_default())?;
     let checked = timing::stage("finish", || {
         let mut checked = Vec::with_capacity(checking.len());
         for c in checking {
@@ -536,7 +560,7 @@ fn check_once(
     if wants_array_ops(program) {
         return Err(Failure::Compile);
     }
-    report(&diags)?;
+    report_last(&diags)?;
     let mut checked = checked;
     let late_ivars = check::late_slots(env, checked.iter().map(|c| &c.shared));
     let fixnum_ivars = timing::stage("ivars", || {
@@ -611,7 +635,7 @@ fn check_once(
             chain
         })
         .collect();
-    report(&timing::stage("resolve", || {
+    report_last(&timing::stage("resolve", || {
         link::resolve(&interfaces, &loaders)
     }))?;
     let mut exported: FxHashSet<String> = (checked.iter())
@@ -972,6 +996,14 @@ fn cache_dir(root: &Path, opt: OptLevel) -> PathBuf {
     root.join(".pleon-cache").join(profile)
 }
 
+fn report_skipped(program: &Program) {
+    for s in &program.units {
+        for note in s.unit.skipped_notes() {
+            eprintln!("{note}");
+        }
+    }
+}
+
 fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Failure> {
     let mut program = timing::stage("load", || load(target))?;
     // Not a plain path comparison: `-o` may name a source through a symlink.
@@ -988,6 +1020,7 @@ fn check_entry(target: Target, output: &Path) -> Result<(Program, Analysis), Fai
 
 fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(), Failure> {
     let (program, analysis) = check_entry(target, output)?;
+    report_skipped(&program);
     let units = lower_all(&program, &analysis, opt);
     match kind {
         Emit::Mir => {
@@ -1008,12 +1041,15 @@ fn emit_ir(target: Target, output: &Path, opt: OptLevel, kind: Emit) -> Result<(
     }
 }
 
-fn build(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
-    timing::stage("total", || build_stages(target, output, opt))
+fn build(target: Target, output: &Path, opt: OptLevel, notes: bool) -> Result<(), Failure> {
+    timing::stage("total", || build_stages(target, output, opt, notes))
 }
 
-fn build_stages(target: Target, output: &Path, opt: OptLevel) -> Result<(), Failure> {
+fn build_stages(target: Target, output: &Path, opt: OptLevel, notes: bool) -> Result<(), Failure> {
     let (program, analysis) = check_entry(target, output)?;
+    if notes {
+        report_skipped(&program);
+    }
     let shared = &analysis.program.shared;
     let obj_dir = cache_dir(&program.root, opt).join("obj");
     let mut objects: Vec<PathBuf> = (program.units.iter())
@@ -1158,7 +1194,8 @@ fn run(target: Target, opt: OptLevel, args: &[String]) -> Result<ExitCode, Failu
         .join(target.rel.with_extension(""));
     let dir = exe.parent().unwrap_or(&target.root);
     std::fs::create_dir_all(dir).map_err(internal(dir.display()))?;
-    build(target, &exe, opt)?;
+    // Not the notes: `run` leaves stderr to the program, as `ruby` does.
+    build(target, &exe, opt, false)?;
     let status = std::process::Command::new(&exe)
         .args(args)
         .status()

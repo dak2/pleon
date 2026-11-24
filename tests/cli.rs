@@ -68,6 +68,19 @@ fn read(path: PathBuf) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+// Not a snapshot per platform: only this line differs where `/dev/full` is
+// missing, as the write then fails already at open.
+fn expected_stdout(rb: &Path) -> String {
+    let stdout = read(rb.with_extension("stdout"));
+    if Path::new("/dev/full").exists() {
+        return stdout;
+    }
+    stdout.replace(
+        "No space left on device @ fptr_finalize_flush - /dev/full",
+        "Operation not permitted @ rb_sysopen - /dev/full",
+    )
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Mode {
     release: bool,
@@ -184,7 +197,7 @@ fn snapshots_match_ruby() {
             .output()
             .unwrap();
         let ruby_stdout = text(&out.stdout);
-        let stdout = read(rb.with_extension("stdout"));
+        let stdout = expected_stdout(&rb);
         let stderr = std::fs::read_to_string(rb.with_extension("stderr")).unwrap_or_default();
         let name = rb.file_stem().unwrap().to_str().unwrap();
         let ok = if DIVERGES.contains(&name) {
@@ -210,7 +223,7 @@ fn snapshots_match_ruby() {
 fn run_prints_what_snapshots_say() {
     let root_prefix = format!("{}/", root().display());
     for rb in snapshot_programs() {
-        let stdout = read(rb.with_extension("stdout"));
+        let stdout = expected_stdout(&rb);
         let stderr = std::fs::read_to_string(rb.with_extension("stderr")).ok();
         for mode in MODES {
             let out = pleon_run(&rb, mode);
@@ -271,6 +284,163 @@ fn diagnostics() {
         }
     }
     let _ = std::fs::remove_file(&exe);
+}
+
+fn pleon_in_dir(name: &str, src: &str, sig: &str, args: &[&str]) -> (Option<i32>, String) {
+    let dir = std::env::temp_dir().join(format!("pleon-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("t.rb"), src).unwrap();
+    std::fs::write(dir.join("sig/t.rbs"), sig).unwrap();
+    let out = pleon().current_dir(&dir).args(args).output().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (out.status.code(), text(&out.stderr))
+}
+
+// Not in tests/diagnostics: its unit test checks once, and these tests are
+// about what a retry reports.
+#[test]
+fn failed_retries_report_the_first_errors() {
+    let src = "class A\n\
+               def initialize\n@m = nil\nend\n\
+               def run\n\
+               p [1, 2].map { |v| @m ? v.missing : nil }\n\
+               end\nend\n\
+               A.new.run\n";
+    let sig = "class A\n@m: nil\n\
+               def initialize: () -> void\ndef run: () -> void\nend\n";
+    assert_eq!(
+        pleon_in_dir("dead-first", src, sig, &["check", "t.rb"]),
+        (
+            Some(1),
+            "t.rb:6:25: error: undefined method `missing` for Integer\n".to_string()
+        )
+    );
+}
+
+#[test]
+fn failed_retries_keep_dead_body_errors() {
+    let src = "class A\n\
+               def initialize\n@m = nil\nend\n\
+               def run\n\
+               if @m\nMissing.start\nend\n\
+               p [1, 2].map { |v| @m ? v : nil }\n\
+               end\nend\n\
+               A.new.run\n\
+               p 1 + \"x\"\n";
+    let sig = "class A\n@m: nil\n\
+               def initialize: () -> void\ndef run: () -> void\nend\n";
+    assert_eq!(
+        pleon_in_dir("dead-keep", src, sig, &["check", "t.rb"]),
+        (
+            Some(1),
+            "t.rb:7:1: error: uninitialized constant `Missing`; assign it in top-level code above\n\
+             t.rb:13:7: error: type mismatch: `+` expects Integer, got String\n"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn dropped_bodies_are_noted() {
+    let src = "class A\n\
+               def initialize\n@m = nil\nend\n\
+               def run(s)\n\
+               if @m\nlgo(\"typo\")\nend\n\
+               if s.is_a?(Integer)\ns.missing\nend\n\
+               end\nend\n\
+               A.new.run(\"s\")\n";
+    let sig = "class A\n@m: nil\n\
+               def initialize: () -> void\ndef run: (String s) -> void\nend\n";
+    let notes = "t.rb:7:1: note: body never runs (condition is nil); not checked\n\
+                 t.rb:10:1: note: body never runs (condition is never true); not checked\n";
+    for (args, stderr) in [
+        (&["check", "t.rb"][..], notes),
+        (&["build", "t.rb"], notes),
+        (&["run", "t.rb"], ""),
+    ] {
+        assert_eq!(
+            pleon_in_dir("dead-note", src, sig, args),
+            (Some(0), stderr.to_string()),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn is_a_on_an_open_receiver_keeps_the_body() {
+    let generic = (
+        "class A\n\
+         def pick(v)\n\
+         if v.is_a?(Integer)\nMissing.start\nend\n\
+         end\nend\n\
+         A.new.pick(\"s\")\n",
+        "class A\ndef pick: [T] (T v) -> void\nend\n",
+    );
+    let interface = (
+        "class C\ndef to_s\n\"c\"\nend\nend\n\
+         class A\n\
+         def pick(v)\n\
+         if v.is_a?(Integer)\nMissing.start\nend\n\
+         end\nend\n\
+         A.new.pick(C.new)\n",
+        "interface _Str\ndef to_s: () -> String\nend\n\
+         class C\ndef to_s: () -> String\nend\n\
+         class A\ndef pick: (_Str v) -> void\nend\n",
+    );
+    let mixin = (
+        "module M\nend\n\
+         class B\nend\n\
+         class C < B\ninclude M\nend\n\
+         class A\n\
+         def pick(v)\n\
+         if v.is_a?(B)\nMissing.start\nend\n\
+         end\nend\n\
+         A.new.pick(C.new)\n",
+        "module M\nend\n\
+         class B\nend\n\
+         class C < B\ninclude M\nend\n\
+         class A\ndef pick: (M v) -> void\nend\n",
+    );
+    for (name, (src, sig), line) in [
+        ("interface", interface, 9),
+        ("generic", generic, 4),
+        ("mixin", mixin, 11),
+    ] {
+        let error = format!(
+            "t.rb:{line}:1: error: uninitialized constant `Missing`; \
+             assign it in top-level code above\n"
+        );
+        assert_eq!(
+            pleon_in_dir(name, src, sig, &["check", "t.rb"]),
+            (Some(1), error),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn constant_conditions_do_not_branch() {
+    let out = std::env::temp_dir().join(format!("pleon-const-{}.mir", std::process::id()));
+    let status = pleon()
+        .args([
+            "build",
+            "--emit",
+            "mir",
+            "tests/classes/const_branches.rb",
+            "-o",
+        ])
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mir = read(out.clone());
+    std::fs::remove_file(out).unwrap();
+    for name in ["never", "always", "negated", "no_else", "chain"] {
+        let head = format!(".I.{name} {{\n");
+        let (_, rest) = mir.split_once(&head).unwrap_or_else(|| panic!("no {name}"));
+        let (body, _) = rest.split_once("\n}").unwrap();
+        assert!(!body.contains("\nb1"), "{name}:\n{body}");
+    }
 }
 
 #[test]

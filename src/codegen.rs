@@ -320,6 +320,18 @@ impl Codegen {
     }
 }
 
+// Not left `noreturn`: AArch64 reruns SimplifyCFG in its backend, which would
+// delete the end label after such a call, and the call's record with it.
+fn allow_return(call: InstructionValue<'_>) -> Result<(), String> {
+    let call = CallSiteValue::try_from(call).map_err(|()| "not a call")?;
+    let noreturn = Attribute::get_named_enum_kind_id("noreturn");
+    call.remove_enum_attribute(AttributeLoc::Function, noreturn);
+    if let Some(callee) = call.get_called_fn_value() {
+        callee.remove_enum_attribute(AttributeLoc::Function, noreturn);
+    }
+    Ok(())
+}
+
 fn call_entry(symbol: &str) -> String {
     let (section, symbol) = match cfg!(target_os = "macos") {
         true => (
@@ -874,6 +886,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                             end
                         }
                     };
+                    allow_return(call)?;
                     let next = call.get_next_instruction().ok_or("a call ends its block")?;
                     let b = &self.builder;
                     b.position_before(&call);
@@ -4782,6 +4795,79 @@ mod tests {
         ];
         let funcs = [returning_nothing("callee"), caller];
         let bytes = emit_unit(&funcs, OptLevel::Debug).unwrap();
+        let file = object::File::parse(&*bytes).unwrap();
+        let name = match file.format() {
+            object::BinaryFormat::MachO => "__pleon_bt",
+            _ => "pleon_bt",
+        };
+        let entry = 3 * size_of::<usize>() as u64;
+        assert_eq!(file.section_by_name(name).map(|s| s.size()), Some(entry));
+    }
+
+    #[test]
+    fn calls_that_never_return_are_recorded_for_backtraces_in_release() {
+        use object::{Object, ObjectSection};
+        let mut raiser = Function::new("raiser");
+        raiser.sites.push(crate::mir::Site {
+            frames: Box::new([]),
+            note: None,
+        });
+        let site = raiser.new_value(Repr::Raw);
+        raiser.blocks[0].insts = vec![Inst::ConstSite {
+            dst: site,
+            site: crate::mir::SiteId(0),
+        }];
+        // Not a single raise: O3 would inline it, leaving no call to record.
+        for n in 0..64 {
+            let val = raiser.new_value(Repr::I64);
+            raiser.blocks[0].insts.extend([
+                Inst::ConstInt { dst: val, val: n },
+                Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::PutsI64,
+                    args: smallvec![val],
+                },
+            ]);
+        }
+        raiser.blocks[0].insts.extend([
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::ZeroDivision,
+                args: smallvec![site],
+            },
+            Inst::Unreachable,
+        ]);
+        let mut caller = Function::new("caller");
+        caller.sites.push(crate::mir::Site {
+            frames: Box::new([crate::mir::SiteFrame {
+                file: "a.rb".into(),
+                line: 3,
+                label: "Object#caller".into(),
+            }]),
+            note: None,
+        });
+        caller.blocks[0].insts = vec![
+            Inst::SetSite {
+                site: crate::mir::SiteId(0),
+            },
+            Inst::CallStatic {
+                dst: None,
+                func: FuncId(0),
+                args: smallvec![],
+            },
+            Inst::Unreachable,
+        ];
+        let exported = ["raiser", "caller"].map(String::from).into_iter().collect();
+        let bytes = emit_bytes(OptLevel::Release, |c, out| {
+            c.emit_unit(
+                &[raiser, caller],
+                &Shared::default(),
+                &exported,
+                Artifact::Object,
+                out,
+            )
+        })
+        .unwrap();
         let file = object::File::parse(&*bytes).unwrap();
         let name = match file.format() {
             object::BinaryFormat::MachO => "__pleon_bt",

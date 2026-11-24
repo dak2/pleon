@@ -1520,7 +1520,14 @@ b6:
   br v10, b8, b9
 b7:
   v12 = const false
-  br v12, b12, b13
+  v13 = const 1
+  v14 = retag v6
+  v15 = iand v14, v13
+  v16 = retag v1
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  br v19, b12, b13
 b8:
   v11 = const true
   ret v11
@@ -1529,26 +1536,19 @@ b9:
 b10:
   unreachable
 b11:
-  jump b22
+  jump b19
 b12:
-  jump b21
-b13:
-  v13 = const 1
-  v14 = retag v6
-  v15 = iand v14, v13
-  v16 = retag v1
-  v17 = iand v16, v15
-  v18 = const 0
-  v19 = icmp.ne v17, v18
-  br v19, b14, b15
-b14:
   v21 = retag v6
   v22 = retag v1
   v23 = icmp.eq v21, v22
-  jump b23
-b15:
+  jump b20
+b13:
   v24 = call.runtime int_eq(v6, v1)
-  jump b24
+  jump b21
+b14:
+  unreachable
+b15:
+  unreachable
 b16:
   unreachable
 b17:
@@ -1556,33 +1556,27 @@ b17:
 b18:
   unreachable
 b19:
-  unreachable
-b20:
-  unreachable
-b21:
-  jump b22
-b22:
   v26 = const 1
   v27 = iadd.nsw v3, v26
   jump b1(v27)
-b23:
-  br v23, b25, b27
-b24:
-  br v24, b26, b28
-b25:
+b20:
+  br v23, b22, b24
+b21:
+  br v24, b23, b25
+b22:
   v29 = const true
   ret v29
-b26:
+b23:
   v30 = const true
   ret v30
+b24:
+  jump b26
+b25:
+  jump b27
+b26:
+  jump b19
 b27:
-  jump b29
-b28:
-  jump b30
-b29:
-  jump b21
-b30:
-  jump b21
+  jump b19
 s0:
 }
 fn __array_times[Integer] {

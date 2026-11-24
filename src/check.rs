@@ -1110,6 +1110,8 @@ pub struct TypeTable {
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
     pub nil_checks: FxHashMap<NodeId, (Ty, (usize, Cow<'static, str>))>,
     pub fact_writes: FxHashSet<NodeId>,
+    pub dead_thens: FxHashSet<NodeId>,
+    pub never_tests: FxHashSet<NodeId>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
@@ -1490,6 +1492,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             }
             again.elem_hints = std::mem::take(&mut cx.elem_hints);
             again.hash_hints = std::mem::take(&mut cx.hash_hints);
+            cx.unit.dead_arms.reset();
             return Collected(again).check_top(program, constants, index);
         }
         if cx.diagnostics.is_empty() {
@@ -4019,6 +4022,20 @@ impl<'a, 'u> Checker<'a, 'u> {
             let facts = self.condition(&n.predicate(), false);
             let ok = facts.is_some();
             let otherwise = n.subsequent();
+            // Not dropped at once: its type still shapes the result, so only a
+            // body that fails the check is dropped.
+            let id = NodeId::of(node);
+            let dead = self.never_truthy(&n.predicate()).filter(|_| ok);
+            let kept = dead.is_some() && self.unit.dead_arms.keep(id);
+            let skipped = dead.filter(|_| !kept);
+            if let Some(condition) = skipped {
+                self.checked.table.dead_thens.insert(id);
+                if let Some(body) = n.statements() {
+                    let at = body.location().start();
+                    self.unit.dead_arms.skip(id, at, condition);
+                }
+            }
+            let errors = self.diagnostics.len();
             let lasts = [
                 last(n.statements()),
                 n.subsequent().and_then(|s| match s.as_else_node() {
@@ -4027,21 +4044,28 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }),
             ];
             let facts = facts.unwrap_or_default();
-            let ty =
-                self.branches(
-                    node,
-                    used,
-                    want,
-                    (facts, lasts),
-                    n.statements(),
-                    |cx| match otherwise {
-                        Some(s) => match s.as_else_node() {
-                            Some(e) => cx.statements(e.statements(), used, want),
-                            None => cx.expr_as(&s, used, want),
-                        },
-                        None => Some(Ty::Nil),
+            // Not blamed on this body: errors the else part has of its own.
+            let mut else_errors = 0;
+            let else_ = |cx: &mut Self| {
+                let errors = cx.diagnostics.len();
+                let ty = match otherwise {
+                    Some(s) => match s.as_else_node() {
+                        Some(e) => cx.statements(e.statements(), used, want),
+                        None => cx.expr_as(&s, used, want),
                     },
-                );
+                    None => Some(Ty::Nil),
+                };
+                else_errors = cx.diagnostics.len() - errors;
+                ty
+            };
+            let ty = if skipped.is_some() {
+                else_(self)
+            } else {
+                self.branches(node, used, want, (facts, lasts), n.statements(), else_)
+            };
+            if kept && self.diagnostics.len() > errors + else_errors {
+                self.unit.dead_arms.fail(id);
+            }
             ty.filter(|_| ok)?
         } else if let Some(n) = node.as_case_match_node() {
             self.case_in(node, &n, used, want)?
@@ -6565,6 +6589,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         if let Some(test) = test {
             record(&mut self.checked.table.tests, node, test);
+        } else if !receiver.members().iter().any(|m| self.open_ended(m)) {
+            self.checked.table.never_tests.insert(NodeId::of(node));
         }
         let resolution = Resolution {
             method: MethodId::IS_A,
@@ -6574,6 +6600,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(Ty::Bool)
+    }
+
+    fn open_ended(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Untyped | Ty::Interface(..) => true,
+            Ty::Instance(c, _) if self.env.class(*c).module || self.env.class(*c).interface => true,
+            _ => ty.has_var(),
+        }
     }
 
     fn class_test(&self, receiver: &Ty, class: &str) -> Result<Option<IsA>, String> {
@@ -8244,7 +8278,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             (c.conditions().iter().last()).is_some_and(|w| self.skipped.contains(&NodeId::of(&w)))
         });
         let count = arms.len();
-        for (i, arm) in arms.into_iter().enumerate() {
+        // Not an arm when dropped: it was not checked and never runs.
+        let dropped = self.checked.table.dead_thens.contains(&NodeId::of(node));
+        for (i, arm) in arms.into_iter().enumerate().skip(usize::from(dropped)) {
             let Some(a) = arm else {
                 if covered && i + 1 == count {
                     continue;
@@ -9624,6 +9660,23 @@ impl<'a, 'u> Checker<'a, 'u> {
         )?;
         record(&mut self.checked.table.or_values, node, (lt, ty.clone()));
         Some(if used { ty } else { Ty::Nil })
+    }
+
+    fn never_truthy(&self, node: &Node<'_>) -> Option<&'static str> {
+        if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+            return self.never_truthy(&inner);
+        }
+        if let Some(n) = node.as_and_node() {
+            let part = self.never_truthy(&n.left());
+            let part = part.or_else(|| self.never_truthy(&n.right()));
+            return part.map(|_| "never true");
+        }
+        let id = NodeId::of(node);
+        let table = &self.checked.table;
+        if table.node_types.get(&id) == Some(&Ty::Nil) {
+            return Some("nil");
+        }
+        table.never_tests.contains(&id).then_some("never true")
     }
 
     fn assigned_elsewhere(&self, name: &[u8]) -> bool {

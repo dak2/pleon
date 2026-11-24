@@ -1,0 +1,15 @@
+class ConstBranches
+  def never: (String s) -> (Integer | String)
+  def always: (String s) -> Integer
+  def negated: (String s) -> Integer?
+  def no_else: (String s) -> String?
+  def chain: (String s) -> Integer
+  def traced: (String s) -> Integer
+  def both: (String s) -> Integer
+  def live_local: (String s) -> Integer
+  def live_raises: (String s) -> Integer
+  def dead_return: (String s) -> Integer
+  def dead_local_raise: (String s) -> Integer
+  def note: (String s) -> String
+  def guarded: (String s) { () -> Integer } -> Integer
+end

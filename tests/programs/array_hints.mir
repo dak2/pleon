@@ -35,55 +35,46 @@ b4:
   v22 = const 5
   v23 = call.runtime array_new(v21, v22)
   array.init v23, 0, v20
-  jump b9(v23)
+  jump b6(v23)
 b5:
   v24 = const false
-  jump b7
-b6:
   v25 = const 0
   v26 = const 5
   v27 = call.runtime array_new(v25, v26)
-  jump b8(v27)
-b7:
-  v28 = const 0
-  v29 = const 5
-  v30 = call.runtime array_new(v28, v29)
-  jump b8(v30)
-b8(v31: Ptr):
-  jump b9(v31)
-b9(v32: Ptr):
-  v33 = const true
+  jump b6(v27)
+b6(v28: Ptr):
+  v29 = const true
   site.set s2
-  v34 = call f1(v33)
-  call.runtime puts_array(v34)
-  v35 = const false
+  v30 = call f1(v29)
+  call.runtime puts_array(v30)
+  v31 = const false
   site.set s3
-  v36 = call f1(v35)
-  v37 = array.len v36
-  v38 = box.int v37 fixnum
-  call.runtime puts_int_tagged(v38)
-  v39 = const true
+  v32 = call f1(v31)
+  v33 = array.len v32
+  v34 = box.int v33 fixnum
+  call.runtime puts_int_tagged(v34)
+  v35 = const true
   site.set s4
-  v40 = call f2(v39)
-  call.runtime puts_array(v40)
-  v41 = const false
+  v36 = call f2(v35)
+  call.runtime puts_array(v36)
+  v37 = const false
   site.set s5
-  v42 = call f2(v41)
-  call.runtime puts_array(v42)
-  v43 = array.len v13
+  v38 = call f2(v37)
+  call.runtime puts_array(v38)
+  v39 = array.len v13
+  v40 = box.int v39 fixnum
+  call.runtime puts_int_tagged(v40)
+  call.runtime puts_array(v28)
+  v41 = const true
+  site.set s6
+  v42 = call f3(v41)
+  v43 = array.len v42
   v44 = box.int v43 fixnum
   call.runtime puts_int_tagged(v44)
-  call.runtime puts_array(v32)
-  v45 = const true
-  site.set s6
-  v46 = call f3(v45)
-  v47 = array.len v46
-  v48 = box.int v47 fixnum
-  call.runtime puts_int_tagged(v48)
-  v49 = const false
+  v45 = const false
   site.set s7
-  v50 = call f3(v49)
-  call.runtime puts_array(v50)
+  v46 = call f3(v45)
+  call.runtime puts_array(v46)
   ret
 s0: tests/programs/array_hints.rb:22 <main>
 s1: tests/programs/array_hints.rb:23 <main>

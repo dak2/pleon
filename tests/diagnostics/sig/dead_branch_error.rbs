@@ -1,0 +1,5 @@
+class DeadError
+  @m: nil
+  def initialize: () -> void
+  def run: () -> void
+end
