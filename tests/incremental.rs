@@ -249,6 +249,40 @@ fn a_new_in_another_unit_that_widens_an_ivar_rebuilds_its_class() {
 }
 
 #[test]
+fn an_edit_that_needs_ivar_narrowing_rebuilds_other_units() {
+    let p = Project::new("narrow", false);
+    for f in ["a.rb", "b.rb"] {
+        std::fs::remove_file(p.dir.join(f)).unwrap();
+    }
+    p.write(
+        "sig/app.rbs",
+        "class Opt\n  @x: Integer?\n  def initialize: (Integer? x) -> void\n  \
+         def peek: () -> Integer?\nend\n\n\
+         class Mask\n  @m: Integer?\n  def initialize: (Integer? m) -> void\n  \
+         def low: () -> Integer?\nend\n",
+    );
+    p.write(
+        "lib.rb",
+        "class Opt\n  def initialize(x)\n    @x = x\n  end\n\n  def peek\n    \
+         if @x\n      y = @x\n      return y\n    end\n    nil\n  end\nend\n",
+    );
+    p.write(
+        "main.rb",
+        "require_relative \"lib\"\n\nclass Mask\n  def initialize(m)\n    @m = m\n  end\n\n  \
+         def low\n    nil\n  end\nend\n\np Opt.new(3).peek\np Mask.new(3).low\n",
+    );
+    p.build();
+    assert_eq!(p.run(), "3\nnil\n");
+    p.edit(
+        "main.rb",
+        "    nil\n",
+        "    if @m\n      return @m & 1\n    end\n    nil\n",
+    );
+    assert_eq!(p.build(), ["lib.rb", "main.rb"]);
+    p.assert_matches_clean_build("3\n1\n");
+}
+
+#[test]
 fn a_late_ivar_read_through_a_superclass_in_another_unit_raises() {
     let p = Project::new("late", false);
     for f in ["a.rb", "b.rb"] {

@@ -1,0 +1,17 @@
+class Object
+  def raising_nothing: () -> nil
+  def raising_and_right: (Integer? x) -> void
+  def raising_or_right: (Integer? x) -> void
+  def raising_guard: (Integer? x) -> void
+  def raising_ternary: (Integer? x) -> void
+  def raising_argument: (Integer? x) -> void
+  def raising_in_block: (Integer? x) -> void
+  def raising_loop_condition: (Integer? x) -> void
+  def raising_loop_exit: (Integer? x) -> void
+  def raising_type_test: (Integer? x) -> void
+  def raising_when_values: (Integer? x) -> void
+  def raising_when_subject: (Integer? x) -> void
+  def raising_pattern_guard: (Integer? x) -> void
+  def raising_pattern_guard_state: (Integer? x) -> void
+  def raising_element_or_write: (Integer? x) -> void
+end

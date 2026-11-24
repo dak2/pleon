@@ -1,0 +1,60 @@
+class LoopBox
+  @v: Integer
+  attr_accessor v: Integer
+  def initialize: () -> void
+  def zap: () -> Integer
+end
+
+class LoopOsc
+  @len: Integer?
+  @other: Integer
+  attr_accessor len: Integer?
+  def initialize: () -> void
+  def called_later: (Integer n) -> void
+  def called_in_condition: () -> void
+  def written_later: (Integer n) -> void
+  def target_later: (Integer n) -> void
+  def or_written_later: (Integer n) -> void
+  def after_inner_loop: (Integer n) -> void
+  def trailing: (Integer n) -> void
+  def after_until: (Integer n) -> void
+  def attribute_written: (Integer n) -> void
+  def proc_called: (Integer n) -> void
+  def symbol_passed: (Integer n) -> void
+  def called_in_block: (Integer n) -> void
+  def yielded: (Integer n) { () -> void } -> void
+  def generic: [T] (T x) -> T
+  def clear: () -> Integer
+end
+
+class LoopSkip
+  @len: Integer?
+  attr_accessor len: Integer?
+  def initialize: () -> void
+  def after: (Integer n) -> void
+  def predicate: (Integer n) -> void
+  def nested: (Integer n) -> void
+  def read_after_inner: (Integer n) -> void
+  def quiet_inner: (Integer n) -> void
+  def quiet_then_calling_inner: (Integer n) -> void
+  def block_called: (Integer n) -> void
+  def loop_in_block: (Integer n) -> void
+  def trailing: (Integer n) -> void
+  def trailing_predicate: (Integer n) -> void
+  def broken: (Integer n) -> void
+  def attribute: (Integer n) -> void
+  def proc_called: (Integer n) -> void
+  def symbol_passed: (Integer n) -> void
+  def yielded: (Integer n) { () -> void } -> void
+  def generic: [T] (T x) -> T
+  def clear: () -> Integer
+end
+
+class LoopTag
+  @tag: (Integer | String)?
+  def initialize: () -> void
+  def retested: (Integer n) -> void
+  def exited: () -> void
+  def compared: () -> void
+  def retag: () -> void
+end

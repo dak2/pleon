@@ -1,0 +1,46 @@
+$osc: PathOsc
+
+interface _Clear
+  def clear: () -> Integer
+end
+
+class PathBase
+  def hit: () -> Integer?
+  def zap: () -> Integer
+end
+
+class PathKiller
+  def initialize: () -> void
+end
+
+class PathOsc < PathBase
+  @len: Integer?
+  @fiber: Fiber[Integer]
+  attr_accessor len: Integer?
+  def initialize: () -> void
+  def yielding: () { () -> void } -> Integer?
+  def hit: () -> Integer?
+  def proc_call: () -> Integer?
+  def proc_paren: () -> Integer?
+  def proc_index: () -> Integer?
+  def method_object: () -> Integer?
+  def fiber_resume: () -> Integer?
+  def fiber_yield: () -> Integer?
+  def sent: () -> Integer?
+  def keyword_order: () -> Integer?
+  def pair: (a: Integer, b: Integer) -> Integer
+  def writer: () -> Integer?
+  def aliased: () -> Integer?
+  def multiple: () -> Integer?
+  def global: () -> Integer?
+  def interface: () -> Integer?
+  def rescued: () -> Integer?
+  def ensured: () -> Integer?
+  def retried: () -> void
+  def until_loop: (Integer n) -> void
+  def begin_while: (Integer n) -> void
+  def elsif_branch: (bool c) -> Integer?
+  def unless_return: () -> Integer
+  def merged: (bool c) -> Integer?
+  def clear: () -> Integer
+end

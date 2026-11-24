@@ -1,0 +1,20 @@
+class BlockV
+  @o: BlockOsc
+  def initialize: (BlockOsc o) -> void
+  def zap: () -> Integer
+end
+
+class BlockOsc
+  @len: Integer?
+  def initialize: () -> void
+  def returned: () -> Integer
+  def builtin_given_object: () -> Integer?
+  def proc_pass: () -> Integer?
+  def proc_times: () -> Integer?
+  def symbol_each: () -> Integer?
+  def symbol_map: () -> Integer?
+  def called_in_block: () -> Integer?
+  def written_in_block: () -> Integer?
+  def twice: () { () -> Integer } -> Integer
+  def clear: () -> Integer
+end

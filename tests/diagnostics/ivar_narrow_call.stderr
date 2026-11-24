@@ -1,0 +1,2 @@
+tests/diagnostics/ivar_narrow_call.rb:9:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_call.rb:16:9: error: undefined method `&` for Integer?

@@ -1,0 +1,13 @@
+class DeclValue
+  @x: Integer?
+  def initialize: (Integer? x) -> void
+  def retest: () -> Integer
+  def nil_compare: () -> bool
+  def fallback: () -> Integer
+  def written_condition: () -> Integer
+  def pushed: () -> void
+  def stored: () -> void
+  def swapped: () -> void
+  def member: () -> bool
+  def matched: () -> String
+end
