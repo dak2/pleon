@@ -23,4 +23,6 @@ class Object
   def __array_slice: [E] (Array[E] a, Integer start, Integer len) -> Array[E]?
   def __array_slice!: [E] (Array[E] a, Integer start, Integer len) -> Array[E]?
   def __array_splice: [E] (Array[E] a, Integer start, Integer len, Array[E] b) -> Array[E]
+  def __array_sort: [E] (Array[E] a) -> Array[E]
+  def __array_transpose: [E] (Array[Array[E]] a) -> Array[Array[E]]
 end

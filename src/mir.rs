@@ -151,6 +151,9 @@ pub enum RuntimeFn {
     ClockId,
     FloatRound,
     ArraySortBy,
+    ArrayPackBytes,
+    ArrayTranspose,
+    HashDup,
     StrLit,
     StrDup,
     StrB,
@@ -217,7 +220,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 152;
+    pub const COUNT: usize = 155;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -343,6 +346,9 @@ impl RuntimeFn {
             RuntimeFn::ClockId => "pleon_rt_clock_id",
             RuntimeFn::FloatRound => "pleon_rt_float_round",
             RuntimeFn::ArraySortBy => "pleon_rt_array_sort_by",
+            RuntimeFn::ArrayPackBytes => "pleon_rt_array_pack_bytes",
+            RuntimeFn::ArrayTranspose => "pleon_rt_array_transpose",
+            RuntimeFn::HashDup => "pleon_rt_hash_dup",
             RuntimeFn::StrLit => "pleon_rt_str_lit",
             RuntimeFn::StrDup => "pleon_rt_str_dup",
             RuntimeFn::StrB => "pleon_rt_str_b",
@@ -397,7 +403,10 @@ impl RuntimeFn {
             RuntimeFn::ClockGettime => sig(&[I64], Some(F64)).site(),
             RuntimeFn::ClockId => sig(&[I64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::FloatRound => sig(&[F64, I64], Some(F64)).effects(Effects::Pure),
-            RuntimeFn::ArraySortBy => sig(&[Ptr, Ptr], Some(Ptr)),
+            RuntimeFn::ArraySortBy => sig(&[Ptr, Ptr], Some(Ptr)).site(),
+            RuntimeFn::ArrayPackBytes => sig(&[Ptr], Some(Ptr)).site(),
+            RuntimeFn::ArrayTranspose => sig(&[Ptr, I64], Some(Ptr)).site(),
+            RuntimeFn::HashDup => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::StrLit
             | RuntimeFn::StrDup
             | RuntimeFn::StrB
@@ -655,6 +664,9 @@ impl RuntimeFn {
                 | RuntimeFn::ArraySlice
                 | RuntimeFn::ArrayTimes
                 | RuntimeFn::ArraySortBy
+                | RuntimeFn::ArrayPackBytes
+                | RuntimeFn::ArrayTranspose
+                | RuntimeFn::HashDup
                 | RuntimeFn::InspectObj
                 | RuntimeFn::InspectTagged
                 | RuntimeFn::InspectRest
@@ -736,6 +748,7 @@ impl RuntimeFn {
             RuntimeFn::IoWrite => &[0, 1],
             RuntimeFn::FileDelete | RuntimeFn::IoGets | RuntimeFn::IoClose => &[0],
             RuntimeFn::ArraySortBy => &[0, 1],
+            RuntimeFn::ArrayPackBytes | RuntimeFn::ArrayTranspose | RuntimeFn::HashDup => &[0],
             RuntimeFn::ArraySplice => &[0, 3],
             RuntimeFn::ArrayRotate | RuntimeFn::ArrayFillFirst | RuntimeFn::ArrayTimes => &[0],
             RuntimeFn::RaiseKind => &[1],
@@ -6729,6 +6742,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let labels: &[&str] = match (method, range) {
             (MethodId::INTEGER_TIMES, _) => &["Integer#times"],
             (MethodId::INTEGER_UPTO, _) => &["Integer#upto"],
+            (MethodId::INTEGER_STEP, _) => &["Numeric#step"],
             (MethodId::ARRAY_EACH, _) => &["Array#each"],
             (MethodId::ARRAY_EACH_WITH_INDEX, _) => &["Array#each", "Enumerable#each_with_index"],
             (MethodId::ARRAY_MAP, false) => &["Array#map"],
@@ -8268,6 +8282,55 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let v = self.widen_ret(Some(recv), ret, node);
             return self.close_sink(v, repr);
         }
+        if method == MethodId::INTEGER_STEP {
+            let (end, step) = (operands[1], operands[2]);
+            let zero = self.tagged_int(0);
+            let is_zero = self.promote_integer(Promote::Cmp(CmpOp::Eq), &[step, zero]);
+            let (t, e) = self.split(is_zero);
+            self.cur = t;
+            self.f.cold.insert(t);
+            let why = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+            let note = self.args_note(node);
+            let site = self.raise_site(note);
+            let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+            self.push(Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::StepError,
+                args: smallvec![why, site],
+            });
+            self.push(Inst::Unreachable);
+            self.cur = e;
+            // Not a select when the sign is known: ranges prove the counter a
+            // fixnum only through a plain compare with `end`.
+            let towards = match self.fixnum_consts.get(&step) {
+                Some(&n) if n > 0 => Ok(CmpOp::Le),
+                Some(_) => Ok(CmpOp::Ge),
+                None => Err(self.promote_integer(Promote::Cmp(CmpOp::Gt), &[step, zero])),
+            };
+            self.tagged_loop(
+                &Assigned::of(block, self.blk()),
+                recv,
+                Some(step),
+                |cx, v| match towards {
+                    Ok(cmp) => cx.promote_integer(Promote::Cmp(cmp), &[v, end]),
+                    Err(up) => {
+                        let le = cx.promote_integer(Promote::Cmp(CmpOp::Le), &[v, end]);
+                        let ge = cx.promote_integer(Promote::Cmp(CmpOp::Ge), &[v, end]);
+                        cx.value(Repr::I8, |dst| Inst::Select {
+                            dst,
+                            cond: up,
+                            a: le,
+                            b: ge,
+                        })
+                    }
+                },
+                |cx, v| {
+                    cx.run_block(block, &[Some(v)], None, sink, &scope);
+                },
+            );
+            let v = self.widen_ret(Some(recv), ret, node);
+            return self.close_sink(v, repr);
+        }
         if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
             let (start, end, cmp) = if method == MethodId::INTEGER_TIMES {
                 (self.tagged_int(0), recv, CmpOp::Lt)
@@ -8281,32 +8344,6 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 |cx, v| cx.promote_integer(Promote::Cmp(cmp), &[v, end]),
                 |cx, v| {
                     cx.run_block(block, &[Some(v)], None, sink, &scope);
-                },
-            );
-            let v = self.widen_ret(Some(recv), ret, node);
-            return self.close_sink(v, repr);
-        }
-        if matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO) {
-            let (start, end, op, last) = if method == MethodId::INTEGER_TIMES {
-                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-                (zero, recv, CmpOp::Lt, None)
-            } else {
-                (recv, operands[1], CmpOp::Le, Some(operands[1]))
-            };
-            self.counted_loop(
-                &Assigned::of(block, self.blk()),
-                start,
-                last,
-                |cx, i| {
-                    cx.value(Repr::I8, |dst| Inst::ICmp {
-                        dst,
-                        op,
-                        a: i,
-                        b: end,
-                    })
-                },
-                |cx, i| {
-                    cx.run_block(block, &[Some(i)], None, sink, &scope);
                 },
             );
             let v = self.widen_ret(Some(recv), ret, node);
@@ -8865,9 +8902,45 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let Ty::Hash(kv) = self.ty(&call_receiver(node)) else {
             unreachable!("checked Hash receiver")
         };
+        if method == MethodId::HASH_MERGE {
+            return Some(self.hash_merge(node, (&kv.0, &kv.1), operands));
+        }
         let out = self.ty(node);
         let nil = self.table.nil_uses.get(&NodeId::of(node));
         self.hash_op(kv, out, method, overload, operands, nil)
+    }
+
+    fn hash_merge(&mut self, node: &Node<'pr>, (k, v): (&Ty, &Ty), operands: &[Value]) -> Value {
+        let call = node.as_call_node().expect("`merge` is a call");
+        let first = (call.arguments()).and_then(|a| a.arguments().iter().next());
+        let keywords = first.and_then(|a| a.as_keyword_hash_node());
+        let hash = operands[0];
+        let extra = match &keywords {
+            Some(kw) => {
+                let val = kw.elements().len() as i64;
+                self.value(Repr::I64, |dst| Inst::ConstInt { dst, val })
+            }
+            None => self.value(Repr::I64, |dst| Inst::HashLen {
+                dst,
+                hash: operands[1],
+            }),
+        };
+        let out = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::HashDup,
+            args: smallvec![hash, extra],
+        });
+        let Some(kw) = keywords else {
+            self.hash_copy(out, operands[1], (k, v));
+            return out;
+        };
+        // A symbol key has no effects, so it may run after the values.
+        for (element, &val) in kw.elements().iter().zip(&operands[1..]) {
+            let key = element.as_assoc_node().expect("validated keyword").key();
+            let key = self.expr(&key).expect("a symbol key");
+            self.hash_store(out, (k, v), key, val);
+        }
+        out
     }
 
     fn hash_find(&mut self, k: &Ty, hash: Value, key: Value) -> (Value, Value, Value, RuntimeFn) {
@@ -8890,6 +8963,43 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             b: zero,
         });
         (index, found, key, error)
+    }
+
+    // Not in place: `merge` leaves both operands as they were.
+    fn hash_copy(&mut self, dst: Value, src: Value, (k, v): (&Ty, &Ty)) {
+        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+        self.counted_loop(
+            &Assigned(FxHashSet::default(), false, None),
+            zero,
+            None,
+            |cx, i| {
+                let len = cx.value(Repr::I64, |d| Inst::HashLen { dst: d, hash: src });
+                cx.value(Repr::I8, |d| Inst::ICmp {
+                    dst: d,
+                    op: CmpOp::Lt,
+                    a: i,
+                    b: len,
+                })
+            },
+            |cx, i| {
+                let entry = cx.value(Repr::Raw, |d| Inst::HashEntry {
+                    dst: d,
+                    hash: src,
+                    index: i,
+                });
+                let key = cx.slot_value(k, |d| Inst::EntryGet {
+                    dst: d,
+                    entry,
+                    word: 0,
+                });
+                let val = cx.slot_value(v, |d| Inst::EntryGet {
+                    dst: d,
+                    entry,
+                    word: 1,
+                });
+                cx.hash_store(dst, (k, v), key, val);
+            },
+        );
     }
 
     fn hash_value_at(&mut self, hash: Value, index: Value, v: &Ty) -> Value {
@@ -10258,7 +10368,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             | MethodId::HASH_EMPTY
             | MethodId::HASH_DELETE
             | MethodId::HASH_KEYS
-            | MethodId::HASH_VALUES => return self.hash_call(node, method, overload, operands),
+            | MethodId::HASH_VALUES
+            | MethodId::HASH_MERGE => return self.hash_call(node, method, overload, operands),
             MethodId::KERNEL_INTEGER if overload == check::INTEGER_OF_INT => {
                 return Some(operands[0]);
             }
@@ -10681,11 +10792,40 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args,
                 }));
             }
+            MethodId::ARRAY_PACK_BYTES => {
+                // Not the format: the checker takes only the byte formats.
+                let args = self.sited(smallvec![operands[0]]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArrayPackBytes,
+                    args,
+                }));
+            }
+            MethodId::ARRAY_TRANSPOSE_RAW => {
+                let Ty::Array(row) = self.ty(node) else {
+                    unreachable!("checked Array primitive")
+                };
+                let Ty::Array(elem) = &**row else {
+                    unreachable!("checked Array of Arrays")
+                };
+                let kind = elem.array_elem_kind().expect("checked storable");
+                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: i64::from(kind),
+                });
+                let args = self.sited(smallvec![operands[0], kind]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ArrayTranspose,
+                    args,
+                }));
+            }
             MethodId::ARRAY_SORT_BY => {
+                let args = self.sited(smallvec![operands[0], operands[1]]);
                 return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func: RuntimeFn::ArraySortBy,
-                    args: smallvec![operands[0], operands[1]],
+                    args,
                 }));
             }
             MethodId::FLOAT_ROUND_DIGITS => {
@@ -15036,6 +15176,9 @@ pub mod tests {
         RuntimeFn::ClockId,
         RuntimeFn::FloatRound,
         RuntimeFn::ArraySortBy,
+        RuntimeFn::ArrayPackBytes,
+        RuntimeFn::ArrayTranspose,
+        RuntimeFn::HashDup,
         RuntimeFn::StrLit,
         RuntimeFn::StrDup,
         RuntimeFn::StrB,

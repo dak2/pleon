@@ -167,7 +167,11 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
     unsafe {
         let flags = (*h).header.flags;
         let (key, elem) = ((flags >> KEY_SHIFT) & 0xff, (flags >> ELEM_SHIFT) & 0xff);
-        let entries = core::slice::from_raw_parts((*h).entries, 2 * (*h).len as usize);
+        // Not sliced when empty: `entries` is null until something is reserved.
+        let entries: &[u64] = match (*h).len as usize {
+            0 => &[],
+            len => core::slice::from_raw_parts((*h).entries, 2 * len),
+        };
         out.push(b'{');
         let pairs = entries.chunks_exact(2).filter(|p| !skip.contains(&p[0]));
         for (i, pair) in pairs.enumerate() {
@@ -393,5 +397,18 @@ mod tests {
         }
         assert_eq!(sym("foo bar"), r#":"foo bar""#);
         assert_eq!(sym("9a"), r#":"9a""#);
+    }
+
+    #[test]
+    fn empty_hashes_without_entries_inspect() {
+        let empty = crate::hash::pleon_rt_hash_new(0, 0);
+        // SAFETY: both hashes are live.
+        unsafe {
+            for h in [empty, crate::hash::pleon_rt_hash_dup(empty, 0)] {
+                let mut out = Vec::new();
+                hash(&mut out, h);
+                assert_eq!(out, b"{}");
+            }
+        }
     }
 }
