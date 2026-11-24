@@ -1109,6 +1109,7 @@ pub struct TypeTable {
     pub detailed: FxHashSet<NodeId>,
     pub nil_uses: FxHashMap<NodeId, (usize, Cow<'static, str>)>,
     pub nil_checks: FxHashMap<NodeId, (Ty, (usize, Cow<'static, str>))>,
+    pub fact_writes: FxHashSet<NodeId>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
@@ -1623,6 +1624,7 @@ struct Locals {
     // Whether a lambda assigns each local.
     shared: Vec<bool>,
     defined: Vec<bool>,
+    writes: Vec<(usize, NodeId)>,
     // The type a local holds here when narrower than declared.
     narrow: Narrow,
 }
@@ -9243,8 +9245,18 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    // Not left unassigned for a fact without nil: a local never assigned
+    // reads as nil, so `a && (x = v)` holding means `x` was assigned.
     fn apply(&mut self, facts: &Facts) {
         for (i, ty) in facts {
+            if !ty.has_nil() && !self.locals.defined.get(*i).copied().unwrap_or(false) {
+                if self.locals.defined.len() <= *i {
+                    self.locals.defined.resize(*i + 1, false);
+                }
+                self.locals.defined[*i] = true;
+                let writes = self.locals.writes.iter().filter(|(j, _)| j == i);
+                (self.checked.table.fact_writes).extend(writes.map(|&(_, id)| id));
+            }
             self.narrow(*i, Some(ty.clone()));
         }
     }
@@ -9362,6 +9374,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.locals.defined.resize(i + 1, false);
         }
         self.locals.defined[i] = true;
+        self.locals.writes.push((i, NodeId::of(node)));
         self.narrow(i, None);
         let ty = ty?;
         match &self.locals.types[i] {
@@ -10932,9 +10945,15 @@ impl<'a, 'u> Checker<'a, 'u> {
         if escapes {
             self.restore(entry);
         }
+        // Not marking a local assigned here: MIR carries out of this loop
+        // only the locals assigned before it.
         if let (Some((t, e)), Some(j)) = (&facts, &jumps) {
             if j.breaks.is_empty() {
-                self.apply(if until { t } else { e });
+                for (i, ty) in if until { t } else { e } {
+                    if self.locals.defined.get(*i) == Some(&true) {
+                        self.narrow(*i, Some(ty.clone()));
+                    }
+                }
             }
         }
         facts.map(|_| Ty::Nil)
