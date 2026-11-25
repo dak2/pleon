@@ -211,6 +211,9 @@ impl MethodId {
     pub const ARRAY_SPLICE_RAW: MethodId = MethodId(173);
     pub const ARRAY_TIMES_RAW: MethodId = MethodId(174);
     pub const ARRAY_CAPACITY_RAW: MethodId = MethodId(175);
+    pub const FIBER_NEW: MethodId = MethodId(176);
+    pub const FIBER_RESUME: MethodId = MethodId(177);
+    pub const FIBER_YIELD: MethodId = MethodId(178);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1301,6 +1304,7 @@ pub fn collect<'a, 'u>(
         init_summaries: FxHashMap::default(),
         in_top_lambda: false,
         in_body: false,
+        env_fibers: std::cell::OnceCell::new(),
         defs: FxHashMap::default(),
         classes: FxHashMap::default(),
         class_items: Vec::new(),
@@ -1645,6 +1649,9 @@ struct Checker<'a, 'u> {
     init_summaries: FxHashMap<(ClassId, ClassId, Rc<str>), Option<Rc<init::InitSummary>>>,
     in_top_lambda: bool,
     in_body: bool,
+    // Not recomputed per call site: the Env is fixed while checking, and the
+    // walk covers every declaration in it.
+    env_fibers: std::cell::OnceCell<Vec<Ty>>,
     defs: FxHashMap<Box<str>, SmallVec<[DefEntry; 1]>>,
     classes: FxHashMap<ClassId, (usize, u32)>,
     class_items: Vec<(ClassId, u32)>,
@@ -1981,6 +1988,9 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::NIL_P
         | M::IS_A
         | M::PROC_CALL
+        | M::FIBER_NEW
+        | M::FIBER_RESUME
+        | M::FIBER_YIELD
         | M::OBJECT_CLASS => Promote::Pass,
         _ => return None,
     })
@@ -4079,6 +4089,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.raise_(node, &args)?
             } else if let Some(exit) = front::exit_call(&call) {
                 self.exit_(node, exit, &args)?
+            } else if let Some(fiber_method) = front::fiber_call(&call) {
+                self.fiber_call(node, fiber_method, &call, &args, want)?
             } else if let Some(file_method) = front::file_call(&call) {
                 let block = front::block_pass(&call, self.block_param);
                 self.file_call(node, file_method, &args, block.as_ref(), used)?
@@ -4338,6 +4350,117 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         record(&mut self.checked.table.calls, node, resolution);
         Some(ty)
+    }
+
+    // Not a Y per fiber: `Fiber.yield` cannot tell which fiber it runs in,
+    // so every fiber in the program yields the one type it checks against.
+    fn fiber_call(
+        &mut self,
+        node: &Node<'_>,
+        name: &str,
+        call: &ruby_prism::CallNode<'_>,
+        args: &[Node<'_>],
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let env = self.env;
+        let mut yields = self
+            .env_fibers
+            .get_or_init(|| {
+                let mut v = Vec::new();
+                env.each_ty(|t| collect_fibers(t, &mut v));
+                v
+            })
+            .clone();
+        let wanted = want.and_then(|w| {
+            (w.members().iter()).find_map(|m| match m {
+                Ty::Fiber(y) => Some((**y).clone()),
+                _ => None,
+            })
+        });
+        // `want` is the context's guess, not a declaration: a `Fiber.yield`
+        // that took its type from it could disagree with the fiber's own.
+        if let Some(w) = wanted
+            .as_ref()
+            .filter(|w| name == "new" && !yields.contains(w))
+        {
+            yields.push(w.clone());
+        }
+        if let [a, b, ..] = &yields[..] {
+            let msg = format!(
+                "fibers yield both {} and {}, but `Fiber.yield` needs one type for all of them",
+                self.env.ruby_name(a),
+                self.env.ruby_name(b)
+            );
+            return self.error(node, msg);
+        }
+        match name {
+            "new" => {
+                if !args.is_empty() {
+                    return self.error(node, "`Fiber.new` takes no arguments yet");
+                }
+                let Some(b) = call.block().and_then(|b| b.as_block_node()) else {
+                    return self.error(node, "`Fiber.new` needs a block");
+                };
+                let Some(y) = wanted else {
+                    let msg = "cannot infer what this fiber yields; declare it, as in `@fiber: Fiber[Integer?]`";
+                    return self.error(node, msg);
+                };
+                let params = front::block_params(&b);
+                if !params.is_empty() {
+                    return self.error(
+                        &b.as_node(),
+                        "the block of `Fiber.new` takes no parameters yet",
+                    );
+                }
+                let sig = Ty::Proc(Arc::new(FnSig {
+                    params: Vec::new(),
+                    ret: y.clone(),
+                }));
+                let at = b.as_node();
+                self.closure_literal(&at, &params, b.body(), b.locals(), Some(&sig), true)?;
+                let fiber = Ty::Fiber(Box::new(y));
+                let resolution = Resolution {
+                    method: MethodId::FIBER_NEW,
+                    overload: 0,
+                    sig: self.sigs.get_all(&[], &fiber),
+                    arms: None,
+                };
+                record(&mut self.checked.table.calls, node, resolution);
+                Some(fiber)
+            }
+            _ => {
+                if call.block().is_some() {
+                    return self.error(node, "`Fiber.yield` does not take a block");
+                }
+                let Some(y) = yields.pop() else {
+                    let msg = "`Fiber.yield` needs the type fibers yield; declare one, as in `@fiber: Fiber[Integer?]`";
+                    return self.error(node, msg);
+                };
+                if args.len() > 1 {
+                    return self.error(node, "`Fiber.yield` takes at most one value yet");
+                }
+                let arg_tys = self.arg_types(args);
+                if args.is_empty() && !self.env.fits(&Ty::Nil, &y) {
+                    let msg = format!(
+                        "`Fiber.yield` without a value yields nil, but fibers yield {}",
+                        self.env.ruby_name(&y)
+                    );
+                    return self.error(node, msg);
+                }
+                let params = if args.is_empty() { vec![] } else { vec![y] };
+                if !self.args(node, "Fiber.yield", args, arg_tys, &params) {
+                    return None;
+                }
+                let resolution = Resolution {
+                    method: MethodId::FIBER_YIELD,
+                    overload: 0,
+                    sig: self.sigs.get_all(&params, &Ty::Nil),
+                    arms: None,
+                };
+                record(&mut self.checked.table.calls, node, resolution);
+                Some(Ty::Nil)
+            }
+        }
     }
 
     fn class_builtin(
@@ -6006,6 +6129,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             (method, 0, Arc::new(FnSig { params, ret }))
         } else if let (Some(Ty::Proc(sig)), "call" | "[]" | "===") = (&site.receiver, name) {
             (MethodId::PROC_CALL, 0, Arc::clone(sig))
+        } else if let Some(Ty::Fiber(y)) = &site.receiver {
+            if name != "resume" {
+                return self.error(node, format!("`Fiber#{name}` is not supported yet"));
+            }
+            (MethodId::FIBER_RESUME, 0, self.sigs.get_all(&[], y))
         } else if let Some(Ty::Array(elem)) = &site.receiver {
             let opt;
             let mut set_sig = None;
@@ -10816,9 +10944,10 @@ impl<'pr> Visit<'pr> for Captures {
             self.use_self();
         }
         if let Some(b) = node.block().and_then(|b| b.as_block_node())
-            && node.receiver().is_none()
-            && self.classes == 0
-            && self.closure_names.contains(node.name().as_slice())
+            && (node.receiver().is_none()
+                && self.classes == 0
+                && self.closure_names.contains(node.name().as_slice())
+                || front::fiber_call(node) == Some("new"))
         {
             self.closure_blocks.insert(NodeId::of(&b.as_node()));
         }
@@ -11139,7 +11268,9 @@ fn unrecord_literal(table: &mut TypeTable, node: &Node<'_>) {
 }
 
 fn needs_want(node: &Node<'_>) -> bool {
-    is_empty_array(node) || node.as_lambda_node().is_some()
+    is_empty_array(node)
+        || node.as_lambda_node().is_some()
+        || (node.as_call_node()).is_some_and(|c| front::fiber_call(&c) == Some("new"))
 }
 
 // Not objects: Ruby prints them through `to_s`, which user classes may override.
@@ -11704,6 +11835,20 @@ mod tests {
     }
 
     #[test]
+    fn fibers_must_all_yield_one_type() {
+        let rbs = "class Object\n  def fa: () -> Fiber[Integer?]\n  def fb: () -> Fiber[Integer | bool]\nend\n";
+        let (env, diags) = types::load_env(&[("s.rbs".into(), rbs.into())]);
+        assert!(diags.is_empty(), "{diags:?}");
+        let src = "def fa\n  Fiber.new { 1 }\nend\n\ndef fb\n  Fiber.new { true }\nend\n\nFiber.yield 1\n";
+        let unit = front::parse("a.rb", src.as_bytes()).unwrap();
+        let errs = check_unit(&unit, &env).expect_err("two yield types");
+        assert_eq!(errs.len(), 3, "{errs:?}");
+        for e in &errs {
+            assert!(e.to_string().contains("fibers yield both"), "{e}");
+        }
+    }
+
+    #[test]
     fn every_expression_has_a_type_and_every_call_a_resolution() {
         let (r, exprs, calls) = checked("puts 1 + 2 * 3\n(4 - 5) * -6\nputs((7))\n");
         assert_eq!(r.table.node_types.len(), exprs);
@@ -12134,4 +12279,28 @@ pub fn fixnum_ivars(env: &Env, units: &[(&SourceUnit<'_>, &Checked)]) -> FixnumI
         }
     }
     out
+}
+
+fn collect_fibers(t: &Ty, out: &mut Vec<Ty>) {
+    match t {
+        Ty::Fiber(y) => {
+            if !out.contains(y) {
+                out.push((**y).clone());
+            }
+            collect_fibers(y, out);
+        }
+        Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) | Ty::Tuple(args) => {
+            args.iter().for_each(|a| collect_fibers(a, out));
+        }
+        Ty::Array(e) | Ty::Range(e) => collect_fibers(e, out),
+        Ty::Hash(kv) => {
+            collect_fibers(&kv.0, out);
+            collect_fibers(&kv.1, out);
+        }
+        Ty::Proc(sig) => {
+            sig.params.iter().for_each(|p| collect_fibers(p, out));
+            collect_fibers(&sig.ret, out);
+        }
+        _ => {}
+    }
 }

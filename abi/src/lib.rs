@@ -23,12 +23,16 @@ pub const RANGE_SIZE: u32 = 40;
 // pointer, then `self` when it uses it, then its captured cells; a cell is an
 // object of one slot that holds a local the closure shares with its scope.
 pub const CLASS_PROC: u32 = 7;
+pub const CLOSURE_FN: u32 = 16;
 pub const CLASS_CELL: u32 = 8;
 // Not an Array: one word per element after the header, and the class
 // descriptor lists, after the pointer slots, each element's kind.
 pub const CLASS_TUPLE: u32 = 9;
 // Not every Float: one in the flonum range lives in its tagged word.
 pub const CLASS_FLOAT: u32 = 10;
+// Not an object with ivars: the runtime keeps the fiber's stack and saved
+// registers in its own layout.
+pub const CLASS_FIBER: u32 = 11;
 pub const FIRST_USER_CLASS: u32 = 16;
 
 pub const FLAG_STATIC: u32 = 1;
@@ -251,7 +255,7 @@ pub use exc::{EXC_KINDS, ExcKind};
 pub const IO_STATE_OFFSET: u32 = 16;
 
 pub mod exc {
-    pub const EXC_KINDS: [&str; 20] = [
+    pub const EXC_KINDS: [&str; 21] = [
         "RangeError",
         "ZeroDivisionError",
         "IndexError",
@@ -272,6 +276,7 @@ pub mod exc {
         "Errno::ENOENT",
         "Errno::EACCES",
         "Errno::EISDIR",
+        "FiberError",
     ];
     pub const KIND_RANGE: usize = 0;
     pub const KIND_ZERO_DIVISION: usize = 1;
@@ -293,6 +298,7 @@ pub mod exc {
     pub const KIND_ENOENT: usize = 17;
     pub const KIND_EACCES: usize = 18;
     pub const KIND_EISDIR: usize = 19;
+    pub const KIND_FIBER: usize = 20;
 
     pub const MESSAGE_OFFSET: u32 = 16;
     pub const BACKTRACE_OFFSET: u32 = 24;

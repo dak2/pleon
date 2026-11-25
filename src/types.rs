@@ -52,6 +52,8 @@ pub enum Ty {
     Union(Box<[Ty]>),
     Interface(InterfaceId, Box<[Ty]>),
     Proc(Arc<FnSig>),
+    // Not a Proc: what the fiber yields or its block gives, as one tagged word.
+    Fiber(Box<Ty>),
     // A class object: `C` or a subclass, as its run-time class ID.
     Class(ClassId),
     Var(TyVarId),
@@ -322,6 +324,27 @@ pub struct Env {
 }
 
 impl Env {
+    pub fn each_ty(&self, mut f: impl FnMut(&Ty)) {
+        let mut method = |m: &MethodDecl| {
+            m.sig.params.iter().for_each(&mut f);
+            f(&m.sig.ret);
+            if let Some(b) = &m.block {
+                b.sig.params.iter().for_each(&mut f);
+                f(&b.sig.ret);
+            }
+        };
+        for class in &self.classes {
+            class.methods.values().for_each(&mut method);
+        }
+        self.object_methods.values().for_each(&mut method);
+        for class in &self.classes {
+            class.ivars.iter().for_each(|i| f(&i.ty));
+        }
+        self.globals.values().for_each(|(d, _)| f(d));
+        self.constants.values().for_each(&mut f);
+        self.aliases.values().for_each(&mut f);
+    }
+
     pub fn class(&self, id: ClassId) -> &ClassDecl {
         &self.classes[id.0 as usize]
     }
@@ -581,6 +604,7 @@ impl Env {
             Ty::Array(elem) => format!("Array[{}]", self.ruby_name(elem)),
             Ty::Hash(kv) => format!("Hash[{}, {}]", self.ruby_name(&kv.0), self.ruby_name(&kv.1)),
             Ty::Range(elem) => format!("Range[{}]", self.ruby_name(elem)),
+            Ty::Fiber(y) => format!("Fiber[{}]", self.ruby_name(y)),
             Ty::Tuple(elems) => {
                 let names: Vec<_> = elems.iter().map(|t| self.ruby_name(t)).collect();
                 format!("[{}]", names.join(", "))
@@ -616,6 +640,7 @@ pub const BUILTIN_CLASSES: &[&str] = &[
     "Array",
     "Hash",
     "Range",
+    "Fiber",
     "Comparable",
     "Module",
     "Class",
@@ -1933,6 +1958,18 @@ fn resolve(
                         Err((location(node), msg).into())
                     }
                 },
+                (Some("Fiber"), Some(y), None) => {
+                    let y = resolve(env, vars, ns, &y)?;
+                    // Not any type: the runtime passes one tagged word.
+                    if y.value_repr() != Some(Repr::Tagged) {
+                        let msg = format!(
+                            "`Fiber[{}]` is not supported; a fiber yields an Integer or a union",
+                            env.ruby_name(&y)
+                        );
+                        return Err((location(node), msg).into());
+                    }
+                    Ok(Ty::Fiber(Box::new(y)))
+                }
                 (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
                     let (key, value) = (
                         resolve(env, vars, ns, &key)?,
@@ -2262,7 +2299,7 @@ impl Ty {
         match self {
             Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Tuple(args) => 1 + deepest(args),
             Ty::Union(members) => deepest(members),
-            Ty::Array(elem) => 1 + elem.depth(),
+            Ty::Array(elem) | Ty::Fiber(elem) => 1 + elem.depth(),
             Ty::Hash(kv) => 1 + kv.0.depth().max(kv.1.depth()),
             Ty::Proc(sig) => 1 + deepest(&sig.params).max(sig.ret.depth()),
             _ => 0,
@@ -2275,7 +2312,7 @@ impl Ty {
             Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) | Ty::Tuple(args) => {
                 args.iter().any(Ty::mentions_int)
             }
-            Ty::Array(elem) | Ty::Range(elem) => elem.mentions_int(),
+            Ty::Array(elem) | Ty::Range(elem) | Ty::Fiber(elem) => elem.mentions_int(),
             Ty::Hash(kv) => kv.0.mentions_int() || kv.1.mentions_int(),
             Ty::Proc(sig) => sig.params.iter().any(Ty::mentions_int) || sig.ret.mentions_int(),
             _ => false,
@@ -2288,7 +2325,7 @@ impl Ty {
             Ty::Instance(_, args) | Ty::Interface(_, args) | Ty::Union(args) | Ty::Tuple(args) => {
                 args.iter().any(Ty::has_var)
             }
-            Ty::Array(elem) => elem.has_var(),
+            Ty::Array(elem) | Ty::Fiber(elem) => elem.has_var(),
             Ty::Hash(kv) => kv.0.has_var() || kv.1.has_var(),
             Ty::Proc(sig) => sig.params.iter().any(Ty::has_var) || sig.ret.has_var(),
             _ => false,
@@ -2307,6 +2344,7 @@ impl Ty {
             Ty::Union(args) => Ty::union(args.iter().map(|t| t.subst(map))),
             Ty::Tuple(elems) => Ty::Tuple(each(elems)),
             Ty::Array(elem) => Ty::Array(Box::new(elem.subst(map))),
+            Ty::Fiber(y) => Ty::Fiber(Box::new(y.subst(map))),
             Ty::Hash(kv) => Ty::Hash(Box::new((kv.0.subst(map), kv.1.subst(map)))),
             Ty::Proc(sig) => Ty::Proc(Arc::new(FnSig {
                 params: sig.params.iter().map(|t| t.subst(map)).collect(),
@@ -2331,7 +2369,8 @@ impl Ty {
             | Ty::Hash(_)
             | Ty::Range(_)
             | Ty::Tuple(_)
-            | Ty::Proc(_) => Repr::Ptr,
+            | Ty::Proc(_)
+            | Ty::Fiber(_) => Repr::Ptr,
             Ty::Union(members) if is_nilable_object(members) => Repr::Ptr,
             Ty::Union(_) | Ty::Interface(..) | Ty::Untyped => Repr::Tagged,
             Ty::Var(_) => unreachable!("type variables are erased by monomorphization"),
@@ -2347,9 +2386,12 @@ impl Ty {
             // Not an element kind of its own: a symbol is a static string.
             Ty::String | Ty::Symbol | Ty::Symbols(_) => Some(ELEM_STRING),
             Ty::Array(_) => Some(ELEM_ARRAY),
-            Ty::Instance(..) | Ty::Hash(_) | Ty::Range(_) | Ty::Proc(_) | Ty::Tuple(_) => {
-                Some(ELEM_OBJECT)
-            }
+            Ty::Instance(..)
+            | Ty::Hash(_)
+            | Ty::Range(_)
+            | Ty::Proc(_)
+            | Ty::Tuple(_)
+            | Ty::Fiber(_) => Some(ELEM_OBJECT),
             Ty::Union(_) => Some(ELEM_TAGGED),
             // Not a layout: only instances are lowered, with their own types.
             Ty::Var(_) => Some(ELEM_OBJECT),
@@ -2437,6 +2479,7 @@ impl Ty {
             Ty::Hash(_) => (5, 1),
             Ty::Range(_) => (5, 2),
             Ty::Tuple(_) => (5, 3),
+            Ty::Fiber(_) => (5, 4),
             Ty::Instance(c, _) => (6, c.0),
             Ty::Class(c) => (7, c.0),
             Ty::Nil => (u8::MAX, 0),
@@ -2475,6 +2518,9 @@ impl Ty {
                 || matches!(t, Ty::Class(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || procs > 1
                 || tuples > 1
+                // Not a member beside others: nothing but `nil?` takes a
+                // fiber apart from them yet.
+                || matches!(t, Ty::Fiber(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || *t != Ty::Int && t.slot_repr().is_some_and(|r| Boxed::of(r).is_none())
                 // Not Float with any member but Integer: only numeric calls
                 // know how to take the union apart, and no nil arm reads it.
@@ -3062,6 +3108,20 @@ end
         assert_eq!(diags.len(), 1, "{diags:?}");
         assert!(diags[0].starts_with("s.rbs:9:"), "{diags:?}");
         assert!(env.class_named("X::A::B").is_some());
+    }
+
+    #[test]
+    fn a_fiber_yields_a_tagged_word() {
+        let (env, diags) = load("class A\n  @f: Fiber[Integer?]\n  @g: Fiber[bool]\nend\n");
+        assert_eq!(
+            diags,
+            [
+                "s.rbs:3:7: error: `Fiber[bool]` is not supported; a fiber yields an Integer or a union"
+            ]
+        );
+        let a = env.class(env.class_named("A").unwrap());
+        let f = &a.ivar(b"@f").unwrap().ty;
+        assert_eq!(env.ruby_name(f), "Fiber[Integer?]");
     }
 
     #[test]

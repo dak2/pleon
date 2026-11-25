@@ -118,6 +118,8 @@ pub mod exc;
 
 mod overflow;
 
+mod fiber;
+
 mod trace;
 
 pub use trace::NativeFrame;

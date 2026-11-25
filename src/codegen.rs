@@ -1679,12 +1679,18 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
     }
 
     // Not left to the target: x86-64 omits frame pointers by default, and
-    // backtraces walk them.
+    // backtraces walk them. Probes too: a frame larger than a page would
+    // otherwise step over a Fiber stack's one-page guard.
     fn keep_frame_pointer(&self, f: FunctionValue<'ctx>) {
         f.add_attribute(
             AttributeLoc::Function,
             self.ctx
                 .create_string_attribute("frame-pointer", "non-leaf"),
+        );
+        f.add_attribute(
+            AttributeLoc::Function,
+            self.ctx
+                .create_string_attribute("probe-stack", "inline-asm"),
         );
     }
 

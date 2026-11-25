@@ -1973,6 +1973,19 @@ pub fn file_call(call: &CallNode<'_>) -> Option<&'static str> {
     })
 }
 
+// Not `Fiber.new` without its block: the block is what the fiber runs.
+pub fn fiber_call(call: &CallNode<'_>) -> Option<&'static str> {
+    let receiver = call.receiver()?;
+    if receiver.as_constant_read_node()?.name().as_slice() != b"Fiber" {
+        return None;
+    }
+    Some(match call.name().as_slice() {
+        b"new" => "new",
+        b"yield" => "yield",
+        _ => return None,
+    })
+}
+
 pub fn class_call(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"new" && call.receiver().is_some_and(|r| is_constant_ref(&r))
 }

@@ -203,10 +203,13 @@ pub enum RuntimeFn {
     StrBytesTagged,
     RangeToATagged,
     RangeSumTagged,
+    FiberNew,
+    FiberResume,
+    FiberYield,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 141;
+    pub const COUNT: usize = 144;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -275,6 +278,9 @@ impl RuntimeFn {
             RuntimeFn::InspectTagged => "pleon_rt_inspect_tagged",
             RuntimeFn::NoMatch => "pleon_rt_no_match",
             RuntimeFn::InspectRest => "pleon_rt_inspect_rest",
+            RuntimeFn::FiberNew => "pleon_rt_fiber_new",
+            RuntimeFn::FiberResume => "pleon_rt_fiber_resume",
+            RuntimeFn::FiberYield => "pleon_rt_fiber_yield",
             RuntimeFn::RaiseKind => "pleon_rt_raise_kind",
             RuntimeFn::Argv => "pleon_rt_argv",
             RuntimeFn::IntAdd => "pleon_rt_int_add",
@@ -503,12 +509,22 @@ impl RuntimeFn {
             RuntimeFn::RangeSumTagged => sig(&[Tagged, Tagged], Some(Tagged)),
 
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
+            RuntimeFn::FiberNew => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::FiberResume => sig(&[Ptr], Some(Tagged)).site(),
+            RuntimeFn::FiberYield => sig(&[Tagged], None).site(),
         }
     }
 
-    // Not only ArraySlot: message and to_s overrides run Ruby code that stores past an end.
+    // Not only ArraySlot: message and to_s overrides, and the other side of
+    // a fiber switch, run Ruby code that stores past an end.
     pub fn may_pad(self) -> bool {
-        matches!(self, RuntimeFn::ArraySlot | RuntimeFn::ExcFullMessage)
+        matches!(
+            self,
+            RuntimeFn::ArraySlot
+                | RuntimeFn::ExcFullMessage
+                | RuntimeFn::FiberResume
+                | RuntimeFn::FiberYield
+        )
     }
 
     // Not an allowlist of collecting functions: a forgotten entry would free
@@ -623,6 +639,7 @@ impl RuntimeFn {
                 | RuntimeFn::RangeToATagged
                 | RuntimeFn::StrSplit
                 | RuntimeFn::StrGsub
+                | RuntimeFn::FiberNew
         )
     }
 
@@ -674,6 +691,7 @@ impl RuntimeFn {
             | RuntimeFn::IntegerOfStrTagged
             | RuntimeFn::IntFromDecimal => &[0],
             RuntimeFn::InspectRest => &[0, 1],
+            RuntimeFn::FiberNew | RuntimeFn::FiberResume => &[0],
             RuntimeFn::NoMatch | RuntimeFn::GcRoot => &[0],
             RuntimeFn::WriteStr => &[1],
             RuntimeFn::FileOpen => &[0, 1, 2],
@@ -5077,7 +5095,7 @@ type Names<'pr> = SmallVec<[&'pr [u8]; 2]>;
 
 type ClosureBlock<'pr> = (Value, usize, Option<Repr>, Option<&'pr [u8]>);
 
-pub const CLOSURE_FN: u32 = 16;
+pub const CLOSURE_FN: u32 = pleon_abi::CLOSURE_FN;
 const CLOSURE_SLOTS: u32 = 24;
 const RANGE_FIRST: u32 = 16;
 const RANGE_LAST: u32 = 24;
@@ -6667,6 +6685,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     }
                 }
                 Some(MethodId::FILE_DELETE) => Labels::Fixed(&["File.delete"]),
+                Some(MethodId::FIBER_RESUME) => Labels::Fixed(&["Fiber#resume"]),
+                Some(MethodId::FIBER_YIELD) => Labels::Fixed(&["Fiber.yield"]),
+                Some(MethodId::FIBER_NEW) => Labels::None,
                 Some(MethodId::IO_WRITE) => match call.name().as_slice() {
                     b"puts" => Labels::Fixed(&["IO#write", "IO#puts"]),
                     _ => Labels::Fixed(&["IO#write", "IO#print"]),
@@ -7365,6 +7386,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if res.map(|r| r.method) == Some(MethodId::EXCEPTION_FULL_MESSAGE) {
             return Some(self.full_message(&call));
+        }
+        if let Some(m @ (MethodId::FIBER_NEW | MethodId::FIBER_RESUME | MethodId::FIBER_YIELD)) =
+            res.map(|r| r.method)
+        {
+            return self.fiber(&call, m);
         }
         let receiver = call.receiver();
         let new = receiver
@@ -9434,6 +9460,45 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             func: RuntimeFn::ExcFullMessage,
             args,
         })
+    }
+
+    fn fiber(&mut self, call: &ruby_prism::CallNode<'pr>, method: MethodId) -> Option<Value> {
+        match method {
+            MethodId::FIBER_NEW => {
+                let block = call.block().expect("checked `Fiber.new` block");
+                let proc_ = self.closure(&block);
+                Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FiberNew,
+                    args: smallvec![proc_],
+                }))
+            }
+            MethodId::FIBER_RESUME => {
+                let recv = call.receiver().expect("a call on a fiber");
+                let fiber = self.expr(&recv).expect("a fiber has a value");
+                let args = self.sited(smallvec![fiber]);
+                Some(self.value(Repr::Tagged, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FiberResume,
+                    args,
+                }))
+            }
+            _ => {
+                let value = match front::arg_values(call).next() {
+                    Some(a) => self.expr(&a),
+                    None => None,
+                };
+                let value =
+                    value.unwrap_or_else(|| self.value(Repr::Tagged, |dst| Inst::ConstNil { dst }));
+                let args = self.sited(smallvec![value]);
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::FiberYield,
+                    args,
+                });
+                None
+            }
+        }
     }
 
     fn exit_(&mut self, call: &ruby_prism::CallNode<'pr>, exit: front::Exit) -> Option<Value> {
@@ -14659,6 +14724,9 @@ pub mod tests {
         RuntimeFn::StrBytesTagged,
         RuntimeFn::RangeToATagged,
         RuntimeFn::RangeSumTagged,
+        RuntimeFn::FiberNew,
+        RuntimeFn::FiberResume,
+        RuntimeFn::FiberYield,
     ];
 
     #[test]
