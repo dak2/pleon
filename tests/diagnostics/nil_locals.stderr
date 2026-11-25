@@ -1,2 +1,0 @@
-tests/diagnostics/nil_locals.rb:3:1: error: `a` holds Integer?; cannot assign String
-tests/diagnostics/nil_locals.rb:5:1: error: `b` holds Integer; cannot assign String?

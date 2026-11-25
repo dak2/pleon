@@ -218,10 +218,13 @@ pub enum RuntimeFn {
     FiberNew,
     FiberResume,
     FiberYield,
+    ToSTagged,
+    ToITagged,
+    StrBufPushTagged,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 156;
+    pub const COUNT: usize = 159;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -325,6 +328,9 @@ impl RuntimeFn {
             RuntimeFn::StrBytesTagged => "pleon_rt_str_bytes_tagged",
             RuntimeFn::RangeToATagged => "pleon_rt_range_to_a_tagged",
             RuntimeFn::RangeSumTagged => "pleon_rt_range_sum_tagged",
+            RuntimeFn::ToSTagged => "pleon_rt_to_s_tagged",
+            RuntimeFn::ToITagged => "pleon_rt_to_i_tagged",
+            RuntimeFn::StrBufPushTagged => "pleon_rt_strbuf_push_tagged",
 
             RuntimeFn::GcRoot => "pleon_rt_gc_root",
             RuntimeFn::PrintStr => "pleon_rt_print_str",
@@ -545,6 +551,9 @@ impl RuntimeFn {
             RuntimeFn::StrBytesTagged => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::RangeToATagged => sig(&[Tagged, Tagged], Some(Ptr)).site(),
             RuntimeFn::RangeSumTagged => sig(&[Tagged, Tagged], Some(Tagged)),
+            RuntimeFn::ToSTagged => sig(&[Tagged], Some(Ptr)),
+            RuntimeFn::ToITagged => sig(&[Tagged], Some(Tagged)).site(),
+            RuntimeFn::StrBufPushTagged => sig(&[Raw, Tagged], None).effects(Effects::BufWrite),
 
             RuntimeFn::InspectRest => sig(&[Ptr, Ptr], Some(Ptr)),
             RuntimeFn::FiberNew => sig(&[Ptr], Some(Ptr)),
@@ -621,6 +630,7 @@ impl RuntimeFn {
                 | RuntimeFn::PutsIntTagged
                 | RuntimeFn::PrintIntTagged
                 | RuntimeFn::StrBufPushIntTagged
+                | RuntimeFn::StrBufPushTagged
                 | RuntimeFn::IntToF
                 | RuntimeFn::IntFloatCmpTagged
                 | RuntimeFn::IntLowWord
@@ -861,6 +871,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrMul
                 | RuntimeFn::StrGsub
                 | RuntimeFn::StrStrip
+                | RuntimeFn::ToSTagged
         )
     }
 
@@ -4943,7 +4954,7 @@ fn lower_lambda<'pr>(
     cx.open_cells(info.node);
     for (p, ty) in params.iter().zip(&info.sig.params) {
         let v = cx.f.typed_param(ty);
-        cx.set_var(p, v);
+        cx.bind_param(info.node, p, v);
     }
     // Not a lambda's `next`, which Prism rejects: a block's ends its run.
     if block {
@@ -6411,6 +6422,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             live: self.live,
         }];
         if let Some(h) = caught {
+            let widened: SmallVec<[Option<(&Ty, &Ty)>; 2]> = (clauses.iter())
+                .map(|r| {
+                    let id = NodeId::of(&r.reference()?);
+                    Some((table.node_types.get(&id)?, table.coercions.get(&id)?))
+                })
+                .collect();
             let names: SmallVec<[Names<'pr>; 2]> = (clauses.iter())
                 .zip(&errinfo)
                 .map(|(r, &errinfo)| {
@@ -6421,7 +6438,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 })
                 .collect();
             self.retries.extend(retry);
-            self.rescue_landing(h, &names, &mut exits, |cx, i| {
+            self.rescue_landing(h, &names, &widened, &mut exits, |cx, i| {
                 cx.statements(clauses[i].statements())
             });
             if retries {
@@ -6458,7 +6475,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             live: self.live,
         }];
         let names: Names<'pr> = errinfo.then_some(CURRENT_EXCEPTION).into_iter().collect();
-        self.rescue_landing(h, &[names], &mut exits, |cx, _| cx.expr(&fallback));
+        self.rescue_landing(h, &[names], &[None], &mut exits, |cx, _| cx.expr(&fallback));
         self.join(exits, repr)
     }
 
@@ -6478,6 +6495,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         &mut self,
         h: Handler<'pr>,
         names: &[Names<'pr>],
+        widened: &[Option<(&Ty, &Ty)>],
         exits: &mut Vec<Arm>,
         mut body: impl FnMut(&mut Self, usize) -> Option<Value>,
     ) {
@@ -6525,8 +6543,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                             func: RuntimeFn::ExcTake,
                             args: Args::new(),
                         });
-                        for name in &names[i] {
-                            self.set_var(name, Some(obj));
+                        for &name in &names[i] {
+                            let v = match widened[i] {
+                                Some((from, to)) if name != CURRENT_EXCEPTION => {
+                                    self.coerce(Some(obj), from, to)
+                                }
+                                _ => Some(obj),
+                            };
+                            self.set_var(name, v);
                         }
                     }
                     entries[i].push(Arm {
@@ -7606,6 +7630,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.expr(&n.predicate());
                 return self.side(otherwise);
             }
+            if self.table.dead_elses.contains(&NodeId::of(node)) {
+                self.expr(&n.predicate());
+                return self.statements(n.statements());
+            }
             let then_ = n.statements().map(|s| s.as_node());
             return self.branches(node, &n.predicate(), then_, otherwise);
         }
@@ -8163,13 +8191,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             None => {
                 let table = self.table;
-                for (name, from, to) in table.zsupers[&NodeId::of(node)].iter() {
-                    let v = self.var(name, from);
-                    let v = if from == to {
-                        v
-                    } else {
-                        self.coerce(v, from, to)
-                    };
+                for p in table.zsupers[&NodeId::of(node)].iter() {
+                    let mut v = self.var(&p.name, &p.held);
+                    if p.current != p.held {
+                        v = self.unbox(v, &p.held, &p.current);
+                    }
+                    if p.current != p.want {
+                        v = self.coerce(v, &p.current, &p.want);
+                    }
                     operands.extend(v);
                 }
             }
@@ -8238,28 +8267,43 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     positional - 1
                 }
             };
+            let scope = NodeId::of(&def.node());
             match given[i] {
-                Given::Arg(v) => self.set_var(p.name, v),
+                Given::Arg(v) => self.bind_param(scope, p.name, v),
                 Given::Default => {
                     let v = self.expr(&p.default.expect("an optional parameter"));
-                    self.set_var(p.name, v);
+                    self.bind_param(scope, p.name, v);
                 }
                 Given::Flag(mask, bit, v) => {
-                    self.set_var(p.name, v);
                     let passed = self.value(Repr::I8, |dst| Inst::HasBit { dst, mask, bit });
                     let (t, e) = self.split(passed);
                     let (before, live) = (self.vars.clone(), self.live);
                     self.cur = t;
+                    self.bind_param(scope, p.name, v);
                     let given = self.arm(None, before);
                     self.cur = e;
                     self.live = live;
                     let v = self.expr(&p.default.expect("an optional parameter"));
-                    self.set_var(p.name, v);
+                    self.bind_param(scope, p.name, v);
                     let missing = self.arm(None, Vec::new());
                     self.join([given, missing], None);
                 }
             }
         }
+    }
+
+    // Not `set_var` alone: the local is wider than the parameter's declared
+    // type when the body assigns other values.
+    fn bind_param(&mut self, scope: NodeId, name: &[u8], v: Option<Value>) {
+        let table = self.table;
+        let widen = (!table.param_widen.is_empty())
+            .then(|| table.param_widen.get(&(scope, name.into())))
+            .flatten();
+        let v = match widen {
+            Some((from, to)) => self.coerce(v, from, to),
+            None => v,
+        };
+        self.set_var(name, v);
     }
 
     // Not a call: the callee's body runs here with its own locals, so that
@@ -9795,11 +9839,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
     }
 
+    // Not by the value's checked type: a nil guard leaves a `bool?` unboxed.
     fn tagged_word(&mut self, v: Value) -> Value {
         match self.f.repr(v) {
             Repr::Tagged => v,
             r => {
-                let from = Boxed::of(r).expect("checked formattable");
+                let from = Boxed::of(r).expect("checked boxable");
                 self.value(Repr::Tagged, |dst| Inst::Box { dst, val: v, from })
             }
         }
@@ -9963,6 +10008,49 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Ty::Tuple(ts) => self.tuple_eq(a, b, ts),
             t => unreachable!("checked comparable, got {t:?}"),
         }
+    }
+
+    // Not per member: the run-time tag tells them apart.
+    fn value_string(&mut self, v: Option<Value>) -> Value {
+        let Some(v) = v else {
+            let empty = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val: Box::default(),
+                binary: false,
+            });
+            return self.str_lit(empty);
+        };
+        // Not by the value's checked type: a nil guard leaves a `bool?` unboxed.
+        if self.f.repr(v) == Repr::I8 {
+            let s = self.inspect(Some(v), &Ty::Bool);
+            return self.str_lit(s);
+        }
+        let val = self.tagged_word(v);
+        self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ToSTagged,
+            args: smallvec![val],
+        })
+    }
+
+    fn value_to_i(&mut self, v: Value) -> Value {
+        let val = self.tagged_word(v);
+        let int = self.value(Repr::I8, |dst| Inst::Test {
+            dst,
+            val,
+            test: Test::Int,
+        });
+        let (t, e) = self.split(int);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.cur = t;
+        let same = self.arm(Some(val), before);
+        self.cur = e;
+        self.live = live;
+        let args = self.sited(smallvec![val]);
+        let n = self.int_runtime(RuntimeFn::ToITagged, &args);
+        let converted = self.arm(Some(n), Vec::new());
+        self.join([same, converted], Some(Repr::Tagged))
+            .expect("an Integer word")
     }
 
     fn inspect(&mut self, v: Option<Value>, ty: &Ty) -> Value {
@@ -10555,6 +10643,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let ty = self.used_ty(&recv);
                 return Some(self.inspect(operands.first().copied(), ty));
             }
+            MethodId::VALUE_TO_S => {
+                return Some(self.value_string(operands.first().copied()));
+            }
+            MethodId::VALUE_NOT => {
+                let val = self.tagged_word(operands[0]);
+                let a = self.value(Repr::I8, |dst| Inst::Test {
+                    dst,
+                    val,
+                    test: Test::Truthy,
+                });
+                return Some(self.value(Repr::I8, |dst| Inst::BNot { dst, a }));
+            }
+            MethodId::VALUE_TO_I => return Some(self.value_to_i(operands[0])),
             MethodId::KERNEL_P => {
                 // Not `p nil` without an argument: bare `p` prints nothing.
                 let list = node.as_call_node().and_then(|c| c.arguments())?;
@@ -11339,6 +11440,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Interp::Float => (RuntimeFn::StrBufPushFloat, v),
             Interp::Class => (RuntimeFn::StrBufPushStr, self.class_name(v)),
             Interp::Nothing => unreachable!("nil writes nothing"),
+            Interp::Tagged => (RuntimeFn::StrBufPushTagged, self.tagged_word(v)),
         };
         self.push(Inst::CallRuntime {
             dst: None,
@@ -11353,7 +11455,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let mut parts: SmallVec<[(Value, Interp, Option<&Ty>); 4]> = SmallVec::new();
         let mut literal_len = 0;
         let mut embedded_only = true;
-        for part in &string.parts() {
+        let last_code = (string.parts().iter().enumerate())
+            .filter(|(_, p)| p.as_string_node().is_none())
+            .last()
+            .map(|(i, _)| i);
+        for (i, part) in string.parts().iter().enumerate() {
             if let Some(literal) = part.as_string_node() {
                 literal_len += literal.unescaped().len();
                 embedded_only = false;
@@ -11375,6 +11481,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             let v = v.expect("an interpolated value");
             match part {
+                Interp::Tagged if self.f.repr(v) == Repr::I8 => {
+                    let s = self.inspect(Some(v), &Ty::Bool);
+                    parts.push((s, Interp::Str, None));
+                }
+                // Not written later: CRuby converts an Array before the next
+                // part runs, which may change it.
+                Interp::Tagged if Some(i) < last_code && holds_array(ty) => {
+                    let s = self.value_string(Some(v));
+                    parts.push((s, Interp::Str, None));
+                }
+                // Not unboxed on nil first: the runtime writes nothing for it.
+                Interp::Tagged => parts.push((v, part, None)),
                 _ if ty.has_nil() => parts.push((v, part, Some(ty))),
                 Interp::Class => {
                     let name = self.class_name(v);
@@ -11425,15 +11543,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.join([skip, copy], Some(Repr::Ptr))
                     .expect("a joined string")
             }
-            [(v, part, None)] => self.value(Repr::Ptr, |dst| Inst::CallRuntime {
-                dst: Some(dst),
-                func: if part == Interp::Int {
-                    RuntimeFn::IntToSTagged
-                } else {
-                    RuntimeFn::FloatToS
-                },
-                args: smallvec![v],
-            }),
+            [(v, part @ (Interp::Int | Interp::Float), None)] => {
+                self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: if part == Interp::Int {
+                        RuntimeFn::IntToSTagged
+                    } else {
+                        RuntimeFn::FloatToS
+                    },
+                    args: smallvec![v],
+                })
+            }
             _ => {
                 let cap = self.value(Repr::I64, |dst| Inst::ConstInt {
                     dst,
@@ -15346,8 +15466,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             _ => yielded,
         };
+        let scope = NodeId::of(&block.as_node());
         for (p, &v) in front::block_params(block).iter().zip(yielded) {
-            self.set_var(p, v);
+            self.bind_param(scope, p, v);
         }
         self.jumps.push(Jumps {
             handlers: self.handlers.len(),
@@ -15487,7 +15608,7 @@ fn unparenthesized<'pr>(node: Node<'pr>) -> Node<'pr> {
 fn reads_string(func: RuntimeFn, i: usize) -> bool {
     match func {
         RuntimeFn::StrAppend | RuntimeFn::RaiseKind => i == 1,
-        RuntimeFn::IoWrite => i == 1,
+        RuntimeFn::IoWrite | RuntimeFn::StrBufPushTagged => i == 1,
         RuntimeFn::FileOpen => i >= 1,
         RuntimeFn::StrEq
         | RuntimeFn::StrConcat
@@ -15528,6 +15649,10 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::StrAffix => true,
         _ => false,
     }
+}
+
+fn holds_array(ty: &Ty) -> bool {
+    ty.members().iter().any(|m| matches!(m, Ty::Array(_)))
 }
 
 fn literal_integer(node: &Node<'_>) -> Option<i64> {
@@ -15721,6 +15846,9 @@ pub mod tests {
         RuntimeFn::FiberNew,
         RuntimeFn::FiberResume,
         RuntimeFn::FiberYield,
+        RuntimeFn::ToSTagged,
+        RuntimeFn::ToITagged,
+        RuntimeFn::StrBufPushTagged,
     ];
 
     #[test]

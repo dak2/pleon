@@ -36,7 +36,15 @@ pub struct DeadArms {
     kept: Cell<bool>,
     failed: RefCell<Vec<check::NodeId>>,
     all: Cell<bool>,
-    skipped: RefCell<FxHashMap<check::NodeId, (u32, &'static str)>>,
+    skipped: RefCell<Skipped>,
+}
+
+type Skipped = FxHashMap<check::NodeId, (u32, &'static str)>;
+
+pub struct DeadMark {
+    kept: bool,
+    failed: usize,
+    skipped: Skipped,
 }
 
 impl DeadArms {
@@ -60,6 +68,20 @@ impl DeadArms {
 
     pub fn fail(&self, id: check::NodeId) {
         self.failed.borrow_mut().push(id);
+    }
+
+    pub fn mark(&self) -> DeadMark {
+        DeadMark {
+            kept: self.kept.get(),
+            failed: self.failed.borrow().len(),
+            skipped: self.skipped.borrow().clone(),
+        }
+    }
+
+    pub fn rewind(&self, mark: DeadMark) {
+        self.kept.set(mark.kept);
+        self.failed.borrow_mut().truncate(mark.failed);
+        self.skipped.replace(mark.skipped);
     }
 
     pub fn drop_more(units: &[&Self]) -> bool {

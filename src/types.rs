@@ -2459,7 +2459,15 @@ impl Ty {
         }
         merge_symbols(&mut flat);
         flat.sort_by_key(Ty::rank);
-        flat.dedup();
+        // Not `dedup`: members of one rank, like two type parameters, need not
+        // be adjacent.
+        let mut i = 1;
+        while i < flat.len() {
+            match flat[..i].contains(&flat[i]) {
+                true => drop(flat.remove(i)),
+                false => i += 1,
+            }
+        }
         match flat.len() {
             1 => flat.pop().expect("one member"),
             _ => Ty::Union(flat.into_iter().collect()),

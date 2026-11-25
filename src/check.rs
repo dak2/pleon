@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -6,7 +7,7 @@ use ruby_prism::{CallNode, KeywordHashNode, Node, StatementsNode, Visit};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use crate::diag::Diagnostic;
+use crate::diag::{Diagnostic, Severity};
 use crate::front::{self, SourceUnit};
 use crate::mir::{CmpOp, RuntimeFn};
 use crate::types::{self, ClassId, Env, FnSig, MethodDecl, Ty, TyVarId};
@@ -227,6 +228,9 @@ impl MethodId {
     pub const ARRAY_TRANSPOSE_RAW: MethodId = MethodId(189);
     pub const HASH_FREEZE: MethodId = MethodId(190);
     pub const HASH_FROZEN: MethodId = MethodId(191);
+    pub const VALUE_TO_S: MethodId = MethodId(192);
+    pub const VALUE_NOT: MethodId = MethodId(193);
+    pub const VALUE_TO_I: MethodId = MethodId(194);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1186,6 +1190,8 @@ pub struct TypeTable {
     pub fact_writes: FxHashSet<NodeId>,
     pub dead_thens: FxHashSet<NodeId>,
     pub never_tests: FxHashSet<NodeId>,
+    pub dead_elses: FxHashSet<NodeId>,
+    pub param_widen: FxHashMap<ParamKey, (Ty, Ty)>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
@@ -1283,9 +1289,17 @@ pub struct UnionArm {
     pub ret: Ty,
 }
 
-// A parameter a bare `super` passes on: its name, its type, and the type
-// the superclass's method takes.
-pub type Passed = (Rc<[u8]>, Ty, Ty);
+pub type ParamKey = (NodeId, Box<[u8]>);
+
+#[derive(Debug, Clone)]
+pub struct Passed {
+    pub name: Rc<[u8]>,
+    // Not one type: the local is read as `held`, is known to be `current`
+    // here, and the superclass's method takes `want`.
+    pub held: Ty,
+    pub current: Ty,
+    pub want: Ty,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IsA {
@@ -1431,6 +1445,7 @@ pub fn collect<'a, 'u>(
         define_keys: Vec::new(),
         refs: Vec::new(),
         params: SmallVec::new(),
+        param_locals: SmallVec::new(),
         captures: Captures::default(),
         inferring: false,
         lifting: Vec::new(),
@@ -1445,6 +1460,9 @@ pub fn collect<'a, 'u>(
         forced: FxHashSet::default(),
         widened: FxHashMap::default(),
         widenings: 0,
+        rewidened: false,
+        in_dead: SmallVec::new(),
+        conflicts: Vec::new(),
         elem_hints: FxHashMap::default(),
         hash_hints: FxHashMap::default(),
         pending: FxHashSet::default(),
@@ -1518,6 +1536,23 @@ impl<'a, 'u> Collected<'a, 'u> {
         constants: &'a FxHashMap<Rc<[u8]>, usize>,
         index: usize,
     ) -> Result<Checking<'a, 'u>, Vec<Diagnostic>> {
+        // Not recursion: each local a widening reaches through another takes
+        // a check of its own, and a long chain of them would overflow.
+        let mut next = self;
+        loop {
+            next = match next.check_round(program, constants, index)? {
+                ControlFlow::Continue(again) => again,
+                ControlFlow::Break(done) => return Ok(done),
+            };
+        }
+    }
+
+    fn check_round(
+        self,
+        program: &'a FxHashSet<Key>,
+        constants: &'a FxHashMap<Rc<[u8]>, usize>,
+        index: usize,
+    ) -> Result<ControlFlow<Checking<'a, 'u>, Self>, Vec<Diagnostic>> {
         let mut cx = self.0;
         cx.program = Some(program);
         cx.constants = Some(constants);
@@ -1555,7 +1590,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
             again.clobbering_loops.extend(cx.found_clobbering.drain(..));
             cx.unit.dead_arms.reset();
-            return Collected(again).check_top(program, constants, index);
+            return Ok(ControlFlow::Continue(Collected(again)));
         }
         // Not Array[nil] for an empty Array nothing writes or passes on: no
         // element type has a layout for nil, and any fits an Array that
@@ -1591,21 +1626,29 @@ impl<'a, 'u> Collected<'a, 'u> {
             if !cx.hinted {
                 again.widened = std::mem::take(&mut cx.widened);
             }
+            again.conflicts = std::mem::take(&mut cx.conflicts);
             again.elem_hints = std::mem::take(&mut cx.elem_hints);
             again.hash_hints = std::mem::take(&mut cx.hash_hints);
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
             cx.unit.dead_arms.reset();
-            return Collected(again).check_top(program, constants, index);
+            return Ok(ControlFlow::Continue(Collected(again)));
         }
         if cx.diagnostics.is_empty() {
-            Ok(Checking(cx))
+            Ok(ControlFlow::Break(Checking(cx)))
         } else {
+            cx.fail_conflicts();
             Err(cx.diagnostics)
         }
     }
 }
 
 pub struct Checking<'a, 'u>(Checker<'a, 'u>);
+
+struct Widened {
+    ty: Ty,
+    at: u32,
+    dead: SmallVec<[NodeId; 1]>,
+}
 
 // Not one pass: an instance's body may call other generic methods, in its
 // unit or another, with its own type arguments.
@@ -1682,12 +1725,31 @@ impl Checking<'_, '_> {
         let node = found.expect("a generic def's node");
         let def = front::Method::of(&node).expect("a def");
         cx.nesting = nesting;
-        let body = std::mem::take(&mut cx.checked.table);
-        cx.subst = Some((i as u32, args.into()));
-        cx.def(&node, &def, class);
-        cx.subst = None;
+        let outer = std::mem::take(&mut cx.checked.table);
+        // Not the template's widened locals: their types name the type
+        // parameters.
+        let template = std::mem::take(&mut cx.widened);
+        let body = loop {
+            cx.rewidened = false;
+            let dead = unit.dead_arms.mark();
+            let errors = cx.diagnostics.len();
+            let lambdas = cx.checked.shared.lambdas.len();
+            let instances = cx.checked.shared.instances.len();
+            cx.subst = Some((i as u32, args.into()));
+            cx.def(&node, &def, class);
+            cx.subst = None;
+            let body = std::mem::take(&mut cx.checked.table);
+            if !cx.rewidened {
+                break body;
+            }
+            unit.dead_arms.rewind(dead);
+            cx.diagnostics.truncate(errors);
+            cx.checked.shared.lambdas.truncate(lambdas);
+            cx.checked.shared.instances.truncate(instances);
+        };
+        cx.widened = template;
         cx.nesting = Rc::from([]);
-        let body = std::mem::replace(&mut cx.checked.table, body);
+        cx.checked.table = outer;
         cx.checked.shared.instances[i].body = Some((index, Box::new(body)));
         // Not where the prelude def is written: the program never wrote it.
         if cx.checked.shared.defs[index].node.start >= unit.prelude {
@@ -1695,12 +1757,16 @@ impl Checking<'_, '_> {
             let label = front::prelude_label(&format!("Object#{name}")).unwrap_or_default();
             for d in &mut cx.diagnostics {
                 let msg = format!("in `{label}`: {}", d.message);
-                *d = unit.error_offset(at, msg);
+                *d = Diagnostic {
+                    severity: d.severity,
+                    ..unit.error_offset(at, msg)
+                };
             }
         }
         if cx.diagnostics.is_empty() {
             Ok(true)
         } else {
+            cx.fail_conflicts();
             Err(std::mem::take(&mut cx.diagnostics))
         }
     }
@@ -1728,6 +1794,10 @@ struct Locals {
     owners: Vec<NodeId>,
     // Whether a lambda assigns each local.
     shared: Vec<bool>,
+    // Not widened by any write: a type declared by RBS for an ivar, or by
+    // `#:` where a local is first written.
+    fixed: Vec<bool>,
+    param: Vec<bool>,
     ivar: Vec<bool>,
     defined: Vec<bool>,
     writes: Vec<Write>,
@@ -1833,6 +1903,8 @@ struct Checker<'a, 'u> {
     block_calls: Vec<(usize, usize)>,
     jumps: Vec<Jumps>,
     params: SmallVec<[Rc<[u8]>; 4]>,
+    // Not looked up by name: a block parameter may shadow one of `params`.
+    param_locals: SmallVec<[usize; 4]>,
     captures: Captures,
     // Inside a lambda whose return type comes from its body.
     inferring: bool,
@@ -1854,8 +1926,16 @@ struct Checker<'a, 'u> {
     inferred: Vec<(NodeId, Option<usize>, Ty)>,
     // Mixed literals to type as Arrays: their tuple reached an Array-only use.
     forced: FxHashSet<NodeId>,
-    widened: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
+    // Not replaced: an entry only gains members, since checks that replaced
+    // each other's findings would repeat forever.
+    widened: FxHashMap<(NodeId, Rc<[u8]>), Widened>,
     widenings: usize,
+    // Not `widenings`: an element hint counts there too.
+    rewidened: bool,
+    in_dead: SmallVec<[NodeId; 1]>,
+    // Not failed at once when a never-running body's widening keeps a later
+    // write from fitting: a later check may report only what follows from it.
+    conflicts: Vec<NodeId>,
     elem_hints: FxHashMap<(NodeId, Rc<[u8]>), Ty>,
     hash_hints: FxHashMap<(NodeId, Rc<[u8]>), PartialHash>,
     pending: FxHashSet<(NodeId, Rc<[u8]>)>,
@@ -2160,6 +2240,9 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::HASH_MERGE
         | M::HASH_FREEZE
         | M::HASH_FROZEN
+        | M::VALUE_TO_S
+        | M::VALUE_NOT
+        | M::VALUE_TO_I
         | M::HASH_EACH
         | M::HASH_EACH_KEY
         | M::HASH_EACH_VALUE
@@ -2810,6 +2893,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.params.clear();
         self.params
             .extend(def_params.iter().map(|p| Rc::from(p.name)));
+        self.param_locals.clear();
         let mut positional = 0;
         for p in def_params {
             let i = match p.kind {
@@ -2823,7 +2907,20 @@ impl<'a, 'u> Checker<'a, 'u> {
             if let (Some(value), Some(want)) = (&p.default, &ty) {
                 self.default(value, p.name, want, &decl.site);
             }
+            let (ty, given) = match ty {
+                Some(t) => {
+                    let (t, given) = self.param_local(node, p.name, t);
+                    (Some(t), given)
+                }
+                None => (None, None),
+            };
             self.assign(node, p.name, ty);
+            let i = self.locals.index[p.name];
+            self.param_locals.push(i);
+            self.locals.param[i] = true;
+            if given.is_some() {
+                self.narrow(i, given);
+            }
         }
         let want = (!decl.void).then_some(&decl.sig.ret);
         let body = || def.body().filter(|_| unblocked.is_none());
@@ -3278,26 +3375,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
             }
             None => {
-                let own = self.method.as_ref().expect("in a method");
-                let fits = own.params.is_positional()
-                    && decl.params.is_positional()
-                    && own.sig.params.len() == decl.sig.params.len()
-                    && (own.sig.params.iter().zip(&decl.sig.params)).all(|(a, b)| env.fits(a, b));
-                let passed: Option<Box<[_]>> = fits.then(|| {
-                    (self.params.iter())
-                        .zip(&own.sig.params)
-                        .zip(&decl.sig.params)
-                        .map(|((n, a), b)| (Rc::clone(n), a.clone(), b.clone()))
-                        .collect()
-                });
-                let Some(passed) = passed else {
-                    let msg = format!(
-                        "bare `super` passes `{}`'s parameters, which `{}#{name}` does not take; pass them as `super(...)`",
-                        label(),
-                        env.class(owner).name
-                    );
-                    return self.error(node, msg);
-                };
+                let passed = self.passed_params(node, &label(), owner, &name, decl)?;
                 record(&mut self.checked.table.zsupers, node, passed);
             }
         }
@@ -3313,6 +3391,95 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else {
             decl.sig.ret.clone()
         })
+    }
+
+    // Not always the declared type: when the body assigns other values, the
+    // local is wider from entry.
+    fn param_local(&mut self, scope: &Node<'_>, name: &[u8], given: Ty) -> (Ty, Option<Ty>) {
+        let key = (self.scope(), Rc::<[u8]>::from(name));
+        match self.widened.get(&key) {
+            Some(Widened { ty: wide, .. }) if &given != wide && self.env.fits(&given, wide) => {
+                let wide = wide.clone();
+                let key = (NodeId::of(scope), Box::<[u8]>::from(name));
+                let types = (given.clone(), wide.clone());
+                self.checked.table.param_widen.insert(key, types);
+                (wide, Some(given))
+            }
+            _ => (given, None),
+        }
+    }
+
+    fn declare_param(&mut self, scope: &Node<'_>, name: &Rc<[u8]>, ty: Ty) {
+        let (ty, given) = self.param_local(scope, name, ty);
+        self.declare(name, ty, true);
+        self.locals.param[self.locals.types.len() - 1] = true;
+        if given.is_some() {
+            self.narrow(self.locals.types.len() - 1, given);
+        }
+    }
+
+    // Not the declared parameter types alone: a bare `super` passes what the
+    // parameters hold here, which the body may have assigned.
+    fn passed_params(
+        &mut self,
+        node: &Node<'_>,
+        label: &str,
+        owner: ClassId,
+        name: &str,
+        decl: &MethodDecl,
+    ) -> Option<Box<[Passed]>> {
+        let env = self.env;
+        let own = Arc::clone(&self.method.as_ref().expect("in a method").sig);
+        let positional = self
+            .method
+            .as_ref()
+            .is_some_and(|m| m.params.is_positional())
+            && decl.params.is_positional()
+            && own.params.len() == decl.sig.params.len()
+            && self.params.len() == decl.sig.params.len();
+        let mismatch = || {
+            format!(
+                "bare `super` passes `{label}`'s parameters, which `{}#{name}` does not take; pass them as `super(...)`",
+                env.class(owner).name
+            )
+        };
+        if !positional {
+            return self.error(node, mismatch());
+        }
+        let mut passed = Vec::with_capacity(self.params.len());
+        for (k, (declared, want)) in own.params.iter().zip(&decl.sig.params).enumerate() {
+            let param = Rc::clone(&self.params[k]);
+            let i = self.locals.index[&param];
+            // Not the local of that name here: Ruby passes the method's own.
+            if i != self.param_locals[k] {
+                let msg = format!(
+                    "bare `super` where a block parameter shadows `{}` is not supported yet; pass the arguments as `super(...)`",
+                    String::from_utf8_lossy(&param)
+                );
+                return self.error(node, msg);
+            }
+            let held = (self.locals.types[i].clone()).expect("a parameter has a type");
+            let current = live(&self.locals.narrow, i).unwrap_or(&held).clone();
+            if !env.fits(&current, want) {
+                let msg = if env.fits(declared, want) {
+                    format!(
+                        "type mismatch: `super` expects {}, got {}",
+                        env.ruby_name(want),
+                        env.ruby_name(&current)
+                    )
+                } else {
+                    mismatch()
+                };
+                return self.error(node, msg);
+            }
+            passed.push(Passed {
+                name: param,
+                held,
+                current,
+                want: want.clone(),
+            });
+        }
+        Some(passed.into())
     }
 
     fn default(&mut self, value: &Node<'_>, param: &[u8], want: &Ty, site: &str) {
@@ -3334,6 +3501,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         let owner = self.scope();
         let shared = self.captures.written.contains(&(Rc::clone(name), owner));
         self.locals.shared.push(shared);
+        self.locals.fixed.push(name.starts_with(b"@"));
+        self.locals.param.push(false);
         self.locals.ivar.push(name.starts_with(b"@"));
     }
 
@@ -4178,6 +4347,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     self.unit.dead_arms.skip(id, at, condition);
                 }
             }
+            let always = ok && self.always_truthy(&n.predicate());
             let errors = self.diagnostics.len();
             let lasts = [
                 last(n.statements()),
@@ -4204,7 +4374,32 @@ impl<'a, 'u> Checker<'a, 'u> {
             let ty = if skipped.is_some() {
                 else_(self)
             } else {
-                self.branches(node, used, want, (facts, lasts), n.statements(), else_)
+                let diverged = std::cell::Cell::new(false);
+                let then_ = |cx: &mut Self| {
+                    if kept {
+                        cx.in_dead.push(id);
+                    }
+                    let ty = cx.statements(n.statements(), used, want);
+                    if kept {
+                        cx.in_dead.pop();
+                    }
+                    diverged.set(!cx.reachable);
+                    ty
+                };
+                // Not checked when the condition always holds and the body
+                // completes: the else part never runs, so what it leaves does
+                // not join the body's. Not skipped after a body that never
+                // completes: the else part's type and locals are all that code
+                // after the `if` has.
+                let else_ = |cx: &mut Self| {
+                    if always && !diverged.get() {
+                        cx.checked.table.dead_elses.insert(id);
+                        cx.reachable = false;
+                        return Some(Ty::Nil);
+                    }
+                    else_(cx)
+                };
+                self.branches_by(node, used, want, (facts, lasts), then_, else_)
             };
             if kept && self.diagnostics.len() > errors + else_errors {
                 self.unit.dead_arms.fail(id);
@@ -4337,6 +4532,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .is_some_and(|c| c.name().as_slice() == b"Array")
             {
                 let block = front::block_pass(&call, self.block_param);
+                let want = want.map(|w| literal_want(node, w));
                 self.class_builtin(node, ("Array", &name), &args, block.as_ref(), used, want)?
             } else if let Some(class) = receiver
                 .as_ref()
@@ -6273,6 +6469,24 @@ impl<'a, 'u> Checker<'a, 'u> {
             (method, 0, Arc::clone(&decl.sig))
         } else if let (None, "p") = (&site.receiver, name) {
             return self.p_(node, args, arg_tys);
+        } else if let (Some(r), "to_s", []) = (&site.receiver, name, args)
+            && value_to_s(r)
+        {
+            (MethodId::VALUE_TO_S, 0, self.sigs.get(None, &Ty::String))
+        } else if let (Some(r @ Ty::Union(_)), "!", []) = (&site.receiver, name, args)
+            && value_to_s(r)
+        {
+            (MethodId::VALUE_NOT, 0, self.sigs.get(None, &Ty::Bool))
+        } else if let (Some(r @ Ty::Union(ms)), "to_i", []) = (&site.receiver, name, args)
+            && value_to_s(r)
+            && ms
+                .iter()
+                .any(|m| matches!(m, Ty::Int | Ty::Float | Ty::String))
+            && ms
+                .iter()
+                .any(|m| !matches!(m, Ty::Int | Ty::Float | Ty::String))
+        {
+            (MethodId::VALUE_TO_I, 0, self.sigs.get(None, &Ty::Int))
         } else if let (Some(r), "inspect", []) = (&site.receiver, name, args)
             && inspectable(r)
         {
@@ -7620,7 +7834,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 Some((n, _)) => Rc::clone(n),
                 None => Rc::from(*p),
             };
-            self.declare(&name, ty.clone(), true);
+            self.declare_param(&block.as_node(), &name, ty.clone());
         }
         self.jumps.push(Jumps {
             block: true,
@@ -7805,7 +8019,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.reachable = true;
         let param_tys = sig.as_ref().map_or_else(Vec::new, |s| s.params.clone());
         for (p, ty) in params.iter().zip(&param_tys) {
-            self.declare(&Rc::from(*p), ty.clone(), true);
+            self.declare_param(node, &Rc::from(*p), ty.clone());
         }
         let ret = sig.as_ref().map(|s| s.ret.clone());
         let void = ret.as_ref().is_some_and(|r| *r == Ty::Nil);
@@ -8458,8 +8672,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         });
         let count = arms.len();
         // Not an arm when dropped: it was not checked and never runs.
-        let dropped = self.checked.table.dead_thens.contains(&NodeId::of(node));
-        for (i, arm) in arms.into_iter().enumerate().skip(usize::from(dropped)) {
+        let table = &self.checked.table;
+        let dead_then = table.dead_thens.contains(&NodeId::of(node));
+        let dead_else = table.dead_elses.contains(&NodeId::of(node));
+        for (i, arm) in arms.into_iter().enumerate() {
+            if i == 0 && dead_then || i == 1 && dead_else {
+                continue;
+            }
             let Some(a) = arm else {
                 if covered && i + 1 == count {
                     continue;
@@ -9015,7 +9234,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let held = match self.locals.index.get(name) {
             Some(&i) => self.locals.types[i].clone(),
             None if self.widened.is_empty() => None,
-            None => self.widened.get(&(self.scope(), Rc::from(name))).cloned(),
+            None => self.widened_local(name),
         };
         let empty = held.is_none() && annotated.is_none() && is_empty_list(&value);
         let key = (empty && value.as_hash_node().is_none())
@@ -9038,7 +9257,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             let ty = Ty::Hash(Box::new((Ty::Nil, Ty::Nil)));
             return self.assign(node, name, Some(ty));
         }
-        let lift = (held.is_none() && annotated.is_none())
+        let declares = !self.locals.index.contains_key(name);
+        // Not `held.is_none()`: a widened local first written in a loop is
+        // lifted too.
+        let lift = (declares && annotated.is_none())
             .then(|| self.lifting_position(name))
             .flatten();
         let mut ty = match annotated.as_ref().or(held.as_ref()) {
@@ -9051,7 +9273,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.pending.insert(key);
             ty = Some(Ty::Array(Box::new(Ty::Nil)));
         }
-        let ty = match (lift, ty) {
+        let mut ty = match (lift, ty) {
             (Some(at), Some(t)) => {
                 let nilable = self.env.union([t.clone(), Ty::Nil]);
                 if nilable.untaggable() {
@@ -9077,7 +9299,21 @@ impl<'a, 'u> Checker<'a, 'u> {
                 return self.error(node, msg);
             }
         }
-        let held = self.assign(node, name, ty)?;
+        // Not an error on an undeclared local that holds other values too: the
+        // annotation is the type of this value alone.
+        if let (Some(got), Some(&i)) = (&annotated, self.locals.index.get(name))
+            && !self.locals.fixed[i]
+            && let Some(held) = self.locals.types[i].clone()
+            && *got != held
+            && self.env.fits(got, &held)
+        {
+            self.coerce(&value, held.clone());
+            ty = Some(held);
+        }
+        let held = self.write_local(node, name, ty, annotated.is_some())?;
+        if declares && annotated.is_some() {
+            self.locals.fixed[self.locals.index[name]] = true;
+        }
         if let Some(Lift {
             declared: Some((i, _)),
             ..
@@ -9402,30 +9638,36 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.error(target, msg)
     }
 
+    fn widened_local(&self, name: &[u8]) -> Option<Ty> {
+        let key = (self.scope(), Rc::from(name));
+        self.widened.get(&key).map(|w| w.ty.clone())
+    }
+
     fn local_target(&mut self, target: &Node<'_>, name: &[u8], got: Ty) -> Option<Ty> {
-        let held = (self.locals.index.get(name)).and_then(|&i| self.locals.types[i].clone());
-        let lift = held
-            .is_none()
+        let held = match self.locals.index.get(name) {
+            Some(&i) => self.locals.types[i].clone(),
+            // Not the value's type: a later write widened the local.
+            None => self.widened_local(name),
+        };
+        let lift = (!self.locals.index.contains_key(name))
             .then(|| self.lifting_position(name))
             .flatten();
-        let ty = match (&held, lift) {
-            (Some(want), _) if self.env.fits(&got, want) => {
+        let mut ty = match &held {
+            Some(want) if self.env.fits(&got, want) => {
                 self.fit_target(target, got.clone(), want.clone())?
-            }
-            (None, Some(at)) => {
-                let nilable = self.env.union([got.clone(), Ty::Nil]);
-                if nilable.untaggable() {
-                    got.clone()
-                } else {
-                    if nilable != got {
-                        self.widen(NodeId::of(target), nilable.clone());
-                    }
-                    self.lifting[at].declared = Some((usize::MAX, nilable.clone()));
-                    nilable
-                }
             }
             _ => got.clone(),
         };
+        if let Some(at) = lift {
+            let nilable = self.env.union([ty.clone(), Ty::Nil]);
+            if !nilable.untaggable() {
+                if nilable != got {
+                    self.widen(NodeId::of(target), nilable.clone());
+                }
+                self.lifting[at].declared = Some((usize::MAX, nilable.clone()));
+                ty = nilable;
+            }
+        }
         let held = self.assign(target, name, Some(ty))?;
         if let Some(Lift {
             declared: Some((i, _)),
@@ -9754,6 +9996,16 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn assign(&mut self, node: &Node<'_>, name: &[u8], ty: Option<Ty>) -> Option<Ty> {
+        self.write_local(node, name, ty, false)
+    }
+
+    fn write_local(
+        &mut self,
+        node: &Node<'_>,
+        name: &[u8],
+        ty: Option<Ty>,
+        annotated: bool,
+    ) -> Option<Ty> {
         let i = match self.locals.index.get(name) {
             Some(&i) => i,
             None => {
@@ -9793,14 +10045,21 @@ impl<'a, 'u> Checker<'a, 'u> {
                         return Some(ty);
                     }
                 }
-                if let Some(u) = self.nil_join(old, &ty) {
+                // Not any widening from a `#:` write: it states a type the local
+                // must already take, except where a non-parameter's nil, number
+                // or Symbol join gives exactly that type.
+                let joined = (annotated && !self.locals.fixed[i] && !self.locals.param[i])
+                    .then(|| self.nil_join(old, &ty))
+                    .flatten();
+                if !self.locals.fixed[i] && (!annotated || joined.as_ref() == Some(&ty)) {
                     let key = (self.locals.owners[i], Rc::from(name));
-                    if self.widened.get(&key) != Some(&u) {
-                        self.widened.insert(key, u);
-                        self.widenings += 1;
+                    let old = old.clone();
+                    if self.grow(key, &old, &ty, node.location().start()) {
                         return Some(ty);
                     }
                 }
+                let held = self.locals.types[i].as_ref().expect("matched above");
+                let old = joined.as_ref().filter(|j| **j != ty).unwrap_or(held);
                 let msg = format!(
                     "`{}` holds {}; cannot assign {}",
                     String::from_utf8_lossy(name),
@@ -9813,10 +10072,35 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
-    // Not any union: a local that holds nil now and a `T` later, or a `T`
-    // and then a `T?`, is the nil-flow Ruby code writes without annotations,
-    // and an Integer that a Float is added to is how Ruby code mixes numbers.
-    // Not an error on `:a | :b` and then another Symbol: both are Symbols.
+    fn fail_conflicts(&mut self) {
+        for id in self.conflicts.drain(..) {
+            self.unit.dead_arms.fail(id);
+        }
+    }
+
+    fn grow(&mut self, key: (NodeId, Rc<[u8]>), old: &Ty, new: &Ty, at: u32) -> bool {
+        let entry = self.widened.get(&key);
+        let joined = self.joined_local(old, new).and_then(|u| match entry {
+            Some(w) => (self.joined_local(&w.ty, &u))
+                .filter(|g| g.members().iter().any(|m| !w.ty.members().contains(m))),
+            None => Some(u),
+        });
+        let Some(ty) = joined else {
+            // Not only this write at fault: dropping the bodies that never
+            // run may leave a type it fits.
+            let dead = entry.into_iter().flat_map(|w| w.dead.iter().copied());
+            self.conflicts.extend(dead);
+            return false;
+        };
+        let mut dead = entry.map(|w| w.dead.clone()).unwrap_or_default();
+        dead.extend(self.in_dead.iter().copied());
+        self.widened.insert(key, Widened { ty, at, dead });
+        self.widenings += 1;
+        self.rewidened = true;
+        true
+    }
+
+    // Not `joined_local`: only a `T` and nil, numbers, or Symbols.
     fn nil_join(&self, old: &Ty, new: &Ty) -> Option<Ty> {
         let numeric = |t: &Ty| t.members().iter().all(|m| matches!(m, Ty::Int | Ty::Float));
         if numeric(old) && numeric(new) || old.is_symbol() && new.is_symbol() {
@@ -9833,6 +10117,27 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let u = self.env.union([old.clone(), new.clone()]);
         (!u.untaggable()).then_some(u)
+    }
+
+    // Not any union: it needs one run-time representation, and Float only
+    // beside Integer, since only numeric calls take it apart. Not an error on
+    // `:a | :b` and then another Symbol: both are Symbols.
+    fn joined_local(&self, old: &Ty, new: &Ty) -> Option<Ty> {
+        let numeric = |t: &Ty| t.members().iter().all(|m| matches!(m, Ty::Int | Ty::Float));
+        if numeric(old) && numeric(new) || old.is_symbol() && new.is_symbol() {
+            return Some(self.env.union([old.clone(), new.clone()]));
+        }
+        let u = self.env.union([old.clone(), new.clone()]);
+        let members = u.members();
+        let float = members.contains(&Ty::Float);
+        // Not left to `untaggable`, which passes a member with a type
+        // parameter: `x = [x]` would then nest without end.
+        let repeats = (members.iter().enumerate())
+            .any(|(i, a)| members[..i].iter().any(|b| same_shape(a, b)));
+        // Not an empty literal still waiting for its element type: it gets one
+        // only when it is not joined first.
+        let unfilled = members.len() > 1 && members.iter().any(is_unfilled);
+        (!u.untaggable() && !float && !repeats && !unfilled).then_some(u)
     }
 
     // A def, block or lambda body: statements, or a `begin` when it has
@@ -10184,6 +10489,29 @@ impl<'a, 'u> Checker<'a, 'u> {
             return Some("nil");
         }
         table.never_tests.contains(&id).then_some("never true")
+    }
+
+    // Not on a local alone: `is_a?` of a class every member of the
+    // receiver's type is an instance of always holds.
+    fn always_truthy(&self, node: &Node<'_>) -> bool {
+        if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+            return self.always_truthy(&inner);
+        }
+        let Some(recv) = node.as_call_node().and_then(|c| c.receiver()) else {
+            return false;
+        };
+        let id = NodeId::of(node);
+        let table = &self.checked.table;
+        let is_a = (table.calls.get(&id)).is_some_and(|r| r.method == MethodId::IS_A);
+        let (Some(test), Some(ty)) = (
+            table.tests.get(&id),
+            table.node_types.get(&NodeId::of(&recv)),
+        ) else {
+            return false;
+        };
+        let probe = Probe::Is(test.ty.clone());
+        is_a && inspectable(ty)
+            && (ty.members().iter()).all(|m| probe.narrowed(self.env, m, false).is_none())
     }
 
     fn assigned_elsewhere(&self, name: &[u8]) -> bool {
@@ -11370,9 +11698,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         let common = self.common_class(&all);
         let ty = Ty::Instance(common, Box::new([]));
         let at = self.locals.index.get(name).copied();
-        let held = at.and_then(|i| self.locals.types[i].clone());
-        let ty = match (held, at) {
-            (Some(h), _) if self.env.fits(&ty, &h) => h,
+        let held = match at {
+            Some(i) => self.locals.types[i].clone(),
+            None => self.widened_local(name),
+        };
+        // Not one type: a local that holds other values too is narrowed to the
+        // class bound here.
+        let (declared, bound) = match (held, at) {
+            (Some(h @ Ty::Instance(..)), _) if self.env.fits(&ty, &h) => (h.clone(), h),
             // Not widened inside a loop or block: a read before the rebind
             // would see the wider class's object under the narrower type.
             (Some(Ty::Instance(h, _)), Some(i))
@@ -11380,16 +11713,22 @@ impl<'a, 'u> Checker<'a, 'u> {
             {
                 let wide = Ty::Instance(self.common_class(&[h, common]), Box::new([]));
                 self.locals.types[i] = Some(wide.clone());
-                wide
+                (wide.clone(), wide)
             }
-            _ => ty,
+            (Some(h), _) if self.env.fits(&ty, &h) => (h, ty),
+            _ => (ty.clone(), ty),
         };
-        record(&mut self.checked.table.node_types, target, ty.clone());
-        let bound = self.assign(target, name, Some(ty)).map(|_| ());
-        if bound.is_some() {
-            self.rescue_bound.insert(self.locals.index[name]);
+        record(&mut self.checked.table.node_types, target, bound.clone());
+        if declared != bound {
+            self.widen(NodeId::of(target), declared.clone());
         }
-        bound
+        let held = self.assign(target, name, Some(declared))?;
+        let i = self.locals.index[name];
+        if held != bound {
+            self.narrow_written(i, bound);
+        }
+        self.rescue_bound.insert(i);
+        Some(())
     }
 
     fn quiet_rescued(&self, r: &ruby_prism::RescueNode<'_>) -> SmallVec<[ClassId; 2]> {
@@ -11627,8 +11966,42 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn error<T>(&mut self, node: &Node<'_>, message: impl Into<String>) -> Option<T> {
+        let message = message.into();
+        let notes = self.widening_notes(node, &message);
         self.diagnostics.push(self.unit.error(node, message));
+        self.diagnostics.extend(notes);
         None
+    }
+
+    // Not left to the message alone: a widened local's type comes from a write
+    // that may be far from the read that fails.
+    fn widening_notes(&self, node: &Node<'_>, message: &str) -> SmallVec<[Diagnostic; 1]> {
+        let mut notes = SmallVec::new();
+        if self.widened.is_empty() {
+            return notes;
+        }
+        let call = node.as_call_node();
+        let receiver = call.as_ref().and_then(|c| c.receiver());
+        let args = call.as_ref().and_then(|c| c.arguments());
+        let args = args.iter().flat_map(|a| a.arguments().iter());
+        let read = |n: &Node<'_>| {
+            let name = (n.as_local_variable_read_node().map(|r| r.name()))
+                .or_else(|| Some(n.as_local_variable_operator_write_node()?.name()))?;
+            let i = *self.locals.index.get(name.as_slice())?;
+            let key = (self.locals.owners[i], Rc::from(name.as_slice()));
+            let Widened { ty, at, .. } = self.widened.get(&key)?;
+            let ty = self.env.ruby_name(ty);
+            let name = String::from_utf8_lossy(name.as_slice());
+            message.contains(&*ty).then(|| Diagnostic {
+                severity: Severity::Note,
+                ..(self.unit)
+                    .error_offset(*at, format!("`{name}` is {ty} because of this assignment"))
+            })
+        };
+        notes.extend(read(node));
+        notes.extend(receiver.iter().filter_map(read));
+        notes.extend(args.filter_map(|a| read(&a)));
+        notes
     }
 }
 
@@ -12306,6 +12679,18 @@ fn holds_placeholder(ty: &Ty) -> bool {
     }
 }
 
+fn is_unfilled(ty: &Ty) -> bool {
+    holds_placeholder(ty) || matches!(ty, Ty::Hash(kv) if **kv == (Ty::Nil, Ty::Nil))
+}
+
+fn same_shape(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Instance(a, _), Ty::Instance(b, _)) => a == b,
+        (Ty::Var(_), Ty::Var(_)) => false,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
 fn is_empty_hash(node: &Node<'_>) -> bool {
     node.as_hash_node().is_some_and(|h| h.elements().is_empty())
 }
@@ -12353,7 +12738,10 @@ fn literal_want<'t>(node: &Node<'_>, want: &'t Ty) -> &'t Ty {
         return want;
     };
     let mut fit = members.iter().filter(|m| match m {
-        Ty::Array(_) | Ty::Tuple(_) => node.as_array_node().is_some(),
+        // Not only a literal: a call here is `Array.new`.
+        Ty::Array(_) | Ty::Tuple(_) => {
+            node.as_array_node().is_some() || node.as_call_node().is_some()
+        }
         Ty::Hash(_) => node.as_hash_node().is_some(),
         _ => false,
     });
@@ -12615,6 +13003,7 @@ pub enum Interp {
     Int,
     Float,
     Class,
+    Tagged,
 }
 
 pub fn interpolable(ty: &Ty) -> Option<Interp> {
@@ -12626,7 +13015,25 @@ pub fn interpolable(ty: &Ty) -> Option<Interp> {
         Ty::Int => Some(Interp::Int),
         Ty::Float => Some(Interp::Float),
         Ty::Class(_) => Some(Interp::Class),
-        _ => None,
+        _ => value_to_s(ty).then_some(Interp::Tagged),
+    }
+}
+
+// Not objects: a user class may override `to_s`, which a union would
+// have to dispatch to.
+pub fn value_to_s(ty: &Ty) -> bool {
+    let scalar = |m: &Ty| {
+        matches!(
+            m,
+            Ty::Nil | Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Symbol | Ty::Symbols(_)
+        )
+    };
+    match ty {
+        Ty::Bool => true,
+        Ty::Union(ms) => ms
+            .iter()
+            .all(|m| scalar(m) || matches!(m, Ty::Array(e) if printable(e))),
+        _ => false,
     }
 }
 

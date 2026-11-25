@@ -591,3 +591,47 @@ pub unsafe extern "C" fn pleon_rt_range_sum_tagged(first: u64, max: u64) -> u64 
     let n = range_count(&x, &m);
     word(((x + m) * n) >> 1)
 }
+
+/// # Safety
+/// `value` must be a tagged value of a live member; `site` and `frame` as
+/// for `crate::raise_at`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_to_i_tagged(
+    value: u64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> u64 {
+    use crate::exc::KIND_NO_METHOD;
+    use crate::{CLASS_ARRAY, CLASS_FLOAT, CLASS_STRING, CLASS_SYMBOL, FLONUM_MASK};
+    use crate::{RFloat, TAG_FLONUM};
+    let float = |f: f64| unsafe { pleon_rt_float_to_int(f, site, frame) };
+    let receiver = match value {
+        crate::TAG_NIL => return 1,
+        crate::TAG_TRUE => "true",
+        crate::TAG_FALSE => "false",
+        v if v & TAG_INT != 0 => return v,
+        v if v & FLONUM_MASK == TAG_FLONUM => return float(crate::from_flonum(v)),
+        v => {
+            let obj = v as usize as *const Header;
+            // SAFETY: any other word is a live object of a member.
+            match unsafe { (*obj).class_id } {
+                CLASS_INTEGER => return v,
+                CLASS_FLOAT => return float(unsafe { (*obj.cast::<RFloat>()).value }),
+                CLASS_STRING => return unsafe { pleon_rt_str_to_i_tagged(obj.cast()) },
+                CLASS_SYMBOL => "an instance of Symbol",
+                CLASS_ARRAY => "an instance of Array",
+                c => unreachable!("class {c} is not a member of a `to_i` union"),
+            }
+        }
+    };
+    // SAFETY: the caller passes its site and frame.
+    unsafe {
+        raise_kind(
+            site,
+            frame,
+            KIND_NO_METHOD,
+            format_args!("undefined method 'to_i' for {receiver}"),
+        )
+    };
+    1
+}

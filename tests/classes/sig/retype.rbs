@@ -1,0 +1,43 @@
+class RtA
+end
+
+class RtB < RtA
+end
+
+class Object
+  def rt_widen: (Integer) -> void
+  def rt_conf: (Array[String]) -> void
+  def rt_pick: (Integer) -> (Integer | bool | String | Symbol | nil)
+  def rt_maybe: (Integer) -> bool?
+  def rt_flag: (?bool) -> void
+  def rt_key: (?k: bool) -> void
+  def rt_name: (?String) -> void
+  def rt_label: (?label: String) -> void
+  def rt_opt: (?String?) -> void
+  def rt_chain: (?String, ?Integer) -> void
+  def rt_yielding: (?bool) { () -> void } -> void
+  def rt_to_i: ((Integer | Array[Integer])?) -> void
+  def rt_twice: () { (Integer) -> void } -> void
+  def rt_rescued: (Integer) -> void
+  def rt_generic: [T] (T) -> T
+  def rt_text: ((Integer | bool | String | Symbol | Array[String])?) -> void
+  def rt_mixed: ((Integer | String | Symbol | Array[String])?, (Integer | bool | String)?) -> void
+  def rt_wide: ((Integer | String | Array[String])?, (Integer | bool | String)?) -> void
+  def rt_bool: (bool) -> void
+  def rt_bool_guard: (bool?) -> void
+  def rt_late: (Integer | String | Array[String]) -> void
+  def rt_number: ((Integer | String)?) -> void
+  def rt_real: (Integer | Float) -> void
+end
+
+class RtBase
+  def show: (Integer) -> void
+end
+
+class RtSub < RtBase
+  def show: (Integer) -> void
+end
+
+class RtGuard < RtBase
+  def show: (Integer) -> void
+end

@@ -1,0 +1,4 @@
+tests/diagnostics/zsuper_widened.rb:14:5: error: type mismatch: `super` expects Integer, got Integer | String
+tests/diagnostics/zsuper_widened.rb:19:5: error: type mismatch: `super` expects String, got String?
+tests/diagnostics/zsuper_widened.rb:26:7: error: type mismatch: `super` expects Integer, got Integer | String
+tests/diagnostics/zsuper_widened.rb:32:22: error: bare `super` where a block parameter shadows `v` is not supported yet; pass the arguments as `super(...)`
