@@ -1,0 +1,2 @@
+tests/classes/late_ivar_type_interp.rb:4:in 'LiLabel#text': `@n` is nil, which its type cannot hold (TypeError)
+	from tests/classes/late_ivar_type_interp.rb:8:in '<main>'

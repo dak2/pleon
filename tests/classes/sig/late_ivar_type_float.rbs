@@ -1,0 +1,5 @@
+class LfGauge
+  @rate: Float
+  attr_reader rate: Float
+  def show: () -> void
+end

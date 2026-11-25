@@ -1,2 +1,0 @@
-tests/diagnostics/self_before_init.rb:3:10: error: `sum` is called before `@a` is assigned on every path
-tests/diagnostics/self_before_init.rb:4:10: error: `@b` is not assigned on every path here, so it may be nil

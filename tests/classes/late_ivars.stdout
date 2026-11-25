@@ -1,0 +1,6 @@
+undefined method '+' for nil
+[2, 4.0, false]
+undefined method 'step' for nil
+9
+19
+100

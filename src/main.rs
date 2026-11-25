@@ -538,6 +538,7 @@ fn check_once(
     }
     report(&diags)?;
     let mut checked = checked;
+    let late_ivars = check::late_slots(env, checked.iter().map(|c| &c.shared));
     let fixnum_ivars = timing::stage("ivars", || {
         let units: Vec<_> = (program.units.iter().map(|s| &s.unit))
             .zip(&checked)
@@ -558,6 +559,40 @@ fn check_once(
             .map(|(&k, &v)| (k, v))
             .collect();
         c.shared.fixnum_ivars = facts;
+        let allocated: FxHashSet<types::ClassId> = (std::iter::once(&c.table))
+            .chain(
+                c.shared
+                    .instances
+                    .iter()
+                    .filter_map(|i| Some(&*i.body.as_ref()?.1)),
+            )
+            .flat_map(|t| t.news.values().map(|n| n.class))
+            .collect();
+        // Not only the unit's own classes: a read through a receiver typed as
+        // a subclass or superclass defined elsewhere looks up its static class.
+        let mut mine: FxHashSet<types::ClassId> = owners.union(&allocated).copied().collect();
+        let mut ancestors = Vec::new();
+        for &m in &mine {
+            let mut at = env.class(m).superclass;
+            while let Some(a) = at {
+                ancestors.push(a);
+                at = env.class(a).superclass;
+            }
+        }
+        mine.extend(ancestors);
+        let related = |mut at: Option<types::ClassId>| {
+            while let Some(a) = at {
+                if mine.contains(&a) {
+                    return true;
+                }
+                at = env.class(a).superclass;
+            }
+            false
+        };
+        c.shared.late_ivars = (late_ivars.iter())
+            .filter(|(class, _)| related(Some(*class)))
+            .copied()
+            .collect();
     }
     let interfaces: Vec<_> = (program.units.iter().zip(&checked))
         .map(|(s, c)| (s.path.as_str(), &c.interface))
@@ -719,6 +754,14 @@ fn unit_key(
     for (c, offset, (lo, hi)) in ivars {
         h.u64(u64::from(c)).u64(u64::from(offset));
         h.u64(lo as u64).u64(hi as u64);
+    }
+    let mut late: Vec<_> = (checked.shared.late_ivars.iter())
+        .map(|&(c, offset)| (c.0, offset))
+        .collect();
+    late.sort_unstable();
+    h.u64(late.len() as u64);
+    for (c, offset) in late {
+        h.u64(u64::from(c)).u64(u64::from(offset));
     }
     // Not sorted: instance order is function order in the object.
     let instances = &checked.shared.instances;

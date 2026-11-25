@@ -2397,7 +2397,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = bd.build_int_z_extend(c, ctx.i8_type(), "").map_err(err)?;
                 self.set(*dst, v);
             }
-            Inst::IsHole { dst, val } => {
+            Inst::IsHole { dst, val } | Inst::IsUnset { dst, val } => {
                 let bd = self.b();
                 let c = match self.get(*val)? {
                     BasicValueEnum::PointerValue(p) => bd.build_is_null(p, "").map_err(err)?,
@@ -4267,10 +4267,16 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         };
         let ctx = self.unit.ctx;
         let ty = ctx.i64_type();
-        let range = ctx.metadata_node(&[
-            ty.const_int(lo as u64, true).into(),
-            ty.const_int(hi as u64, true).into(),
-        ]);
+        let bound = |v: i64| ty.const_int(v as u64, true).into();
+        let range = match self.f.holey.contains(&dst) {
+            // Not the fixnum words alone: the slot may hold 0, and LLVM
+            // would drop the test for it.
+            true if hi < 0 => ctx.metadata_node(&[bound(lo), bound(hi), bound(0), bound(1)]),
+            true if lo > 1 => ctx.metadata_node(&[bound(0), bound(1), bound(lo), bound(hi)]),
+            true if lo == 1 => ctx.metadata_node(&[bound(0), bound(hi)]),
+            true if hi == 0 => ctx.metadata_node(&[bound(lo), bound(1)]),
+            _ => ctx.metadata_node(&[bound(lo), bound(hi)]),
+        };
         inst.set_metadata(range, ctx.get_kind_id("range"))
             .map_err(err)?;
         if inst.get_opcode() == InstructionOpcode::Load {

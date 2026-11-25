@@ -918,6 +918,10 @@ pub struct NewInfo {
     pub class_id: u32,
     pub size: u32,
     pub pointers: std::sync::Arc<[u32]>,
+    // Not left zero: false and 0.0 are values, so a late Bool or Float slot
+    // starts as its hole word.
+    pub holes: std::sync::Arc<[(u32, i64)]>,
+    pub class: ClassId,
     pub init: Option<MethodId>,
     pub core_init: Option<CoreInit>,
 }
@@ -1013,6 +1017,11 @@ pub struct UnitTable {
     pub instances: Vec<Instance>,
     pub fields: Vec<Box<[Option<u32>]>>,
     pub fixnum_ivars: FixnumIvars,
+    // Not proven assigned by `initialize`: a read tests the slot for its
+    // hole word, by the class compiled code sees and the ivar's offset.
+    pub late_ivars: FxHashSet<(ClassId, u32)>,
+    pub late_marks: FxHashSet<(ClassId, Rc<[u8]>)>,
+    pub inits: FxHashSet<ClassId>,
 }
 
 pub type Lifted = (Rc<[u8]>, Ty);
@@ -1029,6 +1038,7 @@ pub struct TypeTable {
     pub calls: FxHashMap<NodeId, Resolution>,
     pub narrowings: FxHashMap<NodeId, Vec<Narrowing>>,
     pub ivars: FxHashMap<NodeId, u32>,
+    pub ivar_receivers: FxHashMap<NodeId, Rc<str>>,
     pub news: FxHashMap<NodeId, NewInfo>,
     pub core_supers: FxHashMap<NodeId, CoreInit>,
     pub raises: FxHashMap<NodeId, RaiseInfo>,
@@ -1302,6 +1312,7 @@ pub fn collect<'a, 'u>(
         nesting: Rc::from([]),
         in_init: false,
         init_summaries: FxHashMap::default(),
+        late: FxHashSet::default(),
         in_top_lambda: false,
         in_body: false,
         env_fibers: std::cell::OnceCell::new(),
@@ -1582,6 +1593,7 @@ impl Checking<'_, '_> {
         if !diags.is_empty() {
             return Err(diags);
         }
+        cx.late_ivars();
         cx.interface();
         Ok(cx.checked)
     }
@@ -1647,6 +1659,7 @@ struct Checker<'a, 'u> {
     nesting: Rc<[Rc<str>]>,
     in_init: bool,
     init_summaries: FxHashMap<(ClassId, ClassId, Rc<str>), Option<Rc<init::InitSummary>>>,
+    late: FxHashSet<(ClassId, Rc<[u8]>)>,
     in_top_lambda: bool,
     in_body: bool,
     // Not recomputed per call site: the Env is fixed while checking, and the
@@ -2380,16 +2393,6 @@ impl<'a, 'u> Checker<'a, 'u> {
             } else if let Some(attr) = front::attribute(&d) {
                 self.collect_attribute(&d, attr, c, private, called);
             }
-        }
-        let decl = self.env.class(c);
-        // Not the inherited ones: the inherited `initialize` assigns them.
-        let own = &decl.ivars[decl.own_ivars..];
-        let unassigned = own.iter().any(|i| !i.ty.has_nil());
-        if unassigned && self.def_entry(Some(c), "initialize").is_none() {
-            let msg = format!(
-                "`{name}` declares instance variables, so it must define `initialize` to assign them"
-            );
-            self.error::<()>(stmt, msg);
         }
     }
 
@@ -3203,6 +3206,21 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             return Some(());
         }
+        // Not an error in `initialize`: Ruby lets a later call assign them,
+        // so each one still unset starts as a hole its reads test.
+        if !self.in_body {
+            let unset: Vec<Rc<[u8]>> = (ivars.iter())
+                .filter(|ivar| unset(self, &ivar.name))
+                .map(|ivar| Rc::clone(&ivar.name))
+                .collect();
+            for name in unset {
+                let i = self.locals.index[&name];
+                self.locals.defined[i] = true;
+                let owner = self.ivar_owner(c, &name);
+                self.late.insert((owner, name));
+            }
+            return Some(());
+        }
         let missing = ivars.iter().find(|ivar| unset(self, &ivar.name));
         let missing = missing.expect("found above");
         let ivar = String::from_utf8_lossy(&missing.name);
@@ -3634,6 +3652,20 @@ impl<'a, 'u> Checker<'a, 'u> {
             unreachable!("`new` gives an instance")
         };
         Some(c)
+    }
+
+    fn ivar_owner(&self, c: ClassId, name: &[u8]) -> ClassId {
+        ivar_owner(self.env, c, name)
+    }
+
+    fn late_ivars(&mut self) {
+        let inits = (0..self.env.classes.len() as u32)
+            .map(ClassId)
+            .filter(|&c| self.def_entry(Some(c), "initialize").is_some())
+            .collect();
+        let shared = &mut self.checked.shared;
+        shared.late_marks = std::mem::take(&mut self.late);
+        shared.inits = inits;
     }
 
     fn ivar(&mut self, node: &Node<'_>, name: &[u8]) -> Option<()> {
@@ -4869,10 +4901,23 @@ impl<'a, 'u> Checker<'a, 'u> {
                 None
             }
         };
+        let holes = (decl.ivars.iter())
+            .filter(|i| !i.ty.has_nil())
+            .filter_map(|i| {
+                let word = match i.ty {
+                    Ty::Bool => 2,
+                    Ty::Float => pleon_abi::HOLE_FLOAT as i64,
+                    _ => return None,
+                };
+                Some((i.offset?, word))
+            })
+            .collect();
         let info = NewInfo {
             class_id: decl.runtime_id,
             size: decl.size,
             pointers: decl.pointers.clone(),
+            holes,
+            class: c,
             init,
             core_init,
         };
@@ -7789,6 +7834,12 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn element_receiver(&mut self, recv: &Node<'_>, ty: Ty, name: &str) -> Ty {
+        if recv.as_instance_variable_read_node().is_some()
+            && !nil_responds(name)
+            && !is_nil_method(name)
+        {
+            record(&mut self.checked.table.ivar_receivers, recv, Rc::from(name));
+        }
         if !ty.has_nil() || matches!(ty, Ty::Nil) || is_nil_method(name) {
             return ty;
         }
@@ -12177,6 +12228,70 @@ impl<'pr> Visit<'pr> for NewSites<'_, 'pr> {
         }
         ruby_prism::visit_call_node(self, node);
     }
+}
+
+fn ivar_owner(env: &Env, c: ClassId, name: &[u8]) -> ClassId {
+    let mut owner = c;
+    while let Some(s) = env.class(owner).superclass
+        && env.class(s).ivar(name).is_some()
+    {
+        owner = s;
+    }
+    owner
+}
+
+// Not per unit: a class whose `initialize` is in another unit, or that has
+// none anywhere, proves nothing in the unit that reads or allocates it.
+pub fn late_slots<'u>(
+    env: &Env,
+    units: impl IntoIterator<Item = &'u UnitTable> + Clone,
+) -> FxHashSet<(ClassId, u32)> {
+    let mut late: FxHashSet<(ClassId, Rc<[u8]>)> = FxHashSet::default();
+    let mut inits: FxHashSet<ClassId> = FxHashSet::default();
+    for u in units {
+        late.extend(u.late_marks.iter().cloned());
+        inits.extend(u.inits.iter().copied());
+    }
+    for (i, class) in env.classes.iter().enumerate() {
+        let c = ClassId(i as u32);
+        // Not for a singleton class: its class body assigns its ivars,
+        // and an unassigned one is an error there.
+        if class.core || class.module || class.singleton_of.is_some() {
+            continue;
+        }
+        if inits.contains(&c) {
+            continue;
+        }
+        for ivar in &class.ivars[class.own_ivars..] {
+            if !ivar.ty.has_nil() {
+                late.insert((c, Rc::clone(&ivar.name)));
+            }
+        }
+    }
+    if late.is_empty() {
+        return FxHashSet::default();
+    }
+    let owned: FxHashSet<(ClassId, u32)> = late
+        .iter()
+        .filter(|(c, name)| ivar_owner(env, *c, name) == *c)
+        .filter_map(|(c, name)| Some((*c, env.class(*c).ivar(name)?.offset?)))
+        .collect();
+    let mut slots = FxHashSet::default();
+    for (i, class) in env.classes.iter().enumerate() {
+        let c = ClassId(i as u32);
+        for ivar in &class.ivars {
+            let Some(offset) = ivar.offset else { continue };
+            let mut at = Some(c);
+            while let Some(a) = at {
+                if owned.contains(&(a, offset)) {
+                    slots.insert((c, offset));
+                    break;
+                }
+                at = env.class(a).superclass;
+            }
+        }
+    }
+    slots
 }
 
 pub fn fixnum_ivars(env: &Env, units: &[(&SourceUnit<'_>, &Checked)]) -> FixnumIvars {
