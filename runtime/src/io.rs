@@ -291,6 +291,128 @@ pub unsafe extern "C" fn pleon_rt_io_close(io: *mut Header) {
     }
 }
 
+unsafe fn open_path(
+    path: &[u8],
+    flags: libc::c_int,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> Option<libc::c_int> {
+    let Some(c_path) = c_string(path) else {
+        let msg = format_args!("string contains null byte");
+        unsafe { raise_kind(site, frame, KIND_ARGUMENT, msg) };
+        return None;
+    };
+    loop {
+        let fd = unsafe { libc::open(c_path.as_ptr().cast(), flags | libc::O_CLOEXEC, 0o666) };
+        if fd >= 0 {
+            return Some(fd);
+        }
+        if crate::errno() != libc::EINTR {
+            unsafe { raise_errno(site, frame, "rb_sysopen", path) };
+            return None;
+        }
+    }
+}
+
+/// # Safety
+/// `path` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_file_binread(
+    path: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *const RString {
+    let path_bytes = unsafe { RString::bytes(path) };
+    let mut buf: Vec<u8> = Vec::new();
+    if let Some(fd) = unsafe { open_path(path_bytes, libc::O_RDONLY, site, frame) } {
+        loop {
+            buf.reserve(BUF_CAP);
+            let at = buf.len();
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().add(at).cast(), BUF_CAP) };
+            if n > 0 {
+                unsafe { buf.set_len(at + n as usize) };
+            } else if n == 0 {
+                break;
+            } else if crate::errno() != libc::EINTR {
+                unsafe { raise_errno(site, frame, "io_fread", path_bytes) };
+                break;
+            }
+        }
+        unsafe { libc::close(fd) };
+    }
+    crate::string::new_as(&[&buf], &[], crate::FLAG_BINARY)
+}
+
+/// # Safety
+/// `path` and `data` must be live Strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_file_binwrite(
+    path: *const RString,
+    data: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> i64 {
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC;
+    let path = unsafe { RString::bytes(path) };
+    let Some(fd) = (unsafe { open_path(path, flags, site, frame) }) else {
+        return 0;
+    };
+    let bytes = unsafe { RString::bytes(data) };
+    let mut rest = bytes;
+    let mut failed = false;
+    while !rest.is_empty() {
+        let n = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) };
+        if n > 0 {
+            rest = &rest[n as usize..];
+        } else if n == 0 || crate::errno() != libc::EINTR {
+            failed = true;
+            break;
+        }
+    }
+    // Not after close: it may clobber the errno the write left.
+    if failed {
+        unsafe { raise_errno(site, frame, "fptr_finalize_flush", path) };
+    }
+    unsafe { libc::close(fd) };
+    if failed {
+        return 0;
+    }
+    bytes.len() as i64
+}
+
+/// # Safety
+/// `path` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_file_readable(
+    path: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> u8 {
+    let Some(c_path) = c_string(unsafe { RString::bytes(path) }) else {
+        let msg = format_args!("string contains null byte");
+        unsafe { raise_kind(site, frame, KIND_ARGUMENT, msg) };
+        return 0;
+    };
+    u8::from(unsafe { libc::access(c_path.as_ptr().cast(), libc::R_OK) } == 0)
+}
+
+/// # Safety
+/// `path` must be a live String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_file_basename(path: *const RString) -> *const RString {
+    let bytes = unsafe { RString::bytes(path) };
+    let trimmed = match bytes.iter().rposition(|&b| b != b'/') {
+        Some(end) => &bytes[..=end],
+        None => &bytes[..bytes.len().min(1)],
+    };
+    let base = match trimmed.iter().rposition(|&b| b == b'/') {
+        Some(at) if trimmed.len() > 1 => &trimmed[at + 1..],
+        _ => trimmed,
+    };
+    let flags = unsafe { (*path).header.flags };
+    crate::string::new_as(&[base], &[path.cast()], flags & crate::FLAG_BINARY)
+}
+
 /// # Safety
 /// `path` must be a live string; `site` and `frame` as for `crate::raise_at`.
 #[unsafe(no_mangle)]
