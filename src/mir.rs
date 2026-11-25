@@ -1362,6 +1362,12 @@ pub enum Inst {
         dst: Value,
         val: Value,
     },
+    // Not `IsHole`: an ivar slot is unset whatever the global pad flag says,
+    // so the hole-free versions of a function keep this test.
+    IsUnset {
+        dst: Value,
+        val: Value,
+    },
     // Not `ArrayFetch`: yields the index, counted from the start, for a store to reuse.
     ArrayIndex {
         dst: Value,
@@ -1580,6 +1586,7 @@ macro_rules! operands {
             | Inst::Box { val: a, .. }
             | Inst::IsNil { val: a, .. }
             | Inst::IsHole { val: a, .. }
+            | Inst::IsUnset { val: a, .. }
             | Inst::ClassOf { obj: a, .. }
             | Inst::Unbox { val: a, .. }
             | Inst::Test { val: a, .. }
@@ -1780,6 +1787,7 @@ impl Inst {
                 | Inst::ArrayLen { .. }
                 | Inst::ArrayGet { .. }
                 | Inst::IsHole { .. }
+                | Inst::IsUnset { .. }
                 | Inst::ArraySet { .. }
                 | Inst::ArrayData { .. }
                 | Inst::DataSet { .. }
@@ -1858,6 +1866,7 @@ impl Inst {
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::IsHole { dst, .. }
+            | Inst::IsUnset { dst, .. }
             | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
@@ -1957,6 +1966,7 @@ impl Inst {
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
             | Inst::IsHole { dst, .. }
+            | Inst::IsUnset { dst, .. }
             | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
             | Inst::HashEntry { dst, .. }
@@ -2142,6 +2152,8 @@ pub struct Function {
     // Not a guess: whole-program writes bound these loads, so a range
     // analysis may take them as given.
     pub known: FxHashMap<Value, (i64, i64)>,
+    // Not outside `known`: these loads may also hold the unset word, so a range on one must admit 0.
+    pub holey: FxHashSet<Value>,
     // Not inlined: it runs only after an Integer leaves the fixnum range.
     pub cont: bool,
     // Not speculated: it runs only after the hole flag is set, and a copy of it costs more than it saves.
@@ -2643,7 +2655,7 @@ impl Function {
                 self.operand(*arr, Repr::Ptr)?;
                 self.operand(*n, Repr::I64)
             }
-            Inst::IsHole { dst, val } => {
+            Inst::IsHole { dst, val } | Inst::IsUnset { dst, val } => {
                 self.element(*val)?;
                 self.operand(*dst, Repr::I8)
             }
@@ -4243,6 +4255,7 @@ impl fmt::Display for Inst {
             Inst::ArrayInit { arr, index, val } => write!(f, "array.init {arr}, {index}, {val}"),
             Inst::ArrayLen { arr, .. } => write!(f, "array.len {arr}"),
             Inst::IsHole { val, .. } => write!(f, "is.hole {val}"),
+            Inst::IsUnset { val, .. } => write!(f, "is.unset {val}"),
             Inst::SlotSet { slot, val } => write!(f, "slot.set {slot}, {val}"),
             Inst::ArraySetLen { arr, len } => write!(f, "array.setlen {arr}, {len}"),
             Inst::HashLen { hash, .. } => write!(f, "hash.len {hash}"),
@@ -4458,7 +4471,12 @@ pub fn lower_unit(
             (DefKind::Reader(offset) | DefKind::Writer(offset), _) => {
                 let writer = matches!(info.kind, DefKind::Writer(_));
                 let f = Function::new(name);
-                let cx = Lower::new(&checked.table, &unit_cx, top.clone(), f);
+                let scope = Scope {
+                    method: method_label(info.class.as_ref().map(|c| &*c.1), &info.name),
+                    depth: 0,
+                    outer: Arc::from([]),
+                };
+                let cx = Lower::new(&checked.table, &unit_cx, scope, f);
                 cx.accessor(info, offset, writer)
             }
             (DefKind::Fields(i), _) => {
@@ -5477,6 +5495,8 @@ fn message_start(node: &Node<'_>) -> u32 {
         .map_or_else(|| node.location().start(), |l| l.start())
 }
 
+type UnsetMsg = (usize, Cow<'static, str>);
+
 #[derive(Clone, Copy, Default)]
 struct At<'a, 'pr> {
     offset: u32,
@@ -5487,6 +5507,11 @@ struct Lower<'a, 'pr> {
     table: &'a TypeTable,
     class_consts: FxHashMap<Value, &'a str>,
     fixnum_flags: FxHashMap<Value, Value>,
+    maybe_unset: FxHashMap<Value, (UnsetMsg, At<'a, 'pr>)>,
+    unset_seen: FxHashSet<(Value, BlockId)>,
+    unset_exempt: FxHashSet<Value>,
+    fixnum_tests: FxHashMap<Value, SmallVec<[Value; 2]>>,
+    unset_quiet: bool,
     chr_bytes: FxHashMap<Value, Value>,
     tagged_from: FxHashMap<Value, Value>,
     stepped: FxHashSet<Value>,
@@ -5560,6 +5585,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             table,
             class_consts: FxHashMap::default(),
             fixnum_flags: FxHashMap::default(),
+            maybe_unset: FxHashMap::default(),
+            unset_seen: FxHashSet::default(),
+            unset_exempt: FxHashSet::default(),
+            fixnum_tests: FxHashMap::default(),
+            unset_quiet: false,
             shared: unit.shared,
             defs: unit.defs,
             frames: Vec::new(),
@@ -5647,8 +5677,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             (false, Some(_)) => {
                 let offset = offset.expect("an ivar with a value has a slot");
-                let v = self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
-                self.know_ivar(info.class.as_ref().map(|c| c.0), offset, v);
+                let class = info.class.as_ref().map(|c| c.0);
+                self.at.offset = info.node.start;
+                let v =
+                    self.ivar_word(class, obj, offset, ty, || (format!("@{}", info.name), None));
+                self.know_ivar(class, offset, v);
                 Some(v)
             }
         };
@@ -5900,6 +5933,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn push(&mut self, inst: Inst) {
+        if !self.maybe_unset.is_empty() {
+            self.settle_unset(&inst);
+        }
         let ruby_call = match &inst {
             Inst::CallStatic { func, .. } => !self.is_accessor(*func),
             Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
@@ -6019,6 +6055,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Repr::I64 => self.value(repr, |dst| Inst::ConstInt { dst, val: 0 }),
             Repr::I8 => self.value(repr, |dst| Inst::ConstBool { dst, val: false }),
             Repr::F64 => self.value(repr, |dst| Inst::ConstFloat { dst, val: 0.0 }),
+            Repr::Tuple(t) => {
+                let vals: Args = t.fields().iter().map(|&r| self.dummy(r)).collect();
+                self.value(repr, |dst| Inst::TupleMake { dst, vals })
+            }
             _ => self.value(repr, |dst| Inst::ConstNil { dst }),
         }
     }
@@ -7200,7 +7240,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let obj = self
                 .expr(&w.receiver().expect("checked receiver"))
                 .expect("an object");
-            let cur = self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
+            let class = match self.ty(&w.receiver().expect("checked receiver")) {
+                Ty::Instance(c, _) => Some(*c),
+                _ => None,
+            };
+            let cur = self.ivar_word(class, obj, offset, ty, || {
+                let name = format!("@{}", String::from_utf8_lossy(w.read_name().as_slice()));
+                let op = String::from_utf8_lossy(w.binary_operator().as_slice()).into();
+                (name, Some(op))
+            });
             let arg = self.expr(&w.value());
             let v = self.call_resolved(node, smallvec![cur], &[arg]);
             let val = self.slot_word(v.expect("checked value"), ty);
@@ -9589,6 +9637,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn alloc(&mut self, new: &check::NewInfo) -> Value {
+        let obj = self.alloc_zeroed(new);
+        let late: SmallVec<[(u32, i64); 2]> = (new.holes.iter())
+            .filter(|h| self.late(Some(new.class), h.0))
+            .copied()
+            .collect();
+        for (offset, word) in late {
+            let val = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: word });
+            self.push(Inst::IvarSet { obj, offset, val });
+        }
+        obj
+    }
+
+    fn alloc_zeroed(&mut self, new: &check::NewInfo) -> Value {
         let size = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
             val: i64::from(new.size),
@@ -9613,6 +9674,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.value(Repr::Ptr, |dst| Inst::ConstMeta { dst, class, size })
     }
 
+    fn ivar_name(node: &Node<'_>) -> String {
+        let name = if let Some(r) = node.as_instance_variable_read_node() {
+            r.name()
+        } else if let Some(w) = node.as_instance_variable_operator_write_node() {
+            w.name()
+        } else if let Some(w) = node.as_instance_variable_or_write_node() {
+            w.name()
+        } else {
+            unreachable!("an ivar read")
+        };
+        String::from_utf8_lossy(name.as_slice()).into_owned()
+    }
+
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
         self.ivar_get_as(node, self.ty(node))
     }
@@ -9620,9 +9694,110 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn ivar_get_as(&mut self, node: &Node<'pr>, ty: &Ty) -> Option<Value> {
         let offset = *self.table.ivars.get(&NodeId::of(node))?;
         let obj = self.self_val.expect("checked ivar inside a class");
-        let v = self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
+        let table = self.table;
+        let v = self.ivar_word(self.self_class, obj, offset, ty, || {
+            let called: Option<std::rc::Rc<str>> =
+                match node.as_instance_variable_operator_write_node() {
+                    Some(w) => Some(String::from_utf8_lossy(w.binary_operator().as_slice()).into()),
+                    None => table.ivar_receivers.get(&NodeId::of(node)).cloned(),
+                };
+            (Self::ivar_name(node), called)
+        });
         self.know_ivar(self.self_class, offset, v);
         Some(v)
+    }
+
+    fn late(&self, class: Option<ClassId>, offset: u32) -> bool {
+        class.is_some_and(|c| self.shared.late_ivars.contains(&(c, offset)))
+    }
+
+    // Not `slot_value` for a late ivar: the hole test reads the slot word
+    // before a tuple is unboxed.
+    fn ivar_word(
+        &mut self,
+        class: Option<ClassId>,
+        obj: Value,
+        offset: u32,
+        ty: &Ty,
+        describe: impl FnOnce() -> (String, Option<std::rc::Rc<str>>),
+    ) -> Value {
+        if !self.late(class, offset) {
+            return self.slot_value(ty, |dst| Inst::IvarGet { dst, obj, offset });
+        }
+        let (name, called) = describe();
+        let called = called.as_deref();
+        let word = self.value(ty.repr(), |dst| Inst::IvarGet { dst, obj, offset });
+        // Not TypeError when a method is called on it: Ruby reads nil there,
+        // and calling the method on nil raises NoMethodError.
+        let msg = match called {
+            Some(m) => (
+                pleon_abi::exc::KIND_NO_METHOD,
+                Cow::Owned(format!("undefined method '{m}' for nil")),
+            ),
+            None => (
+                pleon_abi::exc::KIND_TYPE,
+                Cow::Owned(format!("`{name}` is nil, which its type cannot hold")),
+            ),
+        };
+        let ranged = class.is_some_and(|c| self.shared.fixnum_ivars.contains_key(&(c, offset)));
+        if ranged && ty.repr() == Repr::Tagged {
+            self.f.holey.insert(word);
+        }
+        // Not tested here: a hole is not a fixnum, so an Integer op's slow
+        // path tests it, and any other use tests it first.
+        let arith = matches!(called, Some("+" | "-" | "*" | "<" | "<=" | ">" | ">="));
+        if arith && !ranged && matches!(ty, Ty::Int) {
+            self.maybe_unset.insert(word, (msg, self.at));
+            return word;
+        }
+        let at = self.at;
+        self.unset_check(word, &msg, at);
+        self.slot_read(word, ty)
+    }
+
+    fn unset_check(&mut self, word: Value, msg: &UnsetMsg, at: At<'a, 'pr>) {
+        let quiet = std::mem::replace(&mut self.unset_quiet, true);
+        let hole = self.value(Repr::I8, |dst| Inst::IsUnset { dst, val: word });
+        let b = self.f.new_block();
+        let saved = std::mem::replace(&mut self.cur, b);
+        let outer = std::mem::replace(
+            &mut self.at,
+            At {
+                labels: Labels::None,
+                ..at
+            },
+        );
+        self.raise_message(msg);
+        self.at = outer;
+        self.push(Inst::Unreachable);
+        self.cur = saved;
+        self.f.cold.insert(b);
+        self.branch_to(hole, b);
+        self.unset_seen.insert((word, self.cur));
+        self.unset_quiet = quiet;
+    }
+
+    // Not at the load: the words an Integer op's fast path takes were tested
+    // as fixnums, which the hole is not, and every other use comes here first.
+    fn settle_unset(&mut self, inst: &Inst) {
+        if self.unset_quiet {
+            return;
+        }
+        let pending: SmallVec<[Value; 2]> = inst
+            .uses()
+            .filter(|v| {
+                self.maybe_unset.contains_key(v)
+                    && !self.unset_exempt.contains(v)
+                    && !self.unset_seen.contains(&(*v, self.cur))
+            })
+            .collect();
+        for v in pending {
+            if self.unset_seen.contains(&(v, self.cur)) {
+                continue;
+            }
+            let (msg, at) = self.maybe_unset[&v].clone();
+            self.unset_check(v, &msg, at);
+        }
     }
 
     fn know_ivar(&mut self, class: Option<ClassId>, offset: u32, v: Value) {
@@ -9651,9 +9826,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     // Not given a site: an accessor neither calls nor raises.
+    // Not an accessor when it reads a late ivar: its hole test raises.
     fn is_accessor(&self, func: FuncId) -> bool {
         let i = func.0 as usize;
-        (1..=self.shared.defs.len()).contains(&i) && self.shared.defs[i - 1].kind != DefKind::Def
+        if !(1..=self.shared.defs.len()).contains(&i) {
+            return false;
+        }
+        let info = &self.shared.defs[i - 1];
+        match info.kind {
+            DefKind::Def => false,
+            DefKind::Reader(Some(offset)) => !self.late(info.class.as_ref().map(|c| c.0), offset),
+            _ => true,
+        }
     }
 
     // Not by name: f0 is the unit's top level, then its defs, then the
@@ -10856,6 +11040,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not a re-test of a result: an op's join carries whether its result is a
     // fixnum, so the next op reads that flag and LLVM threads the inline path.
     fn int_fixnums(&mut self, vals: &[Value]) -> Value {
+        let quiet = std::mem::replace(&mut self.unset_quiet, true);
+        let cond = self.int_fixnums_of(vals);
+        self.unset_quiet = quiet;
+        let words: SmallVec<[Value; 2]> = (vals.iter().copied())
+            .filter(|v| self.maybe_unset.contains_key(v))
+            .collect();
+        if !words.is_empty() {
+            self.fixnum_tests.insert(cond, words);
+        }
+        cond
+    }
+
+    fn int_fixnums_of(&mut self, vals: &[Value]) -> Value {
         let (known, unknown): (SmallVec<[Value; 2]>, SmallVec<[Value; 2]>) = vals
             .iter()
             .copied()
@@ -10931,7 +11128,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             s.holds.extend([(fast_b, 0), (slow_b, 0)]);
         }
         self.cur = fast_b;
+        let tested: SmallVec<[Value; 2]> = (self.fixnum_tests.get(&fixnums).into_iter().flatten())
+            .copied()
+            .filter(|&w| self.unset_exempt.insert(w))
+            .collect();
         let v = fast(self, slow_b);
+        for w in tested {
+            self.unset_exempt.remove(&w);
+        }
         let (fast_end, mut held) = (self.cur, holds);
         held = held && self.holds_at(fast_end);
         let mut args: Args = smallvec![v];

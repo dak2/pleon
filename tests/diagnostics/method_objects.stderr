@@ -1,4 +1,3 @@
-tests/diagnostics/method_objects.rb:3:13: error: `self` is used before `@read` is assigned on every path
 tests/diagnostics/method_objects.rb:20:12: error: C4: `method` needs a Symbol literal
 tests/diagnostics/method_objects.rb:24:5: error: `method` can only take a method this program defines yet, and `nope` is not one
 tests/diagnostics/method_objects.rb:28:5: error: `each_peek` takes a block, which a Method cannot call yet

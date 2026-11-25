@@ -1,0 +1,5 @@
+class LrBox
+  @n: Integer
+  attr_reader n: Integer
+  def reset: () -> void
+end

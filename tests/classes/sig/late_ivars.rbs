@@ -1,0 +1,27 @@
+class LiCounter
+  @count: Integer
+  @rate: Float
+  @on: bool
+  attr_reader count: Integer
+  attr_reader rate: Float
+  attr_reader on: bool
+  def bump: () -> void
+  def reset: () -> void
+end
+
+class LiBus
+  @apu: LiApu
+  @ram: Array[Integer]
+  @cycles: Integer
+  attr_accessor apu: LiApu
+  def initialize: (Integer size) -> void
+  def reset: () -> void
+  def tick: () -> void
+end
+
+class LiApu
+  @total: Integer
+  attr_accessor total: Integer
+  def initialize: () -> void
+  def step: (Integer n) -> void
+end

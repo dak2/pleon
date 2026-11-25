@@ -1,0 +1,4 @@
+class LcCount
+  @n: Integer
+  def zero?: () -> bool
+end

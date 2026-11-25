@@ -1,0 +1,2 @@
+tests/classes/late_ivar_type_reader.rb:2:in 'LrBox#n': `@n` is nil, which its type cannot hold (TypeError)
+	from tests/classes/late_ivar_type_reader.rb:11:in '<main>'

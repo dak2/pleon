@@ -247,3 +247,27 @@ fn a_new_in_another_unit_that_widens_an_ivar_rebuilds_its_class() {
     assert_eq!(p.build(), ["a.rb", "main.rb"]);
     p.assert_matches_clean_build("4611686018427387904\n9223372036854775806\n1\n");
 }
+
+#[test]
+fn a_late_ivar_read_through_a_superclass_in_another_unit_raises() {
+    let p = Project::new("late", false);
+    for f in ["a.rb", "b.rb"] {
+        std::fs::remove_file(p.dir.join(f)).unwrap();
+    }
+    p.write(
+        "sig/app.rbs",
+        "class P\n  @total: Integer\n  attr_accessor total: Integer\n  \
+         def self.bump: (S s) -> void\nend\n\nclass S < P\nend\n",
+    );
+    p.write(
+        "lib.rb",
+        "class P\n  attr_accessor :total\n\n  def self.bump(s)\n    s.total += 1\n  end\nend\n",
+    );
+    p.write(
+        "main.rb",
+        "require_relative \"lib\"\n\nclass S < P\nend\n\ns = S.new\nbegin\n  P.bump(s)\n\
+         rescue NoMethodError => e\n  puts e.message\nend\n",
+    );
+    p.build();
+    assert_eq!(p.run(), "undefined method '+' for nil\n");
+}
