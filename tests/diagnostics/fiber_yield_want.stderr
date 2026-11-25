@@ -1,0 +1,1 @@
+tests/diagnostics/fiber_yield_want.rb:2:19: error: type mismatch: `Fiber.yield` expects Integer, got String

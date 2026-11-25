@@ -1,0 +1,9 @@
+class FdBox
+  @f: Fiber[Integer]
+  def initialize: () -> void
+  def bad_yield: () -> void
+  def bad_value: () -> void
+  def bad_method: () -> void
+  def bad_args: () -> void
+  def two: () -> void
+end

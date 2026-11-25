@@ -91,8 +91,16 @@ fn stack_end() -> Option<usize> {
     None
 }
 
-// Not every fault: only one near the end of the main stack is recursion.
+pub fn page_size() -> usize {
+    PAGE.load(Ordering::Relaxed)
+}
+
+// Not every fault: only one near the end of the main stack, or on a fiber
+// stack's guard page, is recursion.
 fn overflowed(addr: usize) -> bool {
+    if crate::fiber::in_guard(addr) {
+        return true;
+    }
     let (top, limit) = (
         STACK_TOP.load(Ordering::Relaxed),
         STACK_LIMIT.load(Ordering::Relaxed),

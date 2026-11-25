@@ -11,8 +11,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::prelude::*;
 use crate::{
-    CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_SHIFT, FLAG_STATIC,
-    Header, RArray,
+    CLASS_ARRAY, CLASS_FIBER, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_STRING, ELEM_SHIFT,
+    FLAG_STATIC, Header, RArray,
 };
 
 pub const FLAG_MARK: u32 = 4;
@@ -370,6 +370,7 @@ impl Heap {
         }
         crate::exc::roots(|p| unsafe { self.mark(p) });
         crate::kernel::roots(|p| unsafe { self.mark(p) });
+        crate::fiber::roots(|p| unsafe { self.mark(p) });
         // Not marked: static objects are never swept, but what they hold is.
         for &obj in crate::statics() {
             unsafe { self.trace(obj) };
@@ -508,6 +509,7 @@ impl Heap {
             match (*obj).class_id {
                 CLASS_STRING | CLASS_INTEGER | CLASS_FLOAT => {}
                 CLASS_HASH => crate::hash::objects(obj.cast(), |p| self.mark(p)),
+                CLASS_FIBER => crate::fiber::trace(obj, |p| self.mark(p)),
                 CLASS_ARRAY => {
                     let arr = obj.cast::<RArray>();
                     let elem = ((*obj).flags >> ELEM_SHIFT) & 0xff;
@@ -540,6 +542,7 @@ unsafe fn owned_bytes(obj: *mut Header) -> usize {
             }
             CLASS_HASH => crate::hash::owned_bytes(obj.cast()),
             CLASS_STRING => (*obj.cast::<crate::RString>()).cap,
+            CLASS_FIBER => crate::fiber::owned_bytes(obj),
             CLASS_INTEGER if crate::bignum::is_big(obj) => crate::bignum::owned_bytes(obj),
             _ => 0,
         }
@@ -567,6 +570,9 @@ unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
         if crate::bignum::is_big(obj) {
             crate::bignum::drop_big(obj);
         }
+        if (*obj).class_id == CLASS_FIBER {
+            crate::fiber::release(obj);
+        }
         // Not left as is under stress: a use after free then reads garbage
         // and fails the test instead of passing by luck.
         if poison {
@@ -576,13 +582,14 @@ unsafe fn release(obj: *mut Header, size: usize, poison: bool) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{ELEM_STRING, RString, StringObj, pleon_rt_array_grow, pleon_rt_array_new};
 
     // Not parallel: `pleon_gc_top` is one global, and a frame pushed by one
-    // test must not be walked by another thread's collection.
-    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // test must not be walked by another thread's collection. Shared with the
+    // fiber tests, which allocate and collect too.
+    pub(crate) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     static CLASS: [u32; 2] = [1, 1];
 
