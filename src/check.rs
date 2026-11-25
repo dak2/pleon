@@ -2452,10 +2452,15 @@ impl<'a, 'u> Checker<'a, 'u> {
             .iter()
             .enumerate()
             .map(|(i, names)| {
-                let owner = self.checked.shared.defs[i].class.as_ref().map(|c| c.0);
+                let def = &self.checked.shared.defs[i];
+                let owner = def.class.as_ref().map(|c| c.0);
                 let mut ids = SmallVec::new();
                 for callee in names {
                     self.callee_items(owner, callee, &mut ids);
+                }
+                // Not into the program by name: a core class calls only core methods.
+                if owner.is_some() && def.node.start >= self.unit.prelude {
+                    ids.retain(|&mut j| self.item_start(j) == 0);
                 }
                 ids.sort_unstable();
                 ids.dedup();
@@ -2466,10 +2471,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             let init = self.init_entry(c);
             edges.push(init.map(|(i, _)| i).into_iter().collect());
         }
-        let starts: Vec<u32> = (0..self.checked.shared.defs.len())
-            .map(|i| self.item_start(i))
-            .chain(self.class_items.iter().map(|&(_, s)| s))
-            .collect();
+        let items = self.checked.shared.defs.len() + self.class_items.len();
+        let starts: Vec<u32> = (0..items).map(|i| self.item_start(i)).collect();
         let mut seen = vec![false; starts.len()];
         let mut stack = Vec::new();
         self.latest = (0..starts.len())
@@ -5620,13 +5623,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.error(node, msg)
     }
 
-    // Not where a prelude def is written: it is defined before the program runs.
+    // Not where a prelude item is written: it is defined before the program runs.
     fn item_start(&self, item: usize) -> u32 {
-        match self.checked.shared.defs.get(item) {
-            Some(d) if d.node.start >= self.unit.prelude => 0,
+        let start = match self.checked.shared.defs.get(item) {
             Some(d) => d.node.start,
             None => self.class_items[item - self.checked.shared.defs.len()].1,
-        }
+        };
+        if start >= self.unit.prelude { 0 } else { start }
     }
 
     fn item_label(&self, item: usize) -> String {
@@ -5752,6 +5755,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
                 (MethodId::TUPLE_TO_A, 0, Ty::Array(Box::new(elem)))
             }
+            ("inspect" | "to_s", []) if self.hides_user_inspect(&tuple, false) => {
+                let msg = format!(
+                    "`inspect` of {} is not supported yet",
+                    self.env.ruby_name(&tuple)
+                );
+                return self.error(node, msg);
+            }
             ("inspect" | "to_s", []) => (MethodId::INSPECT, 0, Ty::String),
             _ => {
                 self.used_as_array(&tuple);
@@ -5807,6 +5817,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 let call = node.as_call_node().expect("`p` is a call");
                 let list = call.arguments().expect("several values");
                 let ty = self.tuple_ty(node, arg_tys.into_iter().collect::<Option<_>>()?)?;
+                if self.hides_user_inspect(&ty, false) {
+                    let msg = format!("`p` of {} is not supported yet", self.env.ruby_name(&ty));
+                    return self.error(node, msg);
+                }
                 self.checked
                     .table
                     .tuples
@@ -7375,6 +7389,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             Ty::Array(e) => self.hides_user_inspect(e, false),
             Ty::Hash(kv) => self.hides_user_inspect(&kv.1, false),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.hides_user_inspect(t, false)),
             _ => false,
         })
     }

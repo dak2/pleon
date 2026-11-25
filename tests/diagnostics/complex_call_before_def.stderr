@@ -1,0 +1,1 @@
+tests/diagnostics/complex_call_before_def.rb:6:3: error: `complex_g` calls `complex_h` before its definition

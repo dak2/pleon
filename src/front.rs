@@ -23,6 +23,7 @@ pub struct SourceUnit<'a> {
     annotations: OnceCell<Vec<(u32, u32)>>,
     pub ast: ruby_prism::ParseResult<'a>,
     pub prelude: u32,
+    complex: bool,
     original: &'a [u8],
     pub wants_array_ops: std::cell::Cell<bool>,
     pub dead_arms: DeadArms,
@@ -206,20 +207,25 @@ fn line_column(source: &[u8], lines: &LineIndex, at: u32) -> (u32, u32) {
 }
 
 pub fn parse<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
-    parse_with(path, source, false)
+    parse_with(path, source, false, false)
 }
 
 pub fn with_array_ops<'a>(unit: &SourceUnit<'a>) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
-    parse_with(&unit.path, unit.original, true)
+    parse_with(&unit.path, unit.original, true, unit.complex)
+}
+
+pub fn with_complex<'a>(unit: &SourceUnit<'a>) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
+    parse_with(&unit.path, unit.original, false, true)
 }
 
 fn parse_with<'a>(
     path: &str,
     source: &'a [u8],
     array_ops: bool,
+    complex: bool,
 ) -> Result<SourceUnit<'a>, Vec<Diagnostic>> {
     let unit = parse_only(path, source)?;
-    let Some(prelude) = prelude_for(&unit, array_ops) else {
+    let Some(prelude) = prelude_for(&unit, array_ops, complex) else {
         return Ok(unit);
     };
     // Not before the program: a def keeps the lines and offsets of the
@@ -241,6 +247,7 @@ fn parse_with<'a>(
     let mut unit = parse_only(path, joined)?;
     unit.prelude = start;
     unit.original = source;
+    unit.complex = complex;
     Ok(unit)
 }
 
@@ -269,12 +276,14 @@ fn parse_only<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Di
         ast,
         prelude: source.len() as u32,
         original: source,
+        complex: false,
         wants_array_ops: std::cell::Cell::new(false),
         dead_arms: DeadArms::default(),
     })
 }
 
 const PRELUDE: &str = include_str!("core/prelude.rb");
+const COMPLEX: &str = include_str!("core/complex.rb");
 
 const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("count", false, 1, "__array_count_of"),
@@ -319,7 +328,7 @@ pub fn prelude_label(label: &str) -> Option<String> {
 
 // Not the whole prelude: only the defs of methods the unit calls by name,
 // so a unit that calls none parses and lowers as before.
-fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool) -> Option<String> {
+fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool, complex: bool) -> Option<String> {
     struct Calls<'pr>(rustc_hash::FxHashSet<(&'pr [u8], bool, usize)>);
     impl<'pr> Visit<'pr> for Calls<'pr> {
         fn visit_call_node(&mut self, node: &CallNode<'pr>) {
@@ -338,6 +347,9 @@ fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool) -> Option<String> {
     let mut calls = Calls(Default::default());
     calls.visit(&unit.ast.node());
     let mut out = String::new();
+    if complex {
+        out.push_str(COMPLEX);
+    }
     for def in PRELUDE.split_inclusive("\nend\n").map(str::trim_start) {
         let name = def.strip_prefix("def ").and_then(|d| d.split('(').next());
         let called = (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
@@ -350,6 +362,46 @@ fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool) -> Option<String> {
         }
     }
     (!out.is_empty()).then_some(out)
+}
+
+fn is_complex(path: &Node<'_>) -> bool {
+    constant_path(path).is_some_and(|(_, name)| name == "Complex")
+}
+
+pub fn names_complex(unit: &SourceUnit<'_>) -> bool {
+    struct Names(bool);
+    impl<'pr> Visit<'pr> for Names {
+        fn visit_constant_read_node(&mut self, node: &ruby_prism::ConstantReadNode<'pr>) {
+            self.0 |= is_complex(&node.as_node());
+        }
+        fn visit_constant_path_node(&mut self, node: &ruby_prism::ConstantPathNode<'pr>) {
+            self.0 |= is_complex(&node.as_node());
+            ruby_prism::visit_constant_path_node(self, node);
+        }
+    }
+    let mut names = Names(false);
+    names.visit(&unit.ast.node());
+    names.0
+}
+
+pub fn defines_complex(unit: &SourceUnit<'_>) -> bool {
+    let statements = unit.statements();
+    let assigns = |name: &[u8]| name == b"Complex";
+    definitions(statements.iter())
+        .iter()
+        .any(|d| d.def.name == "Complex")
+        || statements.iter().any(|s| {
+            s.as_constant_write_node()
+                .is_some_and(|w| assigns(w.name().as_slice()))
+                || (s.as_constant_path_write_node())
+                    .is_some_and(|w| is_complex(&w.target().as_node()))
+                || s.as_multi_write_node().is_some_and(|m| {
+                    (m.lefts().iter()).any(|t| {
+                        t.as_constant_target_node()
+                            .is_some_and(|c| assigns(c.name().as_slice()))
+                    })
+                })
+        })
 }
 
 pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
@@ -2821,10 +2873,15 @@ mod tests {
 
     fn diagnose(path: &str, src: &str) -> String {
         let diags = match parse(path, src.as_bytes()) {
-            Ok(unit) => {
+            Ok(mut unit) => {
                 let sig = std::path::Path::new("tests/diagnostics/sig");
-                let (env, diags) = crate::types::load_sig_dir(sig).unwrap();
+                let sigs = crate::types::read_sig_dir(sig).unwrap();
+                let complex = names_complex(&unit) && !defines_complex(&unit);
+                let (env, diags) = crate::types::load_env_for(&sigs, complex);
                 assert!(diags.is_empty(), "{diags:?}");
+                if env.core_complex {
+                    unit = with_complex(&unit).unwrap();
+                }
                 crate::check::diagnose_with_core(&unit, &env)
             }
             Err(diags) => diags,
