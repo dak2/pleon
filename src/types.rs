@@ -2444,7 +2444,34 @@ impl Ty {
                     Ty::Int | Ty::Symbol | Ty::Symbols(_) | Ty::String | Ty::Bool
                 ) || matches!(e, Ty::Tuple(_)) && e.hashable()
             }),
+            _ => self.value_key(),
+        }
+    }
+
+    // Not a String member: a String key is copied and frozen on insert, and
+    // only `KEY_STRING` does that.
+    fn value_key(&self) -> bool {
+        match self {
+            Ty::Proc(_) => true,
+            Ty::Array(e) => e.value_elem(),
+            Ty::Union(m) if !self.untaggable() => m.iter().all(|t| {
+                matches!(
+                    t,
+                    Ty::Nil | Ty::Int | Ty::Bool | Ty::Symbol | Ty::Symbols(_)
+                ) || t.value_key()
+                    || matches!(t, Ty::Tuple(_)) && t.hashable()
+            }),
             _ => false,
+        }
+    }
+
+    // Not a Float: `0.0.eql?(-0.0)` holds, so its bits are no hash.
+    fn value_elem(&self) -> bool {
+        match self {
+            Ty::Int | Ty::Bool | Ty::Nil | Ty::Symbol | Ty::Symbols(_) | Ty::String => true,
+            Ty::Union(m) => m.iter().all(Ty::value_elem),
+            Ty::Tuple(_) => self.hashable(),
+            t => t.value_key(),
         }
     }
 
@@ -2454,7 +2481,7 @@ impl Ty {
             Ty::String => pleon_abi::KEY_STRING,
             Ty::Tuple(_) => pleon_abi::KEY_TUPLE,
             Ty::Int => pleon_abi::KEY_INTEGER,
-            _ => unreachable!("`hashable` admits only Int, Symbol, String and Tuple"),
+            _ => pleon_abi::KEY_VALUE,
         }
     }
 

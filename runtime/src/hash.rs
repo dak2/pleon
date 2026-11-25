@@ -5,9 +5,10 @@ use alloc::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, rea
 
 use crate::prelude::*;
 use crate::{
-    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, FLAG_FROZEN, Header, KEY_INT,
-    KEY_INTEGER, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString,
-    Site, StringObj, capacity_overflow, gc,
+    CLASS_ARRAY, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_STRING, CLASS_SYMBOL, CLASS_TUPLE,
+    ELEM_ARRAY, ELEM_BOOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLAG_FROZEN,
+    FLAG_METHOD, Header, KEY_INT, KEY_INTEGER, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, KEY_TUPLE,
+    KEY_VALUE, NativeFrame, RArray, RHash, RString, Site, StringObj, capacity_overflow, gc,
 };
 
 // Not inherent: `RHash` is defined in pleon-abi.
@@ -38,6 +39,7 @@ impl Table for RHash {
                 KEY_STRING => string_hash::<CACHE>(key),
                 KEY_TUPLE => tuple_hash::<CACHE>(key as usize as *const Header),
                 KEY_INTEGER => crate::bignum::hash(key, mix),
+                KEY_VALUE => value_hash(key),
                 _ => mix(key),
             }
         }
@@ -52,6 +54,7 @@ impl Table for RHash {
                     KEY_STRING => string_eq(a, b),
                     KEY_TUPLE => tuple_eq(a as usize as *const Header, b as usize as *const Header),
                     KEY_INTEGER => crate::bignum::pleon_rt_int_eq(a, b),
+                    KEY_VALUE => value_eq(a, b),
                     _ => false,
                 }
             }
@@ -257,7 +260,10 @@ pub unsafe fn objects(h: *const RHash, mut mark: impl FnMut(*mut Header)) {
     unsafe {
         let h = &*h;
         // Not symbols: they are static.
-        let keys = matches!(h.key_kind(), KEY_STRING | KEY_TUPLE | KEY_INTEGER);
+        let keys = matches!(
+            h.key_kind(),
+            KEY_STRING | KEY_TUPLE | KEY_INTEGER | KEY_VALUE
+        );
         let elem = (h.header.flags >> ELEM_SHIFT) & 0xff;
         let values = crate::holds_objects(elem);
         for at in 0..h.len as usize {
@@ -520,6 +526,11 @@ pub unsafe extern "C" fn pleon_rt_key_error(
                 crate::inspect::object(&mut out, key as usize as *const Header);
                 String::from_utf8_lossy(&out).into_owned()
             }
+            KEY_VALUE => {
+                let mut out = Vec::new();
+                crate::inspect::tagged(&mut out, key);
+                String::from_utf8_lossy(&out).into_owned()
+            }
             KEY_INTEGER => {
                 let mut out = Vec::new();
                 crate::bignum::write_decimal(&mut out, key);
@@ -718,6 +729,119 @@ unsafe fn tuple_eq(a: *const Header, b: *const Header) -> bool {
                         }
                         _ => false,
                     }
+            })
+    }
+}
+
+// Not by address for every object: `eql?` on a String, an Integer, an
+// Array, a tuple and a Method compares contents.
+// SAFETY: `w` must be a live tagged word of a hashable kind.
+unsafe fn value_hash(w: u64) -> u64 {
+    if !crate::is_object(w) {
+        return mix(w);
+    }
+    // SAFETY: an object word points at a live header.
+    unsafe {
+        let o = w as usize as *const Header;
+        match (*o).class_id {
+            CLASS_STRING => string_hash::<true>(w),
+            CLASS_INTEGER => crate::bignum::hash(w, mix),
+            CLASS_TUPLE => tuple_hash::<true>(o),
+            CLASS_ARRAY => array_hash(o.cast()),
+            CLASS_PROC if (*o).flags & FLAG_METHOD != 0 => {
+                let (func, slots) = method_parts(o);
+                slots.iter().fold(mix(func), |h, &s| mix(h ^ s))
+            }
+            _ => mix(w),
+        }
+    }
+}
+
+// SAFETY: both must be live tagged words of hashable kinds.
+unsafe fn value_eq(a: u64, b: u64) -> bool {
+    if a == b {
+        return true;
+    }
+    if !crate::is_object(a) || !crate::is_object(b) {
+        // Not equal by word: a Bignum never equals a fixnum.
+        return false;
+    }
+    // SAFETY: object words point at live headers.
+    unsafe {
+        let (x, y) = (a as usize as *const Header, b as usize as *const Header);
+        if (*x).class_id != (*y).class_id {
+            return false;
+        }
+        match (*x).class_id {
+            CLASS_STRING => string_eq(a, b),
+            CLASS_INTEGER => crate::bignum::pleon_rt_int_eq(a, b),
+            CLASS_TUPLE => (*x).class == (*y).class && tuple_eq(x, y),
+            CLASS_ARRAY => array_eq(x.cast(), y.cast()),
+            CLASS_PROC if (*x).flags & (*y).flags & FLAG_METHOD != 0 => {
+                method_parts(x) == method_parts(y)
+            }
+            _ => false,
+        }
+    }
+}
+
+// The function a Method proc calls and the slots it keeps, its receiver.
+// SAFETY: `o` must be a live Proc.
+unsafe fn method_parts<'a>(o: *const Header) -> (u64, &'a [u64]) {
+    // SAFETY: a proc's descriptor counts its slots, which follow the function.
+    unsafe {
+        let n = *(*o).class as usize;
+        let words = o.cast::<u64>();
+        (*words.add(2), core::slice::from_raw_parts(words.add(3), n))
+    }
+}
+
+// SAFETY: `a` must be a live Array.
+unsafe fn array_elems<'a>(a: *const RArray) -> (u32, &'a [u64]) {
+    // SAFETY: a live array holds `len` slots at `ptr`.
+    unsafe {
+        let elem = ((*a).header.flags >> ELEM_SHIFT) & 0xff;
+        let len = (*a).len as usize;
+        let slots = if len == 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts((*a).ptr, len)
+        };
+        (elem, slots)
+    }
+}
+
+// Not the slot itself for every kind: a Bool, String or nested Array slot
+// is hashed as the value it holds, so equal arrays hash alike.
+// SAFETY: `a` must be a live Array of hashable elements.
+unsafe fn array_hash(a: *const RArray) -> u64 {
+    // SAFETY: each slot holds a value of the array's kind.
+    unsafe {
+        let (elem, slots) = array_elems(a);
+        let seed = mix(slots.len() as u64 ^ 0x9e37_79b9);
+        slots.iter().fold(seed, |h, &s| {
+            let e = match elem {
+                ELEM_BOOL => mix(s & 0xff),
+                ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED => value_hash(s),
+                _ => mix(s),
+            };
+            mix(h ^ e)
+        })
+    }
+}
+
+// SAFETY: both must be live Arrays of hashable elements.
+unsafe fn array_eq(a: *const RArray, b: *const RArray) -> bool {
+    // SAFETY: each slot holds a value of its array's kind.
+    unsafe {
+        let (ea, xs) = array_elems(a);
+        let (eb, ys) = array_elems(b);
+        xs.len() == ys.len()
+            && ea == eb
+            && xs.iter().zip(ys).all(|(&x, &y)| match ea {
+                ELEM_BOOL => x & 0xff == y & 0xff,
+                ELEM_STRING | ELEM_ARRAY | ELEM_OBJECT | ELEM_TAGGED => value_eq(x, y),
+                _ => x == y,
             })
     }
 }

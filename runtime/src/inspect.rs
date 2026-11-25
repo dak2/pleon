@@ -6,8 +6,8 @@ use crate::{
     ByteSink, CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE,
     CLASS_STRING, CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT,
     ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, ELEM_TAGGED, FLONUM_MASK, Header, KEY_INTEGER, KEY_SHIFT,
-    KEY_TUPLE, RArray, RFloat, RHash, RString, StringObj, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL,
-    TAG_TRUE, format_float, from_flonum,
+    KEY_TUPLE, KEY_VALUE, RArray, RFloat, RHash, RString, StringObj, TAG_FALSE, TAG_FLONUM,
+    TAG_INT, TAG_NIL, TAG_TRUE, format_float, from_flonum,
 };
 use crate::{FLAG_ASCII, StrBuf, pleon_rt_strbuf_push_str};
 
@@ -119,7 +119,7 @@ unsafe fn word(out: &mut Vec<u8>, word: u64, elem: u32) {
 }
 
 // SAFETY: `value` must be a tagged value of a live member.
-unsafe fn tagged(out: &mut Vec<u8>, value: u64) {
+pub(crate) unsafe fn tagged(out: &mut Vec<u8>, value: u64) {
     match value {
         TAG_NIL => out.extend_from_slice(b"nil"),
         TAG_FALSE => out.extend_from_slice(b"false"),
@@ -253,6 +253,10 @@ unsafe fn hash_without(out: &mut Vec<u8>, h: *const RHash, skip: &[u64]) {
                 }
                 KEY_TUPLE => {
                     object(out, k.cast());
+                    out.extend_from_slice(b" => ");
+                }
+                KEY_VALUE if !crate::is_object(pair[0]) || (*k).header.class_id != CLASS_SYMBOL => {
+                    word(out, pair[0], ELEM_TAGGED);
                     out.extend_from_slice(b" => ");
                 }
                 _ if (*k).header.class_id == CLASS_SYMBOL => {

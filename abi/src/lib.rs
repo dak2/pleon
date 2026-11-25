@@ -47,6 +47,9 @@ pub const FLAG_SHARED: u32 = 16;
 pub const FLAG_BIG: u32 = 32;
 // Not a separate encoding word: ASCII-8BIT is the only encoding besides UTF-8.
 pub const FLAG_BINARY: u32 = 64;
+// Not a class of its own: a Proc that `method` made, so `eql?` compares its
+// function and receiver rather than its identity.
+pub const FLAG_METHOD: u32 = 128;
 
 pub const BIT_AND: i64 = 0;
 pub const BIT_OR: i64 = 1;
@@ -108,6 +111,9 @@ pub const KEY_TUPLE: u32 = 3;
 // Not `KEY_INT`: a tagged Integer, so a Bignum key hashes and
 // compares by value.
 pub const KEY_INTEGER: u32 = 4;
+// Not one kind per key type: any tagged word, hashed and compared by what
+// `eql?` and `hash` say for its class.
+pub const KEY_VALUE: u32 = 5;
 
 // Not packed by element size: one 8-byte slot per element keeps the layout
 // independent of the element type, and each slot holds its value at its start.
