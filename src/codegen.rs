@@ -3931,12 +3931,38 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let fixnum = bd
                     .build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
                     .map_err(err)?;
-                let boxed = self.class_is(v, CLASS_INTEGER, CLASS_INTEGER + 1)?;
-                self.b().build_or(fixnum, boxed, "").map_err(err)
+                self.fixnum_or_boxed(v, fixnum)
             }
             Test::Class(lo, hi) => self.class_is(v, lo, hi),
             Test::ObjClass(..) => Err("an object class test on a non-pointer".into()),
         }
+    }
+
+    // Not an `or` of both tests: a fixnum would pay for the Bignum check.
+    fn fixnum_or_boxed(
+        &mut self,
+        v: IntValue<'ctx>,
+        fixnum: IntValue<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        let ctx = self.unit.ctx;
+        let entry = self.b().get_insert_block().ok_or("no insert block")?;
+        let slow = self.after("boxed_int")?;
+        let join = ctx.insert_basic_block_after(slow, "is_int");
+        self.b()
+            .build_conditional_branch(fixnum, join, slow)
+            .map_err(err)?;
+        self.b().position_at_end(slow);
+        let boxed = self.class_is(v, CLASS_INTEGER, CLASS_INTEGER + 1)?;
+        let slow_end = self.b().get_insert_block().ok_or("no insert block")?;
+        let bd = self.b();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        let phi = bd.build_phi(ctx.bool_type(), "").map_err(err)?;
+        phi.add_incoming(&[
+            (&ctx.bool_type().const_all_ones(), entry),
+            (&boxed, slow_end),
+        ]);
+        Ok(phi.as_basic_value().into_int_value())
     }
 
     // Not a load on every value: only an object word has a header to read.

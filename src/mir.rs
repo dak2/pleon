@@ -5487,6 +5487,8 @@ struct Sink {
     handlers: usize,
 }
 
+type NumericArm = (Arm, Option<Value>, Option<Value>);
+
 struct Arm {
     block: BlockId,
     vars: Vec<Var>,
@@ -5700,6 +5702,8 @@ struct Lower<'a, 'pr> {
     table: &'a TypeTable,
     class_consts: FxHashMap<Value, &'a str>,
     fixnum_flags: FxHashMap<Value, Value>,
+    int_flags: FxHashMap<Value, Value>,
+    float_raws: FxHashMap<Value, Value>,
     maybe_unset: FxHashMap<Value, (UnsetMsg, At<'a, 'pr>)>,
     unset_seen: FxHashSet<(Value, BlockId)>,
     unset_exempt: FxHashSet<Value>,
@@ -5779,6 +5783,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             table,
             class_consts: FxHashMap::default(),
             fixnum_flags: FxHashMap::default(),
+            int_flags: FxHashMap::default(),
+            float_raws: FxHashMap::default(),
             maybe_unset: FxHashMap::default(),
             unset_seen: FxHashSet::default(),
             unset_exempt: FxHashSet::default(),
@@ -7984,10 +7990,140 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let miss = self.arm(v, Vec::new());
             return self.join([hit, miss], Some(repr));
         }
+        if let Some(split) = self.table.arg_splits.get(&NodeId::of(node)) {
+            return self.split_arg_call(node, split, &operands);
+        }
         if let Some(arms) = res.arms.as_deref() {
             return self.union_call(node, &arms.0, &operands);
         }
         self.call(node, (res.method, res.overload), &operands)
+    }
+
+    // Not a Float conversion of both: `Integer + Integer` stays an Integer.
+    fn split_arg_call(
+        &mut self,
+        node: &Node<'pr>,
+        split: &'a check::ArgSplit,
+        operands: &[Value],
+    ) -> Option<Value> {
+        let ty = self.ty(node);
+        let arg = operands[1];
+        let int = self.is_integer(arg);
+        let (t, e) = self.split(int);
+        let before = self.vars.clone();
+        let mut done = SmallVec::<[NumericArm; 2]>::new();
+        for (res, block, float) in [(&split.int, t, false), (&split.float, e, true)] {
+            self.cur = block;
+            let mut ops: Args = operands.iter().copied().collect();
+            if float {
+                ops[1] = self.float_member(arg);
+            }
+            let (v, raw, ret) = match res.arms.as_deref() {
+                Some(arms) => (self.union_call(node, &arms.0, &ops), None, ty),
+                None => {
+                    let raw = self.call(node, (res.method, res.overload), &ops);
+                    (self.coerce(raw, &res.sig.ret, ty), raw, &res.sig.ret)
+                }
+            };
+            let vars = if block == t {
+                before.clone()
+            } else {
+                Vec::new()
+            };
+            done.push(self.numeric_arm(v, raw, ret, ty, vars));
+        }
+        self.numeric_join(done, ty.value_repr())
+    }
+
+    fn is_integer(&mut self, v: Value) -> Value {
+        match self.int_flags.get(&v) {
+            Some(&flag) => flag,
+            None => self.passes(v, Test::Int),
+        }
+    }
+
+    fn float_member(&mut self, v: Value) -> Value {
+        match self.float_raws.get(&v) {
+            Some(&raw) => raw,
+            None => self.value(Repr::F64, |dst| Inst::Unbox {
+                dst,
+                val: v,
+                to: Boxed::Float,
+            }),
+        }
+    }
+
+    fn numeric_arm(
+        &mut self,
+        v: Option<Value>,
+        raw: Option<Value>,
+        ret: &Ty,
+        ty: &Ty,
+        restore: Vec<Var>,
+    ) -> NumericArm {
+        let tagged_integer = matches!(ty, Ty::Union(members) if members.contains(&Ty::Int))
+            && ty.value_repr() == Some(Repr::Tagged);
+        let (mut flag, mut float) = (None, None);
+        if self.live && tagged_integer {
+            flag = Some(match (v, ret) {
+                (Some(v), ret) if !matches!(ret, Ty::Int | Ty::Float) => self.is_integer(v),
+                _ => {
+                    let val = *ret == Ty::Int;
+                    self.value(Repr::I8, |dst| Inst::ConstBool { dst, val })
+                }
+            });
+            float = match ret {
+                Ty::Float => raw,
+                Ty::Int => Some(self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 })),
+                _ => v.and_then(|v| self.float_raws.get(&v).copied()),
+            };
+        }
+        (self.arm(v, restore), flag, float)
+    }
+
+    // Not a re-test or an unbox of a result: each arm knows whether it made an
+    // Integer, and a Float arm still holds the unboxed value.
+    fn numeric_join(
+        &mut self,
+        arms: SmallVec<[NumericArm; 2]>,
+        repr: Option<Repr>,
+    ) -> Option<Value> {
+        let facts: SmallVec<[(BlockId, Value, Option<Value>); 2]> = (arms.iter())
+            .filter_map(|(arm, flag, float)| Some((arm.block, (*flag)?, *float)))
+            .collect();
+        let result = self.join(arms.into_iter().map(|(arm, ..)| arm), repr)?;
+        if facts.is_empty() {
+            return Some(result);
+        }
+        let block = self.cur;
+        let flags = facts.iter().map(|&(from, flag, _)| (from, flag)).collect();
+        let flag = self.join_fact(block, Repr::I8, flags);
+        self.int_flags.insert(result, flag);
+        let floats: Option<SmallVec<_>> = (facts.iter())
+            .map(|&(from, _, float)| Some((from, float?)))
+            .collect();
+        if let Some(floats) = floats {
+            let float = self.join_fact(block, Repr::F64, floats);
+            self.float_raws.insert(result, float);
+        }
+        Some(result)
+    }
+
+    fn join_fact(
+        &mut self,
+        join: BlockId,
+        repr: Repr,
+        incoming: SmallVec<[(BlockId, Value); 2]>,
+    ) -> Value {
+        let param = self.f.new_value(repr);
+        self.f.push_param(join, param);
+        for (from, val) in incoming {
+            let Some(Inst::Jump { args, .. }) = self.f.block_mut(from).insts.last_mut() else {
+                unreachable!("a live arm jumps to the join")
+            };
+            args.push(val);
+        }
+        param
     }
 
     // Not a lookup at run time: the checker listed each method the Symbol
@@ -8099,14 +8235,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     ) -> Option<Value> {
         let ty = self.ty(node);
         let recv = operands[0];
-        let int = self.value(Repr::I8, |dst| Inst::Test {
-            dst,
-            val: recv,
-            test: Test::Int,
-        });
+        let int = self.is_integer(recv);
         let (t, e) = self.split(int);
         let before = self.vars.clone();
-        let mut done = SmallVec::<[Arm; 2]>::new();
+        let mut done = SmallVec::<[NumericArm; 2]>::new();
         for (arm, block) in arms.iter().zip([t, e]) {
             self.cur = block;
             let (to, repr) = match arm.class.0 {
@@ -8117,18 +8249,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let promoted = to == Boxed::Int;
             operands[0] = match promoted {
                 true => recv,
+                false if to == Boxed::Float => self.float_member(recv),
                 false => self.value(repr, |dst| Inst::Unbox { dst, val: recv, to }),
             };
-            let v = self.call(node, (arm.method, arm.overload), &operands);
-            let v = self.coerce(v, &arm.ret, ty);
+            let raw = self.call(node, (arm.method, arm.overload), &operands);
+            let v = self.coerce(raw, &arm.ret, ty);
             let vars = if block == t {
                 before.clone()
             } else {
                 Vec::new()
             };
-            done.push(self.arm(v, vars));
+            done.push(self.numeric_arm(v, raw, &arm.ret, ty, vars));
         }
-        self.join(done, ty.value_repr())
+        self.numeric_join(done, ty.value_repr())
     }
 
     // Not a class test on both: a word of `Array | Proc` that is no Array

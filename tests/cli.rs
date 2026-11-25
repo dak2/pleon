@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -938,6 +938,55 @@ fn value_conversions_avoid_needless_calls() {
         decl.contains("nonnull") && !decl.contains("noalias"),
         "{decl}"
     );
+}
+
+fn emit_union_arithmetic(test: &str, kind: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("t.rb"),
+        "y = ARGV.size == 5 ? 0.5 : 3\np(((y * 2) + (y * 3)) * 2)\n",
+    )
+    .unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "t.rb", "--emit", kind])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ext = if kind == "mir" { "mir" } else { "ll" };
+    let emitted = read(dir.join(format!("t.{ext}")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    emitted
+}
+
+fn operands<'a>(mir: &'a str, op: &str) -> BTreeSet<&'a str> {
+    mir.lines()
+        .filter_map(|l| Some(l.split_once(op)?.1))
+        .collect()
+}
+
+#[test]
+fn union_arithmetic_results_are_not_tested_for_integer_again() {
+    let mir = emit_union_arithmetic("union-int", "mir");
+    let tested = operands(&mir, "= is.int ");
+    assert_eq!(tested.len(), 1, "only `y` is tested: {tested:?}\n{mir}");
+}
+
+#[test]
+fn union_arithmetic_float_results_are_not_unboxed_again() {
+    let mir = emit_union_arithmetic("union-float", "mir");
+    let unboxed = operands(&mir, "= unbox.float ");
+    assert_eq!(unboxed, operands(&mir, "= is.int "), "{mir}");
+}
+
+#[test]
+fn integer_test_reads_a_header_only_past_the_fixnum_check() {
+    let ir = emit_union_arithmetic("union-header", "llvm-ir");
+    let (head, slow) = ir.split_once("\nboxed_int:").expect("a slow block");
+    assert!(head.contains("label %boxed_int"), "{head}");
+    assert!(!head.contains("%object"), "{head}");
+    assert!(slow.contains("label %object"), "{slow}");
 }
 
 fn fixnum_loads_mir() -> &'static str {
