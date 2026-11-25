@@ -4,3 +4,6 @@ class TdcBox
   A, B = [1, 2]
   def names = NAMES
 end
+
+# Names the defs above, so their errors stay errors.
+[:names].size

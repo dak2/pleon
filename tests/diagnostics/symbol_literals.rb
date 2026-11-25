@@ -20,3 +20,6 @@ def sl_errors(t, s, pad)
   else 2
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:sl_errors].size

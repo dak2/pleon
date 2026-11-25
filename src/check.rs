@@ -1116,6 +1116,7 @@ pub struct UnitTable {
     pub late_ivars: FxHashSet<(ClassId, u32)>,
     pub late_marks: FxHashSet<(ClassId, Rc<[u8]>)>,
     pub inits: FxHashSet<ClassId>,
+    pub stubs: FxHashSet<NodeId>,
 }
 
 pub type Lifted = (Rc<[u8]>, Ty);
@@ -1373,13 +1374,42 @@ pub fn check_unit(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagn
     collected.check(&program, &FxHashMap::default(), 0)
 }
 
+// Not `check_unit_with_core`: what the CLI prints for a unit, where a failed
+// check is repeated without the bodies of defs nothing reaches.
+#[cfg(test)]
+pub fn diagnose_with_core(unit: &SourceUnit<'_>, env: &Env) -> Vec<Diagnostic> {
+    let Err(all) = check_unit_with_core(unit, env) else {
+        return Vec::new();
+    };
+    let reach = crate::reach::reach(&[unit], &FxHashSet::default());
+    if reach.unreached.is_empty() {
+        return all;
+    }
+    let live = Rc::new(reach.names);
+    let remaining = check_with_core(unit, env, Some(live)).err();
+    let remaining = remaining.unwrap_or_default();
+    crate::reach::demote(&[unit], &reach.unreached, all, remaining)
+}
+
 // Not `check_unit`: `raise` names classes the core library defines.
 #[cfg(test)]
 pub fn check_unit_with_core(unit: &SourceUnit<'_>, env: &Env) -> Result<Checked, Vec<Diagnostic>> {
+    check_with_core(unit, env, None)
+}
+
+#[cfg(test)]
+fn check_with_core(
+    unit: &SourceUnit<'_>,
+    env: &Env,
+    live: Option<Rc<FxHashSet<Vec<u8>>>>,
+) -> Result<Checked, Vec<Diagnostic>> {
     let check = |typing| {
         unit.dead_arms.reset();
         let mut program: FxHashSet<_> = core_defines(env).collect();
-        let collected = collect(unit, env, typing)?;
+        let mut collected = collect(unit, env, typing)?;
+        if let Some(live) = &live {
+            collected = collected.only(Rc::clone(live));
+        }
         program.extend(collected.defines());
         let constants = collected.constants().map(|name| (name, 1)).collect();
         collected.check(&program, &constants, 1)
@@ -1466,6 +1496,8 @@ pub fn collect<'a, 'u>(
         inferred: Vec::new(),
         forced: FxHashSet::default(),
         widened: FxHashMap::default(),
+        live: None,
+        missed: Vec::new(),
         widenings: 0,
         rewidened: false,
         in_dead: SmallVec::new(),
@@ -1520,6 +1552,11 @@ impl<'a, 'u> Collected<'a, 'u> {
             }
             Some(Rc::from(w.name().as_slice()))
         })
+    }
+
+    pub fn only(mut self, live: Rc<FxHashSet<Vec<u8>>>) -> Self {
+        self.0.live = Some(live);
+        self
     }
 
     pub fn check(
@@ -1596,6 +1633,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             let mut again = collect(cx.unit, cx.env, cx.typing.clone())?.0;
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
             again.clobbering_loops.extend(cx.found_clobbering.drain(..));
+            again.live = cx.live;
             cx.unit.dead_arms.reset();
             return Ok(ControlFlow::Continue(Collected(again)));
         }
@@ -1637,14 +1675,21 @@ impl<'a, 'u> Collected<'a, 'u> {
             again.elem_hints = std::mem::take(&mut cx.elem_hints);
             again.hash_hints = std::mem::take(&mut cx.hash_hints);
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
+            again.live = cx.live;
             cx.unit.dead_arms.reset();
             return Ok(ControlFlow::Continue(Collected(again)));
         }
+        // Not an error in a def left unchecked: those about its declaration are
+        // found before any body is checked, and the check of every body has
+        // them too.
+        let mut diagnostics = std::mem::take(&mut cx.diagnostics);
+        diagnostics.retain(|d| !cx.def_at(d).is_some_and(|i| cx.skips(i)));
+        cx.diagnostics = diagnostics;
         if cx.diagnostics.is_empty() {
             Ok(ControlFlow::Break(Checking(cx)))
         } else {
             cx.fail_conflicts();
-            Err(cx.diagnostics)
+            Err(crate::reach::sort_by_offset(cx.diagnostics))
         }
     }
 }
@@ -1776,6 +1821,10 @@ impl Checking<'_, '_> {
             cx.fail_conflicts();
             Err(std::mem::take(&mut cx.diagnostics))
         }
+    }
+
+    pub fn missed(&self) -> impl Iterator<Item = Vec<u8>> + '_ {
+        self.0.missed.iter().map(|n| n.as_bytes().to_vec())
     }
 
     pub fn finish(self) -> Result<Checked, Vec<Diagnostic>> {
@@ -1936,6 +1985,8 @@ struct Checker<'a, 'u> {
     // Not replaced: an entry only gains members, since checks that replaced
     // each other's findings would repeat forever.
     widened: FxHashMap<(NodeId, Rc<[u8]>), Widened>,
+    live: Option<Rc<FxHashSet<Vec<u8>>>>,
+    missed: Vec<Box<str>>,
     widenings: usize,
     // Not `widenings`: an element hint counts there too.
     rewidened: bool,
@@ -2861,6 +2912,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             return;
         };
         if start != NodeId::of(node).start {
+            return;
+        }
+        if self.skips(index) {
+            self.checked.shared.stubs.insert(NodeId::of(node));
             return;
         }
         let decl = match &self.subst {
@@ -5597,6 +5652,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         decl: &MethodDecl,
         used: bool,
     ) -> Option<MethodId> {
+        if (self.live.as_ref()).is_some_and(|l| !l.contains(name.as_bytes())) {
+            self.missed.push(name.into());
+        }
         if decl.void && used {
             return self.error(
                 node,
@@ -10587,6 +10645,23 @@ impl<'a, 'u> Checker<'a, 'u> {
             && (ty.members().iter()).all(|m| probe.narrowed(self.env, m, false).is_none())
     }
 
+    // Not an attribute or a prelude def: neither is a body the program may
+    // never run.
+    fn skips(&self, index: usize) -> bool {
+        let def = &self.checked.shared.defs[index];
+        def.kind == DefKind::Def
+            && def.node.start < self.unit.prelude
+            && (self.live.as_ref()).is_some_and(|l| !l.contains(def.name.as_bytes()))
+    }
+
+    fn def_at(&self, d: &Diagnostic) -> Option<usize> {
+        let off = d.offset?;
+        let defs = &self.checked.shared.defs;
+        (0..defs.len())
+            .filter(|&i| defs[i].node.start <= off && off < defs[i].node.end)
+            .min_by_key(|&i| defs[i].node.end - defs[i].node.start)
+    }
+
     fn assigned_elsewhere(&self, name: &[u8]) -> bool {
         let first = self.constants.and_then(|c| c.get(name));
         first.is_some_and(|&u| u != self.index)
@@ -13475,6 +13550,21 @@ mod tests {
                 count(&a.arguments(), exprs, calls);
             }
         }
+    }
+
+    #[test]
+    fn a_call_resolved_to_a_def_left_unchecked_is_reported() {
+        let unit = front::parse("t.rb", b"def f\nend\nf\n").unwrap();
+        let sig = "class Object\ndef f: () -> void\nend\n";
+        let (env, _) = types::load_env(&[("t.rbs".into(), sig.into())]);
+        let collected = collect(&unit, &env, Typing::Declared)
+            .unwrap()
+            .only(Rc::default());
+        let program = collected.defines().collect();
+        let constants = FxHashMap::default();
+        let checking = collected.check_top(&program, &constants, 0);
+        let missed: Vec<_> = checking.expect("checks").missed().collect();
+        assert_eq!(missed, [b"f".to_vec()]);
     }
 
     #[test]

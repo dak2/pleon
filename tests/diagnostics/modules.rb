@@ -15,3 +15,6 @@ end
 
 Walk.new
 puts Goose.new.is_a?(Walk)
+
+# Names the defs above, so their errors stay errors.
+[:walk].size

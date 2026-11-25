@@ -28,3 +28,6 @@ end
 xs[0, 1, 2]
 xs.first(2)
 xs.pop(1)
+
+# Names the defs above, so their errors stay errors.
+[:ret_void].size

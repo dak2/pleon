@@ -23,3 +23,6 @@ end
 def read_late
   LATE
 end
+
+# Names the defs above, so their errors stay errors.
+[:read_empty, :read_mixed, :read_nested].size

@@ -27,3 +27,6 @@ def eu_lit(xs)
   ys = [xs[0], xs[5]]
   ys
 end
+
+# Names the defs above, so their errors stay errors.
+[:eu_call, :eu_lit, :eu_nil, :eu_other, :eu_user].size

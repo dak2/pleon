@@ -221,10 +221,11 @@ pub enum RuntimeFn {
     ToSTagged,
     ToITagged,
     StrBufPushTagged,
+    CompiledOut,
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 159;
+    pub const COUNT: usize = 160;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -282,6 +283,7 @@ impl RuntimeFn {
             RuntimeFn::Exit => "pleon_rt_exit",
             RuntimeFn::Abort => "pleon_rt_abort",
             RuntimeFn::ExitNow => "pleon_rt_exit_now",
+            RuntimeFn::CompiledOut => "pleon_rt_compiled_out",
             RuntimeFn::ExcFullMessage => "pleon_rt_exc_full_message",
             RuntimeFn::ExcBacktrace => "pleon_rt_exc_backtrace",
             RuntimeFn::ExcWithMessage => "pleon_rt_exc_with_message",
@@ -507,6 +509,7 @@ impl RuntimeFn {
             RuntimeFn::Exit => sig(&[I64], None).raises(),
             RuntimeFn::Abort => sig(&[Ptr], None).raises(),
             RuntimeFn::ExitNow => sig(&[I64], None).exits(),
+            RuntimeFn::CompiledOut => sig(&[Ptr], None).exits(),
             RuntimeFn::ExcFullMessage => sig(&[Ptr, I64], Some(Ptr)).site(),
             RuntimeFn::ExcBacktrace => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::ExcWithMessage => sig(&[Ptr, Ptr], Some(Ptr)),
@@ -766,6 +769,7 @@ impl RuntimeFn {
             RuntimeFn::ArraySplice => &[0, 3],
             RuntimeFn::ArrayRotate | RuntimeFn::ArrayFillFirst | RuntimeFn::ArrayTimes => &[0],
             RuntimeFn::RaiseKind => &[1],
+            RuntimeFn::CompiledOut => &[0],
             RuntimeFn::Alloc => &[2],
             _ => &[],
         }
@@ -5043,6 +5047,13 @@ fn lower_def<'pr>(
             .flatten();
         cx.closure_block = Some((obj, yields.sig.params.len(), ret, def.block_param()));
     }
+    // Not lowered: nothing that runs names this def, so its body is unchecked.
+    // Not a bare `unreachable`: a call the compiler failed to see must stop the
+    // program, not run whatever code follows.
+    if unit.shared.stubs.contains(&NodeId::of(&def.node())) {
+        cx.compiled_out(def);
+        return cx.f;
+    }
     cx.bind_params(def, shape, &given);
     let v = cx.body(def.body());
     cx.finish(v);
@@ -5888,6 +5899,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         self.finish(v);
         self.f
+    }
+
+    fn compiled_out(&mut self, def: &front::Method<'pr>) {
+        let line = self.src.line(NodeId::of(&def.node()).start);
+        let msg = format!(
+            "pleon: `{}` ({}:{line}) was compiled out because nothing names it, \
+             yet it was called; this is a bug in pleon",
+            self.scope.method, self.src.file
+        );
+        let msg = self.const_str(msg.as_bytes());
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::CompiledOut,
+            args: smallvec![msg],
+        });
+        self.live = false;
+        self.finish(None);
     }
 
     fn finish(&mut self, value: Option<Value>) {
@@ -15982,6 +16010,7 @@ pub mod tests {
         RuntimeFn::ToSTagged,
         RuntimeFn::ToITagged,
         RuntimeFn::StrBufPushTagged,
+        RuntimeFn::CompiledOut,
     ];
 
     #[test]

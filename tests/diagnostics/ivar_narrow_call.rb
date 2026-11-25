@@ -24,3 +24,6 @@ class InOsc
     @len = nil
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:loop_poke, :poke].size

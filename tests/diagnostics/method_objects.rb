@@ -47,3 +47,6 @@ class MdTable
     @maybe[i][i]
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:blocky, :builtin, :missing, :optional, :pick, :read].size

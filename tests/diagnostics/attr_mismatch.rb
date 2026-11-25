@@ -10,3 +10,6 @@ class Cell
     @w = 2
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:w=].size

@@ -5,3 +5,6 @@ def paren_arm(node, env)
     (env[node])
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:paren_arm].size

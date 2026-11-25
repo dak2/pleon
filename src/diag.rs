@@ -5,6 +5,7 @@ use std::rc::Rc;
 pub enum Severity {
     Error,
     Note,
+    Warning,
 }
 
 #[derive(Debug, Clone)]
@@ -14,6 +15,7 @@ pub struct Diagnostic {
     pub path: Rc<str>,
     pub line: u32,
     pub column: u32,
+    pub offset: Option<u32>,
 }
 
 impl Diagnostic {
@@ -24,6 +26,7 @@ impl Diagnostic {
             path: Rc::clone(path),
             line,
             column,
+            offset: None,
         }
     }
 
@@ -53,6 +56,7 @@ impl fmt::Display for Diagnostic {
         let severity = match self.severity {
             Severity::Error => "error",
             Severity::Note => "note",
+            Severity::Warning => "warning",
         };
         write!(
             f,

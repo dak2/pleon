@@ -85,3 +85,6 @@ class OpOsc
     0
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:attribute, :attribute_target, :in_loop, :index, :index_target, :ivar, :local].size

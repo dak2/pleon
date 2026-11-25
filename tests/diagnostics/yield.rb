@@ -27,3 +27,6 @@ gives(1)
 gives(1) { |a| puts a }
 counts { |a| a > 0 }
 no_block { }
+
+# Names the defs above, so their errors stay errors.
+[:again, :ping, :pong].size

@@ -84,3 +84,6 @@ class BlockOsc
     0
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:builtin_given_object, :called_in_block, :proc_pass, :proc_times, :returned, :symbol_each, :symbol_map, :written_in_block].size
