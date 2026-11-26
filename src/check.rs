@@ -1315,6 +1315,7 @@ pub fn collect<'a, 'u>(
         reachable: true,
         skipped: FxHashSet::default(),
         fetch_read: None,
+        chained_nil: None,
         elem_reads: FxHashSet::default(),
         read_ivars: None,
         method: None,
@@ -1661,6 +1662,7 @@ struct Checker<'a, 'u> {
     reachable: bool,
     skipped: FxHashSet<NodeId>,
     fetch_read: Option<NodeId>,
+    chained_nil: Option<NodeId>,
     // Not `T?`: an `Array[T?]` built from these would fit no `Array[T]`.
     elem_reads: FxHashSet<NodeId>,
     read_ivars: Option<FxHashSet<Box<[u8]>>>,
@@ -3956,6 +3958,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else if let Some(w) = node.as_instance_variable_write_node() {
             let name = w.name().as_slice();
             let c = self.class.expect("validated ivar is in a class");
+            // Not the ivar's `T?` for the inner write of `@a = @b = nil`: the
+            // value passed on is nil, which `@a` of another type may hold too.
+            let chained = self.chained_nil == Some(NodeId::of(node));
+            if is_nil_chain(&w.value()) {
+                self.chained_nil = Some(NodeId::of(&w.value()));
+            }
             let ty = match self.env.class(c).ivar(name).map(|i| i.ty.clone()) {
                 Some(want) => (self.expr_want(&w.value(), &want))
                     .map(|ty| self.nil_value(&w.value(), ty, &want, &None)),
@@ -3968,7 +3976,11 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .static_ivar_writes
                     .insert(NodeId::of(node));
             }
-            self.assign(node, name, ty)?
+            let ty = self.assign(node, name, ty)?;
+            match chained && is_nil_chain(&w.value()) {
+                true if ty.has_nil() => Ty::Nil,
+                _ => ty,
+            }
         } else if let Some(w) = node.as_instance_variable_operator_write_node() {
             let name = w.name().as_slice();
             self.ivar(node, name)?;
@@ -4197,12 +4209,29 @@ impl<'a, 'u> Checker<'a, 'u> {
                     {
                         Some(self.filled(&r, elem)?)
                     }
+                    // Not the literal's own type: `[a[0]] * n` fills the Array wanted of the call.
+                    Some(r)
+                        if name == "*"
+                            && let Some(w @ Ty::Array(_)) = want
+                            && r.as_array_node().is_some() =>
+                    {
+                        Some(self.expr_want(&r, w)?)
+                    }
                     // Not the receiver's own type: `{..}.freeze` fills the type wanted of the call.
                     Some(r)
                         if is_frozen_hash(node)
                             && let Some(w @ Ty::Hash(_)) = want.map(|w| literal_want(&r, w)) =>
                     {
                         Some(self.expr_want(&r, w)?)
+                    }
+                    // Not nil's own answer for `a[i].dup` where a `T` is
+                    // needed: the nil it passes through could not be stored.
+                    Some(r)
+                        if matches!(&*name, "dup" | "clone" | "itself" | "freeze")
+                            && want.is_some_and(|w| !w.has_nil()) =>
+                    {
+                        let ty = self.expr(&r, true)?;
+                        Some(self.element_as_t(&r, || None).unwrap_or(ty))
                     }
                     Some(r) => {
                         let ty = self.expr(&r, true)?;
@@ -4211,6 +4240,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     None => None,
                 };
                 let name = if name == "[]"
+                    && args.len() == 1
                     && (self.fetch_read == Some(NodeId::of(node))
                         && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
                         || matches!(&receiver, Some(Ty::Array(e)) if !e.has_nil())
@@ -4266,6 +4296,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             unreachable!("validated")
         };
         record(&mut self.checked.table.node_types, node, ty.clone());
+        let end_read = self.elem_reads.contains(&NodeId::of(node)) && self.is_end_read(node);
+        let ty = match end_read {
+            true => self.element_as_t(node, || None).unwrap_or(ty),
+            false => ty,
+        };
         match want {
             Some(w) if w != &ty && self.env.fits(&ty, w) => {
                 self.coerce(node, w.clone());
@@ -5914,6 +5949,16 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         if name == "method" && self.user_decl(receiver.as_ref(), name).is_none() {
             return self.method_object(node, receiver, args);
+        }
+        // Not guarded for an Array: the argument may be nil too, so the lowering
+        // tests both sides.
+        if let (Some(r), "==" | "!=", [arg]) = (&receiver, name, args)
+            && r.has_nil()
+            && arg.as_nil_node().is_none()
+            && let inner @ Ty::Array(_) = without_nil(r)
+            && runtime_eq(&inner)
+        {
+            return self.call_on(node, name, Some(inner), explicit_self, args, used);
         }
         // Not rejected on `T?`: nil equals no `T`, so the comparison runs on `T`
         // once the receiver is not nil.
@@ -7813,6 +7858,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             match got {
                 Some(got) if &got == want => {}
                 Some(got) if self.env.fits(&got, want) => self.coerce(arg, want.clone()),
+                Some(got) if self.array_eq_operand(node, &got, want, name) => {}
                 Some(got) if self.element_operand(node, arg, &got, want, name) => {}
                 Some(got) if self.nil_operand(node, (i, arg), &got, want, name) => {}
                 Some(got) if self.elem_hint(node, arg, &got, want) => {}
@@ -7834,6 +7880,22 @@ impl<'a, 'u> Checker<'a, 'u> {
         ok
     }
 
+    // Not read like `fetch` or checked: `==` and `!=` on an Array answer for a
+    // nil argument, as in CRuby.
+    fn array_eq_operand(&self, call: &Node<'_>, got: &Ty, want: &Ty, name: &str) -> bool {
+        // Not the receiver node itself: parentheses have no type of their own.
+        let recv = call
+            .as_call_node()
+            .and_then(|c| c.receiver())
+            .map(last_in_parens)
+            .and_then(|r| self.checked.table.node_types.get(&NodeId::of(&r)));
+        matches!(name, "==" | "!=")
+            && matches!(want, Ty::Array(_))
+            && recv.is_some_and(|r| &without_nil(r) == want)
+            && got.has_nil()
+            && &without_nil(got) == want
+    }
+
     // Not `T?` for `a[i]` or `h[k]` where a `T` is needed: it reads like
     // `fetch`, so a missing element raises instead of giving nil.
     fn element_as_t(
@@ -7847,7 +7909,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             MethodId::ARRAY_AT => MethodId::ARRAY_FETCH,
             MethodId::STRING_GETBYTE => MethodId::STRING_GETBYTE_FETCH,
             MethodId::HASH_AT => MethodId::HASH_FETCH,
-            _ => return None,
+            // Not a `fetch` call: `first` and `last` take no index.
+            MethodId::ARRAY_FIRST | MethodId::ARRAY_LAST => r.method,
+            _ => return self.fetch_like(node, nil()),
         };
         if !r.sig.ret.has_nil() {
             return None;
@@ -7874,6 +7938,41 @@ impl<'a, 'u> Checker<'a, 'u> {
             table.nil_uses.insert(id, (kind, msg));
         }
         Some(t)
+    }
+
+    // Not CRuby's nil from `a[i, n]` past the end: where a `T` is needed it
+    // raises like `a[i]` does.
+    fn fetch_like(
+        &mut self,
+        node: &Node<'_>,
+        nil: Option<(usize, Cow<'static, str>)>,
+    ) -> Option<Ty> {
+        let ty = self
+            .checked
+            .table
+            .node_types
+            .get(&NodeId::of(node))?
+            .clone();
+        if !ty.has_nil() || !self.is_slice_read(node) {
+            return None;
+        }
+        let msg = Cow::Borrowed("start index outside of array bounds");
+        let nil = nil.unwrap_or((pleon_abi::exc::KIND_INDEX, msg));
+        Some(self.nil_check(node, &ty, nil))
+    }
+
+    fn is_slice_read(&self, node: &Node<'_>) -> bool {
+        self.checked.table.prelude_calls.contains(&NodeId::of(node))
+            && node.as_call_node().is_some_and(|c| {
+                matches!(c.name().as_slice(), b"[]" | b"slice" | b"slice!")
+                    && front::arg_values(&c).count() == 2
+            })
+    }
+
+    fn is_end_read(&self, node: &Node<'_>) -> bool {
+        let method = self.checked.table.calls.get(&NodeId::of(node));
+        method.is_some_and(|r| matches!(r.method, MethodId::ARRAY_FIRST | MethodId::ARRAY_LAST))
+            || self.is_slice_read(node)
     }
 
     // Only built-in methods run, so none can rebind the array.
@@ -7932,7 +8031,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else if let Some(e) = node.as_else_node() {
             arms(self, e.statements());
         } else if let Some(c) = node.as_call_node()
-            && c.name().as_slice() == b"[]"
+            && matches!(
+                c.name().as_slice(),
+                b"[]" | b"slice" | b"slice!" | b"first" | b"last"
+            )
         {
             self.elem_reads.insert(NodeId::of(node));
         }
@@ -7955,7 +8057,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 (pleon_abi::exc::KIND_NO_METHOD, Cow::Owned(msg))
             })
         };
-        if let Some(t) = self.element_as_t(recv, nil) {
+        // Not `first` or `a[i, n]` for a method nil has: CRuby's nil answers it.
+        if !(nil_responds(name) && self.is_end_read(recv))
+            && let Some(t) = self.element_as_t(recv, nil)
+        {
             return t;
         }
         // Not checked for a method nil has: CRuby calls it on nil and goes on.
@@ -8207,6 +8312,19 @@ impl<'a, 'u> Checker<'a, 'u> {
         // passes or stores the nil and fails later, if at all, so the read
         // raises IndexError or KeyError like `fetch`.
         let nil = operand_nil_error(recv, name);
+        // Not IndexError from `first` or `a[i, n]` given to a built-in: the
+        // caller's check raises what CRuby does on the nil.
+        // An operator write such as `x += a.first` is no call node here.
+        let builtin = call.as_call_node().is_none_or(|c| match c.receiver() {
+            // Not the receiver node itself: parentheses have no type of their own.
+            Some(r) => (self.checked.table.node_types)
+                .get(&NodeId::of(&last_in_parens(r)))
+                .is_some_and(|r| !matches!(without_nil(r), Ty::Instance(..))),
+            None => self.user_decl(None, name).is_none(),
+        });
+        if nil.is_none() && builtin && self.is_end_read(arg) {
+            return false;
+        }
         let Some(t) = self.element_as_t(arg, || nil.map(|(k, m)| (k, Cow::Borrowed(m)))) else {
             return false;
         };
@@ -11000,6 +11118,13 @@ fn innermost<'pr>(node: Node<'pr>) -> Node<'pr> {
     }
 }
 
+fn last_in_parens(node: Node<'_>) -> Node<'_> {
+    match node.as_parentheses_node().and_then(|p| front::last(&p)) {
+        Some(last) => last_in_parens(last),
+        None => node,
+    }
+}
+
 fn ty_elem_unsupported(ty: &Ty) -> bool {
     matches!(ty, Ty::Array(e) if e.array_elem_kind().is_none())
 }
@@ -11985,6 +12110,13 @@ fn nil_responds(name: &str) -> bool {
             | "to_s"
             | "yield_self"
     )
+}
+
+fn is_nil_chain(value: &Node<'_>) -> bool {
+    match value.as_instance_variable_write_node() {
+        Some(w) => is_nil_chain(&w.value()),
+        None => value.as_nil_node().is_some(),
+    }
 }
 
 // Not read like `fetch` for a call to these: CRuby's nil answers them.
