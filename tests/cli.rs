@@ -698,6 +698,62 @@ fn array_header_cache_rewrites_loop_accesses() {
     assert!(body.contains(" nil_safe"), "{body}");
 }
 
+// Not an ivar load: the frozen check would make the loop watch the slow flag.
+#[test]
+fn hash_store_in_a_loop_leaves_the_slow_flag_unwatched() {
+    let mir = promote_mir("hash_store_loop", "main");
+    let body = mir_fn(&mir, "_PLEONObject.I.hsl_fill");
+    assert!(body.contains("= frozen "), "{body}");
+    assert!(!body.contains("slow.ran"), "{body}");
+}
+
+// Not left to LLVM: it cannot move the flags load past an insert's call.
+#[test]
+fn hash_frozen_check_is_hoisted_only_out_of_loops_that_cannot_freeze() {
+    let mir = promote_mir("hash_frozen_loop", "main");
+    let checks = |name: &str| {
+        let body = mir_fn(&mir, &format!("_PLEONObject.I.{name}"));
+        let lines: Vec<_> = body.lines().collect();
+        let found: Vec<_> = (lines.windows(2))
+            .filter(|w| w[0].contains(" = frozen "))
+            .map(|w| (w[0].ends_with(" nil_safe"), w[1].starts_with("  jump ")))
+            .collect();
+        assert!(!found.is_empty(), "{name}: {body}");
+        found
+    };
+    // Not `nil_safe` for a Hash its function allocated, as in `hfl_nested`.
+    for name in [
+        "hfl_fill",
+        "hfl_print",
+        "hfl_late",
+        "hfl_maybe",
+        "hfl_delete",
+        "hfl_big",
+    ] {
+        assert_eq!(checks(name), [(true, true)], "{name}");
+    }
+    assert_eq!(checks("hfl_nested"), [(false, true)]);
+    for name in [
+        "hfl_direct",
+        "hfl_alias",
+        "hfl_callee",
+        "hfl_each",
+        "hfl_yield",
+        "hfl_lambda",
+        "hfl_fiber",
+        "hfl_rescued",
+    ] {
+        assert!(checks(name).iter().all(|c| !c.1), "{name}");
+    }
+}
+
+#[test]
+fn freeze_is_inline_and_the_flags_have_a_tag_of_their_own() {
+    let ll = promote_emit("hash_frozen_loop", "main", "llvm-ir");
+    assert!(!ll.contains("@pleon_rt_str_freeze("), "{ll}");
+    assert!(ll.contains("!\"header.flags\""), "{ll}");
+}
+
 #[test]
 fn array_update_reads_back_the_element_it_wrote_without_loading_it() {
     let mir = promote_mir("array_update", "main");

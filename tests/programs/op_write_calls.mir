@@ -362,48 +362,55 @@ b72:
   v171 = call f6(v168, v167)
   jump b73(v171)
 b73(v172: Tagged):
-  v173 = call.runtime hash_insert_obj(v150, v159)
-  v174 = hash.entry v150, v173
-  entry.setvalue v174, v172
-  v175 = const :"a"
-  v176 = call.runtime hash_find_obj(v150, v175)
-  v177 = const 0
-  v178 = icmp.sge v176, v177
-  br v178, b74, b75
+  v173 = frozen v150
+  br v173, b74, b75
 b74:
-  v179 = hash.entry v150, v176
-  v180 = entry.value v179
-  jump b76(v180)
-b75:
-  v181 = const s17
-  call.runtime key_error_obj(v150, v175, v181)
+  v174 = const s16
+  call.runtime hash_frozen_error(v150, v174)
   unreachable
-b76(v182: Tagged):
-  v183 = unbox.ptr v182
-  v184 = is.class v182, 96
-  br v184, b77, b78
+b75:
+  v175 = call.runtime hash_insert_obj(v150, v159)
+  v176 = hash.entry v150, v175
+  entry.setvalue v176, v172
+  v177 = const :"a"
+  v178 = call.runtime hash_find_obj(v150, v177)
+  v179 = const 0
+  v180 = icmp.sge v178, v179
+  br v180, b76, b77
+b76:
+  v181 = hash.entry v150, v178
+  v182 = entry.value v181
+  jump b78(v182)
 b77:
+  v183 = const s17
+  call.runtime key_error_obj(v150, v177, v183)
+  unreachable
+b78(v184: Tagged):
+  v185 = unbox.ptr v184
+  v186 = is.class v184, 96
+  br v186, b79, b80
+b79:
   site.set s18
-  v185 = call f5(v183)
-  jump b79(v185)
-b78:
+  v187 = call f5(v185)
+  jump b81(v187)
+b80:
   site.set s18
-  v186 = call f7(v183)
-  jump b79(v186)
-b79(v187: Ptr):
-  call.runtime puts_str(v187)
-  v188 = const 32
-  v189 = const 98
-  v190 = const class [0, 1]
-  v191 = call.runtime alloc(v188, v189, v190)
+  v188 = call f7(v185)
+  jump b81(v188)
+b81(v189: Ptr):
+  call.runtime puts_str(v189)
+  v190 = const 32
+  v191 = const 98
+  v192 = const class [0, 1]
+  v193 = call.runtime alloc(v190, v191, v192)
   site.set s19
-  call f8(v191)
+  call f8(v193)
   site.set s20
-  v192 = call f9(v191)
-  call.runtime puts_str(v192)
+  v194 = call f9(v193)
+  call.runtime puts_str(v194)
   site.set s21
-  v193 = call f10(v191)
-  call.runtime puts_str(v193)
+  v195 = call f10(v193)
+  call.runtime puts_str(v195)
   ret
 s0: tests/programs/op_write_calls.rb:57 <main>
 s1: tests/programs/op_write_calls.rb:58 Array#[] < tests/programs/op_write_calls.rb:58 <main>

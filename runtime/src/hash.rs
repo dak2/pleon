@@ -5,9 +5,9 @@ use alloc::alloc::{Layout, alloc, alloc_zeroed, dealloc, handle_alloc_error, rea
 
 use crate::prelude::*;
 use crate::{
-    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, Header, KEY_INT, KEY_INTEGER,
-    KEY_SHIFT, KEY_STRING, KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString, Site,
-    StringObj, capacity_overflow, gc,
+    CLASS_HASH, CLASS_SYMBOL, ELEM_OBJECT, ELEM_SHIFT, ELEM_STRING, FLAG_FROZEN, Header, KEY_INT,
+    KEY_INTEGER, KEY_SHIFT, KEY_STRING, KEY_SYMBOL, KEY_TUPLE, NativeFrame, RArray, RHash, RString,
+    Site, StringObj, capacity_overflow, gc,
 };
 
 // Not inherent: `RHash` is defined in pleon-abi.
@@ -310,7 +310,8 @@ pub unsafe extern "C" fn pleon_rt_hash_dup(src: *const RHash, extra: i64) -> *mu
         h.write(RHash {
             header: Header {
                 class_id: CLASS_HASH,
-                flags: src.header.flags,
+                // Not the frozen bit: `merge` on a frozen Hash returns a mutable one.
+                flags: src.header.flags & !FLAG_FROZEN,
                 class: core::ptr::null(),
             },
             len: 0,
@@ -548,6 +549,22 @@ pub unsafe extern "C" fn pleon_rt_key_error_obj(
     frame: *const NativeFrame,
 ) {
     unsafe { pleon_rt_key_error(h, key as usize as u64, site, frame) }
+}
+
+/// # Safety
+/// `h` must be a live Hash, and `site` and `frame` the caller's.
+#[cold]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_hash_frozen_error(
+    h: *const RHash,
+    site: *const Site,
+    frame: *const NativeFrame,
+) {
+    let mut shown = Vec::new();
+    unsafe { crate::inspect::object(&mut shown, h.cast()) };
+    let shown = String::from_utf8_lossy(&shown);
+    let msg = format_args!("can't modify frozen Hash: {shown}");
+    unsafe { crate::exc::raise_kind(site, frame, crate::exc::KIND_FROZEN, msg) };
 }
 
 // Not the key itself: integers and aligned addresses share low bits.

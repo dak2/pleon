@@ -225,6 +225,8 @@ impl MethodId {
     pub const HASH_MERGE: MethodId = MethodId(187);
     pub const ARRAY_PACK_BYTES: MethodId = MethodId(188);
     pub const ARRAY_TRANSPOSE_RAW: MethodId = MethodId(189);
+    pub const HASH_FREEZE: MethodId = MethodId(190);
+    pub const HASH_FROZEN: MethodId = MethodId(191);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -329,11 +331,9 @@ impl MethodId {
                 | M::BOOL_NE
                 | M::SYMBOL_TO_S
                 | M::HASH_AT
-                | M::HASH_SET
                 | M::HASH_KEY_P
                 | M::HASH_SIZE
                 | M::HASH_EMPTY
-                | M::HASH_DELETE
                 | M::HASH_KEYS
                 | M::HASH_VALUES
                 | M::HASH_EACH
@@ -2009,6 +2009,8 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::HASH_KEYS
         | M::HASH_VALUES
         | M::HASH_MERGE
+        | M::HASH_FREEZE
+        | M::HASH_FROZEN
         | M::HASH_EACH
         | M::HASH_EACH_KEY
         | M::HASH_EACH_VALUE
@@ -3357,7 +3359,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     },
                 )
             }
-            [first] => match self.arg_types(args).into_iter().next().flatten()? {
+            [first] => match self.raised_types(args).into_iter().next().flatten()? {
                 Ty::String => {
                     let tys = SmallVec::from_iter([Some(Ty::String)]);
                     let Ty::Instance(c, _) = self.new_typed(node, b"::RuntimeError", args, tys)?
@@ -3381,7 +3383,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     return self.error(first, msg);
                 }
             },
-            [first, second] => match self.arg_types(args)[..] {
+            [first, second] => match self.raised_types(args)[..] {
                 [Some(Ty::Instance(c, _)), Some(Ty::String)] if self.is_exception(c) => {
                     (c, RaiseSource::Copy)
                 }
@@ -4194,6 +4196,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                             && is_nil_array(&r) =>
                     {
                         Some(self.filled(&r, elem)?)
+                    }
+                    // Not the receiver's own type: `{..}.freeze` fills the type wanted of the call.
+                    Some(r)
+                        if is_frozen_hash(node)
+                            && let Some(w @ Ty::Hash(_)) = want.map(|w| literal_want(&r, w)) =>
+                    {
+                        Some(self.expr_want(&r, w)?)
                     }
                     Some(r) => {
                         let ty = self.expr(&r, true)?;
@@ -5217,8 +5226,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             ("size" | "length", []) => (MethodId::TUPLE_SIZE, 0, Ty::Int),
             ("==" | "!=", [arg]) => {
-                let other = arg_tys[0].clone()?;
-                let other = &self.refit(arg, other, &tuple)?;
+                let mut other = arg_tys[0].clone();
+                self.own_type(arg, &mut other);
+                let other = &self.refit(arg, other?, &tuple)?;
                 if other != &tuple {
                     let msg = format!(
                         "`{name}` compares {} only with the same shape, got {}",
@@ -5297,6 +5307,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             [arg] => arg,
             _ => {
+                for (arg, got) in args.iter().zip(&mut arg_tys) {
+                    self.own_type(arg, got);
+                }
                 let call = node.as_call_node().expect("`p` is a call");
                 let list = call.arguments().expect("several values");
                 let ty = self.tuple_ty(node, arg_tys.into_iter().collect::<Option<_>>()?)?;
@@ -5312,7 +5325,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let ty = match arg_tys[0].take() {
             Some(ty) => ty,
             None if is_empty_array(arg) => self.expr_want(arg, &Ty::Array(Box::new(Ty::Int)))?,
-            None if needs_want(arg) || arg.as_hash_node().is_some() => self.expr(arg, true)?,
+            None if needs_want(arg) || is_hash_literal(arg) => self.expr(arg, true)?,
             None => return None,
         };
         if !inspectable(&ty) {
@@ -5350,7 +5363,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         class: Option<ClassId>,
         decl: &MethodDecl,
         args: &[Node<'_>],
-        arg_tys: &[Option<Ty>],
+        arg_tys: &mut [Option<Ty>],
     ) -> Option<MethodDecl> {
         let map = self.bind_args(decl, args, arg_tys);
         self.generic_instance(node, name, class, decl, &map)
@@ -5360,10 +5373,11 @@ impl<'a, 'u> Checker<'a, 'u> {
         &mut self,
         decl: &MethodDecl,
         args: &[Node<'_>],
-        arg_tys: &[Option<Ty>],
+        arg_tys: &mut [Option<Ty>],
     ) -> Vec<(TyVarId, Ty)> {
         let mut map: Vec<(TyVarId, Ty)> = Vec::new();
-        for (want, got) in decl.sig.params.iter().zip(arg_tys) {
+        for ((want, arg), got) in decl.sig.params.iter().zip(args).zip(arg_tys) {
+            self.own_type(arg, got);
             if let Some(got) = got {
                 unify(want, got, &mut map);
             }
@@ -5373,9 +5387,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             let Some(i) = decl.params.keyword(key) else {
                 continue;
             };
-            let got = (self.arg_types(std::slice::from_ref(&value)).into_iter())
+            let mut got = (self.arg_types(std::slice::from_ref(&value)).into_iter())
                 .next()
                 .flatten();
+            self.own_type(&value, &mut got);
             if let Some(got) = &got {
                 unify(&decl.sig.params[i], got, &mut map);
             }
@@ -5996,7 +6011,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             let decl = if !generic {
                 decl
             } else {
-                instance = self.generic_call(node, name, c, decl, args, &arg_tys)?;
+                instance = self.generic_call(node, name, c, decl, args, &mut arg_tys)?;
                 &instance
             };
             if c.is_some() {
@@ -6171,6 +6186,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                     vec![],
                     Ty::Array(Box::new(v.clone())),
                 ),
+                ("freeze", 0) => (MethodId::HASH_FREEZE, 0, vec![], Ty::Hash(kv.clone())),
+                ("frozen?", 0) => (MethodId::HASH_FROZEN, 0, vec![], Ty::Bool),
                 ("merge", 1) => {
                     let h = Ty::Hash(kv.clone());
                     (MethodId::HASH_MERGE, 0, vec![h.clone()], h)
@@ -7012,7 +7029,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             ..
         } = site;
         let used = *used;
-        let arg_tys = self.arg_types(args);
+        let mut arg_tys = self.arg_types(args);
         if decl.block.is_none() {
             return self.error(node, format!("`{name}` does not take a block"));
         }
@@ -7027,7 +7044,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             );
             return self.error(node, msg);
         } else {
-            let map = self.bind_args(decl, args, &arg_tys);
+            let map = self.bind_args(decl, args, &mut arg_tys);
             let yields = decl.block.as_ref().expect("checked above");
             let params: Vec<Ty> = yields.sig.params.iter().map(|t| t.subst(&map)).collect();
             if params.iter().any(Ty::has_var) || !yields.sig.ret.subst(&map).has_var() {
@@ -7789,9 +7806,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut ok = true;
         for (i, ((arg, got), want)) in args.iter().zip(arg_tys).zip(params).enumerate() {
             let got = match got {
-                None if needs_want(arg) || arg.as_hash_node().is_some() => {
-                    self.expr_want(arg, want)
-                }
+                None if needs_want(arg) || is_hash_literal(arg) => self.expr_want(arg, want),
                 Some(got) => self.refit(arg, got, want),
                 None => None,
             };
@@ -8287,14 +8302,27 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn arg_types(&mut self, args: &[Node<'_>]) -> SmallVec<[Option<Ty>; 1]> {
         args.iter()
             .map(|a| {
-                if needs_want(a) || a.as_hash_node().is_some() || a.as_keyword_hash_node().is_some()
-                {
+                if needs_want(a) || is_hash_literal(a) || a.as_keyword_hash_node().is_some() {
                     None
                 } else {
                     self.expr(a, true)
                 }
             })
             .collect()
+    }
+
+    fn raised_types(&mut self, args: &[Node<'_>]) -> SmallVec<[Option<Ty>; 1]> {
+        let mut tys = self.arg_types(args);
+        for (arg, got) in args.iter().zip(&mut tys) {
+            self.own_type(arg, got);
+        }
+        tys
+    }
+
+    fn own_type(&mut self, arg: &Node<'_>, got: &mut Option<Ty>) {
+        if got.is_none() && is_frozen_hash(arg) {
+            *got = self.expr(arg, true);
+        }
     }
 
     // Not an error yet: the unit is checked again with this method's
@@ -11373,6 +11401,19 @@ fn holds_placeholder(ty: &Ty) -> bool {
 
 fn is_empty_hash(node: &Node<'_>) -> bool {
     node.as_hash_node().is_some_and(|h| h.elements().is_empty())
+}
+
+fn is_hash_literal(node: &Node<'_>) -> bool {
+    node.as_hash_node().is_some() || is_frozen_hash(node)
+}
+
+fn is_frozen_hash(node: &Node<'_>) -> bool {
+    node.as_call_node().is_some_and(|c| {
+        c.name().as_slice() == b"freeze"
+            && c.arguments().is_none()
+            && c.block().is_none()
+            && c.receiver().is_some_and(|r| r.as_hash_node().is_some())
+    })
 }
 
 fn is_empty_list(node: &Node<'_>) -> bool {

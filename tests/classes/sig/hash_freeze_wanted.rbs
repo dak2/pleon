@@ -1,0 +1,10 @@
+class FreezeWanted
+  OPT: Hash[Symbol, Integer | String]?
+
+  def self.optional: () -> Hash[Symbol, Integer | String]?
+  def self.size_of: (Hash[Symbol, Integer | String] h) -> Integer
+  def self.show: (Hash[Symbol, Integer | String] h) -> void
+  def self.same: [T] (T x) -> T
+  def self.named: [T] (x: T) -> T
+  def self.keyword: (h: Hash[Symbol, Integer | String]) -> void
+end

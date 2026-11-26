@@ -99,6 +99,7 @@ pub enum RuntimeFn {
     HashValues,
     KeyError,
     KeyErrorObj,
+    HashFrozenError,
     StepError,
     ArraySlot,
     HoleError,
@@ -220,7 +221,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 155;
+    pub const COUNT: usize = 156;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -261,6 +262,7 @@ impl RuntimeFn {
             RuntimeFn::HashValues => "pleon_rt_hash_values",
             RuntimeFn::KeyError => "pleon_rt_key_error",
             RuntimeFn::KeyErrorObj => "pleon_rt_key_error_obj",
+            RuntimeFn::HashFrozenError => "pleon_rt_hash_frozen_error",
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
             RuntimeFn::HoleError => "pleon_rt_hole_error",
@@ -486,6 +488,7 @@ impl RuntimeFn {
             RuntimeFn::HashKeys | RuntimeFn::HashValues => sig(&[Ptr, I64], Some(Ptr)),
             RuntimeFn::KeyError => sig(&[Ptr, I64], None).raises(),
             RuntimeFn::KeyErrorObj => sig(&[Ptr, Ptr], None).raises(),
+            RuntimeFn::HashFrozenError => sig(&[Ptr], None).raises(),
             RuntimeFn::RaiseObject => sig(&[Ptr], None).raises(),
             RuntimeFn::ExcTake => sig(&[], Some(Ptr)),
             RuntimeFn::ExcRestore => sig(&[Ptr], None),
@@ -609,6 +612,7 @@ impl RuntimeFn {
                 | RuntimeFn::HashRemoveAt
                 | RuntimeFn::KeyError
                 | RuntimeFn::KeyErrorObj
+                | RuntimeFn::HashFrozenError
                 | RuntimeFn::NoMatch
                 | RuntimeFn::RaiseKind
                 | RuntimeFn::IntCmp
@@ -787,6 +791,58 @@ impl RuntimeFn {
         )
     }
 
+    // An allow list: a missed entry only leaves a check in its loop, a wrong
+    // one lets a write reach a frozen object. None of these runs Ruby code or
+    // sets the frozen bit of an object compiled code already holds.
+    pub fn keeps_frozen(self) -> bool {
+        matches!(
+            self,
+            RuntimeFn::HashNew
+                | RuntimeFn::HashDup
+                | RuntimeFn::HashFind
+                | RuntimeFn::HashFindObj
+                | RuntimeFn::HashFindStr
+                | RuntimeFn::HashInsert
+                | RuntimeFn::HashInsertObj
+                | RuntimeFn::HashInsertStr
+                | RuntimeFn::HashRemoveAt
+                | RuntimeFn::HashKeys
+                | RuntimeFn::HashValues
+                | RuntimeFn::KeyError
+                | RuntimeFn::KeyErrorObj
+                | RuntimeFn::HashFrozenError
+                | RuntimeFn::StrFrozen
+                | RuntimeFn::StrLit
+                | RuntimeFn::ArrayGrow
+                | RuntimeFn::PutsI64
+                | RuntimeFn::PutsBool
+                | RuntimeFn::PutsStr
+                | RuntimeFn::PutsIntTagged
+                | RuntimeFn::Alloc
+                | RuntimeFn::BoxFloat
+                | RuntimeFn::IntAdd
+                | RuntimeFn::IntSub
+                | RuntimeFn::IntMul
+                | RuntimeFn::IntNeg
+                | RuntimeFn::IntAbs
+                | RuntimeFn::IntCmp
+                | RuntimeFn::IntEq
+                | RuntimeFn::IntFromI64
+                | RuntimeFn::IntToLong
+                | RuntimeFn::IntDiv
+                | RuntimeFn::IntMod
+                | RuntimeFn::IntPow
+                | RuntimeFn::IntShift
+                | RuntimeFn::IntToF
+                | RuntimeFn::IntFloatCmp
+                | RuntimeFn::IntFloatCmpTagged
+                | RuntimeFn::FloatToInt
+                | RuntimeFn::IntBits
+                | RuntimeFn::IntLowWord
+                | RuntimeFn::IntEven
+        )
+    }
+
     pub fn allocates(self) -> bool {
         matches!(self, RuntimeFn::Alloc | RuntimeFn::BoxFloat)
     }
@@ -859,6 +915,7 @@ impl RuntimeFn {
             RuntimeFn::IndexError => KIND_INDEX,
             RuntimeFn::HoleError => KIND_TYPE,
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
+            RuntimeFn::HashFrozenError => KIND_FROZEN,
             RuntimeFn::StepError | RuntimeFn::NegativeSize => KIND_ARGUMENT,
             RuntimeFn::Exit | RuntimeFn::Abort => KIND_SYSTEM_EXIT,
             _ => return None,
@@ -1472,6 +1529,13 @@ pub enum Inst {
         dst: Value,
         hash: Value,
     },
+    // Not `IvarGet` of the header: a loop with a field load watches the slow
+    // flag. Not pure either: a call may freeze the object between two tests,
+    // so the header cache moves it only out of a loop that cannot freeze.
+    Frozen {
+        dst: Value,
+        obj: Value,
+    },
     // Not kept across an insert: growing moves the entries.
     HashEntry {
         dst: Value,
@@ -1646,6 +1710,7 @@ macro_rules! operands {
             | Inst::ArrayLen { arr: a, .. }
             | Inst::ArrayData { arr: a, .. }
             | Inst::HashLen { hash: a, .. }
+            | Inst::Frozen { obj: a, .. }
             | Inst::EntryGet { entry: a, .. }
             | Inst::FUnary { a, .. }
             | Inst::IToF { a, .. }
@@ -1845,6 +1910,7 @@ impl Inst {
                 | Inst::SlotSet { .. }
                 | Inst::ArraySetLen { .. }
                 | Inst::HashLen { .. }
+                | Inst::Frozen { .. }
                 | Inst::HashEntry { .. }
                 | Inst::EntryGet { .. }
                 | Inst::EntrySet { .. }
@@ -1920,6 +1986,7 @@ impl Inst {
             | Inst::IsUnset { dst, .. }
             | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
+            | Inst::Frozen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
             | Inst::ArrayLen { dst, .. } => Some(*dst),
@@ -2020,6 +2087,7 @@ impl Inst {
             | Inst::IsUnset { dst, .. }
             | Inst::ArrayIndex { dst, .. }
             | Inst::HashLen { dst, .. }
+            | Inst::Frozen { dst, .. }
             | Inst::HashEntry { dst, .. }
             | Inst::EntryGet { dst, .. }
             | Inst::ArrayLen { dst, .. } => Some(dst),
@@ -2073,6 +2141,15 @@ impl Inst {
             | Inst::CallIndirect { .. }
             | Inst::ArraySetLen { .. } => true,
             Inst::CallRuntime { func, .. } => !func.noreturn(),
+            _ => false,
+        }
+    }
+
+    // Ruby code is reached only through a call, and `freeze` is one too.
+    pub fn may_freeze(&self) -> bool {
+        match self {
+            Inst::CallStatic { .. } | Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
+            Inst::CallRuntime { func, .. } => !func.keeps_frozen(),
             _ => false,
         }
     }
@@ -2713,6 +2790,10 @@ impl Function {
             Inst::HashLen { dst, hash } => {
                 self.operand(*hash, Repr::Ptr)?;
                 self.operand(*dst, Repr::I64)
+            }
+            Inst::Frozen { dst, obj } => {
+                self.operand(*obj, Repr::Ptr)?;
+                self.operand(*dst, Repr::I8)
             }
             Inst::HashEntry { dst, hash, index } => {
                 self.operand(*hash, Repr::Ptr)?;
@@ -4331,6 +4412,7 @@ impl fmt::Display for Inst {
             Inst::SlotSet { slot, val } => write!(f, "slot.set {slot}, {val}"),
             Inst::ArraySetLen { arr, len } => write!(f, "array.setlen {arr}, {len}"),
             Inst::HashLen { hash, .. } => write!(f, "hash.len {hash}"),
+            Inst::Frozen { obj, .. } => write!(f, "frozen {obj}"),
             Inst::HashEntry { hash, index, .. } => write!(f, "hash.entry {hash}, {index}"),
             Inst::EntryGet { entry, word, .. } => {
                 write!(f, "entry.{} {entry}", ["key", "value"][*word as usize])
@@ -8965,6 +9047,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         (index, found, key, error)
     }
 
+    // Not a runtime call per store: the frozen flag is one header bit, and
+    // only a cold arm raises. `label` is empty for `[]=`: CRuby shows no frame
+    // for an index write.
+    fn hash_unfrozen(&mut self, hash: Value, label: &'static [&'static str]) {
+        let frozen = self.value(Repr::I8, |dst| Inst::Frozen { dst, obj: hash });
+        let (bad, ok) = self.split(frozen);
+        self.f.cold.insert(bad);
+        self.cur = bad;
+        let labels = std::mem::replace(&mut self.at.labels, Labels::Fixed(label));
+        let args = self.sited(smallvec![hash]);
+        self.at.labels = labels;
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::HashFrozenError,
+            args,
+        });
+        self.push(Inst::Unreachable);
+        self.cur = ok;
+    }
+
     // Not in place: `merge` leaves both operands as they were.
     fn hash_copy(&mut self, dst: Value, src: Value, (k, v): (&Ty, &Ty)) {
         let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
@@ -9050,10 +9152,29 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             MethodId::HASH_SET => {
                 let (key, val) = (operands[1], operands[2]);
+                self.hash_unfrozen(hash, &[]);
                 self.hash_store(hash, (k, v), key, val);
                 return Some(val);
             }
+            MethodId::HASH_FREEZE => {
+                self.push(Inst::CallRuntime {
+                    dst: None,
+                    func: RuntimeFn::StrFreeze,
+                    args: smallvec![hash],
+                });
+                return Some(hash);
+            }
+            MethodId::HASH_FROZEN => {
+                return Some(self.value(Repr::I8, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrFrozen,
+                    args: smallvec![hash],
+                }));
+            }
             _ => {}
+        }
+        if method == MethodId::HASH_DELETE {
+            self.hash_unfrozen(hash, &["Hash#delete"]);
         }
         let (index, found, key, error) = self.hash_find(k, hash, operands[1]);
         if method == MethodId::HASH_KEY_P {
@@ -10369,7 +10490,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             | MethodId::HASH_DELETE
             | MethodId::HASH_KEYS
             | MethodId::HASH_VALUES
-            | MethodId::HASH_MERGE => return self.hash_call(node, method, overload, operands),
+            | MethodId::HASH_MERGE
+            | MethodId::HASH_FREEZE
+            | MethodId::HASH_FROZEN => return self.hash_call(node, method, overload, operands),
             MethodId::KERNEL_INTEGER if overload == check::INTEGER_OF_INT => {
                 return Some(operands[0]);
             }
@@ -12834,6 +12957,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let v = self
                     .call_resolved(node, smallvec![cur], &[rhs])
                     .expect("checked value with a value");
+                self.hash_unfrozen(recv, &[]);
                 if self.clobbers == before {
                     let val = self.slot_word(v, v_ty);
                     self.push(Inst::EntrySet {
@@ -13653,6 +13777,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     slot,
                     &w.value(),
                     |cx, v| {
+                        cx.hash_unfrozen(recv, &[]);
                         cx.hash_store(recv, (&kv.0, &kv.1), key, v);
                     },
                     |cx, result| {
@@ -13664,6 +13789,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             Ty::Hash(kv) => {
                 let read = self.hash_op(kv, read_ty, MethodId::HASH_AT, 0, &[recv, key], None);
                 self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
+                    cx.hash_unfrozen(recv, &[]);
                     cx.hash_store(recv, (&kv.0, &kv.1), key, v);
                 })
             }
@@ -15124,6 +15250,7 @@ pub mod tests {
         RuntimeFn::HashValues,
         RuntimeFn::KeyError,
         RuntimeFn::KeyErrorObj,
+        RuntimeFn::HashFrozenError,
         RuntimeFn::StepError,
         RuntimeFn::ArraySlot,
         RuntimeFn::HoleError,
@@ -15265,6 +15392,25 @@ pub mod tests {
     }
 
     #[test]
+    fn freezing_and_switching_calls_do_not_keep_frozen_bits() {
+        for func in [
+            RuntimeFn::StrFreeze,
+            RuntimeFn::StrUminus,
+            RuntimeFn::FiberResume,
+            RuntimeFn::FiberYield,
+            RuntimeFn::ExcFullMessage,
+        ] {
+            assert!(!func.keeps_frozen(), "{func:?}");
+        }
+    }
+
+    // Not a root on the cold arm: the message is built outside the GC heap.
+    #[test]
+    fn frozen_hash_errors_do_not_collect() {
+        assert!(!RuntimeFn::HashFrozenError.may_collect());
+    }
+
+    #[test]
     fn quiet_methods_lower_to_nothing_that_can_raise_or_run_user_code() {
         use crate::check::MethodId as M;
         const SNIPPETS: &[(M, &str)] = &[
@@ -15331,11 +15477,9 @@ pub mod tests {
             (M::SYMBOL_NE, ":a != :b"),
             (M::SYMBOL_TO_S, ":a.to_s"),
             (M::HASH_AT, "{ 1 => 2 }[1]"),
-            (M::HASH_SET, "h = { 1 => 2 }\nh[3] = 4"),
             (M::HASH_KEY_P, "{ 1 => 2 }.key?(1)"),
             (M::HASH_SIZE, "{ 1 => 2 }.size"),
             (M::HASH_EMPTY, "{ 1 => 2 }.empty?"),
-            (M::HASH_DELETE, "{ 1 => 2 }.delete(1)"),
             (M::HASH_KEYS, "{ 1 => 2 }.keys"),
             (M::HASH_VALUES, "{ 1 => 2 }.values"),
             (M::HASH_EACH, "{ 1 => 2 }.each { |k, v| puts k + v }"),

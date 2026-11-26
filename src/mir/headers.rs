@@ -9,6 +9,7 @@ type Edge = (u32, u32, u8);
 enum Field {
     Len,
     Data,
+    Frozen,
 }
 
 impl Field {
@@ -16,6 +17,7 @@ impl Field {
         match self {
             Field::Len => Repr::I64,
             Field::Data => Repr::Raw,
+            Field::Frozen => Repr::I8,
         }
     }
 
@@ -23,6 +25,7 @@ impl Field {
         match self {
             Field::Len => Inst::ArrayLen { dst, arr },
             Field::Data => Inst::ArrayData { dst, arr },
+            Field::Frozen => Inst::Frozen { dst, obj: arr },
         }
     }
 }
@@ -71,6 +74,7 @@ struct Cfg {
 struct Group {
     len: bool,
     data: bool,
+    frozen: bool,
     ops: Vec<(u32, u32)>,
 }
 
@@ -249,6 +253,7 @@ impl Function {
     // Not left to LLVM: a store slow path in the loop calls the runtime, and the
     // append path writes `len`, so LICM keeps reloading `len` and the buffer
     // before every element access. Ruby code alone decides when they change.
+    // The same holds for the frozen bit and a Hash insert.
     pub fn cache_array_headers(&mut self) {
         let n = self.blocks.len();
         let mut preds: Vec<SmallVec<[Edge; 2]>> = vec![SmallVec::new(); n];
@@ -312,6 +317,16 @@ impl Function {
                 }
             }
         }
+        // Not reloaded after a freezing call, as the array fields are: a loop
+        // with one keeps testing the header.
+        let mut freezes = vec![false; n];
+        for (i, b) in self.blocks.iter().enumerate() {
+            if b.insts.iter().any(Inst::may_freeze) {
+                for &h in &loops_of[i] {
+                    freezes[h as usize] = true;
+                }
+            }
+        }
         // Not the innermost loop: an outer header that already holds the
         // array lets the inner header take it from a register, not memory.
         let mut groups: FxHashMap<(Value, u32), Group> = FxHashMap::default();
@@ -320,8 +335,12 @@ impl Function {
                 continue;
             }
             for (j, inst) in b.insts.iter().enumerate() {
-                let Some((arr, len, data)) = cached_fields(inst) else {
-                    continue;
+                let (arr, len, data, frozen) = match *inst {
+                    Inst::Frozen { obj, .. } => (obj, false, false, true),
+                    _ => match cached_fields(inst) {
+                        Some((arr, len, data)) => (arr, len, data, false),
+                        None => continue,
+                    },
                 };
                 let d = def[arr.0 as usize];
                 if d == u32::MAX {
@@ -329,11 +348,13 @@ impl Function {
                 }
                 let outer = (loops_of[i].iter().copied())
                     .filter(|&h| h != d && dom.dominates(d, h))
+                    .filter(|&h| !(frozen && freezes[h as usize]))
                     .min_by_key(|&h| dom.enter[h as usize]);
                 if let Some(h) = outer {
                     let g = groups.entry((arr, h)).or_default();
                     g.len |= len;
                     g.data |= data;
+                    g.frozen |= frozen;
                     g.ops.push((i as u32, j as u32));
                 }
             }
@@ -349,6 +370,8 @@ impl Function {
                     .collect()
             })
             .collect();
+        // A loop whose frozen bit is cached holds nothing that changes it.
+        let unchanged: Vec<Vec<u32>> = vec![Vec::new(); n];
         let cfg = Cfg {
             preds,
             header,
@@ -357,13 +380,19 @@ impl Function {
         };
         let mut groups: Vec<_> = groups.into_iter().collect();
         groups.sort_unstable_by_key(|((arr, h), _)| (*h, arr.0));
-        let mut rewrites: Vec<(u32, u32, Option<Value>, Option<Value>)> = Vec::new();
+        let mut rewrites: Vec<(u32, u32, [Option<Value>; 3])> = Vec::new();
         let mut renames: FxHashMap<Value, Value> = FxHashMap::default();
         let mut params: Vec<(u32, Value)> = Vec::new();
         let mut args: Vec<(Edge, Value)> = Vec::new();
         let mut before: Vec<(u32, u32, Inst)> = Vec::new();
         let mut after: Vec<(u32, u32, Inst)> = Vec::new();
-        for ((arr, h), Group { len, data, ops }) in groups {
+        for ((arr, h), group) in groups {
+            let Group {
+                len,
+                data,
+                frozen,
+                ops,
+            } = group;
             let mut plan = Plan {
                 first: self.value_reprs.len() as u32,
                 reprs: Vec::new(),
@@ -372,16 +401,24 @@ impl Function {
                 before: Vec::new(),
                 after: Vec::new(),
             };
-            let mut reads: Vec<(Option<Value>, Option<Value>)> = vec![(None, None); ops.len()];
+            let mut reads: Vec<[Option<Value>; 3]> = vec![[None; 3]; ops.len()];
             let mut failed = false;
-            for (field, wanted) in [(Field::Len, len), (Field::Data, data)] {
+            let fields = [
+                (Field::Len, len),
+                (Field::Data, data),
+                (Field::Frozen, frozen),
+            ];
+            for (slot, (field, wanted)) in fields.into_iter().enumerate() {
                 if !wanted || failed {
                     continue;
                 }
                 let mut b = Build {
                     f: self,
                     cfg: &cfg,
-                    clob: &clob,
+                    clob: match field {
+                        Field::Len | Field::Data => &clob,
+                        Field::Frozen => &unchanged,
+                    },
                     loops_of: &loops_of,
                     head: h,
                     arr,
@@ -393,11 +430,7 @@ impl Function {
                     failed: false,
                 };
                 for (k, &(i, j)) in ops.iter().enumerate() {
-                    let v = b.read_at(i, j);
-                    match field {
-                        Field::Len => reads[k].0 = Some(v),
-                        Field::Data => reads[k].1 = Some(v),
-                    }
+                    reads[k][slot] = Some(b.read_at(i, j));
                     b.finish();
                 }
                 failed |= b.failed;
@@ -412,18 +445,22 @@ impl Function {
             args.extend(plan.args);
             before.extend(plan.before);
             after.extend(plan.after);
-            for (&(i, j), (l, d)) in ops.iter().zip(reads) {
-                rewrites.push((i, j, l, d));
+            for (&(i, j), read) in ops.iter().zip(reads) {
+                rewrites.push((i, j, read));
             }
         }
         if rewrites.is_empty() {
             return;
         }
-        for (i, j, len, data) in rewrites {
+        for (i, j, [len, data, frozen]) in rewrites {
             let inst = &mut self.blocks[i as usize].insts[j as usize];
             match inst {
                 Inst::ArrayLen { dst, .. } => {
                     renames.insert(*dst, len.expect("a group names the fields its ops read"));
+                    continue;
+                }
+                Inst::Frozen { dst, .. } => {
+                    renames.insert(*dst, frozen.expect("a group names the fields its ops read"));
                     continue;
                 }
                 Inst::ArrayIndex { len: slot, .. } | Inst::ArrayFetch { len: slot, .. } => {
@@ -442,19 +479,27 @@ impl Function {
                 _ => {}
             }
         }
-        // Not for an array this function allocated: it is never nil.
+        // Not for an object this function allocated: it is never nil.
         let fresh: FxHashSet<Value> = (self.blocks.iter().flat_map(|b| &b.insts))
             .filter_map(|inst| match inst {
                 Inst::CallRuntime {
                     dst: Some(dst),
-                    func: RuntimeFn::ArrayNew | RuntimeFn::ArrayWithCapacity,
+                    func:
+                        RuntimeFn::ArrayNew
+                        | RuntimeFn::ArrayWithCapacity
+                        | RuntimeFn::HashNew
+                        | RuntimeFn::HashDup,
                     ..
                 } => Some(*dst),
                 _ => None,
             })
             .collect();
         let loads = (before.iter().chain(&after)).filter_map(|(_, _, inst)| match *inst {
-            Inst::ArrayLen { dst, arr } | Inst::ArrayData { dst, arr } if !fresh.contains(&arr) => {
+            Inst::ArrayLen { dst, arr }
+            | Inst::ArrayData { dst, arr }
+            | Inst::Frozen { dst, obj: arr }
+                if !fresh.contains(&arr) =>
+            {
                 Some(dst)
             }
             _ => None,
@@ -500,9 +545,10 @@ impl Function {
         }
         if !renames.is_empty() {
             for block in &mut self.blocks {
-                block.insts.retain(
-                    |inst| !matches!(inst, Inst::ArrayLen { dst, .. } if renames.contains_key(dst)),
-                );
+                block.insts.retain(|inst| {
+                    !matches!(inst, Inst::ArrayLen { dst, .. } | Inst::Frozen { dst, .. }
+                        if renames.contains_key(dst))
+                });
                 for inst in &mut block.insts {
                     inst.for_each_use_mut(|v| {
                         if let Some(&r) = renames.get(v) {
