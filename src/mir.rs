@@ -5230,7 +5230,10 @@ fn needs_errinfo(table: &TypeTable, body: Option<Node<'_>>) -> bool {
                 return;
             }
             let quiet = (self.0.calls.get(&NodeId::of(&node.as_node()))).is_some_and(|r| {
-                r.method.quiet() || r.method.quiet_on_fixnum() && fixnum_args(node)
+                // Not quiet once `first` or `last` excludes nil: it raises.
+                let raises = matches!(r.method, MethodId::ARRAY_FIRST | MethodId::ARRAY_LAST)
+                    && !r.sig.ret.has_nil();
+                !raises && r.method.quiet() || r.method.quiet_on_fixnum() && fixnum_args(node)
             });
             self.1 |= !quiet || front::is_raise(node);
             ruby_prism::visit_call_node(self, node);
@@ -7382,7 +7385,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(w) = node.as_instance_variable_write_node() {
             let v = self.expr(&w.value());
             self.ivar_set(node, v, self.ty(&w.value()));
-            return v;
+            // Not the stored word for the inner write of `@a = @b = nil`: the
+            // node is nil itself.
+            return v.filter(|_| *self.ty(node) != Ty::Nil);
         }
         if let Some(w) = node.as_index_operator_write_node() {
             return self.index_operator_write(node, &w);
@@ -9685,6 +9690,46 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .expect("bool has a run-time value")
     }
 
+    // Not a null test in the runtime, which takes only live Arrays: here LLVM
+    // can fold it away.
+    fn array_eq(&mut self, node: &Node<'pr>, a: Value, b: Value) -> Value {
+        let call = node.as_call_node().expect("only a call compares Arrays");
+        let recv = call.receiver().expect("checked receiver");
+        let arg = front::arg_values(&call).next().expect("checked operand");
+        let nilable = [recv, arg].map(|n| self.used_ty(&n).has_nil());
+        let call = |cx: &mut Self| {
+            cx.value(Repr::I8, |dst| Inst::CallRuntime {
+                dst: Some(dst),
+                func: RuntimeFn::ArrayEq,
+                args: smallvec![a, b],
+            })
+        };
+        if nilable == [false; 2] {
+            return call(self);
+        }
+        let op = CmpOp::Eq;
+        let same = self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b });
+        let (t, e) = self.split(same);
+        let before = self.vars.clone();
+        self.cur = t;
+        let yes = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+        let mut arms: SmallVec<[Arm; 4]> = smallvec![self.arm(Some(yes), before.clone())];
+        self.cur = e;
+        // Equal pointers are gone, so a nil side makes the two differ.
+        for (val, _) in [a, b].into_iter().zip(nilable).filter(|&(_, n)| n) {
+            let nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val });
+            let (t, e) = self.split(nil);
+            self.cur = t;
+            let no = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false });
+            arms.push(self.arm(Some(no), before.clone()));
+            self.cur = e;
+        }
+        let eq = call(self);
+        arms.push(self.arm(Some(eq), Vec::new()));
+        self.join(arms, Some(Repr::I8))
+            .expect("bool has a run-time value")
+    }
+
     fn value_eq(&mut self, a: Value, b: Value, ty: &Ty) -> Value {
         match ty {
             Ty::Int => self.promote_integer(Promote::Cmp(CmpOp::Eq), &[a, b]),
@@ -10425,11 +10470,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             | MethodId::ARRAY_POP
             | MethodId::ARRAY_SHIFT => return self.elem_or_nil(node, method, operands),
             MethodId::ARRAY_EQ | MethodId::ARRAY_NE => {
-                let eq = self.value(Repr::I8, |dst| Inst::CallRuntime {
-                    dst: Some(dst),
-                    func: RuntimeFn::ArrayEq,
-                    args: smallvec![operands[0], operands[1]],
-                });
+                let eq = self.array_eq(node, operands[0], operands[1]);
                 if method == MethodId::ARRAY_EQ {
                     return Some(eq);
                 }
@@ -13013,7 +13054,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_SHIFT => Take::First,
             _ => Take::No,
         };
-        self.get_or_nil([arr, len, index, reported], elem, opt, take, None)
+        let missing = self.table.nil_uses.get(&NodeId::of(node));
+        // Not labelled as `Array#first` when `missing` is set: CRuby's returns
+        // nil, so the error is the caller's.
+        let labels = missing.map(|_| std::mem::take(&mut self.at.labels));
+        let v = self.get_or_nil([arr, len, index, reported], elem, opt, take, missing);
+        if let Some(labels) = labels {
+            self.at.labels = labels;
+        }
+        v
     }
 
     fn wrap_negative_index(&mut self, i: Value, len: Value) -> Value {

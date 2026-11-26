@@ -1,0 +1,21 @@
+"undefined method '+' for nil"
+["tests/classes/nil_reads_receiver.rb:3:in 'Receivers#add'", "tests/classes/nil_reads_receiver.rb:47:in '<main>'"]
+"undefined method 'succ' for nil"
+"undefined method 'sum' for nil"
+"undefined method 'size' for nil"
+"nil can't be coerced into Integer"
+"no implicit conversion of nil into String"
+"no implicit conversion from nil to integer"
+TypeError
+TypeError
+["tests/classes/nil_reads_receiver.rb:35:in 'Integer#+'", "tests/classes/nil_reads_receiver.rb:35:in 'Receivers#total'", "tests/classes/nil_reads_receiver.rb:87:in '<main>'"]
+TypeError
+TypeError
+3
+3
+3
+2
+2
+3
+3
+"ab"

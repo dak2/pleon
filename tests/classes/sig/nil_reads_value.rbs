@@ -1,0 +1,15 @@
+class Writes
+  @a: Integer?
+  @b: Integer?
+  @s: String?
+  def initialize: () -> void
+  def show: () -> void
+end
+
+class Slices
+  @rows: Array[Array[Integer]]
+  @lit: Array[Array[Integer]]
+  @twice: Array[Array[Integer]]
+  def initialize: (Array[Integer] buf) -> void
+  def show: () -> void
+end

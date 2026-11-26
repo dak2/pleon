@@ -128,7 +128,7 @@ fn every_expected_file_has_a_source() {
 // block takes the element type, and a nil where RBS says Integer raises
 // instead of flowing on. Also the NoMethodError or TypeError whose report
 // Ruby follows with the source line and a caret.
-const DIVERGES: [&str; 29] = [
+const DIVERGES: [&str; 32] = [
     "array_hole_each",
     "array_prelude_raise",
     "array_update_missing",
@@ -158,6 +158,9 @@ const DIVERGES: [&str; 29] = [
     "nil_return_index",
     "typed_constants_unset",
     "typed_constants_unset_masgn",
+    "nil_reads_raise",
+    "nil_reads_first_raise",
+    "nil_reads_hole",
 ];
 
 const RUBY: &str = "ruby 4.0";

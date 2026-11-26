@@ -1,0 +1,14 @@
+class Receivers
+  def add: (Array[Integer] xs) -> Integer
+  def succ: (Array[Integer] xs) -> Integer
+  def sum: (Array[Integer] xs) -> Integer
+  def right: (Array[Integer] xs) -> Integer
+  def cat: (Array[String] strs) -> String
+  def index: (Array[Integer] xs, Array[Integer] ys) -> Integer?
+  def size: (Array[Integer] xs) -> Integer
+  def opt: (Integer? x, Array[Integer] ys) -> Integer
+  def total: (Integer x, Array[Integer] ys) -> Integer
+  def ret: (Array[Integer] xs) -> Integer?
+  def paren: (Integer x, Array[Integer] ys) -> Integer
+  def conv: (Array[Integer] ys) -> Integer
+end

@@ -1,0 +1,5 @@
+class Reads
+  def short: (Array[Integer] buf) -> Array[Array[Integer]]
+  def none: (Array[Integer] xs) -> Array[Integer]
+  def tail: (Array[Integer] xs) -> Array[Integer]
+end

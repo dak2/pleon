@@ -1,0 +1,3 @@
+class Firsts
+  def none: (Array[Integer] xs) -> Array[Integer]
+end

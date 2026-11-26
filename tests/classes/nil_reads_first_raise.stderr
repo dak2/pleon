@@ -1,0 +1,3 @@
+tests/classes/nil_reads_first_raise.rb:4:in 'Array#first': index 0 outside of array bounds: 0...0 (IndexError)
+	from tests/classes/nil_reads_first_raise.rb:4:in 'Firsts#none'
+	from tests/classes/nil_reads_first_raise.rb:10:in '<main>'
