@@ -316,45 +316,59 @@ b60:
   v169 = entry.value v168
   v170 = const 0.25
   v171 = fadd v169, v170
-  entry.setvalue v168, v171
-  v172 = const :"a"
-  v173 = call.runtime hash_find_obj(v154, v172)
-  v174 = const 0
-  v175 = icmp.sge v173, v174
-  br v175, b62, b63
+  v172 = frozen v154
+  br v172, b62, b63
 b61:
   v167 = const s11
   call.runtime key_error_obj(v154, v163, v167)
   unreachable
 b62:
-  v176 = hash.entry v154, v173
-  v177 = entry.value v176
-  jump b64(v177)
+  v173 = const s12
+  call.runtime hash_frozen_error(v154, v173)
+  unreachable
 b63:
-  v178 = const s12
-  call.runtime key_error_obj(v154, v172, v178)
-  unreachable
-b64(v179: F64):
-  call.runtime puts_f64(v179)
-  v180 = const 6
-  v181 = call.runtime hash_values(v154, v180)
-  call.runtime puts_array(v181)
-  v182 = const :"b"
-  v183 = call.runtime hash_find_obj(v154, v182)
-  v184 = const 0
-  v185 = icmp.sge v183, v184
-  br v185, b65, b66
+  entry.setvalue v168, v171
+  v174 = const :"a"
+  v175 = call.runtime hash_find_obj(v154, v174)
+  v176 = const 0
+  v177 = icmp.sge v175, v176
+  br v177, b64, b65
+b64:
+  v178 = hash.entry v154, v175
+  v179 = entry.value v178
+  jump b66(v179)
 b65:
-  v186 = hash.entry v154, v183
-  v187 = entry.value v186
-  call.runtime hash_remove_at(v154, v183)
-  jump b67(v187)
-b66:
-  v188 = const s13
-  call.runtime key_error_obj(v154, v182, v188)
+  v180 = const s13
+  call.runtime key_error_obj(v154, v174, v180)
   unreachable
-b67(v189: F64):
-  call.runtime puts_f64(v189)
+b66(v181: F64):
+  call.runtime puts_f64(v181)
+  v182 = const 6
+  v183 = call.runtime hash_values(v154, v182)
+  call.runtime puts_array(v183)
+  v184 = const :"b"
+  v185 = frozen v154
+  br v185, b67, b68
+b67:
+  v186 = const s14
+  call.runtime hash_frozen_error(v154, v186)
+  unreachable
+b68:
+  v187 = call.runtime hash_find_obj(v154, v184)
+  v188 = const 0
+  v189 = icmp.sge v187, v188
+  br v189, b69, b70
+b69:
+  v190 = hash.entry v154, v187
+  v191 = entry.value v190
+  call.runtime hash_remove_at(v154, v187)
+  jump b71(v191)
+b70:
+  v192 = const s14
+  call.runtime key_error_obj(v154, v184, v192)
+  unreachable
+b71(v193: F64):
+  call.runtime puts_f64(v193)
   ret
 s0: tests/programs/float_arrays.rb:3 Array#[] < tests/programs/float_arrays.rb:3 <main>
 s1: tests/programs/float_arrays.rb:4 Array#first < tests/programs/float_arrays.rb:4 <main>
@@ -368,6 +382,7 @@ s8: tests/programs/float_arrays.rb:10 Array#[] < tests/programs/float_arrays.rb:
 s9: tests/programs/float_arrays.rb:12 Array#map < tests/programs/float_arrays.rb:12 <main>
 s10: tests/programs/float_arrays.rb:15 Array#each < tests/programs/float_arrays.rb:15 <main>
 s11: tests/programs/float_arrays.rb:18 Hash#[] < tests/programs/float_arrays.rb:18 <main>
-s12: tests/programs/float_arrays.rb:19 Hash#[] < tests/programs/float_arrays.rb:19 <main>
-s13: tests/programs/float_arrays.rb:21 Hash#delete < tests/programs/float_arrays.rb:21 <main>
+s12: tests/programs/float_arrays.rb:18 <main>
+s13: tests/programs/float_arrays.rb:19 Hash#[] < tests/programs/float_arrays.rb:19 <main>
+s14: tests/programs/float_arrays.rb:21 Hash#delete < tests/programs/float_arrays.rb:21 <main>
 }

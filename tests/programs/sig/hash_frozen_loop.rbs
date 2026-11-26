@@ -1,0 +1,21 @@
+class Object
+  def hfl_lock: (Hash[Integer, Integer] h) -> Hash[Integer, Integer]
+  def hfl_once: () { () -> void } -> void
+  def hfl_fill: (Hash[Integer, Integer] h, Integer n) -> Integer
+  def hfl_print: (Hash[Integer, Integer] h, Integer n) -> Integer
+  def hfl_late: (Hash[Integer, Integer] h, Integer n) -> Integer
+  def hfl_maybe: (Hash[Integer, Integer]? h, Integer n) -> Integer
+  def hfl_delete: (Hash[Integer, Integer] h, Integer n) -> Integer
+  def hfl_direct: (Integer n) -> Integer
+  def hfl_alias: (Integer n) -> Integer
+  def hfl_callee: (Integer n) -> Integer
+  def hfl_each: (Integer n) -> Integer
+  def hfl_yield: (Integer n) -> Integer
+  def hfl_lambda: (Integer n) -> Integer
+  def hfl_locker: (Hash[Integer, Integer] h) -> Fiber[Integer]
+  def hfl_fiber: (Integer n) -> Integer
+  def hfl_nested: (Integer n) -> Integer
+  def hfl_reentered: (Integer n) -> Integer
+  def hfl_big: (Hash[Integer, Integer] h, Integer n) -> Integer
+  def hfl_rescued: (Integer n) -> Integer
+end

@@ -65,6 +65,13 @@ b6:
   v35 = icmp.ne v33, v34
   jump b7(v30, v35)
 b7(v21: Tagged, v22: I8):
+  v36 = frozen v0
+  br v36, b8, b9
+b8:
+  v37 = const s0
+  call.runtime hash_frozen_error(v0, v37)
+  unreachable
+b9:
   entry.setvalue v10, v21
   ret v21
 s0: tests/programs/bt_hash_op_write_nil_key.rb:2 Object#nil_key_bump

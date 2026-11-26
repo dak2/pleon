@@ -546,6 +546,7 @@ struct Tbaa<'ctx> {
     slow: MetadataValue<'ctx>,
     holes: MetadataValue<'ctx>,
     str_flags: MetadataValue<'ctx>,
+    header_flags: MetadataValue<'ctx>,
     str_hash: MetadataValue<'ctx>,
     str_len: MetadataValue<'ctx>,
     str_ptr: MetadataValue<'ctx>,
@@ -593,8 +594,9 @@ impl<'ctx> Tbaa<'ctx> {
         );
         let (str_len_at, str_ptr_at) = (offset_of!(RString, len), offset_of!(RString, ptr));
         let scalar = |s: &str| node(&[name(s), link(root), off(0)]);
+        let any_flags = scalar("header.flags");
         let (flags_ty, hash_ty, len_ty, ptr_ty) = (
-            scalar("str.flags"),
+            node(&[name("str.flags"), link(any_flags), off(0)]),
             scalar("str.hash"),
             scalar("str.len"),
             scalar("str.ptr"),
@@ -615,6 +617,7 @@ impl<'ctx> Tbaa<'ctx> {
         let bytes = scalar("str.byte");
         Tbaa {
             str_flags: str_field(flags_ty, flags_at),
+            header_flags: node(&[link(any_flags), link(any_flags), off(0)]),
             str_hash: str_field(hash_ty, hash_at),
             str_len: str_field(len_ty, str_len_at),
             str_ptr: str_field(ptr_ty, str_ptr_at),
@@ -2706,7 +2709,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 self.mark_invariant(Some(store))?;
             }
             Inst::ArrayLen { dst, arr } if self.f.nil_safe.contains(dst) => {
-                let arr = self.non_nil_array(*arr)?;
+                let arr = self.non_nil(*arr)?;
                 let at = self.field_ptr(arr, offset_of!(RArray, len))?;
                 let i64t = self.unit.ctx.i64_type();
                 let load = self.b().build_load(i64t, at, "").map_err(err)?;
@@ -2790,7 +2793,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             }
             Inst::ArrayData { dst, arr } => {
                 let arr = match self.f.nil_safe.contains(dst) {
-                    true => self.non_nil_array(*arr)?,
+                    true => self.non_nil(*arr)?,
                     false => self.get(*arr)?.into_pointer_value(),
                 };
                 let data = self.data_ptr(arr)?;
@@ -2816,6 +2819,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.get(*val)?;
                 let store = self.b().build_store(slot, v).map_err(err)?;
                 self.tag_slot(Some(store))?;
+            }
+            Inst::Frozen { dst, obj } => {
+                let obj = match self.f.nil_safe.contains(dst) {
+                    true => self.non_nil(*obj)?,
+                    false => self.get(*obj)?.into_pointer_value(),
+                };
+                self.frozen(*dst, obj)?;
             }
             Inst::HashLen { dst, hash } => {
                 let tag = self.unit.tbaa.hash_len;
@@ -2932,6 +2942,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 func: RuntimeFn::ArrayShift,
                 args,
             } => self.array_shift(args)?,
+            // Not a runtime call: one flag test and a store.
+            Inst::CallRuntime {
+                dst: None,
+                func: RuntimeFn::StrFreeze,
+                args,
+            } => {
+                let obj = self.args(args)?[0].into_pointer_value();
+                self.freeze(obj)?;
+            }
             // Not a runtime call: one flag test.
             Inst::CallRuntime {
                 dst: Some(dst),
@@ -2939,20 +2958,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 args,
             } => {
                 let s = self.args(args)?[0].into_pointer_value();
-                let i32t = self.unit.ctx.i32_type();
-                let i8t = self.unit.ctx.i8_type();
-                let at =
-                    self.field_ptr(s, offset_of!(RString, header) + offset_of!(Header, flags))?;
-                let bd = self.b();
-                let flags = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
-                let bit = bd
-                    .build_and(flags, i32t.const_int(FLAG_FROZEN.into(), false), "")
-                    .map_err(err)?;
-                let frozen = bd
-                    .build_int_compare(IntPredicate::NE, bit, i32t.const_zero(), "")
-                    .map_err(err)?;
-                let v = bd.build_int_z_extend(frozen, i8t, "").map_err(err)?;
-                self.set(*dst, BasicValueEnum::from(v));
+                self.frozen(*dst, s)?;
             }
             Inst::CallRuntime {
                 dst: Some(dst),
@@ -3197,6 +3203,60 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(())
     }
 
+    // Not a tag per class: every object's flags share a header, and a test
+    // must stay behind any store to them.
+    fn header_flags(
+        &self,
+        obj: PointerValue<'ctx>,
+    ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>), String> {
+        let i32t = self.unit.ctx.i32_type();
+        let at = self.field_ptr(obj, offset_of!(Header, flags))?;
+        let bd = self.b();
+        let flags = bd.build_load(i32t, at, "").map_err(err)?.into_int_value();
+        self.tag(flags.as_instruction_value(), self.unit.tbaa.header_flags)?;
+        let bit = bd
+            .build_and(flags, i32t.const_int(FLAG_FROZEN.into(), false), "")
+            .map_err(err)?;
+        Ok((at, flags, bit))
+    }
+
+    // Not an unconditional store: a static object is already frozen and lies
+    // in read-only memory.
+    fn freeze(&mut self, obj: PointerValue<'ctx>) -> Result<(), String> {
+        let i32t = self.unit.ctx.i32_type();
+        let (at, flags, bit) = self.header_flags(obj)?;
+        let join = self.after("freeze_done")?;
+        let set = self.unit.ctx.append_basic_block(self.func, "freeze_set");
+        let bd = self.b();
+        let open = bd
+            .build_int_compare(IntPredicate::EQ, bit, i32t.const_zero(), "")
+            .map_err(err)?;
+        bd.build_conditional_branch(open, set, join).map_err(err)?;
+        bd.position_at_end(set);
+        let frozen = bd
+            .build_or(flags, i32t.const_int(FLAG_FROZEN.into(), false), "")
+            .map_err(err)?;
+        let store = bd.build_store(at, frozen).map_err(err)?;
+        self.tag(Some(store), self.unit.tbaa.header_flags)?;
+        let bd = self.b();
+        bd.build_unconditional_branch(join).map_err(err)?;
+        bd.position_at_end(join);
+        Ok(())
+    }
+
+    fn frozen(&mut self, dst: Value, obj: PointerValue<'ctx>) -> Result<(), String> {
+        let i32t = self.unit.ctx.i32_type();
+        let i8t = self.unit.ctx.i8_type();
+        let (_, _, bit) = self.header_flags(obj)?;
+        let bd = self.b();
+        let frozen = bd
+            .build_int_compare(IntPredicate::NE, bit, i32t.const_zero(), "")
+            .map_err(err)?;
+        let v = bd.build_int_z_extend(frozen, i8t, "").map_err(err)?;
+        self.set(dst, BasicValueEnum::from(v));
+        Ok(())
+    }
+
     fn ivar_slot(&self, obj: Value, offset: u32) -> Result<PointerValue<'ctx>, String> {
         let obj = self.get(obj)?.into_pointer_value();
         let i8t = self.unit.ctx.i8_type();
@@ -3263,8 +3323,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         Ok(load.into_pointer_value())
     }
 
-    fn non_nil_array(&self, arr: Value) -> Result<PointerValue<'ctx>, String> {
-        let arr = self.get(arr)?.into_pointer_value();
+    // Not a Hash stand-in too: the empty Array's zeroed flags read as unfrozen.
+    fn non_nil(&self, obj: Value) -> Result<PointerValue<'ctx>, String> {
+        let obj = self.get(obj)?.into_pointer_value();
         let ctx = self.unit.ctx;
         let name = "pleon.nil_array";
         let empty = match self.unit.module.get_global(name) {
@@ -3282,10 +3343,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 g
             }
         };
-        let is_nil = self.b().build_is_null(arr, "").map_err(err)?;
+        let is_nil = self.b().build_is_null(obj, "").map_err(err)?;
         let pick = self
             .b()
-            .build_select(is_nil, empty.as_pointer_value(), arr, "")
+            .build_select(is_nil, empty.as_pointer_value(), obj, "")
             .map_err(err)?;
         Ok(pick.into_pointer_value())
     }

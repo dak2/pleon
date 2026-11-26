@@ -1,0 +1,9 @@
+true
+{sprite_limit: false, frames: 30, video_output: "video.EXT", stackprof_mode: nil}
+false
+true
+can't modify frozen Hash: {a: 1}
+can't modify frozen Hash: {a: 1}
+can't modify frozen Hash: {a: 1}
+can't modify frozen Hash: {a: 1}
+{a: 1}

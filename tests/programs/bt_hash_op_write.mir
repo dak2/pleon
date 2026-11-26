@@ -53,7 +53,15 @@ b4:
   v42 = icmp.ne v40, v41
   jump b5(v37, v42)
 b5(v28: Tagged, v29: I8):
+  v43 = frozen v2
+  br v43, b6, b7
+b6:
+  v44 = const s1
+  call.runtime hash_frozen_error(v2, v44)
+  unreachable
+b7:
   entry.setvalue v17, v28
   ret
 s0: tests/programs/bt_hash_op_write.rb:2 Hash#[] < tests/programs/bt_hash_op_write.rb:2 <main>
+s1: tests/programs/bt_hash_op_write.rb:2 <main>
 }

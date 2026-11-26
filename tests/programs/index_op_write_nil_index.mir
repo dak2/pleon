@@ -295,12 +295,12 @@ b1(v16: Tagged):
 b2:
   v27 = unbox.int v16
   v28 = icmp.slt v27, v17
-  jump b28
+  jump b30
 b3:
   v29 = call.runtime int_cmp(v16, v18)
   v30 = const 0
   v31 = icmp.slt v29, v30
-  jump b29
+  jump b31
 b4:
   unreachable
 b5:
@@ -395,47 +395,54 @@ b23:
   v87 = icmp.ne v85, v86
   jump b24(v82, v87)
 b24(v73: Tagged, v74: I8):
-  entry.setvalue v62, v73
-  v88 = const 3
-  v89 = retag v88 fixnum
-  v90 = const 1
-  v91 = retag v16
-  v92 = iand v91, v90
-  v93 = retag v89
-  v94 = iand v93, v92
-  v95 = const 0
-  v96 = icmp.ne v94, v95
-  jump b25
+  v88 = frozen v3
+  br v88, b25, b26
 b25:
-  v99 = retag v16
-  v100 = retag v89
-  v101 = const 1
-  v102 = ixor v100, v101
-  v103 = iadd.nsw v99, v102 nuw
-  v104 = retag v103 fixnum
-  v105 = const true
-  jump b30
-b26:
-  v106 = call.runtime int_add(v16, v89)
-  v107 = const 1
-  v108 = retag v106
-  v109 = iand v108, v107
-  v110 = const 0
-  v111 = icmp.ne v109, v110
-  jump b31
-b27:
+  v89 = const s1
+  call.runtime hash_frozen_error(v3, v89)
   unreachable
+b26:
+  entry.setvalue v62, v73
+  v90 = const 3
+  v91 = retag v90 fixnum
+  v92 = const 1
+  v93 = retag v16
+  v94 = iand v93, v92
+  v95 = retag v91
+  v96 = iand v95, v94
+  v97 = const 0
+  v98 = icmp.ne v96, v97
+  jump b27
+b27:
+  v101 = retag v16
+  v102 = retag v91
+  v103 = const 1
+  v104 = ixor v102, v103
+  v105 = iadd.nsw v101, v104 nuw
+  v106 = retag v105 fixnum
+  v107 = const true
+  jump b32
 b28:
-  br v28, b5, b32
+  v108 = call.runtime int_add(v16, v91)
+  v109 = const 1
+  v110 = retag v108
+  v111 = iand v110, v109
+  v112 = const 0
+  v113 = icmp.ne v111, v112
+  jump b33
 b29:
-  br v31, b5, b33
+  unreachable
 b30:
-  jump b1(v104)
+  br v28, b5, b34
 b31:
-  jump b1(v106)
+  br v31, b5, b35
 b32:
-  ret v3
+  jump b1(v106)
 b33:
+  jump b1(v108)
+b34:
+  ret v3
+b35:
   ret v3
 s0: tests/programs/index_op_write_nil_index.rb:18 Array#[] < tests/programs/index_op_write_nil_index.rb:18 Object#nil_key_tally
 s1: tests/programs/index_op_write_nil_index.rb:19 Object#nil_key_tally

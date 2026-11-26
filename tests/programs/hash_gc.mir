@@ -243,15 +243,15 @@ b2:
   v15 = retag v6
   v16 = retag v0
   v17 = icmp.slt v15, v16
-  v91 = const true
-  jump b4(v17, v91)
+  v93 = const true
+  jump b4(v17, v93)
 b3:
   v18 = call.runtime int_cmp(v6, v0)
   v19 = const 0
   v20 = icmp.slt v18, v19
-  v92 = const false
-  jump b4(v20, v92)
-b4(v14: I8, v90: I8):
+  v94 = const false
+  jump b4(v20, v94)
+b4(v14: I8, v92: I8):
   br v14, b5, b6
 b5:
   v21 = const "k"
@@ -316,43 +316,51 @@ b11(v37: Tagged, v38: I8):
   v63 = call.runtime array_new(v61, v62)
   array.init v63, 0, v56
   array.init v63, 1, v60
-  v64 = call.runtime hash_insert_str(v3, v52)
-  v65 = hash.entry v3, v64
-  entry.setvalue v65, v63
-  v66 = const 3
-  v67 = retag v66 fixnum
-  v68 = const 1
-  v69 = retag v6
-  v70 = iand v69, v68
-  v71 = retag v67
-  v72 = iand v71, v70
-  v73 = const 0
-  v74 = icmp.ne v72, v73
-  br v90, b12, b13
+  v64 = frozen v3
+  br v64, b12, b13
 b12:
-  v77 = retag v6
-  v78 = retag v67
-  v79 = const 1
-  v80 = ixor v78, v79
-  v81 = iadd.nsw v77, v80
-  v82 = retag v81
-  v83 = const true
-  jump b15
-b13:
-  v84 = call.runtime int_add(v6, v67)
-  v85 = const 1
-  v86 = retag v84
-  v87 = iand v86, v85
-  v88 = const 0
-  v89 = icmp.ne v87, v88
-  jump b16
-b14:
+  v65 = const s1
+  call.runtime hash_frozen_error(v3, v65)
   unreachable
+b13:
+  v66 = call.runtime hash_insert_str(v3, v52)
+  v67 = hash.entry v3, v66
+  entry.setvalue v67, v63
+  v68 = const 3
+  v69 = retag v68 fixnum
+  v70 = const 1
+  v71 = retag v6
+  v72 = iand v71, v70
+  v73 = retag v69
+  v74 = iand v73, v72
+  v75 = const 0
+  v76 = icmp.ne v74, v75
+  br v92, b14, b15
+b14:
+  v79 = retag v6
+  v80 = retag v69
+  v81 = const 1
+  v82 = ixor v80, v81
+  v83 = iadd.nsw v79, v82
+  v84 = retag v83
+  v85 = const true
+  jump b17
 b15:
-  jump b1(v82)
+  v86 = call.runtime int_add(v6, v69)
+  v87 = const 1
+  v88 = retag v86
+  v89 = iand v88, v87
+  v90 = const 0
+  v91 = icmp.ne v89, v90
+  jump b18
 b16:
+  unreachable
+b17:
   jump b1(v84)
+b18:
+  jump b1(v86)
 s0: tests/programs/hash_gc.rb:5 Integer#% < tests/programs/hash_gc.rb:5 Object#gc_words
+s1: tests/programs/hash_gc.rb:5 Object#gc_words
 }
 fn gc_nested {
 b0(v0: Tagged):
@@ -375,15 +383,15 @@ b2:
   v15 = retag v6
   v16 = retag v0
   v17 = icmp.slt v15, v16
-  v126 = const true
-  jump b4(v17, v126)
+  v130 = const true
+  jump b4(v17, v130)
 b3:
   v18 = call.runtime int_cmp(v6, v0)
   v19 = const 0
   v20 = icmp.slt v18, v19
-  v127 = const false
-  jump b4(v20, v127)
-b4(v14: I8, v125: I8):
+  v131 = const false
+  jump b4(v20, v131)
+b4(v14: I8, v129: I8):
   br v14, b5, b6
 b5:
   v21 = const :"a"
@@ -400,7 +408,7 @@ b5:
   v32 = iand v31, v30
   v33 = const 0
   v34 = icmp.ne v32, v33
-  br v125, b7, b8
+  br v129, b7, b8
 b6:
   ret v3
 b7:
@@ -467,57 +475,73 @@ b12(v65: Tagged, v66: I8):
   v85 = call.runtime hash_insert_obj(v24, v55)
   v86 = hash.entry v24, v85
   entry.setvalue v86, v84
-  v87 = call.runtime hash_insert_obj(v3, v21)
-  v88 = hash.entry v3, v87
-  entry.setvalue v88, v24
-  v89 = const :"b"
-  v90 = const 1
-  v91 = const 66304
-  v92 = call.runtime hash_new(v90, v91)
-  v93 = const :"z"
-  v94 = const 1
-  v95 = const 5
-  v96 = call.runtime array_new(v94, v95)
-  array.init v96, 0, v6
-  v97 = call.runtime hash_insert_obj(v92, v93)
-  v98 = hash.entry v92, v97
-  entry.setvalue v98, v96
-  v99 = call.runtime hash_insert_obj(v3, v89)
-  v100 = hash.entry v3, v99
-  entry.setvalue v100, v92
-  v101 = const 3
-  v102 = retag v101 fixnum
-  v103 = const 1
-  v104 = retag v6
-  v105 = iand v104, v103
-  v106 = retag v102
-  v107 = iand v106, v105
-  v108 = const 0
-  v109 = icmp.ne v107, v108
-  br v125, b13, b14
+  v87 = frozen v3
+  br v87, b13, b14
 b13:
-  v112 = retag v6
-  v113 = retag v102
-  v114 = const 1
-  v115 = ixor v113, v114
-  v116 = iadd.nsw v112, v115
-  v117 = retag v116
-  v118 = const true
-  jump b16
+  v88 = const s0
+  call.runtime hash_frozen_error(v3, v88)
+  unreachable
 b14:
-  v119 = call.runtime int_add(v6, v102)
-  v120 = const 1
-  v121 = retag v119
-  v122 = iand v121, v120
-  v123 = const 0
-  v124 = icmp.ne v122, v123
-  jump b17
+  v89 = call.runtime hash_insert_obj(v3, v21)
+  v90 = hash.entry v3, v89
+  entry.setvalue v90, v24
+  v91 = const :"b"
+  v92 = const 1
+  v93 = const 66304
+  v94 = call.runtime hash_new(v92, v93)
+  v95 = const :"z"
+  v96 = const 1
+  v97 = const 5
+  v98 = call.runtime array_new(v96, v97)
+  array.init v98, 0, v6
+  v99 = call.runtime hash_insert_obj(v94, v95)
+  v100 = hash.entry v94, v99
+  entry.setvalue v100, v98
+  v101 = frozen v3
+  br v101, b15, b16
 b15:
+  v102 = const s1
+  call.runtime hash_frozen_error(v3, v102)
   unreachable
 b16:
-  jump b1(v117)
+  v103 = call.runtime hash_insert_obj(v3, v91)
+  v104 = hash.entry v3, v103
+  entry.setvalue v104, v94
+  v105 = const 3
+  v106 = retag v105 fixnum
+  v107 = const 1
+  v108 = retag v6
+  v109 = iand v108, v107
+  v110 = retag v106
+  v111 = iand v110, v109
+  v112 = const 0
+  v113 = icmp.ne v111, v112
+  br v129, b17, b18
 b17:
-  jump b1(v119)
+  v116 = retag v6
+  v117 = retag v106
+  v118 = const 1
+  v119 = ixor v117, v118
+  v120 = iadd.nsw v116, v119
+  v121 = retag v120
+  v122 = const true
+  jump b20
+b18:
+  v123 = call.runtime int_add(v6, v106)
+  v124 = const 1
+  v125 = retag v123
+  v126 = iand v125, v124
+  v127 = const 0
+  v128 = icmp.ne v126, v127
+  jump b21
+b19:
+  unreachable
+b20:
+  jump b1(v121)
+b21:
+  jump b1(v123)
+s0: tests/programs/hash_gc.rb:15 Object#gc_nested
+s1: tests/programs/hash_gc.rb:16 Object#gc_nested
 }
 fn gc_boxed {
 b0(v0: Tagged):
