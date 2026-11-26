@@ -1,0 +1,3 @@
+class DefDiag
+  def top_const: () -> String?
+end

@@ -1154,6 +1154,15 @@ impl<'u> Validator<'_, 'u> {
     }
 
     fn expr(&mut self, node: &Node<'_>) {
+        if let Some(d) = node.as_defined_node() {
+            if constant_path(&d.value()).is_none() {
+                self.error(
+                    node,
+                    "`defined?` of anything but a constant is not supported yet",
+                );
+            }
+            return;
+        }
         if node.as_constant_path_node().is_some()
             && (process_clock(node).is_some() || math_const(node).is_some())
         {
@@ -1217,7 +1226,7 @@ impl<'u> Validator<'_, 'u> {
                     continue;
                 };
                 self.expr(&assoc.key());
-                self.expr(&assoc.value());
+                self.expr(&assoc_value(&assoc));
             }
         } else if let Some(lambda) = node.as_lambda_node() {
             self.lambda(node, &lambda);
@@ -1943,14 +1952,33 @@ pub fn split_args<'a, 'pr>(
     }
 }
 
-// Not `"k": v` with escapes or `k:` alone: the name is the key's source
-// text, and an omitted value would read a local by that name.
+// Not a lookup in the Env: `math_const` and `process_clock` read these by
+// their written path, so `defined?` of them has none to ask.
+pub fn core_constant(path: &str) -> bool {
+    matches!(
+        path,
+        "Math::PI"
+            | "Math::E"
+            | "Process::CLOCK_REALTIME"
+            | "Process::CLOCK_MONOTONIC"
+            | "Process::CLOCK_PROCESS_CPUTIME_ID"
+    )
+}
+
+// Not `"k": v` with escapes: the name is the key's source text, which
+// `unescaped` would not match.
 pub fn keyword_arg<'pr>(element: &Node<'pr>) -> Option<(&'pr [u8], Node<'pr>)> {
     let assoc = element.as_assoc_node()?;
     let key = assoc.key().as_symbol_node()?;
     let name = key.content_loc().as_slice();
+    (name == key.unescaped()).then(|| (name, assoc_value(&assoc)))
+}
+
+// Not the implicit node itself: Prism wraps in it the read `x:` stands for,
+// and it shares its location with the key.
+pub fn assoc_value<'pr>(assoc: &ruby_prism::AssocNode<'pr>) -> Node<'pr> {
     let value = assoc.value();
-    (name == key.unescaped() && value.as_implicit_node().is_none()).then_some((name, value))
+    value.as_implicit_node().map_or(value, |i| i.value())
 }
 
 pub fn keyword_args<'pr>(kw: &KeywordHashNode<'pr>) -> SmallVec<[(&'pr [u8], Node<'pr>); 2]> {
@@ -2104,9 +2132,8 @@ pub fn exit_call(call: &CallNode<'_>) -> Option<Exit> {
 pub fn highlight_arg<'pr>(arg: &Node<'pr>) -> Option<Node<'pr>> {
     let hash = arg.as_keyword_hash_node()?;
     let mut elements = hash.elements().iter();
-    let assoc = elements.next()?.as_assoc_node()?;
-    let key = assoc.key().as_symbol_node()?;
-    (elements.next().is_none() && key.unescaped() == b"highlight").then(|| assoc.value())
+    let (name, value) = keyword_arg(&elements.next()?)?;
+    (elements.next().is_none() && name == b"highlight").then_some(value)
 }
 
 pub fn file_call(call: &CallNode<'_>) -> Option<&'static str> {

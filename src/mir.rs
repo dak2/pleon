@@ -7687,6 +7687,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let a = self.cond(&operand);
             return self.value(Repr::I8, |dst| Inst::BNot { dst, a });
         }
+        if node.as_defined_node().is_some() {
+            let val = self.table.defined_consts.contains(&NodeId::of(node));
+            return self.value(Repr::I8, |dst| Inst::ConstBool { dst, val });
+        }
         let v = self.expr(node);
         match (self.ty(node), v) {
             (Ty::Bool, Some(v)) => v,
@@ -7731,6 +7735,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if node.as_nil_node().is_some() {
             return None;
+        }
+        if node.as_defined_node().is_some() {
+            if !self.table.defined_consts.contains(&NodeId::of(node)) {
+                return None;
+            }
+            let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val: b"constant"[..].into(),
+                binary: false,
+            });
+            return Some(lit);
         }
         if let Some(string) = node.as_string_node() {
             let val = string.unescaped().into();
@@ -7980,12 +7995,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(n) = node.as_if_node() {
             let otherwise = n.subsequent();
+            // Not `expr`: a negated test has no call to lower.
             if self.table.dead_thens.contains(&NodeId::of(node)) {
-                self.expr(&n.predicate());
+                self.cond(&n.predicate());
                 return self.side(otherwise);
             }
             if self.table.dead_elses.contains(&NodeId::of(node)) {
-                self.expr(&n.predicate());
+                self.cond(&n.predicate());
                 return self.statements(n.statements());
             }
             let then_ = n.statements().map(|s| s.as_node());
@@ -8034,6 +8050,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.when_arms(node, subject, &whens, n.else_clause().as_ref(), nil);
         }
         if let Some(n) = node.as_unless_node() {
+            let id = NodeId::of(node);
+            if self.table.dead_thens.contains(&id) {
+                self.cond(&n.predicate());
+                return self.statements(n.statements());
+            }
+            if self.table.dead_elses.contains(&id) {
+                self.cond(&n.predicate());
+                return self.statements(n.else_clause().and_then(|e| e.statements()));
+            }
             let then_ = n.else_clause().map(|e| e.as_node());
             let else_ = n.statements().map(|s| s.as_node());
             return self.branches(node, &n.predicate(), then_, else_);
@@ -9701,7 +9726,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         for e in &hash.elements() {
             let assoc = e.as_assoc_node().expect("validated hash element");
             let key = self.expr(&assoc.key()).expect("a key has a value");
-            let val = self.expr(&assoc.value()).expect("a value has a value");
+            let val = self
+                .expr(&front::assoc_value(&assoc))
+                .expect("a value has a value");
             self.hash_store(h, (k, v), key, val);
         }
         h
@@ -14727,6 +14754,10 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn logical(&mut self, left: &Node<'pr>, right: &Node<'pr>, and: bool) -> Value {
         let l = self.cond(left);
+        // Not lowered: the checker did not type a right that cannot run.
+        if self.table.folded(left).is_some_and(|t| t != and) {
+            return l;
+        }
         let (t, e) = self.split(l);
         let (eval_right, short) = if and { (t, e) } else { (e, t) };
         let (before, live) = (self.vars.clone(), self.live);

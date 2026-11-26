@@ -432,6 +432,78 @@ fn errors_instances_find_in_unreached_defs_are_warnings() {
     );
 }
 
+// Not compared with Ruby: CRuby has `RubyVM::YJIT`, and a native binary has
+// not, which is what `exe/rubyboy-bench` asks to choose its message.
+#[test]
+fn a_native_binary_has_no_rubyvm() {
+    let src = "if defined?(RubyVM::YJIT)\n  puts \"YJIT: #{RubyVM::YJIT.enabled?}\"\nelse\n  \
+               puts 'YJIT is not available...'\nend\n\
+               RubyVM::YJIT.enable if defined?(RubyVM::YJIT)\n\
+               unless defined?(RubyVM::YJIT)\n  puts 'no'\nelse\n  RubyVM::YJIT.enable\nend\n\
+               puts 'on' if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable)\n\
+               def probe\n  defined?(::RubyVM)\nend\n\
+               p probe\np defined?(RubyVM)\n";
+    let sig = "class Object\ndef probe: () -> String?\nend\n";
+    let dir = std::env::temp_dir().join(format!("pleon-rubyvm-{}", std::process::id()));
+    write_files(&dir, &[("t.rb", src), ("sig/t.rbs", sig)]);
+    let check = pleon()
+        .current_dir(&dir)
+        .args(["check", "t.rb"])
+        .output()
+        .unwrap();
+    let notes = "t.rb:2:3: note: body never runs (condition is nil); not checked\n\
+                 t.rb:6:1: note: body never runs (condition is nil); not checked\n\
+                 t.rb:10:3: note: body never runs (condition is nil); not checked\n";
+    assert_eq!(
+        (check.status.code(), text(&check.stderr)),
+        (Some(0), notes.to_string())
+    );
+    for mode in MODES.iter().filter(|m| !m.gc_stress) {
+        let mut cmd = pleon();
+        cmd.current_dir(&dir).arg("run");
+        if mode.release {
+            cmd.arg("--release");
+        }
+        let out = cmd.arg("t.rb").output().unwrap();
+        assert_eq!(
+            (out.status.code(), text(&out.stdout)),
+            (
+                Some(0),
+                "YJIT is not available...\nno\nnil\nnil\n".to_string()
+            ),
+            "{mode:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// Not nil: the other file's constants are not shared, so `defined?` cannot see them.
+#[test]
+fn defined_of_what_another_file_assigns_is_an_error() {
+    let lib = "class DefLib\n  LIM = 3\nend\nDEF_LIB_TOP = 1\n";
+    let src = "require_relative \"lib\"\np defined?(DefLib)\np defined?(DefLib::LIM)\n\
+               p defined?(DefLib::Nope)\np defined?(DEF_LIB_TOP)\np defined?(DefLibNope)\n";
+    let sig = "class DefLib\n  LIM: Integer\nend\n";
+    let dir = std::env::temp_dir().join(format!("pleon-defined-files-{}", std::process::id()));
+    write_files(&dir, &[("t.rb", src), ("lib.rb", lib), ("sig/t.rbs", sig)]);
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["check", "t.rb"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let want = "t.rb:3:3: error: `defined?(DefLib::LIM)`: `DefLib::LIM` is declared in RBS, \
+                and Pleon cannot see where it is assigned\n\
+                t.rb:4:3: error: `defined?(DefLib::Nope)`: Pleon cannot see the constants \
+                that `DefLib`, defined in another file, assigns\n\
+                t.rb:5:3: error: `defined?(DEF_LIB_TOP)`: `DEF_LIB_TOP` is assigned in another \
+                file; constants are not shared between files yet\n";
+    assert_eq!(
+        (out.status.code(), text(&out.stderr)),
+        (Some(1), want.to_string())
+    );
+}
+
 // Not a warning: the def checks once ivar reads narrow, as it did before
 // errors in unreached defs became warnings.
 #[test]

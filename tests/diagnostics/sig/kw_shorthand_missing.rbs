@@ -1,0 +1,3 @@
+class Object
+  def take: (x: Integer) -> Integer
+end

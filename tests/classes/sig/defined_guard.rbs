@@ -1,0 +1,8 @@
+class DefGuard
+  def present: () -> Integer
+  def absent: () -> Integer
+  def inverted: () -> String
+  def inverted_present: () -> Integer
+  def both: () -> Integer
+  def negated: () -> String
+end

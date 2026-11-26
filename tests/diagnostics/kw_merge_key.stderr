@@ -1,0 +1,1 @@
+tests/diagnostics/kw_merge_key.rb:3:11: error: `merge` with `z:` needs Symbol keys, got String
