@@ -1,0 +1,9 @@
+tests/diagnostics/array_sort_pack.rb:1:3: error: `sort` is supported only on an Array of Integer, Float or String yet, not Array[Symbol]
+tests/diagnostics/array_sort_pack.rb:2:3: error: `sort` is supported only on an Array of Integer, Float or String yet, not Array[Array[Integer]]
+tests/diagnostics/array_sort_pack.rb:3:3: error: wrong number of arguments to `pack` (given 0, expected 1)
+tests/diagnostics/array_sort_pack.rb:4:3: error: `pack` takes only a literal "C*" or "c*" yet
+tests/diagnostics/array_sort_pack.rb:6:3: error: `pack` takes only a literal "C*" or "c*" yet
+tests/diagnostics/array_sort_pack.rb:7:19: error: `pack` does not take keyword arguments
+tests/diagnostics/array_sort_pack.rb:9:15: error: type mismatch: `merge` expects String, got Symbol
+tests/diagnostics/array_sort_pack.rb:10:19: error: type mismatch: `merge` expects Integer, got String
+tests/diagnostics/array_sort_pack.rb:11:3: error: `pack` is supported only on an Array of Integer yet, not Array[String]

@@ -960,13 +960,44 @@ fn float_key_order(x: f64, y: f64) -> core::cmp::Ordering {
     x.partial_cmp(&y).unwrap_or_else(|| x.total_cmp(&y))
 }
 
+fn float_slot_order(a: u64, b: u64) -> core::cmp::Ordering {
+    float_key_order(f64::from_bits(a), f64::from_bits(b))
+}
+
+// SAFETY: both must be live Strings.
+unsafe fn string_slot_order(a: u64, b: u64) -> core::cmp::Ordering {
+    // SAFETY: the caller passes live strings.
+    unsafe { RString::bytes(a as *const RString).cmp(RString::bytes(b as *const RString)) }
+}
+
+// SAFETY: the slots must be keys of kind `elem`, without holes.
+unsafe fn sort_slots(slots: &mut [u64], elem: u32) {
+    match elem {
+        // Not `sort_unstable`: -0.0 and 0.0, equal Strings and equal Bignums
+        // tie yet can be told apart.
+        ELEM_FLOAT => slots.sort_by(|&a, &b| float_slot_order(a, b)),
+        // SAFETY: String slots hold live strings.
+        ELEM_STRING => slots.sort_by(|&a, &b| unsafe { string_slot_order(a, b) }),
+        // Equal fixnums are one word, and tagging keeps their order.
+        ELEM_TAGGED if slots.iter().all(|x| x & 1 == 1) => {
+            slots.sort_unstable_by_key(|&x| x as i64)
+        }
+        // SAFETY: Integer slots hold tagged Integers.
+        ELEM_TAGGED => slots.sort_by(|&a, &b| unsafe { bignum::int_ordering(a, b) }),
+        _ => slots.sort_unstable_by_key(|&x| x as i64),
+    }
+}
+
 /// # Safety
 /// `keys` must point to a live array of Integers, Floats or Strings, and
-/// `src` to a live array of the same length.
+/// `src` to a live array of the same length; `site` and `frame` as for
+/// `raise_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_array_sort_by(
     src: *const RArray,
     keys: *const RArray,
+    site: *const Site,
+    frame: *const NativeFrame,
 ) -> *mut RArray {
     // SAFETY: the caller passes live arrays, whose `ptr` covers `len` slots.
     let (slots, elem) = unsafe {
@@ -975,22 +1006,56 @@ pub unsafe extern "C" fn pleon_rt_array_sort_by(
             ((*keys).header.flags >> ELEM_SHIFT) & 0xff,
         )
     };
-    let mut order: Vec<(u64, u32)> = slots.iter().copied().zip(0u32..).collect();
-    match elem {
-        // Not `sort_unstable`: equal keys keep their order, so output never
-        // depends on the algorithm.
-        ELEM_FLOAT => {
-            order.sort_by(|a, b| float_key_order(f64::from_bits(a.0), f64::from_bits(b.0)))
-        }
-        // SAFETY: String slots hold live strings.
-        ELEM_STRING => order.sort_by(|a, b| unsafe {
-            RString::bytes(a.0 as *const RString).cmp(RString::bytes(b.0 as *const RString))
-        }),
-        ELEM_TAGGED => order.sort_by(|a, b| unsafe { bignum::int_ordering(a.0, b.0) }),
-        _ => order.sort_by_key(|p| p.0 as i64),
+    // Not left to the comparators: they read a String or Integer hole as a
+    // pointer. `sort` passes the receiver as the keys, so it may have holes.
+    let hole =
+        matches!(elem, ELEM_STRING | ELEM_TAGGED) && slots.len() > 1 && slots.contains(&TAG_NIL);
+    // A Float hole is a NaN too, so one scan finds both. A lone key is never
+    // compared.
+    let unordered =
+        elem == ELEM_FLOAT && slots.len() > 1 && slots.iter().any(|&x| f64::from_bits(x).is_nan());
+    if hole || unordered {
+        let other = match elem {
+            ELEM_FLOAT if slots.contains(&HOLE_FLOAT) => "NilClass with Float",
+            ELEM_FLOAT => "Float with NaN",
+            ELEM_STRING => "NilClass with String",
+            _ => "NilClass with Integer",
+        };
+        let msg = format_args!("comparison of {other} failed");
+        // SAFETY: the caller passes its site and frame.
+        unsafe { raise_kind(site, frame, KIND_ARGUMENT, msg) };
+        return array_pinned(0, i64::from(ELEM_INT), &[]);
     }
     // SAFETY: `src` is live.
     let src_elem = unsafe { i64::from(((*src).header.flags >> ELEM_SHIFT) & 0xff) };
+    if core::ptr::eq(src, keys) {
+        let out = array_pinned(slots.len() as i64, src_elem, &[src.cast()]);
+        // SAFETY: `out` was reserved for `slots.len()` slots, which `src`,
+        // pinned through the allocation, still holds.
+        unsafe {
+            core::ptr::copy_nonoverlapping(slots.as_ptr(), (*out).ptr, slots.len());
+            (*out).len = slots.len() as i64;
+            sort_slots(
+                core::slice::from_raw_parts_mut((*out).ptr, slots.len()),
+                elem,
+            );
+        }
+        return out;
+    }
+    let mut order: Vec<(u64, u32)> = slots.iter().copied().zip(0u32..).collect();
+    match elem {
+        // Fixnum words keep their order. Not `sort_unstable` with an index
+        // tiebreak: it loses to the stable sort on keys made of sorted runs.
+        ELEM_TAGGED if order.iter().all(|p| p.0 & 1 == 1) => order.sort_by_key(|p| p.0 as i64),
+        // Not `sort_unstable`: equal keys keep their order, so output never
+        // depends on the algorithm.
+        ELEM_FLOAT => order.sort_by(|a, b| float_slot_order(a.0, b.0)),
+        // SAFETY: String slots hold live strings.
+        ELEM_STRING => order.sort_by(|a, b| unsafe { string_slot_order(a.0, b.0) }),
+        // SAFETY: Integer slots hold tagged Integers.
+        ELEM_TAGGED => order.sort_by(|a, b| unsafe { bignum::int_ordering(a.0, b.0) }),
+        _ => order.sort_by_key(|p| p.0 as i64),
+    }
     let out = array_pinned(order.len() as i64, src_elem, &[keys.cast(), src.cast()]);
     // SAFETY: `out` was reserved for `order.len()` slots, and `src` holds as many.
     unsafe {
@@ -999,6 +1064,93 @@ pub unsafe extern "C" fn pleon_rt_array_sort_by(
             *(*out).ptr.add(i) = *from.add(at as usize);
         }
         (*out).len = order.len() as i64;
+    }
+    out
+}
+
+/// # Safety
+/// `arr` must point to a live array of Integers; `site` and `frame` as for
+/// `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_pack_bytes(
+    arr: *const RArray,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *mut RString {
+    // SAFETY: the caller passes a live array, whose `ptr` covers `len` slots.
+    let (slots, elem) = unsafe {
+        (
+            core::slice::from_raw_parts((*arr).ptr, (*arr).len as usize),
+            ((*arr).header.flags >> ELEM_SHIFT) & 0xff,
+        )
+    };
+    // Not into the String as it is read: collected first, so `arr` needs no
+    // pin across the allocation.
+    let mut bytes = Vec::with_capacity(slots.len());
+    for &x in slots {
+        let n = match elem {
+            ELEM_TAGGED if x == TAG_NIL => {
+                let msg = format_args!("no implicit conversion of nil into Integer");
+                // SAFETY: the caller passes its site and frame.
+                unsafe { raise_kind(site, frame, KIND_TYPE, msg) };
+                return string::new_as(&[], &[], FLAG_BINARY | FLAG_ASCII);
+            }
+            // SAFETY: the other slots hold tagged Integers.
+            ELEM_TAGGED => unsafe { bignum::pleon_rt_int_low_word(x) },
+            _ => x as i64,
+        };
+        bytes.push(n as u8);
+    }
+    let ascii = if bytes.is_ascii() { FLAG_ASCII } else { 0 };
+    string::new_as(&[&bytes], &[], FLAG_BINARY | ascii)
+}
+
+/// # Safety
+/// `arr` must point to a live array of arrays whose element kind is `elem`;
+/// `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_array_transpose(
+    arr: *const RArray,
+    elem: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *mut RArray {
+    // SAFETY: the caller passes a live array, whose `ptr` covers `len` slots.
+    let rows = unsafe { core::slice::from_raw_parts((*arr).ptr, (*arr).len as usize) };
+    let empty = || array_pinned(0, i64::from(ELEM_ARRAY), &[]);
+    let mut width = None;
+    for &row in rows {
+        if row == TAG_NIL {
+            let msg = format_args!("no implicit conversion of nil into Array");
+            // SAFETY: the caller passes its site and frame.
+            unsafe { raise_kind(site, frame, KIND_TYPE, msg) };
+            return empty();
+        }
+        // SAFETY: a slot that is not nil holds a live array.
+        let len = unsafe { (*(row as *const RArray)).len };
+        let n = *width.get_or_insert(len);
+        if len != n {
+            let msg = format_args!("element size differs ({len} should be {n})");
+            // SAFETY: the caller passes its site and frame.
+            unsafe { raise_kind(site, frame, KIND_INDEX, msg) };
+            return empty();
+        }
+    }
+    let n = width.unwrap_or(0);
+    let out = array_pinned(n, i64::from(ELEM_ARRAY), &[arr.cast()]);
+    for j in 0..n as usize {
+        let column = array_pinned(rows.len() as i64, elem, &[arr.cast(), out.cast()]);
+        // SAFETY: `column` was reserved for one slot per row, and each row
+        // holds `n` slots. `arr`, pinned through every allocation, keeps the
+        // rows alive, and `out` its columns; `out` was reserved for `n`.
+        unsafe {
+            for (i, &row) in rows.iter().enumerate() {
+                *(*column).ptr.add(i) = *(*(row as *const RArray)).ptr.add(j);
+            }
+            (*column).len = rows.len() as i64;
+            *(*out).ptr.add(j) = column as u64;
+            (*out).len = j as i64 + 1;
+        }
     }
     out
 }
@@ -1890,6 +2042,26 @@ mod tests {
     fn integer_to_s_covers_the_whole_range() {
         assert_eq!(text(pleon_rt_int_to_s(i64::MIN)), "-9223372036854775808");
         assert_eq!(text(pleon_rt_int_to_s(0)), "0");
+    }
+
+    #[test]
+    fn sort_by_fixnum_keys_keeps_ties_in_source_order() {
+        let n = 200u64;
+        let src = pleon_rt_array_new(0, i64::from(ELEM_INT));
+        let keys = pleon_rt_array_new(0, i64::from(ELEM_TAGGED));
+        // SAFETY: both arrays are live, and fixnum keys never raise, so the
+        // site and frame are not read.
+        unsafe {
+            for i in 0..n {
+                pleon_rt_array_grow(src).write(i);
+                pleon_rt_array_grow(keys).write(((i * 7 % 5) << 1) | 1);
+            }
+            let out = pleon_rt_array_sort_by(src, keys, core::ptr::null(), core::ptr::null());
+            let got = core::slice::from_raw_parts((*out).ptr, (*out).len as usize);
+            let mut want: Vec<u64> = (0..n).collect();
+            want.sort_by_key(|i| i * 7 % 5);
+            assert_eq!(got, want);
+        }
     }
 
     #[test]

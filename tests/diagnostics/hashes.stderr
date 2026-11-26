@@ -2,5 +2,5 @@ tests/diagnostics/hashes.rb:1:10: error: cannot infer the key and value types of
 tests/diagnostics/hashes.rb:2:17: error: hash keys must share one type: Symbol and String
 tests/diagnostics/hashes.rb:3:10: error: `Hash[Float, Integer]` is not supported
 tests/diagnostics/hashes.rb:5:1: error: the block of `each` must take `|key, value|`
-tests/diagnostics/hashes.rb:6:1: error: undefined method `merge` for Hash[Symbol, Integer]
+tests/diagnostics/hashes.rb:6:1: error: undefined method `invert` for Hash[Symbol, Integer]
 tests/diagnostics/hashes.rb:7:13: error: type mismatch: `[]=` expects Integer, got String

@@ -180,21 +180,29 @@ impl Table for RHash {
         self.cap = cap as i64;
         self.index = index.cast();
         self.slots = slots as u64;
-        // Not rehashed from the keys: each slot's tag is its hash's low half,
-        // which holds every bit of the home.
         unsafe {
             if old_slots > 0 {
-                let mask = slots as u64 - 1;
-                for &e in core::slice::from_raw_parts(old, old_slots) {
-                    if e as u32 != 0 {
-                        let mut i = u64::from(tag_of(e)) & mask;
-                        while *self.index.add(i as usize) != 0 {
-                            i = (i + 1) & mask;
-                        }
-                        *self.index.add(i as usize) = e;
-                    }
-                }
+                reindex(self, core::slice::from_raw_parts(old, old_slots));
                 dealloc(old.cast(), index_layout_of(old_slots as u64));
+            }
+        }
+    }
+}
+
+// Not rehashed from the keys: each slot's tag is its hash's low half, which
+// holds every bit of the home.
+// SAFETY: `h.index` must have room for every entry of `old`.
+unsafe fn reindex(h: &mut RHash, old: &[u64]) {
+    let mask = h.slots - 1;
+    for &e in old {
+        if e as u32 != 0 {
+            let mut i = u64::from(tag_of(e)) & mask;
+            // SAFETY: the index has `slots` entries, one of them free.
+            unsafe {
+                while *h.index.add(i as usize) != 0 {
+                    i = (i + 1) & mask;
+                }
+                *h.index.add(i as usize) = e;
             }
         }
     }
@@ -286,6 +294,48 @@ pub extern "C" fn pleon_rt_hash_new(cap: i64, flags: i64) -> *mut RHash {
         (*h).reserve(cap.max(0) as usize);
     }
     h
+}
+
+/// # Safety
+/// `src` must be a live hash.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_hash_dup(src: *const RHash, extra: i64) -> *mut RHash {
+    let h = gc::alloc(Layout::new::<RHash>(), false, &[src.cast()])
+        .as_ptr()
+        .cast::<RHash>();
+    // SAFETY: `h` is a fresh allocation sized for an `RHash`, `src` was pinned
+    // through it, and reserving never collects.
+    unsafe {
+        let src = &*src;
+        h.write(RHash {
+            header: Header {
+                class_id: CLASS_HASH,
+                flags: src.header.flags,
+                class: core::ptr::null(),
+            },
+            len: 0,
+            cap: 0,
+            entries: core::ptr::null_mut(),
+            index: core::ptr::null_mut(),
+            slots: 0,
+        });
+        let h = &mut *h;
+        let len = src.len as usize;
+        h.reserve(len.saturating_add(extra.max(0) as usize));
+        if len > 0 {
+            core::ptr::copy_nonoverlapping(src.entries, h.entries, 2 * len);
+            if h.slots == src.slots {
+                core::ptr::copy_nonoverlapping(src.index, h.index, h.slots as usize);
+            } else {
+                reindex(
+                    h,
+                    core::slice::from_raw_parts(src.index, src.slots as usize),
+                );
+            }
+            h.len = src.len;
+        }
+        h
+    }
 }
 
 /// The entry index of `key`, or -1.
@@ -815,6 +865,24 @@ mod tests {
         for n in [4, 8, 16, 32, 64] {
             for seed in 1..8usize {
                 delete_in_order(n, n as i64, |len, step| (step * 31 * seed + seed) % len);
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_finds_every_key_and_leaves_its_source_alone() {
+        for n in [0, 1, 4, 5, 17, 200] {
+            for extra in [0, 1, 300] {
+                let (h, model) = filled(n, 0);
+                // SAFETY: both hashes are live for the test.
+                unsafe {
+                    let copy = pleon_rt_hash_dup(h, extra);
+                    assert_matches(copy, &model, &[]);
+                    let at = pleon_rt_hash_insert(copy, 5);
+                    assert_eq!(at as u64, n);
+                    assert_eq!(pleon_rt_hash_find(copy, 5), at);
+                    assert_matches(h, &model, &[5]);
+                }
             }
         }
     }

@@ -171,3 +171,11 @@ def __array_splice(a, start, len, b)
   a.__splice(start, stop, b)
   b
 end
+
+def __array_sort(a)
+  a.__sort_by(a)
+end
+
+def __array_transpose(a)
+  a.__transpose
+end

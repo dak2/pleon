@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
-use ruby_prism::{CallNode, Node, StatementsNode, Visit};
+use ruby_prism::{CallNode, KeywordHashNode, Node, StatementsNode, Visit};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
@@ -221,6 +221,10 @@ impl MethodId {
     pub const FILE_BINWRITE: MethodId = MethodId(183);
     pub const FILE_READABLE: MethodId = MethodId(184);
     pub const FILE_BASENAME: MethodId = MethodId(185);
+    pub const INTEGER_STEP: MethodId = MethodId(186);
+    pub const HASH_MERGE: MethodId = MethodId(187);
+    pub const ARRAY_PACK_BYTES: MethodId = MethodId(188);
+    pub const ARRAY_TRANSPOSE_RAW: MethodId = MethodId(189);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1911,6 +1915,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         M::INTEGER_DIVMOD
         | M::INTEGER_TIMES
         | M::INTEGER_UPTO
+        | M::INTEGER_STEP
         | M::KERNEL_INTEGER
         | M::STRING_TO_I
         | M::FLOAT_ADD
@@ -1945,6 +1950,8 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::ARRAY_NE
         | M::ARRAY_EACH_WITH_INDEX
         | M::ARRAY_SORT_BY
+        | M::ARRAY_PACK_BYTES
+        | M::ARRAY_TRANSPOSE_RAW
         | M::ARRAY_SLICE_RAW
         | M::ARRAY_ROTATE_RAW
         | M::ARRAY_FILL_RAW
@@ -2001,6 +2008,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::HASH_DELETE
         | M::HASH_KEYS
         | M::HASH_VALUES
+        | M::HASH_MERGE
         | M::HASH_EACH
         | M::HASH_EACH_KEY
         | M::HASH_EACH_VALUE
@@ -2028,7 +2036,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         let call_args = call_args.0;
         let int_op = |method, overload| {
             builtin_for(method, overload).is_some_and(|b| b.receiver == Some(Ty::Int))
-                || matches!(method, MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO)
+                || matches!(
+                    method,
+                    MethodId::INTEGER_TIMES | MethodId::INTEGER_UPTO | MethodId::INTEGER_STEP
+                )
         };
         let named = |id: &NodeId, method, overload| match builtin_for(method, overload) {
             Some(b) if int_op(method, overload) => format!("`{}` on an Integer", b.name),
@@ -6120,6 +6131,11 @@ impl<'a, 'u> Checker<'a, 'u> {
             let msg = (env.unbound(*c, name))
                 .unwrap_or_else(|| format!("undefined method `{name}` for {}", env.class(*c).name));
             return self.error(node, msg);
+        } else if let Some(h @ Ty::Hash(kv)) = &site.receiver
+            && name == "merge"
+            && let ([], Some(kw)) = front::split_args(args)
+        {
+            return self.merge_keywords(node, h, (&kv.0, &kv.1), &kw);
         } else if let Some(Ty::Hash(kv)) = &site.receiver {
             let (k, v) = (&kv.0, &kv.1);
             // Not `Float?`: no union holds a Float, so a missing key raises.
@@ -6155,6 +6171,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                     vec![],
                     Ty::Array(Box::new(v.clone())),
                 ),
+                ("merge", 1) => {
+                    let h = Ty::Hash(kv.clone());
+                    (MethodId::HASH_MERGE, 0, vec![h.clone()], h)
+                }
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
                     return self.error(node, format!("undefined method `{name}` for {on}"));
@@ -6259,18 +6279,17 @@ impl<'a, 'u> Checker<'a, 'u> {
                     (method, std::slice::from_ref(recv), &Ty::Bool)
                 }
                 // Not public Ruby: the prelude's `sort_by` reorders by its keys with it.
-                "__sort_by"
-                    if matches!(
-                        &first,
-                        Some(Ty::Array(k)) if matches!(**k, Ty::Int | Ty::Float | Ty::String)
-                    ) =>
-                {
-                    (
-                        MethodId::ARRAY_SORT_BY,
-                        std::slice::from_ref(first.as_ref().expect("matched")),
-                        site.receiver.as_ref().expect("matched"),
-                    )
-                }
+                "__sort_by" if matches!(&first, Some(Ty::Array(k)) if sortable(k)) => (
+                    MethodId::ARRAY_SORT_BY,
+                    std::slice::from_ref(first.as_ref().expect("matched")),
+                    site.receiver.as_ref().expect("matched"),
+                ),
+                // Not public Ruby: the prelude's `transpose` is this one call.
+                "__transpose" if matches!(**elem, Ty::Array(_)) => (
+                    MethodId::ARRAY_TRANSPOSE_RAW,
+                    &[][..],
+                    site.receiver.as_ref().expect("matched"),
+                ),
                 // Not public Ruby: the prelude copies a range it has checked to
                 // lie inside the array, and `__slice(0, 0)` is an empty one.
                 "__slice" => (
@@ -6305,6 +6324,35 @@ impl<'a, 'u> Checker<'a, 'u> {
                     site.receiver.as_ref().expect("matched"),
                 ),
                 "empty?" => (MethodId::ARRAY_EMPTY, &[][..], &Ty::Bool),
+                "pack" => {
+                    if let (_, Some(kw)) = front::split_args(args) {
+                        let msg = format!("`{name}` does not take keyword arguments");
+                        return self.error(&kw.as_node(), msg);
+                    }
+                    if args.len() != 1 {
+                        self.args(node, name, args, arg_tys, &[Ty::String]);
+                        return None;
+                    }
+                    if **elem != Ty::Int {
+                        let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
+                        let msg = format!(
+                            "`pack` is supported only on an Array of Integer yet, not {on}"
+                        );
+                        return self.error(node, msg);
+                    }
+                    // Not any format: only bytes are packed.
+                    let bytes = (args[0].as_string_node())
+                        .is_some_and(|s| matches!(s.unescaped(), b"C*" | b"c*"));
+                    if !bytes {
+                        let msg = "`pack` takes only a literal \"C*\" or \"c*\" yet";
+                        return self.error(node, msg);
+                    }
+                    (
+                        MethodId::ARRAY_PACK_BYTES,
+                        std::slice::from_ref(&Ty::String),
+                        &Ty::String,
+                    )
+                }
                 _ => {
                     let on = env.ruby_name(site.receiver.as_ref().expect("matched"));
                     return self.error(node, format!("undefined method `{name}` for {on}"));
@@ -6534,6 +6582,16 @@ impl<'a, 'u> Checker<'a, 'u> {
                 format!("`sum` without a block is supported only on Array[Integer] yet, not {on}");
             return self.error(node, msg);
         }
+        if def == "__array_sort"
+            && let Some(on @ Ty::Array(e)) = &recv_ty
+            && !sortable(e)
+        {
+            let on = self.env.ruby_name(on);
+            let msg = format!(
+                "`sort` is supported only on an Array of Integer, Float or String yet, not {on}"
+            );
+            return self.error(node, msg);
+        }
         let id = NodeId::of(&recv);
         // Not checked again as an argument: it was checked as the receiver,
         // and its type is recorded again as the argument's.
@@ -6603,9 +6661,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             }
             None => return self.error(node, format!("`{name}` does not take a block")),
         };
-        let param =
-            matches!(method, MethodId::INTEGER_UPTO | MethodId::RANGE_STEP).then_some(Ty::Int);
-        if !self.args(node, name, args, arg_tys, param.as_slice()) {
+        let params: &[Ty] = match method {
+            MethodId::INTEGER_UPTO | MethodId::RANGE_STEP => &[Ty::Int],
+            MethodId::INTEGER_STEP => &[Ty::Int, Ty::Int],
+            _ => &[],
+        };
+        if !self.args(node, name, args, arg_tys, params) {
             return None;
         }
         let yielded: SmallVec<[Ty; 2]> = match (&recv, method) {
@@ -6668,7 +6729,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             (MethodId::ARRAY_SELECT, _) if let Ty::Range(e) = &recv => Ty::Array(e.clone()),
             _ => recv,
         };
-        let sig = self.sigs.get(param.as_ref(), &ret);
+        let sig = self.sigs.get_all(params, &ret);
         if used && matches!(method, MethodId::RANGE_EACH | MethodId::RANGE_STEP) {
             self.checked.table.kept_ranges.insert(NodeId::of(node));
         }
@@ -8183,6 +8244,42 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.coerce(arg, want.clone());
         }
         true
+    }
+
+    // Not a Hash built first: `merge(k: v)` stores each pair into the copy.
+    fn merge_keywords(
+        &mut self,
+        node: &Node<'_>,
+        hash: &Ty,
+        (k, v): (&Ty, &Ty),
+        kw: &KeywordHashNode<'_>,
+    ) -> Option<Ty> {
+        let mut ok = true;
+        let mut params = Vec::new();
+        for element in &kw.elements() {
+            let key = element.as_assoc_node().expect("validated keyword").key();
+            let value = front::keyword_arg(&element).expect("validated keyword").1;
+            for (arg, want) in [(key, k), (value, v)] {
+                let args = std::slice::from_ref(&arg);
+                let tys = self.arg_types(args);
+                ok &= self.arg_fit(node, "merge", args, tys, std::slice::from_ref(want));
+            }
+            params.push(v.clone());
+        }
+        if !ok {
+            return None;
+        }
+        let resolution = Resolution {
+            method: MethodId::HASH_MERGE,
+            overload: 0,
+            sig: Arc::new(FnSig {
+                params,
+                ret: hash.clone(),
+            }),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        Some(hash.clone())
     }
 
     // Not checked yet for an empty `[]` or a lambda: its type comes from the
@@ -10726,10 +10823,16 @@ fn io_method(name: &str, argc: usize) -> Option<(MethodId, u32, Option<Ty>, Ty)>
     })
 }
 
+// The keys `pleon_rt_array_sort_by` orders.
+fn sortable(key: &Ty) -> bool {
+    matches!(key, Ty::Int | Ty::Float | Ty::String)
+}
+
 pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
     match (receiver, name) {
         (Ty::Int, "times") => Some(MethodId::INTEGER_TIMES),
         (Ty::Int, "upto") => Some(MethodId::INTEGER_UPTO),
+        (Ty::Int, "step") => Some(MethodId::INTEGER_STEP),
         (Ty::Array(_), "each") => Some(MethodId::ARRAY_EACH),
         (Ty::Array(_), "each_with_index") => Some(MethodId::ARRAY_EACH_WITH_INDEX),
         (Ty::Array(_), "map") => Some(MethodId::ARRAY_MAP),

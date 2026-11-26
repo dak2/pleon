@@ -205,6 +205,8 @@ const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("slice", false, 2, "__array_slice"),
     ("slice!", false, 2, "__array_slice!"),
     ("[]=", false, 3, "__array_splice"),
+    ("sort", false, 0, "__array_sort"),
+    ("transpose", false, 0, "__array_transpose"),
 ];
 
 pub fn prelude_method(name: &str, block: bool, args: usize) -> Option<&'static str> {
