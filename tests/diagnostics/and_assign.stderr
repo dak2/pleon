@@ -1,0 +1,4 @@
+tests/diagnostics/and_assign.rb:5:5: error: `s` is not assigned on every path here, so it may be nil
+tests/diagnostics/and_assign.rb:7:3: error: `s` is not assigned on every path here, so it may be nil
+tests/diagnostics/and_assign.rb:13:3: error: `t` is not assigned on every path here, so it may be nil
+tests/diagnostics/and_assign.rb:19:3: error: `u` is not assigned on every path here, so it may be nil

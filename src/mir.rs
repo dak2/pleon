@@ -5695,6 +5695,7 @@ struct Lower<'a, 'pr> {
     closure_block: Option<ClosureBlock<'pr>>,
     index: FxHashMap<Box<[u8]>, usize>,
     vars: Vec<Var>,
+    fact_slots: SmallVec<[usize; 2]>,
     live: bool,
     self_val: Option<Value>,
     self_class: Option<ClassId>,
@@ -5773,6 +5774,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             closure_block: None,
             index: FxHashMap::default(),
             vars: Vec::new(),
+            fact_slots: SmallVec::new(),
             live: true,
             self_val: None,
             self_class: None,
@@ -7305,7 +7307,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(w) = node.as_local_variable_write_node() {
             let v = self.expr(&w.value());
-            self.set_var(w.name().as_slice(), v);
+            let name = w.name().as_slice();
+            self.set_var(name, v);
+            if self.table.fact_writes.contains(&NodeId::of(node)) {
+                let slot = self.index[name];
+                if !self.fact_slots.contains(&slot) {
+                    self.fact_slots.push(slot);
+                }
+            }
             return v;
         }
         if let Some(w) = node.as_multi_write_node() {
@@ -8023,12 +8032,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     // Not read by the callee: it evaluates the default instead.
     fn zero(&mut self, ty: &Ty) -> Option<Value> {
         let repr = ty.value_repr()?;
-        Some(self.value(repr, |dst| match repr {
+        Some(self.zero_of(repr))
+    }
+
+    fn zero_of(&mut self, repr: Repr) -> Value {
+        self.value(repr, |dst| match repr {
             Repr::I64 => Inst::ConstInt { dst, val: 0 },
             Repr::F64 => Inst::ConstFloat { dst, val: 0.0 },
             Repr::I8 => Inst::ConstBool { dst, val: false },
             _ => Inst::ConstNil { dst },
-        }))
+        })
     }
 
     fn bind_params(&mut self, def: &front::Method<'pr>, shape: &Params, given: &[Given]) {
@@ -8148,6 +8161,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         self.index = frame.outer_index;
+        // Not kept: the callee's slots are free for other locals now.
+        self.fact_slots.retain(|&mut i| i < frame.base);
         self.self_val = frame.outer_self;
         self.self_class = frame.outer_self_class;
         self.scope = frame.outer_scope;
@@ -13857,7 +13872,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.cur = short;
         self.live = live;
         let lhs = self.arm(Some(l), Vec::new());
-        self.join([rhs, lhs], Some(Repr::I8))
+        self.join_with([rhs, lhs], Some(Repr::I8), true)
             .expect("bool has a run-time value")
     }
 
@@ -14708,6 +14723,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn join(&mut self, arms: impl IntoIterator<Item = Arm>, result: Option<Repr>) -> Option<Value> {
+        self.join_with(arms, result, false)
+    }
+
+    fn join_with(
+        &mut self,
+        arms: impl IntoIterator<Item = Arm>,
+        result: Option<Repr>,
+        facts: bool,
+    ) -> Option<Value> {
         let block = self.f.new_block();
         let mut live: SmallVec<[Arm; 2]> = SmallVec::new();
         for arm in arms {
@@ -14724,16 +14748,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         let arms = live;
         self.live = true;
-        let len = arms.iter().map(|a| a.vars.len()).min().unwrap_or(0);
+        let shortest = arms.iter().map(|a| a.vars.len()).min().unwrap_or(0);
+        let longest = arms.iter().map(|a| a.vars.len()).max().unwrap_or(0);
+        let at = |a: &Arm, i: usize| a.vars.get(i).copied().unwrap_or(Var::Unset);
+        let fact_slots: &[usize] = if facts { &self.fact_slots } else { &[] };
+        // Not past the shortest arm otherwise: the locals beyond it were
+        // made inside one arm and are out of scope after the join.
+        let len = (fact_slots.iter())
+            .filter(|&&i| i < longest)
+            .fold(shortest, |len, &i| len.max(i + 1));
         let mut merged = Vec::with_capacity(len);
         let mut merged_vars = Vec::new();
         for i in 0..len {
-            let first = arms[0].vars[i];
-            let var = if arms.iter().all(|a| a.vars[i] == first) {
+            let first = at(&arms[0], i);
+            let val = arms.iter().find_map(|a| match at(a, i) {
+                Var::Val(v) => Some(v),
+                _ => None,
+            });
+            // Not Unset for a local that only some arms assign: the checker
+            // lets it be read where a fact proves the assigning arm ran, as
+            // in `a && (x = v)`, so the other arms pass a placeholder that
+            // nothing reads.
+            let var = if arms.iter().all(|a| at(a, i) == first) {
                 first
-            } else if let (Var::Val(v), true) =
-                (first, arms.iter().all(|a| matches!(a.vars[i], Var::Val(_))))
-            {
+            } else if let (Some(v), true) = (
+                val,
+                (arms.iter()).all(|a| matches!(at(a, i), Var::Val(_)))
+                    || (arms.iter()).all(|a| matches!(at(a, i), Var::Val(_) | Var::Unset))
+                        && fact_slots.contains(&i),
+            ) {
                 let p = self.f.new_value(self.f.repr(v));
                 self.f.push_param(block, p);
                 merged_vars.push(i);
@@ -14749,13 +14792,20 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             p
         });
         for arm in &arms {
-            let mut args: Args = merged_vars
-                .iter()
-                .map(|&i| match arm.vars[i] {
+            let mut args: Args = Args::new();
+            for &i in &merged_vars {
+                let v = match at(arm, i) {
                     Var::Val(v) => v,
-                    _ => unreachable!("merged local has a value on every arm"),
-                })
-                .collect();
+                    _ => {
+                        let Var::Val(p) = merged[i] else {
+                            unreachable!("a merged local is a block param")
+                        };
+                        self.cur = arm.block;
+                        self.zero_of(self.f.repr(p))
+                    }
+                };
+                args.push(v);
+            }
             if let Some(r) = result {
                 // An arm without a value is nil, as `if` without `else` gives.
                 let v = arm.value.unwrap_or_else(|| {

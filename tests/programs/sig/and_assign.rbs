@@ -1,0 +1,10 @@
+class Object
+  def aa_outer: (Array[Array[Integer]?] m, bool c, bool on) -> Integer
+  def aa_guard: (Array[Array[Integer]?] m, bool on) -> Integer
+  def aa_pick: (Array[Array[Integer]?] m, bool on, Integer i) -> Integer
+  def aa_count: (Array[Array[Integer]?] m) -> Integer
+  def aa_other: (bool c) -> Integer
+  def aa_flag: (bool on, bool v) -> Integer
+  def aa_unless: (bool on, bool v) -> Integer
+  def aa_between: (Array[Array[Integer]?] m, bool on) -> Integer
+end
