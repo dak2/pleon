@@ -5386,6 +5386,31 @@ impl<'pr> Visit<'pr> for Assigned<'pr> {
     }
 }
 
+struct Exits(bool);
+
+impl<'pr> Visit<'pr> for Exits {
+    fn visit_return_node(&mut self, _: &ReturnNode<'pr>) {
+        self.0 = true;
+    }
+
+    fn visit_break_node(&mut self, _: &ruby_prism::BreakNode<'pr>) {
+        self.0 = true;
+    }
+
+    fn visit_next_node(&mut self, _: &ruby_prism::NextNode<'pr>) {
+        self.0 = true;
+    }
+
+    // Not visible here: the block `super` passes on may `break`.
+    fn visit_super_node(&mut self, _: &ruby_prism::SuperNode<'pr>) {
+        self.0 = true;
+    }
+
+    fn visit_forwarding_super_node(&mut self, _: &ruby_prism::ForwardingSuperNode<'pr>) {
+        self.0 = true;
+    }
+}
+
 #[derive(Clone)]
 enum Rhs<'t> {
     Val(Option<Value>, Cow<'t, Ty>),
@@ -7455,13 +7480,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if let Some(n) = node.as_if_node() {
             let otherwise = n.subsequent();
-            return self.branches(node, &n.predicate(), n.statements(), |cx| match otherwise {
-                Some(s) => match s.as_else_node() {
-                    Some(e) => cx.statements(e.statements()),
-                    None => cx.expr(&s),
-                },
-                None => None,
-            });
+            if self.table.dead_thens.contains(&NodeId::of(node)) {
+                self.expr(&n.predicate());
+                return self.side(otherwise);
+            }
+            let then_ = n.statements().map(|s| s.as_node());
+            return self.branches(node, &n.predicate(), then_, otherwise);
         }
         if let Some(n) = node.as_case_match_node() {
             return self.case_in(node, &n);
@@ -7506,10 +7530,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.when_arms(node, subject, &whens, n.else_clause().as_ref(), nil);
         }
         if let Some(n) = node.as_unless_node() {
-            let then_ = n.else_clause().and_then(|e| e.statements());
-            return self.branches(node, &n.predicate(), then_, |cx| {
-                cx.statements(n.statements())
-            });
+            let then_ = n.else_clause().map(|e| e.as_node());
+            let else_ = n.statements().map(|s| s.as_node());
+            return self.branches(node, &n.predicate(), then_, else_);
         }
         if let Some(n) = node.as_while_node() {
             self.nil_lifted(node);
@@ -13880,31 +13903,83 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         &mut self,
         node: &Node<'pr>,
         predicate: &Node<'pr>,
-        then_: Option<StatementsNode<'pr>>,
-        else_: impl FnOnce(&mut Self) -> Option<Value>,
+        then_: Option<Node<'pr>>,
+        else_: Option<Node<'pr>>,
     ) -> Option<Value> {
         let repr = self.ty(node).value_repr();
         let c = self.cond(predicate);
-        self.branch_on(repr, c, then_, else_)
-    }
-
-    fn branch_on(
-        &mut self,
-        repr: Option<Repr>,
-        c: Value,
-        then_: Option<StatementsNode<'pr>>,
-        else_: impl FnOnce(&mut Self) -> Option<Value>,
-    ) -> Option<Value> {
+        match self.const_bool(c) {
+            Some(true) if self.is_confined(else_.as_ref()) => {
+                return self.only_side(then_, else_, repr);
+            }
+            Some(false) if self.is_confined(then_.as_ref()) => {
+                return self.only_side(else_, then_, repr);
+            }
+            _ => {}
+        }
         let (t, e) = self.split(c);
         let (before, live) = (self.vars.clone(), self.live);
         self.cur = t;
-        let v = self.statements(then_);
+        let v = self.side(then_);
         let then_arm = self.arm(v, before);
         self.cur = e;
         self.live = live;
-        let v = else_(self);
+        let v = self.side(else_);
         let else_arm = self.arm(v, Vec::new());
         self.join([then_arm, else_arm], repr)
+    }
+
+    fn side(&mut self, node: Option<Node<'pr>>) -> Option<Value> {
+        let node = node?;
+        if let Some(e) = node.as_else_node() {
+            return self.statements(e.statements());
+        }
+        match node.as_statements_node() {
+            Some(s) => self.statements(Some(s)),
+            None => self.expr(&node),
+        }
+    }
+
+    // Not any earlier block: a constant condition is made where it is tested.
+    fn const_bool(&self, v: Value) -> Option<bool> {
+        let insts = &self.f.blocks[self.cur.0 as usize].insts;
+        match insts.iter().rev().find(|i| i.dst() == Some(v))? {
+            Inst::ConstBool { val, .. } => Some(*val),
+            _ => None,
+        }
+    }
+
+    // Not skippable otherwise, even if it never runs: later code may read a
+    // local it assigns, or need the arm it leaves by to have a value.
+    fn is_confined(&self, side: Option<&Node<'pr>>) -> bool {
+        side.is_none_or(|node| {
+            let mut assigned = Assigned(FxHashSet::default(), false, self.blk());
+            assigned.visit(node);
+            let mut exits = Exits(false);
+            exits.visit(node);
+            assigned.0.is_empty() && !assigned.1 && !exits.0
+        })
+    }
+
+    fn only_side(
+        &mut self,
+        taken: Option<Node<'pr>>,
+        skipped: Option<Node<'pr>>,
+        repr: Option<Repr>,
+    ) -> Option<Value> {
+        let (before, live) = (self.vars.clone(), self.live);
+        let v = self.side(taken);
+        if self.live {
+            return repr.map(|r| v.unwrap_or_else(|| self.value(r, |dst| Inst::ConstNil { dst })));
+        }
+        // Not skipped after all: callers expect what follows to stay live,
+        // with a value only this side can give.
+        let taken = self.arm(v, before);
+        self.cur = self.f.new_block();
+        self.live = live;
+        let v = self.side(skipped);
+        let skipped = self.arm(v, Vec::new());
+        self.join([taken, skipped], repr)
     }
 
     fn when_arms(

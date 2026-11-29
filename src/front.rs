@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::{self, Write};
 use std::rc::Rc;
 
@@ -8,10 +8,11 @@ use ruby_prism::{
     NodeList, StatementsNode, Visit,
 };
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::check;
-use crate::diag::Diagnostic;
+use crate::diag::{Diagnostic, Severity};
 
 // Not converted to an own AST: later stages walk Prism's and key the type
 // table by its nodes.
@@ -24,6 +25,59 @@ pub struct SourceUnit<'a> {
     pub prelude: u32,
     original: &'a [u8],
     pub wants_array_ops: std::cell::Cell<bool>,
+    pub dead_arms: DeadArms,
+}
+
+// Not on the checker: dropped bodies must outlive it, as each retry checks
+// afresh.
+#[derive(Default)]
+pub struct DeadArms {
+    dropped: RefCell<FxHashSet<check::NodeId>>,
+    kept: Cell<bool>,
+    failed: RefCell<Vec<check::NodeId>>,
+    all: Cell<bool>,
+    skipped: RefCell<FxHashMap<check::NodeId, (u32, &'static str)>>,
+}
+
+impl DeadArms {
+    // Not carried over: a check given up before `drop_more` leaves them stale.
+    pub fn reset(&self) {
+        self.kept.set(false);
+        self.failed.take();
+        self.skipped.take();
+    }
+
+    // Not a list: each instance of a generic method skips the body again.
+    pub fn skip(&self, id: check::NodeId, body_at: u32, condition: &'static str) {
+        self.skipped.borrow_mut().insert(id, (body_at, condition));
+    }
+
+    pub fn keep(&self, id: check::NodeId) -> bool {
+        let keep = !self.all.get() && !self.dropped.borrow().contains(&id);
+        self.kept.set(self.kept.get() || keep);
+        keep
+    }
+
+    pub fn fail(&self, id: check::NodeId) {
+        self.failed.borrow_mut().push(id);
+    }
+
+    pub fn drop_more(units: &[&Self]) -> bool {
+        let mut more = false;
+        let mut kept = false;
+        for u in units {
+            for id in u.failed.take() {
+                more |= u.dropped.borrow_mut().insert(id);
+            }
+            kept |= u.kept.take();
+        }
+        // Not only the failed ones: a local a dead body assigns first, or a
+        // generic call only it makes, fails elsewhere.
+        if !more && kept {
+            units.iter().for_each(|u| u.all.set(true));
+        }
+        more || kept
+    }
 }
 
 impl SourceUnit<'_> {
@@ -39,6 +93,21 @@ impl SourceUnit<'_> {
         let lines = self.lines.get_or_init(|| LineIndex::new(self.source));
         let (line, column) = line_column(self.source, lines, at);
         Diagnostic::error(&self.path, line, column, message)
+    }
+
+    pub fn skipped_notes(&self) -> Vec<Diagnostic> {
+        let skipped = self.dead_arms.skipped.borrow();
+        let mut skipped: Vec<_> = skipped.values().copied().collect();
+        skipped.sort_unstable();
+        (skipped.into_iter())
+            .map(|(at, condition)| Diagnostic {
+                severity: Severity::Note,
+                ..self.error_offset(
+                    at,
+                    format!("body never runs (condition is {condition}); not checked"),
+                )
+            })
+            .collect()
     }
 
     pub fn annotation(&self, end: u32) -> Option<(&str, u32)> {
@@ -176,6 +245,7 @@ fn parse_only<'a>(path: &str, source: &'a [u8]) -> Result<SourceUnit<'a>, Vec<Di
         prelude: source.len() as u32,
         original: source,
         wants_array_ops: std::cell::Cell::new(false),
+        dead_arms: DeadArms::default(),
     })
 }
 
