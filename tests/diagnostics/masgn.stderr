@@ -1,3 +1,2 @@
 tests/diagnostics/masgn.rb:2:6: error: the value of a multiple assignment from a list is not supported yet
-tests/diagnostics/masgn.rb:4:1: error: `n` holds Integer; cannot assign String
 tests/diagnostics/masgn.rb:5:4: error: the rest is always empty here, so its element type is unknown

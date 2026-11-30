@@ -1,2 +1,1 @@
 tests/diagnostics/class_value_union.rb:8:5: error: branches have different types: singleton(CvA) and Integer
-tests/diagnostics/class_value_union.rb:10:1: error: `j` holds singleton(CvB); cannot assign singleton(CvA)

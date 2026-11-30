@@ -1,6 +1,7 @@
 use core::fmt::Write as _;
 
 use crate::prelude::*;
+use crate::string::joined_binary;
 use crate::{
     ByteSink, CLASS_ARRAY, CLASS_FLOAT, CLASS_HASH, CLASS_INTEGER, CLASS_PROC, CLASS_RANGE,
     CLASS_STRING, CLASS_SYMBOL, CLASS_TUPLE, ELEM_ARRAY, ELEM_BOOL, ELEM_FLOAT, ELEM_INT,
@@ -8,6 +9,7 @@ use crate::{
     KEY_TUPLE, RArray, RFloat, RHash, RString, StringObj, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL,
     TAG_TRUE, format_float, from_flonum,
 };
+use crate::{FLAG_ASCII, StrBuf, pleon_rt_strbuf_push_str};
 
 const INITIAL_CAPACITY: usize = 64;
 
@@ -29,6 +31,71 @@ pub unsafe extern "C" fn pleon_rt_inspect_tagged(value: u64) -> *mut RString {
     // SAFETY: the caller passes a tagged value.
     unsafe { tagged(&mut out, value) };
     RString::new(&[&out], &[])
+}
+
+/// # Safety
+/// `value` must be a tagged value of a live member.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_to_s_tagged(value: u64) -> *mut RString {
+    match value {
+        TAG_NIL => return RString::new(&[], &[]),
+        TAG_FALSE => return RString::new(&[b"false"], &[]),
+        TAG_TRUE => return RString::new(&[b"true"], &[]),
+        v if v & TAG_INT != 0 => return crate::pleon_rt_int_to_s(v as i64 >> 1),
+        v if v & FLONUM_MASK == TAG_FLONUM => return crate::pleon_rt_float_to_s(from_flonum(v)),
+        v if v & FLONUM_MASK == 0 => {
+            let obj = v as usize as *const Header;
+            // SAFETY: any other word with clear tag bits is a live object.
+            unsafe {
+                match (*obj).class_id {
+                    // Not a copy: `String#to_s` gives the receiver itself.
+                    CLASS_STRING => return obj.cast_mut().cast(),
+                    CLASS_SYMBOL => return RString::new(&[RString::bytes(obj.cast())], &[obj]),
+                    CLASS_INTEGER => return crate::bignum::pleon_rt_int_to_s_tagged(v),
+                    CLASS_FLOAT => {
+                        return crate::pleon_rt_float_to_s((*obj.cast::<RFloat>()).value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    // Not apart from `inspect`: an Array prints the same both ways.
+    // SAFETY: the caller passes a tagged value.
+    unsafe { pleon_rt_inspect_tagged(value) }
+}
+
+/// # Safety
+/// `buf` must come from `pleon_rt_strbuf_new` and not be finished; `value` as
+/// for `pleon_rt_to_s_tagged`.
+// Not a call that collects or raises: compiled code roots nothing across it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_strbuf_push_tagged(buf: *mut StrBuf, value: u64) {
+    match value {
+        TAG_NIL => return,
+        TAG_FALSE | TAG_TRUE => {}
+        v if v & FLONUM_MASK == 0 => {
+            let obj = v as usize as *const Header;
+            // SAFETY: any other word with clear tag bits is a live object,
+            // and the caller passes a live builder.
+            unsafe {
+                if matches!((*obj).class_id, CLASS_STRING | CLASS_SYMBOL) {
+                    return pleon_rt_strbuf_push_str(buf, obj.cast());
+                }
+            }
+        }
+        _ => {}
+    }
+    // SAFETY: the caller passes a live builder and a tagged value.
+    unsafe {
+        let StrBuf(bytes, flags) = &mut *buf;
+        let start = bytes.len();
+        tagged(bytes, value);
+        let (have, added) = bytes.split_at(start);
+        let ascii = if added.is_ascii() { FLAG_ASCII } else { 0 };
+        *flags = joined_binary(*flags, have, ascii, added);
+    }
 }
 
 // SAFETY: `word` must hold a value of element kind `elem`.
@@ -397,6 +464,63 @@ mod tests {
         }
         assert_eq!(sym("foo bar"), r#":"foo bar""#);
         assert_eq!(sym("9a"), r#":"9a""#);
+    }
+
+    #[test]
+    fn builder_takes_tagged_values_as_to_s_would() {
+        let wide = RString::new(&["\u{e7}".as_bytes()], &[]);
+        let bytes = RString::new(&[b"\xff"], &[]);
+        // SAFETY: every value is live, and each builder is finished once.
+        unsafe {
+            (*bytes).header.flags |= crate::FLAG_BINARY;
+            let build = |values: &[u64]| {
+                let buf = crate::pleon_rt_strbuf_new(0);
+                for &v in values {
+                    pleon_rt_strbuf_push_tagged(buf, v);
+                }
+                let s = crate::pleon_rt_strbuf_finish(buf);
+                let flags = (*s).header.flags & (crate::FLAG_ASCII | crate::FLAG_BINARY);
+                (RString::bytes(s).to_vec(), flags)
+            };
+            let int = (-7i64 << 1 | 1) as u64;
+            assert_eq!(
+                build(&[TAG_NIL, TAG_TRUE, TAG_FALSE, int, TAG_NIL]),
+                (b"truefalse-7".to_vec(), crate::FLAG_ASCII)
+            );
+            assert_eq!(build(&[wide as u64, int]), (b"\xc3\xa7-7".to_vec(), 0));
+            assert_eq!(
+                build(&[TAG_NIL, bytes as u64, int]),
+                (b"\xff-7".to_vec(), crate::FLAG_BINARY)
+            );
+            let arr = crate::pleon_rt_array_new(1, ELEM_STRING as _);
+            *(*arr).ptr = wide as u64;
+            assert_eq!(build(&[arr as u64]), ("[\"\u{e7}\"]".into(), 0));
+        }
+    }
+
+    #[test]
+    fn to_s_of_a_number_or_bool_is_its_inspect() {
+        let fixnum = |n: i64| (n << 1 | 1) as u64;
+        let big = crate::bignum::pleon_rt_int_from_i64(i64::MAX);
+        let boxed = crate::pleon_rt_box_float(1e300) as u64;
+        for (value, want) in [
+            (TAG_TRUE, "true"),
+            (TAG_FALSE, "false"),
+            (fixnum(0), "0"),
+            (fixnum(-7), "-7"),
+            (pleon_abi::flonum(1.5).unwrap(), "1.5"),
+            (pleon_abi::flonum(0.0).unwrap(), "0.0"),
+            (big, "9223372036854775807"),
+            (boxed, "1.0e+300"),
+        ] {
+            // SAFETY: every value is live.
+            unsafe {
+                let s = pleon_rt_to_s_tagged(value);
+                let same = pleon_rt_inspect_tagged(value);
+                assert_eq!(RString::bytes(s), want.as_bytes());
+                assert_eq!((*s).header.flags, (*same).header.flags, "{want}");
+            }
+        }
     }
 
     #[test]

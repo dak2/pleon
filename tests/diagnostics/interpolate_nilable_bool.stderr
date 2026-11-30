@@ -1,1 +1,0 @@
-tests/diagnostics/interpolate_nilable_bool.rb:2:10: error: cannot interpolate bool? yet

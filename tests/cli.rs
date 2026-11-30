@@ -286,6 +286,82 @@ fn diagnostics() {
     let _ = std::fs::remove_file(&exe);
 }
 
+#[test]
+fn annotated_locals_and_ivars_are_never_widened() {
+    let src = "class A\ndef initialize\n@x = 1\nend\n\
+               def go\n@x = \"s\"\n@x = :a\nend\nend\n\
+               def f(v)\nx = 1 #: Integer\nx = \"s\"\nx = :a\nv\nend\n\
+               x = 1 #: Integer\nx = \"s\"\nx = :a\nx += 1.5\n\
+               x, y = \"s\", 2\nx, y = :a, 3\n\
+               l = 1 #: Integer\ng = -> { l = \"s\"; l = :a }\n\
+               e = 1 #: Integer\nbegin\ny = 1\nrescue => e\ny = 2\nend\n\
+               n = 1 #: Integer\n[1].each do\nn = \"s\"\nn = nil\nend\n\
+               A.new.go\nf(1)\n";
+    let sig = "class A\n@x: Integer\n\
+               def initialize: () -> void\ndef go: () -> void\nend\n\
+               class Object\ndef f: [T] (T) -> T\nend\n";
+    let expected: String = [
+        (6, 1, "@x", "String"),
+        (7, 1, "@x", "Symbol"),
+        (12, 1, "x", "String"),
+        (13, 1, "x", "Symbol"),
+        (17, 1, "x", "String"),
+        (18, 1, "x", "Symbol"),
+        (19, 1, "x", "Float"),
+        (20, 1, "x", "String"),
+        (21, 1, "x", "Symbol"),
+        (23, 10, "l", "String"),
+        (23, 19, "l", "Symbol"),
+        (27, 11, "e", "StandardError"),
+        (32, 1, "n", "String"),
+        (33, 1, "n", "nil"),
+    ]
+    .iter()
+    .map(|(line, col, name, got)| {
+        format!("t.rb:{line}:{col}: error: `{name}` holds Integer; cannot assign {got}\n")
+    })
+    .collect();
+    assert_eq!(
+        pleon_in_dir("declared-local", src, sig, &["check", "t.rb"]),
+        (Some(1), expected)
+    );
+}
+
+#[test]
+fn widening_ends_on_types_that_nest_without_end() {
+    let src = "def f(a)\nx = a\n2.times do\nx = [x]\nend\nend\n\
+               def g(a, b)\nx = a\nx = b\nx = [x]\nx = a\nx = [x]\nend\n\
+               f(1)\ng(1, 2)\n";
+    let sig = "class Object\ndef f: [T] (T) -> void\n\
+               def g: [T, U] (T, U) -> void\nend\n";
+    let (status, stderr) = pleon_in_dir("widen-nest", src, sig, &["check", "t.rb"]);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("t.rb:4:1: error: `x` holds Array[T] | T; cannot assign"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("t.rb:10:1: error: `x` holds"), "{stderr}");
+}
+
+#[test]
+fn only_the_dead_body_whose_widening_conflicts_is_dropped() {
+    let src = "def f(opt)\n\
+               if opt.is_a?(String)\nopt = { a: opt }\nend\n\
+               v = nil\n\
+               if v\np 1\nend\n\
+               opt = { b: opt.size }\n\
+               p opt\nend\n\
+               f([\"x\"])\n";
+    let sig = "class Object\ndef f: (Array[String]) -> void\nend\n";
+    assert_eq!(
+        pleon_in_dir("dead-conflict", src, sig, &["check", "t.rb"]),
+        (
+            Some(0),
+            "t.rb:3:1: note: body never runs (condition is never true); not checked\n".to_string()
+        )
+    );
+}
+
 fn pleon_in_dir(name: &str, src: &str, sig: &str, args: &[&str]) -> (Option<i32>, String) {
     let dir = std::env::temp_dir().join(format!("pleon-{name}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("sig")).unwrap();
@@ -364,6 +440,30 @@ fn dropped_bodies_are_noted() {
             "{args:?}"
         );
     }
+}
+
+#[test]
+fn instance_retries_do_not_drop_bodies_that_check_once_widened() {
+    let src = "def g(x, f)\n\
+               y = 1\nv = nil\n\
+               while f\n\
+               if v\nq = [y]\nq << \"s\"\nend\n\
+               y = \"s\"\nf = false\n\
+               end\nend\n\
+               def h(x)\n\
+               v = nil\n\
+               if v\nz = x\nz = \"s\"\nend\n\
+               end\n\
+               g(1, true)\nh(1.5)\n";
+    let sig = "class Object\n\
+               def g: [T] (T, bool) -> void\ndef h: [T] (T) -> void\nend\n";
+    assert_eq!(
+        pleon_in_dir("dead-widen", src, sig, &["check", "t.rb"]),
+        (
+            Some(0),
+            "t.rb:16:1: note: body never runs (condition is nil); not checked\n".to_string()
+        )
+    );
 }
 
 #[test]
@@ -779,6 +879,65 @@ fn build_emits_mir_and_llvm_ir() {
     }
     assert!(!dir.join("sum").exists());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn value_conversions_avoid_needless_calls() {
+    let dir = std::env::temp_dir().join(format!("pleon-conv-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(
+        dir.join("t.rb"),
+        "def cv_bool(b)\n  s = b.to_s\n  s << \"!\"\n  puts s\n  puts \"<#{b}>\"\nend\n\
+         def cv_union(v)\n  puts \"#{v}\"\n  puts \"<#{v}>\"\nend\n\
+         def cv_int(v)\n  p v.to_i\nend\n\
+         def cv_str(v)\n  puts v.to_s\nend\n\
+         cv_bool(true)\ncv_union(1)\ncv_union(\"s\")\ncv_int(1)\ncv_int(\"2\")\n\
+         cv_str(1)\ncv_str(\"s\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("sig/t.rbs"),
+        "class Object\n  def cv_bool: (bool) -> void\n  \
+         def cv_union: ((Integer | String)?) -> void\n  \
+         def cv_int: ((Integer | String)?) -> void\n  \
+         def cv_str: ((Integer | String)?) -> void\nend\n",
+    )
+    .unwrap();
+    for kind in ["mir", "llvm-ir"] {
+        let out = pleon()
+            .current_dir(&dir)
+            .args(["build", "t.rb", "--emit", kind])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+    }
+    let mir = read(dir.join("t.mir"));
+    let ir = read(dir.join("t.ll"));
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let bools = mir_fn(&mir, "_PLEONObject.I.cv_bool");
+    assert!(!bools.contains("to_s_tagged"), "{bools}");
+    assert!(!bools.contains("strbuf_push_tagged"), "{bools}");
+    assert_eq!(bools.matches("str_lit").count(), 1, "{bools}");
+
+    let union = mir_fn(&mir, "_PLEONObject.I.cv_union");
+    assert!(!union.contains("to_s_tagged"), "{union}");
+    assert!(!union.contains("str_dup"), "{union}");
+    assert_eq!(union.matches("strbuf_push_tagged").count(), 2, "{union}");
+
+    let int = mir_fn(&mir, "_PLEONObject.I.cv_int");
+    let test = int.find("is.int").expect("a fixnum test");
+    let call = int.find("to_i_tagged").expect("the slow path");
+    assert!(test < call, "{int}");
+
+    let decl = ir
+        .lines()
+        .find(|l| l.starts_with("declare") && l.contains("@pleon_rt_to_s_tagged("))
+        .expect("a to_s_tagged declaration");
+    assert!(
+        decl.contains("nonnull") && !decl.contains("noalias"),
+        "{decl}"
+    );
 }
 
 fn fixnum_loads_mir() -> &'static str {

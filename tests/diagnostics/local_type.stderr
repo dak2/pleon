@@ -1,1 +1,3 @@
-tests/diagnostics/local_type.rb:2:1: error: `x` holds Integer; cannot assign bool
+tests/diagnostics/local_type.rb:2:1: error: `x` holds Integer; cannot assign String
+tests/diagnostics/local_type.rb:4:1: error: `y` holds String?; cannot assign String
+tests/diagnostics/local_type.rb:6:3: error: `a` holds Integer; cannot assign Integer?

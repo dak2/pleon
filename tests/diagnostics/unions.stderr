@@ -1,2 +1,1 @@
 tests/diagnostics/unions.rb:9:12: error: type mismatch: `maybe` expects Integer?, got String
-tests/diagnostics/unions.rb:16:1: error: `x` holds Integer?; cannot assign String

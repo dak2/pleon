@@ -1,0 +1,6 @@
+tests/diagnostics/widened_read.rb:4:5: error: undefined method `+` with Integer for String in Integer | String
+tests/diagnostics/widened_read.rb:5:3: note: `x` is Integer | String because of this assignment
+tests/diagnostics/widened_read.rb:11:11: error: type mismatch: `fetch` expects Integer, got Integer | Symbol
+tests/diagnostics/widened_read.rb:10:1: note: `y` is Integer | Symbol because of this assignment
+tests/diagnostics/widened_read.rb:12:1: error: undefined method `+` for Integer | Symbol
+tests/diagnostics/widened_read.rb:10:1: note: `y` is Integer | Symbol because of this assignment

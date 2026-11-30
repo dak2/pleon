@@ -1,1 +1,0 @@
-tests/diagnostics/nil_conversion_union.rb:2:6: error: undefined method `to_s` for Integer | Float | nil
