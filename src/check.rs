@@ -867,6 +867,12 @@ pub enum Mode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArgSplit {
+    pub int: Resolution,
+    pub float: Resolution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolution {
     pub method: MethodId,
     pub overload: u32,
@@ -1191,6 +1197,7 @@ pub struct TypeTable {
     pub dead_thens: FxHashSet<NodeId>,
     pub never_tests: FxHashSet<NodeId>,
     pub dead_elses: FxHashSet<NodeId>,
+    pub arg_splits: FxHashMap<NodeId, Box<ArgSplit>>,
     pub param_widen: FxHashMap<ParamKey, (Ty, Ty)>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
@@ -2286,7 +2293,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         let mut at: Vec<(u32, String)> = Vec::new();
         for table in tables {
-            for (id, r) in &table.calls {
+            let splits =
+                (table.arg_splits.iter()).flat_map(|(id, s)| [(id, &s.int), (id, &s.float)]);
+            for (id, r) in table.calls.iter().chain(splits) {
                 let mentions = int_op(r.method, r.overload)
                     || r.sig.params.iter().any(Ty::mentions_int)
                     || r.sig.ret.mentions_int()
@@ -6121,6 +6130,60 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(ret)
     }
 
+    // Not a test per pair: the argument's tag picks an `Integer` or `Float`
+    // call, which on a union receiver tests the receiver's tag in turn.
+    fn numeric_arg_call(&mut self, site: &CallSite<'_, '_>) -> Option<Ty> {
+        let env = self.env;
+        let (node, name) = (site.node, site.name);
+        let split = ArgSplit {
+            int: self.arg_member_call(site, Ty::Int)?,
+            float: self.arg_member_call(site, Ty::Float)?,
+        };
+        let ret = env.union([&split.int, &split.float].map(|r| r.sig.ret.clone()));
+        if ret.untaggable() {
+            let recv = env.ruby_name(site.receiver.as_ref().expect("a receiver"));
+            let msg = format!("`{name}` on {recv} with Integer | Float has no one type");
+            return self.error(node, msg);
+        }
+        let resolution = Resolution {
+            method: split.int.method,
+            overload: split.int.overload,
+            sig: Arc::new(FnSig {
+                params: vec![Ty::union([Ty::Int, Ty::Float])],
+                ret: ret.clone(),
+            }),
+            arms: None,
+        };
+        record(&mut self.checked.table.calls, node, resolution);
+        record(&mut self.checked.table.arg_splits, node, Box::new(split));
+        Some(ret)
+    }
+
+    fn arg_member_call(&mut self, site: &CallSite<'_, '_>, arg: Ty) -> Option<Resolution> {
+        let (node, name) = (site.node, site.name);
+        if let Some(Ty::Union(m)) = &site.receiver {
+            self.numeric_call(site, m, smallvec::smallvec![Some(arg)])?;
+            return self.checked.table.calls.remove(&NodeId::of(node));
+        }
+        let receiver = site.receiver.as_ref();
+        let Some(b) =
+            builtin(receiver, name, Some(&arg)).filter(|b| b.param.as_ref() == Some(&arg))
+        else {
+            let msg = format!(
+                "undefined method `{name}` with {} for {}",
+                self.env.ruby_name(&arg),
+                self.env.ruby_name(receiver.expect("a receiver"))
+            );
+            return self.error(node, msg);
+        };
+        Some(Resolution {
+            method: b.method,
+            overload: b.overload,
+            sig: self.sigs.get(Some(&arg), &b.ret),
+            arms: None,
+        })
+    }
+
     // Not `T?` from the Array: like a read whose element excludes nil, an
     // index outside it raises IndexError, so a table of readers and Arrays
     // gives one value either way.
@@ -6421,6 +6484,14 @@ impl<'a, 'u> Checker<'a, 'u> {
                 arg_tys[0] = self.expr_want(arg, &Ty::Array(Box::new(Ty::Int)));
             }
         }
+        if receiver.as_ref().is_some_and(numeric_ty)
+            && let ([arg], [Some(got)]) = (args, &mut arg_tys[..])
+        {
+            let want = without_nil(got);
+            if int_float(&want) && self.element_operand(node, arg, got, &want, name) {
+                *got = want;
+            }
+        }
         let first = arg_tys.first().cloned().flatten();
         let env = self.env;
         let site = CallSite {
@@ -6528,6 +6599,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             let overload = u32::from(name == "!=");
             let sig = self.sigs.get(Some(&Ty::Nil), &Ty::Bool);
             (MethodId::NIL_P, overload, sig)
+        } else if numeric_arg(site.receiver.as_ref(), &arg_tys) {
+            return self.numeric_arg_call(&site);
         } else if let Some(Ty::Union(m)) = &site.receiver
             && (m.iter()).all(|t| matches!(t, Ty::Instance(c, _) if !env.class(*c).module))
         {
@@ -13017,6 +13090,18 @@ pub fn interpolable(ty: &Ty) -> Option<Interp> {
         Ty::Class(_) => Some(Interp::Class),
         _ => value_to_s(ty).then_some(Interp::Tagged),
     }
+}
+
+fn int_float(ty: &Ty) -> bool {
+    matches!(ty, Ty::Union(m) if **m == [Ty::Int, Ty::Float])
+}
+
+fn numeric_ty(ty: &Ty) -> bool {
+    matches!(ty, Ty::Int | Ty::Float) || int_float(ty)
+}
+
+fn numeric_arg(receiver: Option<&Ty>, arg_tys: &[Option<Ty>]) -> bool {
+    receiver.is_some_and(numeric_ty) && matches!(arg_tys, [Some(a)] if int_float(a))
 }
 
 // Not objects: a user class may override `to_s`, which a union would
