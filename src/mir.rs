@@ -7177,6 +7177,123 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         Some(self.slot_read(v, narrow))
     }
 
+    fn narrowed_read(
+        &mut self,
+        node: &Node<'pr>,
+        v: Option<Value>,
+        wide: &Ty,
+        narrow: &Ty,
+    ) -> Option<Value> {
+        let table = self.table;
+        if let Some(recheck) = table.rechecks.get(&NodeId::of(node)) {
+            let val = v.expect("a union has a run-time value");
+            self.recheck(node, val, wide, recheck);
+        }
+        self.unbox(v, wide, narrow)
+    }
+
+    fn recheck(&mut self, node: &Node<'pr>, val: Value, wide: &Ty, recheck: &check::Recheck) {
+        use check::Accept;
+        let called = (node.as_instance_variable_operator_write_node())
+            .map(|w| w.binary_operator())
+            .or_else(|| {
+                let w = node.as_local_variable_operator_write_node()?;
+                Some(w.binary_operator())
+            })
+            .map(|op| String::from_utf8_lossy(op.as_slice()).into_owned())
+            .or_else(|| {
+                let name = self.table.ivar_receivers.get(&NodeId::of(node))?;
+                Some(name.to_string())
+            });
+        let check::Recheck { name, ty, accepts } = recheck;
+        let message = |nil: bool| {
+            let (kind, msg) = match (&called, nil) {
+                (Some(m), true) => (
+                    pleon_abi::exc::KIND_NO_METHOD,
+                    format!("undefined method '{m}' for nil"),
+                ),
+                (Some(m), false) => (
+                    pleon_abi::exc::KIND_NO_METHOD,
+                    format!("undefined method '{m}' for a value that is not {ty}"),
+                ),
+                (None, true) => (
+                    pleon_abi::exc::KIND_TYPE,
+                    format!("`{name}` is nil, not {ty}"),
+                ),
+                (None, false) => (
+                    pleon_abi::exc::KIND_TYPE,
+                    format!("`{name}` is no longer {ty}"),
+                ),
+            };
+            (kind, Cow::Owned(msg))
+        };
+        let nil_passes = accepts.iter().any(|a| matches!(a, Accept::Nil));
+        if wide.has_nil() && !nil_passes {
+            let (kind, msg) = message(true);
+            let raise = self.raise_message_block(kind, msg);
+            let is_nil = self.value(Repr::I8, |dst| Inst::IsNil { dst, val });
+            self.branch_to(is_nil, raise);
+        }
+        if matches!(accepts[..], [Accept::NotNil]) {
+            return;
+        }
+        // Not a test for Float: only `Integer | Float` and nil hold one.
+        if accepts.iter().any(|a| matches!(a, Accept::Float)) {
+            if !accepts.iter().any(|a| matches!(a, Accept::Int)) {
+                let (kind, msg) = message(false);
+                let raise = self.raise_message_block(kind, msg);
+                let int = self.passes(val, Test::Int);
+                self.branch_to(int, raise);
+            }
+            return;
+        }
+        let ok = self.f.new_block();
+        for accept in accepts.iter() {
+            let passes = match accept {
+                Accept::Nil => self.value(Repr::I8, |dst| Inst::IsNil { dst, val }),
+                Accept::Symbol(symbol) => self.is_symbol(val, symbol),
+                Accept::Int => self.passes(val, Test::Int),
+                Accept::Bool => self.passes(val, Test::Bool),
+                &Accept::Class(lo, hi) => self.passes(val, Test::Class(lo, hi)),
+                Accept::NotNil | Accept::Float => unreachable!("tested above"),
+            };
+            let next = self.f.new_block();
+            self.push(Inst::Branch {
+                cond: passes,
+                then_: Box::new((ok, smallvec![])),
+                else_: Box::new((next, smallvec![])),
+            });
+            self.cur = next;
+        }
+        self.f.cold.insert(self.cur);
+        self.raise_message(&message(false));
+        self.push(Inst::Unreachable);
+        self.cur = ok;
+    }
+
+    fn passes(&mut self, val: Value, test: Test) -> Value {
+        self.value(Repr::I8, |dst| Inst::Test { dst, val, test })
+    }
+
+    fn is_symbol(&mut self, val: Value, symbol: &str) -> Value {
+        let a = match self.f.repr(val) {
+            Repr::Ptr => val,
+            // Not a class test first: no other word equals a Symbol's address.
+            _ => {
+                let to = Boxed::Ptr;
+                self.value(Repr::Ptr, |dst| Inst::Unbox { dst, val, to })
+            }
+        };
+        let name = symbol.as_bytes().into();
+        let b = self.value(Repr::Ptr, |dst| Inst::ConstSym { dst, name });
+        self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a,
+            b,
+        })
+    }
+
     // A condition as bool: nil and false are false.
     fn cond(&mut self, node: &Node<'pr>) -> Value {
         if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
@@ -7326,7 +7443,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let declared = narrowed.map_or_else(|| self.ty(node), |(wide, _)| wide);
             let v = self.var(name.as_slice(), declared);
             return match narrowed {
-                Some((wide, narrow)) => self.unbox(v, wide, narrow),
+                Some((wide, narrow)) => self.narrowed_read(node, v, wide, narrow),
                 None => v,
             };
         }
@@ -7368,7 +7485,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let declared = narrowed.map_or_else(|| self.ty(node), |(wide, _)| wide);
             let var = self.var(name, declared);
             let recv = match narrowed {
-                Some((wide, narrow)) => self.unbox(var, wide, narrow),
+                Some((wide, narrow)) => self.narrowed_read(node, var, wide, narrow),
                 None => var,
             }
             .expect("checked Integer local");
@@ -7430,7 +7547,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let recv = self.ivar_get(node).expect("checked Integer ivar");
             let arg = self.expr(&w.value());
             let v = self.call_resolved(node, smallvec![recv], &[arg]);
-            self.ivar_set(node, v, &Ty::Int);
+            let table = self.table;
+            let stored = match table.widened.get(&NodeId::of(node)) {
+                Some(to) => self.coerce(v, self.ty(node), to),
+                None => v,
+            };
+            self.ivar_set(node, stored, &Ty::Int);
             return v;
         }
         if let Some(w) = node.as_call_operator_write_node() {
@@ -7731,7 +7853,45 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.iterate(node, res.method, &operands, &block);
         }
         operands.extend(recv);
+        // Not the method alone: CRuby's `include?` and `count` run in C, and
+        // match an object with itself without calling its `==`.
+        if call.name().as_slice() == b"=="
+            && self.line_of(node) >= self.src.prelude
+            && self.resolved(node).runs_user_method()
+            && *self.ty(node) == Ty::Bool
+        {
+            return self.identical_or_equal(node, operands, &vals);
+        }
         self.call_resolved(node, operands, &vals)
+    }
+
+    fn identical_or_equal(
+        &mut self,
+        node: &Node<'pr>,
+        operands: Args,
+        vals: &[Option<Value>],
+    ) -> Option<Value> {
+        let (Some(&a), Some(&Some(b))) = (operands.first(), vals.first()) else {
+            return self.call_resolved(node, operands, vals);
+        };
+        if self.f.repr(a) != self.f.repr(b) {
+            return self.call_resolved(node, operands, vals);
+        }
+        let same = self.value(Repr::I8, |dst| Inst::ICmp {
+            dst,
+            op: CmpOp::Eq,
+            a,
+            b,
+        });
+        let (t, e) = self.split(same);
+        let before = self.vars.clone();
+        self.cur = t;
+        let yes = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: true });
+        let identical = self.arm(Some(yes), before.clone());
+        self.cur = e;
+        let equal = self.call_resolved(node, operands, vals);
+        let equal = self.arm(equal, before);
+        self.join([identical, equal], Some(Repr::I8))
     }
 
     // Not a test on the last member: the checker proved the value is one of
@@ -10075,7 +10235,25 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn ivar_get(&mut self, node: &Node<'pr>) -> Option<Value> {
-        self.ivar_get_as(node, self.ty(node))
+        let table = self.table;
+        let id = NodeId::of(node);
+        match table.narrowed.get(&id) {
+            // Not read as the narrow type: the slot holds the wide one, and a
+            // test needs the word as the slot types it.
+            Some((wide, narrow))
+                if wide.repr() != narrow.repr() || table.rechecks.contains_key(&id) =>
+            {
+                let v = self.ivar_get_as(node, wide);
+                self.narrowed_read(node, v, wide, narrow)
+            }
+            // Not `ty`: on an operator write it is the result, not what is read.
+            Some((_, narrow)) => self.ivar_get_as(node, narrow),
+            // Not `ty` on an operator write that widens its result back.
+            None => {
+                let held = table.widened.get(&id);
+                self.ivar_get_as(node, held.unwrap_or_else(|| self.ty(node)))
+            }
+        }
     }
 
     fn ivar_get_as(&mut self, node: &Node<'pr>, ty: &Ty) -> Option<Value> {

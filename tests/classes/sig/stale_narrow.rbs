@@ -1,0 +1,64 @@
+class P
+  def name: () -> String
+  def +: (Integer n) -> C
+end
+
+class C < P
+  def name: () -> String
+  def only: () -> String
+end
+
+class Parent
+  def hook: () -> void
+end
+
+class Reassigned < Parent
+  attr_accessor x: P
+  @n: Integer
+  @o: Integer?
+  @a: Array[Integer?]
+  def initialize: () -> void
+  def reset: () -> bool
+  def call: () -> void
+  def writer: (Reassigned other) -> void
+  def proc_call: (^() -> void g) -> void
+  def hook: () -> void
+  def method_with_super: () -> void
+  def each_after_reset: () { () -> void } -> void
+  def own_block: () -> void
+  def builtin_block: () -> void
+  def inspect: () -> String
+  def implicit: () -> void
+  def branch: () -> void
+  def loop_body: () -> void
+  def loop_condition: () -> void
+  def nested_loop: () -> void
+  def post_test_loop: () -> void
+  def retried: () -> void
+  def rescued: () -> void
+  def ensured: () -> void
+  def when_value: () -> void
+  def pattern_guard: () -> void
+  def or_write: () -> void
+  def index_or_write: () -> void
+end
+
+class Kept
+  @x: P
+  @n: Integer
+  @o: Integer?
+  def initialize: () -> void
+  def builtins: () -> void
+  def handlers: () -> void
+  def in_handler: () -> void
+  def counting: () -> void
+end
+
+class Object
+  def rewritten: (Integer? x) -> void
+  def rewritten_in_block: (Integer? x) -> void
+  def rewritten_conditionally: (Integer? x, bool c) -> void
+  def rewritten_value: (Integer? x) -> void
+  def rewritten_guard: (Integer? x) -> void
+  def rewritten_in_arm: (Integer? x) -> void
+end

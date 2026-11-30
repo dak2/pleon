@@ -1,0 +1,8 @@
+tests/diagnostics/ivar_narrow_block.rb:18:14: error: the block of `twice` must return Integer, got Integer?
+tests/diagnostics/ivar_narrow_block.rb:27:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_block.rb:35:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_block.rb:43:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_block.rb:51:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_block.rb:59:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_block.rb:66:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_block.rb:73:7: error: undefined method `&` for Integer?

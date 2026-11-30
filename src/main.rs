@@ -18,6 +18,7 @@ use std::io::{BufWriter, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -448,6 +449,25 @@ struct Analysis {
     program: codegen::Program,
     env_hash: cache::Key,
     shape_hash: cache::Key,
+    typing: u64,
+}
+
+#[derive(Clone, Copy)]
+enum Pass<'a> {
+    Declared,
+    NarrowIvars,
+    // Not one set for the program: node ids repeat between units.
+    Recheck(&'a [Rc<FxHashSet<check::NodeId>>]),
+}
+
+impl Pass<'_> {
+    fn typing(self, unit: usize) -> check::Typing {
+        match self {
+            Pass::Declared => check::Typing::Declared,
+            Pass::NarrowIvars => check::Typing::NarrowIvars,
+            Pass::Recheck(declared) => check::Typing::Recheck(Rc::clone(&declared[unit])),
+        }
+    }
 }
 
 // Not known before checking: whether a `+` or `*` on a local or a call is
@@ -455,13 +475,117 @@ struct Analysis {
 // Not known before checking either: whether a body that never runs passes it,
 // so a failed check is repeated without such bodies.
 fn check_program(program: &mut Program) -> Result<Analysis, Failure> {
-    // Not in the loop: the env depends on the manifest and signatures, which
+    // Not per check: the env depends on the manifest and signatures, which
     // re-parsing a unit does not change.
     let (env, env_hash) = timing::stage("env", || load_env(program))?;
+    let mut errors = Vec::new();
+    // Not narrowing ivars at first: a narrowed read has the narrower type,
+    // which can fail code that checks with the declared one.
+    match check_settled(program, &env, env_hash, Pass::Declared, &mut errors) {
+        Ok(analysis) if lowers(program, &analysis) => return Ok(analysis),
+        Ok(_) | Err(Failure::Compile) => {}
+        Err(failure) => return Err(failure),
+    }
+    match check_settled(program, &env, env_hash, Pass::NarrowIvars, &mut errors) {
+        Err(Failure::Compile) => {}
+        result => return result,
+    }
+    // Not before narrowing ivars: this pass adds run-time tests.
+    match recheck_stale(program, &env, env_hash)? {
+        Some(analysis) => Ok(analysis),
+        None => Err(report(&errors).err().unwrap_or(Failure::Compile)),
+    }
+}
+
+// Not every stale narrow relied on: a read that checks with its declared type
+// must not raise on a value that type holds.
+fn recheck_stale(
+    program: &mut Program,
+    env: &types::Env,
+    env_hash: cache::Key,
+) -> Result<Option<Analysis>, Failure> {
+    let mut declared = vec![Rc::<FxHashSet<check::NodeId>>::default(); program.units.len()];
+    let mut check = |declared: &[Rc<FxHashSet<check::NodeId>>]| {
+        let pass = Pass::Recheck(declared);
+        let mut notes = Vec::new();
+        match check_settled(program, env, env_hash, pass, &mut notes) {
+            Ok(analysis) => Ok(Some((analysis, notes)).filter(|(a, _)| lowers(program, a))),
+            Err(Failure::Compile) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    };
+    let Some(mut best) = check(&declared)? else {
+        return Ok(None);
+    };
+    let mut reads: Vec<(usize, check::NodeId)> = (best.0.checked.iter().enumerate())
+        .flat_map(|(unit, c)| rechecked(c).into_iter().map(move |node| (unit, node)))
+        .collect();
+    let mut size = reads.len();
+    while size > 0 {
+        let mut at = 0;
+        while at < reads.len() {
+            let end = reads.len().min(at + size);
+            let mut tried = declared.clone();
+            for &(unit, node) in &reads[at..end] {
+                Rc::make_mut(&mut tried[unit]).insert(node);
+            }
+            match check(&tried)? {
+                Some(passed) => {
+                    (best, declared) = (passed, tried);
+                    reads.drain(at..end);
+                }
+                None => at = end,
+            }
+        }
+        size /= 2;
+    }
+    let (analysis, notes) = best;
+    report(&notes)?;
+    Ok(Some(analysis))
+}
+
+// Not in table order: Fx iteration order differs between runs.
+fn rechecked(checked: &check::Checked) -> Vec<check::NodeId> {
+    let instances = (checked.shared.instances.iter()).filter_map(|i| Some(&*i.body.as_ref()?.1));
+    let mut nodes: Vec<_> = std::iter::once(&checked.table)
+        .chain(instances)
+        .flat_map(|t| t.rechecks.keys().copied())
+        .collect();
+    nodes.sort_unstable_by_key(|n| (n.start, n.end));
+    nodes.dedup();
+    nodes
+}
+
+// Not lowered for every program: only such a write can make MIR invalid here.
+fn lowers(program: &Program, analysis: &Analysis) -> bool {
+    !analysis.checked.iter().any(|c| c.ivar_relayout)
+        || lower_all(program, analysis, OptLevel::Debug)
+            .iter()
+            .all(|u| validate(u).is_ok())
+}
+
+fn check_settled(
+    program: &mut Program,
+    env: &types::Env,
+    env_hash: cache::Key,
+    pass: Pass<'_>,
+    unprinted: &mut Vec<Diagnostic>,
+) -> Result<Analysis, Failure> {
+    for s in &mut program.units {
+        s.unit.dead_arms = Default::default();
+    }
     let mut first_errors = None;
     loop {
         let mut again = false;
-        let result = check_once(program, &env, env_hash, &mut again, &mut first_errors);
+        let result = check_once(
+            program,
+            env,
+            env_hash,
+            pass,
+            &mut again,
+            &mut first_errors,
+            unprinted,
+        );
         for s in program.units.iter_mut().filter(|s| !s.arrayed) {
             if s.unit.wants_array_ops.get() {
                 s.arrayed = true;
@@ -486,8 +610,10 @@ fn check_once(
     program: &Program,
     env: &types::Env,
     env_hash: cache::Key,
+    pass: Pass<'_>,
     again: &mut bool,
     first_errors: &mut Option<Vec<Diagnostic>>,
+    unprinted: &mut Vec<Diagnostic>,
 ) -> Result<Analysis, Failure> {
     program.units.iter().for_each(|s| s.unit.dead_arms.reset());
     // Not printed when another check follows: it may not find them.
@@ -499,19 +625,28 @@ fn check_once(
                 first_errors.get_or_insert_with(|| diags.to_vec());
                 return Err(Failure::Compile);
             }
-            // Not these errors: dropping a body can add ones the program does
-            // not have, hiding the cause.
-            if let Some(first) = first_errors {
-                return report(first);
+            // Not printed yet, and only these: a later pass may succeed.
+            if let Pass::NarrowIvars = pass {
+                // Not these errors: dropping a body can add ones the program
+                // does not have, hiding the cause.
+                *unprinted = first_errors.take().unwrap_or_else(|| diags.to_vec());
             }
+            return Err(Failure::Compile);
         }
-        report(diags)
+        match pass {
+            // Not printed yet: this pass repeats once per read it tries to drop.
+            Pass::Recheck(_) => {
+                unprinted.extend_from_slice(diags);
+                Ok(())
+            }
+            _ => report(diags),
+        }
     };
     let mut diags = Vec::new();
     let collected = timing::stage("collect", || {
         let mut collected = Vec::with_capacity(program.units.len());
-        for s in &program.units {
-            match check::collect(&s.unit, env) {
+        for (i, s) in program.units.iter().enumerate() {
+            match check::collect(&s.unit, env, pass.typing(i)) {
                 Ok(c) => collected.push(c),
                 Err(d) => diags.extend(d),
             }
@@ -688,6 +823,11 @@ fn check_once(
         checked,
         env_hash,
         shape_hash,
+        typing: match pass {
+            Pass::Declared => 0,
+            Pass::NarrowIvars => 1,
+            Pass::Recheck(_) => 2,
+        },
         program: codegen::Program {
             shared: codegen::Shared { rescue, vtables },
             exported,
@@ -764,6 +904,11 @@ fn unit_key(
         h.str(&f.file).u64(u64::from(f.line)).str(&f.label);
     }
     h.bytes(source.unit.source());
+    let reads = rechecked(checked);
+    h.u64(reads.len() as u64);
+    for node in reads {
+        h.u64(u64::from(node.start)).u64(u64::from(node.end));
+    }
     let mut exports: Vec<&String> = exported.iter().collect();
     exports.sort_unstable();
     h.u64(exports.len() as u64);
@@ -1062,6 +1207,7 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel, notes: bool) -> Re
             .u64(u64::from(opt == OptLevel::Release))
             .bytes(&analysis.env_hash)
             .bytes(&analysis.shape_hash)
+            .u64(analysis.typing)
             .u64(u64::from(shared.rescue))
             .bytes(&vtables_hash(&shared.vtables));
         h.finish()
