@@ -32,3 +32,6 @@ class ZsLoop < ZsBase
     ["s"].each { |v| super }
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:number, :text].size

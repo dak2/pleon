@@ -443,6 +443,21 @@ pub extern "C" fn pleon_rt_exit_now(status: i64) -> ! {
     unsafe { libc::_exit(status as i32) }
 }
 
+/// Not an exception: nothing may rescue it.
+///
+/// # Safety
+/// `msg` must be a String.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_compiled_out(msg: *const RString) -> ! {
+    crate::pleon_rt_shutdown();
+    // SAFETY: the caller passes a String.
+    let bytes = unsafe { RString::bytes(msg) };
+    crate::write_fd(2, bytes);
+    crate::write_fd(2, b"\n");
+    // SAFETY: aborting needs no state.
+    unsafe { libc::abort() }
+}
+
 /// Bare `raise`: `$!` again, or a RuntimeError when nothing is handled.
 ///
 /// # Safety

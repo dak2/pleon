@@ -25,3 +25,6 @@ end
 def opt(a = 1, b = 2, k: 3, r:)
   a
 end
+
+# Names the defs above, so their errors stay errors.
+[:bad_default, :kw_extra, :kw_missing, :kw_optional, :kw_required, :opt, :opt_count].size

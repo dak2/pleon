@@ -269,12 +269,239 @@ fn deep_recursion_reports_stack_level_too_deep() {
     }
 }
 
+fn write_files(dir: &Path, files: &[(&str, &str)]) {
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    for (name, src) in files {
+        std::fs::write(dir.join(name), src).unwrap();
+    }
+}
+
+// Not `check` alone: what matters is also what the binary built beside the
+// warnings does.
+fn assert_runs(name: &str, files: &[(&str, &str)], stdout: &str, warnings: &str) {
+    let dir = std::env::temp_dir().join(format!("pleon-{name}-{}", std::process::id()));
+    write_files(&dir, files);
+    let check = pleon()
+        .current_dir(&dir)
+        .args(["check", "t.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        (check.status.code(), text(&check.stderr)),
+        (Some(0), warnings.to_string()),
+        "check"
+    );
+    for mode in MODES {
+        let mut cmd = pleon();
+        cmd.current_dir(&dir).arg("run");
+        if mode.release {
+            cmd.arg("--release");
+        }
+        if mode.gc_stress {
+            cmd.env("PLEON_GC_STRESS", "1");
+        }
+        let out = cmd.arg("t.rb").output().unwrap();
+        assert_eq!(
+            (out.status.code(), text(&out.stdout), text(&out.stderr)),
+            (Some(0), stdout.to_string(), warnings.to_string()),
+            "{mode:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+const PRELUDE_CALLS_NIL_P: &str = "class V\ndef initialize(n)\n@n = n\nend\n\
+    def ==(o)\ntrue\nend\ndef nil?\nloop { break }\nfalse\nend\nend\n\
+    xs = [V.new(1)]\nputs xs.include?(V.new(2))\n";
+
+#[test]
+fn a_def_only_the_prelude_calls_is_reached() {
+    let sig = "class V\n@n: Integer\ndef initialize: (Integer) -> void\n\
+               def ==: (V) -> bool\ndef nil?: () -> bool\nend\n";
+    assert_eq!(
+        pleon_in_dir(
+            "reach-prelude",
+            PRELUDE_CALLS_NIL_P,
+            sig,
+            &["check", "t.rb"]
+        ),
+        (
+            Some(1),
+            "t.rb:9:1: error: `loop` does not take a block\n".to_string()
+        )
+    );
+}
+
+#[test]
+fn a_call_in_the_receiver_of_a_multiple_assignment_is_reached() {
+    let src = "class A\ndef initialize\n@v = 0\nend\ndef v=(x)\n@v = x\nend\nend\n\
+               def holder\nloop { break }\nA.new\nend\n\
+               holder.v, y = 1, 2\nputs y\n";
+    let sig = "class A\n@v: Integer\ndef initialize: () -> void\n\
+               def v=: (Integer) -> Integer\nend\n\
+               class Object\ndef holder: () -> A\nend\n";
+    assert_eq!(
+        pleon_in_dir("reach-target", src, sig, &["check", "t.rb"]),
+        (
+            Some(1),
+            "t.rb:10:1: error: `loop` does not take a block\n".to_string()
+        )
+    );
+}
+
+#[test]
+fn a_def_compiled_out_lowers_to_an_abort() {
+    let dir = std::env::temp_dir().join(format!("pleon-stub-mir-{}", std::process::id()));
+    write_files(
+        &dir,
+        &[
+            ("t.rb", "def dead\n1.nope\nend\nputs 1\n"),
+            ("sig/t.rbs", "class Object\ndef dead: () -> void\nend\n"),
+        ],
+    );
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "t.rb", "--emit", "mir", "-o", "t.mir"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let mir = read(dir.join("t.mir"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let dead = &mir[mir.find("Object.I.dead").unwrap()..];
+    let dead = &dead[..dead.find("\n}").unwrap()];
+    assert!(
+        dead.contains("`Object#dead` (t.rb:1) was compiled out"),
+        "{dead}"
+    );
+    assert!(dead.contains("compiled_out("), "{dead}");
+}
+
+#[test]
+fn an_unreached_def_may_pass_a_block_to_one_that_does_not_check() {
+    let src = "def run_blk\n1.nope\nyield\nend\n\
+               def caller_\nrun_blk { puts 2 }\nend\nputs 1\n";
+    let sig = "class Object\ndef run_blk: () { () -> void } -> void\n\
+               def caller_: () -> void\nend\n";
+    assert_runs(
+        "reach-block",
+        &[("t.rb", src), ("sig/t.rbs", sig)],
+        "1\n",
+        "t.rb:2:1: warning: undefined method `nope` for Integer (nothing calls `run_blk`)\n",
+    );
+}
+
+#[test]
+fn errors_instances_find_in_unreached_defs_are_warnings() {
+    let src = "def gen(x)\n1.nope\nx\nend\n\
+               def user\ngen(\"s\")\nend\n\
+               puts 1\n";
+    let sig = "class Object\ndef gen: [T] (T) -> T\ndef user: () -> String\nend\n";
+    assert_runs(
+        "reach-instance",
+        &[("t.rb", src), ("sig/t.rbs", sig)],
+        "1\n",
+        "t.rb:2:1: warning: undefined method `nope` for Integer (nothing calls `gen`)\n",
+    );
+    let src = "class V\nend\ndef joined(xs)\nxs.join(\",\")\nend\nputs 1\n";
+    let sig = "class V\nend\n\
+               class Object\ndef joined: (Array[V]) -> String\nend\n";
+    assert_runs(
+        "reach-prelude-instance",
+        &[("t.rb", src), ("sig/t.rbs", sig)],
+        "1\n",
+        "t.rb:4:1: warning: in `Array#join`: undefined method `to_s` for V \
+         (nothing calls `joined`)\n",
+    );
+}
+
+// Not a warning: the def checks once ivar reads narrow, as it did before
+// errors in unreached defs became warnings.
+#[test]
+fn an_unreached_def_that_checks_on_a_later_pass_does_not_warn() {
+    let rb = read(root().join("tests/classes/stale_raise_widen.rb"));
+    let rb = rb.replace("puts box.stale\n", "");
+    let sig = read(root().join("tests/classes/sig/stale_raise_widen.rbs"));
+    assert_runs(
+        "reach-later-pass",
+        &[("t.rb", &rb), ("sig/t.rbs", &sig)],
+        ":end\n",
+        "",
+    );
+}
+
+#[test]
+fn programs_with_defs_compiled_out_run() {
+    let rb = read(root().join("tests/classes/stale_raise_widen.rb"));
+    let kit = "class Kit\ndef twice\nyield + yield\nend\n\
+               def broken\n-> { 1.nope }\nyield\nend\nend\n";
+    let rb = format!(
+        "require_relative \"lib\"\n{rb}{kit}puts Util.used(1)\nputs Kit.new.twice {{ 2 }}\n\
+         def dead_caller\nputs dead_generic(\"s\") + Kit.new.broken {{ 1 }}\nend\n\
+         def healthy_dead\n[1].map {{ |x| -> {{ x }} }}\nUtil.broken\nKit.new.twice {{ 3 }}\nend\n"
+    );
+    let lib = "module Util\ndef self.used(x)\nx + 1\nend\n\
+               def self.broken\n1.nope\nend\nend\n\
+               def dead_generic(x)\nx.nope\nx\nend\n";
+    let sig = read(root().join("tests/classes/sig/stale_raise_widen.rbs"));
+    let sig = format!(
+        "{sig}module Util\ndef self.used: (Integer) -> Integer\n\
+         def self.broken: () -> void\nend\n\
+         class Kit\ndef twice: () {{ () -> Integer }} -> Integer\n\
+         def broken: () {{ () -> Integer }} -> Integer\nend\n\
+         class Object\ndef dead_generic: [T] (T) -> T\ndef dead_caller: () -> void\n\
+         def healthy_dead: () -> void\nend\n"
+    );
+    assert_runs(
+        "reach-kinds",
+        &[("t.rb", &rb), ("lib.rb", lib), ("sig/t.rbs", &sig)],
+        "stale\n:end\n2\n4\n",
+        "lib.rb:6:1: warning: undefined method `nope` for Integer (nothing calls `broken`)\n\
+         lib.rb:10:1: warning: undefined method `nope` for T (nothing calls `dead_generic`)\n\
+         t.rb:52:6: warning: undefined method `nope` for Integer (nothing calls `broken`)\n\
+         t.rb:59:26: warning: type mismatch: `+` expects String, got Integer \
+         (nothing calls `dead_caller`)\n",
+    );
+}
+
+// Not reused from a build that compiled it out: the unit's source is the same.
+#[test]
+fn a_cached_unit_is_rebuilt_when_a_def_stops_being_compiled_out() {
+    let dir = std::env::temp_dir().join(format!("pleon-stub-cache-{}", std::process::id()));
+    let lib = "def helper\n1\nend\ndef entry\nhelper\nend\ndef broken\n1.nope\nend\n";
+    let sig = "class Object\ndef helper: () -> Integer\ndef entry: () -> Integer\n\
+               def broken: () -> void\nend\n";
+    write_files(&dir, &[("lib.rb", lib), ("sig/t.rbs", sig)]);
+    for (main, stdout) in [
+        ("puts 0\n", "0\n"),
+        ("puts entry\n", "1\n"),
+        ("puts 0\n", "0\n"),
+    ] {
+        let src = format!("require_relative \"lib\"\n{main}");
+        write_files(&dir, &[("t.rb", &src)]);
+        for mode in MODES {
+            let mut cmd = pleon();
+            cmd.current_dir(&dir).arg("run");
+            if mode.release {
+                cmd.arg("--release");
+            }
+            let out = cmd.arg("t.rb").output().unwrap();
+            assert_eq!(
+                (out.status.code(), text(&out.stdout)),
+                (Some(0), stdout.to_string()),
+                "{main} {mode:?} {}",
+                text(&out.stderr)
+            );
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn diagnostics() {
     let exe = std::env::temp_dir().join(format!("pleon-diag-{}", std::process::id()));
     for rb in files("tests/diagnostics", "rb") {
         let stderr = read(rb.with_extension("stderr"));
-        let status = if stderr.is_empty() { 0 } else { 1 };
+        let status = if stderr.contains(": error: ") { 1 } else { 0 };
         for cmd in [&["check"][..], &["build", "-o", exe.to_str().unwrap()]] {
             let out = pleon().args(cmd).arg(rel(&rb)).output().unwrap();
             let what = format!("{cmd:?} {}", rel(&rb));

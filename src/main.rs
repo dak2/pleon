@@ -11,9 +11,11 @@ mod front;
 mod link;
 mod manifest;
 mod mir;
+mod reach;
 mod timing;
 mod types;
 
+use std::cell::RefCell;
 use std::io::{BufWriter, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -24,7 +26,6 @@ use clap::{Parser, Subcommand, ValueEnum};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::codegen::{Codegen, OptLevel};
-
 use crate::diag::Diagnostic;
 use crate::link::{LinkJob, Linker, SystemCcLinker};
 use crate::manifest::Manifest;
@@ -265,6 +266,7 @@ struct Program {
     manifest: Manifest,
     units: Vec<Source>,
     unit_of: Vec<usize>,
+    only_reached: Option<RefCell<FxHashSet<Vec<u8>>>>,
 }
 
 fn load(target: Target) -> Result<Program, Failure> {
@@ -291,6 +293,7 @@ fn load(target: Target) -> Result<Program, Failure> {
         manifest,
         units: loader.units,
         unit_of: loader.unit_of,
+        only_reached: None,
     })
 }
 
@@ -470,31 +473,65 @@ impl Pass<'_> {
     }
 }
 
-// Not known before checking: whether a `+` or `*` on a local or a call is
-// Array's, so a unit that finds one without its def is parsed again with it.
-// Not known before checking either: whether a body that never runs passes it,
-// so a failed check is repeated without such bodies.
+// Not skipping defs nothing reaches at first: a program that checks with every
+// body is compiled whole. Only when that fails are those bodies left out, and
+// their errors reported as warnings.
 fn check_program(program: &mut Program) -> Result<Analysis, Failure> {
     // Not per check: the env depends on the manifest and signatures, which
     // re-parsing a unit does not change.
     let (env, env_hash) = timing::stage("env", || load_env(program))?;
-    let mut errors = Vec::new();
+    let mut all = Vec::new();
+    if let Some(analysis) = check_passes(program, &env, env_hash, &mut all)? {
+        return Ok(analysis);
+    }
+    if unreached(program, &Default::default()).is_empty() {
+        return Err(report(&all).err().unwrap_or(Failure::Compile));
+    }
+    program.only_reached = Some(Default::default());
+    let mut remaining = Vec::new();
+    let analysis = check_passes(program, &env, env_hash, &mut remaining)?;
+    let called = program.only_reached.take().unwrap_or_default();
+    let unreached = unreached(program, &called.into_inner());
+    // Not the errors an earlier pass left behind when a later one succeeded.
+    if analysis.is_some() {
+        remaining.clear();
+    }
+    let units: Vec<_> = program.units.iter().map(|s| &s.unit).collect();
+    let reported = report(&reach::demote(&units, &unreached, all, remaining));
+    match analysis {
+        Some(analysis) => reported.map(|()| analysis),
+        None => Err(reported.err().unwrap_or(Failure::Compile)),
+    }
+}
+
+fn unreached(program: &Program, called: &FxHashSet<Vec<u8>>) -> Vec<reach::Unreached> {
+    let units: Vec<_> = program.units.iter().map(|s| &s.unit).collect();
+    reach::reach(&units, called).unreached
+}
+
+// Not known before checking: whether a `+` or `*` on a local or a call is
+// Array's, so a unit that finds one without its def is parsed again with it.
+// Not known before checking either: whether a body that never runs passes it,
+// so a failed check is repeated without such bodies.
+fn check_passes(
+    program: &mut Program,
+    env: &types::Env,
+    env_hash: cache::Key,
+    errors: &mut Vec<Diagnostic>,
+) -> Result<Option<Analysis>, Failure> {
     // Not narrowing ivars at first: a narrowed read has the narrower type,
     // which can fail code that checks with the declared one.
-    match check_settled(program, &env, env_hash, Pass::Declared, &mut errors) {
-        Ok(analysis) if lowers(program, &analysis) => return Ok(analysis),
+    match check_settled(program, env, env_hash, Pass::Declared, errors) {
+        Ok(analysis) if lowers(program, &analysis) => return Ok(Some(analysis)),
         Ok(_) | Err(Failure::Compile) => {}
         Err(failure) => return Err(failure),
     }
-    match check_settled(program, &env, env_hash, Pass::NarrowIvars, &mut errors) {
+    match check_settled(program, env, env_hash, Pass::NarrowIvars, errors) {
         Err(Failure::Compile) => {}
-        result => return result,
+        result => return result.map(Some),
     }
     // Not before narrowing ivars: this pass adds run-time tests.
-    match recheck_stale(program, &env, env_hash)? {
-        Some(analysis) => Ok(analysis),
-        None => Err(report(&errors).err().unwrap_or(Failure::Compile)),
-    }
+    recheck_stale(program, env, env_hash)
 }
 
 // Not every stale narrow relied on: a read that checks with its declared type
@@ -606,6 +643,18 @@ fn wants_array_ops(program: &Program) -> bool {
         .any(|s| !s.arrayed && s.unit.wants_array_ops.get())
 }
 
+// Not only the names the source spells: a def the checker resolves a call to
+// runs too, so its name is kept and the program checked again.
+fn reaches_more(program: &Program, checking: &[check::Checking<'_, '_>]) -> bool {
+    let Some(called) = &program.only_reached else {
+        return false;
+    };
+    let mut called = called.borrow_mut();
+    let before = called.len();
+    called.extend(checking.iter().flat_map(|c| c.missed()));
+    called.len() > before
+}
+
 fn check_once(
     program: &Program,
     env: &types::Env,
@@ -642,12 +691,20 @@ fn check_once(
             _ => report(diags),
         }
     };
+    // Not the same set for every check: a unit parsed again holds more.
+    let live = program.only_reached.as_ref().map(|called| {
+        let units: Vec<_> = program.units.iter().map(|s| &s.unit).collect();
+        Rc::new(reach::reach(&units, &called.borrow()).names)
+    });
     let mut diags = Vec::new();
     let collected = timing::stage("collect", || {
         let mut collected = Vec::with_capacity(program.units.len());
         for (i, s) in program.units.iter().enumerate() {
             match check::collect(&s.unit, env, pass.typing(i)) {
-                Ok(c) => collected.push(c),
+                Ok(c) => collected.push(match &live {
+                    Some(live) => c.only(Rc::clone(live)),
+                    None => c,
+                }),
                 Err(d) => diags.extend(d),
             }
         }
@@ -676,9 +733,17 @@ fn check_once(
     if wants_array_ops(program) {
         return Err(Failure::Compile);
     }
+    if reaches_more(program, &checking) {
+        *again = true;
+        return Err(Failure::Compile);
+    }
     report_last(&diags)?;
     let instantiated = timing::stage("instantiate", || check::instantiate(&mut checking));
     if wants_array_ops(program) {
+        return Err(Failure::Compile);
+    }
+    if reaches_more(program, &checking) {
+        *again = true;
         return Err(Failure::Compile);
     }
     report_last(&instantiated.err().unwrap_or_default())?;
@@ -904,6 +969,13 @@ fn unit_key(
         h.str(&f.file).u64(u64::from(f.line)).str(&f.label);
     }
     h.bytes(source.unit.source());
+    // Not implied by the source: other units decide which names are reached.
+    let mut stubs: Vec<_> = checked.shared.stubs.iter().map(|n| n.start).collect();
+    stubs.sort_unstable();
+    h.u64(stubs.len() as u64);
+    for start in stubs {
+        h.u64(u64::from(start));
+    }
     let reads = rechecked(checked);
     h.u64(reads.len() as u64);
     for node in reads {

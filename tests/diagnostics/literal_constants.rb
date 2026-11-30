@@ -29,3 +29,6 @@ end
 def unassigned
   MISSING
 end
+
+# Names the defs above, so their errors stay errors.
+[:calls, :class_call, :size, :unassigned].size

@@ -52,3 +52,6 @@ class LogicOsc
     0
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:and_expr, :if_and, :local, :local_or, :or_return, :ternary_and, :while_and, :written].size

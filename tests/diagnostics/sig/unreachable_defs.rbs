@@ -1,0 +1,6 @@
+class Ud
+  def used: (Integer) -> Integer
+  def named: (Integer) -> Integer
+  def never: (Integer) -> Integer
+  def self.never_either: () -> Integer
+end

@@ -432,3 +432,6 @@ class LoopTag
     @tag = "t"
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:after, :after_inner_loop, :after_until, :attribute, :attribute_written, :block_called, :broken, :called_in_block, :called_in_condition, :called_later, :compared, :exited, :loop_in_block, :nested, :or_written_later, :predicate, :proc_called, :quiet_inner, :quiet_then_calling_inner, :read_after_inner, :retested, :symbol_passed, :target_later, :trailing, :trailing_predicate, :written_later, :yielded].size

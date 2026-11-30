@@ -22,3 +22,6 @@ maybe = [1, nil] #: Array[Integer?]
 maybe.each(&:to_s)
 one = ->(x) { x } #: ^(Integer) -> Integer
 { a: 1 }.each(&one)
+
+# Names the defs above, so their errors stay errors.
+[:ints_only, :undeclared_block].size

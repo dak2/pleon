@@ -1,2 +1,2 @@
-tests/diagnostics/singleton_body.rb:13:3: error: `self.other` has no RBS declaration; declare `def self.other` in `Conf` in an RBS file
 tests/diagnostics/singleton_body.rb:3:12: error: `bump` is called before `@level` is assigned on every path
+tests/diagnostics/singleton_body.rb:13:3: error: `self.other` has no RBS declaration; declare `def self.other` in `Conf` in an RBS file

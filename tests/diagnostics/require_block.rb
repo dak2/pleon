@@ -17,3 +17,6 @@ class Runner
     twice { puts 1 }
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:early, :go, :nested].size

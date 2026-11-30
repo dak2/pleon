@@ -26,3 +26,6 @@ end
 
 g = Fiber.new { 2 }
 h = Fiber.new
+
+# Names the defs above, so their errors stay errors.
+[:bad_args, :bad_method, :bad_value, :bad_yield, :two].size

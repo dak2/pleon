@@ -10,3 +10,6 @@ class Pair
     @a
   end
 end
+
+# Names the defs above, so their errors stay errors.
+[:sum].size

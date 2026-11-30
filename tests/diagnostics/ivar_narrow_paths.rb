@@ -224,3 +224,6 @@ class PathOsc < PathBase
 end
 
 $osc = PathOsc.new
+
+# Names the defs above, so their errors stay errors.
+[:aliased, :begin_while, :elsif_branch, :ensured, :fiber_resume, :fiber_yield, :global, :hit, :interface, :keyword_order, :merged, :method_object, :multiple, :proc_call, :proc_index, :proc_paren, :rescued, :retried, :sent, :unless_return, :until_loop, :writer, :yielding].size

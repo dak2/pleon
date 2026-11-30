@@ -114,7 +114,10 @@ impl SourceUnit<'_> {
     pub fn error_offset(&self, at: u32, message: impl Into<String>) -> Diagnostic {
         let lines = self.lines.get_or_init(|| LineIndex::new(self.source));
         let (line, column) = line_column(self.source, lines, at);
-        Diagnostic::error(&self.path, line, column, message)
+        Diagnostic {
+            offset: Some(at),
+            ..Diagnostic::error(&self.path, line, column, message)
+        }
     }
 
     pub fn skipped_notes(&self) -> Vec<Diagnostic> {
@@ -2822,9 +2825,7 @@ mod tests {
                 let sig = std::path::Path::new("tests/diagnostics/sig");
                 let (env, diags) = crate::types::load_sig_dir(sig).unwrap();
                 assert!(diags.is_empty(), "{diags:?}");
-                crate::check::check_unit_with_core(&unit, &env)
-                    .err()
-                    .unwrap_or_default()
+                crate::check::diagnose_with_core(&unit, &env)
             }
             Err(diags) => diags,
         };

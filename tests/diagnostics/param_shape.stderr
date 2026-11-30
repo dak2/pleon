@@ -3,5 +3,5 @@ tests/diagnostics/param_shape.rb:5:1: error: `kw_missing` declares keyword `k:` 
 tests/diagnostics/param_shape.rb:9:1: error: `kw_extra` defines keyword `k:`, which is not declared at tests/diagnostics/sig/params.rbs:5:3
 tests/diagnostics/param_shape.rb:13:1: error: keyword `k:` of `kw_required` is required as declared at tests/diagnostics/sig/params.rbs:6:3, but has a default here
 tests/diagnostics/param_shape.rb:17:1: error: keyword `k:` of `kw_optional` is optional as declared at tests/diagnostics/sig/params.rbs:7:3, but has no default here
-tests/diagnostics/param_shape.rb:25:1: error: parameter `a` of `opt` is required as declared at tests/diagnostics/sig/params.rbs:2:3, but has a default here
 tests/diagnostics/param_shape.rb:21:21: error: the default of `a` must be Integer as declared at tests/diagnostics/sig/params.rbs:8:3, got String
+tests/diagnostics/param_shape.rb:25:1: error: parameter `a` of `opt` is required as declared at tests/diagnostics/sig/params.rbs:2:3, but has a default here
