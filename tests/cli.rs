@@ -497,6 +497,172 @@ fn a_cached_unit_is_rebuilt_when_a_def_stops_being_compiled_out() {
 }
 
 #[test]
+fn a_programs_own_complex_replaces_the_core_one() {
+    let rb = "class Complex\ndef initialize(n)\n@n = n\nend\nattr_reader :n\nend\n\
+              puts Complex.new(1).n\nputs ::Complex.new(2).n\n";
+    let sig = "class Complex\n@n: Integer\ndef initialize: (Integer) -> void\n\
+               attr_reader n: Integer\nend\n";
+    assert_runs(
+        "complex-own",
+        &[("t.rb", rb), ("sig/t.rbs", sig)],
+        "1\n2\n",
+        "",
+    );
+    assert_eq!(
+        pleon_in_dir(
+            "complex-own-rb",
+            "class Complex\nend\n",
+            "",
+            &["check", "t.rb"]
+        ),
+        (
+            Some(1),
+            "t.rb:1:1: error: `Complex` has no RBS declaration; \
+             declare `class Complex` in an RBS file\n"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn a_signature_declaring_complex_leaves_the_core_one_out() {
+    let (status, stderr) = pleon_in_dir(
+        "complex-own-sig",
+        "p Complex.polar(1.0, 0.0)\n",
+        "class Complex\nend\n",
+        &["check", "t.rb"],
+    );
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(!stderr.contains("declared"), "{stderr}");
+}
+
+#[test]
+fn files_naming_complex_share_one_definition() {
+    assert_runs(
+        "complex-files",
+        &[
+            (
+                "t.rb",
+                "require_relative \"a\"\nrequire_relative \"c\"\n\
+                 puts((from_a + from_c).real)\n",
+            ),
+            (
+                "a.rb",
+                "puts Complex.polar(2.0, 0.0).real\n\
+                 def from_a\nComplex.polar(1.0, 0.0)\nend\n",
+            ),
+            ("c.rb", "def from_c\nComplex.polar(3.0, 0.0)\nend\n"),
+            (
+                "sig/t.rbs",
+                "class Object\ndef from_a: () -> Complex\n\
+                 def from_c: () -> Complex\nend\n",
+            ),
+        ],
+        "2.0\n4.0\n",
+        "",
+    );
+    assert_runs(
+        "complex-later-file",
+        &[
+            (
+                "t.rb",
+                "require_relative \"a\"\nrequire_relative \"c\"\n\
+                 puts Complex.polar(1.0, 0.0).real\n",
+            ),
+            ("a.rb", "puts 1\n"),
+            ("c.rb", "puts Complex.polar(3.0, 0.0).real\n"),
+        ],
+        "1\n3.0\n1.0\n",
+        "",
+    );
+}
+
+#[test]
+fn a_top_level_complex_path_names_the_core_class() {
+    assert_runs(
+        "complex-path",
+        &[("t.rb", "puts ::Complex.polar(2.0, 0.0).real\n")],
+        "2.0\n",
+        "",
+    );
+}
+
+#[test]
+fn core_complex_methods_do_not_wait_for_same_named_program_methods() {
+    let rb = "z = Complex.polar(1.0, 0.0)\nputs z.to_s\nputs z.abs\n\
+              class V\ndef abs\n1\nend\ndef to_s\n\"v\"\nend\nend\nputs V.new.abs\n";
+    let sig = "class V\ndef abs: () -> Integer\ndef to_s: () -> String\nend\n";
+    assert_runs(
+        "complex-order",
+        &[("t.rb", rb), ("sig/t.rbs", sig)],
+        "1.0+0.0i\n1.0\n1\n",
+        "",
+    );
+}
+
+#[test]
+fn an_integer_complex_magnitude_on_an_axis_raises() {
+    for (name, call) in [
+        ("complex-int-axis", "Complex.polar(1, 0.0)"),
+        ("complex-int-zero", "Complex.polar(0, 1.0)"),
+    ] {
+        let (status, stderr) = pleon_in_dir(name, &format!("p {call}\n"), "", &["run", "t.rb"]);
+        assert_eq!(status, Some(1), "{stderr}");
+        assert!(
+            stderr.contains(
+                "Complex.polar of an Integer magnitude on an axis is not supported yet \
+                 (NotImplementedError)"
+            ),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn core_complex_polar_tests_its_magnitude_type_once_and_builds_one_object() {
+    let mir = complex_mir();
+    let polar = function_body(&mir, "_PLEONComplex.S.polar");
+    assert_eq!(polar.matches("= is.int v1\n").count(), 1, "{polar}");
+    assert_eq!(polar.matches("call f2(").count(), 1, "{polar}");
+}
+
+#[test]
+fn core_complex_to_s_finds_a_non_finite_part_without_comparing_strings() {
+    let mir = complex_mir();
+    let to_s = function_body(&mir, "_PLEONComplex.I.to_s");
+    assert!(!to_s.contains("str_eq"), "{to_s}");
+}
+
+fn complex_mir() -> String {
+    let out = pleon()
+        .args(["build", "tests/programs/complex_polar.rb", "--emit", "mir"])
+        .args(["-o", "/dev/stdout"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    text(&out.stdout)
+}
+
+fn function_body<'a>(mir: &'a str, name: &str) -> &'a str {
+    let body = mir.split_once(&format!("fn {name} {{")).expect(name).1;
+    body.split("\n}").next().unwrap()
+}
+
+#[test]
+fn complex_in_a_tuple_is_not_inspected_by_default() {
+    for (name, print) in [
+        ("complex-p-two", "p z, z"),
+        ("complex-p-tuple", "p [z, 1]"),
+        ("complex-tuple-inspect", "puts [z, 1].inspect"),
+    ] {
+        let src = format!("z = Complex.polar(1.0, 0.5)\n{print}\n");
+        let (status, stderr) = pleon_in_dir(name, &src, "", &["check", "t.rb"]);
+        assert_eq!(status, Some(1), "{print}: {stderr}");
+        assert!(stderr.contains("is not supported yet"), "{print}: {stderr}");
+    }
+}
+
+#[test]
 fn diagnostics() {
     let exe = std::env::temp_dir().join(format!("pleon-diag-{}", std::process::id()));
     for rb in files("tests/diagnostics", "rb") {

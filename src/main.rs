@@ -432,8 +432,11 @@ fn load_env(program: &Program) -> Result<(types::Env, cache::Key), Failure> {
             .map_or(path.as_str(), |p| p.to_str().unwrap_or(path));
         h.str(path).str(text);
     }
-    let (env, diags) = types::load_env(&sources);
+    let units = || program.units.iter().map(|s| &s.unit);
+    let uses_complex = units().any(front::names_complex) && !units().any(front::defines_complex);
+    let (env, diags) = types::load_env_for(&sources, uses_complex);
     report(&diags)?;
+    h.u64(u64::from(env.core_complex));
     Ok((env, h.finish()))
 }
 
@@ -480,6 +483,11 @@ fn check_program(program: &mut Program) -> Result<Analysis, Failure> {
     // Not per check: the env depends on the manifest and signatures, which
     // re-parsing a unit does not change.
     let (env, env_hash) = timing::stage("env", || load_env(program))?;
+    // Not in every unit naming it: the class is defined once, before any runs.
+    if env.core_complex {
+        let first = &mut program.units[0].unit;
+        *first = front::with_complex(first).map_err(rejected)?;
+    }
     let mut all = Vec::new();
     if let Some(analysis) = check_passes(program, &env, env_hash, &mut all)? {
         return Ok(analysis);

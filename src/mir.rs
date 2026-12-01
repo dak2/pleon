@@ -16294,7 +16294,10 @@ pub mod tests {
     fn lowering_matches_snapshots() {
         use crate::{check, expect, types};
         expect::assert_no_orphans("tests/programs", "mir");
-        let (env, diags) = types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        let sigs = types::read_sig_dir(Path::new("tests/programs/sig")).unwrap();
+        let (env, diags) = types::load_env(&sigs);
+        assert!(diags.is_empty(), "{diags:?}");
+        let (complex_env, diags) = types::load_env_for(&sigs, true);
         assert!(diags.is_empty(), "{diags:?}");
         let failures: Vec<_> = expect::files("tests/programs", "rb")
             .iter()
@@ -16307,10 +16310,17 @@ pub mod tests {
                 if !front::requires(&unit).is_empty() {
                     return None;
                 }
-                let mut checked = check::check_unit_with_core(&unit, &env);
+                let env = match front::names_complex(&unit) && !front::defines_complex(&unit) {
+                    true => {
+                        unit = front::with_complex(&unit).unwrap();
+                        &complex_env
+                    }
+                    false => &env,
+                };
+                let mut checked = check::check_unit_with_core(&unit, env);
                 if unit.wants_array_ops.get() {
                     unit = front::with_array_ops(&unit).unwrap();
-                    checked = check::check_unit_with_core(&unit, &env);
+                    checked = check::check_unit_with_core(&unit, env);
                 }
                 let checked = checked.unwrap_or_else(|d| panic!("{path}: {d:?}"));
                 let origin = Origin::main(&path);

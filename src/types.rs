@@ -312,6 +312,7 @@ pub struct Env {
     pub classes: Vec<ClassDecl>,
     pub class_index: FxHashMap<String, ClassId>,
     pub preorder: Vec<ClassId>,
+    pub core_complex: bool,
     pub vtables: Vec<Vtable>,
     vtable_slots: FxHashMap<ClassId, FxHashMap<Rc<str>, u32>>,
     // The names of generic methods' type parameters, by `TyVarId`.
@@ -697,6 +698,7 @@ fn collect_rbs(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 }
 
 const PRELUDE_RBS: &str = include_str!("core/prelude.rbs");
+const COMPLEX_RBS: &str = include_str!("core/complex.rbs");
 
 // Not resolved where it is used: an alias names one type for the whole
 // program, so each is resolved once, in rounds while one names another.
@@ -862,11 +864,16 @@ fn report_stalled_aliases(
 }
 
 pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
+    load_env_for(sources, false)
+}
+
+pub fn load_env_for(sources: &[(String, String)], uses_complex: bool) -> (Env, Vec<Diagnostic>) {
     let mut env = Env::default();
     let mut diags = Vec::new();
     let prelude = ("<prelude>".to_string(), PRELUDE_RBS.to_string());
-    let mut parsed = Vec::with_capacity(sources.len() + 1);
-    for (path, src) in sources.iter().chain([&prelude]) {
+    let complex = ("<complex>".to_string(), COMPLEX_RBS.to_string());
+    let mut parsed = Vec::with_capacity(sources.len() + 2);
+    for (path, src) in sources.iter().chain([&prelude, &complex]) {
         let path: Rc<str> = Rc::from(path.as_str());
         match ruby_rbs::node::parse(src) {
             Ok(sig) => {
@@ -876,6 +883,13 @@ pub fn load_env(sources: &[(String, String)]) -> (Env, Vec<Diagnostic>) {
             // Not at the error's position: the binding returns only the message.
             Err(msg) => diags.push(Diagnostic::error_at(&path, src, 0, msg)),
         }
+    }
+    env.core_complex = uses_complex
+        && !(parsed.iter())
+            .filter(|p| !std::ptr::eq(p.1, &complex.1))
+            .any(|p| declares_complex(&p.2));
+    if !env.core_complex {
+        parsed.retain(|p| !std::ptr::eq(p.1, &complex.1));
     }
     // Not one pass: a signature may name a class declared later or in another file.
     for pass in [Pass::Names, Pass::Members] {
@@ -2117,6 +2131,20 @@ fn written_name(name: &TypeNameNode<'_>) -> (bool, String) {
     }
     out.push_str(name.name().as_str());
     (ns.absolute(), out)
+}
+
+fn declares_complex(sig: &ruby_rbs::node::SignatureNode<'_>) -> bool {
+    sig.declarations().iter().any(|decl| {
+        let name = match &decl {
+            RbsNode::Class(c) => c.name(),
+            RbsNode::Module(m) => m.name(),
+            RbsNode::ClassAlias(a) => a.new_name(),
+            RbsNode::ModuleAlias(a) => a.new_name(),
+            RbsNode::Constant(k) => k.name(),
+            _ => return false,
+        };
+        written_name(&name).1 == "Complex"
+    })
 }
 
 fn type_name(env: &Env, ns: &[Rc<str>], name: &TypeNameNode<'_>) -> String {
