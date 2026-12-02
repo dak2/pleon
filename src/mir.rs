@@ -9087,11 +9087,37 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let val = self.value(Repr::Raw, |dst| Inst::ConstFn { dst, func });
         let offset = CLOSURE_FN;
         self.push(Inst::ClosureSet { obj, offset, val });
+        if info.target.is_some() {
+            self.mark_method(obj);
+        }
         for (k, &val) in slots.iter().enumerate() {
             let offset = CLOSURE_SLOTS + 8 * k as u32;
             self.push(Inst::ClosureSet { obj, offset, val });
         }
         obj
+    }
+
+    // Not a runtime call: the flag is one header bit, set before anything
+    // else can see the object.
+    fn mark_method(&mut self, obj: Value) {
+        let header = self.value(Repr::I64, |dst| Inst::IvarGet {
+            dst,
+            obj,
+            offset: 0,
+        });
+        let bit = i64::from(pleon_abi::FLAG_METHOD) << 32;
+        let bit = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: bit });
+        let val = self.value(Repr::I64, |dst| Inst::IBit {
+            dst,
+            op: BitOp::Or,
+            a: header,
+            b: bit,
+        });
+        self.push(Inst::IvarSet {
+            obj,
+            offset: 0,
+            val,
+        });
     }
 
     fn range_object(&mut self, parts: RangeParts) -> Value {
@@ -9991,11 +10017,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     // Not boxed twice: a value that is already a slot's word stays as it is.
     // Not a Tagged operand: the hash runtime takes every non-object key as a
-    // word, and `KEY_INTEGER` tells it to read the tag.
+    // word, and the hash's key kind tells it how to read it.
     fn key_word(&mut self, v: Value, ty: &Ty) -> Value {
         let v = self.slot_word(v, ty);
         match self.f.repr(v) {
-            Repr::Tagged if *ty == Ty::Int => self.int_word(v),
+            Repr::Tagged => self.int_word(v),
             _ => v,
         }
     }
