@@ -4333,8 +4333,7 @@ fn strongly_connected(edges: &[SmallVec<[u32; 2]>]) -> Vec<u32> {
 // Not per-node dominator sets: those take quadratic memory, and every
 // overflow-checked op adds a node.
 struct Dominators {
-    enter: Vec<u32>,
-    exit: Vec<u32>,
+    span: Vec<(u32, u32)>,
     idom: Vec<u32>,
 }
 
@@ -4381,10 +4380,9 @@ impl Dominators {
             n,
             order[1..].iter().map(|&node| (idom[node as usize], node)),
         );
-        let mut enter = vec![Self::UNREACHED; n];
-        let mut exit = vec![Self::UNREACHED; n];
+        let mut span = vec![(Self::UNREACHED, 0); n];
         let mut clock = 0;
-        enter[0] = clock;
+        span[0].0 = clock;
         let mut stack = vec![(0, 0)];
         while let Some((node, next)) = stack.last_mut() {
             let node = *node;
@@ -4392,16 +4390,16 @@ impl Dominators {
                 Some(&child) => {
                     *next += 1;
                     clock += 1;
-                    enter[child as usize] = clock;
+                    span[child as usize].0 = clock;
                     stack.push((child, 0));
                 }
                 None => {
-                    exit[node as usize] = clock;
+                    span[node as usize].1 = clock;
                     stack.pop();
                 }
             }
         }
-        Dominators { enter, exit, idom }
+        Dominators { span, idom }
     }
 
     fn intersect(idom: &[u32], rank: &[u32], mut a: u32, mut b: u32) -> u32 {
@@ -4417,14 +4415,19 @@ impl Dominators {
     }
 
     fn reachable(&self, node: u32) -> bool {
-        self.enter[node as usize] != Self::UNREACHED
+        self.span[node as usize].0 != Self::UNREACHED
     }
 
+    fn enter(&self, node: u32) -> u32 {
+        self.span[node as usize].0
+    }
+
+    // Not a sentinel span alone: an unreachable `b` would sit inside every `a`.
+    #[inline]
     fn dominates(&self, a: u32, b: u32) -> bool {
-        self.reachable(a)
-            && self.reachable(b)
-            && self.enter[a as usize] <= self.enter[b as usize]
-            && self.exit[b as usize] <= self.exit[a as usize]
+        let (ea, xa) = self.span[a as usize];
+        let (eb, xb) = self.span[b as usize];
+        ea <= eb && xb <= xa && eb != Self::UNREACHED
     }
 }
 
