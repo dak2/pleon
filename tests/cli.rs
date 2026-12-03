@@ -269,6 +269,24 @@ fn deep_recursion_reports_stack_level_too_deep() {
     }
 }
 
+// Not a snapshot: CRuby also shows `Array#[]=` and `Method#call` frames
+// above the caller's line.
+#[test]
+fn a_raise_in_an_array_set_method_object_starts_at_the_caller() {
+    let src = "class M\n  def initialize\n    @ram = [0, 0]\n  end\n\n  def run(i)\n    \
+        poke = @ram.method(:[]=)\n    poke.call(i, 1)\n  end\nend\n\nM.new.run(-9)\n";
+    let sig = "class M\n  @ram: Array[Integer]\n  def initialize: () -> void\n  \
+        def run: (Integer i) -> void\nend\n";
+    let (status, stderr) = pleon_in_dir("poke-trace", src, sig, &["run", "t.rb"]);
+    let want = "t.rb:8:in 'M#run': index -9 too small for array; minimum: -2 (IndexError)\n\
+        \tfrom t.rb:12:in '<main>'\n";
+    assert_eq!((status, stderr.as_str()), (Some(1), want));
+    let big = src.replace("run(-9)", "run(2**70)");
+    let (status, stderr) = pleon_in_dir("poke-trace-big", &big, sig, &["run", "t.rb"]);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(stderr.starts_with("t.rb:8:in 'M#run': "), "{stderr}");
+}
+
 fn write_files(dir: &Path, files: &[(&str, &str)]) {
     std::fs::create_dir_all(dir.join("sig")).unwrap();
     for (name, src) in files {

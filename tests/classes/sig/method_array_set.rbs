@@ -1,0 +1,9 @@
+class Mem
+  @ram: Array[Integer?]
+  @flags: Array[bool?]
+  def initialize: () -> void
+  def run: () -> void
+  def gen: [T] (Array[T] a, T v) -> Array[T]
+  def put: (Integer addr, Integer? data) -> Integer
+  def store: ((^(Integer, Integer?) -> void)? poke) -> void
+end

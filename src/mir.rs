@@ -865,6 +865,10 @@ impl RuntimeFn {
         matches!(self, RuntimeFn::ArraySlot | RuntimeFn::ArrayGrow)
     }
 
+    pub fn cold_preserving(self) -> bool {
+        self.returns_slot() || self == RuntimeFn::IntToLong
+    }
+
     pub fn returns_nonnull(self) -> bool {
         matches!(
             self,
@@ -4990,6 +4994,7 @@ fn lower_method_fn(
     let mut cx = Lower::new(table, unit, scope.clone(), f);
     // Not a frame of its own: a backtrace goes from the method to the caller.
     cx.called_from = Some(Arc::from([]));
+    cx.thunk = true;
     let obj = cx.f.param(Repr::Ptr);
     cx.f.closure_bytes = Some(CLOSURE_SLOTS + 8 * u32::from(info.uses_self));
     let mut operands = Args::new();
@@ -5000,7 +5005,15 @@ fn lower_method_fn(
     for ty in &info.sig.params {
         operands.extend(cx.f.typed_param(ty));
     }
-    let v = cx.dispatch(&info.sig.ret, target.method, target.slot, &operands);
+    let v = if target.method == MethodId::ARRAY_SET {
+        let ops = cx.raw_indices(target.method, 0, &operands);
+        let elem = &info.sig.params[1];
+        let slot = cx.slot_word(ops[2], elem);
+        cx.array_store(ops[0], ops[1], slot, elem.has_nil());
+        info.sig.ret.value_repr().map(|_| ops[2])
+    } else {
+        cx.dispatch(&info.sig.ret, target.method, target.slot, &operands)
+    };
     cx.finish(v);
     cx.f
 }
@@ -5742,6 +5755,7 @@ struct Lower<'a, 'pr> {
     raises: FxHashMap<(RuntimeFn, SiteId), BlockId>,
     last_site: Option<(BlockId, SiteId)>,
     called_from: Option<Arc<[SiteFrame]>>,
+    thunk: bool,
     core_call: Option<Arc<str>>,
     closure_block: Option<ClosureBlock<'pr>>,
     index: FxHashMap<Box<[u8]>, usize>,
@@ -5823,6 +5837,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             raises: FxHashMap::default(),
             last_site: None,
             called_from: None,
+            thunk: false,
             core_call: None,
             closure_block: None,
             index: FxHashMap::default(),
@@ -6867,6 +6882,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     fn raise_site(&mut self, note: Option<Box<str>>) -> SiteId {
         let line = self.src.line(self.at.offset);
         let note = note.filter(|_| line < self.src.prelude);
+        // Not the scope's frames in a thunk: it is no line of the program.
+        if self.thunk {
+            return self.intern(Site {
+                frames: Box::default(),
+                note,
+            });
+        }
         let mut frames: Vec<SiteFrame> = (self.at.labels.names().into_iter())
             .map(|label| SiteFrame {
                 file: Arc::clone(&self.src.file),

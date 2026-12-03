@@ -1638,7 +1638,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             }
             self.add_value_attr(f, AttributeLoc::Return, "align", ALLOC_ALIGN);
         }
-        let f = if rf.returns_slot() {
+        let f = if rf.cold_preserving() {
             self.preserving(f)
         } else {
             f
