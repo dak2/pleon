@@ -1596,6 +1596,12 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if rf.effects() == Effects::BufWrite {
             self.add_value_attr(f, AttributeLoc::Param(0), "captures", 0);
         }
+        // Not `memory` or `nofree`: it writes through both and may realloc.
+        if rf == RuntimeFn::ArraySplice {
+            for i in [0, 3] {
+                self.add_value_attr(f, AttributeLoc::Param(i), "captures", 0);
+            }
+        }
         if rf.returns_array() {
             self.add_value_attr(f, AttributeLoc::Return, "nonnull", 0);
             self.add_value_attr(f, AttributeLoc::Return, "align", 8);
@@ -2122,7 +2128,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let blocks = &self.f.blocks;
         let mut prefix = vec![false; blocks.len()];
         for &i in order {
-            prefix[i as usize] = blocks[i as usize].insts.iter().all(Inst::frame_free);
+            prefix[i as usize] = blocks[i as usize].insts.iter().all(|inst| {
+                // Not `frame_free`: a fixnum box is only a tag, and a runtime
+                // call that neither collects nor raises needs no roots or frame.
+                inst.frame_free()
+                    || matches!(inst, Inst::Box { dst, .. } if self.f.fixnums.contains(dst))
+                    || matches!(inst, Inst::CallRuntime { func, .. }
+                        if !func.may_collect() && !func.may_raise() && !func.exits())
+            });
         }
         let mut changed = true;
         while changed {
@@ -2740,6 +2753,28 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.get(*len)?;
                 let store = self.b().build_store(at, v).map_err(err)?;
                 self.tag(Some(store), self.unit.tbaa.len)?;
+            }
+            Inst::ArrayCopy { arr, at, src, len } => {
+                let i64t = self.unit.ctx.i64_type();
+                let dst = self.slot_at(*arr, self.int(*at)?)?;
+                let src = {
+                    let s = self.get(*src)?.into_pointer_value();
+                    self.data_ptr(s)?
+                };
+                let bytes = self
+                    .b()
+                    .build_int_mul(
+                        self.int(*len)?,
+                        i64t.const_int(size_of::<i64>() as u64, false),
+                        "",
+                    )
+                    .map_err(err)?;
+                let align = align_of::<i64>() as u32;
+                let call = self
+                    .b()
+                    .build_memmove(dst, align, src, align, bytes)
+                    .map_err(err)?;
+                self.tag_slot(call.as_instruction())?;
             }
             Inst::ArrayFetch {
                 dst,

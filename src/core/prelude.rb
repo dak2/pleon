@@ -167,7 +167,13 @@ def __array_splice(a, start, len, b)
     return b
   end
   stop = start + len
-  stop = n if stop > n
+  if stop > n
+    stop = n
+  elsif m == len
+    # Not one shared call: this copy sees the call-site constant `len` as `m`.
+    a.__splice(start, stop, b)
+    return b
+  end
   a.__splice(start, stop, b)
   b
 end
