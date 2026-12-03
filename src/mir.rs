@@ -607,6 +607,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrBufPushStr
                 | RuntimeFn::ArrayGrow
                 | RuntimeFn::ArraySlot
+                | RuntimeFn::ArraySplice
                 | RuntimeFn::HoleError
                 | RuntimeFn::ArrayShift
                 | RuntimeFn::ArrayEq
@@ -1526,6 +1527,14 @@ pub enum Inst {
         val: Value,
         data: Option<Value>,
     },
+    // Not a call: a constant `len` lets LLVM expand the move inline. Not
+    // `copy_nonoverlapping`: `a[0, a.size] = a` is its own source.
+    ArrayCopy {
+        arr: Value,
+        at: Value,
+        src: Value,
+        len: Value,
+    },
     // Not `ArraySet`: the slot comes from the runtime, not from an index.
     SlotSet {
         slot: Value,
@@ -1757,6 +1766,12 @@ macro_rules! operands {
                 $f(val);
                 $f(index);
             }
+            Inst::ArrayCopy { arr, at, src, len } => {
+                $f(arr);
+                $f(at);
+                $f(src);
+                $f(len);
+            }
             Inst::Select { cond, a, b, .. } => {
                 $f(cond);
                 $f(a);
@@ -1926,6 +1941,7 @@ impl Inst {
                 | Inst::ArraySet { .. }
                 | Inst::ArrayData { .. }
                 | Inst::DataSet { .. }
+                | Inst::ArrayCopy { .. }
                 | Inst::SlotSet { .. }
                 | Inst::ArraySetLen { .. }
                 | Inst::HashLen { .. }
@@ -2018,6 +2034,7 @@ impl Inst {
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
             | Inst::DataSet { .. }
+            | Inst::ArrayCopy { .. }
             | Inst::SlotSet { .. }
             | Inst::GvarSet { .. }
             | Inst::ArraySetLen { .. }
@@ -2119,6 +2136,7 @@ impl Inst {
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
             | Inst::DataSet { .. }
+            | Inst::ArrayCopy { .. }
             | Inst::SlotSet { .. }
             | Inst::GvarSet { .. }
             | Inst::ArraySetLen { .. }
@@ -2789,6 +2807,12 @@ impl Function {
                 self.operand(*data, Repr::Raw)?;
                 self.operand(*index, Repr::I64)?;
                 self.element(*val)
+            }
+            Inst::ArrayCopy { arr, at, src, len } => {
+                self.operand(*arr, Repr::Ptr)?;
+                self.operand(*at, Repr::I64)?;
+                self.operand(*src, Repr::Ptr)?;
+                self.operand(*len, Repr::I64)
             }
             Inst::SlotSet { slot, val } => {
                 self.operand(*slot, Repr::Raw)?;
@@ -4341,6 +4365,9 @@ impl fmt::Display for Inst {
             Inst::Select { cond, a, b, .. } => write!(f, "select {cond}, {a}, {b}"),
             Inst::ArrayData { arr, .. } => write!(f, "array.data {arr}"),
             Inst::DataSet { data, index, val } => write!(f, "data.set {data}, {index}, {val}"),
+            Inst::ArrayCopy { arr, at, src, len } => {
+                write!(f, "array.copy {arr}, {at}, {src}, {len}")
+            }
             Inst::IAddOvf { a, b, on_ovf, .. } => write!(f, "iadd.ovf {a}, {b} else {on_ovf}"),
             Inst::ISubOvf { a, b, on_ovf, .. } => write!(f, "isub.ovf {a}, {b} else {on_ovf}"),
             Inst::IMulOvf { a, b, on_ovf, .. } => write!(f, "imul.ovf {a}, {b} else {on_ovf}"),
@@ -11452,11 +11479,47 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(operands[0]);
             }
             MethodId::ARRAY_SPLICE_RAW => {
+                let [arr, start, stop, other] = operands[..] else {
+                    unreachable!("checked Array splice")
+                };
+                // Not `stop - start` as the size: `other.size` is what the
+                // prelude's `m == len` branch fixes, so LLVM sees the constant.
+                let m = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: other });
+                let d = self.value(Repr::I64, |dst| Inst::ISubNsw {
+                    dst,
+                    a: stop,
+                    b: start,
+                });
+                let same = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: m,
+                    b: d,
+                });
+                let (copy, resize) = self.split(same);
+                let done = self.f.new_block();
+                self.cur = copy;
+                self.push(Inst::ArrayCopy {
+                    arr,
+                    at: start,
+                    src: other,
+                    len: m,
+                });
+                self.push(Inst::Jump {
+                    target: done,
+                    args: smallvec![],
+                });
+                self.cur = resize;
                 self.push(Inst::CallRuntime {
                     dst: None,
                     func: RuntimeFn::ArraySplice,
-                    args: smallvec![operands[0], operands[1], operands[2], operands[3]],
+                    args: smallvec![arr, start, stop, other],
                 });
+                self.push(Inst::Jump {
+                    target: done,
+                    args: smallvec![],
+                });
+                self.cur = done;
                 return Some(operands[0]);
             }
             MethodId::ARRAY_TIMES_RAW | MethodId::ARRAY_CAPACITY_RAW => {
@@ -15793,6 +15856,7 @@ fn writes_elements(inst: &Inst) -> bool {
         inst,
         Inst::ArraySet { .. }
             | Inst::DataSet { .. }
+            | Inst::ArrayCopy { .. }
             | Inst::SlotSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArrayInit { .. }
