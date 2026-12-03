@@ -1,0 +1,5 @@
+class Tap
+  def put: (Integer addr, Integer data) -> Integer
+  def add: (^(Integer, Integer) -> void w) -> void
+  def run: () -> void
+end

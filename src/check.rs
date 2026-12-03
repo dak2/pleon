@@ -4713,7 +4713,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                         };
                         self.block_call(site, &block)?
                     }
-                    (None, None) => self.call(node, &name, receiver, explicit_self, &args, used)?,
+                    (None, None) => {
+                        let site = (explicit_self, used, want);
+                        self.call(node, &name, receiver, site, &args)?
+                    }
                 }
             }
         } else if node.as_constant_path_node().is_some() {
@@ -4791,7 +4794,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let receiver = self.read(node, name);
         let op = String::from_utf8_lossy(op);
         let result = match receiver {
-            Some(r) => self.call(node, &op, Some(r), false, &[value], true),
+            Some(r) => self.call(node, &op, Some(r), (false, true, None), &[value]),
             None => None,
         };
         if node.as_instance_variable_operator_write_node().is_some() && self.may_run_user_code(node)
@@ -5181,7 +5184,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         }
         let op = String::from_utf8_lossy(w.binary_operator().as_slice());
-        let result = self.call(node, &op, Some(elem.clone()), false, &[w.value()], true)?;
+        let result = self.call(
+            node,
+            &op,
+            Some(elem.clone()),
+            (false, true, None),
+            &[w.value()],
+        )?;
         if result != elem {
             let msg = format!(
                 "`{op}` gives {}, which the elements of {} cannot hold",
@@ -5305,7 +5314,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             let msg = format!("`.{reader} <<= v` is not supported yet");
             return self.error(node, msg);
         }
-        let result = self.call(node, &op, Some(ty.clone()), false, &[w.value()], true)?;
+        let result = self.call(
+            node,
+            &op,
+            Some(ty.clone()),
+            (false, true, None),
+            &[w.value()],
+        )?;
         if result != ty {
             let msg = format!(
                 "`{op}` gives {}, which `{reader}` cannot hold",
@@ -5845,7 +5860,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(arg, msg);
         }
         if matches!(ty, Ty::Instance(..)) && self.user_decl(Some(&ty), "inspect").is_some() {
-            let got = self.call(node, "inspect", Some(ty.clone()), false, &[], true)?;
+            let got = self.call(node, "inspect", Some(ty.clone()), (false, true, None), &[])?;
             if got != Ty::String {
                 let msg = format!(
                     "`p` needs `inspect` to return String, got {}",
@@ -6454,9 +6469,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         node: &Node<'_>,
         name: &str,
         receiver: Option<Ty>,
-        explicit_self: bool,
+        (explicit_self, used, want): (bool, bool, Option<&Ty>),
         args: &[Node<'_>],
-        used: bool,
     ) -> Option<Ty> {
         // Not a class of its own: `:a | :b` answers what any Symbol does.
         if let (Some(Ty::Symbols(set)), "==" | "!=", [arg]) = (&receiver, name, args)
@@ -6475,7 +6489,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.send(node, name, receiver, args, used);
         }
         if name == "method" && self.user_decl(receiver.as_ref(), name).is_none() {
-            return self.method_object(node, receiver, args);
+            return self.method_object(node, receiver, args, want);
         }
         // Not guarded for an Array: the argument may be nil too, so the lowering
         // tests both sides.
@@ -7241,7 +7255,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 };
                 self.block_call(site, &block)
             }
-            None => self.call(node, def, None, false, &all, used),
+            None => self.call(node, def, None, (false, used, None), &all),
         };
         self.preset.remove(&id);
         // Not the prelude def's name: the program called the Array method.
@@ -7522,6 +7536,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         node: &Node<'_>,
         receiver: Option<Ty>,
         args: &[Node<'_>],
+        want: Option<&Ty>,
     ) -> Option<Ty> {
         let [arg] = args else {
             return self.error(node, "`method` takes the name of a method");
@@ -7533,6 +7548,19 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.expr(arg, true)?;
         let name = String::from_utf8_lossy(sym.unescaped()).into_owned();
         let Some((class, decl)) = self.user_decl(receiver.as_ref(), &name) else {
+            if let (Some(Ty::Array(elem)), "[]=") = (&receiver, &*name)
+                && (elem.has_var() || elem.slot_repr().is_some())
+            {
+                let sig = FnSig {
+                    params: vec![Ty::Int, (**elem).clone()],
+                    ret: (**elem).clone(),
+                };
+                let target = MethodTarget {
+                    method: MethodId::ARRAY_SET,
+                    slot: None,
+                };
+                return Some(self.method_thunk(node, target, true, sig, want));
+            }
             let msg = format!(
                 "`method` can only take a method this program defines yet, and `{name}` is not one"
             );
@@ -7570,22 +7598,39 @@ impl<'a, 'u> Checker<'a, 'u> {
             params: decl.sig.params.clone(),
             ret: decl.sig.ret.clone(),
         };
+        let target = MethodTarget { method, slot };
+        Some(self.method_thunk(node, target, class.is_some(), sig, want))
+    }
+
+    // Not a thunk per site: equal ones differ in nothing the body reads.
+    fn method_thunk(
+        &mut self,
+        node: &Node<'_>,
+        target: MethodTarget,
+        uses_self: bool,
+        mut sig: FnSig,
+        want: Option<&Ty>,
+    ) -> Ty {
+        // Not a wrapper around the Method: the thunk drops the result itself,
+        // as a Proc returning void must.
+        let void = |m: &Ty| matches!(m, Ty::Proc(w) if w.ret == Ty::Nil && w.params == sig.params);
+        if sig.ret != Ty::Nil && want.is_some_and(|w| w.members().iter().any(void)) {
+            sig.ret = Ty::Nil;
+        }
         let owner = match (&self.method, &self.subst) {
             (Some(m), _) if !m.type_params.is_empty() => LambdaOwner::Generic,
             (_, Some((i, _))) => LambdaOwner::Instance(*i),
             _ => LambdaOwner::Main,
         };
         let id = NodeId::of(node);
-        let target = Some(MethodTarget { method, slot });
-        let uses_self = class.is_some();
+        let target = Some(target);
         let lambdas = &mut self.checked.shared.lambdas;
-        // Not a thunk per site: equal ones differ in nothing the body reads.
         let same = lambdas.iter().position(|l| {
             l.target == target && l.owner == owner && l.uses_self == uses_self && l.sig == sig
         });
         if let Some(i) = same {
             self.checked.table.lambda_index.insert(id, i);
-            return Some(Ty::Proc(Arc::new(sig)));
+            return Ty::Proc(Arc::new(sig));
         }
         self.checked.table.lambda_index.insert(id, lambdas.len());
         lambdas.push(LambdaInfo {
@@ -7596,7 +7641,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             owner,
             target,
         });
-        Some(Ty::Proc(Arc::new(sig)))
+        Ty::Proc(Arc::new(sig))
     }
 
     fn user_site(
@@ -7885,7 +7930,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 if crate::mir::lowers_from_receiver(recv, None) {
                     return unsupported(self);
                 }
-                let ty = self.call(e, &method, Some(recv.clone()), false, &[], true)?;
+                let ty = self.call(e, &method, Some(recv.clone()), (false, true, None), &[])?;
                 let resolved = self.checked.table.calls[&NodeId::of(e)].method;
                 if crate::mir::lowers_from_receiver(recv, Some(resolved)) {
                     return unsupported(self);
@@ -8440,11 +8485,22 @@ impl<'a, 'u> Checker<'a, 'u> {
                     if matches!(literal_want(arg, want), Ty::Array(_)) {
                         self.used_as_array(&got);
                     }
-                    let msg = format!(
+                    let mut msg = format!(
                         "type mismatch: `{name}` expects {}, got {}",
                         self.env.ruby_name(want),
                         self.env.ruby_name(&got)
                     );
+                    if let Ty::Proc(g) = &got
+                        && g.ret != Ty::Nil
+                        && want.members().iter().any(
+                            |m| matches!(m, Ty::Proc(w) if w.ret == Ty::Nil && w.params == g.params),
+                        )
+                    {
+                        msg.push_str(
+                            "; a Method becomes a void Proc only where it is written, \
+                             so pass `method(:name)` directly or wrap it in a lambda",
+                        );
+                    }
                     self.error::<()>(arg, msg);
                     ok = false;
                 }
@@ -9745,7 +9801,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             let index = (t.arguments().and_then(|a| a.arguments().first())).expect("validated");
             self.preset.insert(NodeId::of(target), ty);
             let args = [index, t.as_node()];
-            self.call(target, "[]=", Some(recv_ty), false, &args, false)?;
+            self.call(target, "[]=", Some(recv_ty), (false, false, None), &args)?;
         } else if let Some(t) = target.as_call_target_node() {
             let recv = t.receiver();
             let recv_ty = self.checked.table.node_types[&NodeId::of(&recv)].clone();
@@ -9753,7 +9809,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             let name = String::from_utf8_lossy(t.name().as_slice());
             self.preset.insert(NodeId::of(target), ty);
             let args = [t.as_node()];
-            self.call(target, &name, Some(recv_ty), explicit_self, &args, false)?;
+            self.call(
+                target,
+                &name,
+                Some(recv_ty),
+                (explicit_self, false, None),
+                &args,
+            )?;
         } else {
             unreachable!("validated target")
         }
@@ -12953,6 +13015,33 @@ fn needs_want(node: &Node<'_>) -> bool {
     is_empty_array(node)
         || node.as_lambda_node().is_some()
         || (node.as_call_node()).is_some_and(|c| front::fiber_call(&c) == Some("new"))
+        || method_literal(node)
+}
+
+// Not a Method of any other call: only the Symbol literal names the method here.
+fn method_literal(node: &Node<'_>) -> bool {
+    if let Some(c) = node.as_call_node() {
+        return c.name().as_slice() == b"method"
+            && (c.arguments()).is_some_and(|a| {
+                let mut args = a.arguments().iter();
+                args.next().is_some_and(|x| x.as_symbol_node().is_some()) && args.next().is_none()
+            });
+    }
+    if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+        return method_literal(&inner);
+    }
+    let Some(branch) = node.as_if_node() else {
+        return false;
+    };
+    fn lone<'pr>(s: Option<ruby_prism::StatementsNode<'pr>>) -> Option<Node<'pr>> {
+        let body = s?.body();
+        if body.len() == 1 { body.first() } else { None }
+    }
+    let other = branch
+        .subsequent()
+        .and_then(|e| e.as_else_node().and_then(|e| lone(e.statements())));
+    lone(branch.statements()).is_some_and(|t| method_literal(&t))
+        && other.is_some_and(|e| method_literal(&e))
 }
 
 // Not objects: Ruby prints them through `to_s`, which user classes may override.

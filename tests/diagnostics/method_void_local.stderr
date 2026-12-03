@@ -1,0 +1,1 @@
+tests/diagnostics/method_void_local.rb:12:9: error: type mismatch: `add` expects ^(Integer, Integer) -> nil, got ^(Integer, Integer) -> Integer; a Method becomes a void Proc only where it is written, so pass `method(:name)` directly or wrap it in a lambda

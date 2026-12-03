@@ -1,0 +1,12 @@
+class Wire
+  @ram: Array[Integer]
+  @w: ^(Integer, Integer) -> void
+  @list: Array[^(Integer, Integer) -> void]
+  @subs: Array[^(Integer, Integer) -> void]
+  def initialize: () -> void
+  def put: (Integer addr, Integer data) -> Integer
+  def other: (Integer addr, Integer data) -> Integer
+  def pick: () -> ^(Integer, Integer) -> void
+  def add: (^(Integer, Integer) -> void w) -> void
+  def run: () -> void
+end
