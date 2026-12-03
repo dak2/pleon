@@ -1,0 +1,17 @@
+class GsBox
+  @v: Integer
+  @s: String
+  def initialize: (Integer v) -> void
+  def v: () -> Integer
+  def s: () -> String
+end
+class Object
+  def gs_mk: (Integer i) -> GsBox
+  def gs_churn: (Integer n) -> Integer
+  def gs_chk: (GsBox b, Integer want) -> Integer
+  def gs_arms: (Integer k, Integer n) -> Integer
+  def gs_resc: (Integer n) -> Integer
+  def gs_blocks: (Integer n) -> Integer
+  def gs_swap: (Integer n) -> Integer
+  def gs_early: (Integer x, String s) -> Integer
+end

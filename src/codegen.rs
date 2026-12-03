@@ -1852,6 +1852,7 @@ struct FnCx<'u, 'ctx, 'm> {
     blocks: Vec<Option<(BasicBlock<'ctx>, SmallVec<[PhiValue<'ctx>; 2]>)>>,
     values: Vec<Option<BasicValueEnum<'ctx>>>,
     slots: Vec<Option<u32>>,
+    frame_slots: u32,
     frame: Option<(PointerValue<'ctx>, StructType<'ctx>)>,
     prev_top: Option<PointerValue<'ctx>>,
     deferred_roots: Vec<ValueSet>,
@@ -1880,6 +1881,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             blocks: vec![None; f.blocks.len()],
             values: vec![None; f.value_reprs.len()],
             slots: Vec::new(),
+            frame_slots: 0,
             deferred_roots: Vec::new(),
             frame: None,
             prev_top: None,
@@ -2053,16 +2055,9 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     // every root slot into the collector's chain until the function returns.
     fn push_frame(&mut self, order: &[u32]) -> Result<(), String> {
         let (roots, live_in) = self.f.gc_roots_and_live_in();
-        let mut n = 0;
-        self.slots = (roots.iter().enumerate())
-            .map(|(v, &r)| {
-                r.then(|| {
-                    let pointers = self.f.value_reprs[v].pointers() as u32;
-                    n += pointers;
-                    n - pointers
-                })
-            })
-            .collect();
+        let (slots, n) = self.f.gc_slots(&roots, &live_in, order);
+        self.slots = slots;
+        self.frame_slots = n;
         if n == 0 {
             return Ok(());
         }
@@ -2091,10 +2086,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         let prev = self.prev_top.ok_or("linking without the previous top")?;
         let ctx = self.unit.ctx;
         let i64t = ctx.i64_type();
-        let n: u32 = (self.slots.iter().enumerate())
-            .filter(|(_, s)| s.is_some())
-            .map(|(v, _)| self.f.value_reprs[v].pointers() as u32)
-            .sum();
+        let n = self.frame_slots;
         let top = self.unit.gc_top().as_pointer_value();
         let bd = self.b();
         let field = |i| bd.build_struct_gep(ty, frame, i, "").map_err(err);

@@ -2966,16 +2966,33 @@ impl Function {
     }
 
     fn live_in_sets(&self, order: &[u32]) -> Vec<ValueSet> {
-        let mut live_in = vec![ValueSet::new(self.value_reprs.len()); self.blocks.len()];
-        let mut changed = true;
-        while changed {
-            changed = false;
+        let mut live_in: Vec<ValueSet> = (0..self.blocks.len())
+            .map(|_| ValueSet::new(self.value_reprs.len()))
+            .collect();
+        let mut live = ValueSet::new(self.value_reprs.len());
+        // Not a second pass to confirm: without a back edge the first one is exact.
+        let mut pos = vec![u32::MAX; self.blocks.len()];
+        for (i, &b) in order.iter().enumerate() {
+            pos[b as usize] = i as u32;
+        }
+        let acyclic = order.iter().all(|&b| {
+            self.blocks[b as usize]
+                .insts
+                .iter()
+                .flat_map(Inst::successors)
+                .all(|(s, _)| pos[s.0 as usize] > pos[b as usize])
+        });
+        loop {
+            let mut changed = false;
             for &b in order.iter().rev() {
-                let live = self.live_through(b, &live_in, |_, _| {});
+                self.live_through(b, &live_in, &mut live, |_, _| {});
                 if live != live_in[b as usize] {
-                    live_in[b as usize] = live;
+                    std::mem::swap(&mut live_in[b as usize], &mut live);
                     changed = true;
                 }
+            }
+            if !changed || acyclic {
+                break;
             }
         }
         live_in
@@ -3024,9 +3041,17 @@ impl Function {
             unrooted.insert(v.0);
         }
         self.unroot_params(&order, &mut unrooted);
-        let mut roots = vec![false; n];
+        // Not rooted: static objects never move or die, as the GC is non-moving, and a fixnum is no object.
+        let mut candidates = ValueSet::new(n);
+        for (v, r) in self.value_reprs.iter().enumerate() {
+            if r.pointers() > 0 && !unrooted.contains(v as u32) {
+                candidates.insert(v as u32);
+            }
+        }
+        let mut rooted = ValueSet::new(n);
+        let mut scratch = ValueSet::new(n);
         for &b in &order {
-            self.live_through(b, &live_in, |inst, live| {
+            self.live_through(b, &live_in, &mut scratch, |inst, live| {
                 let quiet = match inst {
                     Inst::CallStatic { func, .. } => self
                         .quiet_callees
@@ -3039,18 +3064,160 @@ impl Function {
                 if quiet || tag_only || !may_collect(inst) {
                     return;
                 }
-                for v in live.iter() {
-                    // Not rooted: static objects never move or die, as the GC is non-moving, and a fixnum is no object.
-                    if unrooted.contains(v) {
-                        continue;
-                    }
-                    if self.value_reprs[v as usize].pointers() > 0 {
-                        roots[v as usize] = true;
-                    }
-                }
+                rooted.union_and(live, &candidates);
             });
         }
+        let mut roots = vec![false; n];
+        for v in rooted.iter() {
+            roots[v as usize] = true;
+        }
         (roots, live_in)
+    }
+
+    // Not a slot per root: roots never live at the same time share one, so
+    // the arms of a `case` that inlined many callees zero a frame sized for
+    // one arm, not for all of them. A slot keeps a dead root's object alive
+    // until it is overwritten, which a non-moving collector allows.
+    pub(crate) fn gc_slots(
+        &self,
+        roots: &[bool],
+        live_in: &[ValueSet],
+        order: &[u32],
+    ) -> (Vec<Option<u32>>, u32) {
+        let mut slots = vec![None; self.value_reprs.len()];
+        let widths: Vec<u32> = self
+            .value_reprs
+            .iter()
+            .map(|r| r.pointers() as u32)
+            .collect();
+        let mut live = (0..roots.len() as u32).filter(|&v| roots[v as usize]);
+        let (Some(first), second) = (live.next(), live.next()) else {
+            return (slots, 0);
+        };
+        if second.is_none() {
+            slots[first as usize] = Some(0);
+            return (slots, widths[first as usize]);
+        }
+        let mut root_bits = ValueSet::new(self.value_reprs.len());
+        for v in (0..roots.len() as u32).filter(|&v| roots[v as usize]) {
+            root_bits.insert(v);
+        }
+        let mut size = 0u32;
+        let mut busy: Vec<u64> = Vec::new();
+        let mut kills: Vec<(usize, u32)> = Vec::new();
+        let mut dead: Vec<bool> = Vec::new();
+        let mut live = ValueSet::new(self.value_reprs.len());
+        for &b in order {
+            let block = &self.blocks[b as usize];
+            kills.clear();
+            dead.clear();
+            dead.resize(block.insts.len(), false);
+            live.clear();
+            self.live_out(b, live_in, Some(&root_bits), &mut live);
+            for (i, inst) in block.insts.iter().enumerate().rev() {
+                if let Some(d) = inst.dst() {
+                    dead[i] = roots[d.0 as usize] && !live.contains(d.0);
+                    live.remove(d.0);
+                }
+                for v in inst.uses() {
+                    if roots[v.0 as usize] && !live.contains(v.0) {
+                        kills.push((i, v.0));
+                        live.insert(v.0);
+                    }
+                }
+            }
+            kills.reverse();
+            busy[..].fill(0);
+            for v in live_in[b as usize].iter_and(&root_bits) {
+                let at = slots[v as usize].expect("a live-in root is placed before its use");
+                set_bits(&mut busy, at, widths[v as usize], true);
+            }
+            for p in block.params.iter().filter(|p| roots[p.0 as usize]) {
+                place(&mut slots, &mut busy, &mut size, p.0, widths[p.0 as usize]);
+            }
+            for p in block.params.iter().filter(|p| roots[p.0 as usize]) {
+                if !live.contains(p.0) {
+                    let at = slots[p.0 as usize].unwrap();
+                    set_bits(&mut busy, at, widths[p.0 as usize], false);
+                }
+            }
+            let mut k = 0;
+            for (i, inst) in block.insts.iter().enumerate() {
+                while k < kills.len() && kills[k].0 == i {
+                    let v = kills[k].1;
+                    k += 1;
+                    if let Some(at) = slots[v as usize] {
+                        set_bits(&mut busy, at, widths[v as usize], false);
+                    }
+                }
+                if let Some(d) = inst.dst().filter(|d| roots[d.0 as usize]) {
+                    place(&mut slots, &mut busy, &mut size, d.0, widths[d.0 as usize]);
+                    if dead[i] {
+                        let at = slots[d.0 as usize].unwrap();
+                        set_bits(&mut busy, at, widths[d.0 as usize], false);
+                    }
+                }
+            }
+        }
+        debug_assert!((0..roots.len()).all(|v| !roots[v] || slots[v].is_some()));
+        #[cfg(debug_assertions)]
+        {
+            let (mut defs, mut buf) = (Vec::new(), Vec::new());
+            for &b in order {
+                self.block_interference(b, roots, live_in, &mut defs, &mut buf);
+                for &(d, lo, hi) in &defs {
+                    let at = slots[d as usize].unwrap();
+                    for &u in &buf[lo..hi] {
+                        let other = slots[u as usize].unwrap();
+                        assert!(
+                            at + widths[d as usize] <= other || other + widths[u as usize] <= at,
+                            "roots v{d} and v{u} are live together in overlapping slots"
+                        );
+                    }
+                }
+            }
+        }
+        (slots, size)
+    }
+
+    // Not used to place: it lists every interfering pair, quadratic in live roots.
+    #[cfg(debug_assertions)]
+    fn block_interference(
+        &self,
+        b: u32,
+        roots: &[bool],
+        live_in: &[ValueSet],
+        defs: &mut Vec<(u32, usize, usize)>,
+        buf: &mut Vec<u32>,
+    ) {
+        defs.clear();
+        buf.clear();
+        let params = &self.blocks[b as usize].params;
+        for (i, p) in params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| roots[p.0 as usize])
+        {
+            let lo = buf.len();
+            buf.extend(
+                params[..i]
+                    .iter()
+                    .map(|q| q.0)
+                    .filter(|&q| roots[q as usize]),
+            );
+            buf.extend(live_in[b as usize].iter().filter(|&v| roots[v as usize]));
+            defs.push((p.0, lo, buf.len()));
+        }
+        let first_inst = defs.len();
+        let mut scratch = ValueSet::new(self.value_reprs.len());
+        self.live_through(b, live_in, &mut scratch, |inst, live| {
+            if let Some(d) = inst.dst().filter(|d| roots[d.0 as usize]) {
+                let lo = buf.len();
+                buf.extend(live.iter().filter(|&v| roots[v as usize] && v != d.0));
+                defs.push((d.0, lo, buf.len()));
+            }
+        });
+        defs[first_inst..].reverse();
     }
 
     // Not rooted: a param every incoming edge feeds an unrooted value, so a
@@ -3109,29 +3276,42 @@ impl Function {
 
     // Walks block `b` backwards from its live-out set, calling `at` with each
     // instruction and the values live just after it (its result excluded).
+    // Adds what b's successors need from it (their live-in minus the params
+    // they define), restricted to `mask`. Not a loop over each live value:
+    // that is quadratic in live values times blocks for a large function.
+    fn live_out(&self, b: u32, live_in: &[ValueSet], mask: Option<&ValueSet>, live: &mut ValueSet) {
+        let mut unset: Vec<u32> = Vec::new();
+        for inst in &self.blocks[b as usize].insts {
+            for (s, _) in inst.successors() {
+                let (set, params) = (&live_in[s.0 as usize], &self.blocks[s.0 as usize].params);
+                unset.clear();
+                unset.extend(params.iter().map(|p| p.0).filter(|&p| !live.contains(p)));
+                match mask {
+                    Some(m) => live.union_and(set, m),
+                    None => live.union_and(set, set),
+                }
+                for &p in &unset {
+                    live.remove(p);
+                }
+            }
+        }
+    }
+
     fn live_through(
         &self,
         b: u32,
         live_in: &[ValueSet],
+        live: &mut ValueSet,
         mut at: impl FnMut(&Inst, &ValueSet),
-    ) -> ValueSet {
+    ) {
         let block = &self.blocks[b as usize];
-        let mut live = ValueSet::new(self.value_reprs.len());
-        for inst in &block.insts {
-            for (s, _) in inst.successors() {
-                let succ = &self.blocks[s.0 as usize];
-                for v in live_in[s.0 as usize].iter() {
-                    if !succ.params.contains(&Value(v)) {
-                        live.insert(v);
-                    }
-                }
-            }
-        }
+        live.clear();
+        self.live_out(b, live_in, None, live);
         for inst in block.insts.iter().rev() {
             if let Some(d) = inst.dst() {
                 live.remove(d.0);
             }
-            at(inst, &live);
+            at(inst, live);
             for v in inst.uses() {
                 live.insert(v.0);
             }
@@ -3139,7 +3319,6 @@ impl Function {
         for p in &block.params {
             live.remove(p.0);
         }
-        live
     }
 
     pub fn reverse_postorder(&self) -> Vec<u32> {
@@ -5207,18 +5386,91 @@ impl ValueSet {
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = u32> + '_ {
-        self.0.iter().enumerate().flat_map(|(i, &word)| {
-            let mut rest = word;
-            std::iter::from_fn(move || {
-                if rest == 0 {
-                    return None;
-                }
-                let bit = rest.trailing_zeros();
-                rest &= rest - 1;
-                Some(i as u32 * 64 + bit)
-            })
-        })
+        self.bits(None)
     }
+
+    fn iter_and<'a>(&'a self, other: &'a ValueSet) -> impl Iterator<Item = u32> + 'a {
+        self.bits(Some(other))
+    }
+
+    fn bits<'a>(&'a self, mask: Option<&'a ValueSet>) -> Bits<'a> {
+        Bits {
+            words: &self.0,
+            mask: mask.map(|m| &*m.0),
+            next: 0,
+            rest: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.0.fill(0);
+    }
+
+    // `self |= a & b`, a word at a time.
+    fn union_and(&mut self, a: &ValueSet, b: &ValueSet) {
+        for ((w, &a), &b) in self.0.iter_mut().zip(&*a.0).zip(&*b.0) {
+            *w |= a & b;
+        }
+    }
+}
+
+struct Bits<'a> {
+    words: &'a [u64],
+    mask: Option<&'a [u64]>,
+    next: usize,
+    rest: u64,
+}
+
+impl Iterator for Bits<'_> {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        while self.rest == 0 {
+            let w = *self.words.get(self.next)?;
+            self.rest = w & self.mask.map_or(!0, |m| m[self.next]);
+            self.next += 1;
+        }
+        let bit = self.rest.trailing_zeros();
+        self.rest &= self.rest - 1;
+        Some((self.next as u32 - 1) * 64 + bit)
+    }
+}
+
+fn set_bits(busy: &mut Vec<u64>, at: u32, width: u32, on: bool) {
+    for k in at..at + width {
+        let w = k as usize / 64;
+        if busy.len() <= w {
+            busy.resize(w + 1, 0);
+        }
+        if on {
+            busy[w] |= 1 << (k % 64);
+        } else {
+            busy[w] &= !(1 << (k % 64));
+        }
+    }
+}
+
+fn place(slots: &mut [Option<u32>], busy: &mut Vec<u64>, size: &mut u32, v: u32, width: u32) {
+    let is_busy = |busy: &[u64], k: u32| {
+        busy.get(k as usize / 64)
+            .is_some_and(|w| w >> (k % 64) & 1 == 1)
+    };
+    let mut at = 0;
+    if width == 1 {
+        at = busy
+            .iter()
+            .position(|&w| w != u64::MAX)
+            .map_or(busy.len() as u32 * 64, |i| {
+                i as u32 * 64 + (!busy[i]).trailing_zeros()
+            });
+    } else {
+        while let Some(k) = (at..at + width).find(|&k| is_busy(busy, k)) {
+            at = k + 1;
+        }
+    }
+    set_bits(busy, at, width, true);
+    slots[v as usize] = Some(at);
+    *size = (*size).max(at + width);
 }
 
 fn may_collect(inst: &Inst) -> bool {
@@ -16933,6 +17185,185 @@ pub mod tests {
         };
         *args = smallvec![kept];
         assert!(!f.gc_roots()[carried.0 as usize]);
+    }
+
+    #[test]
+    fn roots_never_live_together_share_a_frame_slot() {
+        let mut f = Function::new("f");
+        let n = f.new_value(Repr::I64);
+        let [a, b, c, t, u] = [(); 5].map(|_| f.new_value(Repr::Ptr));
+        let to_s = |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::IntToS,
+            args: smallvec![n],
+        };
+        let puts = |v| Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::PutsStr,
+            args: smallvec![v],
+        };
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: n, val: 1 },
+            to_s(a),
+            to_s(t),
+            puts(a),
+            to_s(b),
+            to_s(c),
+            to_s(u),
+            puts(b),
+            puts(c),
+            Inst::Return { value: None },
+        ];
+        f.validate().unwrap();
+        let (roots, live_in) = f.gc_roots_and_live_in();
+        assert_eq!([a, b, c].map(|v| roots[v.0 as usize]), [true; 3]);
+        let (slots, size) = f.gc_slots(&roots, &live_in, &f.reverse_postorder());
+        assert_eq!(slots[a.0 as usize], slots[b.0 as usize]);
+        assert_ne!(slots[b.0 as usize], slots[c.0 as usize]);
+        assert_eq!(size, 2);
+    }
+
+    fn to_s_into(n: Value, dst: Value) -> Inst {
+        Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::IntToS,
+            args: smallvec![n],
+        }
+    }
+
+    fn puts_of(v: Value) -> Inst {
+        Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::PutsStr,
+            args: smallvec![v],
+        }
+    }
+
+    fn jump_to(target: BlockId, args: &[Value]) -> Inst {
+        Inst::Jump {
+            target,
+            args: args.iter().copied().collect(),
+        }
+    }
+
+    fn assert_distinct(slots: &[Option<u32>], vals: &[Value]) {
+        for (i, a) in vals.iter().enumerate() {
+            for b in &vals[i + 1..] {
+                assert_ne!(slots[a.0 as usize], slots[b.0 as usize], "{a} and {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn loop_param_does_not_share_a_slot_with_live_in_roots() {
+        let mut f = Function::new("f");
+        let (head, exit) = (f.new_block(), f.new_block());
+        let n = f.new_value(Repr::I64);
+        let [y, x, p, z, w] = [(); 5].map(|_| f.new_value(Repr::Ptr));
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: n, val: 1 },
+            to_s_into(n, y),
+            to_s_into(n, x),
+            jump_to(head, &[y]),
+        ];
+        f.block_mut(head).params = smallvec![p];
+        f.block_mut(head).insts = vec![
+            to_s_into(n, z),
+            to_s_into(n, w),
+            puts_of(p),
+            puts_of(w),
+            Inst::Branch {
+                cond: n,
+                then_: Box::new((head, smallvec![z])),
+                else_: Box::new((exit, smallvec![])),
+            },
+        ];
+        f.block_mut(exit).insts = vec![puts_of(x), Inst::Return { value: None }];
+        f.validate().unwrap();
+        let (roots, live_in) = f.gc_roots_and_live_in();
+        assert_eq!([x, y, p, z].map(|v| roots[v.0 as usize]), [true; 4]);
+        let (slots, size) = f.gc_slots(&roots, &live_in, &f.reverse_postorder());
+        assert_distinct(&slots, &[x, p, z]);
+        assert_eq!(size, 3);
+    }
+
+    #[test]
+    fn join_params_do_not_share_a_slot_with_each_other_or_live_in_roots() {
+        let mut f = Function::new("f");
+        let (left, right, join) = (f.new_block(), f.new_block(), f.new_block());
+        let n = f.new_value(Repr::I64);
+        let [s, q1, r1, q2, r2, q, r, t, u] = [(); 9].map(|_| f.new_value(Repr::Ptr));
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: n, val: 1 },
+            to_s_into(n, s),
+            Inst::Branch {
+                cond: n,
+                then_: Box::new((left, smallvec![])),
+                else_: Box::new((right, smallvec![])),
+            },
+        ];
+        f.block_mut(left).insts =
+            vec![to_s_into(n, q1), to_s_into(n, r1), jump_to(join, &[q1, r1])];
+        f.block_mut(right).insts =
+            vec![to_s_into(n, q2), to_s_into(n, r2), jump_to(join, &[q2, r2])];
+        f.block_mut(join).params = smallvec![q, r];
+        f.block_mut(join).insts = vec![
+            to_s_into(n, t),
+            to_s_into(n, u),
+            puts_of(q),
+            puts_of(r),
+            puts_of(s),
+            puts_of(t),
+            puts_of(u),
+            Inst::Return { value: None },
+        ];
+        f.validate().unwrap();
+        let (roots, live_in) = f.gc_roots_and_live_in();
+        assert_eq!([s, q, r, t].map(|v| roots[v.0 as usize]), [true; 4]);
+        let (slots, size) = f.gc_slots(&roots, &live_in, &f.reverse_postorder());
+        assert_distinct(&slots, &[s, q, r, t]);
+        assert_eq!(size, 4);
+    }
+
+    #[test]
+    fn multi_word_root_takes_contiguous_slots_around_one_word_roots() {
+        let mut f = Function::new("f");
+        let pair = Repr::Tuple(crate::types::TupleRepr::of(&[Repr::Ptr, Repr::Ptr]));
+        let n = f.new_value(Repr::I64);
+        let [x0, x1, x2, t0, t1, g, y, k] = [(); 8].map(|_| f.new_value(Repr::Ptr));
+        let tup = f.new_value(pair);
+        f.blocks[0].insts = vec![
+            Inst::ConstInt { dst: n, val: 1 },
+            to_s_into(n, x0),
+            to_s_into(n, x1),
+            to_s_into(n, x2),
+            puts_of(x1),
+            to_s_into(n, t0),
+            to_s_into(n, t1),
+            Inst::TupleMake {
+                dst: tup,
+                vals: smallvec![t0, t1],
+            },
+            to_s_into(n, y),
+            to_s_into(n, k),
+            Inst::TupleGet {
+                dst: g,
+                tuple: tup,
+                index: 0,
+            },
+            puts_of(g),
+            puts_of(y),
+            puts_of(x0),
+            puts_of(x2),
+            Inst::Return { value: None },
+        ];
+        f.validate().unwrap();
+        let (roots, live_in) = f.gc_roots_and_live_in();
+        assert_eq!([x0, x2, tup, y].map(|v| roots[v.0 as usize]), [true; 4]);
+        let (slots, size) = f.gc_slots(&roots, &live_in, &f.reverse_postorder());
+        let at = |v: Value| slots[v.0 as usize].unwrap();
+        assert_eq!([at(x0), at(x2), at(tup), at(y)], [0, 2, 3, 1]);
+        assert_eq!(size, 5);
     }
 
     fn takes_i64_returns_i64() -> Function {
