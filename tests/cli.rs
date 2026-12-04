@@ -2780,3 +2780,144 @@ fn a_masked_accumulator_is_never_negative() {
     assert_eq!(branches, 2, "the `t < 0` test stays: {main}");
     assert!(main.contains("nuw"), "{main}");
 }
+
+fn late_ivar_mir(case: &str) -> String {
+    let rb = read(root().join("tests/classes").join(format!("{case}.rb")));
+    let rbs = read(root().join("tests/classes/sig").join(format!("{case}.rbs")));
+    late_ivar_emit(case, &rb, &rbs, "mir")
+}
+
+fn late_ivar_emit(case: &str, rb: &str, rbs: &str, kind: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{case}-{kind}-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("main.rb"), rb).unwrap();
+    std::fs::write(dir.join("sig/main.rbs"), rbs).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "--release", "--emit", kind])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ext = if kind == "mir" { "mir" } else { "ll" };
+    let emitted = read(dir.join(format!("main.{ext}")));
+    std::fs::remove_dir_all(&dir).unwrap();
+    emitted
+}
+
+fn unset_checks(mir: &str, name: &str) -> usize {
+    mir_fn(mir, name).matches("is.unset").count()
+}
+
+#[test]
+fn release_runs_a_loop_over_set_late_ivars_without_their_checks() {
+    let mir = late_ivar_mir("late_ivar_loops");
+    let settled = mir_fn(&mir, "_PLEONset$LateCounter.I.add");
+    assert!(!settled.contains("is.unset"), "{settled}");
+    let checked = mir_fn(&mir, "_PLEONunset$LateCounter.I.add");
+    assert!(checked.contains("is.unset"), "{checked}");
+    let gate = mir_fn(&mir, "_PLEONLateCounter.I.add");
+    assert_eq!(gate.matches("is.unset").count(), 2, "{gate}");
+}
+
+#[test]
+fn release_tests_the_late_ivars_a_loop_reads_on_any_iteration() {
+    let mir = late_ivar_mir("late_ivar_gates");
+    assert_eq!(
+        unset_checks(&mir, "_PLEONLateExtra.I.run"),
+        2,
+        "the callee's ivar joins the gate"
+    );
+    assert_eq!(unset_checks(&mir, "_PLEONset$LateExtra.I.bump"), 0);
+    assert_eq!(
+        unset_checks(&mir, "_PLEONLateCond.I.run"),
+        2,
+        "a slot read on some iterations is tested too"
+    );
+    assert_eq!(unset_checks(&mir, "_PLEONset$LateCond.I.step"), 0);
+    assert_eq!(unset_checks(&mir, "_PLEONLateMany.I.run"), 10);
+    assert_eq!(unset_checks(&mir, "_PLEONset$LateMany.I.run"), 0);
+}
+
+#[test]
+fn release_keeps_a_loop_that_finds_a_conditional_slot_unset_warm() {
+    let mir = late_ivar_mir("late_ivar_gates");
+    assert!(mir.contains("fn _PLEONcont$unset$LateCond.I.run "), "{mir}");
+}
+
+#[test]
+fn release_keeps_a_loop_that_stores_a_slot_before_reading_it_warm() {
+    let mir = late_ivar_mir("late_ivar_lazy");
+    assert_eq!(unset_checks(&mir, "_PLEONLateLazy.I.run"), 3);
+    assert_eq!(unset_checks(&mir, "_PLEONset$LateLazy.I.run"), 0);
+    assert!(mir.contains("fn _PLEONcont$unset$LateLazy.I.run "), "{mir}");
+    assert_eq!(unset_checks(&mir, "_PLEONLateLazy.I.sum"), 3);
+}
+
+fn late_ivars_source(count: usize, loop_body: &str) -> (String, String) {
+    let slots = (0..count).map(|i| format!("@m{i}")).collect::<Vec<_>>();
+    let sets = slots
+        .iter()
+        .map(|s| format!("    {s} = 1\n"))
+        .collect::<String>();
+    let sum = slots.join(" + ");
+    let rb = format!(
+        "class Wide\n  def start\n{sets}  end\n\n  def run(k)\n    i = 0\n    s = 0\n    \
+         while i < k\n      s += {sum}\n{loop_body}      i += 1\n    end\n    s\n  end\nend\n\n\
+         w = Wide.new\nw.start if ARGV.empty?\np w.run(ARGV.length + 3)\n"
+    );
+    let decls = slots
+        .iter()
+        .map(|s| format!("  {s}: Integer\n"))
+        .collect::<String>();
+    let rbs = format!(
+        "class Wide\n{decls}  def start: () -> void\n  def run: (Integer k) -> Integer\nend\n"
+    );
+    (rb, rbs)
+}
+
+#[test]
+fn release_stops_the_gate_at_its_cap() {
+    let (rb, rbs) = late_ivars_source(66, "");
+    let mir = late_ivar_emit("late_ivar_cap", &rb, &rbs, "mir");
+    assert_eq!(unset_checks(&mir, "_PLEONWide.I.run"), 64);
+    assert_eq!(unset_checks(&mir, "_PLEONset$Wide.I.run"), 2);
+}
+
+#[test]
+fn release_runs_a_big_method_that_finds_a_slot_unset_cold_and_small() {
+    let work = "      s = (s + i * 3) & 0xffff\n".repeat(400);
+    let (rb, rbs) = late_ivars_source(2, &work);
+    let mir = late_ivar_emit("late_ivar_big", &rb, &rbs, "mir");
+    assert!(!mir.contains("fn _PLEONcont$unset$Wide.I.run "), "{mir}");
+    let ll = late_ivar_emit("late_ivar_big", &rb, &rbs, "llvm-ir");
+    let attrs = |ll: &str, name: &str| {
+        let def = (ll.lines())
+            .find(|l| l.starts_with("define") && l.contains(&format!("@\"{name}\"(")))?;
+        let group = def.split(" #").nth(1)?.split(' ').next()?;
+        let at = format!("attributes #{group} = ");
+        Some(ll.split(&at).nth(1)?.lines().next()?.to_string())
+    };
+    let cold = attrs(&ll, "_PLEONunset$Wide.I.run").expect("the cold body stays");
+    assert!(cold.contains("optsize"), "{cold}");
+    let (rb, rbs) = late_ivars_source(2, "");
+    let ll = late_ivar_emit("late_ivar_small", &rb, &rbs, "llvm-ir");
+    let warm = attrs(&ll, "_PLEONunset$Wide.I.run");
+    assert!(warm.is_none_or(|a| !a.contains("optsize")), "{ll}");
+}
+
+#[test]
+fn release_drops_the_hole_from_the_range_of_a_tested_slot() {
+    let mir = late_ivar_mir("late_ivar_range");
+    let settled = mir_fn(&mir, "_PLEONset$LateRange.I.run");
+    assert!(settled.contains("ivar.get"), "{settled}");
+    assert!(!settled.contains("holey"), "{settled}");
+    let checked = mir_fn(&mir, "_PLEONunset$LateRange.I.run");
+    assert!(checked.contains("holey"), "{checked}");
+}
+
+#[test]
+fn release_does_not_test_late_ivars_only_a_subclass_has() {
+    let mir = late_ivar_mir("late_ivar_subclass_callee");
+    assert_eq!(unset_checks(&mir, "_PLEONLateBase.I.run"), 0);
+    assert!(!mir.contains("fn _PLEONset$LateDerived"), "{mir}");
+}
