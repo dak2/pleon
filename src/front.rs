@@ -447,24 +447,43 @@ pub fn validate(unit: &SourceUnit<'_>) -> Vec<Diagnostic> {
 // Not anywhere in the file: requires run before the file's own code, so the
 // glue unit can initialize files in dependency order.
 pub fn require_path<'pr>(stmt: &Node<'pr>) -> Option<&'pr [u8]> {
+    require_call(stmt).map(|r| r.path)
+}
+
+#[derive(Clone, Copy)]
+pub struct Require<'pr> {
+    pub path: &'pr [u8],
+    // Not the same search: `require_relative` starts at the file's directory,
+    // `require` at each of the manifest's require paths.
+    pub relative: bool,
+    pub at: u32,
+}
+
+fn require_call<'pr>(stmt: &Node<'pr>) -> Option<Require<'pr>> {
     let call = stmt.as_call_node()?;
-    if call.name().as_slice() != b"require_relative"
-        || call.receiver().is_some()
-        || call.block().is_some()
-    {
+    let relative = match call.name().as_slice() {
+        b"require_relative" => true,
+        b"require" => false,
+        _ => return None,
+    };
+    if call.receiver().is_some() || call.block().is_some() {
         return None;
     }
     let args = call.arguments()?.arguments();
     let s = args.first()?.as_string_node().filter(|_| args.len() == 1)?;
     let raw = s.content_loc().as_slice();
     // Not `unescaped`: it borrows the node, and escapes in a path are rare.
-    (raw == s.unescaped()).then_some(raw)
+    (raw == s.unescaped()).then_some(Require {
+        path: raw,
+        relative,
+        at: stmt.location().start(),
+    })
 }
 
-pub fn requires<'pr>(unit: &'pr SourceUnit<'_>) -> Vec<(&'pr [u8], u32)> {
+pub fn requires<'pr>(unit: &'pr SourceUnit<'_>) -> Vec<Require<'pr>> {
     unit.statements()
         .iter()
-        .map_while(|s| require_path(&s).map(|p| (p, s.location().start())))
+        .map_while(|s| require_call(&s))
         .collect()
 }
 
@@ -1651,16 +1670,10 @@ impl<'u> Validator<'_, 'u> {
         }) {
             return self.error_at(&at, format!("{}: `{name}` is not allowed", c.code()));
         }
-        if receiver_less(call) && name == "require_relative" {
+        if receiver_less(call) && matches!(&*name, "require_relative" | "require") {
             let msg =
-                "`require_relative` is only supported at the top of a file, with a string literal";
+                format!("`{name}` is only supported at the top of a file, with a string literal");
             return self.error_at(&at, msg);
-        }
-        if receiver_less(call) && name == "require" {
-            return self.error_at(
-                &at,
-                "`require` is not supported yet; use `require_relative`",
-            );
         }
         let arguments = call.arguments();
         let args = arguments.as_ref().map(|a| a.arguments());

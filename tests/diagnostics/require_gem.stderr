@@ -1,1 +1,1 @@
-tests/diagnostics/require_gem.rb:1:1: error: `require` is not supported yet; use `require_relative`
+tests/diagnostics/require_gem.rb:1:1: error: cannot load `json`: no `require-paths` in pleon.toml, and the standard library is not supported yet
