@@ -21,9 +21,12 @@ mod headers;
 mod ranges;
 mod rotate;
 mod scalar;
+mod settle;
 mod speculate;
+mod unset;
 
 pub use rotate::rotate_tail_calls;
+pub use settle::settle_ivars;
 pub use speculate::{speculate, version_holes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2325,10 +2328,13 @@ pub struct Function {
     pub hole_copy: bool,
     // Not a caller that counts for inlining: LLVM drops it when nothing reaches it.
     pub hole_wrapper: bool,
+    pub self_class: Option<ClassId>,
     // Not inlined or sized for speed: it runs once, at load.
     pub body: bool,
     // Not optnone: the rest of a caller's loop runs here after one slow path.
     pub cont_loop: bool,
+    // Not sized for speed: the checked body of a big method runs until its object is set.
+    pub optsize: bool,
     // Not an escape: what is handed to this function never comes back.
     pub handoff: Option<FuncId>,
     // Not `handoff`: the hole copy may set the slow flag like any callee.
@@ -4747,7 +4753,13 @@ impl fmt::Display for Function {
                 };
                 // Not in the chain above: a fixnum load can be present too.
                 let present = inst.dst().is_some_and(|d| self.present.contains(&d));
-                writeln!(f, "  {inst}{flag}{}", if present { " present" } else { "" })?;
+                let holey = inst.dst().is_some_and(|d| self.holey.contains(&d));
+                writeln!(
+                    f,
+                    "  {inst}{flag}{}{}",
+                    if present { " present" } else { "" },
+                    if holey { " holey" } else { "" }
+                )?;
             }
         }
         for (i, site) in self.sites.iter().enumerate() {
@@ -4941,6 +4953,9 @@ pub fn lower_unit(
     scalar::replace_objects(&mut funcs);
     funcs.iter_mut().for_each(Function::unbox_params);
     funcs.iter_mut().for_each(Function::eliminate_checks);
+    funcs
+        .iter_mut()
+        .for_each(Function::drop_repeat_unset_checks);
     funcs.iter_mut().for_each(Function::bound_steps);
     funcs.iter_mut().for_each(Function::untag_off_recurrences);
     funcs.iter_mut().for_each(Function::thread_joins);
@@ -5237,6 +5252,7 @@ fn lower_def<'pr>(
     name: &str,
 ) -> Function {
     let mut f = Function::new(name);
+    f.self_class = class;
     let sig = &decl.sig;
     f.ret = sig.ret.value_repr();
     let scope = Scope {

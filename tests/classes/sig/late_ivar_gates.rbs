@@ -1,0 +1,34 @@
+class LateExtra
+  @n: Integer
+  @a: Integer
+  @b: Integer
+  def initialize: (Integer n) -> void
+  def start: () -> void
+  def bump: (Integer i) -> Integer
+  def run: (Integer k) -> Integer
+end
+class LateCond
+  @n: Integer
+  @total: Integer
+  @log: Array[Integer]
+  def initialize: (Integer n) -> void
+  def start: (bool debug) -> void
+  def step: (Integer i) -> Integer
+  def run: (Integer lim) -> Integer
+end
+class LateMany
+  @n: Integer
+  @m0: Integer
+  @m1: Integer
+  @m2: Integer
+  @m3: Integer
+  @m4: Integer
+  @m5: Integer
+  @m6: Integer
+  @m7: Integer
+  @m8: Integer
+  @m9: Integer
+  def initialize: (Integer n) -> void
+  def start: () -> void
+  def run: (Integer k) -> Integer
+end

@@ -105,6 +105,7 @@ pub struct Program {
     pub exported: FxHashSet<String>,
     pub class_names: Vec<std::sync::Arc<str>>,
     pub class_sizes: Vec<u32>,
+    pub class_subtrees: Vec<(u32, u32)>,
     // Not built when no exception overrides `to_s` or `message`.
     pub message_overrides: Option<MessageOverrides>,
     pub exc_kinds: Vec<ExcKind>,
@@ -1793,6 +1794,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             for attr in attrs {
                 self.add_value_attr(func, AttributeLoc::Function, attr, 0);
             }
+        }
+        if f.optsize {
+            self.add_value_attr(func, AttributeLoc::Function, "optsize", 0);
         }
         self.keep_frame_pointer(func);
         // Not one shared .text on ELF: `--gc-sections` can only drop whole

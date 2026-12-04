@@ -1,0 +1,6 @@
+class LateRange
+  @lo: Integer
+  @hi: Integer
+  def start: () -> void
+  def run: (Integer k) -> Integer
+end

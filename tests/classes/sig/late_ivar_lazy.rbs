@@ -1,0 +1,11 @@
+class LateLazy
+  @step: Integer
+  @scale: Integer
+  @bias: Integer
+  @acc: Integer
+  @total: Integer
+  def initialize: (Integer step) -> void
+  def start: () -> void
+  def run: (Integer k) -> Integer
+  def sum: (Integer k) -> Integer
+end

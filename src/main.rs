@@ -875,6 +875,12 @@ fn check_once(
     let rescue = program.units.iter().any(|s| front::has_rescue(&s.unit));
     let class_names = class_names(env);
     let class_sizes = class_sizes(env);
+    let class_subtrees = (env.classes.iter())
+        .map(|c| match c.module {
+            true => (0, 0),
+            false => (c.runtime_id, c.subtree_end),
+        })
+        .collect();
     let exc_kinds = exc_kinds(env);
     let metas = metas(env);
     let slotted: FxHashSet<&str> = (checked.iter())
@@ -906,6 +912,7 @@ fn check_once(
             exported,
             class_names,
             class_sizes,
+            class_subtrees,
             message_overrides,
             exc_kinds,
             metas,
@@ -1027,6 +1034,7 @@ fn lower(
     checked: &check::Checked,
     rescue: bool,
     exported: &FxHashSet<String>,
+    class_subtrees: &[(u32, u32)],
     opt: OptLevel,
 ) -> Vec<mir::Function> {
     let name = codegen::unit_symbol(&path_str(&source.rel));
@@ -1040,6 +1048,7 @@ fn lower(
     );
     // Not in debug builds: a continuation doubles the code LLVM sees for little gain unoptimized.
     if opt == OptLevel::Release {
+        mir::settle_ivars(&mut funcs, class_subtrees);
         mir::version_holes(&mut funcs, exported);
         mir::speculate(&mut funcs, exported);
         for f in &mut funcs {
@@ -1054,7 +1063,16 @@ fn lower_all(program: &Program, analysis: &Analysis, opt: OptLevel) -> Vec<Vec<m
     let rescue = analysis.program.shared.rescue;
     timing::stage("lower", || {
         (program.units.iter().zip(&analysis.checked))
-            .map(|(s, c)| lower(s, c, rescue, &analysis.program.exported, opt))
+            .map(|(s, c)| {
+                lower(
+                    s,
+                    c,
+                    rescue,
+                    &analysis.program.exported,
+                    &analysis.program.class_subtrees,
+                    opt,
+                )
+            })
             .collect()
     })
 }
@@ -1320,6 +1338,7 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel, notes: bool) -> Re
                     &analysis.checked[i],
                     shared.rescue,
                     &analysis.program.exported,
+                    &analysis.program.class_subtrees,
                     opt,
                 )
             })
