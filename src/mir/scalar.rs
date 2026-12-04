@@ -631,7 +631,7 @@ impl Function {
             order.push(*t);
             order.extend(&cx.preds[*t as usize]);
         }
-        order.sort_unstable_by_key(|&b| cx.dom.enter[b as usize]);
+        order.sort_unstable_by_key(|&b| cx.dom.enter(b));
         order.dedup();
         let mut exits: FxHashMap<u32, Fields> = FxHashMap::default();
         for bi in order {

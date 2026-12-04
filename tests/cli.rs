@@ -2670,3 +2670,113 @@ fn class_body_array_constant_reads_need_no_null_check() {
     assert!(!ll.contains("uninitialized constant"), "{ll}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+fn main_checks(name: &str, src: &str) -> (usize, usize) {
+    let dir = std::env::temp_dir().join(format!("pleon-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.rb"), src).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "t.rb", "--emit", "mir", "-o", "t.mir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let mir = read(dir.join("t.mir"));
+    let out = pleon()
+        .current_dir(&dir)
+        .args([
+            "build",
+            "t.rb",
+            "--release",
+            "--emit",
+            "llvm-ir",
+            "-o",
+            "t.ll",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let ir = read(dir.join("t.ll"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let unit = ir.split_once("define void @\"_PLEONunit").expect("unit").1;
+    let unit = unit.split("\n}").next().unwrap();
+    assert!(!unit.contains("with.overflow"), "{unit}");
+    let main = function_body(&mir, "_PLEONunit$t$2e$rb");
+    (
+        main.matches("iadd.ovf").count(),
+        main.matches("iadd.nsw").count(),
+    )
+}
+
+#[test]
+fn range_analysis_settles_a_main_of_many_sequential_loops() {
+    let mut src = String::from("t = 0\n");
+    for i in 0..100 {
+        src += &format!(
+            "i{i} = 0\nwhile i{i} < {}\n  t += i{i}\n  i{i} += 1\nend\n",
+            i + 3
+        );
+    }
+    src += "puts t\n";
+    let (checked, plain) = main_checks("seq-loops", &src);
+    assert_eq!(checked, 0, "main keeps overflow checks");
+    assert!(plain >= 100, "{plain}");
+}
+
+#[test]
+fn range_analysis_settles_a_loop_with_many_distinct_constants() {
+    let mut src = String::from("t = 0\nn = 0\nwhile n < 3000\n");
+    for i in 0..300 {
+        src += &format!(
+            "  if n == {}\n    t = (t + {}) & 1023\n  end\n",
+            i * 7 + 1,
+            i * 13 + 5
+        );
+    }
+    src += "  n += 1\nend\nputs t\n";
+    let (checked, plain) = main_checks("many-consts", &src);
+    assert_eq!(checked, 0, "main keeps overflow checks");
+    assert!(plain >= 300, "{plain}");
+}
+
+#[test]
+fn range_analysis_settles_deeply_nested_loops() {
+    let mut src = String::from("t = 0\n");
+    for d in 0..10 {
+        src += &format!("{}i{d} = 0\n{0}while i{d} < {}\n", "  ".repeat(d), 10 + d);
+    }
+    let inner = "  ".repeat(10);
+    for d in 0..10 {
+        src += &format!("{inner}t = (t + i{d} * 2 + {}) & 1023\n", d + 3);
+    }
+    for d in (0..10).rev() {
+        src += &format!("{0}  i{d} += 1\n{0}end\n", "  ".repeat(d));
+    }
+    src += "puts t\n";
+    let (checked, plain) = main_checks("nested-loops", &src);
+    assert_eq!(checked, 0, "main keeps overflow checks");
+    assert!(plain >= 10, "{plain}");
+}
+
+#[test]
+fn a_masked_accumulator_is_never_negative() {
+    let src = "t = 0\ni = 0\nwhile i < 100\n  t = (t + 37) & 1023\n  if t < 0\n    puts \"neg\"\n  end\n  i += 1\nend\nputs t\n";
+    let dir = std::env::temp_dir().join(format!("pleon-masked-acc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.rb"), src).unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "t.rb", "--emit", "mir", "-o", "t.mir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let mir = read(dir.join("t.mir"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let main = function_body(&mir, "_PLEONunit$t$2e$rb");
+    let branches = main
+        .lines()
+        .filter(|l| l.trim_start().starts_with("br "))
+        .count();
+    assert_eq!(branches, 2, "the `t < 0` test stays: {main}");
+    assert!(main.contains("nuw"), "{main}");
+}

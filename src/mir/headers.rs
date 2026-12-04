@@ -349,7 +349,7 @@ impl Function {
                 let outer = (loops_of[i].iter().copied())
                     .filter(|&h| h != d && dom.dominates(d, h))
                     .filter(|&h| !(frozen && freezes[h as usize]))
-                    .min_by_key(|&h| dom.enter[h as usize]);
+                    .min_by_key(|&h| dom.enter(h));
                 if let Some(h) = outer {
                     let g = groups.entry((arr, h)).or_default();
                     g.len |= len;

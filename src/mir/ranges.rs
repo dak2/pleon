@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
@@ -8,7 +10,29 @@ use crate::types::Repr;
 
 // Not the full i64 range: a length counts bytes or slots in a 48-bit address space.
 const MAX_LEN: i64 = (1 << 48) - 1;
-const MAX_PASSES: usize = 64;
+const LANDMARKS: [i64; 10] = [
+    i64::MIN,
+    pleon_abi::FIXNUM_MIN,
+    -(1 << 31),
+    -1,
+    0,
+    1,
+    (1 << 31) - 1,
+    MAX_LEN,
+    pleon_abi::FIXNUM_MAX,
+    i64::MAX,
+];
+const _: () = {
+    let mut i = 1;
+    while i < LANDMARKS.len() {
+        assert!(LANDMARKS[i - 1] < LANDMARKS[i]);
+        i += 1;
+    }
+};
+const WIDEN_STEPS: u8 = 3;
+// Not a pass count: one nested loop legitimately re-visits its body many times,
+// so the safety bound scales with the blocks visited.
+const VISITS_PER_BLOCK: u64 = 128;
 const ADD: fn(i128, i128) -> i128 = |x, y| x + y;
 const SUB: fn(i128, i128) -> i128 = |x, y| x - y;
 const MUL: fn(i128, i128) -> i128 = |x, y| x * y;
@@ -396,7 +420,7 @@ struct Analysis<'f> {
     reach: Vec<bool>,
     incoming: Vec<Vec<(Edge, &'f [Value])>>,
     guards: Vec<Guard>,
-    by_key: Vec<Vec<u32>>,
+    forest: Vec<Vec<(u32, u32)>>,
     keys: Vec<Key>,
     fixed: FxHashMap<Value, Vec<u32>>,
     foldable: FxHashSet<Value>,
@@ -406,7 +430,19 @@ struct Analysis<'f> {
     bytes: FxHashSet<Value>,
     order: Vec<u32>,
     header: Vec<bool>,
+    widen_at: Vec<bool>,
+    wto: Vec<(u32, u32)>,
+    frames: Vec<Frame>,
+    steps: Vec<u8>,
+    visits: u64,
     caps: FxHashMap<Value, Range>,
+}
+
+struct Frame {
+    head: u32,
+    end: u32,
+    cur: bool,
+    any: bool,
 }
 
 impl Analysis<'_> {
@@ -484,7 +520,22 @@ impl Analysis<'_> {
         {
             r = r.meet(Range::new(pleon_abi::FIXNUM_MIN, pleon_abi::FIXNUM_MAX));
         }
-        for &g in &self.by_key[k.slot()] {
+        let list = &self.forest[k.slot()];
+        let end = match self.dom.reachable(block) {
+            true => {
+                let e = self.dom.enter(block);
+                list.partition_point(|&(g, _)| self.dom.enter(self.guards[g as usize].target) <= e)
+            }
+            false => 0,
+        };
+        let mut next = end;
+        while next > 0 {
+            let (g, parent) = list[next - 1];
+            next = if parent == u32::MAX {
+                0
+            } else {
+                parent as usize + 1
+            };
             let g = &self.guards[g as usize];
             if !self.dom.dominates(g.target, block) || g.via.is_some() && !(via && self.active(g)) {
                 continue;
@@ -616,7 +667,10 @@ impl Analysis<'_> {
                         let bit = i64::from(odd == Some(true));
                         Range::new(bit, bit)
                     }
-                    BitOp::And if ra.nonneg() && rb.nonneg() => Range::new(0, ra.hi.min(rb.hi)),
+                    BitOp::And if ra.nonneg() && rb.nonneg() => {
+                        let lo = i64::from(pa == Some(true) && pb == Some(true));
+                        Range::new(lo, ra.hi.min(rb.hi))
+                    }
                     BitOp::And if ra.nonneg() => Range::new(0, ra.hi),
                     BitOp::And if rb.nonneg() => Range::new(0, rb.hi),
                     BitOp::Or | BitOp::Xor if ra.nonneg() && rb.nonneg() => {
@@ -690,10 +744,9 @@ impl Analysis<'_> {
                     (Repr::I64, Repr::Tagged, _) if r.fixnum() => {
                         (Range::new(2 * r.lo + 1, 2 * r.hi + 1), Parity::Odd)
                     }
-                    (Repr::Tagged, Repr::I64, Parity::Odd) => any(Range::new(
-                        r.lo.saturating_sub(1) >> 1,
-                        r.hi.saturating_sub(1) >> 1,
-                    )),
+                    (Repr::Tagged, Repr::I64, Parity::Odd) => {
+                        any(Range::new(r.lo >> 1, r.hi.saturating_sub(1) >> 1))
+                    }
                     _ => (Range::FULL, Parity::Any),
                 }
             }
@@ -731,19 +784,24 @@ impl Analysis<'_> {
         }
     }
 
-    fn widen(&self, old: Range, new: Range) -> Range {
+    fn widen(&self, old: Range, new: Range, coarse: bool) -> Range {
         if old.is_empty() {
             return new;
         }
+        let thresholds = if coarse {
+            &LANDMARKS[..]
+        } else {
+            &self.thresholds
+        };
         let lo = if new.lo < old.lo {
-            let i = self.thresholds.partition_point(|&t| t <= new.lo);
-            self.thresholds[i.saturating_sub(1)]
+            let i = thresholds.partition_point(|&t| t <= new.lo);
+            thresholds[i.saturating_sub(1)]
         } else {
             old.lo
         };
         let hi = if new.hi > old.hi {
-            let i = self.thresholds.partition_point(|&t| t < new.hi);
-            self.thresholds[i.min(self.thresholds.len() - 1)]
+            let i = thresholds.partition_point(|&t| t < new.hi);
+            thresholds[i.min(thresholds.len() - 1)]
         } else {
             old.hi
         };
@@ -764,57 +822,123 @@ impl Analysis<'_> {
     }
 
     fn pass(&mut self, widen: bool) -> bool {
-        let f = self.f;
         let mut changed = false;
         for k in 0..self.order.len() {
-            let b = self.order[k];
-            if b != 0 && !self.reach[b as usize] {
-                let entered = (self.incoming[b as usize].iter()).any(|&(e, _)| self.feasible(e));
-                if !entered {
-                    continue;
-                }
-                self.reach[b as usize] = true;
-                changed = true;
-            }
-            let block = &f.blocks[b as usize];
-            if b != 0 {
-                for (i, &p) in block.params.iter().enumerate() {
-                    if !self.tracked(p) {
-                        continue;
-                    }
-                    let (new, par) = self.param_in(b, i);
-                    let (old, old_par) = (self.ranges[p.0 as usize], self.parity[p.0 as usize]);
-                    let next = if widen && self.header[b as usize] {
-                        self.widen(old, old.join(new))
-                    } else if widen {
-                        old.join(new)
-                    } else {
-                        new
-                    };
-                    let next = match self.caps.get(&p) {
-                        Some(&cap) => next.meet(cap),
-                        None => next,
-                    };
-                    let par = if widen { old_par.join(par) } else { par };
-                    changed |= next != old || par != old_par;
-                    self.ranges[p.0 as usize] = next;
-                    self.parity[p.0 as usize] = par;
-                }
-            }
-            for inst in &block.insts {
-                let Some(dst) = inst.dst().filter(|&d| self.tracked(d)) else {
-                    continue;
-                };
-                let (new, par) = self.eval(b, inst);
-                let (old, old_par) = (self.ranges[dst.0 as usize], self.parity[dst.0 as usize]);
-                let next = if widen { old.join(new) } else { new };
-                let par = if widen { old_par.join(par) } else { par };
-                changed |= next != old || par != old_par;
-                self.ranges[dst.0 as usize] = next;
-                self.parity[dst.0 as usize] = par;
-            }
+            changed |= self.visit(k, widen);
         }
         changed
+    }
+
+    fn visit(&mut self, k: usize, widen: bool) -> bool {
+        self.visits += 1;
+        let f = self.f;
+        let mut changed = false;
+        let b = self.order[k];
+        if b != 0 && !self.reach[b as usize] {
+            let entered = (self.incoming[b as usize].iter()).any(|&(e, _)| self.feasible(e));
+            if !entered {
+                return false;
+            }
+            self.reach[b as usize] = true;
+            changed = true;
+        }
+        let block = &f.blocks[b as usize];
+        if b != 0 {
+            for (i, &p) in block.params.iter().enumerate() {
+                if !self.tracked(p) {
+                    continue;
+                }
+                let (new, par) = self.param_in(b, i);
+                let (old, old_par) = (self.ranges[p.0 as usize], self.parity[p.0 as usize]);
+                let next = if widen && self.widen_at[b as usize] {
+                    let step = self.steps[p.0 as usize];
+                    let w = self.widen(old, old.join(new), step >= WIDEN_STEPS);
+                    if w != old && !old.is_empty() {
+                        self.steps[p.0 as usize] = step.saturating_add(1);
+                    }
+                    w
+                } else if widen {
+                    old.join(new)
+                } else {
+                    new
+                };
+                let next = match self.caps.get(&p) {
+                    Some(&cap) => next.meet(cap),
+                    None => next,
+                };
+                let par = if widen { old_par.join(par) } else { par };
+                changed |= next != old || par != old_par;
+                self.ranges[p.0 as usize] = next;
+                self.parity[p.0 as usize] = par;
+            }
+        }
+        for inst in &block.insts {
+            let Some(dst) = inst.dst().filter(|&d| self.tracked(d)) else {
+                continue;
+            };
+            let (new, par) = self.eval(b, inst);
+            let (old, old_par) = (self.ranges[dst.0 as usize], self.parity[dst.0 as usize]);
+            let next = if widen { old.join(new) } else { new };
+            let par = if widen { old_par.join(par) } else { par };
+            changed |= next != old || par != old_par;
+            self.ranges[dst.0 as usize] = next;
+            self.parity[dst.0 as usize] = par;
+        }
+        changed
+    }
+
+    fn stabilize(&mut self, budget: u64) -> bool {
+        let wto = std::mem::take(&mut self.wto);
+        let mut frames = std::mem::take(&mut self.frames);
+        frames.clear();
+        let mut k = 0;
+        let done = loop {
+            if let Some(fr) = frames.last_mut()
+                && fr.end as usize == k
+            {
+                if fr.cur && self.visits <= budget {
+                    let head = fr.head as usize;
+                    let c = self.visit(wto[head].0 as usize, true);
+                    let fr = frames.last_mut().unwrap();
+                    fr.cur = c;
+                    fr.any |= c;
+                    if c {
+                        k = head + 1;
+                    }
+                } else {
+                    let fr = frames.pop().unwrap();
+                    if let Some(parent) = frames.last_mut() {
+                        parent.cur |= fr.any;
+                        parent.any |= fr.any;
+                    }
+                }
+                continue;
+            }
+            if self.visits > budget {
+                break false;
+            }
+            let Some(&(pos, end)) = wto.get(k) else {
+                break true;
+            };
+            let c = self.visit(pos as usize, true);
+            match (end, frames.last_mut()) {
+                (0, Some(fr)) => {
+                    fr.cur |= c;
+                    fr.any |= c;
+                }
+                (0, None) => {}
+                _ => frames.push(Frame {
+                    head: k as u32,
+                    end,
+                    cur: c,
+                    any: c,
+                }),
+            }
+            k += 1;
+        };
+        self.wto = wto;
+        self.frames = frames;
+        done
     }
 
     fn reset(&mut self) {
@@ -835,16 +959,31 @@ impl Analysis<'_> {
         }
     }
 
-    // Not an unbounded loop: a cycle without a dominating header is never
-    // widened, so a counter there would climb one step per pass.
+    // Not unbounded: an analysis that stopped converging would hang the build,
+    // and a function that gives up keeps every check it has.
     fn solve(&mut self) -> bool {
-        for _ in 0..MAX_PASSES {
-            if !self.pass(true) {
-                self.pass(false);
-                return true;
-            }
+        self.steps.fill(0);
+        self.visits = 0;
+        let budget = VISITS_PER_BLOCK * self.order.len() as u64;
+        if !self.stabilize(budget) || self.visits > budget {
+            self.give_up();
+            return false;
         }
-        false
+        debug_assert!(!self.pass(true));
+        self.pass(false);
+        true
+    }
+
+    fn give_up(&self) {
+        static LOG: OnceLock<bool> = OnceLock::new();
+        if *LOG.get_or_init(|| std::env::var_os("PLEON_RANGE_LOG").is_some()) {
+            eprintln!(
+                "range analysis gave up: fn {} blocks={} visits={}",
+                self.f.name,
+                self.order.len(),
+                self.visits
+            );
+        }
     }
 
     fn rewrites(&self) -> Rewrites {
@@ -1515,24 +1654,36 @@ impl Function {
                 by_key[key(g.b).slot()].push(i as u32);
             }
         }
+        let forest = by_key
+            .iter()
+            .map(|list| {
+                let mut list: Vec<u32> = (list.iter().copied())
+                    .filter(|&g| dom.reachable(guards[g as usize].target))
+                    .collect();
+                list.sort_by_key(|&g| dom.enter(guards[g as usize].target));
+                let mut chain: Vec<usize> = Vec::new();
+                let mut out = Vec::with_capacity(list.len());
+                for (i, &g) in list.iter().enumerate() {
+                    let target = guards[g as usize].target;
+                    while let Some(&j) = chain.last() {
+                        if dom.dominates(guards[list[j] as usize].target, target) {
+                            break;
+                        }
+                        chain.pop();
+                    }
+                    out.push((g, chain.last().map_or(u32::MAX, |&j| j as u32)));
+                    chain.push(i);
+                }
+                out
+            })
+            .collect();
         let mut thresholds: Vec<i64> = (self.blocks.iter())
             .flat_map(|b| &b.insts)
             .filter_map(|inst| match *inst {
                 Inst::ConstInt { val, .. } => Some(val),
                 _ => None,
             })
-            .chain([
-                i64::MIN,
-                pleon_abi::FIXNUM_MIN,
-                -(1 << 31),
-                -1,
-                0,
-                1,
-                (1 << 31) - 1,
-                MAX_LEN,
-                pleon_abi::FIXNUM_MAX,
-                i64::MAX,
-            ])
+            .chain(LANDMARKS)
             .collect();
         thresholds.sort_unstable();
         thresholds.dedup();
@@ -1549,6 +1700,11 @@ impl Function {
             })
             .collect();
         let values = self.value_reprs.len();
+        let (wto, heads) = weak_topological_order(&succ, &order);
+        let mut widen_at = header.clone();
+        for h in heads {
+            widen_at[h as usize] = true;
+        }
         let mut cx = Analysis {
             f: self,
             dom,
@@ -1556,7 +1712,7 @@ impl Function {
             parity: vec![Parity::Unreached; values],
             reach: vec![false; n],
             guards,
-            by_key,
+            forest,
             keys,
             fixed,
             foldable,
@@ -1566,6 +1722,11 @@ impl Function {
             bytes,
             order,
             header,
+            widen_at,
+            wto,
+            frames: Vec::new(),
+            steps: vec![0; values],
+            visits: 0,
             incoming,
             caps: FxHashMap::default(),
         };
@@ -1624,5 +1785,114 @@ impl Function {
         self.plain_rem.extend(rewrites.plain_rem);
         self.below_div.extend(rewrites.below_div);
         self.fixnums.extend(rewrites.fixnums);
+    }
+}
+
+// Not recursive: a long chain of nested loops would overflow the stack.
+fn weak_topological_order(succ: &Graph, order: &[u32]) -> (Vec<(u32, u32)>, Vec<u32>) {
+    const UNSEEN: u32 = u32::MAX;
+    enum Task {
+        Scc(u32, u32),
+        Close(u32),
+    }
+    let n = succ.len();
+    let mut pos = vec![UNSEEN; n];
+    for (k, &b) in order.iter().enumerate() {
+        pos[b as usize] = k as u32;
+    }
+    let mut region = vec![0u32; n];
+    let mut index = vec![UNSEEN; n];
+    let mut low = vec![0u32; n];
+    let mut on_stack = vec![false; n];
+    let mut stack: Vec<u32> = Vec::new();
+    let mut work: Vec<(u32, u32)> = Vec::new();
+    let mut arena: Vec<u32> = order.to_vec();
+    let mut tasks: Vec<Task> = Vec::new();
+    let mut out: Vec<(u32, u32)> = Vec::with_capacity(order.len());
+    let mut heads = Vec::new();
+    let mut id = 1u32;
+    for &b in order {
+        region[b as usize] = id;
+    }
+    let mut span = (0u32, order.len() as u32);
+    loop {
+        let (lo, hi) = span;
+        let mut next = 0u32;
+        for i in lo..hi {
+            index[arena[i as usize] as usize] = UNSEEN;
+        }
+        for i in lo..hi {
+            let root = arena[i as usize];
+            if index[root as usize] != UNSEEN {
+                continue;
+            }
+            index[root as usize] = next;
+            low[root as usize] = next;
+            next += 1;
+            stack.push(root);
+            on_stack[root as usize] = true;
+            work.push((root, 0));
+            while let Some(&mut (v, ref mut e)) = work.last_mut() {
+                if let Some(&w) = succ.edges(v).get(*e as usize) {
+                    *e += 1;
+                    if region[w as usize] != id {
+                        continue;
+                    }
+                    if index[w as usize] == UNSEEN {
+                        index[w as usize] = next;
+                        low[w as usize] = next;
+                        next += 1;
+                        stack.push(w);
+                        on_stack[w as usize] = true;
+                        work.push((w, 0));
+                    } else if on_stack[w as usize] {
+                        low[v as usize] = low[v as usize].min(index[w as usize]);
+                    }
+                    continue;
+                }
+                work.pop();
+                if let Some(&(u, _)) = work.last() {
+                    low[u as usize] = low[u as usize].min(low[v as usize]);
+                }
+                if low[v as usize] == index[v as usize] {
+                    let start = arena.len() as u32;
+                    loop {
+                        let w = stack.pop().unwrap();
+                        on_stack[w as usize] = false;
+                        arena.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    tasks.push(Task::Scc(start, arena.len() as u32));
+                }
+            }
+        }
+        loop {
+            match tasks.pop() {
+                None => return (out, heads),
+                Some(Task::Close(at)) => out[at as usize].1 = out.len() as u32,
+                Some(Task::Scc(start, end)) => {
+                    let members = &mut arena[start as usize..end as usize];
+                    let head = members[0];
+                    let cyclic = members.len() > 1 || succ.edges(head).contains(&head);
+                    if !cyclic {
+                        out.push((pos[head as usize], 0));
+                        continue;
+                    }
+                    members.sort_unstable_by_key(|&b| pos[b as usize]);
+                    let head = members[0];
+                    heads.push(head);
+                    tasks.push(Task::Close(out.len() as u32));
+                    out.push((pos[head as usize], u32::MAX));
+                    id += 1;
+                    for &b in &arena[start as usize + 1..end as usize] {
+                        region[b as usize] = id;
+                    }
+                    span = (start + 1, end);
+                    break;
+                }
+            }
+        }
     }
 }
