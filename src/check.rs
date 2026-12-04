@@ -12,6 +12,7 @@ use crate::front::{self, SourceUnit};
 use crate::mir::{CmpOp, RuntimeFn};
 use crate::types::{self, ClassId, Env, FnSig, MethodDecl, Ty, TyVarId};
 
+mod defined;
 mod init;
 
 // Not Prism's `node_id`: ruby-prism 2.1 does not expose it. Spans are unique
@@ -1208,6 +1209,7 @@ pub struct TypeTable {
     // Not a top-level slot: `C::NAME` for an Array a class body assigns.
     pub class_consts: FxHashMap<NodeId, Rc<str>>,
     pub argv_reads: FxHashSet<NodeId>,
+    pub defined_consts: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
@@ -1215,6 +1217,35 @@ pub struct TypeTable {
     pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
     pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty)>,
     pub fetch_targets: FxHashSet<NodeId>,
+}
+
+impl TypeTable {
+    // Not a type: `defined?` of a constant is settled while checking, so the
+    // right of `defined?(X) && X.foo` is known never to run.
+    pub fn folded(&self, node: &Node<'_>) -> Option<bool> {
+        if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
+            return self.folded(&inner);
+        }
+        if node.as_defined_node().is_some() {
+            return Some(self.defined_consts.contains(&NodeId::of(node)));
+        }
+        if let Some(operand) = front::negated(node) {
+            return self.folded(&operand).map(|t| !t);
+        }
+        if let Some(n) = node.as_and_node() {
+            return match (self.folded(&n.left()), self.folded(&n.right())) {
+                (Some(false), _) => Some(false),
+                (Some(true), Some(r)) => Some(r),
+                _ => None,
+            };
+        }
+        let n = node.as_or_node()?;
+        match (self.folded(&n.left()), self.folded(&n.right())) {
+            (Some(true), _) => Some(true),
+            (Some(false), Some(r)) => Some(r),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1519,6 +1550,7 @@ pub fn collect<'a, 'u>(
         objects: FxHashMap::default(),
         class_spans: Vec::new(),
         body_consts: FxHashMap::default(),
+        sites: defined::Sites::default(),
     };
     cx.diagnostics = front::validate(unit);
     if !cx.diagnostics.is_empty() {
@@ -1605,6 +1637,7 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.scopes.push(NodeId::of(&unit.ast.node()));
         (cx.literals, cx.arrays) = literal_constants(&unit.statements(), program);
         cx.objects = cx.object_constants(&unit.statements());
+        cx.sites = cx.constant_sites();
         for (at, stmt) in unit.statements().iter().enumerate() {
             if front::require_path(&stmt).is_some() {
                 continue;
@@ -2014,6 +2047,7 @@ struct Checker<'a, 'u> {
     // Not `self`'s class: a `def self.x` still reads its body's constants.
     class_spans: Vec<(NodeId, ClassId)>,
     body_consts: FxHashMap<ClassId, FxHashMap<Rc<[u8]>, BodyConst>>,
+    sites: defined::Sites,
 }
 
 #[derive(Clone)]
@@ -4398,80 +4432,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.logical(node, true)?;
             Ty::Bool
         } else if let Some(n) = node.as_if_node() {
-            let facts = self.condition(&n.predicate(), false);
-            let ok = facts.is_some();
-            let otherwise = n.subsequent();
-            // Not dropped at once: its type still shapes the result, so only a
-            // body that fails the check is dropped.
-            let id = NodeId::of(node);
-            let dead = self.never_truthy(&n.predicate()).filter(|_| ok);
-            let kept = dead.is_some() && self.unit.dead_arms.keep(id);
-            let skipped = dead.filter(|_| !kept);
-            if let Some(condition) = skipped {
-                self.checked.table.dead_thens.insert(id);
-                if let Some(body) = n.statements() {
-                    let at = body.location().start();
-                    self.unit.dead_arms.skip(id, at, condition);
-                }
-            }
-            let always = ok && self.always_truthy(&n.predicate());
-            let errors = self.diagnostics.len();
-            let lasts = [
-                last(n.statements()),
-                n.subsequent().and_then(|s| match s.as_else_node() {
-                    Some(e) => last(e.statements()),
-                    None => Some(s),
-                }),
-            ];
-            let facts = facts.unwrap_or_default();
-            // Not blamed on this body: errors the else part has of its own.
-            let mut else_errors = 0;
-            let else_ = |cx: &mut Self| {
-                let errors = cx.diagnostics.len();
-                let ty = match otherwise {
-                    Some(s) => match s.as_else_node() {
-                        Some(e) => cx.statements(e.statements(), used, want),
-                        None => cx.expr_as(&s, used, want),
-                    },
-                    None => Some(Ty::Nil),
-                };
-                else_errors = cx.diagnostics.len() - errors;
-                ty
-            };
-            let ty = if skipped.is_some() {
-                else_(self)
-            } else {
-                let diverged = std::cell::Cell::new(false);
-                let then_ = |cx: &mut Self| {
-                    if kept {
-                        cx.in_dead.push(id);
-                    }
-                    let ty = cx.statements(n.statements(), used, want);
-                    if kept {
-                        cx.in_dead.pop();
-                    }
-                    diverged.set(!cx.reachable);
-                    ty
-                };
-                // Not checked when the condition always holds and the body
-                // completes: the else part never runs, so what it leaves does
-                // not join the body's. Not skipped after a body that never
-                // completes: the else part's type and locals are all that code
-                // after the `if` has.
-                let else_ = |cx: &mut Self| {
-                    if always && !diverged.get() {
-                        cx.checked.table.dead_elses.insert(id);
-                        cx.reachable = false;
-                        return Some(Ty::Nil);
-                    }
-                    else_(cx)
-                };
-                self.branches_by(node, used, want, (facts, lasts), then_, else_)
-            };
-            if kept && self.diagnostics.len() > errors + else_errors {
-                self.unit.dead_arms.fail(id);
-            }
-            ty.filter(|_| ok)?
+            self.conditional(
+                node,
+                &n.predicate(),
+                &|| n.statements(),
+                &|| n.subsequent(),
+                used,
+                want,
+            )?
         } else if let Some(n) = node.as_case_match_node() {
             self.case_in(node, &n, used, want)?
         } else if let Some(n) = node.as_match_required_node() {
@@ -4499,18 +4467,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             let else_ = n.else_clause();
             self.when_arms(node, subject, &whens, else_.as_ref(), used, want)?
         } else if let Some(n) = node.as_unless_node() {
-            let facts = self.condition(&n.predicate(), false);
-            let ok = facts.is_some();
-            let (t, e) = facts.unwrap_or_default();
-            let then_ = n.else_clause().and_then(|e| e.statements());
-            let lasts = [
-                last(n.else_clause().and_then(|e| e.statements())),
-                last(n.statements()),
-            ];
-            let ty = self.branches(node, used, want, ((t, e), lasts), then_, |cx| {
-                cx.statements(n.statements(), used, want)
-            });
-            ty.filter(|_| ok)?
+            self.conditional(
+                node,
+                &n.predicate(),
+                &|| n.else_clause().and_then(|e| e.statements()),
+                &|| n.statements().map(|s| s.as_node()),
+                used,
+                want,
+            )?
         } else if let Some(n) = node.as_while_node() {
             self.loop_(&n.predicate(), n.statements(), false, n.is_begin_modifier())?
         } else if let Some(n) = node.as_until_node() {
@@ -4717,6 +4681,21 @@ impl<'a, 'u> Checker<'a, 'u> {
                         let site = (explicit_self, used, want);
                         self.call(node, &name, receiver, site, &args)?
                     }
+                }
+            }
+        } else if let Some(d) = node.as_defined_node() {
+            // Not the operand's type: an absent constant is nil here, not an
+            // error, and one Pleon cannot place is an error, not nil.
+            let c = d.value();
+            match self.defined_const(&c) {
+                defined::Defined::Present => {
+                    self.checked.table.defined_consts.insert(NodeId::of(node));
+                    Ty::String
+                }
+                defined::Defined::Absent => Ty::Nil,
+                defined::Defined::Unsupported(why) => {
+                    let written = front::written_constant(&c).unwrap_or_default();
+                    return self.error(node, format!("`defined?({written})`: {why}"));
                 }
             }
         } else if node.as_constant_path_node().is_some() {
@@ -8877,8 +8856,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         let table = &self.checked.table;
         let dead_then = table.dead_thens.contains(&NodeId::of(node));
         let dead_else = table.dead_elses.contains(&NodeId::of(node));
+        // Not the same order: an `unless` lists the arm for a false condition first.
+        let (dead_first, dead_second) = match node.as_unless_node() {
+            Some(_) => (dead_else, dead_then),
+            None => (dead_then, dead_else),
+        };
         for (i, arm) in arms.into_iter().enumerate() {
-            if i == 0 && dead_then || i == 1 && dead_else {
+            if i == 0 && dead_first || i == 1 && dead_second {
                 continue;
             }
             let Some(a) = arm else {
@@ -9028,9 +9012,21 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut ok = true;
         let mut params = Vec::new();
         for element in &kw.elements() {
-            let key = element.as_assoc_node().expect("validated keyword").key();
-            let value = front::keyword_arg(&element).expect("validated keyword").1;
-            for (arg, want) in [(key, k), (value, v)] {
+            let assoc = element.as_assoc_node().expect("validated keyword");
+            let (name, value) = front::keyword_arg(&element).expect("validated keyword");
+            // Not typed as a node: the key of `z:` shares its location with
+            // the value, which is the one that gets a type.
+            let implicit = assoc.value().as_implicit_node().is_some();
+            if implicit && !self.env.fits(&Ty::Symbol, k) {
+                let msg = format!(
+                    "`merge` with `{}:` needs Symbol keys, got {}",
+                    String::from_utf8_lossy(name),
+                    self.env.ruby_name(k)
+                );
+                return self.error(&value, msg);
+            }
+            let key = (!implicit).then(|| assoc.key());
+            for (arg, want) in key.into_iter().map(|a| (a, k)).chain([(value, v)]) {
                 let args = std::slice::from_ref(&arg);
                 let tys = self.arg_types(args);
                 ok &= self.arg_fit(node, "merge", args, tys, std::slice::from_ref(want));
@@ -9147,6 +9143,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             Some(w) => self.expr_want(e, w),
             None => self.expr(e, true),
         };
+        self.join_sibling(e, ty, slot, what)
+    }
+
+    fn join_sibling(
+        &mut self,
+        e: &Node<'_>,
+        ty: Option<Ty>,
+        slot: &mut Option<Ty>,
+        what: &str,
+    ) -> bool {
         match (ty, &*slot) {
             (None, _) => false,
             (Some(t), None) => {
@@ -9179,8 +9185,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut ok = true;
         for e in &hash.elements() {
             let assoc = e.as_assoc_node().expect("validated hash element");
-            ok &= self.sibling(&assoc.key(), &mut key, want_key, "hash keys");
-            ok &= self.sibling(&assoc.value(), &mut value, want_value, "hash values");
+            let (k, v) = (assoc.key(), front::assoc_value(&assoc));
+            // Not typed as a node: the key of `{x:}` shares its location with
+            // the value, which is the one that gets a type.
+            if assoc.value().as_implicit_node().is_some() {
+                let sym = k.as_symbol_node().expect("a shorthand key");
+                let ty = symbol_literal(&sym, want_key.or(key.as_ref()));
+                ok &= self.join_sibling(&k, Some(ty), &mut key, "hash keys");
+            } else {
+                ok &= self.sibling(&k, &mut key, want_key, "hash keys");
+            }
+            ok &= self.sibling(&v, &mut value, want_value, "hash values");
         }
         if !ok {
             return None;
@@ -10460,7 +10475,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             true => self.expr(node, true)?,
             false => self.tested(node)?,
         };
-        if ty != Ty::Bool && (strict || !ty.has_nil()) {
+        // Not in a value: `&&` and `||` give bool there, which `defined?` is not.
+        let known = !strict && node.as_defined_node().is_some();
+        if ty != Ty::Bool && !known && (strict || !ty.has_nil()) {
             let msg = format!("condition must be bool, got {}", self.env.ruby_name(&ty));
             return self.error(node, msg);
         }
@@ -10515,11 +10532,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             _ => unreachable!("an `&&` or `||`"),
         };
         let l = self.condition(&left, strict);
-        self.logical_rest(l, &right, and, strict)
+        self.logical_rest(&left, l, &right, and, strict)
     }
 
     fn logical_rest(
         &mut self,
+        left: &Node<'_>,
         l: Option<Split>,
         right: &Node<'_>,
         and: bool,
@@ -10531,7 +10549,13 @@ impl<'a, 'u> Checker<'a, 'u> {
         if let Some((t, e)) = &l {
             self.apply(if and { t } else { e });
         }
-        let r = self.condition(right, strict);
+        // Not typed when the left already decides: the right may name what
+        // `defined?` found missing, as in `defined?(X) && X.foo`.
+        let decided = self.checked.table.folded(left).is_some_and(|t| t != and);
+        let r = match decided {
+            true => Some((Facts::new(), Facts::new())),
+            false => self.condition(right, strict),
+        };
         self.locals.narrow = narrow;
         self.forget_local_writes(right);
         let clobbered = self.locals.ivar_clobbers != clobbers;
@@ -10556,6 +10580,95 @@ impl<'a, 'u> Checker<'a, 'u> {
         })
     }
 
+    // Not one method each: an `unless` is an `if` with its arms swapped, so
+    // `then_body` runs when the condition holds and `subsequent` when it does not.
+    fn conditional<'pr>(
+        &mut self,
+        node: &Node<'_>,
+        predicate: &Node<'_>,
+        then_body: &dyn Fn() -> Option<StatementsNode<'pr>>,
+        subsequent: &dyn Fn() -> Option<Node<'pr>>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let facts = self.condition(predicate, false);
+        let ok = facts.is_some();
+        let otherwise = subsequent();
+        // Not dropped at once: its type still shapes the result, so only a
+        // body that fails the check is dropped.
+        let id = NodeId::of(node);
+        let dead = self.never_truthy(predicate).filter(|_| ok);
+        let kept = dead.is_some() && self.unit.dead_arms.keep(id);
+        let skipped = dead.filter(|_| !kept);
+        if let Some(condition) = skipped {
+            self.checked.table.dead_thens.insert(id);
+            if let Some(body) = then_body() {
+                let at = body.location().start();
+                self.unit.dead_arms.skip(id, at, condition);
+            }
+        }
+        let always = ok && self.always_truthy(predicate);
+        let errors = self.diagnostics.len();
+        let lasts = [
+            last(then_body()),
+            subsequent().and_then(|s| match (s.as_else_node(), s.as_statements_node()) {
+                (Some(e), _) => last(e.statements()),
+                (_, Some(st)) => last(Some(st)),
+                _ => Some(s),
+            }),
+        ];
+        let facts = facts.unwrap_or_default();
+        // Not blamed on this body: errors the else part has of its own.
+        let mut else_errors = 0;
+        let else_ = |cx: &mut Self| {
+            let errors = cx.diagnostics.len();
+            let ty = match otherwise {
+                Some(s) => match (s.as_else_node(), s.as_statements_node()) {
+                    (Some(e), _) => cx.statements(e.statements(), used, want),
+                    (_, Some(st)) => cx.statements(Some(st), used, want),
+                    _ => cx.expr_as(&s, used, want),
+                },
+                None => Some(Ty::Nil),
+            };
+            else_errors = cx.diagnostics.len() - errors;
+            ty
+        };
+        let ty = if skipped.is_some() {
+            else_(self)
+        } else {
+            let diverged = std::cell::Cell::new(false);
+            let then_ = |cx: &mut Self| {
+                if kept {
+                    cx.in_dead.push(id);
+                }
+                let ty = cx.statements(then_body(), used, want);
+                if kept {
+                    cx.in_dead.pop();
+                }
+                diverged.set(!cx.reachable);
+                ty
+            };
+            // Not checked when the condition always holds and the body
+            // completes: the else part never runs, so what it leaves does
+            // not join the body's. Not skipped after a body that never
+            // completes: the else part's type and locals are all that code
+            // after the `if` has.
+            let else_ = |cx: &mut Self| {
+                if always && !diverged.get() {
+                    cx.checked.table.dead_elses.insert(id);
+                    cx.reachable = false;
+                    return Some(Ty::Nil);
+                }
+                else_(cx)
+            };
+            self.branches_by(node, used, want, (facts, lasts), then_, else_)
+        };
+        if kept && self.diagnostics.len() > errors + else_errors {
+            self.unit.dead_arms.fail(id);
+        }
+        ty.filter(|_| ok)
+    }
+
     fn or_value(
         &mut self,
         node: &Node<'_>,
@@ -10569,7 +10682,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             _ => self.tested(left)?,
         };
         if lt == Ty::Bool {
-            self.logical_rest(Some(self.facts(left)), right, false, true)?;
+            self.logical_rest(left, Some(self.facts(left)), right, false, true)?;
             return Some(Ty::Bool);
         }
         // Not with a bool member: `false || r` is `r` too, which the tagged
@@ -10691,10 +10804,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             let part = part.or_else(|| self.never_truthy(&n.right()));
             return part.map(|_| "never true");
         }
+
         let id = NodeId::of(node);
         let table = &self.checked.table;
         if table.node_types.get(&id) == Some(&Ty::Nil) {
             return Some("nil");
+        }
+        if table.folded(node) == Some(false) {
+            return Some("never true");
         }
         table.never_tests.contains(&id).then_some("never true")
     }
@@ -10704,6 +10821,9 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn always_truthy(&self, node: &Node<'_>) -> bool {
         if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
             return self.always_truthy(&inner);
+        }
+        if self.checked.table.folded(node) == Some(true) {
+            return true;
         }
         let Some(recv) = node.as_call_node().and_then(|c| c.receiver()) else {
             return false;

@@ -1,0 +1,3 @@
+class DefTopReader
+  def read: () -> Array[String?]
+end
