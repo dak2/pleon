@@ -984,15 +984,11 @@ fn check_once(
         .collect();
     let mut gvars: Vec<std::sync::Arc<str>> = (env.globals.keys())
         .map(|n| &**n)
-        .chain(
-            env.constants
-                .keys()
-                .map(|n| &**n)
-                .filter(|n| slotted.contains(n)),
-        )
+        .chain(slotted.iter().copied())
         .map(std::sync::Arc::from)
         .collect();
     gvars.sort_unstable();
+    gvars.dedup();
     Ok(Analysis {
         checked,
         env_hash,

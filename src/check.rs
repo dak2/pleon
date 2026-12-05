@@ -1563,6 +1563,8 @@ pub fn collect<'a, 'u>(
         frozen_keys: Vec::new(),
         freeze_ok: FxHashSet::default(),
         void_defs: FxHashSet::default(),
+        frozen_hashes: FxHashMap::default(),
+        user_methods: FxHashSet::default(),
         refs: Vec::new(),
         params: SmallVec::new(),
         param_locals: SmallVec::new(),
@@ -1687,7 +1689,8 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.index = index;
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
-        (cx.literals, cx.arrays) = literal_constants(&unit.statements(), program);
+        cx.user_methods = user_methods(program);
+        (cx.literals, cx.arrays) = literal_constants(&unit.statements(), &cx.user_methods);
         cx.objects = cx.object_constants(&unit.statements());
         cx.sites = cx.constant_sites();
         for (at, stmt) in unit.statements().iter().enumerate() {
@@ -2046,6 +2049,8 @@ struct Checker<'a, 'u> {
     frozen_keys: Vec<(Key, u32)>,
     freeze_ok: FxHashSet<NodeId>,
     void_defs: FxHashSet<NodeId>,
+    frozen_hashes: FxHashMap<Rc<str>, Named<Literal>>,
+    user_methods: FxHashSet<&'a str>,
     refs: Vec<(Option<usize>, Ref)>,
     // (caller def, callee def) for each call that passes a block.
     block_calls: Vec<(usize, usize)>,
@@ -3257,6 +3262,31 @@ impl<'a, 'u> Checker<'a, 'u> {
         Rc::from(format!("{class}::{}", String::from_utf8_lossy(name)))
     }
 
+    // Not a Hash lookup at run time: the constant is frozen, so a literal key
+    // reads the value its literal wrote.
+    fn frozen_hash_read(
+        &self,
+        call: &ruby_prism::CallNode<'_>,
+        args: &[Node<'_>],
+    ) -> Option<Literal> {
+        // Not a cost on every call when the unit has no frozen Hash constant.
+        if self.frozen_hashes.is_empty() {
+            return None;
+        }
+        let [key] = args else {
+            return None;
+        };
+        let plain = !call.is_safe_navigation() && call.block().is_none();
+        if call.name().as_slice() != b"[]" || !plain {
+            return None;
+        }
+        let key = key.as_symbol_node()?;
+        let (_, _, BodyConst::Typed(full, _)) = self.const_ref(&call.receiver()?)? else {
+            return None;
+        };
+        self.frozen_hashes.get(full)?.get(key.unescaped()).copied()
+    }
+
     fn const_ref<'n>(&self, node: &Node<'n>) -> Option<(ClassId, &'n [u8], &BodyConst)> {
         if let Some(r) = node.as_constant_read_node() {
             let name = r.name().as_slice();
@@ -3292,12 +3322,16 @@ impl<'a, 'u> Checker<'a, 'u> {
             .find_map(|&(_, c)| Some((c, self.body_consts.get(&c)?.get(name)?)))
     }
 
-    // Not after code the body runs: front rejects that, so no method can read
-    // one before its assignment, where Ruby raises NameError.
+    // Not folded after code that may read it: a read before the assignment
+    // raises NameError, so a later constant keeps its slot, read at run time.
     fn class_constants(&mut self, definition: &front::Definition<'_>, c: ClassId) {
         let mut lits = FxHashMap::default();
         let mut ran = false;
+        let mut code = false;
         for w in definition.body() {
+            if let Some(d) = front::Definition::of(&w) {
+                code = code || body_runs_code(&d, &self.user_methods);
+            }
             if let Some(m) = w.as_multi_write_node() {
                 ran = true;
                 let rest = m.rest().and_then(|r| r.as_splat_node()?.expression());
@@ -3321,15 +3355,31 @@ impl<'a, 'u> Checker<'a, 'u> {
             let array = literal_array(&value, &lits).filter(|_| lit.is_none());
             let own = lit.map(|l| l.ty());
             if self.typed_const(&w, c, &name, own.as_ref()) {
+                // Not built once code ran: such a Hash is never folded.
+                if !code {
+                    match literal_hash(&value, &lits) {
+                        Some(map) => {
+                            let full = self.class_const_name(c, &name);
+                            self.frozen_hashes.insert(full, map);
+                        }
+                        None => {
+                            code = lit.is_none()
+                                && array.is_none()
+                                && !runs_no_user_code(&value, &lits, &self.user_methods);
+                        }
+                    }
+                }
                 ran = true;
                 continue;
             }
             if let Some(lit) = lit {
                 lits.insert(Rc::clone(&name), lit);
-                self.body_consts
-                    .entry(c)
-                    .or_default()
-                    .insert(name, BodyConst::Literal(lit));
+                let found = if code {
+                    BodyConst::Typed(self.class_const_name(c, &name), lit.ty())
+                } else {
+                    BodyConst::Literal(lit)
+                };
+                self.body_consts.entry(c).or_default().insert(name, found);
             } else if let Some(ty) = array {
                 // Not read before its assignment is known: a typed value runs
                 // code that may call a method reading it.
@@ -4659,6 +4709,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                 .filter(|r| r.as_hash_node().is_none())
             {
                 self.freeze(node, recv, used, want)?
+            } else if let Some(lit) = self.frozen_hash_read(&call, &args) {
+                self.expr(&receiver.expect("a Hash constant"), true)?;
+                record(&mut self.checked.table.literal_consts, node, lit);
+                lit.ty()
             } else if receiver.is_none()
                 && name == "printf"
                 && call.block().is_none()
@@ -13492,20 +13546,21 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
     found
 }
 
+fn user_methods(program: &FxHashSet<Key>) -> FxHashSet<&str> {
+    (program.iter())
+        .filter_map(|k| match k {
+            Key::Method(_, name) => Some(&**name),
+            Key::Class(_) | Key::Frozen(_) => None,
+        })
+        .collect()
+}
+
 // Not past the first other statement: code from there on may call a method
 // before a later constant is assigned, where Ruby raises NameError.
 fn literal_constants(
     stmts: &ruby_prism::NodeList<'_>,
-    program: &FxHashSet<Key>,
+    user: &FxHashSet<&str>,
 ) -> (Named<Literal>, Named<Ty>) {
-    let user = std::cell::LazyCell::new(|| {
-        (program.iter())
-            .filter_map(|k| match k {
-                Key::Method(_, name) => Some(&**name),
-                Key::Class(_) | Key::Frozen(_) => None,
-            })
-            .collect::<FxHashSet<&str>>()
-    });
     let mut lits = FxHashMap::default();
     let mut arrays = FxHashMap::default();
     for stmt in stmts.iter() {
@@ -13523,7 +13578,7 @@ fn literal_constants(
             lits.insert(name, lit);
         } else if let Some(ty) = literal_array(&w.value(), &lits) {
             arrays.insert(name, ty);
-        } else if !runs_no_user_code(&w.value(), &lits, &user) {
+        } else if !runs_no_user_code(&w.value(), &lits, user) {
             break;
         }
     }
@@ -13532,8 +13587,47 @@ fn literal_constants(
 
 type Named<T> = FxHashMap<Rc<[u8]>, T>;
 
+fn literal_hash(node: &Node<'_>, lits: &Named<Literal>) -> Option<Named<Literal>> {
+    let hash = front::frozen_value(node)?.as_hash_node()?;
+    let mut map = FxHashMap::default();
+    for e in &hash.elements() {
+        let assoc = e.as_assoc_node()?;
+        let key = assoc.key().as_symbol_node()?;
+        map.insert(
+            Rc::from(key.unescaped()),
+            literal_value(&assoc.value(), lits)?,
+        );
+    }
+    Some(map)
+}
+
+// Not a nested class that only defines: its body runs no code that could read
+// a constant before the enclosing body assigns it.
+fn body_runs_code(def: &front::Definition<'_>, user: &FxHashSet<&str>) -> bool {
+    if let Some((_, call)) = &def.record {
+        return call.block().is_some();
+    }
+    let mut lits = FxHashMap::default();
+    def.body().any(|s| {
+        if let Some(nested) = front::Definition::of(&s) {
+            return body_runs_code(&nested, user);
+        }
+        if let Some(w) = s.as_constant_write_node() {
+            let value = w.value();
+            if let Some(lit) = literal_value(&value, &lits) {
+                lits.insert(Rc::from(w.name().as_slice()), lit);
+                return false;
+            }
+            return literal_array(&value, &lits).is_none()
+                && literal_hash(&value, &lits).is_none()
+                && !runs_no_user_code(&value, &lits, user);
+        }
+        front::body_code(&s)
+    })
+}
+
 // Not a break either: built-ins alone run no method that could read a
-// constant before its assignment. `new` runs `initialize`.
+// constant before its assignment. Not `new` on a user class: it runs `initialize`.
 fn runs_no_user_code(node: &Node<'_>, lits: &Named<Literal>, user: &FxHashSet<&str>) -> bool {
     let literals = node
         .as_array_node()
@@ -13548,7 +13642,12 @@ fn runs_no_user_code(node: &Node<'_>, lits: &Named<Literal>, user: &FxHashSet<&s
                 return;
             }
             let name = node.name().as_slice();
-            self.1 = name != b"new" && std::str::from_utf8(name).is_ok_and(|n| !self.0.contains(n));
+            let core_new = name == b"new"
+                && (node.receiver().as_ref())
+                    .and_then(|r| r.as_constant_read_node())
+                    .is_some_and(|r| matches!(r.name().as_slice(), b"Array" | b"Hash" | b"String"));
+            self.1 = core_new
+                || (name != b"new" && std::str::from_utf8(name).is_ok_and(|n| !self.0.contains(n)));
             ruby_prism::visit_call_node(self, node);
         }
         fn visit_block_argument_node(&mut self, _: &ruby_prism::BlockArgumentNode<'pr>) {
@@ -14046,6 +14145,37 @@ mod tests {
         let checking = collected.check_top(&program, &constants, 0);
         let missed: Vec<_> = checking.expect("checks").missed().collect();
         assert_eq!(missed, [b"f".to_vec()]);
+    }
+
+    fn folds(rbs: &str, src: &str) -> usize {
+        let (env, diags) = types::load_env(&[("s.rbs".into(), rbs.into())]);
+        assert!(diags.is_empty(), "{diags:?}");
+        let unit = front::parse("a.rb", src.as_bytes()).unwrap();
+        let r = check_unit_with_core(&unit, &env).unwrap_or_else(|d| panic!("{d:?}"));
+        r.table.literal_consts.len()
+    }
+
+    #[test]
+    fn a_nested_class_that_only_defines_keeps_later_constants_folded() {
+        let rbs = "class Gauge\n  MODE: Hash[Symbol, Integer]\n  BUF: Array[Integer]\n  class Error < StandardError\n  end\n  class Helper\n    def twice: (Integer x) -> Integer\n    attr_reader size: Integer\n  end\n  def limit: () -> Integer\n  def mode: () -> Integer?\n  def buf: () -> Integer\nend\n";
+        let body = "  LIMIT = 4\n  MODE = { a: 1 }.freeze\n  BUF = Array.new(3, 0)\n  def limit = LIMIT\n  def mode = MODE[:a]\n  def buf = BUF.size\n";
+        let nested = [
+            "  class Error < StandardError; end\n",
+            "  class Helper\n    attr_reader :size\n    def twice(x) = x * 2\n    LIMIT = 9\n    LIST = [1, 2]\n  end\n",
+        ];
+        for lead in nested {
+            let src = format!("class Gauge\n{lead}{body}end\n");
+            assert_eq!(folds(rbs, &src), 2, "{src}");
+        }
+        let src = format!("class Gauge\n{body}end\n");
+        assert_eq!(folds(rbs, &src), 2, "{src}");
+    }
+
+    #[test]
+    fn a_nested_class_that_runs_code_keeps_later_constants_in_slots() {
+        let rbs = "class Gauge\n  MODE: Hash[Symbol, Integer]\n  class Inner\n    FIRST: Integer\n  end\n  def limit: () -> Integer\n  def mode: () -> Integer?\n  def self.probe: () -> Integer\nend\n";
+        let src = "class Gauge\n  def self.probe = 1\n  class Inner\n    FIRST = Gauge.probe\n  end\n  LIMIT = 4\n  MODE = { a: 1 }.freeze\n  def limit = LIMIT\n  def mode = MODE[:a]\nend\n";
+        assert_eq!(folds(rbs, src), 0, "{src}");
     }
 
     #[test]

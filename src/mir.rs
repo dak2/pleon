@@ -7818,7 +7818,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 args: smallvec![clock],
             }));
         }
-        if front::is_constant_ref(node)
+        if !self.table.literal_consts.is_empty()
+            && (front::is_constant_ref(node) || node.as_call_node().is_some())
             && let Some(&lit) = self.table.literal_consts.get(&NodeId::of(node))
         {
             return Some(match lit {
