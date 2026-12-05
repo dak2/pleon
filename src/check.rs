@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -1115,13 +1116,15 @@ pub struct ExternInfo {
 pub enum Key {
     Method(Option<Rc<str>>, Rc<str>),
     Class(Rc<str>),
+    // Not imported: a frozen constant's value, which every unit reading it must only read.
+    Frozen(Rc<str>),
 }
 
 impl std::fmt::Display for Key {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Key::Method(Some(c), m) => write!(f, "{c}#{m}"),
-            Key::Method(None, m) | Key::Class(m) => f.write_str(m),
+            Key::Method(None, m) | Key::Class(m) | Key::Frozen(m) => f.write_str(m),
         }
     }
 }
@@ -1260,6 +1263,7 @@ pub struct TypeTable {
     pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
     pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
     pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty)>,
+    pub frozen_calls: FxHashSet<NodeId>,
     pub fetch_targets: FxHashSet<NodeId>,
 }
 
@@ -1555,6 +1559,9 @@ pub fn collect<'a, 'u>(
         extern_methods: FxHashMap::default(),
         extern_keys: Vec::new(),
         define_keys: Vec::new(),
+        frozen_keys: Vec::new(),
+        freeze_ok: FxHashSet::default(),
+        void_defs: FxHashSet::default(),
         refs: Vec::new(),
         params: SmallVec::new(),
         param_locals: SmallVec::new(),
@@ -1617,7 +1624,7 @@ pub fn collect<'a, 'u>(
 
 impl<'a, 'u> Collected<'a, 'u> {
     pub fn defines(&self) -> impl Iterator<Item = Key> + '_ {
-        self.0.define_keys.iter().cloned()
+        self.0.define_keys.iter().map(|(k, _)| k.clone())
     }
 
     pub fn constants(&self) -> impl Iterator<Item = Rc<[u8]>> + '_ {
@@ -1912,6 +1919,10 @@ impl Checking<'_, '_> {
         }
         cx.late_ivars();
         cx.interface();
+        let frozen = cx.frozen_reads();
+        if !frozen.is_empty() {
+            return Err(frozen);
+        }
         Ok(cx.checked)
     }
 }
@@ -2030,7 +2041,10 @@ struct Checker<'a, 'u> {
     imports: FxHashMap<Key, u32>,
     extern_methods: FxHashMap<Option<ClassId>, FxHashMap<Rc<str>, usize>>,
     extern_keys: Vec<Key>,
-    define_keys: Vec<Key>,
+    define_keys: Vec<(Key, u32)>,
+    frozen_keys: Vec<(Key, u32)>,
+    freeze_ok: FxHashSet<NodeId>,
+    void_defs: FxHashSet<NodeId>,
     refs: Vec<(Option<usize>, Ref)>,
     // (caller def, callee def) for each call that passes a block.
     block_calls: Vec<(usize, usize)>,
@@ -2753,6 +2767,25 @@ impl<'a, 'u> Checker<'a, 'u> {
             false => ("class", "classes"),
         };
         let found = self.env.class_named(name);
+        if let Some(c) = found {
+            for w in definition.body() {
+                let Some(cw) = w.as_constant_write_node() else {
+                    continue;
+                };
+                // Not a Hash or a String: a Hash's header keeps a frozen bit, and a String's writes are not tracked.
+                if front::frozen_value(&cw.value()).is_none() {
+                    continue;
+                }
+                let full = self.class_const_name(c, cw.name().as_slice());
+                if matches!(
+                    self.env.constants.get(&full),
+                    Some(Ty::Array(_) | Ty::Tuple(_))
+                ) {
+                    let start = NodeId::of(&w).start;
+                    self.frozen_keys.push((Key::Frozen(full), start));
+                }
+            }
+        }
         let Some(c) = found.filter(|&c| self.env.class(c).module == definition.module) else {
             let declare = match &definition.record {
                 Some((front::Record::Struct, _)) => format!("class {name} < Struct[...]"),
@@ -3026,6 +3059,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.declare(&ivar.name, ivar.ty.clone(), assigned);
             }
         }
+        if decl.void {
+            self.void_defs.insert(NodeId::of(node));
+        }
         self.method = Some(decl.clone());
         self.method_name = name.clone();
         self.block_param = def.block_param();
@@ -3182,6 +3218,28 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.error::<()>(node, msg);
         }
         meta
+    }
+
+    // Not a flag on the object: a frozen Array is only read, as `frozen_reads` proves, and a Hash keeps its bit.
+    fn freeze(
+        &mut self,
+        node: &Node<'_>,
+        recv: &Node<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let want = want.filter(|w| matches!(w, Ty::Array(_) | Ty::Tuple(_)));
+        let ty = self.expr_as(recv, true, want)?;
+        if !matches!(ty, Ty::Array(_) | Ty::Tuple(_)) {
+            return self.call(node, "freeze", Some(ty), (false, used, None), &[]);
+        }
+        if !self.freeze_ok.contains(&NodeId::of(node)) {
+            let msg = "`freeze` on an Array is supported only as a declared constant's \
+                       value, or as an element of an Array literal there, yet";
+            return self.error(node, msg);
+        }
+        self.checked.table.frozen_calls.insert(NodeId::of(node));
+        Some(ty)
     }
 
     fn class_const_name(&self, c: ClassId, name: &[u8]) -> Rc<str> {
@@ -3405,7 +3463,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             unreachable!("a declared constant")
         };
         let value = w.value();
-        let got = self.expr_want(&value, &want)?;
+        let mut ok = Vec::new();
+        front::frozen_positions(&value, &mut ok);
+        self.freeze_ok.extend(ok);
+        let got = self.expr_want(&value, &want);
+        self.freeze_ok.clear();
+        let got = got?;
         if got != want {
             if !self.env.fits(&got, &want) {
                 let msg = format!(
@@ -4580,7 +4643,13 @@ impl<'a, 'u> Checker<'a, 'u> {
                 .map(|a| a.arguments().iter().collect())
                 .unwrap_or_default();
             let receiver = call.receiver();
-            if receiver.is_none()
+            if let Some(recv) = receiver
+                .as_ref()
+                .filter(|_| name == "freeze" && args.is_empty() && call.block().is_none())
+                .filter(|r| r.as_hash_node().is_none())
+            {
+                self.freeze(node, recv, used, want)?
+            } else if receiver.is_none()
                 && name == "printf"
                 && call.block().is_none()
                 && self.user_decl(None, "printf").is_none()
@@ -6404,14 +6473,15 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(MethodId::external(index))
     }
 
-    fn define_keys(&self) -> Vec<Key> {
+    fn define_keys(&self) -> Vec<(Key, u32)> {
         let defs = (self.checked.shared.defs.iter()).map(|d| {
             let class = d.class.as_ref().map(|c| Rc::clone(&c.1));
-            Key::Method(class, Rc::from(d.name.as_str()))
+            (Key::Method(class, Rc::from(d.name.as_str())), d.node.start)
         });
-        let classes =
-            (self.class_items.iter()).map(|&(c, _)| Key::Class(Rc::clone(&self.env.class(c).name)));
-        defs.chain(classes).collect()
+        let classes = (self.class_items.iter())
+            .map(|&(c, start)| (Key::Class(Rc::clone(&self.env.class(c).name)), start));
+        let frozen = self.frozen_keys.iter().cloned();
+        defs.chain(classes).chain(frozen).collect()
     }
 
     fn defined(&self, key: &Key) -> bool {
@@ -6482,10 +6552,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut interface = std::mem::take(&mut self.checked.interface);
         interface.reach = (0..top).map(&mut reach).collect();
         interface.top = reach(top);
-        let starts = (self.checked.shared.defs.iter().map(|d| d.node.start))
-            .chain(self.class_items.iter().map(|c| c.1));
         interface.defines = (self.define_keys.iter().cloned())
-            .zip(starts)
             .map(|(key, start)| (key, self.unit.error_offset(start, String::new())))
             .collect();
         interface.namespaces = (self.namespaces.iter())
@@ -13156,12 +13223,7 @@ fn is_hash_literal(node: &Node<'_>) -> bool {
 }
 
 fn is_frozen_hash(node: &Node<'_>) -> bool {
-    node.as_call_node().is_some_and(|c| {
-        c.name().as_slice() == b"freeze"
-            && c.arguments().is_none()
-            && c.block().is_none()
-            && c.receiver().is_some_and(|r| r.as_hash_node().is_some())
-    })
+    front::frozen_value(node).is_some_and(|r| r.as_hash_node().is_some())
 }
 
 fn is_empty_list(node: &Node<'_>) -> bool {
@@ -13359,7 +13421,7 @@ fn literal_constants(
         (program.iter())
             .filter_map(|k| match k {
                 Key::Method(_, name) => Some(&**name),
-                Key::Class(_) => None,
+                Key::Class(_) | Key::Frozen(_) => None,
             })
             .collect::<FxHashSet<&str>>()
     });
@@ -14437,5 +14499,630 @@ fn collect_fibers(t: &Ty, out: &mut Vec<Ty>) {
             collect_fibers(&sig.ret, out);
         }
         _ => {}
+    }
+}
+
+impl Checker<'_, '_> {
+    // Not a type of its own: a frozen value may only be read, so a flag on the node is enough.
+    fn frozen_reads(&self) -> Vec<Diagnostic> {
+        let table = &self.checked.table;
+        let reads: FxHashSet<NodeId> = (table.typed_consts.iter())
+            .filter(|(_, (full, _))| self.defined(&Key::Frozen(Rc::clone(full))))
+            .map(|(&id, _)| id)
+            .collect();
+        if reads.is_empty() {
+            return Vec::new();
+        }
+        let root = self.unit.ast.node();
+        let mut find = FrozenScopes {
+            reads: &reads,
+            scopes: Vec::new(),
+            stack: Vec::new(),
+        };
+        find.visit(&root);
+        let scopes = find.scopes;
+        let mut v = FrozenReads {
+            table,
+            unit: self.unit,
+            void_defs: &self.void_defs,
+            reads,
+            tainted: FxHashMap::default(),
+            missed: Default::default(),
+            grew: false,
+            scopes: Vec::new(),
+            allowed: FxHashSet::default(),
+            seen: Vec::new(),
+            diags: Vec::new(),
+        };
+        let mut walked = Vec::new();
+        let mut unread = Vec::new();
+        // Not the whole unit again: a local's taint stays in its scope, so only that scope is visited again.
+        for (scope, has_read) in &scopes {
+            if !has_read {
+                continue;
+            }
+            v.tainted.clear();
+            // Not one pass: a loop may read a local before the write that taints it.
+            loop {
+                v.scopes.clear();
+                v.allowed.clear();
+                v.seen.clear();
+                v.diags.clear();
+                v.missed.get_mut().clear();
+                v.grew = false;
+                v.visit(scope);
+                if !v.grew {
+                    break;
+                }
+            }
+            walked.append(&mut v.diags);
+            for (id, at) in std::mem::take(&mut v.seen) {
+                if !v.allowed.contains(&id) {
+                    let msg = "a frozen constant's value, and any Array or Hash inside it, can \
+                               only be read here: as the receiver of a method that does not \
+                               change it, or an argument of `==`, `puts`, `print` or `p`";
+                    unread.push(self.unit.error_offset(at, msg));
+                }
+            }
+        }
+        walked.append(&mut unread);
+        walked.sort_by_key(|d| d.offset);
+        walked
+    }
+}
+
+// Not a block: a def, class, module, singleton class or the program owns its locals.
+struct FrozenScopes<'a, 'pr> {
+    reads: &'a FxHashSet<NodeId>,
+    scopes: Vec<(Node<'pr>, bool)>,
+    stack: Vec<usize>,
+}
+
+impl<'pr> FrozenScopes<'_, 'pr> {
+    fn scope(&mut self, node: Node<'pr>, visit: impl FnOnce(&mut Self)) {
+        self.scopes.push((node, false));
+        self.stack.push(self.scopes.len() - 1);
+        visit(self);
+        self.stack.pop();
+    }
+
+    fn enter(&mut self, node: &Node<'pr>) {
+        let constant =
+            node.as_constant_read_node().is_some() || node.as_constant_path_node().is_some();
+        if constant && self.reads.contains(&NodeId::of(node)) {
+            if let Some(&i) = self.stack.last() {
+                self.scopes[i].1 = true;
+            }
+        }
+    }
+}
+
+impl<'pr> Visit<'pr> for FrozenScopes<'_, 'pr> {
+    fn visit_branch_node_enter(&mut self, node: Node<'pr>) {
+        self.enter(&node);
+    }
+
+    fn visit_leaf_node_enter(&mut self, node: Node<'pr>) {
+        self.enter(&node);
+    }
+
+    fn visit_program_node(&mut self, node: &ruby_prism::ProgramNode<'pr>) {
+        self.scope(node.as_node(), |s| ruby_prism::visit_program_node(s, node));
+    }
+
+    fn visit_def_node(&mut self, node: &ruby_prism::DefNode<'pr>) {
+        self.scope(node.as_node(), |s| ruby_prism::visit_def_node(s, node));
+    }
+
+    fn visit_class_node(&mut self, node: &ruby_prism::ClassNode<'pr>) {
+        self.scope(node.as_node(), |s| ruby_prism::visit_class_node(s, node));
+    }
+
+    fn visit_module_node(&mut self, node: &ruby_prism::ModuleNode<'pr>) {
+        self.scope(node.as_node(), |s| ruby_prism::visit_module_node(s, node));
+    }
+
+    fn visit_singleton_class_node(&mut self, node: &ruby_prism::SingletonClassNode<'pr>) {
+        self.scope(node.as_node(), |s| {
+            ruby_prism::visit_singleton_class_node(s, node)
+        });
+    }
+}
+
+struct FrozenReads<'a, 'u> {
+    table: &'a TypeTable,
+    unit: &'a SourceUnit<'u>,
+    void_defs: &'a FxHashSet<NodeId>,
+    reads: FxHashSet<NodeId>,
+    tainted: FxHashMap<NodeId, FxHashSet<Box<[u8]>>>,
+    // Not the names: no allocation, and a collision only costs one more visit.
+    missed: std::cell::RefCell<FxHashSet<u64>>,
+    grew: bool,
+    scopes: Vec<NodeId>,
+    allowed: FxHashSet<NodeId>,
+    seen: Vec<(NodeId, u32)>,
+    diags: Vec<Diagnostic>,
+}
+
+// Not `to_a`, `to_h`, `clone` or `freeze`: they return the value itself.
+const FROZEN_READS: &[&str] = &[
+    "[]", "fetch", "dig", "first", "last", "size", "length", "empty?", "include?", "member?",
+    "key?", "has_key?", "keys", "values", "sum", "min", "max", "==", "!=", "inspect", "to_s",
+    "join", "dup", "count", "sort", "reverse", "index", "take", "drop", "+", "-", "nil?", "!",
+];
+
+const FROZEN_ITERATORS: &[&str] = &[
+    "each",
+    "each_with_index",
+    "each_key",
+    "each_value",
+    "each_pair",
+    "map",
+    "select",
+    "filter",
+    "reject",
+    "any?",
+    "all?",
+    "none?",
+    "find",
+    "find_index",
+    "reduce",
+    "inject",
+    "sum",
+    "count",
+    "sort_by",
+    "min_by",
+    "max_by",
+];
+
+const FRESH_RESULTS: &[&str] = &[
+    "dup", "map", "select", "filter", "reject", "sort", "sort_by", "reverse", "+", "-", "take",
+    "drop", "keys", "values",
+];
+
+// Not `map`: it keeps each block value. These only test or drop it.
+const DROPS_BLOCK_VALUE: &[&str] = &[
+    "each",
+    "each_with_index",
+    "each_key",
+    "each_value",
+    "each_pair",
+    "reverse_each",
+    "times",
+    "upto",
+    "downto",
+    "loop",
+    "select",
+    "filter",
+    "reject",
+    "any?",
+    "all?",
+    "none?",
+    "find",
+    "find_index",
+    "count",
+];
+
+impl FrozenReads<'_, '_> {
+    // Not a Tuple's own: it is immutable, but what it holds is not.
+    fn mutable(ty: &Ty) -> bool {
+        match ty {
+            Ty::Array(_) | Ty::Hash(_) | Ty::Untyped | Ty::Var(_) => true,
+            Ty::Tuple(ts) | Ty::Union(ts) => ts.iter().any(Self::mutable),
+            _ => false,
+        }
+    }
+
+    fn elements_mutable(ty: &Ty) -> bool {
+        match ty {
+            Ty::Array(e) => Self::mutable(e),
+            Ty::Hash(kv) => Self::mutable(&kv.0) || Self::mutable(&kv.1),
+            Ty::Union(ts) => ts.iter().any(Self::elements_mutable),
+            Ty::Tuple(_) => Self::mutable(ty),
+            _ => false,
+        }
+    }
+
+    // Not a known type: it is taken as mutable, so the check fails closed.
+    fn holds(&self, node: &Node<'_>) -> bool {
+        (self.table.node_types.get(&NodeId::of(node))).is_none_or(Self::mutable)
+    }
+
+    fn builtin(&self, node: &Node<'_>) -> bool {
+        (self.table.calls.get(&NodeId::of(node))).is_some_and(|r| !r.runs_user_method())
+    }
+
+    fn scope(&self, depth: u32) -> NodeId {
+        self.scopes[self.scopes.len() - 1 - depth as usize]
+    }
+
+    fn taint(&mut self, scope: NodeId, name: &[u8]) {
+        if self.tainted.get(&scope).is_some_and(|s| s.contains(name)) {
+            return;
+        }
+        self.tainted.entry(scope).or_default().insert(name.into());
+        if self.missed.get_mut().contains(&Self::hash(scope, name)) {
+            self.grew = true;
+        }
+    }
+
+    fn hash(scope: NodeId, name: &[u8]) -> u64 {
+        let mut h = rustc_hash::FxHasher::default();
+        (scope, name).hash(&mut h);
+        h.finish()
+    }
+
+    fn local(&self, scope: NodeId, name: &[u8]) -> bool {
+        if self.tainted.get(&scope).is_some_and(|s| s.contains(name)) {
+            return true;
+        }
+        self.missed.borrow_mut().insert(Self::hash(scope, name));
+        false
+    }
+
+    fn frozen(&self, node: &Node<'_>) -> bool {
+        let id = NodeId::of(node);
+        if node.as_constant_read_node().is_some() || node.as_constant_path_node().is_some() {
+            return self.reads.contains(&id) && self.holds(node);
+        }
+        if let Some(r) = node.as_local_variable_read_node() {
+            return self.local(self.scope(r.depth()), r.name().as_slice()) && self.holds(node);
+        }
+        if node.as_it_local_variable_read_node().is_some() {
+            return self.local(self.scope(0), b"it") && self.holds(node);
+        }
+        if let Some(w) = node.as_local_variable_write_node() {
+            return self.frozen(&w.value());
+        }
+        if let Some(o) = node.as_or_node() {
+            return (self.frozen(&o.left()) || self.frozen(&o.right())) && self.holds(node);
+        }
+        if let Some(a) = node.as_and_node() {
+            return (self.frozen(&a.left()) || self.frozen(&a.right())) && self.holds(node);
+        }
+        let Some(call) = node.as_call_node() else {
+            return false;
+        };
+        if !self.holds(node) {
+            return false;
+        }
+        let name = String::from_utf8_lossy(call.name().as_slice());
+        if call.receiver().is_none() && name == "p" {
+            let args = call
+                .arguments()
+                .into_iter()
+                .flat_map(|a| a.arguments().iter());
+            return self.builtin(node) && args.into_iter().any(|a| self.frozen(&a));
+        }
+        if !call.receiver().is_some_and(|r| self.frozen(&r)) {
+            return false;
+        }
+        match self.table.node_types.get(&id) {
+            Some(ty) if FRESH_RESULTS.contains(&&*name) => Self::elements_mutable(ty),
+            _ => true,
+        }
+    }
+
+    // Not a value that is used: it is dropped, so no alias keeps it.
+    fn drop_value(&mut self, node: Option<Node<'_>>) {
+        let Some(node) = node else {
+            return;
+        };
+        self.allowed.insert(NodeId::of(&node));
+        if let Some(s) = node.as_statements_node() {
+            for c in s.body().iter() {
+                self.drop_value(Some(c));
+            }
+        } else if let Some(i) = node.as_if_node() {
+            self.drop_value(i.statements().map(|s| s.as_node()));
+            self.drop_value(i.subsequent());
+        } else if let Some(u) = node.as_unless_node() {
+            self.drop_value(u.statements().map(|s| s.as_node()));
+            self.drop_value(u.else_clause().map(|e| e.as_node()));
+        } else if let Some(e) = node.as_else_node() {
+            self.drop_value(e.statements().map(|s| s.as_node()));
+        } else if let Some(p) = node.as_parentheses_node() {
+            self.drop_value(p.body());
+        } else if let Some(b) = node.as_begin_node() {
+            self.drop_value(b.statements().map(|s| s.as_node()));
+            self.drop_value(b.rescue_clause().map(|r| r.as_node()));
+            self.drop_value(b.else_clause().map(|e| e.as_node()));
+        } else if let Some(r) = node.as_rescue_node() {
+            self.drop_value(r.statements().map(|s| s.as_node()));
+            self.drop_value(r.subsequent().map(|r| r.as_node()));
+        } else if let Some(c) = node.as_case_node() {
+            for w in c.conditions().iter() {
+                self.drop_value(
+                    w.as_when_node()
+                        .and_then(|w| w.statements())
+                        .map(|s| s.as_node()),
+                );
+            }
+            self.drop_value(c.else_clause().map(|e| e.as_node()));
+        }
+    }
+
+    fn params(&mut self, scope: NodeId, block: &ruby_prism::BlockNode<'_>) {
+        for implicit in ["it", "_1", "_2", "_3", "_4", "_5", "_6", "_7", "_8", "_9"] {
+            self.taint(scope, implicit.as_bytes());
+        }
+        let Some(p) = block
+            .parameters()
+            .and_then(|p| p.as_block_parameters_node())
+        else {
+            return;
+        };
+        let Some(p) = p.parameters() else {
+            return;
+        };
+        let nodes = (p.requireds().iter()).chain(p.optionals().iter());
+        let nodes = nodes.chain(p.rest()).chain(p.posts().iter());
+        let nodes = nodes.chain(p.keywords().iter()).chain(p.keyword_rest());
+        for n in nodes {
+            self.taint_target(scope, &n);
+        }
+    }
+
+    fn taint_target(&mut self, scope: NodeId, node: &Node<'_>) {
+        if let Some(n) = node.as_required_parameter_node() {
+            self.taint(scope, n.name().as_slice());
+        } else if let Some(n) = node.as_optional_parameter_node() {
+            self.taint(scope, n.name().as_slice());
+        } else if let Some(n) = node.as_rest_parameter_node() {
+            n.name()
+                .iter()
+                .for_each(|n| self.taint(scope, n.as_slice()));
+        } else if let Some(n) = node.as_required_keyword_parameter_node() {
+            self.taint(scope, n.name().as_slice());
+        } else if let Some(n) = node.as_optional_keyword_parameter_node() {
+            self.taint(scope, n.name().as_slice());
+        } else if let Some(n) = node.as_keyword_rest_parameter_node() {
+            n.name()
+                .iter()
+                .for_each(|n| self.taint(scope, n.as_slice()));
+        } else if let Some(n) = node.as_local_variable_target_node() {
+            self.taint(scope, n.name().as_slice());
+        } else if let Some(n) = node.as_splat_node() {
+            n.expression()
+                .iter()
+                .for_each(|e| self.taint_target(scope, e));
+        } else if let Some(m) = node.as_multi_target_node() {
+            let rest = m.rest().into_iter();
+            let all = m.lefts().iter().chain(rest).chain(m.rights().iter());
+            all.for_each(|n| self.taint_target(scope, &n));
+        }
+    }
+
+    fn error(&mut self, at: u32, msg: String) {
+        self.diags.push(self.unit.error_offset(at, msg));
+    }
+}
+
+impl<'pr> Visit<'pr> for FrozenReads<'_, '_> {
+    fn visit_branch_node_enter(&mut self, node: Node<'pr>) {
+        if self.frozen(&node) {
+            self.seen.push((NodeId::of(&node), node.location().start()));
+        }
+    }
+
+    fn visit_leaf_node_enter(&mut self, node: Node<'pr>) {
+        if self.frozen(&node) {
+            self.seen.push((NodeId::of(&node), node.location().start()));
+        }
+    }
+
+    fn visit_program_node(&mut self, node: &ruby_prism::ProgramNode<'pr>) {
+        // Not here: a scope nested in this one is visited on its own.
+        if !self.scopes.is_empty() {
+            return;
+        }
+        self.scopes.push(NodeId::of(&node.as_node()));
+        self.drop_value(Some(node.statements().as_node()));
+        ruby_prism::visit_program_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_def_node(&mut self, node: &ruby_prism::DefNode<'pr>) {
+        // Not here: a scope nested in this one is visited on its own.
+        if !self.scopes.is_empty() {
+            return;
+        }
+        let id = NodeId::of(&node.as_node());
+        self.scopes.push(id);
+        if self.void_defs.contains(&id) {
+            self.drop_value(node.body());
+        }
+        ruby_prism::visit_def_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_class_node(&mut self, node: &ruby_prism::ClassNode<'pr>) {
+        // Not here: a scope nested in this one is visited on its own.
+        if !self.scopes.is_empty() {
+            return;
+        }
+        self.scopes.push(NodeId::of(&node.as_node()));
+        self.drop_value(node.body());
+        ruby_prism::visit_class_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_module_node(&mut self, node: &ruby_prism::ModuleNode<'pr>) {
+        // Not here: a scope nested in this one is visited on its own.
+        if !self.scopes.is_empty() {
+            return;
+        }
+        self.scopes.push(NodeId::of(&node.as_node()));
+        self.drop_value(node.body());
+        ruby_prism::visit_module_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_singleton_class_node(&mut self, node: &ruby_prism::SingletonClassNode<'pr>) {
+        // Not here: a scope nested in this one is visited on its own.
+        if !self.scopes.is_empty() {
+            return;
+        }
+        self.scopes.push(NodeId::of(&node.as_node()));
+        self.drop_value(node.body());
+        ruby_prism::visit_singleton_class_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_block_node(&mut self, node: &ruby_prism::BlockNode<'pr>) {
+        self.scopes.push(NodeId::of(&node.as_node()));
+        ruby_prism::visit_block_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_lambda_node(&mut self, node: &ruby_prism::LambdaNode<'pr>) {
+        self.scopes.push(NodeId::of(&node.as_node()));
+        ruby_prism::visit_lambda_node(self, node);
+        self.scopes.pop();
+    }
+
+    fn visit_statements_node(&mut self, node: &StatementsNode<'pr>) {
+        let body = node.body();
+        let last = body.len().saturating_sub(1);
+        for (i, c) in body.iter().enumerate() {
+            if i < last {
+                self.drop_value(Some(c));
+            }
+        }
+        ruby_prism::visit_statements_node(self, node);
+    }
+
+    fn visit_while_node(&mut self, node: &ruby_prism::WhileNode<'pr>) {
+        self.drop_value(node.statements().map(|s| s.as_node()));
+        self.test(&node.predicate());
+        ruby_prism::visit_while_node(self, node);
+    }
+
+    fn visit_until_node(&mut self, node: &ruby_prism::UntilNode<'pr>) {
+        self.drop_value(node.statements().map(|s| s.as_node()));
+        self.test(&node.predicate());
+        ruby_prism::visit_until_node(self, node);
+    }
+
+    fn visit_if_node(&mut self, node: &ruby_prism::IfNode<'pr>) {
+        self.test(&node.predicate());
+        ruby_prism::visit_if_node(self, node);
+    }
+
+    fn visit_unless_node(&mut self, node: &ruby_prism::UnlessNode<'pr>) {
+        self.test(&node.predicate());
+        ruby_prism::visit_unless_node(self, node);
+    }
+
+    fn visit_and_node(&mut self, node: &ruby_prism::AndNode<'pr>) {
+        self.test(&node.left());
+        self.test(&node.right());
+        ruby_prism::visit_and_node(self, node);
+    }
+
+    fn visit_or_node(&mut self, node: &ruby_prism::OrNode<'pr>) {
+        self.test(&node.left());
+        self.test(&node.right());
+        ruby_prism::visit_or_node(self, node);
+    }
+
+    fn visit_local_variable_write_node(&mut self, node: &ruby_prism::LocalVariableWriteNode<'pr>) {
+        self.keep(
+            self.scope(node.depth()),
+            node.name().as_slice(),
+            &node.value(),
+        );
+        ruby_prism::visit_local_variable_write_node(self, node);
+    }
+
+    fn visit_local_variable_or_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableOrWriteNode<'pr>,
+    ) {
+        self.keep(
+            self.scope(node.depth()),
+            node.name().as_slice(),
+            &node.value(),
+        );
+        ruby_prism::visit_local_variable_or_write_node(self, node);
+    }
+
+    fn visit_local_variable_and_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableAndWriteNode<'pr>,
+    ) {
+        self.keep(
+            self.scope(node.depth()),
+            node.name().as_slice(),
+            &node.value(),
+        );
+        ruby_prism::visit_local_variable_and_write_node(self, node);
+    }
+
+    fn visit_local_variable_operator_write_node(
+        &mut self,
+        node: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
+    ) {
+        if self.local(self.scope(node.depth()), node.name().as_slice()) {
+            let msg = format!("`{}` may change a frozen constant's value", {
+                String::from_utf8_lossy(node.binary_operator().as_slice())
+            });
+            self.error(node.location().start(), msg);
+        }
+        ruby_prism::visit_local_variable_operator_write_node(self, node);
+    }
+
+    fn visit_call_node(&mut self, call: &CallNode<'pr>) {
+        let node = call.as_node();
+        let name = String::from_utf8_lossy(call.name().as_slice());
+        let block = call.block();
+        let literal_block = block.as_ref().and_then(|b| b.as_block_node());
+        if let Some(recv) = call.receiver().filter(|r| self.frozen(r)) {
+            self.allowed.insert(NodeId::of(&recv));
+            let reads = match (&block, &literal_block) {
+                (None, _) => FROZEN_READS.contains(&&*name),
+                (Some(_), Some(_)) => FROZEN_ITERATORS.contains(&&*name),
+                _ => false,
+            };
+            if let (true, Some(b)) = (reads, &literal_block) {
+                self.params(NodeId::of(&b.as_node()), b);
+            } else if !reads {
+                let msg = format!("`{name}` may change a frozen constant's value");
+                self.error(call.location().start(), msg);
+            }
+        }
+        // Not any call: only the builtins that compare, or print, their arguments.
+        let compares = matches!(&*name, "==" | "!=");
+        let prints = call.receiver().is_none() && matches!(&*name, "puts" | "print" | "p");
+        if (compares || prints) && self.builtin(&node) {
+            for a in call
+                .arguments()
+                .into_iter()
+                .flat_map(|a| a.arguments().iter())
+            {
+                self.test(&a);
+            }
+        }
+        if let Some(b) = literal_block.filter(|_| DROPS_BLOCK_VALUE.contains(&&*name)) {
+            if self.builtin(&node) {
+                self.drop_value(b.body());
+            }
+        }
+        ruby_prism::visit_call_node(self, call);
+    }
+}
+
+impl FrozenReads<'_, '_> {
+    fn test(&mut self, node: &Node<'_>) {
+        if self.frozen(node) {
+            self.allowed.insert(NodeId::of(node));
+        }
+    }
+
+    fn keep(&mut self, scope: NodeId, name: &[u8], value: &Node<'_>) {
+        if self.frozen(value) {
+            self.allowed.insert(NodeId::of(value));
+            self.taint(scope, name);
+        }
     }
 }

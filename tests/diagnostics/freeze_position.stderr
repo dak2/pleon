@@ -1,0 +1,4 @@
+tests/diagnostics/freeze_position.rb:7:15: error: `freeze` on an Array is supported only as a declared constant's value, or as an element of an Array literal there, yet
+tests/diagnostics/freeze_position.rb:8:8: error: `freeze` on an Array is supported only as a declared constant's value, or as an element of an Array literal there, yet
+tests/diagnostics/freeze_position.rb:8:51: error: `freeze` on an Array is supported only as a declared constant's value, or as an element of an Array literal there, yet
+tests/diagnostics/freeze_position.rb:9:28: error: `freeze` on an Array is supported only as a declared constant's value, or as an element of an Array literal there, yet

@@ -945,7 +945,7 @@ fn check_once(
         .flat_map(|c| &c.interface.imports)
         .filter_map(|i| match &i.key {
             check::Key::Method(class, name) => Some(method_symbol(class.as_deref(), name)),
-            check::Key::Class(_) => None,
+            check::Key::Class(_) | check::Key::Frozen(_) => None,
         })
         .collect();
     exported.extend(
@@ -1027,6 +1027,7 @@ fn shape_hash(
         .map(|k| match k {
             check::Key::Method(class, name) => (0, class.as_deref(), &**name),
             check::Key::Class(name) => (1, None, &**name),
+            check::Key::Frozen(name) => (2, None, &**name),
         })
         .collect();
     keys.sort_unstable();

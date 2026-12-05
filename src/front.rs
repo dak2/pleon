@@ -2931,6 +2931,51 @@ pub fn leaves_block<'pr>(body: &Node<'pr>) -> Option<Node<'pr>> {
     find.found
 }
 
+pub fn frozen_value<'pr>(value: &Node<'pr>) -> Option<Node<'pr>> {
+    let call = value.as_call_node()?;
+    let bare =
+        call.name().as_slice() == b"freeze" && call.arguments().is_none() && call.block().is_none();
+    bare.then(|| call.receiver()).flatten()
+}
+
+// Not every `.freeze` in a constant's value: anywhere else the frozen Array could still be written before it reaches the constant.
+pub fn frozen_positions(value: &Node<'_>, out: &mut Vec<check::NodeId>) {
+    let Some(recv) = frozen_value(value) else {
+        return;
+    };
+    if !fresh_value(&recv) {
+        return;
+    }
+    out.push(check::NodeId::of(value));
+    elements_frozen(&recv, out);
+}
+
+fn elements_frozen(array: &Node<'_>, out: &mut Vec<check::NodeId>) {
+    let Some(array) = array.as_array_node() else {
+        return;
+    };
+    for e in array.elements().iter() {
+        let Some(inner) = frozen_value(&e).filter(|r| r.as_array_node().is_some()) else {
+            continue;
+        };
+        out.push(check::NodeId::of(&e));
+        elements_frozen(&inner, out);
+    }
+}
+
+// Not any expression: a literal, or a new Array mapped from one, has no other reference that could write it after `freeze`.
+pub fn fresh_value(node: &Node<'_>) -> bool {
+    if node.as_array_node().is_some() || node.as_hash_node().is_some() {
+        return true;
+    }
+    let Some(call) = node.as_call_node() else {
+        return false;
+    };
+    matches!(call.name().as_slice(), b"map" | b"select" | b"filter")
+        && call.block().is_some()
+        && call.receiver().is_some_and(|r| fresh_value(&r))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

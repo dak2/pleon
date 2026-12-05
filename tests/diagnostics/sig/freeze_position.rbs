@@ -1,0 +1,6 @@
+class FreezePosition
+  MODE: Hash[Symbol, Array[Integer]]
+  X: Array[Array[Integer]]
+  Y: Array[Integer]
+  def self.keep: (Array[Integer] a) -> Array[Integer]
+end

@@ -1,0 +1,9 @@
+class FrozenTable
+  MODE: Hash[Symbol, Integer]
+  DUTY: Array[Array[Float]]
+  SIZES: Array[Integer]
+  LOGO: Array[Integer]
+  @mode: Integer?
+  def initialize: () -> void
+  def run: (Integer i) -> void
+end
