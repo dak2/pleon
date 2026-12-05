@@ -10,8 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 
 use crate::check::{
-    self, Checked, DefInfo, DefKind, Fill, Interp, LambdaOwner, MethodId, NodeId, OrWriteTys,
-    Promote, Resolution, TypeTable, UnitTable,
+    self, Checked, DefInfo, DefKind, Fill, Interp, LambdaOwner, MethodId, MethodOpWrite, NodeId,
+    OrWriteTys, Promote, Resolution, TypeTable, UnitTable,
 };
 use crate::front::{self, SourceUnit};
 pub use crate::types::Boxed;
@@ -7976,11 +7976,29 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return v;
         }
         if let Some(w) = node.as_call_operator_write_node() {
+            let recv = w.receiver().expect("checked receiver");
+            let obj = self.expr(&recv).expect("an object");
+            if let Some(op_write) = self.table.method_op_writes.get(&NodeId::of(node)) {
+                let MethodOpWrite {
+                    methods: [get, set],
+                    slots: [get_slot, set_slot],
+                    ref stored,
+                } = *op_write;
+                let shared = self.shared;
+                let decl = |m| shared.decl_of(m).expect("a user method");
+                let cur = self.dispatch(&decl(get).sig.ret, get, get_slot, &[obj]);
+                let arg = self.expr(&w.value());
+                let v = self.call_resolved(node, smallvec![cur.expect("checked value")], &[arg]);
+                let val = match stored {
+                    Some(to) => self.coerce(v, self.ty(node), to),
+                    None => v,
+                };
+                let val = val.expect("checked value");
+                self.dispatch(&decl(set).sig.ret, set, set_slot, &[obj, val]);
+                return v;
+            }
             let (offset, ref ty) = self.table.attr_op_writes[&NodeId::of(node)];
-            let obj = self
-                .expr(&w.receiver().expect("checked receiver"))
-                .expect("an object");
-            let class = match self.ty(&w.receiver().expect("checked receiver")) {
+            let class = match self.ty(&recv) {
                 Ty::Instance(c, _) => Some(*c),
                 _ => None,
             };

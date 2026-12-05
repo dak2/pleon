@@ -3,4 +3,6 @@ class AttrOpBox
   def initialize: () -> void
   def n: () -> Integer
   def n=: (Integer v) -> Integer
+  def tag: () -> Integer
+  def tag=: (String v) -> void
 end

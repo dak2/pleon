@@ -1,0 +1,120 @@
+class HlRegisters
+  @h: Integer
+  @l: Integer
+  def initialize: () -> void
+  attr_reader reads: Integer
+  def hl: () -> Integer
+  def hl=: (Integer value) -> Integer
+end
+
+class HlCpu
+  @registers: HlRegisters
+  def initialize: () -> void
+  attr_reader fetched: Integer
+  def registers: () -> HlRegisters
+  def step: () -> Integer
+end
+
+class MowLib
+  @v: Integer
+  def initialize: () -> void
+  def v: () -> Integer
+  def v=: (Integer value) -> Integer
+end
+
+class MowLoud
+  @n: Integer
+  def initialize: () -> void
+  def n: () -> Integer
+  def n=: (Integer value) -> String
+end
+
+class MowMixed
+  @n: Integer
+  attr_reader n: Integer
+  def initialize: () -> void
+  def n=: (Integer value) -> Integer
+end
+
+class MowBase
+  @n: Integer
+  def initialize: () -> void
+  def n: () -> Integer
+  def n=: (Integer value) -> Integer
+end
+
+class MowChild < MowBase
+  def n: () -> Integer
+end
+
+module MowCounted
+  def count: () -> Integer
+  def count=: (Integer value) -> void
+end
+
+class MowCounter
+  include MowCounted
+end
+
+class Object
+  def mow_bump: (MowBase base) -> Integer
+end
+
+class MowPrivate
+  @n: Integer
+  def initialize: () -> void
+  def bump: () -> Integer
+
+  private
+
+  def n: () -> Integer
+  def n=: (Integer value) -> Integer
+end
+
+class MowWide
+  @maybe: Integer?
+  @num: Integer | Float
+  def initialize: () -> void
+  def maybe: () -> Integer
+  def maybe=: (Integer? value) -> Integer?
+  attr_reader num: Integer | Float
+  def num=: (Integer | Float value) -> (Integer | Float)
+end
+
+class MowTag
+  @n: Integer
+  attr_reader n: Integer
+  def initialize: () -> void
+  def n=: (Integer value) -> Integer
+end
+
+class MowList
+  @us: Array[MowTag]
+  def initialize: () -> void
+  def bump: (Integer i) -> Integer
+  def sum: () -> Integer
+end
+
+class MowText
+  @s: String
+  @n: Integer
+  def initialize: () -> void
+  def s: () -> String
+  def s=: (String value) -> String
+  def n: () -> Integer
+  def n=: (Integer value) -> Integer
+end
+
+class MowCrossFile
+  def self.run: () -> Integer
+end
+
+class MowAttr
+  @n: Integer
+  attr_accessor n: Integer
+  def initialize: () -> void
+end
+
+class MowAttrLoud < MowAttr
+  def n: () -> Integer
+end
