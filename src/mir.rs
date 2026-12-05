@@ -214,6 +214,9 @@ pub enum RuntimeFn {
     StrToITagged,
     IntBits,
     IntLowWord,
+    IntToSRadix,
+    NumCmp,
+    CmpFail,
     IntEven,
     StrBytesTagged,
     RangeToATagged,
@@ -228,7 +231,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 160;
+    pub const COUNT: usize = 163;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -329,6 +332,9 @@ impl RuntimeFn {
             RuntimeFn::StrToITagged => "pleon_rt_str_to_i_tagged",
             RuntimeFn::IntBits => "pleon_rt_int_bits",
             RuntimeFn::IntLowWord => "pleon_rt_int_low_word",
+            RuntimeFn::IntToSRadix => "pleon_rt_int_to_s_radix",
+            RuntimeFn::NumCmp => "pleon_rt_num_cmp",
+            RuntimeFn::CmpFail => "pleon_rt_cmp_fail",
             RuntimeFn::IntEven => "pleon_rt_int_even",
             RuntimeFn::StrBytesTagged => "pleon_rt_str_bytes_tagged",
             RuntimeFn::RangeToATagged => "pleon_rt_range_to_a_tagged",
@@ -553,6 +559,9 @@ impl RuntimeFn {
             RuntimeFn::StrToITagged => sig(&[Ptr], Some(Tagged)),
             RuntimeFn::IntBits => sig(&[Tagged, Tagged, I64], Some(Tagged)),
             RuntimeFn::IntLowWord => sig(&[Tagged], Some(I64)).effects(Effects::ReadOnly),
+            RuntimeFn::IntToSRadix => sig(&[Tagged, I64], Some(Ptr)).site(),
+            RuntimeFn::NumCmp => sig(&[Tagged, Tagged], Some(I64)).effects(Effects::Pure),
+            RuntimeFn::CmpFail => sig(&[Tagged, Tagged], None).raises(),
             RuntimeFn::IntEven => sig(&[Tagged], Some(I8)).effects(Effects::ReadOnly),
             RuntimeFn::StrBytesTagged => sig(&[Ptr], Some(Ptr)),
             RuntimeFn::RangeToATagged => sig(&[Tagged, Tagged], Some(Ptr)).site(),
@@ -641,6 +650,7 @@ impl RuntimeFn {
                 | RuntimeFn::IntToF
                 | RuntimeFn::IntFloatCmpTagged
                 | RuntimeFn::IntLowWord
+                | RuntimeFn::NumCmp
                 | RuntimeFn::IntEven
                 | RuntimeFn::Argv
                 | RuntimeFn::RaiseObject
@@ -669,6 +679,7 @@ impl RuntimeFn {
         matches!(
             self,
             RuntimeFn::IntToS
+                | RuntimeFn::IntToSRadix
                 | RuntimeFn::StrBufNew
                 | RuntimeFn::StrBufFinish
                 | RuntimeFn::Alloc
@@ -805,6 +816,7 @@ impl RuntimeFn {
                 | RuntimeFn::FloatToInt
                 | RuntimeFn::IntBits
                 | RuntimeFn::IntLowWord
+                | RuntimeFn::NumCmp
                 | RuntimeFn::IntEven
         )
     }
@@ -857,6 +869,7 @@ impl RuntimeFn {
                 | RuntimeFn::FloatToInt
                 | RuntimeFn::IntBits
                 | RuntimeFn::IntLowWord
+                | RuntimeFn::NumCmp
                 | RuntimeFn::IntEven
         )
     }
@@ -939,7 +952,7 @@ impl RuntimeFn {
             RuntimeFn::HoleError => KIND_TYPE,
             RuntimeFn::KeyError | RuntimeFn::KeyErrorObj => KIND_KEY,
             RuntimeFn::HashFrozenError => KIND_FROZEN,
-            RuntimeFn::StepError | RuntimeFn::NegativeSize => KIND_ARGUMENT,
+            RuntimeFn::StepError | RuntimeFn::NegativeSize | RuntimeFn::CmpFail => KIND_ARGUMENT,
             RuntimeFn::Exit | RuntimeFn::Abort => KIND_SYSTEM_EXIT,
             _ => return None,
         })
@@ -2799,8 +2812,9 @@ impl Function {
             }
             Inst::Select { dst, cond, a, b } => {
                 self.operand(*cond, Repr::I8)?;
+                // Not only words: a min or max picks a Float, a String or a boxed number.
                 let repr = match self.known(*a)? {
-                    Repr::I8 => Repr::I8,
+                    r @ (Repr::I8 | Repr::F64 | Repr::Tagged | Repr::Ptr) => r,
                     _ => Repr::I64,
                 };
                 [dst, a, b].iter().try_for_each(|&&v| self.operand(v, repr))
@@ -7308,7 +7322,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 }
                 Some(MethodId::PROCESS_CLOCK_GETTIME) => Labels::Fixed(&["Process.clock_gettime"]),
                 // Not `String#<<`: CRuby runs it as an instruction, with no frame.
-                Some(MethodId::ARRAY_SET | MethodId::STREAM_WRITE | MethodId::STRING_APPEND)
+                // Not `Array#max` either: `[a, b].max` is `opt_newarray_send`.
+                Some(
+                    MethodId::ARRAY_SET
+                    | MethodId::STREAM_WRITE
+                    | MethodId::STRING_APPEND
+                    | MethodId::ARRAY_LITERAL_MIN
+                    | MethodId::ARRAY_LITERAL_MAX,
+                )
                 | None => Labels::None,
                 Some(m) if self.shared.decl_of(m).is_some() => Labels::None,
                 Some(_) => match call.receiver() {
@@ -8177,6 +8198,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(self.new_(new, operands));
         }
         let res = res.expect("resolved call");
+        if matches!(
+            res.method,
+            MethodId::ARRAY_LITERAL_MIN | MethodId::ARRAY_LITERAL_MAX
+        ) {
+            return Some(self.extreme(node, &call, res.method == MethodId::ARRAY_LITERAL_MAX));
+        }
+        if res.method == MethodId::INTEGER_BIT_RANGE {
+            return Some(self.int_bit_range(&call));
+        }
         if res.method == MethodId::ARRAY_SET
             && let Some(v) = self.array_update(&call)
         {
@@ -11663,6 +11693,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 self.chr_bytes.insert(chr, x);
                 return Some(chr);
             }
+            MethodId::INTEGER_TO_S_RADIX => {
+                let note = self.args_note(node);
+                let site = self.raise_site(note);
+                let site = self.value(Repr::Raw, |dst| Inst::ConstSite { dst, site });
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::IntToSRadix,
+                    args: smallvec![operands[0], operands[1], site],
+                }));
+            }
             MethodId::KERNEL_PRINT if let Some(byte) = chr_byte => {
                 self.push(Inst::CallRuntime {
                     dst: None,
@@ -11955,9 +11995,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return Some(v);
         }
         let (a, b) = (operands[0], operands[1]);
+        // Not short-circuit: `&` and `|` are calls, so both operands ran.
+        if matches!(method, MethodId::BOOL_AND | MethodId::BOOL_OR) {
+            let and = method == MethodId::BOOL_AND;
+            let k = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: !and });
+            let (a, b) = if and { (b, k) } else { (k, b) };
+            let cond = operands[0];
+            return Some(self.value(Repr::I8, |dst| Inst::Select { dst, cond, a, b }));
+        }
         let op = match method {
             MethodId::SYMBOL_EQ | MethodId::BOOL_EQ => CmpOp::Eq,
-            MethodId::SYMBOL_NE | MethodId::BOOL_NE => CmpOp::Ne,
+            MethodId::SYMBOL_NE | MethodId::BOOL_NE | MethodId::BOOL_XOR => CmpOp::Ne,
             m => unreachable!("no lowering for {m:?}"),
         };
         Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }))
@@ -12307,6 +12355,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             M::KERNEL_PUTC if overload == check::PUTC_INT => (&[0], &[], &[]),
             M::STRING_APPEND if overload == check::APPEND_CODEPOINT => (&[], &[1], &[]),
             M::INTEGER_CHR => (&[], &[0], &[]),
+            M::INTEGER_TO_S_RADIX => (&[1], &[], &[]),
             _ => (&[], &[], &[]),
         };
         for (positions, narrow) in [
@@ -13347,6 +13396,185 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             });
         }
         self.value(Repr::F64, |dst| Inst::FUnary { dst, op, a })
+    }
+
+    // Not an Array call: `opt_newarray_max` builds none, compares in order
+    // and keeps the first of equals.
+    fn extreme(&mut self, node: &Node<'pr>, call: &ruby_prism::CallNode<'pr>, max: bool) -> Value {
+        let array = call.receiver().and_then(|r| r.as_array_node());
+        let array = array.expect("checked Array literal");
+        let ret = self.ty(node);
+        let elems: SmallVec<[Value; 4]> = (array.elements().iter())
+            .map(|e| {
+                let v = self.expr(&e).expect("checked element with a value");
+                match ret {
+                    Ty::Union(_) => self.coerce(Some(v), self.ty(&e), ret).expect("a number"),
+                    _ => v,
+                }
+            })
+            .collect();
+        let mut best = elems[0];
+        for (i, &v) in elems.iter().enumerate().skip(1) {
+            let better = self.beats(ret, max, v, best, i == 1);
+            let repr = self.f.repr(best);
+            best = self.value(repr, |dst| Inst::Select {
+                dst,
+                cond: better,
+                a: v,
+                b: best,
+            });
+        }
+        best
+    }
+
+    // Not `<` alone: a NaN on either side raises, as `<=>` giving nil does.
+    fn beats(&mut self, ty: &Ty, max: bool, v: Value, best: Value, first: bool) -> Value {
+        let op = if max { CmpOp::Gt } else { CmpOp::Lt };
+        match ty {
+            Ty::Int => self.promote_integer(Promote::Cmp(op), &[v, best]),
+            Ty::String => {
+                let cmp = self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::StrCmp,
+                    args: smallvec![v, best],
+                });
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op,
+                    a: cmp,
+                    b: zero,
+                })
+            }
+            Ty::Float => {
+                let bad = self.cmp_fail_block(v, best);
+                // Not `best` again after the first: it is an earlier `v`, already tested.
+                let checked = if first { &[v, best][..] } else { &[v][..] };
+                for &x in checked {
+                    let nan = self.value(Repr::I8, |dst| Inst::FCmp {
+                        dst,
+                        op: CmpOp::Ne,
+                        a: x,
+                        b: x,
+                    });
+                    self.branch_to(nan, bad);
+                }
+                self.value(Repr::I8, |dst| Inst::FCmp {
+                    dst,
+                    op,
+                    a: v,
+                    b: best,
+                })
+            }
+            _ => {
+                let code = self.int_runtime(RuntimeFn::NumCmp, &[v, best]);
+                let val =
+                    |cx: &mut Self, val| cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+                let nan = val(self, 2);
+                let is_nan = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: code,
+                    b: nan,
+                });
+                let bad = self.cmp_fail_block(v, best);
+                self.branch_to(is_nan, bad);
+                let want = val(self, if max { 1 } else { -1 });
+                self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Eq,
+                    a: code,
+                    b: want,
+                })
+            }
+        }
+    }
+
+    // Not `raise_message_block`: the message names both operands.
+    fn cmp_fail_block(&mut self, x: Value, y: Value) -> BlockId {
+        let b = self.f.new_block();
+        let saved = std::mem::replace(&mut self.cur, b);
+        let (x, y) = (self.tagged_word(x), self.tagged_word(y));
+        let args = self.sited(smallvec![x, y]);
+        self.push(Inst::CallRuntime {
+            dst: None,
+            func: RuntimeFn::CmpFail,
+            args,
+        });
+        self.push(Inst::Unreachable);
+        self.cur = saved;
+        self.f.cold.insert(b);
+        b
+    }
+
+    // Not `n[b]` and `n >> b`: CRuby's `int_aref1` reads a Range as
+    // `(n >> b) & mask`, a single bit when the ends meet, and `n >> b` when
+    // they cross, with the shift done first.
+    fn int_bit_range(&mut self, call: &ruby_prism::CallNode<'pr>) -> Value {
+        let recv = call.receiver().expect("checked Integer receiver");
+        let recv = self.expr(&recv).expect("an Integer");
+        let arg = front::arg_values(call)
+            .next()
+            .expect("checked Range argument");
+        let range = front::bit_range(&arg).expect("checked Range literal");
+        let excl = range.is_exclude_end();
+        let (b, e) = (range.left(), range.right());
+        let b = self.expr(&b.expect("both ends")).expect("an Integer");
+        let e = self.expr(&e.expect("both ends")).expect("an Integer");
+        let lits = (self.fixnum_consts.get(&b).copied()).zip(self.fixnum_consts.get(&e).copied());
+        let one = self.tagged_int(1);
+        let masked = |cx: &mut Self, shifted: Value, len: Value| {
+            let bit = cx.promote_integer(Promote::Shl, &[one, len]);
+            let mask = cx.promote_integer(Promote::Arith(RuntimeFn::IntSub), &[bit, one]);
+            cx.promote_integer(Promote::And, &[shifted, mask])
+        };
+        // Not a shift for `b..b` below the width a left shift could fail at.
+        let literal_one_bit = lits.is_some_and(|(x, y)| x == y && x > -(1 << 34));
+        let shifted = match literal_one_bit {
+            true => recv,
+            false => self.promote_integer(Promote::Shr, &[recv, b]),
+        };
+        if let Some((x, y)) = lits {
+            return match x.cmp(&y) {
+                std::cmp::Ordering::Greater => shifted,
+                std::cmp::Ordering::Equal if excl => self.tagged_int(0),
+                std::cmp::Ordering::Equal => self.promote_integer(Promote::Bit, &[recv, b]),
+                std::cmp::Ordering::Less => {
+                    // Not wrapped: past i64 the shift raises as CRuby's does.
+                    let len = i128::from(!excl) + i128::from(y) - i128::from(x);
+                    if len <= 62 {
+                        let mask = self.tagged_int((1 << len) - 1);
+                        return self.promote_integer(Promote::And, &[shifted, mask]);
+                    }
+                    let len = self.tagged_int(len.min(i128::from(i64::MAX)) as i64);
+                    masked(self, shifted, len)
+                }
+            };
+        }
+        let sub = Promote::Arith(RuntimeFn::IntSub);
+        let before = self.vars.clone();
+        let below = self.promote_integer(Promote::Cmp(CmpOp::Lt), &[b, e]);
+        let (lt, rest) = self.split(below);
+        self.cur = lt;
+        let mut len = self.promote_integer(sub, &[e, b]);
+        if !excl {
+            len = self.promote_integer(Promote::Arith(RuntimeFn::IntAdd), &[len, one]);
+        }
+        let masked = masked(self, shifted, len);
+        let narrow = self.arm(Some(masked), before.clone());
+        self.cur = rest;
+        let same = self.promote_integer(Promote::Cmp(CmpOp::Eq), &[b, e]);
+        let (eq, over) = self.split(same);
+        self.cur = eq;
+        let bit = match excl {
+            true => self.tagged_int(0),
+            false => self.promote_integer(Promote::Bit, &[recv, b]),
+        };
+        let point = self.arm(Some(bit), before.clone());
+        self.cur = over;
+        let wide = self.arm(Some(shifted), before);
+        self.join([narrow, point, wide], Some(Repr::Tagged))
+            .expect("an Integer")
     }
 
     // Not `raise_block`: the error's message is the caller's.
@@ -16414,6 +16642,9 @@ pub mod tests {
         RuntimeFn::StrToITagged,
         RuntimeFn::IntBits,
         RuntimeFn::IntLowWord,
+        RuntimeFn::IntToSRadix,
+        RuntimeFn::NumCmp,
+        RuntimeFn::CmpFail,
         RuntimeFn::IntEven,
         RuntimeFn::StrBytesTagged,
         RuntimeFn::RangeToATagged,
@@ -16563,6 +16794,9 @@ pub mod tests {
             (M::SYSTEM_EXIT_SUCCESS, "SystemExit.new.success?"),
             (M::BOOL_EQ, "true == false"),
             (M::BOOL_NE, "true != false"),
+            (M::BOOL_AND, "true & false"),
+            (M::BOOL_OR, "true | false"),
+            (M::BOOL_XOR, "true ^ false"),
         ];
         let (env, diags) = crate::types::load_sig_dir(Path::new("tests/programs/sig")).unwrap();
         assert!(diags.is_empty(), "{diags:?}");

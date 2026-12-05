@@ -1,0 +1,92 @@
+fn main {
+b0:
+  v0 = call.runtime argv()
+  v1 = array.len v0
+  v2 = box.int v1 fixnum
+  v3 = const 0.0
+  v4 = const 1.0
+  v5 = const 1
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  jump b1
+b1:
+  v11 = unbox.int v2
+  v12 = itof v11
+  jump b3(v12)
+b2:
+  v13 = call.runtime int_to_f(v2)
+  jump b3(v13)
+b3(v10: F64):
+  v14 = fmul v10, v4
+  v15 = fdiv v3, v14
+  v16 = const 1.0
+  v17 = const 1
+  v18 = retag v2
+  v19 = iand v18, v17
+  v20 = const 0
+  v21 = icmp.ne v19, v20
+  jump b4
+b4:
+  v23 = unbox.int v2
+  v24 = itof v23
+  jump b6(v24)
+b5:
+  v25 = call.runtime int_to_f(v2)
+  jump b6(v25)
+b6(v22: F64):
+  v26 = fadd v22, v16
+  v27 = const 2.5
+  v31 = fcmp.une v27, v27
+  br v31, b7, b8
+b7:
+  v28 = box.float v27
+  v29 = box.float v26
+  v30 = const s0
+  call.runtime cmp_fail(v28, v29, v30)
+  unreachable
+b8:
+  v32 = fcmp.une v26, v26
+  br v32, b7, b9
+b9:
+  v33 = fcmp.ogt v27, v26
+  v34 = select v33, v27, v26
+  v35 = call.runtime float_to_s(v34)
+  call.runtime puts_str(v35)
+  v36 = const 1.0
+  v37 = const 1
+  v38 = retag v2
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b10
+b10:
+  v43 = unbox.int v2
+  v44 = itof v43
+  jump b12(v44)
+b11:
+  v45 = call.runtime int_to_f(v2)
+  jump b12(v45)
+b12(v42: F64):
+  v46 = fadd v42, v36
+  v50 = fcmp.une v15, v15
+  br v50, b13, b14
+b13:
+  v47 = box.float v15
+  v48 = box.float v46
+  v49 = const s1
+  call.runtime cmp_fail(v47, v48, v49)
+  unreachable
+b14:
+  v51 = fcmp.une v46, v46
+  br v51, b13, b15
+b15:
+  v52 = fcmp.olt v15, v46
+  v53 = select v52, v15, v46
+  v54 = call.runtime float_to_s(v53)
+  call.runtime puts_str(v54)
+  ret
+s0: tests/programs/array_min_max_error.rb:3 <main>
+s1: tests/programs/array_min_max_error.rb:4 <main>
+}

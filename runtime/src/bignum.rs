@@ -1,14 +1,16 @@
 use alloc::alloc::Layout;
 use core::cmp::Ordering;
+use core::fmt::Write as _;
 
 use dashu_int::ops::{Abs, BitTest, DivRem};
 use dashu_int::{IBig, Sign};
 
 use crate::prelude::*;
 use crate::{
-    BIT_AND, BIT_OR, CLASS_INTEGER, ELEM_TAGGED, FIXNUM_MAX, FIXNUM_MIN, FLAG_BIG, FLAG_FROZEN,
-    Header, KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_RANGE, KIND_ZERO_DIVISION, NativeFrame, RString,
-    Site, StrBuf, StringObj, TAG_INT, gc, raise_kind, with_stdout,
+    BIT_AND, BIT_OR, CLASS_FLOAT, CLASS_INTEGER, ELEM_TAGGED, FIXNUM_MAX, FIXNUM_MIN, FLAG_BIG,
+    FLAG_FROZEN, FLONUM_MASK, Header, KIND_ARGUMENT, KIND_FLOAT_DOMAIN, KIND_RANGE,
+    KIND_ZERO_DIVISION, NativeFrame, RFloat, RString, Site, StrBuf, StringObj, TAG_FLONUM, TAG_INT,
+    from_flonum, gc, raise_kind, with_stdout,
 };
 
 #[repr(C)]
@@ -196,6 +198,104 @@ pub unsafe extern "C" fn pleon_rt_int_to_s_tagged(a: u64) -> *mut RString {
     let mut out = Vec::with_capacity(words * 20);
     unsafe { write_decimal(&mut out, a) };
     RString::new(&[&out], &[])
+}
+
+/// # Safety
+/// `a` is a tagged Integer; `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_int_to_s_radix(
+    a: u64,
+    base: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *mut RString {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if !(2..=36).contains(&base) {
+        unsafe {
+            raise_kind(
+                site,
+                frame,
+                KIND_ARGUMENT,
+                format_args!("invalid radix {base}"),
+            )
+        };
+        return RString::new(&[], &[]);
+    }
+    let Some(n) = fixnum(a) else {
+        let mut text = String::new();
+        let _ = write!(text, "{}", unsafe { big(a) }.in_radix(base as u8));
+        return RString::new(&[text.as_bytes()], &[]);
+    };
+    // Not a division per bit: one pass over the digits, 63 at most in base 2.
+    let mut buf = [0u8; 65];
+    let mut at = buf.len();
+    let mut m = n.unsigned_abs();
+    loop {
+        at -= 1;
+        buf[at] = DIGITS[(m % base as u64) as usize];
+        m /= base as u64;
+        if m == 0 {
+            break;
+        }
+    }
+    if n < 0 {
+        at -= 1;
+        buf[at] = b'-';
+    }
+    RString::new(&[&buf[at..]], &[])
+}
+
+// Not `int_float_cmp` alone: either side may be either class, and 2 means NaN.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_num_cmp(a: u64, b: u64) -> i64 {
+    match (unsafe { float_of(a) }, unsafe { float_of(b) }) {
+        (None, None) => unsafe { pleon_rt_int_cmp(a, b) },
+        (Some(x), Some(y)) => x.partial_cmp(&y).map_or(2, |o| o as i64),
+        (None, Some(y)) => unsafe { pleon_rt_int_float_cmp_tagged(a, y) },
+        (Some(x), None) => match unsafe { pleon_rt_int_float_cmp_tagged(b, x) } {
+            2 => 2,
+            c => -c,
+        },
+    }
+}
+
+unsafe fn float_of(word: u64) -> Option<f64> {
+    if word & FLONUM_MASK == TAG_FLONUM {
+        return Some(from_flonum(word));
+    }
+    if word & TAG_INT != 0 {
+        return None;
+    }
+    let obj = word as usize as *const Header;
+    unsafe { ((*obj).class_id == CLASS_FLOAT).then(|| (*obj.cast::<RFloat>()).value) }
+}
+
+/// # Safety
+/// `x` and `y` are tagged Integers or Floats; `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_cmp_fail(
+    x: u64,
+    y: u64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) {
+    let class = match unsafe { float_of(x) } {
+        Some(_) => "Float",
+        None => "Integer",
+    };
+    // Not inspected for a Bignum: CRuby names the class of anything not immediate.
+    let mut shown = String::new();
+    match unsafe { float_of(y) } {
+        Some(f) => shown.push_str(&String::from_utf8_lossy(crate::format_float(f).as_bytes())),
+        None if fixnum(y).is_some() => {
+            let mut digits = Vec::new();
+            unsafe { write_decimal(&mut digits, y) };
+            shown.push_str(&String::from_utf8_lossy(&digits));
+        }
+        None => shown.push_str("Integer"),
+    }
+    let msg = format_args!("comparison of {class} with {shown} failed");
+    unsafe { raise_kind(site, frame, KIND_ARGUMENT, msg) };
 }
 
 #[unsafe(no_mangle)]

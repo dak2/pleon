@@ -1,0 +1,5 @@
+tests/programs/int_to_s_radix_error.rb:3:in 'Integer#to_s': invalid radix 37 (ArgumentError)
+
+puts n.to_s(n + 37)
+            ^^^^^^
+	from tests/programs/int_to_s_radix_error.rb:3:in '<main>'

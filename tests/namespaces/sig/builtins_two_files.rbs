@@ -1,0 +1,12 @@
+class Pad
+  def to_s: (Integer pad) -> String
+end
+
+class Fill
+  def to_s: (Integer pad) -> String
+end
+
+class Object
+  def scan_a: (Integer x) -> Integer
+  def scan_b: (Integer x) -> Integer
+end

@@ -2746,6 +2746,31 @@ pub fn process_clock(node: &Node<'_>) -> Option<i64> {
     })
 }
 
+// Not any Array: `[a, b].max` is one instruction in CRuby and builds no
+// Array, and a literal with an element and no splat is never empty.
+pub fn literal_extreme(call: &CallNode<'_>) -> Option<bool> {
+    let max = match call.name().as_slice() {
+        b"max" => true,
+        b"min" => false,
+        _ => return None,
+    };
+    let array = call.receiver()?.as_array_node()?;
+    let elements = array.elements();
+    let plain = !elements.is_empty() && elements.iter().all(|e| e.as_splat_node().is_none());
+    (plain && call.arguments().is_none() && call.block().is_none() && !call.is_safe_navigation())
+        .then_some(max)
+}
+
+// Not a Range value: `n[b..e]` takes the ends of a literal, so no Range is built.
+pub fn bit_range<'pr>(arg: &Node<'pr>) -> Option<ruby_prism::RangeNode<'pr>> {
+    match arg.as_parentheses_node() {
+        Some(paren) => bit_range(&inner(&paren)?),
+        None => arg
+            .as_range_node()
+            .filter(|r| r.left().is_some() && r.right().is_some()),
+    }
+}
+
 pub fn is_clock_gettime(call: &CallNode<'_>) -> bool {
     call.name().as_slice() == b"clock_gettime"
         && call
