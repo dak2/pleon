@@ -1,0 +1,5 @@
+class Weight
+  @v: Integer
+  def initialize: (Integer v) -> void
+  def <: (Weight other) -> bool
+end

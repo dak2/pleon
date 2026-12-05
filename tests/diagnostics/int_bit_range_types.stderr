@@ -1,0 +1,2 @@
+tests/diagnostics/int_bit_range_types.rb:3:5: error: `Integer#[]` takes a Range literal with both ends yet
+tests/diagnostics/int_bit_range_types.rb:4:3: error: wrong number of arguments to `[]` (given 2, expected 1)

@@ -1,0 +1,43 @@
+1023
+32
+0
+3
+-2.0
+"x1"
+"x2"
+1.0
+1
+1.0
+1
+9007199254740993
+9.007199254740992e+15
+18446744073709551616
+1.8446744073709552e+19
+18446744073709551617
+3
+1.5
+3.5
+"B"
+"b"
+"~"
+"a"
+0
+2.5
+2
+0
+1
+NaN
+true
+"comparison of Float with 1.0 failed"
+"comparison of Float with 1.0 failed"
+"comparison of Float with NaN failed"
+"comparison of Float with NaN failed"
+"comparison of Float with 0 failed"
+"comparison of Float with 0 failed"
+"comparison of Integer with NaN failed"
+"comparison of Integer with NaN failed"
+"comparison of Float with Integer failed"
+"comparison of Float with Integer failed"
+"comparison of Integer with NaN failed"
+"comparison of Integer with NaN failed"
+"comparison of Float with NaN failed"

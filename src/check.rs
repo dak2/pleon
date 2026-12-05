@@ -232,6 +232,13 @@ impl MethodId {
     pub const VALUE_TO_S: MethodId = MethodId(192);
     pub const VALUE_NOT: MethodId = MethodId(193);
     pub const VALUE_TO_I: MethodId = MethodId(194);
+    pub const BOOL_AND: MethodId = MethodId(195);
+    pub const BOOL_OR: MethodId = MethodId(196);
+    pub const BOOL_XOR: MethodId = MethodId(197);
+    pub const ARRAY_LITERAL_MIN: MethodId = MethodId(198);
+    pub const ARRAY_LITERAL_MAX: MethodId = MethodId(199);
+    pub const INTEGER_BIT_RANGE: MethodId = MethodId(200);
+    pub const INTEGER_TO_S_RADIX: MethodId = MethodId(201);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -334,6 +341,9 @@ impl MethodId {
                 | M::SYMBOL_NE
                 | M::BOOL_EQ
                 | M::BOOL_NE
+                | M::BOOL_AND
+                | M::BOOL_OR
+                | M::BOOL_XOR
                 | M::SYMBOL_TO_S
                 | M::HASH_AT
                 | M::HASH_KEY_P
@@ -583,6 +593,14 @@ const BUILTINS: &[Builtin] = &[
         Ty::String,
         Some(RuntimeFn::IntToSTagged),
     ),
+    builtin_row(
+        Some(Ty::Int),
+        "to_s",
+        Some(Ty::Int),
+        Ty::String,
+        MethodId::INTEGER_TO_S_RADIX,
+        None,
+    ),
     string_op(
         "+",
         MethodId::STRING_CONCAT,
@@ -708,6 +726,32 @@ const BUILTINS: &[Builtin] = &[
         Some(Ty::Bool),
         Ty::Bool,
         MethodId::BOOL_NE,
+        None,
+    ),
+    // Not for any argument: `true & 1` is truthiness, and a Bool operand is
+    // what `@flag &= x > 0` needs.
+    builtin_row(
+        Some(Ty::Bool),
+        "&",
+        Some(Ty::Bool),
+        Ty::Bool,
+        MethodId::BOOL_AND,
+        None,
+    ),
+    builtin_row(
+        Some(Ty::Bool),
+        "|",
+        Some(Ty::Bool),
+        Ty::Bool,
+        MethodId::BOOL_OR,
+        None,
+    ),
+    builtin_row(
+        Some(Ty::Bool),
+        "^",
+        Some(Ty::Bool),
+        Ty::Bool,
+        MethodId::BOOL_XOR,
         None,
     ),
     builtin_row(
@@ -2258,6 +2302,10 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::MATH
         | M::INTEGER_CHR
         | M::FLOAT_ROUND_DIGITS
+        | M::INTEGER_TO_S_RADIX
+        | M::INTEGER_BIT_RANGE
+        | M::ARRAY_LITERAL_MIN
+        | M::ARRAY_LITERAL_MAX
         | M::RANGE_INCLUDE
         | M::RANGE_FIRST
         | M::RANGE_LAST
@@ -3704,7 +3752,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 );
                 self.error(node, msg)
             }
-            Some(a) if decl.void => self.expr(a, true),
+            // Not used: a void method drops the value, as Ruby's caller would.
+            Some(a) if decl.void => self.expr(a, false),
             Some(a) => {
                 let ty = self.expr_want(a, &decl.sig.ret);
                 ty.map(|t| self.nil_return(a, t, &decl))
@@ -4553,6 +4602,8 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.exit_(node, exit, &args)?
             } else if let Some(fiber_method) = front::fiber_call(&call) {
                 self.fiber_call(node, fiber_method, &call, &args, want)?
+            } else if let Some(max) = front::literal_extreme(&call) {
+                self.extreme(node, &call, max)?
             } else if let Some(file_method) = front::file_call(&call) {
                 let block = front::block_pass(&call, self.block_param);
                 self.file_call(node, file_method, &args, block.as_ref(), used)?
@@ -7041,6 +7092,17 @@ impl<'a, 'u> Checker<'a, 'u> {
             // Not `String`: Ruby gives nil outside the string.
             let ret = Ty::union([Ty::String, Ty::Nil]);
             (MethodId::STRING_AT, 0, self.sigs.get(Some(&Ty::Int), &ret))
+        } else if let (Some(Ty::Int), "[]", Some(Ty::Range(_)), [arg]) =
+            (&site.receiver, name, &first, args)
+        {
+            // Not a Range value: the lowering reads the ends off the literal.
+            if front::bit_range(arg).is_none() {
+                let msg = "`Integer#[]` takes a Range literal with both ends yet";
+                return self.error(arg, msg);
+            }
+            let range = Ty::Range(Box::new(Ty::Int));
+            let sig = self.sigs.get(Some(&range), &Ty::Int);
+            (MethodId::INTEGER_BIT_RANGE, 0, sig)
         } else if let (Some(Ty::Float), "round", Some(Ty::Int)) = (&site.receiver, name, &first) {
             // Not any Integer: `round` gives an Integer for digits up to 0.
             let digits = args.first().and_then(|a| a.as_integer_node());
@@ -7094,6 +7156,55 @@ impl<'a, 'u> Checker<'a, 'u> {
             method,
             overload,
             sig,
+            arms: None,
+        };
+        self.resolve(node, resolution);
+        Some(ret)
+    }
+
+    // Not an Array call: the literal is never built, so its elements compare in order.
+    // Not any element type: only these answer `<=>` without user code or a nil.
+    fn extreme(&mut self, node: &Node<'_>, call: &CallNode<'_>, max: bool) -> Option<Ty> {
+        let name = if max { "max" } else { "min" };
+        let array = call.receiver()?.as_array_node()?;
+        let (mut int, mut float, mut string) = (false, false, false);
+        for e in array.elements().iter() {
+            let ty = self.expr(&e, true)?;
+            match &ty {
+                Ty::Int => int = true,
+                Ty::Float => float = true,
+                Ty::String => string = true,
+                Ty::Union(m) if m.iter().all(|t| matches!(t, Ty::Int | Ty::Float)) => {
+                    (int, float) = (true, true);
+                }
+                _ => {
+                    let on = self.env.ruby_name(&ty);
+                    let msg = format!(
+                        "`{name}` of an Array literal takes Integer, Float or String \
+                         elements yet, not {on}"
+                    );
+                    return self.error(&e, msg);
+                }
+            }
+        }
+        if string && (int || float) {
+            let msg = format!("`{name}` of an Array literal cannot mix String with numbers");
+            return self.error(node, msg);
+        }
+        let ret = match (int, float, string) {
+            (_, _, true) => Ty::String,
+            (true, true, _) => Ty::union([Ty::Int, Ty::Float]),
+            (true, ..) => Ty::Int,
+            _ => Ty::Float,
+        };
+        let method = match max {
+            true => MethodId::ARRAY_LITERAL_MAX,
+            false => MethodId::ARRAY_LITERAL_MIN,
+        };
+        let resolution = Resolution {
+            method,
+            overload: 0,
+            sig: self.sigs.get(None, &ret),
             arms: None,
         };
         self.resolve(node, resolution);
@@ -13495,6 +13606,9 @@ fn operand_nil_error(recv: Option<&Ty>, name: &str) -> Option<(usize, &'static s
         Ty::Float if arith => Some((KIND_TYPE, "nil can't be coerced into Float")),
         Ty::Int if matches!(name, "<<" | ">>") => {
             Some((KIND_TYPE, "no implicit conversion of nil into Integer"))
+        }
+        Ty::Int if name == "to_s" => {
+            Some((KIND_TYPE, "no implicit conversion from nil to integer"))
         }
         Ty::String if name == "+" => Some((KIND_TYPE, "no implicit conversion of nil into String")),
         Ty::String if name == "*" => {

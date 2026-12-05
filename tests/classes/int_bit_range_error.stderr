@@ -1,0 +1,2 @@
+tests/classes/int_bit_range_error.rb:3:in 'Integer#[]': shift width too big (RangeError)
+	from tests/classes/int_bit_range_error.rb:3:in '<main>'
