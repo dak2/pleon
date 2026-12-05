@@ -7725,6 +7725,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn expr_inner(&mut self, node: &Node<'pr>) -> Option<Value> {
+        if !self.table.frozen_calls.is_empty()
+            && self.table.frozen_calls.contains(&NodeId::of(node))
+        {
+            let call = node.as_call_node().expect("checked `freeze` call");
+            return self.expr(&call.receiver().expect("checked receiver"));
+        }
         if let Some((class, size)) = self.table.singletons.get(&NodeId::of(node)) {
             return Some(self.meta(class, *size));
         }

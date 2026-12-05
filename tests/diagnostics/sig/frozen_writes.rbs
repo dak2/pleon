@@ -1,0 +1,8 @@
+class FrozenWrites
+  MODE: Hash[Symbol, Integer]
+  ROWS: Array[Array[Integer]]
+  SIZES: Array[Integer]
+  def run: () -> void
+  def keep: (Array[Integer] a) -> void
+  def leak: () -> Array[Integer]
+end

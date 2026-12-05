@@ -155,12 +155,12 @@ pub fn resolve(units: &[(&str, &Interface)], loaders: &[Vec<usize>]) -> Vec<Diag
 
 fn load_order(first: &Key, reached: &Key, defined_in: &str, back: bool) -> String {
     let verb = |k: &Key| match k {
-        Key::Class(_) => "uses",
+        Key::Class(_) | Key::Frozen(_) => "uses",
         Key::Method(..) => "calls",
     };
     let what = if first == reached {
         let used = match first {
-            Key::Class(_) => "used",
+            Key::Class(_) | Key::Frozen(_) => "used",
             Key::Method(..) => "called",
         };
         format!("`{first}` is {used}")

@@ -1,0 +1,4 @@
+tests/diagnostics/frozen_writes.rb:8:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_writes.rb:9:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_writes.rb:11:10: error: a frozen constant's value, and any Array or Hash inside it, can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_writes.rb:20:14: error: a frozen constant's value, and any Array or Hash inside it, can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
