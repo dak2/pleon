@@ -1,0 +1,36 @@
+class EarlyHash
+  FIRST: Integer
+  MODE: Hash[Symbol, Integer]
+  def self.probe: () -> Integer
+end
+
+class EarlyScalar
+  FIRST: Integer
+  LIMIT: Integer
+  def self.probe: () -> Integer
+end
+
+class EarlyNested
+  MODE: Hash[Symbol, Integer]
+  def self.probe: () -> Integer
+  class Inner
+    FIRST: Integer
+  end
+end
+
+class LateHash
+  MODE: Hash[Symbol, Integer]
+  class Inner
+    SEEN: Integer
+  end
+end
+
+class EarlyNew
+  MADE: EarlyNew::Probe
+  class Probe
+    @seen: Integer
+    attr_reader seen: Integer
+    def initialize: () -> void
+    def reading: () -> Integer
+  end
+end
