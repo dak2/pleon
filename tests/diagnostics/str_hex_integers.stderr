@@ -1,0 +1,1 @@
+tests/diagnostics/str_hex_integers.rb:1:15: error: undefined method `hex` for Integer
