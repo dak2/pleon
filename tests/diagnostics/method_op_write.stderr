@@ -1,0 +1,8 @@
+tests/diagnostics/method_op_write.rb:51:1: error: `n` needs a block
+tests/diagnostics/method_op_write.rb:52:1: error: `w=` needs a block
+tests/diagnostics/method_op_write.rb:53:1: error: undefined method `ro=` for MowBad
+tests/diagnostics/method_op_write.rb:54:1: error: `opt=` must take exactly one argument for `.opt op=`
+tests/diagnostics/method_op_write.rb:55:1: error: `arg` must take no arguments for `.arg op=`
+tests/diagnostics/method_op_write.rb:56:1: error: undefined method `missing` for MowBad
+tests/diagnostics/method_op_write.rb:57:1: error: `.a <<= v` is not supported yet
+tests/diagnostics/method_op_write.rb:58:1: error: `.s %= v` is not supported yet

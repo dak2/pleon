@@ -1,9 +1,0 @@
-class OpBase
-  @n: Integer
-  attr_accessor n: Integer
-  def initialize: () -> void
-end
-
-class OpLoud < OpBase
-  def n: () -> Integer
-end

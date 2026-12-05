@@ -1261,6 +1261,7 @@ pub struct TypeTable {
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
     pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
+    pub method_op_writes: FxHashMap<NodeId, MethodOpWrite>,
     pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
     pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty)>,
     pub frozen_calls: FxHashSet<NodeId>,
@@ -2208,6 +2209,15 @@ fn record<V>(map: &mut FxHashMap<NodeId, V>, node: &Node<'_>, value: V) {
     let id = NodeId::of(node);
     let previous = map.insert(id, value);
     assert!(previous.is_none(), "NodeId collision at {id:?}");
+}
+
+// Not the result's type: `stored` is the writer's parameter type, set only
+// when the result must be widened to it.
+#[derive(Debug)]
+pub struct MethodOpWrite {
+    pub methods: [MethodId; 2],
+    pub slots: [Option<u32>; 2],
+    pub stored: Option<Ty>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5385,8 +5395,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.or_write(node, &read, &slot, &w.value())
     }
 
-    // Not three method calls: only an `attr_accessor` no other class
-    // redefines, so the read and the store are the ivar's own.
+    // Not three method calls for an `attr_accessor` no other class redefines:
+    // the read and the store are the ivar's own.
     fn attr_operator_write(
         &mut self,
         node: &Node<'_>,
@@ -5405,14 +5415,13 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.error(node, msg);
         };
         let explicit_self = recv.as_self_node().is_some();
-        let (offset, ty) = match self.accessor_slot(*c, &reader, explicit_self) {
+        let found = match self.accessor(*c, &reader, explicit_self) {
             Ok(found) => found,
             Err(msg) => return self.error(node, msg),
         };
-        if op == "<<" {
-            let msg = format!("`.{reader} <<= v` is not supported yet");
-            return self.error(node, msg);
-        }
+        let Some((offset, ty)) = self.attr_slot(*c, &reader, &found) else {
+            return self.method_op_write(node, w, (*c, &reader, &op), found);
+        };
         let result = self.call(
             node,
             &op,
@@ -5420,6 +5429,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             (false, true, None),
             &[w.value()],
         )?;
+        self.op_lowers(node, &reader, &op)?;
         if result != ty {
             let msg = format!(
                 "`{op}` gives {}, which `{reader}` cannot hold",
@@ -5431,48 +5441,119 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(result)
     }
 
-    fn accessor_slot(
+    // Not every operator: `Array#<<` and `String#%` read their receiver from
+    // a call node, which `recv.x op= v` is not.
+    fn op_lowers(&mut self, node: &Node<'_>, reader: &str, op: &str) -> Option<()> {
+        let resolved = &self.checked.table.calls[&NodeId::of(node)];
+        if matches!(
+            resolved.method,
+            MethodId::ARRAY_PUSH | MethodId::STRING_FORMAT
+        ) {
+            let msg = format!("`.{reader} {op}= v` is not supported yet");
+            return self.error(node, msg);
+        }
+        Some(())
+    }
+
+    // Not a vtable call for an `attr_accessor` of one class: its reader and
+    // writer are the same ivar, with nothing redefining them.
+    fn attr_slot(
+        &self,
+        c: ClassId,
+        name: &str,
+        [(ro, _), (wo, _)]: &[(ClassId, &MethodDecl); 2],
+    ) -> Option<(u32, Ty)> {
+        let writer = format!("{name}=");
+        let kind = |n: &str, owner: ClassId| {
+            let entries = self.defs.get(n)?;
+            let e = entries.iter().find(|e| e.0 == Some(owner))?;
+            Some(self.checked.shared.defs[e.1].kind)
+        };
+        let (DefKind::Reader(Some(offset)), DefKind::Writer(Some(w))) =
+            (kind(name, *ro)?, kind(&writer, *wo)?)
+        else {
+            return None;
+        };
+        if ro != wo || w != offset {
+            return None;
+        }
+        if self.env.dispatch(c, name).is_some() || self.env.dispatch(c, &writer).is_some() {
+            return None;
+        }
+        let ivar = (self.env.class(*ro).ivars.iter()).find(|i| i.offset == Some(offset))?;
+        Some((offset, ivar.ty.clone()))
+    }
+
+    // Not a `.name op=` of any pair: the reader takes nothing, the writer one
+    // value, and no block, since the expansion passes none.
+    fn accessor(
         &self,
         c: ClassId,
         name: &str,
         explicit_self: bool,
-    ) -> Result<(u32, Ty), String> {
-        let needs = || {
-            let got = self.env.ruby_name(&Ty::Instance(c, Box::new([])));
-            format!("`.{name} op=` needs an `attr_accessor` of a class, got {got}")
+    ) -> Result<[(ClassId, &'a MethodDecl); 2], String> {
+        let env: &'a Env = self.env;
+        let class = &env.class(c).name;
+        let find = |n: &str| {
+            env.lookup(c, n).ok_or_else(|| {
+                (env.unbound(c, n)).unwrap_or_else(|| format!("undefined method `{n}` for {class}"))
+            })
         };
         let writer = format!("{name}=");
-        let found = |n: &str| self.env.lookup(c, n);
-        let (Some((owner, rd)), Some((writer_owner, wd))) = (found(name), found(&writer)) else {
-            return Err(needs());
-        };
-        if (rd.private || wd.private) && !explicit_self {
-            let class = &self.env.class(c).name;
+        let (read, write) = (find(name)?, find(&writer)?);
+        if (read.1.private || write.1.private) && !explicit_self {
             return Err(format!("private accessor `{name}` called for {class}"));
         }
-        if self.env.dispatch(c, name).is_some() || self.env.dispatch(c, &writer).is_some() {
-            let msg = format!("`.{name} op=` needs an accessor no other class redefines");
-            return Err(msg);
+        for ((_, d), n, takes) in [
+            (read, name, "no arguments"),
+            (write, writer.as_str(), "exactly one argument"),
+        ] {
+            let count = usize::from(takes != "no arguments");
+            if d.block.is_some() {
+                return Err(format!("`{n}` needs a block"));
+            }
+            if !d.type_params.is_empty() {
+                return Err(format!("`{n}` is generic, which `.{name} op=` cannot call"));
+            }
+            if !d.params.is_positional() || d.params.required != count {
+                return Err(format!("`{n}` must take {takes} for `.{name} op=`"));
+            }
         }
-        let only = |n: &str| match self.defs.get(n) {
-            Some(entries) => entries
-                .iter()
-                .find(|e| e.0 == Some(owner))
-                .map(|e| self.checked.shared.defs[e.1].kind),
-            None => None,
-        };
-        let (Some(DefKind::Reader(Some(offset))), Some(DefKind::Writer(Some(w)))) =
-            (only(name), only(&writer))
-        else {
-            return Err(needs());
-        };
-        if writer_owner != owner || w != offset {
-            return Err(needs());
+        Ok([read, write])
+    }
+
+    // Not `recv.name = recv.name op v` evaluated twice: Ruby reads the
+    // receiver once and passes it to both calls.
+    fn method_op_write(
+        &mut self,
+        node: &Node<'_>,
+        w: &ruby_prism::CallOperatorWriteNode<'_>,
+        (c, reader, op): (ClassId, &str, &str),
+        [(ro, rd), (wo, wd)]: [(ClassId, &'a MethodDecl); 2],
+    ) -> Option<Ty> {
+        let writer = format!("{reader}=");
+        let get = self.user_method(node, Some(ro), reader, rd, true)?;
+        let get_slot = self.virtual_slot(node, c, reader)?;
+        let ty = rd.sig.ret.clone();
+        let result = self.call(node, op, Some(ty), (false, true, None), &[w.value()])?;
+        self.op_lowers(node, reader, op)?;
+        let param = &wd.sig.params[0];
+        if !self.env.fits(&result, param) {
+            let msg = format!(
+                "`{op}` gives {}, which `{writer}` does not take",
+                self.env.ruby_name(&result)
+            );
+            return self.error(node, msg);
         }
-        let ivar = (self.env.class(owner).ivars.iter())
-            .find(|i| i.offset == Some(offset))
-            .ok_or_else(needs)?;
-        Ok((offset, ivar.ty.clone()))
+        let set = self.user_method(node, Some(wo), &writer, wd, false)?;
+        let set_slot = self.virtual_slot(node, c, &writer)?;
+        let op_write = MethodOpWrite {
+            methods: [get, set],
+            slots: [get_slot, set_slot],
+            stored: (&result != param).then(|| param.clone()),
+        };
+        record(&mut self.checked.table.method_op_writes, node, op_write);
+        Some(result)
     }
 
     fn new_(&mut self, node: &Node<'_>, class: &[u8], args: &[Node<'_>]) -> Option<Ty> {
