@@ -354,6 +354,7 @@ name = "myapp"
 version = "0.1.0"
 entry = "bin/myapp.rb"
 sig = "sig"
+require-paths = ["lib"]   # where `require "x"` looks, in order, like a gemspec's require_paths
 
 [dependencies]
 ansi = "~> 1.0"

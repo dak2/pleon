@@ -277,8 +277,16 @@ fn load(target: Target) -> Result<Program, Failure> {
         manifest,
         ..
     } = target;
+    let require_paths = (manifest.require_paths.iter())
+        .map(|p| root.join(p))
+        .collect();
+    let from_cwd = std::env::current_dir()
+        .and_then(|d| d.canonicalize())
+        .map_or_else(|_| PathBuf::new(), |cwd| relative(&root, &cwd));
     let mut loader = Loader {
         root,
+        from_cwd,
+        require_paths,
         loading: FxHashMap::default(),
         unit_of: Vec::new(),
         units: Vec::new(),
@@ -297,8 +305,19 @@ fn load(target: Target) -> Result<Program, Failure> {
     })
 }
 
+const NOOP_FEATURES: [&str; 6] = [
+    "set",
+    "set.rb",
+    "thread",
+    "thread.rb",
+    "ruby2_keywords",
+    "ruby2_keywords.rb",
+];
+
 struct Loader {
     root: PathBuf,
+    from_cwd: PathBuf,
+    require_paths: Vec<PathBuf>,
     loading: FxHashMap<PathBuf, bool>,
     unit_of: Vec<usize>,
     units: Vec<Source>,
@@ -306,6 +325,56 @@ struct Loader {
 }
 
 impl Loader {
+    fn require_miss(&self, lit: &str) -> String {
+        if self.require_paths.is_empty() {
+            return format!(
+                "cannot load `{lit}`: no `require-paths` in pleon.toml, and the standard library is not supported yet"
+            );
+        }
+        let dirs: Vec<_> = (self.require_paths.iter())
+            .map(|d| {
+                let d = d.strip_prefix(&self.root).unwrap_or(d);
+                // Not an empty string: a root require path reads as `.`.
+                path_str(if d.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    d
+                })
+            })
+            .collect();
+        format!(
+            "cannot load `{lit}`: not in the require paths ({}), and the standard library is not supported yet",
+            dirs.join(", ")
+        )
+    }
+
+    fn find_relative(
+        &self,
+        dir: &Path,
+        shown_dir: &Path,
+        file: &str,
+    ) -> Result<(PathBuf, PathBuf, String), String> {
+        let shown = path_str(&lexical(&shown_dir.join(file)));
+        match dir.join(file).canonicalize() {
+            Ok(target) => Ok((target, lexical(&dir.join(file)), shown)),
+            Err(_) => Err(shown),
+        }
+    }
+
+    fn find_in_paths(&self, file: &str) -> Option<(PathBuf, PathBuf, String)> {
+        // Not `canonicalize().ok()` alone: a directory named like the file
+        // is skipped by Ruby, not an error.
+        let (target, found) = self.require_paths.iter().find_map(|d| {
+            let found = d.join(file);
+            let target = found.canonicalize().ok().filter(|p| p.is_file())?;
+            Some((target, lexical(&found)))
+        })?;
+        // Not root-relative: diagnostics name files from the cwd, as for the entry.
+        let below = found.strip_prefix(&self.root).unwrap_or(&found);
+        let shown = path_str(&lexical(&self.from_cwd.join(below)));
+        Some((target, found, shown))
+    }
+
     fn visit(
         &mut self,
         abs: PathBuf,
@@ -329,19 +398,40 @@ impl Loader {
         };
         let dir = abs.parent().unwrap_or(Path::new("/"));
         let shown_dir = Path::new(&path).parent().unwrap_or(Path::new(""));
-        for (lit, at) in front::requires(&unit) {
-            let lit = String::from_utf8_lossy(lit);
+        for req in front::requires(&unit) {
+            let at = req.at;
+            let lit = String::from_utf8_lossy(req.path);
             // Not the literal as is: Ruby appends `.rb` the same way.
             let file = if lit.ends_with(".rb") {
                 lit.to_string()
             } else {
                 format!("{lit}.rb")
             };
-            let shown = path_str(&lexical(&shown_dir.join(&file)));
-            let Ok(target) = dir.join(&file).canonicalize() else {
-                let msg = format!("cannot load `{lit}`: {shown} does not exist");
-                self.diags.push(unit.error_offset(at, msg));
+            let found = if req.relative {
+                self.find_relative(dir, shown_dir, &file)
+                    .map_err(|shown| format!("cannot load `{lit}`: {shown} does not exist"))
+            } else if NOOP_FEATURES.contains(&lit.as_ref()) {
+                // Not loaded from the project: CRuby preloads these, so
+                // `require` of them is a no-op even when a require path has one.
                 continue;
+            } else if lit.starts_with("./") || lit.starts_with("../") || lit.starts_with('~') {
+                // Not joined onto the require paths: Ruby never searches the
+                // load path for these, so it would reject what we accept.
+                Err(format!(
+                    "`require \"{lit}\"` is relative to the working directory in Ruby; use `require_relative`"
+                ))
+            } else {
+                // Not a fallback to the standard library: no file of it
+                // compiles yet, so a miss is an error, not a gem to link.
+                self.find_in_paths(&file)
+                    .ok_or_else(|| self.require_miss(&lit))
+            };
+            let (target, found, shown) = match found {
+                Ok(f) => f,
+                Err(msg) => {
+                    self.diags.push(unit.error_offset(at, msg));
+                    continue;
+                }
             };
             if !target.starts_with(&self.root) {
                 let msg = format!(
@@ -359,7 +449,7 @@ impl Loader {
                 }
                 Some(false) => {}
                 None => {
-                    let origin = required(&origin, unit.line_of(at), &target);
+                    let origin = required(&origin, unit.line_of(at), &found, req.relative);
                     self.visit(target, shown, Some(id), origin)?;
                 }
             }
@@ -381,14 +471,19 @@ impl Loader {
 }
 
 // Not the path as typed: CRuby reports a required file by its absolute path,
-// below the `require_relative` that first loaded it.
-fn required(parent: &mir::Origin, line: u32, abs: &Path) -> mir::Origin {
+// below the `require` or `require_relative` that first loaded it.
+fn required(parent: &mir::Origin, line: u32, abs: &Path, relative: bool) -> mir::Origin {
     let frame = |label: &str| mir::SiteFrame {
         file: std::sync::Arc::clone(&parent.file),
         line,
         label: label.into(),
     };
-    let outer = [frame("Kernel#require_relative"), frame(&parent.top)];
+    let call = if relative {
+        "Kernel#require_relative"
+    } else {
+        "Kernel#require"
+    };
+    let outer = [frame(call), frame(&parent.top)];
     mir::Origin {
         file: path_str(abs).into(),
         top: "<top (required)>".into(),

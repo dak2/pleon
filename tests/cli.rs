@@ -1207,6 +1207,152 @@ fn require_outside_the_project_root_is_a_user_error() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+// Not resolved like `require_relative`: `require` searches the manifest's
+// require paths in order, and a file found through two names loads once.
+#[test]
+fn require_searches_the_manifest_require_paths() {
+    let dir = std::env::temp_dir().join(format!("pleon-reqpath-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("exe")).unwrap();
+    std::fs::create_dir_all(dir.join("lib/app")).unwrap();
+    std::fs::create_dir_all(dir.join("vendor")).unwrap();
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(
+        dir.join("pleon.toml"),
+        "[package]\nentry = \"exe/main.rb\"\nrequire-paths = [\"lib\", \"vendor\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("exe/main.rb"),
+        "require 'app'\nrequire 'app/util'\nrequire 'extra'\nputs App.twice(21)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("lib/app.rb"),
+        "require_relative 'app/util'\nputs 'app'\n\nmodule App\n  def self.twice(n) = Util.double(n)\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("lib/app/util.rb"),
+        "puts 'util'\n\nmodule App\n  module Util\n    def self.double(n) = n * 2\n  end\nend\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("vendor/extra.rb"), "puts 'extra'\n").unwrap();
+    std::fs::write(
+        dir.join("sig/app.rbs"),
+        "module App\n  def self.twice: (Integer) -> Integer\n  module Util\n    def self.double: (Integer) -> Integer\n  end\nend\n",
+    )
+    .unwrap();
+    let out = pleon().current_dir(&dir).arg("run").output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "util\napp\nextra\n42\n");
+    std::fs::write(dir.join("exe/main.rb"), "require 'missing'\n").unwrap();
+    let out = pleon().current_dir(&dir).arg("run").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "exe/main.rb:1:1: error: cannot load `missing`: not in the require paths (lib, vendor), and the standard library is not supported yet\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn require_project(name: &str, toml: &str, main: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("pleon-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("exe")).unwrap();
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::write(dir.join("pleon.toml"), toml).unwrap();
+    std::fs::write(dir.join("exe/main.rb"), main).unwrap();
+    dir
+}
+
+const REQUIRE_LIB: &str = "[package]\nentry = \"exe/main.rb\"\nrequire-paths = [\"lib\"]\n";
+
+// Not searched through the require paths: Ruby never does for `./`, `../`
+// or `~`, so a project must not compile what Ruby rejects.
+#[test]
+fn require_of_an_explicit_relative_path_is_rejected() {
+    let dir = require_project("req-dot", REQUIRE_LIB, "require \"../lib/x\"\n");
+    std::fs::write(dir.join("lib/x.rb"), "puts 'x'\n").unwrap();
+    let out = pleon().current_dir(&dir).arg("check").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "exe/main.rb:1:1: error: `require \"../lib/x\"` is relative to the working directory in Ruby; use `require_relative`\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// Not loaded from the project: CRuby has these loaded at boot.
+#[test]
+fn require_of_a_preloaded_feature_is_a_no_op() {
+    let dir = require_project(
+        "req-preloaded",
+        REQUIRE_LIB,
+        "require 'set'\nrequire 'thread.rb'\nrequire 'ruby2_keywords'\nputs 1\n",
+    );
+    for f in ["set", "thread", "ruby2_keywords"] {
+        std::fs::write(dir.join(format!("lib/{f}.rb")), "puts 'mine'\n").unwrap();
+    }
+    let out = pleon().current_dir(&dir).arg("run").output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "1\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn require_skips_a_directory_named_like_the_file() {
+    let dir = require_project(
+        "req-dir",
+        "[package]\nentry = \"exe/main.rb\"\nrequire-paths = [\"lib\", \"vendor\"]\n",
+        "require 'x'\n",
+    );
+    std::fs::create_dir_all(dir.join("lib/x.rb")).unwrap();
+    std::fs::create_dir_all(dir.join("vendor")).unwrap();
+    std::fs::write(dir.join("vendor/x.rb"), "puts 'vendor'\n").unwrap();
+    let out = pleon().current_dir(&dir).arg("run").output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "vendor\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn require_miss_names_a_root_path_as_dot() {
+    let dir = require_project(
+        "req-dot-path",
+        "[package]\nentry = \"exe/main.rb\"\nrequire-paths = [\".\"]\n",
+        "require 'nope'\n",
+    );
+    let out = pleon().current_dir(&dir).arg("check").output().unwrap();
+    assert!(
+        text(&out.stderr).contains("not in the require paths (.),"),
+        "{}",
+        text(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn diagnostics_in_a_required_file_name_it_from_the_cwd() {
+    let dir = require_project(
+        "req-subdir",
+        REQUIRE_LIB,
+        "require 'x'\nrequire_relative '../lib/y'\n",
+    );
+    std::fs::write(dir.join("lib/x.rb"), "puts undeclared\n").unwrap();
+    std::fs::write(dir.join("lib/y.rb"), "puts undeclared2\n").unwrap();
+    let out = pleon()
+        .current_dir(dir.join("exe"))
+        .arg("check")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("../lib/x.rb:1:"), "{stderr}");
+    assert!(stderr.contains("../lib/y.rb:1:"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn manifest_names_entry_sig_and_executable() {
     let dir = std::env::temp_dir().join(format!("pleon-manifest-{}", std::process::id()));

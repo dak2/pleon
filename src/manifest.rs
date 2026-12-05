@@ -20,6 +20,10 @@ struct Package {
     version: Option<String>,
     entry: Option<PathBuf>,
     sig: Option<PathBuf>,
+    // Not Ruby's `$LOAD_PATH`: fixed at build time, like a gemspec's
+    // `require_paths`, so every `require` resolves before compiling.
+    #[serde(rename = "require-paths")]
+    require_paths: Option<Vec<PathBuf>>,
     // Not an unknown-key error: a project that set it should learn why it is gone.
     #[serde(rename = "int-overflow")]
     int_overflow: Option<toml::Spanned<toml::Value>>,
@@ -30,6 +34,7 @@ pub struct Manifest {
     pub name: Option<String>,
     pub entry: Option<PathBuf>,
     pub sig: PathBuf,
+    pub require_paths: Vec<PathBuf>,
 }
 
 impl Default for Manifest {
@@ -38,6 +43,7 @@ impl Default for Manifest {
             name: None,
             entry: None,
             sig: PathBuf::from("sig"),
+            require_paths: Vec::new(),
         }
     }
 }
@@ -84,8 +90,10 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
         version: _,
         entry,
         sig,
+        require_paths,
         int_overflow,
     } = raw.package;
+    let require_paths = require_paths.unwrap_or_default();
     if let Some(key) = int_overflow {
         return Err(ParseError {
             at: Some(line_col(text, key.span().start)),
@@ -95,7 +103,7 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
     if let Some(n) = name.as_deref().filter(|n| !is_name(n)) {
         return Err(format!("package name `{n}` must be letters, digits, `-` or `_`").into());
     }
-    for p in entry.iter().chain(&sig) {
+    for p in entry.iter().chain(&sig).chain(&require_paths) {
         // Not allowed outside the root: the cache keys files by their path in it.
         if p.is_absolute() || p.components().any(|c| c == std::path::Component::ParentDir) {
             return Err(format!("`{}` must be a path inside the project", p.display()).into());
@@ -105,6 +113,7 @@ fn parse(text: &str) -> Result<Manifest, ParseError> {
         name,
         entry,
         sig: sig.unwrap_or_else(|| PathBuf::from("sig")),
+        require_paths,
     })
 }
 
@@ -135,12 +144,16 @@ mod tests {
     #[test]
     fn package_keys_are_read() {
         let m = parse(
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nentry = \"bin/app.rb\"\nsig = \"types\"\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nentry = \"bin/app.rb\"\nsig = \"types\"\nrequire-paths = [\"lib\", \"ext\"]\n",
         )
         .unwrap();
         assert_eq!(m.name.as_deref(), Some("app"));
         assert_eq!(m.entry, Some(PathBuf::from("bin/app.rb")));
         assert_eq!(m.sig, PathBuf::from("types"));
+        assert_eq!(
+            m.require_paths,
+            [PathBuf::from("lib"), PathBuf::from("ext")]
+        );
     }
 
     #[test]
@@ -153,5 +166,6 @@ mod tests {
         assert!(parse("[package]\nname = \"my app\"\n").is_err());
         assert!(parse("[package]\nentry = \"../a.rb\"\n").is_err());
         assert!(parse("[package]\nsig = \"/etc\"\n").is_err());
+        assert!(parse("[package]\nrequire-paths = [\"../lib\"]\n").is_err());
     }
 }
