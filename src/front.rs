@@ -320,6 +320,11 @@ const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("[]", false, 1, "__array_range"),
     ("[]", false, 1, "__array_range_excl"),
     ("hex", false, 0, "__str_hex"),
+    ("flat_map", true, 0, "__array_flat_map"),
+    // Not Array's defs: a Range yields its Integers without building an Array.
+    ("all?", true, 0, "__range_all?"),
+    ("any?", true, 0, "__range_any?"),
+    ("none?", true, 0, "__range_none?"),
 ];
 
 pub fn prelude_receiver(def: &str) -> &'static str {
@@ -327,13 +332,15 @@ pub fn prelude_receiver(def: &str) -> &'static str {
         "String"
     } else if def.starts_with("__kernel_") {
         "Kernel"
+    } else if def.starts_with("__range_") {
+        "Range"
     } else {
         "Array"
     }
 }
 
 pub fn is_reserved(name: &str) -> bool {
-    ["__array_", "__str_", "__kernel_"]
+    ["__array_", "__str_", "__kernel_", "__range_"]
         .iter()
         .any(|p| name.starts_with(p))
 }
@@ -2141,6 +2148,51 @@ pub fn super_args<'pr>(node: &Node<'pr>) -> Option<SmallVec<[Node<'pr>; 4]>> {
 
 pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
     required_params(block.parameters())
+}
+
+// Not a scope check: any local read, write or operator write of a name in
+// the block counts, so a shadowing inner block only keeps a read it may skip.
+// Not one walk per name: all of them are looked up in a single pass.
+pub fn block_mentions_all(block: &BlockNode<'_>, names: &[&[u8]]) -> SmallVec<[bool; 4]> {
+    struct Find<'a>(&'a [&'a [u8]], SmallVec<[bool; 4]>);
+    impl Find<'_> {
+        fn hit(&mut self, name: &[u8]) {
+            for (n, seen) in self.0.iter().zip(self.1.iter_mut()) {
+                *seen |= *n == name;
+            }
+        }
+    }
+    impl<'pr> Visit<'pr> for Find<'_> {
+        fn visit_local_variable_read_node(&mut self, n: &ruby_prism::LocalVariableReadNode<'pr>) {
+            self.hit(n.name().as_slice());
+        }
+        fn visit_local_variable_operator_write_node(
+            &mut self,
+            n: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
+        ) {
+            self.hit(n.name().as_slice());
+            ruby_prism::visit_local_variable_operator_write_node(self, n);
+        }
+        fn visit_local_variable_or_write_node(
+            &mut self,
+            n: &ruby_prism::LocalVariableOrWriteNode<'pr>,
+        ) {
+            self.hit(n.name().as_slice());
+            ruby_prism::visit_local_variable_or_write_node(self, n);
+        }
+        fn visit_local_variable_and_write_node(
+            &mut self,
+            n: &ruby_prism::LocalVariableAndWriteNode<'pr>,
+        ) {
+            self.hit(n.name().as_slice());
+            ruby_prism::visit_local_variable_and_write_node(self, n);
+        }
+    }
+    let mut f = Find(names, smallvec::smallvec![false; names.len()]);
+    if let Some(body) = block_body(block) {
+        f.visit(&body);
+    }
+    f.1
 }
 
 // Not every program: only one that calls `to_sym` needs the table, so the

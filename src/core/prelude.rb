@@ -327,3 +327,31 @@ def __kernel_loop
 rescue StopIteration
   nil
 end
+
+def __array_flat_map(a)
+  parts = a.map { |x| yield(x) }
+  n = 0
+  parts.each { |q| n += q.size }
+  return [] if n == 0
+  r = parts.fetch(0).__with_capacity(n)
+  parts.each do |q|
+    m = r.size
+    r.__splice(m, m, q)
+  end
+  r
+end
+
+def __range_all?(b, m)
+  (b..m).each { |x| return false unless yield(x) }
+  true
+end
+
+def __range_any?(b, m)
+  (b..m).each { |x| return true if yield(x) }
+  false
+end
+
+def __range_none?(b, m)
+  (b..m).each { |x| return false if yield(x) }
+  true
+end

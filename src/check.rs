@@ -1279,6 +1279,8 @@ pub struct TypeTable {
     pub arg_misses: FxHashMap<NodeId, ArgMiss>,
     // Not any splat union: one Array plus values its elements may hold.
     pub splat_unions: FxHashSet<NodeId>,
+    // Not a Range loop: a block call on `Array[Integer] | Range[Integer]` runs on an Array.
+    pub union_iters: FxHashSet<NodeId>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
@@ -4921,7 +4923,9 @@ impl<'a, 'u> Checker<'a, 'u> {
                         && matches!(receiver, Some(Ty::Array(_) | Ty::Hash(_)))
                         || matches!(&receiver, Some(Ty::Array(e)) if !e.has_nil())
                             && (self.elem_reads.contains(&NodeId::of(node))
-                                || index_in_size(&call).is_some_and(|idx| self.pure_int(&idx))))
+                                || index_in_size(&call).is_some_and(|idx| self.pure_int(&idx)))
+                        || matches!(&receiver, Some(Ty::Hash(kv)) if !kv.1.has_nil())
+                            && self.elem_reads.contains(&NodeId::of(node)))
                 {
                     "fetch".into()
                 } else {
@@ -4943,6 +4947,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 let class = match &receiver {
                     Some(Ty::Array(_)) => Some("Array"),
                     Some(Ty::String) => Some("String"),
+                    Some(Ty::Range(e)) if **e == Ty::Int => Some("Range"),
                     _ => None,
                 };
                 let prelude = class
@@ -4962,7 +4967,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 });
                 match (prelude, block) {
                     (Some(def), block) => {
-                        let recv = call.receiver().expect("an Array receiver");
+                        let recv = call.receiver().expect("an Array or Range receiver");
                         let to = (def, &*name);
                         let guard = self.arg_miss(receiver.as_ref(), &name, &args, true).ok()?;
                         let ty = self.prelude_call(node, to, recv, receiver, args, block, used);
@@ -5527,7 +5532,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         let truthy = without_nil(read);
         // Not `value`'s effects alone: it runs only when the target is falsy.
         let (skipped, narrow) = (self.snapshot(), self.locals.narrow.clone());
-        let vt = match needs_want(value) {
+        let literal = value.as_array_node().is_some() || value.as_hash_node().is_some();
+        let vt = match needs_want(value) || literal {
             true => self.expr_want(value, &without_nil(slot)),
             false => self.expr(value, true),
         };
@@ -5569,6 +5575,16 @@ impl<'a, 'u> Checker<'a, 'u> {
         let recv = w.receiver().expect("validated receiver");
         let index = (w.arguments().and_then(|a| a.arguments().first())).expect("validated index");
         let recv_ty = self.expr(&recv, true)?;
+        if let Ty::Tuple(ts) = &recv_ty {
+            return self.tuple_or_write(node, &recv_ty, ts, &index, &w.value());
+        }
+        if let Ty::Hash(kv) = &recv_ty
+            && **kv == (Ty::Nil, Ty::Nil)
+            && let Some(key) = local_name(&recv).and_then(|n| self.pending_key(n))
+            && self.pending_hashes.contains(&key)
+        {
+            return self.or_write_hint(key, &index, &w.value());
+        }
         let (index_ty, slot) = match &recv_ty {
             Ty::Array(e) if e.has_nil() => (Ty::Int, (**e).clone()),
             Ty::Hash(kv) if kv.1 != Ty::Float => (kv.0.clone(), kv.1.clone()),
@@ -5595,6 +5611,90 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         let read = self.env.union([slot.clone(), Ty::Nil]);
         self.or_write(node, &read, &slot, &w.value())
+    }
+
+    // Not checked as a store yet: `h[k] ||= v` on a `{}` gives its key and
+    // value types, and the unit is checked again with them.
+    fn or_write_hint(
+        &mut self,
+        key: (NodeId, Rc<[u8]>),
+        index: &Node<'_>,
+        value: &Node<'_>,
+    ) -> Option<Ty> {
+        let k = self.expr(index, true)?;
+        let mut v = self.expr(value, true)?;
+        // Not `T?` for an element read in a literal: checked again with
+        // the slot's `T` wanted, the read raises IndexError as `fetch` does.
+        if let (Ty::Tuple(ts), Some(a)) = (&v, value.as_array_node()) {
+            let slots: Vec<Ty> = (ts.iter().zip(a.elements().iter()))
+                .map(|(t, e)| match t.has_nil() {
+                    true => self.element_as_t(&e, || None).unwrap_or_else(|| t.clone()),
+                    false => t.clone(),
+                })
+                .collect();
+            v = Ty::Tuple(slots.into());
+        }
+        self.give_hash_part(key.clone(), false, k);
+        // Not a placeholder or nil value: `Array[nil]` would pin the Hash to
+        // an element type nothing fits, and nil has no value layout.
+        if !is_unfilled(&v) && v != Ty::Nil {
+            self.give_hash_part(key, true, v.clone());
+        }
+        Some(v)
+    }
+
+    // Not a `T?` key: no nil key has a hash layout, and the annotated
+    // `Hash[T, V]` already takes a `T?` argument the same way. A part
+    // already given, or one that fills nothing new, does not widen again.
+    fn give_hash_part(&mut self, key: (NodeId, Rc<[u8]>), value: bool, mut got: Ty) {
+        if !value && got.has_nil() {
+            let bare = without_nil(&got);
+            if bare.hashable() {
+                got = bare;
+            }
+        }
+        let parts = self.hash_hints.entry(key).or_default();
+        let part = if value { &mut parts.1 } else { &mut parts.0 };
+        if part.is_none() {
+            *part = Some(got);
+            self.hinted = true;
+            self.widenings += 1;
+        }
+    }
+
+    // Not a copy: the tuple is boxed, so the write shows wherever it is held.
+    fn tuple_or_write(
+        &mut self,
+        node: &Node<'_>,
+        tuple: &Ty,
+        ts: &[Ty],
+        index: &Node<'_>,
+        value: &Node<'_>,
+    ) -> Option<Ty> {
+        let n = ts.len() as i64;
+        let Some(i) = index
+            .as_integer_node()
+            .and_then(|i| front::integer_value(&i))
+        else {
+            return self.error(index, "a tuple index must be an Integer literal");
+        };
+        self.expr(index, true)?;
+        let at = if i < 0 { i + n } else { i };
+        if !(0..n).contains(&at) {
+            let msg = format!(
+                "index {i} is out of range for {}",
+                self.env.ruby_name(tuple)
+            );
+            return self.error(index, msg);
+        }
+        let slot = ts[at as usize].clone();
+        let ty = self.or_write(node, &slot, &slot, value)?;
+        self.checked
+            .table
+            .tuple_slots
+            .insert(NodeId::of(node), at as u32);
+        self.checked.shared.boxed_tuples.insert(tuple.clone());
+        Some(ty)
     }
 
     // Not three method calls for an `attr_accessor` no other class redefines:
@@ -6992,6 +7092,20 @@ impl<'a, 'u> Checker<'a, 'u> {
             record(&mut self.checked.table.nil_guards, node, (wide, inner));
             return Some(ty);
         }
+        // Not an Array literal: `a << [i, j]` on an Array of tuples builds the tuple.
+        if let (Some(Ty::Array(e)), "<<" | "push", [arg]) = (&receiver, name, args)
+            && matches!(**e, Ty::Tuple(_))
+            && arg.as_array_node().is_some()
+        {
+            let id = NodeId::of(arg);
+            let t = self.expr_want(arg, e)?;
+            self.checked.table.node_types.remove(&id);
+            self.preset.insert(id, t.clone());
+            let ty = self.call_on(node, name, receiver, explicit_self, args, used);
+            self.preset.remove(&id);
+            self.checked.table.node_types.entry(id).or_insert(t);
+            return ty;
+        }
         let guard = self.arg_miss(receiver.as_ref(), name, args, false).ok()?;
         let ty = self.call_on(node, name, receiver, explicit_self, args, used);
         self.arg_miss_done(node, guard);
@@ -7845,7 +7959,18 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.preset.insert(id, recv_ty.expect("an Array receiver"));
         self.checked.table.node_types.remove(&id);
         let errors = self.diagnostics.len();
+        // Not a typed-args path: `call` takes only nodes and `Node` is not `Clone`, so the
+        // second Integer end is the call's block node, preset like the receiver's and
+        // restored below; no checker path types an argument without a node.
+        let range = def.starts_with("__range_");
+        let range_ty = range.then(|| self.preset[&id].clone());
         let mut all: SmallVec<[Node<'n>; 2]> = smallvec::smallvec![recv];
+        if range {
+            let block = node.as_call_node()?.block()?;
+            self.preset.insert(id, Ty::Int);
+            self.preset.insert(NodeId::of(&block), Ty::Int);
+            all.push(block);
+        }
         match def.starts_with("__array_range") {
             true => all.extend(args.into_iter().flat_map(front::range_index_args)),
             false => all.extend(args),
@@ -7896,6 +8021,12 @@ impl<'a, 'u> Checker<'a, 'u> {
             None => self.call(node, def, None, (false, used, None), &all),
         };
         self.preset.remove(&id);
+        if let Some(t) = range_ty {
+            self.checked.table.node_types.insert(id, t);
+            let block = NodeId::of(&all[1]);
+            self.preset.remove(&block);
+            self.checked.table.node_types.remove(&block);
+        }
         for e in &ends {
             self.preset.remove(e);
         }
@@ -7933,6 +8064,19 @@ impl<'a, 'u> Checker<'a, 'u> {
         let arg_tys = self.arg_types(args);
         let (recv, method) = match receiver.map(|r| (iterator(&r, name), r)) {
             Some((Some(m), r)) => (r, m),
+            // Not two loops: the Range becomes an Array first, as `to_a`
+            // would, and `each`'s value would be that copy, so it is unused.
+            Some((None, Ty::Union(m)))
+                if m.len() == 2
+                    && let ints = Ty::Array(Box::new(Ty::Int))
+                    && m.contains(&ints)
+                    && m.contains(&Ty::Range(Box::new(Ty::Int)))
+                    && let Some(method) = iterator(&ints, name)
+                    && (method != MethodId::ARRAY_EACH || !used) =>
+            {
+                self.checked.table.union_iters.insert(NodeId::of(node));
+                (ints, method)
+            }
             Some((None, r)) => {
                 let on = self.env.ruby_name(&r);
                 if matches!(r, Ty::Union(_)) {
@@ -8648,6 +8792,16 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .splats
                     .insert(NodeId::of(&block.as_node()), t.clone());
                 splat = ts.clone();
+                &splat[..]
+            }
+            // Not an arity error: Ruby takes a yielded Array apart, with nil
+            // for each parameter past its end.
+            [t @ Ty::Array(e)] if params.len() > 1 => {
+                self.checked
+                    .table
+                    .splats
+                    .insert(NodeId::of(&block.as_node()), t.clone());
+                splat = vec![elem_or_nil(e); params.len()].into();
                 &splat[..]
             }
             _ => yielded,
@@ -9441,21 +9595,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 got = t;
             }
         }
-        // Not a `T?` key: no nil key has a hash layout, and the annotated
-        // `Hash[T, V]` already takes a `T?` argument the same way.
-        if !value && got.has_nil() {
-            let bare = without_nil(&got);
-            if bare.hashable() {
-                got = bare;
-            }
-        }
-        let parts = self.hash_hints.entry(key).or_default();
-        let part = if value { &mut parts.1 } else { &mut parts.0 };
-        if part.is_none() {
-            *part = Some(got);
-            self.hinted = true;
-            self.widenings += 1;
-        }
+        self.give_hash_part(key, value, got);
         true
     }
 
@@ -10210,7 +10350,14 @@ impl<'a, 'u> Checker<'a, 'u> {
         let hash_key = (held.is_none() && annotated.is_none() && is_empty_hash(&value))
             .then(|| (self.scope(), Rc::<[u8]>::from(name)));
         let held = match hash_key.as_ref().and_then(|k| self.hash_hints.get(k)) {
-            Some((Some(k), Some(v))) => Ty::hash(k.clone(), v.clone()).ok(),
+            Some((Some(k), Some(v))) => match Ty::hash(k.clone(), v.clone()) {
+                Ok(ty) => Some(ty),
+                // Not checked again: those parts never make a Hash.
+                Err(ty) => {
+                    let msg = format!("`{}` is not supported", self.env.ruby_name(&ty));
+                    return self.error(node, msg);
+                }
+            },
             _ => held,
         };
         // Not checked as a `{}` yet: a later write or lookup gives its key and

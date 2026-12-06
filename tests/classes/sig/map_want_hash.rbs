@@ -1,0 +1,5 @@
+class MapWantHash
+  @a: Array[Array[Integer]]
+  def initialize: () -> void
+  def go: () -> void
+end
