@@ -804,10 +804,13 @@ fn check_once(
         let mut collected = Vec::with_capacity(program.units.len());
         for (i, s) in program.units.iter().enumerate() {
             match check::collect(&s.unit, env, pass.typing(i)) {
-                Ok(c) => collected.push(match &live {
-                    Some(live) => c.only(Rc::clone(live)),
-                    None => c,
-                }),
+                Ok(c) => collected.push(
+                    match &live {
+                        Some(live) => c.only(Rc::clone(live)),
+                        None => c,
+                    }
+                    .in_dir(s.abs.parent().unwrap_or(Path::new("/"))),
+                ),
                 Err(d) => diags.extend(d),
             }
         }
@@ -1076,6 +1079,11 @@ fn unit_key(
         h.str(&f.file).u64(u64::from(f.line)).str(&f.label);
     }
     h.bytes(source.unit.source());
+    // Not in the source: `__dir__` compiles to where the file is now.
+    match &checked.table.dir {
+        Some(dir) => h.u64(1).bytes(dir),
+        None => h.u64(0),
+    };
     // Not implied by the source: other units decide which names are reached.
     let mut stubs: Vec<_> = checked.shared.stubs.iter().map(|n| n.start).collect();
     stubs.sort_unstable();

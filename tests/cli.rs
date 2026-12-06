@@ -479,6 +479,37 @@ fn a_native_binary_has_no_rubyvm() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+// Not compared with Ruby: the path is the temp dir's, which differs per run.
+#[test]
+fn dir_in_a_required_file_follows_an_entry_symlink() {
+    let dir = std::env::temp_dir().join(format!("pleon-dirlink-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("proj/lib")).unwrap();
+    std::fs::write(
+        dir.join("proj/main.rb"),
+        "require_relative \"lib/a\"\nputs a_dir\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("proj/lib/a.rb"), "def a_dir = __dir__\n").unwrap();
+    std::fs::create_dir_all(dir.join("proj/sig")).unwrap();
+    std::fs::write(
+        dir.join("proj/sig/a.rbs"),
+        "class Object\ndef a_dir: () -> String\nend\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("proj/main.rb", dir.join("mainlink.rb")).unwrap();
+    let real = dir.canonicalize().unwrap().join("proj/lib");
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["run", "mainlink.rb"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        (out.status.code(), text(&out.stdout), text(&out.stderr)),
+        (Some(0), format!("{}\n", real.display()), String::new())
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 // Not nil: the other file's constants are not shared, so `defined?` cannot see them.
 #[test]
 fn defined_of_what_another_file_assigns_is_an_error() {

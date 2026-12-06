@@ -184,6 +184,7 @@ pub enum RuntimeFn {
     FileBinwrite,
     FileReadable,
     FileBasename,
+    FileExpandPath,
     StrCmp,
     StrIndex,
     StrSplit,
@@ -232,7 +233,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 164;
+    pub const COUNT: usize = 165;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -395,6 +396,7 @@ impl RuntimeFn {
             RuntimeFn::FileBinwrite => "pleon_rt_file_binwrite",
             RuntimeFn::FileReadable => "pleon_rt_file_readable",
             RuntimeFn::FileBasename => "pleon_rt_file_basename",
+            RuntimeFn::FileExpandPath => "pleon_rt_file_expand_path",
             RuntimeFn::StrCmp => "pleon_rt_str_cmp",
             RuntimeFn::StrIndex => "pleon_rt_str_index",
             RuntimeFn::StrSplit => "pleon_rt_str_split",
@@ -456,6 +458,7 @@ impl RuntimeFn {
             RuntimeFn::FileBinwrite => sig(&[Ptr, Ptr], Some(I64)).site(),
             RuntimeFn::FileReadable => sig(&[Ptr], Some(I8)).site(),
             RuntimeFn::FileBasename => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::FileExpandPath => sig(&[Ptr, Ptr], Some(Ptr)).site(),
             RuntimeFn::StrCmp => sig(&[Ptr, Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::StrIndex => sig(&[Ptr, Ptr, I64], Some(Tagged)).effects(Effects::ReadOnly),
             RuntimeFn::StrSplit => sig(&[Ptr, Ptr], Some(Ptr)),
@@ -720,6 +723,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrFormatN
                 | RuntimeFn::FileBinread
                 | RuntimeFn::FileBasename
+                | RuntimeFn::FileExpandPath
         )
     }
 
@@ -744,7 +748,7 @@ impl RuntimeFn {
             | RuntimeFn::FileBinread
             | RuntimeFn::FileReadable
             | RuntimeFn::FileBasename => &[0],
-            RuntimeFn::FileBinwrite => &[0, 1],
+            RuntimeFn::FileBinwrite | RuntimeFn::FileExpandPath => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
             | RuntimeFn::HashFindObj
@@ -7385,6 +7389,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 Some(MethodId::FIBER_YIELD) => Labels::Fixed(&["Fiber.yield"]),
                 Some(MethodId::FIBER_NEW) => Labels::None,
                 Some(MethodId::FILE_BINREAD) => Labels::Fixed(&["IO.binread"]),
+                Some(MethodId::FILE_EXPAND_PATH) => Labels::Fixed(&["File.expand_path"]),
                 Some(MethodId::FILE_BINWRITE) => Labels::Fixed(&["IO.binwrite"]),
                 Some(MethodId::FILE_READABLE) => Labels::Fixed(&["File.readable?"]),
                 Some(MethodId::FILE_BASENAME) => Labels::Fixed(&["File.basename"]),
@@ -7843,6 +7848,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         }
         if node.as_nil_node().is_some() {
             return None;
+        }
+        if node.as_call_node().is_some()
+            && self.table.dir_calls.contains(&NodeId::of(node))
+            && let Some(dir) = &self.table.dir
+        {
+            let val = Box::from(&**dir);
+            let lit = self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                dst,
+                val,
+                binary: false,
+            });
+            return Some(self.str_lit(lit));
         }
         if node.as_defined_node().is_some() {
             if !self.table.defined_consts.contains(&NodeId::of(node)) {
@@ -11839,6 +11856,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
                     dst: Some(dst),
                     func,
+                    args,
+                }));
+            }
+            MethodId::FILE_EXPAND_PATH => {
+                let dir = match operands.get(1) {
+                    Some(&d) => d,
+                    // Not a null: "." expands to the working directory.
+                    None => self.value(Repr::Ptr, |dst| Inst::ConstStr {
+                        dst,
+                        val: Box::from(&b"."[..]),
+                        binary: false,
+                    }),
+                };
+                let args = self.sited(smallvec![operands[0], dir]);
+                return Some(self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::FileExpandPath,
                     args,
                 }));
             }
@@ -16618,6 +16652,7 @@ fn reads_string(func: RuntimeFn, i: usize) -> bool {
         | RuntimeFn::FileBinwrite
         | RuntimeFn::FileReadable
         | RuntimeFn::FileBasename
+        | RuntimeFn::FileExpandPath
         | RuntimeFn::StrCmp
         | RuntimeFn::StrIndex
         | RuntimeFn::StrSplit
@@ -16786,6 +16821,7 @@ pub mod tests {
         RuntimeFn::FileBinwrite,
         RuntimeFn::FileReadable,
         RuntimeFn::FileBasename,
+        RuntimeFn::FileExpandPath,
         RuntimeFn::StrCmp,
         RuntimeFn::StrIndex,
         RuntimeFn::StrSplit,

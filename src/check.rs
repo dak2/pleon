@@ -242,6 +242,7 @@ impl MethodId {
     pub const INTEGER_TO_S_RADIX: MethodId = MethodId(201);
     pub const INTEGER_CMP: MethodId = MethodId(202);
     pub const PROCESS_CLOCK_GETTIME_UNIT: MethodId = MethodId(203);
+    pub const FILE_EXPAND_PATH: MethodId = MethodId(204);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1264,6 +1265,9 @@ pub struct TypeTable {
     // Not a top-level slot: `C::NAME` for an Array a class body assigns.
     pub class_consts: FxHashMap<NodeId, Rc<str>>,
     pub argv_reads: FxHashSet<NodeId>,
+    // Not a directory per call: every `__dir__` in a unit gives the unit's own.
+    pub dir_calls: FxHashSet<NodeId>,
+    pub dir: Option<Rc<[u8]>>,
     pub defined_consts: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
@@ -1534,6 +1538,7 @@ pub fn collect<'a, 'u>(
         program: None,
         constants: None,
         index: 0,
+        source_dir: None,
         checked: Checked::default(),
         diagnostics: Vec::new(),
         locals: Locals::default(),
@@ -1648,6 +1653,11 @@ impl<'a, 'u> Collected<'a, 'u> {
         })
     }
 
+    pub fn in_dir(mut self, dir: &std::path::Path) -> Self {
+        self.0.source_dir = Some(Rc::from(dir.as_os_str().as_encoded_bytes()));
+        self
+    }
+
     pub fn only(mut self, live: Rc<FxHashSet<Vec<u8>>>) -> Self {
         self.0.live = Some(live);
         self
@@ -1730,6 +1740,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
             again.clobbering_loops.extend(cx.found_clobbering.drain(..));
             again.live = cx.live;
+            again.source_dir = cx.source_dir.take();
             cx.unit.dead_arms.reset();
             return Ok(ControlFlow::Continue(Collected(again)));
         }
@@ -1760,6 +1771,7 @@ impl<'a, 'u> Collected<'a, 'u> {
         // literals as Arrays is simpler, and happens once per such literal.
         if !cx.requests.is_empty() || cx.widenings > 0 {
             let mut again = collect(cx.unit, cx.env, cx.typing.clone())?.0;
+            again.source_dir = cx.source_dir.take();
             again.forced = std::mem::take(&mut cx.forced);
             again.forced.extend(cx.requests.drain());
             // Not carried when a hint is new: widenings found while the
@@ -2019,6 +2031,8 @@ struct Checker<'a, 'u> {
     program: Option<&'a FxHashSet<Key>>,
     constants: Option<&'a FxHashMap<Rc<[u8]>, usize>>,
     index: usize,
+    // Not from `unit.path`: that is the display path, and may go through a symlink.
+    source_dir: Option<Rc<[u8]>>,
     checked: Checked,
     diagnostics: Vec<Diagnostic>,
     locals: Locals,
@@ -4762,6 +4776,16 @@ impl<'a, 'u> Checker<'a, 'u> {
                 self.exit_(node, exit, &args)?
             } else if let Some(fiber_method) = front::fiber_call(&call) {
                 self.fiber_call(node, fiber_method, &call, &args, want)?
+            } else if receiver.is_none()
+                && name == "__dir__"
+                && args.is_empty()
+                && call.block().is_none()
+                && self.source_dir.is_some()
+                && self.user_decl(None, "__dir__").is_none()
+            {
+                self.checked.table.dir.clone_from(&self.source_dir);
+                self.checked.table.dir_calls.insert(NodeId::of(node));
+                Ty::String
             } else if let Some(max) = front::literal_extreme(&call) {
                 self.extreme(node, &call, max)?
             } else if let Some(file_method) = front::file_call(&call) {
@@ -5086,6 +5110,18 @@ impl<'a, 'u> Checker<'a, 'u> {
             ),
             ("readable?", None) => (MethodId::FILE_READABLE, vec![Ty::String], Ty::Bool),
             ("basename", None) => (MethodId::FILE_BASENAME, vec![Ty::String], Ty::String),
+            ("expand_path", None) if (1..=2).contains(&args.len()) => (
+                MethodId::FILE_EXPAND_PATH,
+                vec![Ty::String; args.len()],
+                Ty::String,
+            ),
+            ("expand_path", None) => {
+                let msg = format!(
+                    "wrong number of arguments to `File.expand_path` (given {}, expected 1..2)",
+                    args.len()
+                );
+                return self.error(node, msg);
+            }
             ("open" | "new", _) if !(1..=2).contains(&args.len()) => {
                 let msg = format!(
                     "wrong number of arguments to `File.{name}` (given {}, expected 1..2)",
