@@ -2236,6 +2236,7 @@ pub fn file_call(call: &CallNode<'_>) -> Option<&'static str> {
         b"binwrite" => "binwrite",
         b"readable?" => "readable?",
         b"basename" => "basename",
+        b"expand_path" => "expand_path",
         _ => return None,
     })
 }

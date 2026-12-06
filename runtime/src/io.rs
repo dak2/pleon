@@ -194,7 +194,17 @@ fn c_string(bytes: &[u8]) -> Option<Vec<u8>> {
 
 // Not every errno's class: the rest raise SystemCallError with the same message.
 unsafe fn raise_errno(site: *const Site, frame: *const NativeFrame, func: &str, path: &[u8]) {
-    let errno = crate::errno();
+    let path = String::from_utf8_lossy(path);
+    let detail = format!("@ {func} - {path}");
+    unsafe { raise_errno_kind(site, frame, crate::errno(), &detail) }
+}
+
+unsafe fn raise_errno_kind(
+    site: *const Site,
+    frame: *const NativeFrame,
+    errno: libc::c_int,
+    detail: &str,
+) {
     let kind = match errno {
         libc::ENOENT => KIND_ENOENT,
         libc::EACCES => KIND_EACCES,
@@ -204,8 +214,7 @@ unsafe fn raise_errno(site: *const Site, frame: *const NativeFrame, func: &str, 
     // SAFETY: `strerror` returns a NUL-terminated message.
     let reason = unsafe { core::ffi::CStr::from_ptr(libc::strerror(errno)) };
     let reason = reason.to_string_lossy();
-    let path = String::from_utf8_lossy(path);
-    let msg = format_args!("{reason} @ {func} - {path}");
+    let msg = format_args!("{reason} {detail}");
     unsafe { raise_kind(site, frame, kind, msg) }
 }
 
@@ -433,4 +442,157 @@ pub unsafe extern "C" fn pleon_rt_file_delete(
         return 0;
     }
     1
+}
+
+/// `File.expand_path(path, dir)`.
+///
+/// # Safety
+/// `path` and `dir` must be live Strings; `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_file_expand_path(
+    path: *const RString,
+    dir: *const RString,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> *const RString {
+    // SAFETY: the caller passes live strings.
+    let (bytes, dir_bytes, path_flags, dir_flags) = unsafe {
+        let (p, d) = (&(*path).header, &(*dir).header);
+        (RString::bytes(path), RString::bytes(dir), p.flags, d.flags)
+    };
+    match expand_path(bytes, Some(dir_bytes)) {
+        Ok(out) => {
+            // Not always the path's: a relative path joins `dir`, which wins
+            // unless it is ASCII and the path is not.
+            let binary = match bytes.first() {
+                Some(b'~') => 0,
+                Some(b'/') => path_flags,
+                _ if dir_bytes.is_ascii() && !bytes.is_ascii() => path_flags,
+                _ => dir_flags,
+            } & crate::FLAG_BINARY;
+            let ascii = if out.is_ascii() { crate::FLAG_ASCII } else { 0 };
+            crate::string::new_as(&[&out], &[], binary | ascii)
+        }
+        Err(fail) => {
+            // SAFETY: the caller passes its site and frame.
+            unsafe {
+                match fail {
+                    Fail::Argument(msg) => {
+                        raise_kind(site, frame, KIND_ARGUMENT, format_args!("{msg}"))
+                    }
+                    Fail::Errno(errno) => raise_errno_kind(site, frame, errno, "- getcwd"),
+                }
+            };
+            crate::string::new_as(&[], &[], crate::FLAG_ASCII)
+        }
+    }
+}
+
+enum Fail {
+    Argument(String),
+    Errno(libc::c_int),
+}
+
+// Not `~user` by name only: a real user's home comes from the passwd database.
+// Not a `//` collapse: CRuby on Linux keeps a leading run of slashes as it is.
+fn expand_path(path: &[u8], dir: Option<&[u8]>) -> Result<Vec<u8>, Fail> {
+    // Not only when `dir` is used: CRuby checks it for an absolute path too.
+    if path.contains(&0) || dir.is_some_and(|d| d.contains(&0)) {
+        return Err(Fail::Argument("path name contains null byte".into()));
+    }
+    let (mut out, rest) = if path.first() == Some(&b'~') {
+        let end = path.iter().position(|&b| b == b'/').unwrap_or(path.len());
+        (home(&path[1..end])?, &path[end..])
+    } else if path.first() == Some(&b'/') {
+        let end = path.iter().position(|&b| b != b'/').unwrap_or(path.len());
+        let mut v = Vec::with_capacity(path.len() + 1);
+        v.extend_from_slice(&path[..end]);
+        (v, &path[end..])
+    } else {
+        let mut base = match dir {
+            Some(d) => expand_path(d, None)?,
+            None => cwd()?,
+        };
+        base.reserve(path.len() + 1);
+        (base, path)
+    };
+    let slashes = |s: &[u8]| s.iter().take_while(|&&b| b == b'/').count();
+    let mut root = slashes(&out);
+    for seg in rest.split(|&b| b == b'/') {
+        match seg {
+            b"" | b"." => {}
+            b".." => {
+                if out.len() > root {
+                    let at = out.iter().rposition(|&b| b == b'/').unwrap_or(0);
+                    out.truncate(at);
+                    if out.iter().all(|&b| b == b'/') {
+                        out.clear();
+                        out.push(b'/');
+                        root = 1;
+                    }
+                }
+            }
+            s => {
+                if out.last() != Some(&b'/') {
+                    out.push(b'/');
+                }
+                out.extend_from_slice(s);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push(b'/');
+    }
+    Ok(out)
+}
+
+fn home(user: &[u8]) -> Result<Vec<u8>, Fail> {
+    let dir = if user.is_empty() {
+        let Some(home) = env_bytes(c"HOME") else {
+            let msg = "couldn't find login name -- expanding '~'";
+            return Err(Fail::Argument(msg.into()));
+        };
+        home
+    } else {
+        let mut name = user.to_vec();
+        name.push(0);
+        // SAFETY: `name` is NUL-terminated; a non-null result is a passwd entry.
+        let entry = unsafe { libc::getpwnam(name.as_ptr().cast()) };
+        if entry.is_null() {
+            let user = String::from_utf8_lossy(user);
+            return Err(Fail::Argument(format!("user {user} doesn't exist")));
+        }
+        // SAFETY: `pw_dir` of a passwd entry is a C string.
+        unsafe { core::ffi::CStr::from_ptr((*entry).pw_dir) }
+            .to_bytes()
+            .to_vec()
+    };
+    if dir.first() != Some(&b'/') {
+        return Err(Fail::Argument("non-absolute home".into()));
+    }
+    Ok(dir)
+}
+
+fn env_bytes(name: &core::ffi::CStr) -> Option<Vec<u8>> {
+    // SAFETY: `name` is NUL-terminated; the result is null or a C string.
+    let v = unsafe { libc::getenv(name.as_ptr()) };
+    (!v.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(v) }.to_bytes().to_vec())
+}
+
+fn cwd() -> Result<Vec<u8>, Fail> {
+    let mut buf = vec![0u8; 4096];
+    loop {
+        // SAFETY: `buf` holds `buf.len()` bytes.
+        let p = unsafe { libc::getcwd(buf.as_mut_ptr().cast(), buf.len()) };
+        if !p.is_null() {
+            break;
+        }
+        match crate::errno() {
+            libc::ERANGE => buf.resize(buf.len() * 2, 0),
+            errno => return Err(Fail::Errno(errno)),
+        }
+    }
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    buf.truncate(len);
+    Ok(buf)
 }
