@@ -1,0 +1,120 @@
+fn main {
+b0:
+  v0 = const "a"
+  v1 = call.runtime str_lit(v0)
+  v2 = const "b"
+  v3 = call.runtime str_lit(v2)
+  v4 = const 2
+  v5 = const 2
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = array.len v6
+  v8 = const 2
+  v9 = call.runtime array_with_capacity(v7, v8)
+  v10 = const 0
+  jump b1(v10)
+b1(v11: I64):
+  v12 = array.len v6
+  v13 = icmp.slt v11, v12
+  br v13, b2, b3
+b2:
+  v14 = array.get v6, v11
+  v15 = is.hole v14
+  br v15, b4, b5
+b3:
+  v20 = const 1
+  v21 = retag v20 fixnum
+  v22 = const 0
+  v23 = array.len v9
+  v24 = const 0
+  v25 = icmp.slt v22, v24
+  jump b7
+b4:
+  v16 = const s0
+  call.runtime hole_error(v11, v16)
+  unreachable
+b5:
+  v17 = call.runtime str_to_sym(v14)
+  array.push v9, v17
+  v18 = const 1
+  v19 = iadd.nsw v11, v18 nuw
+  jump b1(v19)
+b6:
+  v26 = iadd.nsw v22, v23
+  jump b8(v26)
+b7:
+  jump b8(v22)
+b8(v27: I64):
+  v28 = icmp.ult v27, v23
+  br v28, b9, b10
+b9:
+  v29 = array.get v9, v27
+  v30 = is.hole v29
+  br v30, b11, b12
+b10:
+  v32 = const nil
+  jump b13(v32)
+b11:
+  v31 = const nil
+  jump b13(v31)
+b12:
+  jump b13(v29)
+b13(v33: Ptr):
+  v34 = const :"a"
+  v35 = icmp.eq v33, v34
+  br v35, b14, b15
+b14:
+  v36 = const "true"
+  jump b16(v36)
+b15:
+  v37 = const "false"
+  jump b16(v37)
+b16(v38: Ptr):
+  call.runtime puts_str(v38)
+  v39 = const 2
+  v40 = const 66816
+  v41 = call.runtime hash_new(v39, v40)
+  v42 = const :"a"
+  v43 = const 3
+  v44 = retag v43 fixnum
+  v45 = call.runtime hash_insert_obj(v41, v42)
+  v46 = hash.entry v41, v45
+  entry.setvalue v46, v44
+  v47 = const :"b"
+  v48 = const 5
+  v49 = retag v48 fixnum
+  v50 = call.runtime hash_insert_obj(v41, v47)
+  v51 = hash.entry v41, v50
+  entry.setvalue v51, v49
+  v52 = const 3
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = array.fetch v9, v54 at s1
+  v56 = is.hole v55
+  br v56, b17, b18
+b17:
+  v57 = const s1
+  call.runtime hole_error(v54, v57)
+  unreachable
+b18:
+  v58 = call.runtime hash_find_obj(v41, v55)
+  v59 = const 0
+  v60 = icmp.sge v58, v59
+  br v60, b19, b20
+b19:
+  v61 = hash.entry v41, v58
+  v62 = entry.value v61
+  jump b21(v62)
+b20:
+  v63 = const nil
+  jump b21(v63)
+b21(v64: Tagged):
+  v65 = call.runtime inspect_tagged(v64)
+  call.runtime puts_str(v65)
+  v66 = call.runtime inspect_obj(v9)
+  call.runtime puts_str(v66)
+  ret
+s0: tests/programs/to_sym_block_pass.rb:1 Array#map < tests/programs/to_sym_block_pass.rb:1 <main>
+s1: tests/programs/to_sym_block_pass.rb:4 Array#[] < tests/programs/to_sym_block_pass.rb:4 <main>
+}

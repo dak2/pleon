@@ -243,6 +243,7 @@ impl MethodId {
     pub const INTEGER_CMP: MethodId = MethodId(202);
     pub const PROCESS_CLOCK_GETTIME_UNIT: MethodId = MethodId(203);
     pub const FILE_EXPAND_PATH: MethodId = MethodId(204);
+    pub const STRING_TO_SYM: MethodId = MethodId(205);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -803,6 +804,20 @@ const BUILTINS: &[Builtin] = &[
         MethodId::SYMBOL_TO_S,
         Ty::String,
         Some(RuntimeFn::SymToS),
+    ),
+    unary(
+        Ty::String,
+        "to_sym",
+        MethodId::STRING_TO_SYM,
+        Ty::Symbol,
+        Some(RuntimeFn::StrToSym),
+    ),
+    unary(
+        Ty::String,
+        "intern",
+        MethodId::STRING_TO_SYM,
+        Ty::Symbol,
+        Some(RuntimeFn::StrToSym),
     ),
     // Not a runtime function of its own: a symbol is laid out as a string.
     unary(
@@ -2435,6 +2450,9 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::HASH_FREEZE
         | M::HASH_FROZEN
         | M::VALUE_TO_S
+        | M::SYMBOL_EQ
+        | M::SYMBOL_NE
+        | M::STRING_TO_SYM
         | M::VALUE_NOT
         | M::VALUE_TO_I
         | M::HASH_EACH
@@ -7025,6 +7043,24 @@ impl<'a, 'u> Checker<'a, 'u> {
                 overload,
                 self.sigs.get(Some(arg), &Ty::Bool),
             )
+        } else if let (
+            Some(Ty::Union(m)),
+            "==" | "!=",
+            Some(sym @ (Ty::Symbol | Ty::Symbols(_) | Ty::Bool)),
+        ) = (&site.receiver, name, &first)
+            && m.iter()
+                .any(|t| t.is_symbol() == sym.is_symbol() && (t.is_symbol() || t == sym))
+            && !m
+                .iter()
+                .any(|t| matches!(t, Ty::Instance(..) | Ty::Interface(..)))
+        {
+            // Not each member's `==`: a Symbol, true and false are equal only
+            // to themselves, and no core class's `==` says otherwise.
+            let method = match name {
+                "==" => MethodId::SYMBOL_EQ,
+                _ => MethodId::SYMBOL_NE,
+            };
+            (method, 0, self.sigs.get(Some(sym), &Ty::Bool))
         } else if let (Some(r), "==" | "!=", [a]) = (&site.receiver, name, args)
             && a.as_nil_node().is_some()
             && r.has_nil()

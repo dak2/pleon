@@ -2558,7 +2558,8 @@ impl Ty {
     }
 
     // Not a tagged value: two arrays would be told apart only by element
-    // type, and a Float is told apart only from an Integer.
+    // type, and a Float is told apart only from an Integer or, with an Integer
+    // beside it, from nil.
     // Not a tagged value: a class value is an I64 ID, so beside an Integer or
     // another class value it would carry the same tag.
     // Not judged for a member with a type parameter: its layout is known only
@@ -2585,9 +2586,12 @@ impl Ty {
                 // fiber apart from them yet.
                 || matches!(t, Ty::Fiber(_)) && m.iter().any(|o| o != t && *o != Ty::Nil)
                 || *t != Ty::Int && t.slot_repr().is_some_and(|r| Boxed::of(r).is_none())
-                // Not Float with any member but Integer: only numeric calls
-                // know how to take the union apart, and no nil arm reads it.
-                || *t == Ty::Float && m.iter().any(|o| !matches!(o, Ty::Int | Ty::Float))
+                // Not Float with any member but Integer, or nil beside an
+                // Integer: only numeric calls and the nil test take the union
+                // apart, and `Float | nil` alone has no tag to tell them by.
+                || *t == Ty::Float
+                    && (m.iter().any(|o| !matches!(o, Ty::Int | Ty::Float | Ty::Nil))
+                        || m.contains(&Ty::Nil) && !m.contains(&Ty::Int))
             {
                 return true;
             }

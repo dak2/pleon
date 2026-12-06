@@ -734,7 +734,13 @@ fn check_settled(
             }
         }
         if !again {
-            return result;
+            // Not in `check_once`: a pass that runs again rebuilds the units
+            // and drops its result, so only the last one needs the names.
+            return result.map(|mut analysis| {
+                analysis.program.symbols =
+                    front::symbol_names(program.units.iter().map(|s| &s.unit));
+                analysis
+            });
         }
     }
 }
@@ -1011,6 +1017,7 @@ fn check_once(
             exc_kinds,
             metas,
             gvars,
+            symbols: Vec::new(),
         },
     })
 }
