@@ -29,9 +29,10 @@ use inkwell::values::{
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
-    ARRAY_GAP_MAX, ARRAY_GAP_SHIFT, CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL, ELEM_SLOT,
-    FLAG_ASCII, FLAG_BINARY, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, FLONUM_MASK, FLONUM_ZERO,
-    Header, RArray, RFloat, RHash, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL, TAG_TRUE,
+    ARRAY_GAP_MAX, ARRAY_GAP_SHIFT, CLASS_FLOAT, CLASS_INTEGER, CLASS_STRING, CLASS_SYMBOL,
+    ELEM_SLOT, FLAG_ASCII, FLAG_BINARY, FLAG_FROZEN, FLAG_SHARED, FLAG_STATIC, FLONUM_MASK,
+    FLONUM_ZERO, Header, RArray, RFloat, RHash, RString, TAG_FALSE, TAG_FLONUM, TAG_INT, TAG_NIL,
+    TAG_TRUE,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -111,6 +112,8 @@ pub struct Program {
     pub exc_kinds: Vec<ExcKind>,
     pub metas: Vec<Meta>,
     pub gvars: Vec<std::sync::Arc<str>>,
+    // Not only the symbols code makes: `to_sym` must find a literal's object.
+    pub symbols: Vec<Box<[u8]>>,
 }
 
 #[derive(Debug)]
@@ -249,6 +252,7 @@ impl Codegen {
         unit.define_exc_kinds(program);
         unit.define_metas(&program.metas);
         unit.define_gvars(&program.gvars);
+        unit.define_symbols(&program.symbols);
         unit.define_message_overrides(program.message_overrides.as_ref());
         let i32t = ctx.i32_type();
         let main_ty = i32t.fn_type(&[i32t.into(), unit.ptr().into()], false);
@@ -1339,6 +1343,20 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         count.set_constant(true);
     }
 
+    fn define_symbols(&mut self, names: &[Box<[u8]>]) {
+        let syms: Vec<_> = (names.iter())
+            .map(|n| self.symbol(n).as_pointer_value())
+            .collect();
+        let init = (self.ctx.ptr_type(AddressSpace::default())).const_array(&syms);
+        let table = self.module.add_global(init.get_type(), None, "pleon_syms");
+        table.set_initializer(&init);
+        table.set_constant(true);
+        let i64t = self.ctx.i64_type();
+        let count = self.module.add_global(i64t, None, "pleon_sym_count");
+        count.set_initializer(&i64t.const_int(names.len() as u64, false));
+        count.set_constant(true);
+    }
+
     fn static_string(
         &mut self,
         val: &[u8],
@@ -1559,6 +1577,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             Effects::Output => (Some(MEMORY_OUTPUT), false, false),
             Effects::OutputStr => (Some(MEMORY_OUTPUT_STR), false, false),
             Effects::BufWrite => (Some(MEMORY_BUF_WRITE), false, false),
+            Effects::ReadAlloc => (Some(MEMORY_READ | INACCESSIBLE_MEM_READWRITE), false, false),
             Effects::Any => (None, false, false),
         };
         if let Some(memory) = memory {
@@ -3962,28 +3981,38 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let fixnum = bd
                     .build_int_compare(IntPredicate::NE, low, i64t.const_zero(), "")
                     .map_err(err)?;
-                self.fixnum_or_boxed(v, fixnum)
+                self.tagged_or_boxed(v, fixnum, CLASS_INTEGER)
+            }
+            Test::Float => {
+                let low = bd
+                    .build_and(v, i64t.const_int(FLONUM_MASK, false), "")
+                    .map_err(err)?;
+                let flonum = bd
+                    .build_int_compare(IntPredicate::EQ, low, i64t.const_int(TAG_FLONUM, false), "")
+                    .map_err(err)?;
+                self.tagged_or_boxed(v, flonum, CLASS_FLOAT)
             }
             Test::Class(lo, hi) => self.class_is(v, lo, hi),
             Test::ObjClass(..) => Err("an object class test on a non-pointer".into()),
         }
     }
 
-    // Not an `or` of both tests: a fixnum would pay for the Bignum check.
-    fn fixnum_or_boxed(
+    // Not an `or` of both tests: an immediate would pay for the class check.
+    fn tagged_or_boxed(
         &mut self,
         v: IntValue<'ctx>,
-        fixnum: IntValue<'ctx>,
+        tagged: IntValue<'ctx>,
+        class: u32,
     ) -> Result<IntValue<'ctx>, String> {
         let ctx = self.unit.ctx;
         let entry = self.b().get_insert_block().ok_or("no insert block")?;
         let slow = self.after("boxed_int")?;
         let join = ctx.insert_basic_block_after(slow, "is_int");
         self.b()
-            .build_conditional_branch(fixnum, join, slow)
+            .build_conditional_branch(tagged, join, slow)
             .map_err(err)?;
         self.b().position_at_end(slow);
-        let boxed = self.class_is(v, CLASS_INTEGER, CLASS_INTEGER + 1)?;
+        let boxed = self.class_is(v, class, class + 1)?;
         let slow_end = self.b().get_insert_block().ok_or("no insert block")?;
         let bd = self.b();
         bd.build_unconditional_branch(join).map_err(err)?;

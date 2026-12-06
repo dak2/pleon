@@ -132,6 +132,8 @@ mod string;
 
 mod format;
 
+mod symbol;
+
 pub mod kernel;
 
 pub mod io;

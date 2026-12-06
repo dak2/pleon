@@ -2143,6 +2143,38 @@ pub fn block_params<'pr>(block: &BlockNode<'pr>) -> SmallVec<[&'pr [u8]; 2]> {
     required_params(block.parameters())
 }
 
+// Not every program: only one that calls `to_sym` needs the table, so the
+// glue of the rest stays as it was.
+pub fn symbol_names<'a, 'u: 'a>(
+    units: impl Iterator<Item = &'a SourceUnit<'u>> + Clone,
+) -> Vec<Box<[u8]>> {
+    struct Find(rustc_hash::FxHashSet<Box<[u8]>>, bool);
+    impl<'pr> Visit<'pr> for Find {
+        fn visit_symbol_node(&mut self, node: &ruby_prism::SymbolNode<'pr>) {
+            // Not only a call: `map(&:to_sym)` names the method as a symbol.
+            self.1 |= matches!(node.unescaped(), b"to_sym" | b"intern");
+            let name = node.unescaped();
+            if !self.0.contains(name) {
+                self.0.insert(name.into());
+            }
+        }
+        fn visit_call_node(&mut self, node: &CallNode<'pr>) {
+            self.1 |= matches!(node.name().as_slice(), b"to_sym" | b"intern");
+            ruby_prism::visit_call_node(self, node);
+        }
+    }
+    let mut find = Find(Default::default(), false);
+    for unit in units {
+        find.visit(&unit.ast.node());
+    }
+    if !find.1 {
+        return Vec::new();
+    }
+    let mut names: Vec<Box<[u8]>> = find.0.into_iter().collect();
+    names.sort_unstable();
+    names
+}
+
 // Not every constant receiver: other calls on one call its value.
 // Not per method: a raise anywhere may reach a `rescue` anywhere, so every
 // unit pays for the checks once the program has one.

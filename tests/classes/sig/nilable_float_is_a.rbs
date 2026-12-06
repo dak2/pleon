@@ -1,0 +1,5 @@
+class Slot
+  @v: (Integer | Float)?
+  def initialize: ((Integer | Float)? v) -> void
+  def kind: () -> void
+end

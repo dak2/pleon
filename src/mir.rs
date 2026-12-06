@@ -91,6 +91,7 @@ pub enum RuntimeFn {
     IntFloatCmp,
     StrBufPushFloat,
     SymToS,
+    StrToSym,
     HashNew,
     HashFind,
     HashFindObj,
@@ -233,7 +234,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 165;
+    pub const COUNT: usize = 166;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -263,6 +264,7 @@ impl RuntimeFn {
             RuntimeFn::IntFloatCmp => "pleon_rt_int_float_cmp",
             RuntimeFn::StrBufPushFloat => "pleon_rt_strbuf_push_float",
             RuntimeFn::SymToS => "pleon_rt_sym_to_s",
+            RuntimeFn::StrToSym => "pleon_rt_str_to_sym",
             RuntimeFn::HashNew => "pleon_rt_hash_new",
             RuntimeFn::HashFind => "pleon_rt_hash_find",
             RuntimeFn::HashFindObj => "pleon_rt_hash_find_obj",
@@ -486,6 +488,7 @@ impl RuntimeFn {
             RuntimeFn::PrintBool => sig(&[I8], None).effects(Effects::Output),
             RuntimeFn::PutsStr | RuntimeFn::PutsArray => sig(&[Ptr], None),
             RuntimeFn::SymToS => sig(&[Ptr], Some(Ptr)),
+            RuntimeFn::StrToSym => sig(&[Ptr], Some(Ptr)).effects(Effects::ReadAlloc),
             RuntimeFn::StrLength => sig(&[Ptr], Some(I64)).effects(Effects::ReadOnly),
             RuntimeFn::ArrayGrow => sig(&[Ptr], Some(Raw)),
             // Not `captures(none)` on the builder: it is kept in the runtime's spare slot.
@@ -679,6 +682,7 @@ impl RuntimeFn {
                 | RuntimeFn::StrIndex
                 | RuntimeFn::StrAffix
                 | RuntimeFn::StrInclude
+                | RuntimeFn::StrToSym
         )
     }
 
@@ -747,7 +751,8 @@ impl RuntimeFn {
             | RuntimeFn::StrFormatN
             | RuntimeFn::FileBinread
             | RuntimeFn::FileReadable
-            | RuntimeFn::FileBasename => &[0],
+            | RuntimeFn::FileBasename
+            | RuntimeFn::StrToSym => &[0],
             RuntimeFn::FileBinwrite | RuntimeFn::FileExpandPath => &[0, 1],
             RuntimeFn::StrLength
             | RuntimeFn::HashFind
@@ -897,7 +902,8 @@ impl RuntimeFn {
     pub fn returns_nonnull(self) -> bool {
         matches!(
             self,
-            RuntimeFn::StrConcat
+            RuntimeFn::StrToSym
+                | RuntimeFn::StrConcat
                 | RuntimeFn::IntChr
                 | RuntimeFn::StrUplus
                 | RuntimeFn::StrUminus
@@ -1033,6 +1039,7 @@ pub enum Effects {
     Output,
     OutputStr,
     BufWrite,
+    ReadAlloc,
     Any,
 }
 
@@ -1244,6 +1251,7 @@ impl FUn {
 pub enum Test {
     Truthy,
     Int,
+    Float,
     Bool,
     // A class ID in `lo..hi`: a class and its subclasses.
     Class(u32, u32),
@@ -4637,6 +4645,7 @@ impl fmt::Display for Inst {
             Inst::Test { val, test, .. } => match test {
                 Test::Truthy => write!(f, "truthy {val}"),
                 Test::Int => write!(f, "is.int {val}"),
+                Test::Float => write!(f, "is.float {val}"),
                 Test::Bool => write!(f, "is.bool {val}"),
                 Test::Class(c, end) if *end == c + 1 => write!(f, "is.class {val}, {c}"),
                 Test::Class(c, end) => write!(f, "is.class {val}, {c}..{end}"),
@@ -12172,6 +12181,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::SYMBOL_NE | MethodId::BOOL_NE | MethodId::BOOL_XOR => CmpOp::Ne,
             m => unreachable!("no lowering for {m:?}"),
         };
+        // Not a Tagged compare: a Symbol or a Bool in a union is one word.
+        let (a, b) = match (self.f.repr(a), self.f.repr(b)) {
+            (Repr::Tagged, r @ (Repr::Ptr | Repr::I8)) => {
+                let from = Boxed::of(r).expect("a Symbol or a Bool boxes");
+                let b = self.value(Repr::Tagged, |dst| Inst::Box { dst, val: b, from });
+                (self.int_word(a), self.int_word(b))
+            }
+            _ => (a, b),
+        };
         Some(self.value(Repr::I8, |dst| Inst::ICmp { dst, op, a, b }))
     }
 
@@ -12197,12 +12215,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (_, Some((lo, hi, _))) => Test::Class(lo, hi),
             (Ty::Int, _) => Test::Int,
             (Ty::Bool, _) => Test::Bool,
-            // Not a test of its own: only `Integer | Float` holds a Float.
-            (Ty::Float, _) => {
-                let test = Test::Int;
-                let a = self.value(Repr::I8, |dst| Inst::Test { dst, val, test });
-                return self.value(Repr::I8, |dst| Inst::BNot { dst, a });
-            }
+            (Ty::Float, _) => Test::Float,
             (Ty::String, _) => Test::Class(pleon_abi::CLASS_STRING, pleon_abi::CLASS_STRING + 1),
             (Ty::Symbol | Ty::Symbols(_), _) => {
                 Test::Class(pleon_abi::CLASS_SYMBOL, pleon_abi::CLASS_SYMBOL + 1)
@@ -16728,6 +16741,7 @@ pub mod tests {
         RuntimeFn::IntFloatCmp,
         RuntimeFn::StrBufPushFloat,
         RuntimeFn::SymToS,
+        RuntimeFn::StrToSym,
         RuntimeFn::HashNew,
         RuntimeFn::HashFind,
         RuntimeFn::HashFindObj,
