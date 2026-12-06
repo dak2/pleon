@@ -1,0 +1,13 @@
+class Shape
+  @n: Integer
+  def initialize: (Integer n) -> void
+  def describe: () -> String
+  def area: () -> Integer
+end
+
+class Square < Shape
+  def area: () -> Integer
+end
+
+class Blob < Shape
+end

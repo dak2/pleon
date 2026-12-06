@@ -104,6 +104,7 @@ pub enum RuntimeFn {
     KeyError,
     KeyErrorObj,
     HashFrozenError,
+    ObjectId,
     StepError,
     ArraySlot,
     HoleError,
@@ -234,7 +235,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 166;
+    pub const COUNT: usize = 167;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -277,6 +278,7 @@ impl RuntimeFn {
             RuntimeFn::KeyError => "pleon_rt_key_error",
             RuntimeFn::KeyErrorObj => "pleon_rt_key_error_obj",
             RuntimeFn::HashFrozenError => "pleon_rt_hash_frozen_error",
+            RuntimeFn::ObjectId => "pleon_rt_object_id",
             RuntimeFn::StepError => "pleon_rt_step_error",
             RuntimeFn::ArraySlot => "pleon_rt_array_slot",
             RuntimeFn::HoleError => "pleon_rt_hole_error",
@@ -515,6 +517,7 @@ impl RuntimeFn {
             RuntimeFn::KeyError => sig(&[Ptr, I64], None).raises(),
             RuntimeFn::KeyErrorObj => sig(&[Ptr, Ptr], None).raises(),
             RuntimeFn::HashFrozenError => sig(&[Ptr], None).raises(),
+            RuntimeFn::ObjectId => sig(&[Tagged], Some(Tagged)),
             RuntimeFn::RaiseObject => sig(&[Ptr], None).raises(),
             RuntimeFn::ExcTake => sig(&[], Some(Ptr)),
             RuntimeFn::ExcRestore => sig(&[Ptr], None),
@@ -1713,6 +1716,8 @@ pub struct Vtable {
     pub symbol: String,
     pub base: u32,
     pub entries: Vec<Option<String>>,
+    // Not in `entries`: a class without the method has a stub that raises this message.
+    pub stubs: Vec<(String, String)>,
 }
 
 type Edge<'a> = (BlockId, &'a [Value]);
@@ -8440,6 +8445,16 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 range_ends = Some([parts.first, parts.max]);
                 None
             }
+            Some(r) if let Some(tuple) = self.table.tuple_arrays.get(&id) => {
+                let v = self.expr(&r).expect("a tuple has a run-time value");
+                let Ty::Array(elem) = self.ty(&r) else {
+                    unreachable!("checked as an Array of the tuple's elements")
+                };
+                let Ty::Tuple(ts) = tuple else {
+                    unreachable!("a tuple receiver")
+                };
+                Some(self.tuple_to_array(v, ts, elem))
+            }
             Some(r) => self.expr(&r),
             None if class_method => Some(self.self_val.expect("checked call inside a class")),
             None => None,
@@ -9584,6 +9599,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         );
         let value = self.widen_ret(Some(result.unwrap_or(recv)), ret, node);
         self.close_sink(value, repr)
+    }
+
+    fn tuple_to_array(&mut self, tuple: Value, ts: &[Ty], elem: &Ty) -> Value {
+        let parts = self.tuple_parts(tuple, ts);
+        let vals: SmallVec<[Value; 4]> = (parts.into_iter().zip(ts))
+            .map(|(v, t)| {
+                let v = self.coerce(v, t, elem).expect("an element has a value");
+                self.slot_word(v, elem)
+            })
+            .collect();
+        let kind = elem.array_elem_kind().expect("checked storable");
+        let len = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: vals.len() as i64,
+        });
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(kind),
+        });
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArrayNew,
+            args: smallvec![len, kind],
+        });
+        for (index, &val) in vals.iter().enumerate() {
+            let index = index as u32;
+            self.push(Inst::ArrayInit { arr, index, val });
+        }
+        arr
     }
 
     // Not `to_a` on the Array arm: only the Range arm needs the conversion.
@@ -11556,6 +11600,35 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let ty = self.used_ty(&recv);
                 return Some(self.inspect(operands.first().copied(), ty));
             }
+            MethodId::OBJECT_ID => {
+                let val = match operands.first() {
+                    Some(&v) => self.tagged_word(v),
+                    None => self.value(Repr::Tagged, |dst| Inst::ConstNil { dst }),
+                };
+                // Not the runtime call: it is opaque to LLVM, which could neither fold
+                // equal ids nor see a fixnum. Only words that are never nil/true/false.
+                if operands.first().is_some_and(|_| {
+                    let recv = call_receiver(node);
+                    object_id_is_word(self.used_ty(&recv))
+                }) {
+                    let word = self.value(Repr::I64, |dst| Inst::Retag { dst, val });
+                    let id = self.value(Repr::Tagged, |dst| Inst::Box {
+                        dst,
+                        val: word,
+                        from: Boxed::Int,
+                    });
+                    // Not for Integer: its word spans all 64 bits, but an address is far below 2^62.
+                    if !object_id_has_int(self.used_ty(&call_receiver(node))) {
+                        self.f.fixnums.insert(id);
+                    }
+                    return Some(id);
+                }
+                return Some(self.value(Repr::Tagged, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ObjectId,
+                    args: smallvec![val],
+                }));
+            }
             MethodId::VALUE_TO_S => {
                 return Some(self.value_string(operands.first().copied()));
             }
@@ -11635,32 +11708,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let (Ty::Tuple(ts), Ty::Array(elem)) = (self.used_ty(&recv), self.ty(node)) else {
                     unreachable!("a tuple receiver")
                 };
-                let parts = self.tuple_parts(operands[0], ts);
-                let vals: SmallVec<[Value; 4]> = (parts.into_iter().zip(ts))
-                    .map(|(v, t)| {
-                        let v = self.coerce(v, t, elem).expect("an element has a value");
-                        self.slot_word(v, elem)
-                    })
-                    .collect();
-                let kind = elem.array_elem_kind().expect("checked storable");
-                let len = self.value(Repr::I64, |dst| Inst::ConstInt {
-                    dst,
-                    val: vals.len() as i64,
-                });
-                let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
-                    dst,
-                    val: i64::from(kind),
-                });
-                let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
-                    dst: Some(dst),
-                    func: RuntimeFn::ArrayNew,
-                    args: smallvec![len, kind],
-                });
-                for (index, &val) in vals.iter().enumerate() {
-                    let index = index as u32;
-                    self.push(Inst::ArrayInit { arr, index, val });
-                }
-                return Some(arr);
+                return Some(self.tuple_to_array(operands[0], ts, elem));
             }
             MethodId::CLASS_EQ => {
                 let op = if overload == 0 { CmpOp::Eq } else { CmpOp::Ne };
@@ -16994,6 +17042,23 @@ fn strip_parens<'pr>(n: Node<'pr>) -> Node<'pr> {
     }
 }
 
+// Not Symbol, Float or Class: their immediates may share nil/false/true's words.
+fn object_id_is_word(ty: &Ty) -> bool {
+    match ty {
+        Ty::Int | Ty::String | Ty::Instance(..) | Ty::Array(_) | Ty::Hash(_) | Ty::Range(_) => true,
+        Ty::Union(ms) => ms.iter().all(object_id_is_word),
+        _ => false,
+    }
+}
+
+fn object_id_has_int(ty: &Ty) -> bool {
+    match ty {
+        Ty::Int => true,
+        Ty::Union(ms) => ms.iter().any(object_id_has_int),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use std::path::Path;
@@ -17049,6 +17114,7 @@ pub mod tests {
         RuntimeFn::KeyError,
         RuntimeFn::KeyErrorObj,
         RuntimeFn::HashFrozenError,
+        RuntimeFn::ObjectId,
         RuntimeFn::StepError,
         RuntimeFn::ArraySlot,
         RuntimeFn::HoleError,

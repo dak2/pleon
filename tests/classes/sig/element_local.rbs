@@ -1,0 +1,4 @@
+class Object
+  def header: (Array[Integer]) -> [Integer, Integer, Integer]
+  def mask: (Array[Integer], Integer) -> Integer
+end

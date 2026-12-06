@@ -1,0 +1,1 @@
+tests/diagnostics/uniq_eq_class_key.rb:8:7: error: `uniq` with the key Loose is not supported yet: the class defines `==`, which `eql?` does not use

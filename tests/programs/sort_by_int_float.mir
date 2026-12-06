@@ -1,0 +1,190 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 1.5
+  v3 = box.float v2
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 1.0
+  v7 = box.float v6
+  v8 = const -3
+  v9 = retag v8 fixnum
+  v10 = const 2.25
+  v11 = box.float v10
+  v12 = const "4611686018427387904"
+  v13 = call.runtime int_from_decimal(v12)
+  v14 = const 0.5
+  v15 = box.float v14
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const 9
+  v19 = const 5
+  v20 = call.runtime array_new(v18, v19)
+  array.init v20, 0, v1
+  array.init v20, 1, v3
+  array.init v20, 2, v5
+  array.init v20, 3, v7
+  array.init v20, 4, v9
+  array.init v20, 5, v11
+  array.init v20, 6, v13
+  array.init v20, 7, v15
+  array.init v20, 8, v17
+  site.set s0
+  v21 = call f1(v20)
+  v22 = call.runtime inspect_obj(v21)
+  call.runtime puts_str(v22)
+  site.set s1
+  v23 = call f2(v20)
+  v24 = call.runtime inspect_obj(v23)
+  call.runtime puts_str(v24)
+  v25 = const 7
+  v26 = retag v25 fixnum
+  v27 = const 1.5
+  v28 = box.float v27
+  v29 = const 2
+  v30 = const 5
+  v31 = call.runtime array_new(v29, v30)
+  array.init v31, 0, v26
+  array.init v31, 1, v28
+  site.set s2
+  v32 = call f1(v31)
+  v33 = call.runtime inspect_obj(v32)
+  call.runtime puts_str(v33)
+  ret
+s0: tests/programs/sort_by_int_float.rb:10 <main>
+s1: tests/programs/sort_by_int_float.rb:11 <main>
+s2: tests/programs/sort_by_int_float.rb:12 <main>
+}
+fn asc {
+b0(v0: Ptr):
+  v1 = array.len v0
+  v2 = const 5
+  v3 = call.runtime array_with_capacity(v1, v2)
+  v4 = const 0
+  jump b1(v4, v0, v0)
+b1(v7: I64, v5: Ptr, v6: Ptr):
+  v8 = array.len v0
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v0, v7
+  v11 = is.hole v10
+  br v11, b4, b5
+b3:
+  v15 = const s0
+  v16 = call.runtime array_sort_by(v6, v3, v15)
+  jump b6(v16)
+b4:
+  v12 = const s0
+  call.runtime hole_error(v7, v12)
+  unreachable
+b5:
+  array.push v3, v10
+  v13 = const 1
+  v14 = iadd.nsw v7, v13
+  jump b1(v14, v5, v6)
+b6(v17: Ptr):
+  ret v17
+s0: tests/programs/sort_by_int_float.rb:2 Array#sort_by < tests/programs/sort_by_int_float.rb:2 Object#asc
+}
+fn desc {
+b0(v0: Ptr):
+  v1 = array.len v0
+  v2 = const 5
+  v3 = call.runtime array_with_capacity(v1, v2)
+  v4 = const 0
+  jump b1(v4, v0, v0)
+b1(v7: I64, v5: Ptr, v6: Ptr):
+  v8 = array.len v0
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v0, v7
+  v11 = is.hole v10
+  br v11, b4, b5
+b3:
+  v43 = const s0
+  v44 = call.runtime array_sort_by(v6, v3, v43)
+  jump b12(v44)
+b4:
+  v12 = const s0
+  call.runtime hole_error(v7, v12)
+  unreachable
+b5:
+  v13 = is.int v10
+  br v13, b6, b7
+b6:
+  v14 = const 1
+  v15 = retag v10
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b8, b9
+b7:
+  v34 = unbox.float v10
+  v35 = fneg v34
+  v36 = box.float v35
+  v37 = const false
+  jump b11(v36, v37, v35)
+b8:
+  v21 = retag v10
+  v22 = const 2
+  v23 = isub.ovf v22, v21 else b9
+  v24 = retag v23
+  v25 = const true
+  jump b10(v24, v25)
+b9:
+  v26 = call.runtime int_neg(v10)
+  v27 = const 1
+  v28 = retag v26
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  jump b10(v26, v31)
+b10(v19: Tagged, v20: I8):
+  v32 = const true
+  v33 = const 0.0
+  jump b11(v19, v32, v33)
+b11(v38: Tagged, v39: I8, v40: F64):
+  array.push v3, v38
+  v41 = const 1
+  v42 = iadd.nsw v7, v41 nuw
+  jump b1(v42, v5, v6)
+b12(v45: Ptr):
+  ret v45
+s0: tests/programs/sort_by_int_float.rb:6 Array#sort_by < tests/programs/sort_by_int_float.rb:6 Object#desc
+}
+fn __array_sort_by[Integer | Float, Integer | Float] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 5
+  v4 = call.runtime array_with_capacity(v2, v3)
+  v5 = const 0
+  jump b1(v5, v0)
+b1(v7: I64, v6: Ptr):
+  v8 = array.len v0
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v0, v7
+  v11 = is.hole v10
+  br v11, b4, b5
+b3:
+  v17 = const s0
+  v18 = call.runtime array_sort_by(v6, v4, v17)
+  ret v18
+b4:
+  v12 = const s0
+  call.runtime hole_error(v7, v12)
+  unreachable
+b5:
+  v13 = closure.get v1, 16
+  site.set s0
+  v14 = call.indirect v13(v1, v10)
+  array.push v4, v14
+  v15 = const 1
+  v16 = iadd.nsw v7, v15
+  jump b1(v16, v6)
+s0:
+}

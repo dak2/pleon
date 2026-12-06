@@ -245,6 +245,7 @@ impl MethodId {
     pub const FILE_EXPAND_PATH: MethodId = MethodId(204);
     pub const STRING_TO_SYM: MethodId = MethodId(205);
     pub const TUPLE_SET: MethodId = MethodId(206);
+    pub const OBJECT_ID: MethodId = MethodId(207);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1191,6 +1192,9 @@ pub struct UnitTable {
     pub stubs: FxHashSet<NodeId>,
     // Not every tuple: only the types written into have a box.
     pub boxed_tuples: FxHashSet<Ty>,
+    // Not an error: a method a class declares and only its subclasses define
+    // raises NoMethodError through the vtable on an instance without one.
+    pub abstracts: FxHashSet<(ClassId, Rc<str>)>,
 }
 
 pub type Lifted = (Rc<[u8]>, Ty);
@@ -1281,6 +1285,8 @@ pub struct TypeTable {
     pub splat_unions: FxHashSet<NodeId>,
     // Not a Range loop: a block call on `Array[Integer] | Range[Integer]` runs on an Array.
     pub union_iters: FxHashSet<NodeId>,
+    // Not the tuple itself: a prelude call gets an Array of its elements.
+    pub tuple_arrays: FxHashMap<NodeId, Ty>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
@@ -1587,6 +1593,9 @@ pub fn collect<'a, 'u>(
         fetch_read: None,
         chained_nil: None,
         elem_reads: FxHashSet::default(),
+        fetch_locals: FxHashSet::default(),
+        fetch_defs: FxHashSet::default(),
+        fetch_pending: FxHashSet::default(),
         read_ivars: None,
         method: None,
         method_name: Cow::Borrowed(""),
@@ -1776,6 +1785,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             let mut again = collect(cx.unit, cx.env, cx.typing.clone())?.0;
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
             again.clobbering_loops.extend(cx.found_clobbering.drain(..));
+            again.fetch_defs = std::mem::take(&mut cx.fetch_defs);
             again.live = cx.live;
             again.source_dir = cx.source_dir.take();
             cx.unit.dead_arms.reset();
@@ -1820,6 +1830,7 @@ impl<'a, 'u> Collected<'a, 'u> {
             again.elem_hints = std::mem::take(&mut cx.elem_hints);
             again.hash_hints = std::mem::take(&mut cx.hash_hints);
             again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
+            again.fetch_defs = std::mem::take(&mut cx.fetch_defs);
             again.live = cx.live;
             cx.unit.dead_arms.reset();
             return Ok(ControlFlow::Continue(Collected(again)));
@@ -1830,6 +1841,27 @@ impl<'a, 'u> Collected<'a, 'u> {
         let mut diagnostics = std::mem::take(&mut cx.diagnostics);
         diagnostics.retain(|d| !cx.def_at(d).is_some_and(|i| cx.skips(i)));
         cx.diagnostics = diagnostics;
+        // Not before the other rounds settle: an error they fix is no reason
+        // to read a local like `fetch`. Not for a def whose errors were all
+        // dropped above.
+        let offsets: Vec<u32> = cx.diagnostics.iter().filter_map(|d| d.offset).collect();
+        cx.fetch_pending
+            .retain(|n| offsets.iter().any(|&o| n.start <= o && o < n.end));
+        if !cx.fetch_pending.is_empty() {
+            let mut again = collect(cx.unit, cx.env, cx.typing.clone())?.0;
+            again.source_dir = cx.source_dir.take();
+            again.forced = std::mem::take(&mut cx.forced);
+            again.widened = std::mem::take(&mut cx.widened);
+            again.conflicts = std::mem::take(&mut cx.conflicts);
+            again.elem_hints = std::mem::take(&mut cx.elem_hints);
+            again.hash_hints = std::mem::take(&mut cx.hash_hints);
+            again.clobbering_loops = std::mem::take(&mut cx.clobbering_loops);
+            again.fetch_defs = std::mem::take(&mut cx.fetch_defs);
+            again.fetch_defs.extend(cx.fetch_pending.drain());
+            again.live = cx.live;
+            cx.unit.dead_arms.reset();
+            return Ok(ControlFlow::Continue(Collected(again)));
+        }
         if cx.diagnostics.is_empty() {
             Ok(ControlFlow::Break(Checking(cx)))
         } else {
@@ -2082,6 +2114,11 @@ struct Checker<'a, 'u> {
     chained_nil: Option<NodeId>,
     // Not `T?`: an `Array[T?]` built from these would fit no `Array[T]`.
     elem_reads: FxHashSet<NodeId>,
+    fetch_locals: FxHashSet<Box<[u8]>>,
+    // Not every def with such locals: only those that failed to check with
+    // `T?`, so a program that checked before keeps its nil.
+    fetch_defs: FxHashSet<NodeId>,
+    fetch_pending: FxHashSet<NodeId>,
     read_ivars: Option<FxHashSet<Box<[u8]>>>,
     method: Option<MethodDecl>,
     method_name: Cow<'a, str>,
@@ -2471,6 +2508,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::HASH_MERGE
         | M::HASH_FREEZE
         | M::HASH_FROZEN
+        | M::OBJECT_ID
         | M::VALUE_TO_S
         | M::SYMBOL_EQ
         | M::SYMBOL_NE
@@ -3158,6 +3196,11 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         self.method = Some(decl.clone());
         self.method_name = name.clone();
+        let fetching = self.fetch_defs.contains(&NodeId::of(node));
+        if fetching {
+            self.fetch_locals = def.body().map(|b| fetch_locals(&b)).unwrap_or_default();
+        }
+        let errors = self.diagnostics.len();
         self.block_param = def.block_param();
         let unblocked = self.block_param.filter(|_| decl.block.is_none());
         if let Some(b) = unblocked {
@@ -3224,6 +3267,17 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         if self.reachable {
             self.initialized(node, Use::Exit);
+        }
+        // Not reset only at the next def: a top-level `x = a[5]` would read
+        // like `fetch` when this def has a local of that name.
+        self.fetch_locals.clear();
+        if !fetching
+            && self.diagnostics.len() > errors
+            && self.subst.is_none()
+            && let Some(b) = def.body()
+            && !fetch_locals(&b).is_empty()
+        {
+            self.fetch_pending.insert(NodeId::of(node));
         }
         self.method = None;
         self.block_param = None;
@@ -4948,6 +5002,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                     Some(Ty::Array(_)) => Some("Array"),
                     Some(Ty::String) => Some("String"),
                     Some(Ty::Range(e)) if **e == Ty::Int => Some("Range"),
+                    Some(Ty::Tuple(_)) => Some("Tuple"),
                     _ => None,
                 };
                 let prelude = class
@@ -4965,6 +5020,25 @@ impl<'a, 'u> Checker<'a, 'u> {
                     }
                     found
                 });
+                // Not the tuple itself: the def walks an Array of its
+                // elements, built as `to_a` would.
+                let receiver = match (&receiver, prelude) {
+                    (Some(Ty::Tuple(ts)), Some(_)) => {
+                        let elem = self.env.union(ts.iter().cloned());
+                        if elem.array_elem_kind().is_none() || elem.untaggable() {
+                            let tuple = self.env.ruby_name(receiver.as_ref().expect("matched"));
+                            let msg = format!("`{name}` on {tuple} is not supported yet");
+                            return self.error(node, msg);
+                        }
+                        let tuple = receiver.clone().expect("matched");
+                        self.checked
+                            .table
+                            .tuple_arrays
+                            .insert(NodeId::of(node), tuple);
+                        Some(Ty::Array(Box::new(elem)))
+                    }
+                    _ => receiver,
+                };
                 match (prelude, block) {
                     (Some(def), block) => {
                         let recv = call.receiver().expect("an Array or Range receiver");
@@ -6509,12 +6583,41 @@ impl<'a, 'u> Checker<'a, 'u> {
             let var = &self.env.ty_vars[decl.type_params[i].0 as usize];
             return self.error(node, format!("`{var}` of `{name}` cannot be nil"));
         }
+        // Not `==` for the keys of `uniq`: Ruby compares them with `eql?`.
+        if matches!(name, "__array_uniq_by" | "__tuple_uniq_by!")
+            && let Some(why) = args.get(1).and_then(|k| self.eq_unlike_eql(k))
+        {
+            let key = self.env.ruby_name(&args[1]);
+            let msg = format!("`{name}` with the key {key} is not supported yet: {why}");
+            return self.error(node, msg);
+        }
         let inst = decl.instantiate(&args);
         if !args.iter().any(Ty::has_var) {
             let i = self.instance(class, name, args.into(), &inst, NodeId::of(node).start);
             record(&mut self.checked.table.instance_calls, node, i);
         }
         Some(inst)
+    }
+
+    fn eq_unlike_eql(&self, key: &Ty) -> Option<&'static str> {
+        let members = key.members();
+        if members.contains(&Ty::Int) && members.contains(&Ty::Float) {
+            return Some("`1 == 1.0` but `1.eql?(1.0)` is false");
+        }
+        members.iter().find_map(|m| match m {
+            Ty::Array(e) => self.eq_unlike_eql(e),
+            Ty::Tuple(es) => es.iter().find_map(|e| self.eq_unlike_eql(e)),
+            Ty::Instance(c, _)
+                if (self.env.family(*c).iter()).any(|&d| {
+                    self.env
+                        .lookup(d, "==")
+                        .is_some_and(|(o, _)| !self.env.class(o).core)
+                }) =>
+            {
+                Some("the class defines `==`, which `eql?` does not use")
+            }
+            _ => None,
+        })
     }
 
     fn not_generic(&mut self, node: &Node<'_>, name: &str, decl: &MethodDecl) -> Option<()> {
@@ -6587,17 +6690,39 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         // Not a reference for load order: an override runs only on an
         // instance of its class, which exists only once that class is defined.
-        for owner in owners {
+        let mut missing: SmallVec<[ClassId; 2]> = SmallVec::new();
+        for &owner in &owners {
             if self.def_entry(Some(owner), name).is_some() {
                 continue;
             }
             let class = env.class(owner);
             let key = Key::Method(Some(Rc::clone(&class.name)), Rc::from(name));
             if !self.defined(&key) {
-                let site = &class.methods[name].site;
-                let msg = format!("`{key}` is declared at {site} but not defined");
-                return self.error(node, msg);
+                missing.push(owner);
             }
+        }
+        // Not an error while a subclass defines it: like Ruby, only a call on
+        // an instance of a class that has none raises, as NoMethodError.
+        // Not abstract when an ancestor declares it too: Ruby would run the
+        // ancestor's method, which this RBS hides.
+        let inherited = missing.iter().find(|&&o| {
+            (env.class(o).superclass).is_some_and(|sup| env.lookup(sup, name).is_some())
+        });
+        if let Some(&owner) = inherited.or((missing.len() == owners.len())
+            .then(|| missing.first())
+            .flatten())
+        {
+            let class = env.class(owner);
+            let key = Key::Method(Some(Rc::clone(&class.name)), Rc::from(name));
+            let site = &class.methods[name].site;
+            let msg = format!("`{key}` is declared at {site} but not defined");
+            return self.error(node, msg);
+        }
+        for owner in missing {
+            self.checked
+                .shared
+                .abstracts
+                .insert((owner, Rc::from(name)));
         }
         Some(Some(slot))
     }
@@ -6897,7 +7022,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         let class = class.map(|c| (c, Rc::clone(&self.env.class(c).name)));
         let name_rc: Rc<str> = Rc::from(name);
         let key = Key::Method(class.as_ref().map(|c| Rc::clone(&c.1)), Rc::clone(&name_rc));
-        if !interface && !self.defined(&key) {
+        // Not an error for a method subclasses override: every call goes
+        // through the vtable, and virtual_slot checks that one defines it.
+        let defined = self.defined(&key);
+        let virtual_only =
+            !defined && class_id.is_some_and(|c| self.env.dispatch(c, name).is_some());
+        if !interface && !virtual_only && !defined {
             let label = match (&class, name) {
                 (Some((_, c)), "initialize") => format!("{c}#initialize"),
                 _ => name.to_string(),
@@ -6907,7 +7037,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
         // Not imported: an interface's methods have no body, and every call
         // goes through its vtable.
-        if !interface {
+        if !interface && !virtual_only {
             self.import(node, key.clone(), &decl.site);
         }
         let index = self.checked.shared.externs.len();
@@ -7268,6 +7398,14 @@ impl<'a, 'u> Checker<'a, 'u> {
             (method, 0, Arc::clone(&decl.sig))
         } else if let (None, "p") = (&site.receiver, name) {
             return self.p_(node, args, arg_tys);
+        } else if let (Some(r @ Ty::Tuple(_)), "object_id", []) = (&site.receiver, name, args) {
+            // Not an identity: a register tuple has no object to take it from.
+            let on = self.env.ruby_name(r);
+            return self.error(node, format!("`object_id` on {on} is not supported yet"));
+        } else if let (Some(r), "object_id", []) = (&site.receiver, name, args)
+            && !matches!(r, Ty::Class(_) | Ty::Untyped)
+        {
+            (MethodId::OBJECT_ID, 0, self.sigs.get(None, &Ty::Int))
         } else if let (Some(r), "to_s", []) = (&site.receiver, name, args)
             && value_to_s(r)
         {
@@ -7798,8 +7936,23 @@ impl<'a, 'u> Checker<'a, 'u> {
         let name = if max { "max" } else { "min" };
         let array = call.receiver()?.as_array_node()?;
         let (mut int, mut float, mut string) = (false, false, false);
-        for e in array.elements().iter() {
-            let ty = self.expr(&e, true)?;
+        let elements: Vec<_> = array.elements().iter().collect();
+        let values = elements
+            .iter()
+            .filter(|o| o.as_nil_node().is_none())
+            .count();
+        for e in &elements {
+            // Not a lone `[a[i]].max` or one beside only nil: Ruby compares
+            // nothing there, so nil is the result. Beside a value it fails
+            // comparing the nil, so the read fails first, as `fetch`.
+            let others = values > usize::from(e.as_nil_node().is_none());
+            if others
+                && e.as_call_node()
+                    .is_some_and(|c| c.name().as_slice() == b"[]")
+            {
+                self.elem_reads.insert(NodeId::of(e));
+            }
+            let ty = self.expr(e, true)?;
             match &ty {
                 Ty::Int => int = true,
                 Ty::Float => float = true,
@@ -7813,7 +7966,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                         "`{name}` of an Array literal takes Integer, Float or String \
                          elements yet, not {on}"
                     );
-                    return self.error(&e, msg);
+                    return self.error(e, msg);
                 }
             }
         }
@@ -10325,6 +10478,13 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn local_write(&mut self, node: &Node<'_>, name: &[u8], value: Node<'_>) -> Option<Ty> {
+        if self.fetch_locals.contains(name)
+            && value
+                .as_call_node()
+                .is_some_and(|c| c.name().as_slice() == b"[]")
+        {
+            self.elem_reads.insert(NodeId::of(&value));
+        }
         let annotated = match self.unit.annotation(node.location().end()) {
             Some((text, at)) => match self.annotation(text) {
                 Ok(ty) => Some(ty),
@@ -13314,7 +13474,15 @@ fn io_method(name: &str, argc: usize) -> Option<(MethodId, u32, Option<Ty>, Ty)>
 
 // The keys `pleon_rt_array_sort_by` orders.
 fn sortable(key: &Ty) -> bool {
-    matches!(key, Ty::Int | Ty::Float | Ty::String)
+    match key {
+        Ty::Int | Ty::Float | Ty::String => true,
+        Ty::Union(m) => {
+            m.len() == 2
+                && m.iter().any(|t| matches!(t, Ty::Int))
+                && m.iter().any(|t| matches!(t, Ty::Float))
+        }
+        _ => false,
+    }
 }
 
 pub fn iterator(receiver: &Ty, name: &str) -> Option<MethodId> {
@@ -13696,6 +13864,147 @@ impl<'pr> Visit<'pr> for CallArgs<'pr> {
             .insert(NodeId::of(&node.as_node()), (node.name().as_slice(), ids));
         ruby_prism::visit_call_node(self, node);
     }
+}
+
+// Not a read that sees nil: `x.to_s`, `if x`, `x == y` or passing `x` on
+// would go on with nil in Ruby, so only reads that would fail on it count.
+fn fetch_locals(body: &Node<'_>) -> FxHashSet<Box<[u8]>> {
+    #[derive(Default)]
+    struct Uses<'pr> {
+        writes: FxHashMap<&'pr [u8], (u32, bool)>,
+        reads: FxHashMap<&'pr [u8], u32>,
+        needs: FxHashMap<&'pr [u8], u32>,
+    }
+    fn read<'pr>(n: &Node<'pr>) -> Option<&'pr [u8]> {
+        let n = match n.as_parentheses_node() {
+            Some(p) => {
+                let body = p.body()?.as_statements_node()?.body();
+                if body.len() != 1 {
+                    return None;
+                }
+                return read(&body.iter().next()?);
+            }
+            None => n,
+        };
+        n.as_local_variable_read_node().map(|r| r.name().as_slice())
+    }
+    impl<'pr> Uses<'pr> {
+        fn need(&mut self, n: &Node<'pr>) {
+            if let Some(name) = read(n) {
+                *self.needs.entry(name).or_default() += 1;
+            }
+        }
+    }
+    impl<'pr> Visit<'pr> for Uses<'pr> {
+        fn visit_local_variable_read_node(
+            &mut self,
+            node: &ruby_prism::LocalVariableReadNode<'pr>,
+        ) {
+            *self.reads.entry(node.name().as_slice()).or_default() += 1;
+        }
+        fn visit_local_variable_write_node(
+            &mut self,
+            node: &ruby_prism::LocalVariableWriteNode<'pr>,
+        ) {
+            let v = node.value();
+            let element = v.as_call_node().is_some_and(|c| {
+                c.name().as_slice() == b"[]"
+                    && c.receiver().is_some()
+                    // Not `a[b..e]`: a slice is an Array, never a missing element.
+                    && c.arguments().is_some_and(|a| {
+                        a.arguments().len() == 1
+                            && a.arguments().iter().all(|x| x.as_range_node().is_none())
+                    })
+                    && c.block().is_none()
+            });
+            let e = self.writes.entry(node.name().as_slice()).or_default();
+            e.0 += 1;
+            e.1 = element;
+            ruby_prism::visit_local_variable_write_node(self, node);
+        }
+        fn visit_local_variable_target_node(
+            &mut self,
+            node: &ruby_prism::LocalVariableTargetNode<'pr>,
+        ) {
+            self.writes.entry(node.name().as_slice()).or_default().0 += 2;
+        }
+        fn visit_local_variable_operator_write_node(
+            &mut self,
+            node: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
+        ) {
+            self.writes.entry(node.name().as_slice()).or_default().0 += 2;
+            ruby_prism::visit_local_variable_operator_write_node(self, node);
+        }
+        fn visit_local_variable_or_write_node(
+            &mut self,
+            node: &ruby_prism::LocalVariableOrWriteNode<'pr>,
+        ) {
+            self.writes.entry(node.name().as_slice()).or_default().0 += 2;
+            ruby_prism::visit_local_variable_or_write_node(self, node);
+        }
+        fn visit_local_variable_and_write_node(
+            &mut self,
+            node: &ruby_prism::LocalVariableAndWriteNode<'pr>,
+        ) {
+            self.writes.entry(node.name().as_slice()).or_default().0 += 2;
+            ruby_prism::visit_local_variable_and_write_node(self, node);
+        }
+        fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+            let name = node.name().as_slice();
+            if let Some(r) = node.receiver()
+                && !node.is_safe_navigation()
+                && !is_nil_method(&String::from_utf8_lossy(name))
+                && !matches!(
+                    name,
+                    b"==" | b"!=" | b"!" | b"===" | b"=~" | b"<=>" | b"equal?"
+                )
+            {
+                self.need(&r);
+            }
+            let operator = matches!(
+                name,
+                b"+" | b"-"
+                    | b"*"
+                    | b"/"
+                    | b"%"
+                    | b"**"
+                    | b"<<"
+                    | b">>"
+                    | b"&"
+                    | b"|"
+                    | b"^"
+                    | b"<"
+                    | b"<="
+                    | b">"
+                    | b">="
+            );
+            if operator && node.receiver().is_some() {
+                for a in front::arg_values(node) {
+                    self.need(&a);
+                }
+            }
+            ruby_prism::visit_call_node(self, node);
+        }
+        fn visit_return_node(&mut self, node: &ruby_prism::ReturnNode<'pr>) {
+            for a in node.arguments().iter().flat_map(|a| a.arguments().iter()) {
+                self.need(&a);
+            }
+            ruby_prism::visit_return_node(self, node);
+        }
+    }
+    let mut uses = Uses::default();
+    uses.visit(body);
+    (uses.writes.into_iter())
+        .filter(|(name, (count, element))| {
+            *count == 1
+                && *element
+                && uses
+                    .reads
+                    .get(name)
+                    .is_some_and(|&r| r > 0 && uses.needs.get(name) == Some(&r))
+        })
+        .map(|(name, _)| name.into())
+        .collect()
 }
 
 #[derive(Default)]

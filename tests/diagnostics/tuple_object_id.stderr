@@ -1,0 +1,1 @@
+tests/diagnostics/tuple_object_id.rb:4:3: error: `object_id` on [Integer, Integer] is not supported yet

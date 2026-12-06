@@ -1,0 +1,4 @@
+class Object
+  def asc: (Array[Integer | Float]) -> Array[Integer | Float]
+  def desc: (Array[Integer | Float]) -> Array[Integer | Float]
+end

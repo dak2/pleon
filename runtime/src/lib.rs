@@ -962,6 +962,39 @@ fn float_key_order(x: f64, y: f64) -> core::cmp::Ordering {
     x.partial_cmp(&y).unwrap_or_else(|| x.total_cmp(&y))
 }
 
+// SAFETY: `v` must be a tagged Integer or Float.
+unsafe fn tagged_float(v: u64) -> Option<f64> {
+    if v & TAG_INT != 0 {
+        return None;
+    }
+    if v & FLONUM_MASK == TAG_FLONUM {
+        return Some(from_flonum(v));
+    }
+    let obj = v as usize as *const Header;
+    // SAFETY: a word that is not a fixnum or flonum is a live object.
+    unsafe { ((*obj).class_id == CLASS_FLOAT).then(|| (*obj.cast::<RFloat>()).value) }
+}
+
+// Not `int_ordering` alone: an `Integer | Float` key mixes both, and NaN
+// sorts as `float_key_order` puts it.
+// SAFETY: `a` and `b` must be tagged Integers or Floats.
+unsafe fn num_ordering(a: u64, b: u64) -> core::cmp::Ordering {
+    use core::cmp::Ordering;
+    let int_float = |i: u64, f: f64| match unsafe { bignum::pleon_rt_int_float_cmp_tagged(i, f) } {
+        -1 => Ordering::Less,
+        0 => Ordering::Equal,
+        1 => Ordering::Greater,
+        // SAFETY: `i` is a tagged Integer.
+        _ => float_key_order(unsafe { bignum::pleon_rt_int_to_f(i) }, f),
+    };
+    match unsafe { (tagged_float(a), tagged_float(b)) } {
+        (None, None) => unsafe { bignum::int_ordering(a, b) },
+        (Some(x), Some(y)) => float_key_order(x, y),
+        (None, Some(y)) => int_float(a, y),
+        (Some(x), None) => int_float(b, x).reverse(),
+    }
+}
+
 fn float_slot_order(a: u64, b: u64) -> core::cmp::Ordering {
     float_key_order(f64::from_bits(a), f64::from_bits(b))
 }
@@ -973,7 +1006,7 @@ unsafe fn string_slot_order(a: u64, b: u64) -> core::cmp::Ordering {
 }
 
 // SAFETY: the slots must be keys of kind `elem`, without holes.
-unsafe fn sort_slots(slots: &mut [u64], elem: u32) {
+unsafe fn sort_slots(slots: &mut [u64], elem: u32, fixnums: bool) {
     match elem {
         // Not `sort_unstable`: -0.0 and 0.0, equal Strings and equal Bignums
         // tie yet can be told apart.
@@ -981,11 +1014,9 @@ unsafe fn sort_slots(slots: &mut [u64], elem: u32) {
         // SAFETY: String slots hold live strings.
         ELEM_STRING => slots.sort_by(|&a, &b| unsafe { string_slot_order(a, b) }),
         // Equal fixnums are one word, and tagging keeps their order.
-        ELEM_TAGGED if slots.iter().all(|x| x & 1 == 1) => {
-            slots.sort_unstable_by_key(|&x| x as i64)
-        }
-        // SAFETY: Integer slots hold tagged Integers.
-        ELEM_TAGGED => slots.sort_by(|&a, &b| unsafe { bignum::int_ordering(a, b) }),
+        ELEM_TAGGED if fixnums => slots.sort_unstable_by_key(|&x| x as i64),
+        // SAFETY: tagged slots hold Integers or Floats.
+        ELEM_TAGGED => slots.sort_by(|&a, &b| unsafe { num_ordering(a, b) }),
         _ => slots.sort_unstable_by_key(|&x| x as i64),
     }
 }
@@ -1008,18 +1039,33 @@ pub unsafe extern "C" fn pleon_rt_array_sort_by(
             ((*keys).header.flags >> ELEM_SHIFT) & 0xff,
         )
     };
+    let fixnums = elem == ELEM_TAGGED && slots.iter().all(|&x| x & 1 == 1);
     // Not left to the comparators: they read a String or Integer hole as a
     // pointer. `sort` passes the receiver as the keys, so it may have holes.
-    let hole =
-        matches!(elem, ELEM_STRING | ELEM_TAGGED) && slots.len() > 1 && slots.contains(&TAG_NIL);
+    // Not scanned for fixnums: nil is no fixnum, and they hold no Float.
+    let hole = !fixnums
+        && matches!(elem, ELEM_STRING | ELEM_TAGGED)
+        && slots.len() > 1
+        && slots.contains(&TAG_NIL);
     // A Float hole is a NaN too, so one scan finds both. A lone key is never
     // compared.
-    let unordered =
-        elem == ELEM_FLOAT && slots.len() > 1 && slots.iter().any(|&x| f64::from_bits(x).is_nan());
+    let unordered = match elem {
+        ELEM_FLOAT => slots.len() > 1 && slots.iter().any(|&x| f64::from_bits(x).is_nan()),
+        // SAFETY: without a hole, tagged slots hold Integers or Floats.
+        ELEM_TAGGED => {
+            !fixnums
+                && !hole
+                && slots.len() > 1
+                && slots
+                    .iter()
+                    .any(|&x| unsafe { tagged_float(x) }.is_some_and(f64::is_nan))
+        }
+        _ => false,
+    };
     if hole || unordered {
         let other = match elem {
             ELEM_FLOAT if slots.contains(&HOLE_FLOAT) => "NilClass with Float",
-            ELEM_FLOAT => "Float with NaN",
+            ELEM_FLOAT | ELEM_TAGGED if unordered => "Float with NaN",
             ELEM_STRING => "NilClass with String",
             _ => "NilClass with Integer",
         };
@@ -1040,6 +1086,7 @@ pub unsafe extern "C" fn pleon_rt_array_sort_by(
             sort_slots(
                 core::slice::from_raw_parts_mut((*out).ptr, slots.len()),
                 elem,
+                fixnums,
             );
         }
         return out;
@@ -1048,14 +1095,14 @@ pub unsafe extern "C" fn pleon_rt_array_sort_by(
     match elem {
         // Fixnum words keep their order. Not `sort_unstable` with an index
         // tiebreak: it loses to the stable sort on keys made of sorted runs.
-        ELEM_TAGGED if order.iter().all(|p| p.0 & 1 == 1) => order.sort_by_key(|p| p.0 as i64),
+        ELEM_TAGGED if fixnums => order.sort_by_key(|p| p.0 as i64),
         // Not `sort_unstable`: equal keys keep their order, so output never
         // depends on the algorithm.
         ELEM_FLOAT => order.sort_by(|a, b| float_slot_order(a.0, b.0)),
         // SAFETY: String slots hold live strings.
         ELEM_STRING => order.sort_by(|a, b| unsafe { string_slot_order(a.0, b.0) }),
-        // SAFETY: Integer slots hold tagged Integers.
-        ELEM_TAGGED => order.sort_by(|a, b| unsafe { bignum::int_ordering(a.0, b.0) }),
+        // SAFETY: tagged slots hold Integers or Floats.
+        ELEM_TAGGED => order.sort_by(|a, b| unsafe { num_ordering(a.0, b.0) }),
         _ => order.sort_by_key(|p| p.0 as i64),
     }
     let out = array_pinned(order.len() as i64, src_elem, &[keys.cast(), src.cast()]);

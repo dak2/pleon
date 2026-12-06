@@ -789,6 +789,57 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         });
     }
 
+    // Not the method's signature: it returns with the error pending before
+    // the caller reads a result, so no argument or value is touched.
+    fn define_missing(&mut self, symbol: &str, msg: &str) -> Result<(), String> {
+        if (self.module.get_function(symbol)).is_some_and(|f| f.count_basic_blocks() > 0) {
+            return Ok(());
+        }
+        let ctx = self.ctx;
+        let ptr = self.ptr();
+        let void_ty = ctx.void_type().fn_type(&[], false);
+        let f = (self.module.get_function(symbol))
+            .unwrap_or_else(|| self.module.add_function(symbol, void_ty, None));
+        f.set_linkage(inkwell::module::Linkage::Internal);
+        let raise_ty = ctx.void_type().fn_type(
+            &[ctx.i64_type().into(), ptr.into(), ptr.into(), ptr.into()],
+            false,
+        );
+        let raise = (self.module.get_function("pleon_rt_raise_kind")).unwrap_or_else(|| {
+            self.module
+                .add_function("pleon_rt_raise_kind", raise_ty, None)
+        });
+        // Not `noreturn`: a rescue program may return through the unwinder.
+        let cold = ctx.create_enum_attribute(
+            inkwell::attributes::Attribute::get_named_enum_kind_id("cold"),
+            0,
+        );
+        raise.add_attribute(inkwell::attributes::AttributeLoc::Function, cold);
+        let text = self.static_string(msg.as_bytes(), pleon_abi::CLASS_STRING, "", false);
+        let frame_fn = self.frame_address()?;
+        let b = ctx.create_builder();
+        b.position_at_end(ctx.append_basic_block(f, "entry"));
+        let frame = b
+            .build_call(frame_fn, &[ctx.i32_type().const_zero().into()], "")
+            .map_err(err)?
+            .try_as_basic_value()
+            .basic()
+            .ok_or("llvm.frameaddress returned void")?;
+        let kind = ctx
+            .i64_type()
+            .const_int(pleon_abi::exc::KIND_NO_METHOD as u64, false);
+        let null = ptr.into_pointer_type().const_null();
+        let args = [
+            kind.into(),
+            text.as_pointer_value().into(),
+            null.into(),
+            frame.into(),
+        ];
+        b.build_call(raise, &args, "").map_err(err)?;
+        b.build_return(None).map_err(err)?;
+        Ok(())
+    }
+
     fn frame_address(&mut self) -> Result<FunctionValue<'ctx>, String> {
         if let Some(f) = self.frame_address {
             return Ok(f);
@@ -947,6 +998,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
     fn define_vtables(&mut self, vtables: &[Vtable]) {
         let ptr = self.ptr().into_pointer_type();
         let void_ty = self.ctx.void_type().fn_type(&[], false);
+        for (symbol, msg) in vtables.iter().flat_map(|v| &v.stubs) {
+            self.define_missing(symbol, msg)
+                .expect("a missing-method stub builds");
+        }
         for vt in vtables {
             let entries: Vec<_> = (vt.entries.iter())
                 .map(|e| match e {

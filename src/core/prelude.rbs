@@ -32,6 +32,8 @@ class Object
   def __array_range_excl: [E] (Array[E] a, Integer b, Integer e) -> Array[E]
   def __str_hex: (String s) -> Integer
   def __array_flat_map: [E, U] (Array[E] a) { (E) -> Array[U] } -> Array[U]
+  def __array_uniq_by: [E, K] (Array[E] a) { (E) -> K } -> Array[E]
+  def __tuple_uniq_by!: [E, K] (Array[E] a) { (E) -> K } -> nil
   def __range_all?: (Integer b, Integer m) { (Integer) -> bool } -> bool
   def __range_any?: (Integer b, Integer m) { (Integer) -> bool } -> bool
   def __range_none?: (Integer b, Integer m) { (Integer) -> bool } -> bool
