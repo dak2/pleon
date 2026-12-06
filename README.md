@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pleon-lockup-dark.svg">
-    <img src="docs/assets/pleon-lockup-light.svg" alt="Pleon" height="64">
+    <img src="docs/assets/pleon-lockup-light.svg" alt="Pleon" width="320">
   </picture>
 </h1>
 
