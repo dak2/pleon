@@ -8283,8 +8283,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         // Not an error on `None`: nil arguments have no run-time value.
         // Not the class of `is_a?`: it is a name, not a value.
         let class_arg = front::is_a_class(&call).is_some();
+        let range = self.table.prelude_calls.contains(&id) && call.name().as_slice() == b"[]";
         let mut vals: SmallVec<[Option<Value>; 4]> = front::arg_values(&call)
             .filter(|_| !class_arg)
+            .flat_map(|n| match range {
+                // Not a Range object: the def takes its endpoints, left then right.
+                true => front::range_index_args(n),
+                false => smallvec::smallvec![n],
+            })
             .map(|n| self.expr(&n))
             .collect();
         // Not a receiver: a prelude def takes the Array as its first argument.
@@ -8368,8 +8374,12 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let core = self.table.prelude_calls.contains(&NodeId::of(node));
         let core = core.then(|| {
             let call = node.as_call_node().expect("a prelude call");
-            let name = String::from_utf8_lossy(call.name().as_slice()).into_owned();
-            Arc::<str>::from(format!("Array#{name}"))
+            let name = String::from_utf8_lossy(call.name().as_slice());
+            let class = match call.receiver().map(|r| self.ty(&r)) {
+                Some(Ty::String) => "String",
+                _ => "Array",
+            };
+            Arc::<str>::from(format!("{class}#{name}"))
         });
         let outer = std::mem::replace(&mut self.core_call, core);
         let v = self.call_resolved_in(node, res, operands, vals);
@@ -16252,8 +16262,14 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             }
             Blk::Symbol(ref sym) => {
                 let res = self.resolved(sym);
-                let mut operands: Args = yielded[0].into_iter().collect();
-                self.pass(sym, Some(res.method), &[], &mut operands);
+                let mut operands = Args::new();
+                match self.table.symbol_preludes.contains(&NodeId::of(sym)) {
+                    true => self.pass(sym, Some(res.method), &yielded[..1], &mut operands),
+                    false => {
+                        operands.extend(yielded[0]);
+                        self.pass(sym, Some(res.method), &[], &mut operands);
+                    }
+                }
                 if let Some(arms) = res.arms.as_deref() {
                     return self.union_call(sym, &arms.0, &operands);
                 }

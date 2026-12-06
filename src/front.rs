@@ -311,11 +311,43 @@ const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("[]=", false, 3, "__array_splice"),
     ("sort", false, 0, "__array_sort"),
     ("transpose", false, 0, "__array_transpose"),
+    ("[]", false, 1, "__array_range"),
+    ("[]", false, 1, "__array_range_excl"),
+    ("hex", false, 0, "__str_hex"),
 ];
 
-pub fn prelude_method(name: &str, block: bool, args: usize) -> Option<&'static str> {
+pub fn prelude_receiver(def: &str) -> &'static str {
+    if def.starts_with("__str_") {
+        "String"
+    } else {
+        "Array"
+    }
+}
+
+pub fn is_reserved(name: &str) -> bool {
+    name.starts_with("__array_") || name.starts_with("__str_")
+}
+
+// Not a Range object: `a[b..e]` passes its endpoints to the def, so the call allocates nothing.
+pub fn range_index_def(arg: &Node<'_>) -> Option<&'static str> {
+    let range = arg.as_range_node()?;
+    (range.left().is_some() && range.right().is_some()).then(|| match range.is_exclude_end() {
+        true => "__array_range_excl",
+        false => "__array_range",
+    })
+}
+
+pub fn range_index_args<'pr>(arg: Node<'pr>) -> SmallVec<[Node<'pr>; 2]> {
+    match arg.as_range_node() {
+        Some(r) => (r.left().into_iter().chain(r.right())).collect(),
+        None => smallvec::smallvec![arg],
+    }
+}
+
+pub fn prelude_method(name: &str, block: bool, args: usize, class: &str) -> Option<&'static str> {
     (PRELUDE_METHODS.iter())
-        .find(|m| (m.0, m.1, m.2) == (name, block, args))
+        // Not the name first: the counts reject most entries without a memcmp.
+        .find(|m| m.2 == args && m.1 == block && m.0 == name && prelude_receiver(m.3) == class)
         .map(|m| m.3)
 }
 
@@ -323,13 +355,17 @@ pub fn prelude_label(label: &str) -> Option<String> {
     let def = label.strip_prefix("Object#")?;
     let def = def.split('[').next().unwrap_or(def);
     let name = PRELUDE_METHODS.iter().find(|m| m.3 == def)?.0;
-    Some(format!("Array#{name}"))
+    Some(format!("{}#{name}", prelude_receiver(def)))
 }
 
 // Not the whole prelude: only the defs of methods the unit calls by name,
 // so a unit that calls none parses and lowers as before.
 fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool, complex: bool) -> Option<String> {
-    struct Calls<'pr>(rustc_hash::FxHashSet<(&'pr [u8], bool, usize)>);
+    struct Calls<'pr>(
+        rustc_hash::FxHashSet<(&'pr [u8], bool, usize)>,
+        rustc_hash::FxHashSet<&'static str>,
+        rustc_hash::FxHashSet<&'static str>,
+    );
     impl<'pr> Visit<'pr> for Calls<'pr> {
         fn visit_call_node(&mut self, node: &CallNode<'pr>) {
             let args = node.arguments().map_or(0, |a| a.arguments().len());
@@ -338,13 +374,37 @@ fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool, complex: bool) -> Option<
             // Not a type test: the checker asks for them when an Array
             // that is not a literal wants one.
             let array_op = matches!(name, b"+" | b"*");
-            if !array_op || node.receiver().is_some_and(|r| r.as_array_node().is_some()) {
+            // Not every `x[i]`: only a Range index wants its def, by `..` or `...`.
+            let index = name == b"[]" && args == 1;
+            let wanted = match array_op {
+                true => node.receiver().is_some_and(|r| r.as_array_node().is_some()),
+                false => !index,
+            };
+            if wanted {
                 self.0.insert((name, node.block().is_some(), args));
+            }
+            if index
+                && let Some(def) =
+                    (node.arguments()).and_then(|a| range_index_def(&a.arguments().iter().next()?))
+            {
+                self.2.insert(def);
+            }
+            // Not a call node of its own: `&:hex` calls `hex` on each value.
+            // Not every symbol: only a prelude name, kept as the table's own `&str`.
+            if let Some(sym) = (node.block().and_then(|b| b.as_block_argument_node()))
+                .and_then(|b| b.expression()?.as_symbol_node())
+            {
+                let sym = sym.unescaped();
+                if let Some(m) =
+                    (PRELUDE_METHODS.iter()).find(|m| m.2 == 0 && !m.1 && m.0.as_bytes() == sym)
+                {
+                    self.1.insert(m.0);
+                }
             }
             ruby_prism::visit_call_node(self, node);
         }
     }
-    let mut calls = Calls(Default::default());
+    let mut calls = Calls(Default::default(), Default::default(), Default::default());
     calls.visit(&unit.ast.node());
     let mut out = String::new();
     if complex {
@@ -354,7 +414,9 @@ fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool, complex: bool) -> Option<
         let name = def.strip_prefix("def ").and_then(|d| d.split('(').next());
         let called = (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
             Some(d) == name
-                && (calls.0.contains(&(m.as_bytes(), block, args))
+                && (calls.2.contains(d)
+                    || calls.0.contains(&(m.as_bytes(), block, args))
+                    || (!block && args == 0 && calls.1.contains(m))
                     || array_ops && matches!(m, "+" | "*"))
         });
         if called {

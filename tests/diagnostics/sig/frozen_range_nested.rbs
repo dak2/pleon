@@ -1,0 +1,4 @@
+class FrozenRange
+  ROWS: Array[Array[Integer]]
+  def run: () -> void
+end

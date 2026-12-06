@@ -1215,6 +1215,7 @@ pub struct TypeTable {
     pub tests: FxHashMap<NodeId, IsA>,
     pub p_inspects: FxHashSet<NodeId>,
     pub prelude_calls: FxHashSet<NodeId>,
+    pub symbol_preludes: FxHashSet<NodeId>,
     // The element a `t[i]`, `first` or `last` on a tuple reads.
     pub tuple_slots: FxHashMap<NodeId, u32>,
     // Argument lists that build a tuple: `return a, b` and `p a, b`.
@@ -2843,6 +2844,16 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    // Not for the prelude's own defs: only what the program wrote.
+    fn reserved(&mut self, node: &Node<'_>, name: &str) -> bool {
+        let reserved = front::is_reserved(name) && NodeId::of(node).start < self.unit.prelude;
+        if reserved {
+            let msg = format!("`{name}` is reserved for the core library");
+            self.error::<()>(node, msg);
+        }
+        reserved
+    }
+
     fn collect_def<'pr>(
         &mut self,
         node: &Node<'pr>,
@@ -2852,6 +2863,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         called: &mut Vec<Vec<Callee<'pr>>>,
     ) {
         let name = String::from_utf8_lossy(def.name()).into_owned();
+        if self.reserved(node, &name) {
+            return;
+        }
         let Some(decl) = self.declared(node, class, &name, private) else {
             return;
         };
@@ -4698,6 +4712,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.super_(node, used)?
         } else if let Some(call) = node.as_call_node() {
             let name = String::from_utf8_lossy(call.name().as_slice());
+            if self.reserved(node, &name) {
+                return None;
+            }
             let args: SmallVec<[Node<'_>; 1]> = call
                 .arguments()
                 .map(|a| a.arguments().iter().collect())
@@ -4836,13 +4853,26 @@ impl<'a, 'u> Checker<'a, 'u> {
                     name
                 };
                 let block = front::block_pass(&call, self.block_param);
-                let prelude = (receiver.as_ref())
-                    .filter(|r| matches!(r, Ty::Array(_)))
-                    .and_then(|_| front::prelude_method(&name, block.is_some(), args.len()));
-                if prelude.is_some_and(|def| self.def_entry(None, def).is_none()) {
-                    self.unit.wants_array_ops.set(true);
-                }
-                let prelude = prelude.filter(|def| self.def_entry(None, def).is_some());
+                let class = match &receiver {
+                    Some(Ty::Array(_)) => Some("Array"),
+                    Some(Ty::String) => Some("String"),
+                    _ => None,
+                };
+                let prelude = class
+                    .and_then(|c| front::prelude_method(&name, block.is_some(), args.len(), c))
+                    // Not `a[i]`: an Integer index is the builtin.
+                    .and_then(|def| match def {
+                        "__array_range" => front::range_index_def(&args[0]),
+                        def => Some(def),
+                    });
+                // Not two lookups: a missing def asks for the prelude once.
+                let prelude = prelude.filter(|def| {
+                    let found = self.def_entry(None, def).is_some();
+                    if !found {
+                        self.unit.wants_array_ops.set(true);
+                    }
+                    found
+                });
                 match (prelude, block) {
                     (Some(def), block) => {
                         let recv = call.receiver().expect("an Array receiver");
@@ -6687,7 +6717,10 @@ impl<'a, 'u> Checker<'a, 'u> {
         let mut interface = std::mem::take(&mut self.checked.interface);
         interface.reach = (0..top).map(&mut reach).collect();
         interface.top = reach(top);
-        interface.defines = (self.define_keys.iter().cloned())
+        // Not the prelude's defs: every unit that calls one carries its own copy.
+        interface.defines = (self.define_keys.iter())
+            .filter(|(_, start)| *start < self.unit.prelude)
+            .cloned()
             .map(|(key, start)| (key, self.unit.error_offset(start, String::new())))
             .collect();
         interface.namespaces = (self.namespaces.iter())
@@ -7532,7 +7565,39 @@ impl<'a, 'u> Checker<'a, 'u> {
         self.checked.table.node_types.remove(&id);
         let errors = self.diagnostics.len();
         let mut all: SmallVec<[Node<'n>; 2]> = smallvec::smallvec![recv];
-        all.extend(args);
+        match def.starts_with("__array_range") {
+            true => all.extend(args.into_iter().flat_map(front::range_index_args)),
+            false => all.extend(args),
+        }
+        // Not the call's mismatch: a Range literal's own ends keep their message.
+        let ends = if def.starts_with("__array_range") {
+            let mut ok = true;
+            for e in &all[1..] {
+                match self.expr_want(e, &Ty::Int) {
+                    Some(Ty::Int) => {}
+                    Some(t) => {
+                        let on = self.env.ruby_name(&t);
+                        let msg = format!("a range must have Integer ends, got {on}");
+                        self.error::<()>(e, msg);
+                        ok = false;
+                    }
+                    None => ok = false,
+                }
+            }
+            if !ok {
+                self.preset.remove(&id);
+                return None;
+            }
+            // Not checked again as arguments: the ends were checked above.
+            let ends: SmallVec<[NodeId; 2]> = all[1..].iter().map(NodeId::of).collect();
+            for &e in &ends {
+                self.preset.insert(e, Ty::Int);
+                self.checked.table.node_types.remove(&e);
+            }
+            ends
+        } else {
+            SmallVec::new()
+        };
         self.checked.table.prelude_calls.insert(NodeId::of(node));
         let ty = match block {
             Some(block) => {
@@ -7550,6 +7615,9 @@ impl<'a, 'u> Checker<'a, 'u> {
             None => self.call(node, def, None, (false, used, None), &all),
         };
         self.preset.remove(&id);
+        for e in &ends {
+            self.preset.remove(e);
+        }
         // Not the prelude def's name: the program called the Array method.
         if self.diagnostics.len() > errors {
             let (from, to) = (format!("`{def}`"), format!("`{name}`"));
@@ -8219,6 +8287,21 @@ impl<'a, 'u> Checker<'a, 'u> {
                     );
                     cx.error(e, msg)
                 };
+                if let Some(def) = (*recv == Ty::String)
+                    .then(|| front::prelude_method(&method, false, 0, "String"))
+                    .flatten()
+                    .filter(|def| self.def_entry(None, def).is_some())
+                {
+                    let id = NodeId::of(e);
+                    self.preset.insert(id, recv.clone());
+                    let ty = self.call(e, def, None, (false, true, None), std::slice::from_ref(e));
+                    self.preset.remove(&id);
+                    let ty = ty?;
+                    self.checked.table.symbol_preludes.insert(id);
+                    self.checked.table.node_types.remove(&id);
+                    record(&mut self.checked.table.node_types, e, ty.clone());
+                    return Some((used.then_some(ty), Vec::new()));
+                }
                 if crate::mir::lowers_from_receiver(recv, None) {
                     return unsupported(self);
                 }
@@ -14934,6 +15017,11 @@ impl FrozenReads<'_, '_> {
         }
     }
 
+    // Not `a[i]`: only a Range index copies, through `__array_range`.
+    fn is_range_copy(&self, node: &Node<'_>, name: &str) -> bool {
+        name == "[]" && self.table.prelude_calls.contains(&NodeId::of(node))
+    }
+
     // Not a known type: it is taken as mutable, so the check fails closed.
     fn holds(&self, node: &Node<'_>) -> bool {
         (self.table.node_types.get(&NodeId::of(node))).is_none_or(Self::mutable)
@@ -15009,7 +15097,9 @@ impl FrozenReads<'_, '_> {
             return false;
         }
         match self.table.node_types.get(&id) {
-            Some(ty) if FRESH_RESULTS.contains(&&*name) => Self::elements_mutable(ty),
+            Some(ty) if FRESH_RESULTS.contains(&&*name) || self.is_range_copy(node, &name) => {
+                Self::elements_mutable(ty)
+            }
             _ => true,
         }
     }

@@ -1,0 +1,1 @@
+tests/diagnostics/frozen_range_nested.rb:6:5: error: `<<` may change a frozen constant's value

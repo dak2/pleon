@@ -185,3 +185,74 @@ end
 def __array_transpose(a)
   a.__transpose
 end
+
+def __array_range(a, b, e)
+  n = a.size
+  i = b
+  b += n if b < 0
+  raise IndexError, "index #{i} outside of array bounds: #{-n}...#{n}" if b < 0 || b > n
+  e += n if e < 0
+  len = e + 1 - b
+  len = 0 if len < 0
+  len = n - b if len > n - b
+  a.__slice(b, len)
+end
+
+def __array_range_excl(a, b, e)
+  n = a.size
+  i = b
+  b += n if b < 0
+  raise IndexError, "index #{i} outside of array bounds: #{-n}...#{n}" if b < 0 || b > n
+  e += n if e < 0
+  len = e - b
+  len = 0 if len < 0
+  len = n - b if len > n - b
+  a.__slice(b, len)
+end
+
+def __str_hex(s)
+  n = s.bytesize
+  i = 0
+  while i < n
+    c = s.getbyte(i)
+    break unless c == 32 || (c >= 9 && c <= 13)
+    i += 1
+  end
+  neg = false
+  if i < n
+    c = s.getbyte(i)
+    if c == 45 || c == 43
+      neg = c == 45
+      i += 1
+    end
+  end
+  if i + 1 < n
+    c = s.getbyte(i)
+    x = s.getbyte(i + 1)
+    i += 2 if c == 48 && (x == 120 || x == 88)
+  end
+  v = 0
+  digit = false
+  while i < n
+    c = s.getbyte(i)
+    d = if c >= 48 && c <= 57
+          c - 48
+        elsif c >= 97 && c <= 102
+          c - 87
+        elsif c >= 65 && c <= 70
+          c - 55
+        else
+          -1
+        end
+    if d >= 0
+      v = v * 16 + d
+      digit = true
+    elsif c == 95 && digit && i + 1 < n
+      break if s.getbyte(i + 1) == 95
+    else
+      break
+    end
+    i += 1
+  end
+  neg ? -v : v
+end
