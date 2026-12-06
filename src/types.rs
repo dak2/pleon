@@ -2494,6 +2494,7 @@ impl Ty {
     // holds, and a tuple there is a heap object.
     pub fn value_repr(&self) -> Option<Repr> {
         match self {
+            Ty::Tuple(_) if BOXED_TUPLES.with_borrow(|b| b.contains(self)) => Some(Repr::Ptr),
             Ty::Tuple(elems) => {
                 let fields: SmallVec<[Repr; 4]> =
                     elems.iter().map(Ty::value_repr).collect::<Option<_>>()?;
@@ -2690,6 +2691,29 @@ fn is_nilable_object(members: &[Ty]) -> bool {
         && members
             .iter()
             .any(|t| t != &Ty::Nil && t.repr() == Repr::Ptr)
+}
+
+// Not a value of registers: a tuple type the program writes into with `[]=`
+// is one object with an identity, as a Ruby Array is, so every value of it
+// is the box.
+std::thread_local! {
+    static BOXED_TUPLES: std::cell::RefCell<rustc_hash::FxHashSet<Ty>> = const {
+        std::cell::RefCell::new(rustc_hash::FxHashSet::with_hasher(rustc_hash::FxBuildHasher))
+    };
+}
+
+pub struct BoxedTuples(rustc_hash::FxHashSet<Ty>);
+
+impl BoxedTuples {
+    pub fn set(tys: &rustc_hash::FxHashSet<Ty>) -> Self {
+        BoxedTuples(BOXED_TUPLES.replace(tys.clone()))
+    }
+}
+
+impl Drop for BoxedTuples {
+    fn drop(&mut self) {
+        BOXED_TUPLES.set(std::mem::take(&mut self.0));
+    }
 }
 
 #[cfg(test)]

@@ -244,6 +244,7 @@ impl MethodId {
     pub const PROCESS_CLOCK_GETTIME_UNIT: MethodId = MethodId(203);
     pub const FILE_EXPAND_PATH: MethodId = MethodId(204);
     pub const STRING_TO_SYM: MethodId = MethodId(205);
+    pub const TUPLE_SET: MethodId = MethodId(206);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1188,6 +1189,8 @@ pub struct UnitTable {
     pub late_marks: FxHashSet<(ClassId, Rc<[u8]>)>,
     pub inits: FxHashSet<ClassId>,
     pub stubs: FxHashSet<NodeId>,
+    // Not every tuple: only the types written into have a box.
+    pub boxed_tuples: FxHashSet<Ty>,
 }
 
 pub type Lifted = (Rc<[u8]>, Ty);
@@ -1273,6 +1276,9 @@ pub struct TypeTable {
     pub arg_splits: FxHashMap<NodeId, Box<ArgSplit>>,
     pub param_widen: FxHashMap<ParamKey, (Ty, Ty)>,
     pub nil_guards: FxHashMap<NodeId, (Ty, Ty)>,
+    pub arg_misses: FxHashMap<NodeId, ArgMiss>,
+    // Not any splat union: one Array plus values its elements may hold.
+    pub splat_unions: FxHashSet<NodeId>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
@@ -1286,6 +1292,10 @@ pub struct TypeTable {
     pub defined_consts: FxHashSet<NodeId>,
     pub singletons: FxHashMap<NodeId, (Rc<str>, u32)>,
     pub or_values: FxHashMap<NodeId, (Ty, Ty)>,
+    // Not recorded for a bool result: only the joined type of `a && b`.
+    pub and_values: FxHashMap<NodeId, Ty>,
+    // Not the read type: the declared type of `@a += 1` on an `Integer?` ivar.
+    pub op_write_nils: FxHashMap<NodeId, (Ty, (usize, Cow<'static, str>))>,
     pub or_writes: FxHashMap<NodeId, OrWriteTys>,
     pub attr_op_writes: FxHashMap<NodeId, (u32, Ty)>,
     pub method_op_writes: FxHashMap<NodeId, MethodOpWrite>,
@@ -1414,6 +1424,16 @@ pub struct Passed {
     pub held: Ty,
     pub current: Ty,
     pub want: Ty,
+}
+
+// Not a type error: other members of a wider key or element answer `miss`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArgMiss {
+    // Not the argument's index among the args: its place among the call's values.
+    pub index: usize,
+    pub wide: Ty,
+    pub test: IsA,
+    pub miss: Ty,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2453,6 +2473,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::SYMBOL_EQ
         | M::SYMBOL_NE
         | M::STRING_TO_SYM
+        | M::TUPLE_SET
         | M::VALUE_NOT
         | M::VALUE_TO_I
         | M::HASH_EACH
@@ -4656,6 +4677,8 @@ impl<'a, 'u> Checker<'a, 'u> {
             Ty::Instance(c, Box::new([]))
         } else if let Some(n) = node.as_or_node() {
             self.or_value(node, &n, used, want)?
+        } else if let Some(n) = node.as_and_node() {
+            self.and_value(node, &n, used, want)?
         } else if node.as_and_node().is_some() || node.as_or_node().is_some() {
             self.logical(node, true)?;
             Ty::Bool
@@ -4941,7 +4964,10 @@ impl<'a, 'u> Checker<'a, 'u> {
                     (Some(def), block) => {
                         let recv = call.receiver().expect("an Array receiver");
                         let to = (def, &*name);
-                        self.prelude_call(node, to, recv, receiver, args, block, used)?
+                        let guard = self.arg_miss(receiver.as_ref(), &name, &args, true).ok()?;
+                        let ty = self.prelude_call(node, to, recv, receiver, args, block, used);
+                        self.arg_miss_done(node, guard);
+                        ty?
                     }
                     (None, Some(block)) => {
                         let site = CallSite {
@@ -5048,8 +5074,24 @@ impl<'a, 'u> Checker<'a, 'u> {
         op: &[u8],
         value: Node<'_>,
     ) -> Option<Ty> {
-        let receiver = self.read(node, name);
+        let mut receiver = self.read(node, name);
         let op = String::from_utf8_lossy(op);
+        if let Some(r) = receiver
+            .as_ref()
+            .filter(|r| r.has_nil() && !matches!(r, Ty::Nil))
+            && node.as_instance_variable_operator_write_node().is_some()
+            && !nil_responds(&op)
+        {
+            let msg = format!("undefined method '{op}' for nil");
+            let nil = (pleon_abi::exc::KIND_NO_METHOD, Cow::Owned(msg));
+            let t = without_nil(r);
+            record(
+                &mut self.checked.table.op_write_nils,
+                node,
+                (r.clone(), nil),
+            );
+            receiver = Some(t);
+        }
         let result = match receiver {
             Some(r) => self.call(node, &op, Some(r), (false, true, None), &[value]),
             None => None,
@@ -6056,8 +6098,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(MethodId::def(index))
     }
 
-    // Not mutation, identity or an index that is not a literal: a tuple has
-    // a fixed shape and no identity, so its slots are known statically.
+    // Not an index that is not a literal: a tuple has a fixed shape, so its
+    // slots are known statically.
     fn tuple_call(
         &mut self,
         node: &Node<'_>,
@@ -6091,6 +6133,49 @@ impl<'a, 'u> Checker<'a, 'u> {
                     .tuple_slots
                     .insert(NodeId::of(node), at as u32);
                 (MethodId::TUPLE_AT, 0, ts[at as usize].clone())
+            }
+            ("[]=", [index, value]) => {
+                let Some(i) = index
+                    .as_integer_node()
+                    .and_then(|i| front::integer_value(&i))
+                else {
+                    self.used_as_array(&tuple);
+                    return self.error(index, "a tuple index must be an Integer literal");
+                };
+                let at = if i < 0 { i + n } else { i };
+                if !(0..n).contains(&at) {
+                    self.used_as_array(&tuple);
+                    let msg = format!(
+                        "index {i} is out of range for {}",
+                        self.env.ruby_name(&tuple)
+                    );
+                    return self.error(index, msg);
+                }
+                let slot = ts[at as usize].clone();
+                let got = match arg_tys.get(1).cloned().flatten() {
+                    Some(got) => got,
+                    None => self.expr_want(value, &slot)?,
+                };
+                let got = self.nil_value(value, got, &slot, &None);
+                if !self.env.fits(&got, &slot) {
+                    let msg = format!(
+                        "type mismatch: element {at} of {} holds {}, got {}",
+                        self.env.ruby_name(&tuple),
+                        self.env.ruby_name(&slot),
+                        self.env.ruby_name(&got)
+                    );
+                    self.used_as_array(&tuple);
+                    return self.error(value, msg);
+                }
+                if got != slot {
+                    self.coerce(value, slot.clone());
+                }
+                self.checked
+                    .table
+                    .tuple_slots
+                    .insert(NodeId::of(node), at as u32);
+                self.checked.shared.boxed_tuples.insert(tuple.clone());
+                (MethodId::TUPLE_SET, 0, slot)
             }
             ("first" | "last", []) => {
                 let at = if name == "first" { 0 } else { n - 1 };
@@ -6153,6 +6238,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         let params: Vec<Ty> = match method {
             MethodId::TUPLE_EQ => vec![tuple.clone()],
+            MethodId::TUPLE_SET => vec![Ty::Int, ret.clone()],
             _ => Vec::new(),
         };
         let sig = Arc::new(FnSig {
@@ -6906,7 +6992,84 @@ impl<'a, 'u> Checker<'a, 'u> {
             record(&mut self.checked.table.nil_guards, node, (wide, inner));
             return Some(ty);
         }
-        self.call_on(node, name, receiver, explicit_self, args, used)
+        let guard = self.arg_miss(receiver.as_ref(), name, args, false).ok()?;
+        let ty = self.call_on(node, name, receiver, explicit_self, args, used);
+        self.arg_miss_done(node, guard);
+        ty
+    }
+
+    // Not a type error for a key or element of a wider union: a member of
+    // another type equals none of them, so the call answers as for a miss.
+    fn arg_miss(
+        &mut self,
+        recv: Option<&Ty>,
+        name: &str,
+        args: &[Node<'_>],
+        prelude: bool,
+    ) -> Result<Option<(NodeId, Ty, Option<ArgMiss>)>, ()> {
+        let [arg] = args else { return Ok(None) };
+        let (want, miss) = match (recv, name) {
+            (Some(Ty::Hash(kv)), "[]") if !prelude => (&kv.0, Ty::Nil),
+            (Some(Ty::Hash(kv)), "key?" | "has_key?" | "include?" | "member?") if !prelude => {
+                (&kv.0, Ty::Bool)
+            }
+            (Some(Ty::Array(e)), "include?") if prelude => (&**e, Ty::Bool),
+            _ => return Ok(None),
+        };
+        let read = arg.as_local_variable_read_node().is_some()
+            || arg.as_instance_variable_read_node().is_some()
+            || arg.as_call_node().is_some();
+        if !read || !matches!(want, Ty::Int | Ty::String | Ty::Symbol | Ty::Symbols(_)) {
+            return Ok(None);
+        }
+        // Not `?`: the caller must not check the failed argument again.
+        let got = self.expr(arg, true).ok_or(())?;
+        let id = NodeId::of(arg);
+        let fits = |t: &Ty| self.env.fits(t, want);
+        // Not a miss for `Integer` in `include?`: `1.0 == 1` is true.
+        let float_eq = prelude
+            && matches!(want, Ty::Int)
+            && matches!(&got, Ty::Union(m) if m.contains(&Ty::Float));
+        let hit = match &got {
+            Ty::Union(m) => !float_eq && m.iter().any(fits) && !fits(&got),
+            _ => false,
+        };
+        let miss = hit.then(|| ArgMiss {
+            index: usize::from(prelude),
+            wide: got.clone(),
+            test: IsA {
+                ty: want.clone(),
+                always: false,
+                // Not a nil test: an `S | String` word may be either.
+                class: match want {
+                    Ty::String => {
+                        Some((pleon_abi::CLASS_STRING, pleon_abi::CLASS_STRING + 1, false))
+                    }
+                    Ty::Int => None,
+                    _ => Some((pleon_abi::CLASS_SYMBOL, pleon_abi::CLASS_SYMBOL + 1, false)),
+                },
+            },
+            miss,
+        });
+        let narrow = match hit {
+            true => want.clone(),
+            false => got.clone(),
+        };
+        // Not recorded twice: the call checks it again and finds the preset.
+        self.checked.table.node_types.remove(&id);
+        self.preset.insert(id, narrow);
+        Ok(Some((id, got, miss)))
+    }
+
+    fn arg_miss_done(&mut self, node: &Node<'_>, guard: Option<(NodeId, Ty, Option<ArgMiss>)>) {
+        let Some((id, got, miss)) = guard else { return };
+        self.preset.remove(&id);
+        let table = &mut self.checked.table;
+        table.node_types.insert(id, got);
+        let Some(miss) = miss else { return };
+        let table = &mut self.checked.table;
+        table.coercions.remove(&id);
+        record(&mut table.arg_misses, node, miss);
     }
 
     fn call_on(
@@ -9621,6 +9784,28 @@ impl<'a, 'u> Checker<'a, 'u> {
             return Some(ty);
         }
         let target = literal_want(arg, want);
+        // Not checked again: the source is read once, so the copy's recorded
+        // type and signature are widened in place.
+        if let (Ty::Array(e), Ty::Array(_), Some(a)) = (&got, target, arg.as_array_node())
+            && a.elements()
+                .iter()
+                .next()
+                .is_some_and(|e| e.as_splat_node().is_some())
+        {
+            let wide = Ty::Array(Box::new(self.splat_widen((**e).clone(), Some(target))));
+            if wide != got {
+                let id = NodeId::of(arg);
+                self.checked.table.node_types.insert(id, wide.clone());
+                if let Some(r) = self.checked.table.calls.get_mut(&id) {
+                    let ret = wide.clone();
+                    r.sig = Arc::new(FnSig {
+                        params: vec![],
+                        ret,
+                    });
+                }
+            }
+            return Some(wide);
+        }
         let fits = match (&got, target) {
             (Ty::Array(_), Ty::Tuple(ts)) => {
                 (arg.as_array_node()).is_some_and(|a| a.elements().len() == ts.len())
@@ -9739,12 +9924,22 @@ impl<'a, 'u> Checker<'a, 'u> {
 
     // Not a general splat: `[*a]` alone copies an Array or a Range, which
     // is all the element types allow without a union.
-    fn splat_copy(&mut self, node: &Node<'_>, splat: &ruby_prism::SplatNode<'_>) -> Option<Ty> {
+    fn splat_copy(
+        &mut self,
+        node: &Node<'_>,
+        splat: &ruby_prism::SplatNode<'_>,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
         let source = splat.expression().expect("validated splat operand");
         let ty = self.expr(&source, true)?;
+        let lone = match &ty {
+            Ty::Union(m) => self.splat_union(m),
+            _ => None,
+        };
         let method = match &ty {
             Ty::Array(_) => MethodId::ARRAY_DUP,
             Ty::Range(_) => MethodId::RANGE_TO_A,
+            Ty::Union(_) if lone.is_some() => MethodId::ARRAY_DUP,
             t => {
                 let on = self.env.ruby_name(t);
                 return self.error(
@@ -9753,9 +9948,16 @@ impl<'a, 'u> Checker<'a, 'u> {
                 );
             }
         };
-        let ret = match &ty {
-            Ty::Range(e) => Ty::Array(e.clone()),
-            t => t.clone(),
+        // Not a copy of the same type only: a fresh Array may take the wider
+        // union wanted, whose words its elements already are.
+        let ret = match (&ty, lone) {
+            (_, Some(elem)) => {
+                self.checked.table.splat_unions.insert(NodeId::of(node));
+                Ty::Array(Box::new(self.splat_widen(elem, want)))
+            }
+            (Ty::Array(e), _) => Ty::Array(Box::new(self.splat_widen((**e).clone(), want))),
+            (Ty::Range(e), _) => Ty::Array(e.clone()),
+            (t, _) => t.clone(),
         };
         let resolution = Resolution {
             method,
@@ -9770,6 +9972,36 @@ impl<'a, 'u> Checker<'a, 'u> {
         Some(ret)
     }
 
+    fn splat_widen(&self, elem: Ty, want: Option<&Ty>) -> Ty {
+        match want {
+            Some(Ty::Array(w))
+                if matches!((&elem, &**w), (Ty::Union(_), Ty::Union(_)))
+                    && elem.value_repr() == Some(crate::types::Repr::Tagged)
+                    && w.value_repr() == Some(crate::types::Repr::Tagged)
+                    && self.env.fits(&elem, w) =>
+            {
+                (**w).clone()
+            }
+            _ => elem,
+        }
+    }
+
+    // Not a plain copy for `Array[E] | S`: any other value becomes the one
+    // element, so each other member must fit E.
+    fn splat_union(&self, m: &[Ty]) -> Option<Ty> {
+        let mut arrays = m.iter().filter_map(|t| match t {
+            Ty::Array(e) => Some(&**e),
+            _ => None,
+        });
+        let elem = arrays.next()?;
+        let lone = |t: &Ty| {
+            matches!(t, Ty::Array(_))
+                || !matches!(t, Ty::Range(_) | Ty::Tuple(_) | Ty::Hash(_) | Ty::Nil)
+                    && self.env.fits(t, elem)
+        };
+        (arrays.next().is_none() && m.iter().all(lone)).then(|| elem.clone())
+    }
+
     fn array(
         &mut self,
         node: &Node<'_>,
@@ -9778,7 +10010,7 @@ impl<'a, 'u> Checker<'a, 'u> {
     ) -> Option<Ty> {
         let elements: SmallVec<[Node<'_>; 4]> = array.elements().iter().collect();
         if let Some(splat) = elements.first().and_then(|e| e.as_splat_node()) {
-            return self.splat_copy(node, &splat);
+            return self.splat_copy(node, &splat, want);
         }
         if let Some(Ty::Tuple(_)) = want {
             return self.tuple_of(node, &elements, want);
@@ -10088,7 +10320,21 @@ impl<'a, 'u> Checker<'a, 'u> {
                 (self.list_src(&targets, &list)?, Ty::Nil)
             }
             None => {
-                let ty = self.expr(&value, true)?;
+                // Not `T?` when no target takes nil: the read raises like
+                // `fetch`, as the stores could not take nil.
+                if value
+                    .as_call_node()
+                    .is_some_and(|c| c.name().as_slice() == b"[]")
+                    && targets.rest.is_none()
+                    && (targets.lefts.iter().chain(&targets.rights)).count() > 0
+                    && (targets.lefts.iter().chain(&targets.rights))
+                        .all(|t| self.target_want(t).is_some_and(|w| !w.has_nil()))
+                {
+                    self.fetch_read = Some(NodeId::of(&value));
+                }
+                let ty = self.expr(&value, true);
+                self.fetch_read = None;
+                let ty = ty?;
                 (Src::Val(ty.clone()), ty)
             }
         };
@@ -10178,6 +10424,17 @@ impl<'a, 'u> Checker<'a, 'u> {
                     targets,
                     Src::List(ts.iter().cloned().map(Src::Val).collect()),
                 );
+            }
+            // Not one nil: `a, b = nil` gives each target nil.
+            Src::Val(ty) if nilable_tuple(&ty).is_some() => {
+                let ts = nilable_tuple(&ty).expect("matched");
+                // Not allowed with a rest: nil gives `[]`, not nils.
+                if let Some((splat, Some(_))) = &targets.rest {
+                    let msg = "a rest cannot take a nilable tuple yet";
+                    return self.error(splat, msg);
+                }
+                let items = (ts.iter()).map(|t| Src::Val(Ty::union([t.clone(), Ty::Nil])));
+                return self.destructure(targets, Src::List(items.collect()));
             }
             Src::Val(ty) => match array_parts(&ty) {
                 Some(elem) => {
@@ -10969,9 +11226,9 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
-    // Not truthiness on any value: besides bool, only a type holding nil may
-    // be tested, since an Integer or String is always true. `strict` admits
-    // bool only, where the value is used.
+    // Not truthiness on any value: besides bool, only a type holding nil or
+    // false may be tested, since an Integer or String is always true.
+    // `strict` admits bool only, where the value is used.
     fn condition(&mut self, node: &Node<'_>, strict: bool) -> Option<Split> {
         if let Some(inner) = node.as_parentheses_node().and_then(|p| front::inner(&p)) {
             return self.condition(&inner, strict);
@@ -10992,7 +11249,8 @@ impl<'a, 'u> Checker<'a, 'u> {
         };
         // Not in a value: `&&` and `||` give bool there, which `defined?` is not.
         let known = !strict && node.as_defined_node().is_some();
-        if ty != Ty::Bool && !known && (strict || !ty.has_nil()) {
+        let falsy = ty.has_nil() || matches!(&ty, Ty::Union(m) if m.contains(&Ty::Bool));
+        if ty != Ty::Bool && !known && (strict || !falsy) {
             let msg = format!("condition must be bool, got {}", self.env.ruby_name(&ty));
             return self.error(node, msg);
         }
@@ -11234,6 +11492,36 @@ impl<'a, 'u> Checker<'a, 'u> {
             self.forget_ivar_narrows();
         }
         record(&mut self.checked.table.calls, node, resolution);
+    }
+
+    // Not only bool on the right: `a && b` is false or `b`, as Ruby gives it.
+    fn and_value(
+        &mut self,
+        node: &Node<'_>,
+        and: &ruby_prism::AndNode<'_>,
+        used: bool,
+        want: Option<&Ty>,
+    ) -> Option<Ty> {
+        let (left, right) = (&and.left(), &and.right());
+        let lt = self.expr(left, true)?;
+        if lt != Ty::Bool {
+            let msg = format!("condition must be bool, got {}", self.env.ruby_name(&lt));
+            return self.error(left, msg);
+        }
+        let facts = self.facts(left);
+        let lasts = [Some(and.right()), None];
+        let ty = self.branches_by(
+            node,
+            true,
+            want,
+            (facts, lasts),
+            |cx| cx.expr_as(right, true, want),
+            |_| Some(Ty::Bool),
+        )?;
+        if ty != Ty::Bool {
+            record(&mut self.checked.table.and_values, node, ty.clone());
+        }
+        Some(if used { ty } else { Ty::Nil })
     }
 
     // Not kept past user code: a method it runs may assign the ivar, so
@@ -13641,6 +13929,16 @@ fn unrecord_literal(table: &mut TypeTable, node: &Node<'_>) {
     }
 }
 
+pub fn nilable_tuple(ty: &Ty) -> Option<&[Ty]> {
+    match ty {
+        Ty::Union(m) if m.len() == 2 && m.contains(&Ty::Nil) => m.iter().find_map(|t| match t {
+            Ty::Tuple(ts) => Some(&ts[..]),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
 fn needs_want(node: &Node<'_>) -> bool {
     is_empty_array(node)
         || node.as_lambda_node().is_some()
@@ -15117,11 +15415,11 @@ const DROPS_BLOCK_VALUE: &[&str] = &[
 ];
 
 impl FrozenReads<'_, '_> {
-    // Not a Tuple's own: it is immutable, but what it holds is not.
+    // Not a Tuple immutable: `[]=` writes its slots.
     fn mutable(ty: &Ty) -> bool {
         match ty {
-            Ty::Array(_) | Ty::Hash(_) | Ty::Untyped | Ty::Var(_) => true,
-            Ty::Tuple(ts) | Ty::Union(ts) => ts.iter().any(Self::mutable),
+            Ty::Array(_) | Ty::Hash(_) | Ty::Tuple(_) | Ty::Untyped | Ty::Var(_) => true,
+            Ty::Union(ts) => ts.iter().any(Self::mutable),
             _ => false,
         }
     }
@@ -15131,7 +15429,7 @@ impl FrozenReads<'_, '_> {
             Ty::Array(e) => Self::mutable(e),
             Ty::Hash(kv) => Self::mutable(&kv.0) || Self::mutable(&kv.1),
             Ty::Union(ts) => ts.iter().any(Self::elements_mutable),
-            Ty::Tuple(_) => Self::mutable(ty),
+            Ty::Tuple(ts) => ts.iter().any(Self::mutable),
             _ => false,
         }
     }

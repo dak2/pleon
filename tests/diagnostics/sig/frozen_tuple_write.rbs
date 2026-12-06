@@ -1,0 +1,4 @@
+class FrozenTuple
+  PAIR: [Integer, Symbol]
+  def run: () -> void
+end

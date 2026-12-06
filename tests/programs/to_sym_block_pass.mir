@@ -90,31 +90,56 @@ b16(v38: Ptr):
   v52 = const 3
   v53 = retag v52 fixnum
   v54 = const 1
-  v55 = array.fetch v9, v54 at s1
-  v56 = is.hole v55
-  br v56, b17, b18
+  v55 = array.len v9
+  v56 = const 0
+  v57 = icmp.slt v54, v56
+  jump b18
 b17:
-  v57 = const s1
-  call.runtime hole_error(v54, v57)
-  unreachable
+  v58 = iadd.nsw v54, v55
+  jump b19(v58)
 b18:
-  v58 = call.runtime hash_find_obj(v41, v55)
-  v59 = const 0
-  v60 = icmp.sge v58, v59
-  br v60, b19, b20
-b19:
-  v61 = hash.entry v41, v58
-  v62 = entry.value v61
-  jump b21(v62)
+  jump b19(v54)
+b19(v59: I64):
+  v60 = icmp.ult v59, v55
+  br v60, b20, b21
 b20:
+  v61 = array.get v9, v59
+  v62 = is.hole v61
+  br v62, b22, b23
+b21:
+  v64 = const nil
+  jump b24(v64)
+b22:
   v63 = const nil
-  jump b21(v63)
-b21(v64: Tagged):
-  v65 = call.runtime inspect_tagged(v64)
-  call.runtime puts_str(v65)
-  v66 = call.runtime inspect_obj(v9)
-  call.runtime puts_str(v66)
+  jump b24(v63)
+b23:
+  jump b24(v61)
+b24(v65: Ptr):
+  v66 = is.class v65, 4
+  br v66, b25, b26
+b25:
+  v69 = call.runtime hash_find_obj(v41, v65)
+  v70 = const 0
+  v71 = icmp.sge v69, v70
+  br v71, b27, b28
+b26:
+  v67 = const nil
+  v68 = const nil
+  jump b30(v68)
+b27:
+  v72 = hash.entry v41, v69
+  v73 = entry.value v72
+  jump b29(v73)
+b28:
+  v74 = const nil
+  jump b29(v74)
+b29(v75: Tagged):
+  jump b30(v75)
+b30(v76: Tagged):
+  v77 = call.runtime inspect_tagged(v76)
+  call.runtime puts_str(v77)
+  v78 = call.runtime inspect_obj(v9)
+  call.runtime puts_str(v78)
   ret
 s0: tests/programs/to_sym_block_pass.rb:1 Array#map < tests/programs/to_sym_block_pass.rb:1 <main>
-s1: tests/programs/to_sym_block_pass.rb:4 Array#[] < tests/programs/to_sym_block_pass.rb:4 <main>
 }

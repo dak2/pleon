@@ -1,0 +1,4 @@
+class WideKey
+  MODES: Hash[Symbol, Array[Symbol?]]
+  def self.look: (Symbol | Integer | nil) -> void
+end

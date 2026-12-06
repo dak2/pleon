@@ -295,9 +295,9 @@ b53(v185: F64):
   v191 = const 9
   v192 = const shape [5, 5, 6]
   v193 = call.runtime alloc(v190, v191, v192)
-  ivar.set v193, 16, v187
-  ivar.set v193, 24, v188
-  ivar.set v193, 32, v189
+  tuple.set v193, 16, v187
+  tuple.set v193, 24, v188
+  tuple.set v193, 32, v189
   v194 = call.runtime inspect_obj(v193)
   call.runtime puts_str(v194)
   v195 = const 1e300

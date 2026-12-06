@@ -151,7 +151,7 @@ b9(v92: Tagged):
   v103 = const 9
   v104 = const shape [5]
   v105 = call.runtime alloc(v102, v103, v104)
-  ivar.set v105, 16, v101
+  tuple.set v105, 16, v101
   v106 = call.runtime inspect_obj(v105)
   call.runtime puts_str(v106)
   jump b10
@@ -961,8 +961,8 @@ b155(v575: Tagged):
   v584 = const 9
   v585 = const shape [5, 2]
   v586 = call.runtime alloc(v583, v584, v585)
-  ivar.set v586, 16, v581
-  ivar.set v586, 24, v582
+  tuple.set v586, 16, v581
+  tuple.set v586, 24, v582
   v587 = box.ptr v586
   v588 = const 11
   v589 = retag v588 fixnum
@@ -1001,14 +1001,14 @@ b160:
   br v600, b161, b162
 b161:
   v601 = unbox.ptr v597
-  v602 = ivar.get v601, 16
-  v603 = ivar.get v601, 24
+  v602 = tuple.get v601, 16
+  v603 = tuple.get v601, 24
   v604 = tuple (v602, v603)
   v605 = v604.0
   v606 = v604.1
   v607 = unbox.ptr v597
-  v608 = ivar.get v607, 16
-  v609 = ivar.get v607, 24
+  v608 = tuple.get v607, 16
+  v609 = tuple.get v607, 24
   v610 = tuple (v608, v609)
   v611 = v610.0
   v612 = v610.1
@@ -1236,8 +1236,8 @@ b208:
   v731 = const 9
   v732 = const shape [5, 2]
   v733 = call.runtime alloc(v730, v731, v732)
-  ivar.set v733, 16, v728
-  ivar.set v733, 24, v729
+  tuple.set v733, 16, v728
+  tuple.set v733, 24, v729
   v734 = box.ptr v733
   v735 = const 11
   v736 = retag v735 fixnum

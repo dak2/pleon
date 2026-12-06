@@ -1,0 +1,6 @@
+class OpWriteNil
+  @w: Integer?
+  def initialize: () -> void
+  def set: (Integer) -> void
+  def bump: (Integer) -> void
+end

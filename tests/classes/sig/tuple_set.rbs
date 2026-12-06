@@ -1,0 +1,8 @@
+class Sprites
+  @buffer: Array[[bool, bool, Integer]]
+  @map: Array[[bool, bool, Integer]?]
+  @entries: Array[[Integer, Array[Integer], Integer]]
+  def initialize: () -> void
+  def draw: (Integer x, Integer color) -> void
+  def run: () -> void
+end
