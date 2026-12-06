@@ -1298,7 +1298,8 @@ pub enum Inst {
         dst: Value,
         kinds: Arc<[u32]>,
     },
-    // Not a heap object: a tuple value is its elements, one register each.
+    // Not a heap object unless boxed: a tuple value is otherwise its
+    // elements, one register each.
     TupleMake {
         dst: Value,
         vals: Args,
@@ -1482,6 +1483,17 @@ pub enum Inst {
         offset: u32,
     },
     IvarSet {
+        obj: Value,
+        offset: u32,
+        val: Value,
+    },
+    // Not `IvarGet`: a tuple slot at +16 would alias every class's first ivar.
+    TupleSlotGet {
+        dst: Value,
+        obj: Value,
+        offset: u32,
+    },
+    TupleSlotSet {
         obj: Value,
         offset: u32,
         val: Value,
@@ -1766,6 +1778,7 @@ macro_rules! operands {
             | Inst::Unbox { val: a, .. }
             | Inst::Test { val: a, .. }
             | Inst::IvarGet { obj: a, .. }
+            | Inst::TupleSlotGet { obj: a, .. }
             | Inst::ClosureGet { obj: a, .. }
             | Inst::ArrayLen { arr: a, .. }
             | Inst::ArrayData { arr: a, .. }
@@ -1776,7 +1789,9 @@ macro_rules! operands {
             | Inst::IToF { a, .. }
             | Inst::GvarSet { val: a, .. }
             | Inst::FToI { a, .. } => $f(a),
-            Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
+            Inst::IvarSet { obj, val, .. }
+            | Inst::TupleSlotSet { obj, val, .. }
+            | Inst::ClosureSet { obj, val, .. } => {
                 $f(obj);
                 $f(val);
             }
@@ -1964,6 +1979,8 @@ impl Inst {
                 | Inst::FToI { .. }
                 | Inst::IvarGet { .. }
                 | Inst::IvarSet { .. }
+                | Inst::TupleSlotGet { .. }
+                | Inst::TupleSlotSet { .. }
                 | Inst::ClosureGet { .. }
                 | Inst::ClosureSet { .. }
                 | Inst::ArrayLen { .. }
@@ -2046,6 +2063,7 @@ impl Inst {
             | Inst::IToF { dst, .. }
             | Inst::FToI { dst, .. }
             | Inst::IvarGet { dst, .. }
+            | Inst::TupleSlotGet { dst, .. }
             | Inst::ClosureGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
@@ -2062,6 +2080,7 @@ impl Inst {
             | Inst::CallIndirect { dst, .. }
             | Inst::CallRuntime { dst, .. } => *dst,
             Inst::IvarSet { .. }
+            | Inst::TupleSlotSet { .. }
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
@@ -2148,6 +2167,7 @@ impl Inst {
             | Inst::IToF { dst, .. }
             | Inst::FToI { dst, .. }
             | Inst::IvarGet { dst, .. }
+            | Inst::TupleSlotGet { dst, .. }
             | Inst::ClosureGet { dst, .. }
             | Inst::ArrayFetch { dst, .. }
             | Inst::ArrayGet { dst, .. }
@@ -2164,6 +2184,7 @@ impl Inst {
             | Inst::CallIndirect { dst, .. }
             | Inst::CallRuntime { dst, .. } => dst.as_mut(),
             Inst::IvarSet { .. }
+            | Inst::TupleSlotSet { .. }
             | Inst::ClosureSet { .. }
             | Inst::ArrayPush { .. }
             | Inst::ArraySet { .. }
@@ -2757,13 +2778,17 @@ impl Function {
                 self.operand(*a, Repr::F64)?;
                 self.operand(*dst, Repr::I64)
             }
-            Inst::IvarSet { obj, val, .. } | Inst::ClosureSet { obj, val, .. } => {
+            Inst::IvarSet { obj, val, .. }
+            | Inst::TupleSlotSet { obj, val, .. }
+            | Inst::ClosureSet { obj, val, .. } => {
                 if let Repr::Tuple(_) = self.known(*val)? {
                     return Err(format!("{val} is a tuple value, which no slot holds"));
                 }
                 self.operand(*obj, Repr::Ptr)
             }
-            Inst::IvarGet { dst, obj, .. } | Inst::ClosureGet { dst, obj, .. } => {
+            Inst::IvarGet { dst, obj, .. }
+            | Inst::TupleSlotGet { dst, obj, .. }
+            | Inst::ClosureGet { dst, obj, .. } => {
                 if let Repr::Tuple(_) = self.known(*dst)? {
                     return Err(format!("{dst} is a tuple value, which no slot holds"));
                 }
@@ -4698,6 +4723,10 @@ impl fmt::Display for Inst {
             Inst::FToI { a, .. } => write!(f, "ftoi {a}"),
             Inst::IvarGet { obj, offset, .. } => write!(f, "ivar.get {obj}, {offset}"),
             Inst::IvarSet { obj, offset, val } => write!(f, "ivar.set {obj}, {offset}, {val}"),
+            Inst::TupleSlotGet { obj, offset, .. } => write!(f, "tuple.get {obj}, {offset}"),
+            Inst::TupleSlotSet { obj, offset, val } => {
+                write!(f, "tuple.set {obj}, {offset}, {val}")
+            }
             Inst::ClosureGet { obj, offset, .. } => write!(f, "closure.get {obj}, {offset}"),
             Inst::ClosureSet { obj, offset, val } => {
                 write!(f, "closure.set {obj}, {offset}, {val}")
@@ -4896,6 +4925,7 @@ pub fn lower_unit(
     method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
     let shared = &checked.shared;
+    let _boxed = crate::types::BoxedTuples::set(&shared.boxed_tuples);
     let src = Src {
         file: Arc::clone(&origin.file),
         source: unit.source(),
@@ -8072,7 +8102,15 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.index_operator_write(node, &w);
         }
         if let Some(w) = node.as_instance_variable_operator_write_node() {
-            let recv = self.ivar_get(node).expect("checked Integer ivar");
+            let table = self.table;
+            let recv = match table.op_write_nils.get(&NodeId::of(node)) {
+                Some((wide, nil)) => {
+                    let v = self.ivar_get_as(node, wide);
+                    self.nil_checked(v, wide, &check::without_nil(wide), nil)
+                }
+                None => self.ivar_get(node),
+            }
+            .expect("checked Integer ivar");
             let arg = self.expr(&w.value());
             let v = self.call_resolved(node, smallvec![recv], &[arg]);
             let table = self.table;
@@ -8142,6 +8180,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             && let Some((wide, joined)) = self.table.or_values.get(&NodeId::of(node))
         {
             return self.or_value(&n, wide, joined);
+        }
+        if let Some(n) = node.as_and_node()
+            && let Some(joined) = self.table.and_values.get(&NodeId::of(node))
+        {
+            return self.and_value(&n, joined);
         }
         if node.as_and_node().is_some() || node.as_or_node().is_some() {
             return Some(self.cond(node));
@@ -8496,6 +8539,36 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn call_resolved_in(
+        &mut self,
+        node: &Node<'pr>,
+        res: &'a Resolution,
+        operands: Args,
+        vals: &[Option<Value>],
+    ) -> Option<Value> {
+        let Some(m) = self.table.arg_misses.get(&NodeId::of(node)) else {
+            return self.call_resolved_core(node, res, operands, vals);
+        };
+        let ty = self.ty(node);
+        let arg = vals[m.index];
+        let hit = self.type_test(&m.wide, arg, &m.test);
+        let (t, e) = self.split(hit);
+        let before = self.vars.clone();
+        self.cur = e;
+        let v = match m.miss {
+            Ty::Nil => self.value(Repr::Ptr, |dst| Inst::ConstNil { dst }),
+            _ => self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false }),
+        };
+        let v = self.coerce(Some(v), &m.miss, ty);
+        let missed = self.arm(v, before);
+        self.cur = t;
+        let mut vals: SmallVec<[Option<Value>; 4]> = vals.iter().copied().collect();
+        vals[m.index] = self.unbox(arg, &m.wide, &m.test.ty);
+        let v = self.call_resolved_core(node, res, operands, &vals);
+        let found = self.arm(v, Vec::new());
+        self.join([missed, found], ty.value_repr())
+    }
+
+    fn call_resolved_core(
         &mut self,
         node: &Node<'pr>,
         res: &'a Resolution,
@@ -10304,6 +10377,57 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         })
     }
 
+    // Not a `to_a` call: no member but the Array answers it.
+    fn splat_union(&mut self, node: &Node<'pr>, source: &Node<'pr>, val: Value) -> Value {
+        let wide = self.used_ty(source).clone();
+        let Ty::Array(elem) = self.ty(node) else {
+            unreachable!("checked Array copy")
+        };
+        let Ty::Union(m) = &wide else {
+            unreachable!("checked union splat")
+        };
+        let (arrays, rest): (Vec<Ty>, Vec<Ty>) =
+            m.iter().cloned().partition(|t| matches!(t, Ty::Array(_)));
+        let array_ty = arrays.into_iter().next().expect("checked Array member");
+        let array = (pleon_abi::CLASS_ARRAY, pleon_abi::CLASS_ARRAY + 1, false);
+        let test = check::IsA {
+            ty: array_ty.clone(),
+            always: false,
+            class: Some(array),
+        };
+        let is_array = self.type_test(&wide, Some(val), &test);
+        let (t, e) = self.split(is_array);
+        let before = self.vars.clone();
+        self.cur = t;
+        let arr = self.unbox(Some(val), &wide, &array_ty).expect("an Array");
+        let copied = self.array_copy(node, arr);
+        let copied = self.arm(Some(copied), before);
+        self.cur = e;
+        let other = Ty::union(rest);
+        let v = self.unbox(Some(val), &wide, &other);
+        let v = self.coerce(v, &other, elem).expect("checked element");
+        let word = self.slot_word(v, elem);
+        let kind = elem.array_elem_kind().expect("checked storable");
+        let one = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 1 });
+        let kind = self.value(Repr::I64, |dst| Inst::ConstInt {
+            dst,
+            val: i64::from(kind),
+        });
+        let arr = self.value(Repr::Ptr, |dst| Inst::CallRuntime {
+            dst: Some(dst),
+            func: RuntimeFn::ArrayNew,
+            args: smallvec![one, kind],
+        });
+        self.push(Inst::ArrayInit {
+            arr,
+            index: 0,
+            val: word,
+        });
+        let made = self.arm(Some(arr), Vec::new());
+        self.join([copied, made], Some(Repr::Ptr))
+            .expect("an Array")
+    }
+
     fn array(&mut self, node: &Node<'pr>, array: &ruby_prism::ArrayNode<'pr>) -> Value {
         if let Some(splat) = array
             .elements()
@@ -10317,6 +10441,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 return self.range_call(MethodId::RANGE_TO_A, parts, &[]);
             }
             let arr = self.expr(&source).expect("checked Array");
+            if self.table.splat_unions.contains(&NodeId::of(node)) {
+                return self.splat_union(node, &source, arr);
+            }
             return self.array_copy(node, arr);
         }
         let elem = match self.ty(node) {
@@ -10470,9 +10597,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         None
     }
 
-    // Not a heap object: a tuple value is its elements, one register each.
+    // Not a heap object unless boxed: a tuple value is otherwise its
+    // elements, one register each.
     fn tuple_new(&mut self, ty: &Ty, vals: &[Value]) -> Value {
         let repr = ty.value_repr().expect("a tuple has a value");
+        if repr == Repr::Ptr {
+            return self.tuple_box(ty, vals.iter().map(|&v| Some(v)).collect());
+        }
         self.value(repr, |dst| Inst::TupleMake {
             dst,
             vals: vals.iter().copied().collect(),
@@ -10486,17 +10617,27 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         if let Some(&obj) = self.boxes.get(&t) {
             return obj;
         }
+        if self.f.repr(t) == Repr::Ptr {
+            return t;
+        }
+        let Ty::Tuple(ts) = ty else {
+            unreachable!("a tuple type")
+        };
+        let vals = (ts.iter().enumerate())
+            .map(|(i, e)| self.tuple_get(t, i, e))
+            .collect();
+        self.tuple_box(ty, vals)
+    }
+
+    fn tuple_box(&mut self, ty: &Ty, vals: SmallVec<[Option<Value>; 4]>) -> Value {
         let Ty::Tuple(ts) = ty else {
             unreachable!("a tuple type")
         };
         let kinds: Arc<[u32]> = (ts.iter())
             .map(|t| t.array_elem_kind().expect("checked storable"))
             .collect();
-        let parts: SmallVec<[Value; 4]> = (ts.iter().enumerate())
-            .map(|(i, e)| {
-                let x = self.tuple_get(t, i, e).expect("checked storable");
-                self.slot_word(x, e)
-            })
+        let parts: SmallVec<[Value; 4]> = (ts.iter().zip(vals))
+            .map(|(e, x)| self.slot_word(x.expect("checked storable"), e))
             .collect();
         let size = self.value(Repr::I64, |dst| Inst::ConstInt {
             dst,
@@ -10514,7 +10655,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         });
         for (i, val) in parts.into_iter().enumerate() {
             let offset = tuple_offset(i);
-            self.push(Inst::IvarSet { obj, offset, val });
+            self.push(Inst::TupleSlotSet { obj, offset, val });
         }
         obj
     }
@@ -10523,10 +10664,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let Ty::Tuple(ts) = ty else {
             unreachable!("a tuple type")
         };
+        if ty.value_repr() == Some(Repr::Ptr) {
+            return obj;
+        }
         let vals: SmallVec<[Value; 4]> = (ts.iter().enumerate())
             .map(|(i, e)| {
                 let offset = tuple_offset(i);
-                let x = self.value(e.repr(), |dst| Inst::IvarGet { dst, obj, offset });
+                let x = self.value(e.repr(), |dst| Inst::TupleSlotGet { dst, obj, offset });
                 self.slot_read(x, e)
             })
             .collect();
@@ -10607,6 +10751,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
 
     fn tuple_get(&mut self, tuple: Value, i: usize, ty: &Ty) -> Option<Value> {
         let repr = ty.value_repr()?;
+        if self.f.repr(tuple) == Repr::Ptr {
+            let (obj, offset) = (tuple, tuple_offset(i));
+            let x = self.value(ty.repr(), |dst| Inst::TupleSlotGet { dst, obj, offset });
+            return Some(self.slot_read(x, ty));
+        }
         Some(self.value(repr, |dst| Inst::TupleGet {
             dst,
             tuple,
@@ -11392,6 +11541,18 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::TUPLE_AT => {
                 let at = table.tuple_slots[&NodeId::of(node)] as usize;
                 return self.tuple_get(operands[0], at, self.ty(node));
+            }
+            MethodId::TUPLE_SET => {
+                let at = table.tuple_slots[&NodeId::of(node)] as usize;
+                let (obj, val) = (operands[0], operands[2]);
+                let word = self.slot_word(val, self.ty(node));
+                let offset = tuple_offset(at);
+                self.push(Inst::TupleSlotSet {
+                    obj,
+                    offset,
+                    val: word,
+                });
+                return Some(val);
             }
             MethodId::TUPLE_SIZE => {
                 let recv = call_receiver(node);
@@ -14650,6 +14811,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         Rhs::List(items)
     }
 
+    // Not a load from nil: `a, b = t` with t nil gives each target nil.
+    fn nil_or_slot(&mut self, t: Value, i: usize, elem: &Ty, opt: &Ty) -> Option<Value> {
+        let missing = self.value(Repr::I8, |dst| Inst::IsNil { dst, val: t });
+        let (none, some) = self.split(missing);
+        let before = self.vars.clone();
+        self.cur = none;
+        let nil = self.coerce(None, &Ty::Nil, opt);
+        let none = self.arm(nil, before);
+        self.cur = some;
+        let before = self.vars.clone();
+        let x = self.tuple_get(t, i, elem);
+        let x = self.coerce(x, elem, opt);
+        let some = self.arm(x, before);
+        self.join([none, some], opt.value_repr())
+    }
+
     fn destructure(&mut self, targets: &front::Targets<'pr>, src: Rhs<'a>, places: &Places) {
         let (l, r) = (targets.lefts.len(), targets.rights.len());
         let mut lefts: SmallVec<[Option<Rhs<'a>>; 4]> = smallvec![None; l];
@@ -14663,6 +14840,17 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let parts = self.tuple_parts(t, ts);
                 let items = (parts.into_iter().zip(ts.iter()))
                     .map(|(v, e)| Rhs::Val(v, Cow::Owned(e.clone())))
+                    .collect();
+                return self.destructure(targets, Rhs::List(items), places);
+            }
+            Rhs::Val(Some(t), ty) if check::nilable_tuple(&ty).is_some() => {
+                let ts = check::nilable_tuple(&ty).expect("matched");
+                let items = (ts.iter().enumerate())
+                    .map(|(i, e)| {
+                        let opt = Ty::union([e.clone(), Ty::Nil]);
+                        let v = self.nil_or_slot(t, i, e, &opt);
+                        Rhs::Val(v, Cow::Owned(opt))
+                    })
                     .collect();
                 return self.destructure(targets, Rhs::List(items), places);
             }
@@ -15078,6 +15266,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let inner = check::without_nil(wide);
         let v = self.unbox(Some(l), wide, &inner);
         let v = self.coerce(v, &inner, joined);
+        let lhs = self.arm(v, Vec::new());
+        self.join([rhs, lhs], joined.value_repr())
+    }
+
+    fn and_value(&mut self, and: &ruby_prism::AndNode<'pr>, joined: &'a Ty) -> Option<Value> {
+        let l = self.expr(&and.left()).expect("a bool");
+        let (t, e) = self.split(l);
+        let (before, live) = (self.vars.clone(), self.live);
+        self.cur = t;
+        let r = self.expr(&and.right());
+        let rhs = self.arm(r, before);
+        self.cur = e;
+        self.live = live;
+        let no = self.value(Repr::I8, |dst| Inst::ConstBool { dst, val: false });
+        let v = self.coerce(Some(no), &Ty::Bool, joined);
         let lhs = self.arm(v, Vec::new());
         self.join([rhs, lhs], joined.value_repr())
     }

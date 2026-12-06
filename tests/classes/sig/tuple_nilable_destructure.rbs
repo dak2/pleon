@@ -1,0 +1,5 @@
+class NilTuple
+  def self.pick: (bool ok) -> [Integer, Symbol]?
+  def self.go: (bool ok) -> void
+  def self.fetch: (Hash[Integer, [Integer, Integer]] h, Integer k) -> void
+end

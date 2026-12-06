@@ -1456,11 +1456,11 @@ b174:
   v1031 = const 9
   v1032 = const shape [5, 5, 5, 2, 5]
   v1033 = call.runtime alloc(v1030, v1031, v1032)
-  ivar.set v1033, 16, v1025
-  ivar.set v1033, 24, v1026
-  ivar.set v1033, 32, v1027
-  ivar.set v1033, 40, v1028
-  ivar.set v1033, 48, v1029
+  tuple.set v1033, 16, v1025
+  tuple.set v1033, 24, v1026
+  tuple.set v1033, 32, v1027
+  tuple.set v1033, 40, v1028
+  tuple.set v1033, 48, v1029
   v1034 = box.ptr v1033
   v1035 = const s39
   v1036 = call.runtime str_format(v1012, v1034, v1035)
@@ -1569,12 +1569,12 @@ b186:
   v1112 = const 9
   v1113 = const shape [5, 5, 5, 5, 5, 6]
   v1114 = call.runtime alloc(v1111, v1112, v1113)
-  ivar.set v1114, 16, v1105
-  ivar.set v1114, 24, v1106
-  ivar.set v1114, 32, v1107
-  ivar.set v1114, 40, v1108
-  ivar.set v1114, 48, v1109
-  ivar.set v1114, 56, v1110
+  tuple.set v1114, 16, v1105
+  tuple.set v1114, 24, v1106
+  tuple.set v1114, 32, v1107
+  tuple.set v1114, 40, v1108
+  tuple.set v1114, 48, v1109
+  tuple.set v1114, 56, v1110
   v1115 = box.ptr v1114
   v1116 = const s45
   v1117 = call.runtime str_format(v1091, v1115, v1116)

@@ -1,0 +1,4 @@
+class SplatUnion
+  TABLE: Array[Array[Symbol | Integer | nil]]
+  def self.go: (Array[Symbol | Integer] | Symbol | Integer) -> void
+end

@@ -1,2 +1,1 @@
 tests/diagnostics/logical.rb:1:6: error: condition must be bool, got Integer
-tests/diagnostics/logical.rb:1:11: error: condition must be bool, got Integer

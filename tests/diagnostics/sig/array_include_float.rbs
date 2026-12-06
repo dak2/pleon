@@ -1,0 +1,3 @@
+class IncludeFloat
+  def self.go: (Integer | Float v) -> void
+end

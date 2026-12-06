@@ -1,0 +1,6 @@
+class AndRhs
+  @u: Array[Integer] | bool
+  def initialize: () -> void
+  def set: (bool a, Array[Integer] | bool b) -> void
+  def self.go: (bool flag) -> void
+end

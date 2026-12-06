@@ -875,6 +875,11 @@ fn check_once(
     report_last(&diags)?;
     let mut checked = checked;
     let late_ivars = check::late_slots(env, checked.iter().map(|c| &c.shared));
+    // Not per unit: a box is one layout, so every unit that passes a value
+    // of the type must hold it the same way.
+    let boxed_tuples: FxHashSet<types::Ty> = (checked.iter())
+        .flat_map(|c| c.shared.boxed_tuples.iter().cloned())
+        .collect();
     let fixnum_ivars = timing::stage("ivars", || {
         let units: Vec<_> = (program.units.iter().map(|s| &s.unit))
             .zip(&checked)
@@ -925,6 +930,7 @@ fn check_once(
             }
             false
         };
+        c.shared.boxed_tuples.clone_from(&boxed_tuples);
         c.shared.late_ivars = (late_ivars.iter())
             .filter(|(class, _)| related(Some(*class)))
             .copied()
@@ -1077,6 +1083,7 @@ fn unit_key(
     source: &Source,
     checked: &check::Checked,
     exported: &FxHashSet<String>,
+    boxed: &[String],
 ) -> cache::Key {
     let mut h = cache::Hasher::new();
     h.bytes(base).u64(index as u64).str(&path_str(&source.rel));
@@ -1117,6 +1124,10 @@ fn unit_key(
     for (c, offset, (lo, hi)) in ivars {
         h.u64(u64::from(c)).u64(u64::from(offset));
         h.u64(lo as u64).u64(hi as u64);
+    }
+    h.u64(boxed.len() as u64);
+    for t in boxed {
+        h.str(t);
     }
     let mut late: Vec<_> = (checked.shared.late_ivars.iter())
         .map(|&(c, offset)| (c.0, offset))
@@ -1417,11 +1428,22 @@ fn build_stages(target: Target, output: &Path, opt: OptLevel, notes: bool) -> Re
             .bytes(&vtables_hash(&shared.vtables));
         h.finish()
     };
+    // Not per unit: every unit shares one boxed set.
+    let mut boxed: Vec<String> = (analysis.checked.first())
+        .map(|c| {
+            c.shared
+                .boxed_tuples
+                .iter()
+                .map(|t| format!("{t:?}"))
+                .collect()
+        })
+        .unwrap_or_default();
+    boxed.sort_unstable();
     let mut todo = Vec::new();
     let mut init_empty = vec![false; program.units.len()];
     for (i, (s, c)) in program.units.iter().zip(&analysis.checked).enumerate() {
         let exported = key_exports(c, &analysis.program.exported);
-        let key = unit_key(&base, i, s, c, &exported);
+        let key = unit_key(&base, i, s, c, &exported, &boxed);
         match cache::lookup(&objects[i], &key) {
             Some(empty) => init_empty[i] = empty,
             None => todo.push((i, key, exported)),

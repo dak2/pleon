@@ -817,8 +817,8 @@ b134:
   v599 = const 9
   v600 = const shape [5, 2]
   v601 = call.runtime alloc(v598, v599, v600)
-  ivar.set v601, 16, v596
-  ivar.set v601, 24, v597
+  tuple.set v601, 16, v596
+  tuple.set v601, 24, v597
   v602 = call.runtime hash_find_obj(v533, v601)
   v603 = const 0
   v604 = icmp.sge v602, v603
@@ -834,8 +834,8 @@ b136:
   v560 = const 9
   v561 = const shape [5, 2]
   v562 = call.runtime alloc(v559, v560, v561)
-  ivar.set v562, 16, v557
-  ivar.set v562, 24, v558
+  tuple.set v562, 16, v557
+  tuple.set v562, 24, v558
   v563 = call.runtime hash_insert_obj(v533, v562)
   v564 = hash.entry v533, v563
   entry.setvalue v564, v538
@@ -888,8 +888,8 @@ b142(v608: Tagged):
   v617 = const 9
   v618 = const shape [5, 2]
   v619 = call.runtime alloc(v616, v617, v618)
-  ivar.set v619, 16, v614
-  ivar.set v619, 24, v615
+  tuple.set v619, 16, v614
+  tuple.set v619, 24, v615
   v620 = call.runtime hash_find_obj(v533, v619)
   v621 = const 0
   v622 = icmp.sge v620, v621
@@ -922,8 +922,8 @@ b147:
   v638 = const 9
   v639 = const shape [5, 2]
   v640 = call.runtime alloc(v637, v638, v639)
-  ivar.set v640, 16, v635
-  ivar.set v640, 24, v636
+  tuple.set v640, 16, v635
+  tuple.set v640, 24, v636
   v641 = call.runtime hash_find_obj(v533, v640)
   v642 = const 0
   v643 = icmp.sge v641, v642

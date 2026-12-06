@@ -733,8 +733,8 @@ b107(v506: Tagged, v507: I8):
   v523 = const 9
   v524 = const shape [5, 5]
   v525 = call.runtime alloc(v522, v523, v524)
-  ivar.set v525, 16, v520
-  ivar.set v525, 24, v521
+  tuple.set v525, 16, v520
+  tuple.set v525, 24, v521
   v526 = call.runtime inspect_obj(v525)
   call.runtime puts_str(v526)
   v527 = const 21
@@ -814,8 +814,8 @@ b117(v567: Tagged, v568: I8):
   v584 = const 9
   v585 = const shape [5, 5]
   v586 = call.runtime alloc(v583, v584, v585)
-  ivar.set v586, 16, v581
-  ivar.set v586, 24, v582
+  tuple.set v586, 16, v581
+  tuple.set v586, 24, v582
   v587 = call.runtime inspect_obj(v586)
   call.runtime puts_str(v587)
   v588 = const -19
@@ -895,8 +895,8 @@ b127(v628: Tagged, v629: I8):
   v645 = const 9
   v646 = const shape [5, 5]
   v647 = call.runtime alloc(v644, v645, v646)
-  ivar.set v647, 16, v642
-  ivar.set v647, 24, v643
+  tuple.set v647, 16, v642
+  tuple.set v647, 24, v643
   v648 = call.runtime inspect_obj(v647)
   call.runtime puts_str(v648)
   v649 = const -1
@@ -976,8 +976,8 @@ b137(v689: Tagged, v690: I8):
   v706 = const 9
   v707 = const shape [5, 5]
   v708 = call.runtime alloc(v705, v706, v707)
-  ivar.set v708, 16, v703
-  ivar.set v708, 24, v704
+  tuple.set v708, 16, v703
+  tuple.set v708, 24, v704
   v709 = call.runtime inspect_obj(v708)
   call.runtime puts_str(v709)
   v710 = const 1

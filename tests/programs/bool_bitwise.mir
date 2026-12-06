@@ -227,8 +227,8 @@ b36(v147: I8):
   v160 = const 9
   v161 = const shape [1, 5]
   v162 = call.runtime alloc(v159, v160, v161)
-  ivar.set v162, 16, v157
-  ivar.set v162, 24, v158
+  tuple.set v162, 16, v157
+  tuple.set v162, 24, v158
   v163 = call.runtime inspect_obj(v162)
   call.runtime puts_str(v163)
   ret

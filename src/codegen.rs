@@ -570,6 +570,7 @@ struct Tbaa<'ctx> {
     str_byte: MetadataValue<'ctx>,
     root: MetadataValue<'ctx>,
     ivars: RefCell<FxHashMap<u32, MetadataValue<'ctx>>>,
+    tuples: RefCell<FxHashMap<u32, MetadataValue<'ctx>>>,
 }
 
 impl<'ctx> Tbaa<'ctx> {
@@ -649,14 +650,30 @@ impl<'ctx> Tbaa<'ctx> {
             holes: node(&[link(holes), link(holes), off(0)]),
             root,
             ivars: RefCell::default(),
+            tuples: RefCell::default(),
         }
     }
 
     // Not one type for every ivar: a store to `b2.vx` would be assumed to
     // clobber `b.x`, and a loop over objects would reload every field.
     fn ivar(&self, ctx: &'ctx Context, offset: u32) -> MetadataValue<'ctx> {
-        *self.ivars.borrow_mut().entry(offset).or_insert_with(|| {
-            let name = ctx.metadata_string(&format!("ivar+{offset}"));
+        self.slot_tag(&self.ivars, ctx, "ivar", offset)
+    }
+
+    // Not `ivar`: a tuple slot at +16 would alias every class's first ivar.
+    fn tuple(&self, ctx: &'ctx Context, offset: u32) -> MetadataValue<'ctx> {
+        self.slot_tag(&self.tuples, ctx, "tuple", offset)
+    }
+
+    fn slot_tag(
+        &self,
+        cache: &RefCell<FxHashMap<u32, MetadataValue<'ctx>>>,
+        ctx: &'ctx Context,
+        kind: &str,
+        offset: u32,
+    ) -> MetadataValue<'ctx> {
+        *cache.borrow_mut().entry(offset).or_insert_with(|| {
+            let name = ctx.metadata_string(&format!("{kind}+{offset}"));
             let zero = ctx.i64_type().const_zero();
             let ty = ctx.metadata_node(&[name.into(), self.root.into(), zero.into()]);
             ctx.metadata_node(&[ty.into(), ty.into(), zero.into()])
@@ -2732,6 +2749,23 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                 let v = self.get(*val)?;
                 let store = self.b().build_store(slot, v).map_err(err)?;
                 self.tag(Some(store), self.unit.tbaa.ivar(ctx, *offset))?;
+            }
+            Inst::TupleSlotGet { dst, obj, offset } => {
+                let ty = self
+                    .unit
+                    .ty(self.f.repr(*dst))
+                    .ok_or("tuple slot without a value")?;
+                let slot = self.ivar_slot(*obj, *offset)?;
+                let v = self.b().build_load(ty, slot, "").map_err(err)?;
+                self.tag(v.as_instruction_value(), self.unit.tbaa.tuple(ctx, *offset))?;
+                self.narrow_known(*dst, v.as_instruction_value())?;
+                self.set(*dst, v);
+            }
+            Inst::TupleSlotSet { obj, offset, val } => {
+                let slot = self.ivar_slot(*obj, *offset)?;
+                let v = self.get(*val)?;
+                let store = self.b().build_store(slot, v).map_err(err)?;
+                self.tag(Some(store), self.unit.tbaa.tuple(ctx, *offset))?;
             }
             Inst::ClosureGet { dst, obj, offset } => {
                 let ty = self
@@ -5343,7 +5377,7 @@ mod tests {
         assert!(emit_unit(&[f], OptLevel::Release).is_ok());
     }
 
-    fn ivar_loads_after_a_store(store_offset: u32) -> usize {
+    fn ivar_loads_after_a_store(tuple: bool, store_offset: u32) -> usize {
         let mut f = Function::new(method_symbol("Object", "ivars", false));
         let [p, q] = [(); 2].map(|_| f.new_value(Repr::Ptr));
         let [a, b, v, sum] = [(); 4].map(|_| f.new_value(Repr::F64));
@@ -5355,10 +5389,18 @@ mod tests {
                 obj: p,
                 offset: 16,
             },
-            Inst::IvarSet {
-                obj: q,
-                offset: store_offset,
-                val: v,
+            if tuple {
+                Inst::TupleSlotSet {
+                    obj: q,
+                    offset: store_offset,
+                    val: v,
+                }
+            } else {
+                Inst::IvarSet {
+                    obj: q,
+                    offset: store_offset,
+                    val: v,
+                }
             },
             Inst::IvarGet {
                 dst: b,
@@ -5387,12 +5429,17 @@ mod tests {
 
     #[test]
     fn a_store_to_one_ivar_keeps_another_ivar_loaded() {
-        assert_eq!(ivar_loads_after_a_store(40), 1);
+        assert_eq!(ivar_loads_after_a_store(false, 40), 1);
     }
 
     #[test]
     fn a_store_to_the_same_ivar_offset_reloads_it() {
-        assert_eq!(ivar_loads_after_a_store(16), 2);
+        assert_eq!(ivar_loads_after_a_store(false, 16), 2);
+    }
+
+    #[test]
+    fn a_tuple_store_keeps_an_ivar_loaded() {
+        assert_eq!(ivar_loads_after_a_store(true, 16), 1);
     }
 
     #[test]

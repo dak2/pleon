@@ -1,0 +1,8 @@
+class Ppu
+  @map: Array[[bool, bool, Integer]?]
+  @visible: Array[[bool, bool, Integer]?] | bool
+  @enabled: bool
+  @active: Array[[bool, bool, Integer]?] | bool
+  def initialize: () -> void
+  def step: (bool show) -> void
+end
