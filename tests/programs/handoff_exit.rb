@@ -54,7 +54,10 @@ class HxCell
     @v = 3
   end
 
+  # Recurses on a path never taken, so release builds keep this a call.
   def sq
+    return sq + 1 if @v < 0
+
     @v * @v
   end
 end

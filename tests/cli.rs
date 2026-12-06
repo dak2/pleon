@@ -2019,8 +2019,10 @@ fn promote_calls_no_fast_function_from_a_continuation_or_a_slow_copy() {
         for target in body.split("call f").skip(1) {
             let id: usize = target.split('(').next().unwrap().parse().unwrap();
             let callee = names[id];
+            // Not a fast function: a recursive def's fixnum copy hands its slow
+            // paths to a continuation.
             assert!(
-                slow(callee) || callee == "_PLEONfix$Object.I.sc_fib",
+                slow(callee) || callee.starts_with("_PLEONfix$"),
                 "{name} calls {callee}: {body}"
             );
         }
@@ -2220,18 +2222,36 @@ fn promote_saves_the_flag_per_call_when_a_callee_has_not_been_seen() {
     }
 }
 
+// Not only `v = ...` lines: an inlined callee's result reaches the caller
+// as a block parameter, so follow the one jump that passes it.
+fn mir_def<'a>(body: &'a str, v: &str) -> Option<&'a str> {
+    let prefix = format!("{v} = ");
+    let lines = || body.lines().map(str::trim);
+    if let Some(d) = lines().find_map(|l| l.strip_prefix(prefix.as_str())) {
+        return Some(d);
+    }
+    let param = format!("{v}: ");
+    let (block, params) = lines().find_map(|l| {
+        let (block, rest) = l.split_once('(')?;
+        (block.starts_with('b') && rest.contains(&param)).then_some((block, rest))
+    })?;
+    let at = params.split(", ").position(|p| p.starts_with(&param))?;
+    let jump = format!("jump {block}(");
+    let mut args = lines().filter_map(|l| l.strip_prefix(jump.as_str()));
+    let arg = args.next()?.trim_end_matches(')').split(", ").nth(at)?;
+    if args.next().is_some() {
+        return None;
+    }
+    mir_def(body, arg)
+}
+
 #[test]
 fn promote_keeps_the_xor_off_the_accumulator() {
     let mir = fixnum_loads_mir();
     for method in ["pre", "attr", "call"] {
         let body = mir_fn(mir, &format!("_PLEONFx.I.{method}"));
-        let def = |v: &str| {
-            let prefix = format!("{v} = ");
-            body.lines()
-                .map(str::trim)
-                .find_map(|l| l.strip_prefix(prefix.as_str()))
-                .unwrap_or_else(|| panic!("{method}: no def of {v}\n{body}"))
-        };
+        let def =
+            |v: &str| mir_def(body, v).unwrap_or_else(|| panic!("{method}: no def of {v}\n{body}"));
         let add = body
             .lines()
             .find_map(|l| {
@@ -2899,13 +2919,16 @@ fn class_body_array_constant_reads_need_no_null_check() {
     std::fs::create_dir_all(dir.join("sig")).unwrap();
     std::fs::write(
         dir.join("a.rb"),
-        "class CbiTable\n  T = [3, 1, 4, 1, 5, 9, 2, 6]\n  def self.at(i) = T[i & 7]\nend\n\
-         s = 0\ni = 0\nwhile i < 1000\n  s += CbiTable.at(i)\n  i += 1\nend\np s\n",
+        // Not a one-line reader: release builds inline that into the caller,
+        // where LLVM forwards the store and no load is left to check.
+        "class CbiTable\n  T = [3, 1, 4, 1, 5, 9, 2, 6]\n  def self.sum(n)\n    s = 0\n    i = 0\n\
+         \x20   while i < n\n      s += T[i & 7]\n      i += 1\n    end\n    s\n  end\nend\n\
+         p CbiTable.sum(1000)\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("sig/a.rbs"),
-        "class CbiTable\n  def self.at: (Integer i) -> Integer\nend\n",
+        "class CbiTable\n  def self.sum: (Integer n) -> Integer\nend\n",
     )
     .unwrap();
     let out = pleon()

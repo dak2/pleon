@@ -4929,6 +4929,7 @@ pub fn lower_unit(
     name: &str,
     origin: &Origin,
     rescue: bool,
+    inline_small: bool,
     method_symbol: impl Fn(Option<&str>, &str) -> String,
 ) -> Vec<Function> {
     let shared = &checked.shared;
@@ -4970,9 +4971,11 @@ pub fn lower_unit(
     debug_assert!(nodes.next().is_none());
     let unit_cx = UnitCx {
         shared,
+        main: &checked.table,
         defs: &defs,
         src: &src,
         rescue,
+        inline_small,
     };
     let main = Function::new(name);
     let mut cx = Lower::new(&checked.table, &unit_cx, top.clone(), main);
@@ -5289,9 +5292,12 @@ const OUTLINE_MIN_STATEMENTS: usize = 8;
 
 struct UnitCx<'a, 'pr> {
     shared: &'a UnitTable,
+    // Not a generic instance's table: a def that is not generic is typed here.
+    main: &'a TypeTable,
     defs: &'a [Option<front::Method<'pr>>],
     src: &'a Src<'a>,
     rescue: bool,
+    inline_small: bool,
 }
 
 fn lower_lambda<'pr>(
@@ -5404,6 +5410,11 @@ fn lower_def<'pr>(
         outer: Arc::from([]),
     };
     let mut cx = Lower::new(table, unit, scope, f);
+    // Not inlined into itself: a recursive call stays a call.
+    let id = NodeId::of(&def.node());
+    let own =
+        (unit.defs.iter()).position(|d| d.as_ref().is_some_and(|d| NodeId::of(&d.node()) == id));
+    cx.inlining.extend(own);
     if class.is_some() {
         let v = cx.f.new_value(Repr::Ptr);
         cx.f.push_param(BlockId(0), v);
@@ -6179,8 +6190,14 @@ struct Lower<'a, 'pr> {
     stepped: FxHashSet<Value>,
     fixnum_consts: FxHashMap<Value, i64>,
     shared: &'a UnitTable,
+    main: &'a TypeTable,
     defs: &'a [Option<front::Method<'pr>>],
     frames: Vec<Frame<'a, 'pr>>,
+    // Defs whose bodies are being lowered in place of a call, outermost first.
+    inlining: Vec<usize>,
+    // Nodes of inlined bodies so far in this function; u32::MAX in debug
+    // builds, which inline no def without a block.
+    inlined: u32,
     ctx: Option<usize>,
     jumps: Vec<Jumps>,
     sinks: Vec<Sink>,
@@ -6257,8 +6274,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             fixnum_tests: FxHashMap::default(),
             unset_quiet: false,
             shared: unit.shared,
+            main: unit.main,
             defs: unit.defs,
             frames: Vec::new(),
+            inlining: Vec::new(),
+            inlined: if unit.inline_small { 0 } else { u32::MAX },
             ctx: None,
             chr_bytes: FxHashMap::default(),
             tagged_from: FxHashMap::default(),
@@ -6450,9 +6470,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         f.body = true;
         let unit = UnitCx {
             shared: self.shared,
+            main: self.main,
             defs: self.defs,
             src: self.src,
             rescue: self.rescue,
+            inline_small: self.inlined != u32::MAX,
         };
         let mut sub = Lower::new(self.table, &unit, self.scope.clone(), f);
         sub.open_cells(NodeId::of(stmt));
@@ -8489,7 +8511,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         };
         if let Some(block) = self.block_of(&call) {
             if let Some(i) = res.method.def_index() {
-                return self.inline(node, i, recv, &vals, block);
+                return self.inline(node, i, recv, &vals, Some(block));
             }
             if res.method.extern_index().is_some() {
                 let obj = match block {
@@ -8505,6 +8527,21 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             operands.extend(recv);
             operands.extend(vals.iter().flatten().copied());
             return self.iterate(node, res.method, &operands, &block);
+        }
+        if let Some(i) = res.method.def_index()
+            && res.arms.is_none()
+            && !self.table.virtuals.contains_key(&id)
+            && !self.table.prelude_calls.contains(&id)
+            && !self.table.arg_misses.contains_key(&id)
+            // Not a prelude `==`: it tests identity first, as CRuby's C loops do.
+            && !(call.name().as_slice() == b"==" && self.line_of(node) >= self.src.prelude)
+            && let Some(size) = self.small_def(i)
+        {
+            self.inlined += size;
+            self.inlining.push(i);
+            let v = self.inline(node, i, recv, &vals, None);
+            self.inlining.pop();
+            return v;
         }
         operands.extend(recv);
         // Not the method alone: CRuby's `include?` and `count` run in C, and
@@ -8546,6 +8583,59 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let equal = self.call_resolved(node, operands, vals);
         let equal = self.arm(equal, before);
         self.join([identical, equal], Some(Repr::I8))
+    }
+
+    // Not every def: a big body copied to each call grows code more than it
+    // saves, and a body that yields, calls super, rescues or makes a closure
+    // needs the frame of its own method.
+    fn small_def(&self, i: usize) -> Option<u32> {
+        const MAX_NODES: u32 = 40;
+        const MAX_DEPTH: usize = 2;
+        // Not unbounded: a dispatch loop calling small methods from hundreds
+        // of arms would grow past what LLVM compiles quickly.
+        const BUDGET: u32 = 8000;
+        if self.inlined > BUDGET || self.inlining.len() > MAX_DEPTH || self.inlining.contains(&i) {
+            return None;
+        }
+        if !matches!(self.shared.defs[i].kind, DefKind::Def) {
+            return None;
+        }
+        let def = self.defs[i].as_ref()?;
+        if def.block_param().is_some() {
+            return None;
+        }
+        let Some(body) = def.body() else {
+            return Some(0);
+        };
+        // Not a recursive def: inlining it once only peels one call off.
+        struct Size<'a>(u32, bool, &'a [u8]);
+        impl<'pr> Visit<'pr> for Size<'_> {
+            fn visit_branch_node_enter(&mut self, node: Node<'pr>) {
+                self.0 += 1;
+                let recursive = node.as_call_node().is_some_and(|c| {
+                    c.name().as_slice() == self.2
+                        && c.receiver().is_none_or(|r| r.as_self_node().is_some())
+                });
+                self.1 |= recursive
+                    || node.as_yield_node().is_some()
+                    || node.as_super_node().is_some()
+                    || node.as_forwarding_super_node().is_some()
+                    || node.as_rescue_node().is_some()
+                    || node.as_ensure_node().is_some()
+                    || node.as_block_node().is_some()
+                    || node.as_lambda_node().is_some()
+                    || node.as_while_node().is_some()
+                    || node.as_until_node().is_some()
+                    || node.as_def_node().is_some();
+            }
+            fn visit_leaf_node_enter(&mut self, _node: Node<'pr>) {
+                self.0 += 1;
+            }
+        }
+        let mut size = Size(0, false, def.name());
+        size.visit(&body);
+        let fits = self.inlined.saturating_add(size.0) <= BUDGET;
+        (!size.1 && size.0 <= MAX_NODES && fits).then_some(size.0)
     }
 
     // Not a test on the last member: the checker proved the value is one of
@@ -9103,11 +9193,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         def: usize,
         recv: Option<Value>,
         args: &[Option<Value>],
-        block: Blk<'pr>,
+        block: Option<Blk<'pr>>,
     ) -> Option<Value> {
         let node = self.defs[def]
             .as_ref()
-            .expect("a def with a block has its node");
+            .expect("an inlined def has its node");
         let info = &self.shared.defs[def];
         // Not the def's own types: a generic method's body is typed per instance.
         let (decl, table) = match self.table.instance_calls.get(&NodeId::of(call)) {
@@ -9116,7 +9206,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 let (_, table) = inst.body.as_ref().expect("an instance's body is checked");
                 (&inst.decl, &**table)
             }
-            None => (&info.decl, self.table),
+            None => (&info.decl, self.main),
         };
         let callee_self = if info.class.is_some() { recv } else { None };
         let sink = self.push_sink(call);
@@ -9128,7 +9218,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         let outer_scope = std::mem::replace(&mut self.scope, callee_scope);
         let frame = Frame {
             handlers: self.handlers.len(),
-            block: Some(block),
+            block,
             outer_table: self.table,
             blk: node.block_param(),
             outer_ctx: self.ctx,
@@ -17422,6 +17512,7 @@ pub mod tests {
             "main",
             &Origin::main("q.rb"),
             false,
+            false,
             |_, m| m.to_string(),
         );
         for inst in funcs.iter().flat_map(|f| &f.blocks).flat_map(|b| &b.insts) {
@@ -17565,10 +17656,19 @@ pub mod tests {
                 let checked = checked.unwrap_or_else(|d| panic!("{path}: {d:?}"));
                 let origin = Origin::main(&path);
                 let rescue = front::has_rescue(&unit);
-                let funcs = lower_unit(&unit, &checked, "main", &origin, rescue, |c, m| match c {
-                    Some(c) => format!("{c}#{m}"),
-                    None => m.to_string(),
-                });
+                let funcs =
+                    lower_unit(
+                        &unit,
+                        &checked,
+                        "main",
+                        &origin,
+                        rescue,
+                        false,
+                        |c, m| match c {
+                            Some(c) => format!("{c}#{m}"),
+                            None => m.to_string(),
+                        },
+                    );
                 validate_unit(&funcs).unwrap_or_else(|e| panic!("{path}: {e}"));
                 let text: String = funcs.iter().map(|f| f.to_string()).collect();
                 expect::assert_expect(&rb.with_extension("mir"), &text).err()
@@ -17586,10 +17686,18 @@ pub mod tests {
         let unit = front::parse("g.rb", src).unwrap();
         let checked = check::check_unit_with_core(&unit, &env).unwrap();
         let origin = Origin::main("g.rb");
-        let funcs = lower_unit(&unit, &checked, "main", &origin, false, |c, m| match c {
-            Some(c) => format!("{c}#{m}"),
-            None => m.to_string(),
-        });
+        let funcs = lower_unit(
+            &unit,
+            &checked,
+            "main",
+            &origin,
+            false,
+            false,
+            |c, m| match c {
+                Some(c) => format!("{c}#{m}"),
+                None => m.to_string(),
+            },
+        );
         let guard = &funcs[0];
         let calls = guard
             .blocks

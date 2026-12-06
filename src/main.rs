@@ -1185,6 +1185,7 @@ fn lower(
         &name,
         &source.origin,
         rescue,
+        opt == OptLevel::Release,
         method_symbol,
     );
     // Not in debug builds: a continuation doubles the code LLVM sees for little gain unoptimized.

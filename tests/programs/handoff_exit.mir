@@ -328,9 +328,9 @@ s1: tests/programs/handoff_exit.rb:42 <main>
 s2: tests/programs/handoff_exit.rb:46 <main>
 s3: tests/programs/handoff_exit.rb:47 <main>
 s4: tests/programs/handoff_exit.rb:48 <main>
-s5: tests/programs/handoff_exit.rb:62 <main>
-s6: tests/programs/handoff_exit.rb:66 <main>
-s7: tests/programs/handoff_exit.rb:66 Integer#% < tests/programs/handoff_exit.rb:66 <main>
+s5: tests/programs/handoff_exit.rb:65 <main>
+s6: tests/programs/handoff_exit.rb:69 <main>
+s7: tests/programs/handoff_exit.rb:69 Integer#% < tests/programs/handoff_exit.rb:69 <main>
 }
 fn HxAcc#step {
 b0(v0: Ptr):
@@ -714,38 +714,111 @@ b0(v0: Ptr):
 fn HxCell#sq {
 b0(v0: Ptr):
   v1 = ivar.get v0, 16
-  v2 = ivar.get v0, 16
-  v3 = const 1
-  v4 = retag v1
-  v5 = iand v4, v3
-  v6 = retag v2
-  v7 = iand v6, v5
-  v8 = const 0
-  v9 = icmp.ne v7, v8
-  br v9, b1, b2
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
 b1:
   v12 = retag v1
-  v13 = retag v2
-  v14 = const 1
-  v15 = ixor v13, v14
-  v16 = isar v12, v14
-  v17 = imul.ovf v16, v15 else b2
-  v18 = ior v17, v14
-  v19 = retag v18 fixnum
-  v20 = const true
-  jump b4
+  v13 = retag v3
+  v14 = icmp.slt v12, v13
+  jump b14
 b2:
-  v21 = call.runtime int_mul(v1, v2)
-  v22 = const 1
-  v23 = retag v21
-  v24 = iand v23, v22
-  v25 = const 0
-  v26 = icmp.ne v24, v25
-  jump b5
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.slt v15, v16
+  jump b15
 b3:
   unreachable
 b4:
-  ret v19
+  site.set s0
+  v18 = call f10(v0)
+  v19 = const 3
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = retag v18
+  v23 = iand v22, v21
+  v24 = retag v20
+  v25 = iand v23, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b6, b7
 b5:
-  ret v21
+  unreachable
+b6:
+  v30 = retag v18
+  v31 = retag v20
+  v32 = const 1
+  v33 = ixor v31, v32
+  v34 = iadd.ovf v30, v33 else b7
+  v35 = retag v34 fixnum
+  v36 = const true
+  jump b16
+b7:
+  v37 = call.runtime int_add(v18, v20)
+  v38 = const 1
+  v39 = retag v37
+  v40 = iand v39, v38
+  v41 = const 0
+  v42 = icmp.ne v40, v41
+  jump b17
+b8:
+  unreachable
+b9:
+  unreachable
+b10:
+  v43 = ivar.get v0, 16
+  v44 = ivar.get v0, 16
+  v45 = const 1
+  v46 = retag v43
+  v47 = iand v46, v45
+  v48 = retag v44
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  br v51, b11, b12
+b11:
+  v54 = retag v43
+  v55 = retag v44
+  v56 = const 1
+  v57 = ixor v55, v56
+  v58 = isar v54, v56
+  v59 = imul.ovf v58, v57 else b12
+  v60 = ior v59, v56
+  v61 = retag v60 fixnum
+  v62 = const true
+  jump b18
+b12:
+  v63 = call.runtime int_mul(v43, v44)
+  v64 = const 1
+  v65 = retag v63
+  v66 = iand v65, v64
+  v67 = const 0
+  v68 = icmp.ne v66, v67
+  jump b19
+b13:
+  unreachable
+b14:
+  br v14, b4, b20
+b15:
+  br v17, b4, b21
+b16:
+  ret v35
+b17:
+  ret v37
+b18:
+  ret v61
+b19:
+  ret v63
+b20:
+  jump b10
+b21:
+  jump b10
+s0: tests/programs/handoff_exit.rb:59 HxCell#sq
 }

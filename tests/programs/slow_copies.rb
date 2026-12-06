@@ -1,3 +1,5 @@
+# Callees recurse on a path these inputs never take, so release builds
+# keep them as calls instead of inlining them.
 def sc_work(n)
   s = 0
   i = 0
@@ -17,10 +19,14 @@ def sc_fib(n)
 end
 
 def sc_leaf(x)
+  return sc_leaf(x - 100) + 200 if x > 100
+
   x * 2
 end
 
 def sc_mid(x)
+  return sc_mid(x - 100) + 200 if x > 100
+
   sc_leaf(x) + 1
 end
 
