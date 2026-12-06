@@ -1,0 +1,342 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = call.runtime clock_id(v0)
+  v2 = box.int v1
+  v3 = const :"nanosecond"
+  v4 = const 1
+  v5 = const s0
+  v6 = call.runtime clock_gettime_int(v1, v4, v5)
+  v7 = box.int v6
+  v8 = const 1
+  v9 = call.runtime clock_id(v8)
+  v10 = box.int v9
+  v11 = const :"nanosecond"
+  v12 = const 1
+  v13 = const s1
+  v14 = call.runtime clock_gettime_int(v9, v12, v13)
+  v15 = box.int v14
+  v16 = const 1
+  v17 = retag v15
+  v18 = iand v17, v16
+  v19 = retag v7
+  v20 = iand v19, v18
+  v21 = const 0
+  v22 = icmp.ne v20, v21
+  br v22, b1, b2
+b1:
+  v25 = retag v15
+  v26 = retag v7
+  v27 = const 1
+  v28 = ixor v26, v27
+  v29 = isub.ovf v25, v28 else b2
+  v30 = retag v29
+  v31 = const true
+  jump b3(v30, v31)
+b2:
+  v32 = call.runtime int_sub(v15, v7)
+  v33 = const 1
+  v34 = retag v32
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b3(v32, v37)
+b3(v23: Tagged, v24: I8):
+  v38 = const 1
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v39
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  v45 = const false
+  v46 = select v44, v24, v45
+  br v46, b4, b5
+b4:
+  v48 = retag v23
+  v49 = retag v39
+  v50 = icmp.sge v48, v49
+  jump b48
+b5:
+  v51 = call.runtime int_cmp(v23, v39)
+  v52 = const 0
+  v53 = icmp.sge v51, v52
+  jump b49
+b6:
+  unreachable
+b7:
+  v54 = const "true"
+  jump b9(v54)
+b8:
+  v55 = const "false"
+  jump b9(v55)
+b9(v56: Ptr):
+  call.runtime puts_str(v56)
+  v57 = const 1
+  v58 = call.runtime clock_id(v57)
+  v59 = box.int v58
+  v60 = const :"millisecond"
+  v61 = const 1000000
+  v62 = const s2
+  v63 = call.runtime clock_gettime_int(v58, v61, v62)
+  v64 = box.int v63
+  v65 = const 1
+  v66 = call.runtime clock_id(v65)
+  v67 = box.int v66
+  v68 = const :"second"
+  v69 = const 1000000000
+  v70 = const s3
+  v71 = call.runtime clock_gettime_int(v66, v69, v70)
+  v72 = box.int v71
+  v73 = const 2001
+  v74 = retag v73 fixnum
+  v75 = const 1
+  v76 = retag v75 fixnum
+  v77 = retag v74
+  v78 = retag v76
+  v79 = icmp.eq v77, v78
+  jump b11
+b10:
+  v80 = const s4
+  call.runtime zero_division(v80)
+  unreachable
+b11:
+  v81 = const 1
+  v82 = retag v64
+  v83 = iand v82, v81
+  v84 = retag v74
+  v85 = iand v84, v83
+  v86 = const 0
+  v87 = icmp.ne v85, v86
+  br v87, b12, b13
+b12:
+  v90 = unbox.int v64
+  v91 = unbox.int v74
+  v92 = idiv.floor.ovf v90, v91 else b13
+  v93 = box.int v92 fixnum
+  v94 = const true
+  jump b14(v93, v94)
+b13:
+  v95 = call.runtime int_div(v64, v74)
+  v96 = const 1
+  v97 = retag v95
+  v98 = iand v97, v96
+  v99 = const 0
+  v100 = icmp.ne v98, v99
+  jump b14(v95, v100)
+b14(v88: Tagged, v89: I8):
+  v101 = const 1
+  v102 = retag v72
+  v103 = iand v102, v101
+  v104 = const 0
+  v105 = icmp.ne v103, v104
+  v106 = const false
+  v107 = select v105, v89, v106
+  br v107, b15, b16
+b15:
+  v110 = retag v88
+  v111 = retag v72
+  v112 = const 1
+  v113 = ixor v111, v112
+  v114 = isub.ovf v110, v113 else b16
+  v115 = retag v114
+  v116 = const true
+  jump b17(v115, v116)
+b16:
+  v117 = call.runtime int_sub(v88, v72)
+  v118 = const 1
+  v119 = retag v117
+  v120 = iand v119, v118
+  v121 = const 0
+  v122 = icmp.ne v120, v121
+  jump b17(v117, v122)
+b17(v108: Tagged, v109: I8):
+  br v109, b18, b19
+b18:
+  v125 = retag v108
+  v126 = const 2
+  v127 = isub.ovf v126, v125 else b19
+  v128 = const 0
+  v129 = icmp.slt v125, v128
+  v130 = select v129, v127, v125
+  v131 = retag v130
+  v132 = const true
+  jump b20(v131, v132)
+b19:
+  v133 = call.runtime int_abs(v108)
+  v134 = const 1
+  v135 = retag v133
+  v136 = iand v135, v134
+  v137 = const 0
+  v138 = icmp.ne v136, v137
+  jump b20(v133, v138)
+b20(v123: Tagged, v124: I8):
+  v139 = const 3
+  v140 = retag v139 fixnum
+  v141 = const 1
+  v142 = retag v140
+  v143 = iand v142, v141
+  v144 = const 0
+  v145 = icmp.ne v143, v144
+  v146 = const false
+  v147 = select v145, v124, v146
+  br v147, b21, b22
+b21:
+  v149 = retag v123
+  v150 = retag v140
+  v151 = icmp.sle v149, v150
+  jump b50
+b22:
+  v152 = call.runtime int_cmp(v123, v140)
+  v153 = const 0
+  v154 = icmp.sle v152, v153
+  jump b51
+b23:
+  unreachable
+b24:
+  v155 = const "true"
+  jump b26(v155)
+b25:
+  v156 = const "false"
+  jump b26(v156)
+b26(v157: Ptr):
+  call.runtime puts_str(v157)
+  v158 = const 1
+  v159 = call.runtime clock_id(v158)
+  v160 = box.int v159
+  v161 = const :"float_second"
+  v162 = const s5
+  v163 = call.runtime clock_gettime(v159, v162)
+  v164 = const 1
+  v165 = retag v72
+  v166 = iand v165, v164
+  v167 = const 0
+  v168 = icmp.ne v166, v167
+  br v168, b27, b28
+b27:
+  v170 = unbox.int v72
+  v171 = itof v170
+  jump b29(v171)
+b28:
+  v172 = call.runtime int_to_f(v72)
+  jump b29(v172)
+b29(v169: F64):
+  v173 = fsub v163, v169
+  v174 = fabs v173
+  v175 = const 2.0
+  v176 = fcmp.olt v174, v175
+  br v176, b30, b31
+b30:
+  v177 = const "true"
+  jump b32(v177)
+b31:
+  v178 = const "false"
+  jump b32(v178)
+b32(v179: Ptr):
+  call.runtime puts_str(v179)
+  v180 = const 0
+  v181 = call.runtime clock_id(v180)
+  v182 = box.int v181
+  v183 = const :"microsecond"
+  v184 = const 1000
+  v185 = const s6
+  v186 = call.runtime clock_gettime_int(v181, v184, v185)
+  v187 = box.int v186
+  v188 = const 3400000000000001
+  v189 = retag v188 fixnum
+  v190 = const 1
+  v191 = retag v187
+  v192 = iand v191, v190
+  v193 = retag v189
+  v194 = iand v193, v192
+  v195 = const 0
+  v196 = icmp.ne v194, v195
+  br v196, b33, b34
+b33:
+  v198 = unbox.int v189
+  v199 = icmp.sgt v186, v198
+  jump b52
+b34:
+  v200 = call.runtime int_cmp(v187, v189)
+  v201 = const 0
+  v202 = icmp.sgt v200, v201
+  jump b53
+b35:
+  unreachable
+b36:
+  v203 = const "true"
+  jump b38(v203)
+b37:
+  v204 = const "false"
+  jump b38(v204)
+b38(v205: Ptr):
+  call.runtime puts_str(v205)
+  v206 = const 1
+  v207 = retag v15
+  v208 = iand v207, v206
+  v209 = retag v7
+  v210 = iand v209, v208
+  v211 = const 0
+  v212 = icmp.ne v210, v211
+  br v212, b39, b40
+b39:
+  v215 = retag v15
+  v216 = retag v7
+  v217 = const 1
+  v218 = ixor v216, v217
+  v219 = isub.ovf v215, v218 else b40
+  v220 = retag v219
+  v221 = const true
+  jump b41(v220, v221)
+b40:
+  v222 = call.runtime int_sub(v15, v7)
+  v223 = const 1
+  v224 = retag v222
+  v225 = iand v224, v223
+  v226 = const 0
+  v227 = icmp.ne v225, v226
+  jump b41(v222, v227)
+b41(v213: Tagged, v214: I8):
+  v228 = const 1000000000.0
+  br v214, b42, b43
+b42:
+  v230 = unbox.int v213
+  v231 = itof v230
+  jump b44(v231)
+b43:
+  v232 = call.runtime int_to_f(v213)
+  jump b44(v232)
+b44(v229: F64):
+  v233 = fdiv v229, v228
+  v234 = const 1.0
+  v235 = fcmp.olt v233, v234
+  br v235, b45, b46
+b45:
+  v236 = const "true"
+  jump b47(v236)
+b46:
+  v237 = const "false"
+  jump b47(v237)
+b47(v238: Ptr):
+  call.runtime puts_str(v238)
+  ret
+b48:
+  br v50, b7, b8
+b49:
+  br v53, b7, b8
+b50:
+  br v151, b24, b25
+b51:
+  br v154, b24, b25
+b52:
+  br v199, b36, b37
+b53:
+  br v202, b36, b37
+s0: tests/programs/clock_units.rb:1 Process.clock_gettime < tests/programs/clock_units.rb:1 <main>
+s1: tests/programs/clock_units.rb:2 Process.clock_gettime < tests/programs/clock_units.rb:2 <main>
+s2: tests/programs/clock_units.rb:4 Process.clock_gettime < tests/programs/clock_units.rb:4 <main>
+s3: tests/programs/clock_units.rb:5 Process.clock_gettime < tests/programs/clock_units.rb:5 <main>
+s4: tests/programs/clock_units.rb:6 Integer#/ < tests/programs/clock_units.rb:6 <main>
+s5: tests/programs/clock_units.rb:7 Process.clock_gettime < tests/programs/clock_units.rb:7 <main>
+s6: tests/programs/clock_units.rb:9 Process.clock_gettime < tests/programs/clock_units.rb:9 <main>
+}

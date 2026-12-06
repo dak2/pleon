@@ -240,6 +240,8 @@ impl MethodId {
     pub const ARRAY_LITERAL_MAX: MethodId = MethodId(199);
     pub const INTEGER_BIT_RANGE: MethodId = MethodId(200);
     pub const INTEGER_TO_S_RADIX: MethodId = MethodId(201);
+    pub const INTEGER_CMP: MethodId = MethodId(202);
+    pub const PROCESS_CLOCK_GETTIME_UNIT: MethodId = MethodId(203);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -291,6 +293,7 @@ impl MethodId {
                 | M::INTEGER_GE
                 | M::INTEGER_EQ
                 | M::INTEGER_NE
+                | M::INTEGER_CMP
                 | M::INTEGER_NEG
                 | M::BOOL_NOT
                 | M::STRING_CONCAT
@@ -402,6 +405,9 @@ pub const APPEND_CODEPOINT: u32 = 1;
 pub const INTEGER_OF_INT: u32 = 0;
 pub const INTEGER_OF_STRING: u32 = 1;
 pub const INTEGER_OF_UNION: u32 = 2;
+
+// Not a unit enum: the overload of `PROCESS_CLOCK_GETTIME_UNIT` indexes this table.
+pub const CLOCK_DIVISORS: [i64; 4] = [1, 1_000, 1_000_000, 1_000_000_000];
 
 pub const WITH_SAME: u32 = 0;
 pub const WITH_OTHER: u32 = 1;
@@ -570,6 +576,7 @@ const BUILTINS: &[Builtin] = &[
     int_op(">=", MethodId::INTEGER_GE, Ty::Bool),
     int_op("==", MethodId::INTEGER_EQ, Ty::Bool),
     int_op("!=", MethodId::INTEGER_NE, Ty::Bool),
+    int_op("<=>", MethodId::INTEGER_CMP, Ty::Int),
     unary(Ty::Int, "-@", MethodId::INTEGER_NEG, Ty::Int, None),
     int_op("&", MethodId::INTEGER_AND, Ty::Int),
     int_op("|", MethodId::INTEGER_OR, Ty::Int),
@@ -2232,6 +2239,7 @@ pub enum Promote {
     Step(RuntimeFn),
     Unary(RuntimeFn),
     Cmp(CmpOp),
+    Spaceship,
     Zero,
     ToI,
     ToS,
@@ -2291,6 +2299,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         M::INTEGER_GE => Promote::Cmp(CmpOp::Ge),
         M::INTEGER_EQ => Promote::Cmp(CmpOp::Eq),
         M::INTEGER_NE => Promote::Cmp(CmpOp::Ne),
+        M::INTEGER_CMP => Promote::Spaceship,
         M::INTEGER_ZERO => Promote::Zero,
         M::INTEGER_TO_I => Promote::ToI,
         M::INTEGER_TO_S => Promote::ToS,
@@ -2379,6 +2388,7 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::FILE_BINWRITE
         | M::STRING_FORMAT
         | M::PROCESS_CLOCK_GETTIME
+        | M::PROCESS_CLOCK_GETTIME_UNIT
         | M::KERNEL_PUTS
         | M::KERNEL_PRINT
         | M::KERNEL_P
@@ -4853,6 +4863,18 @@ impl<'a, 'u> Checker<'a, 'u> {
                     name
                 };
                 let block = front::block_pass(&call, self.block_param);
+                // Not Kernel#loop itself: a prelude def that yields forever.
+                let name = if call.receiver().is_none()
+                    && name == "loop"
+                    && block.is_some()
+                    && args.is_empty()
+                    && self.user_decl(None, "loop").is_none()
+                    && self.def_entry(None, "__kernel_loop").is_some()
+                {
+                    "__kernel_loop".into()
+                } else {
+                    name
+                };
                 let class = match &receiver {
                     Some(Ty::Array(_)) => Some("Array"),
                     Some(Ty::String) => Some("String"),
@@ -5814,9 +5836,29 @@ impl<'a, 'u> Checker<'a, 'u> {
     }
 
     fn clock_gettime(&mut self, node: &Node<'_>, args: &[Node<'_>]) -> Option<Ty> {
-        let [arg] = args else {
-            return self.error(node, "`Process.clock_gettime` takes one clock ID yet");
+        let (arg, unit) = match args {
+            [arg] => (arg, None),
+            [arg, unit] => (arg, Some(unit)),
+            _ => return self.error(node, "`Process.clock_gettime` takes a clock ID and a unit"),
         };
+        // Not every unit: the Float ones other than seconds round differently.
+        let sym = unit.map(|u| u.as_symbol_node());
+        let unit_index = match sym.as_ref().map(|s| s.as_ref().map(|s| s.unescaped())) {
+            None => None,
+            Some(Some(b"float_second")) => None,
+            Some(Some(b"nanosecond")) => Some(0),
+            Some(Some(b"microsecond")) => Some(1),
+            Some(Some(b"millisecond")) => Some(2),
+            Some(Some(b"second")) => Some(3),
+            Some(_) => {
+                let msg = "`Process.clock_gettime` takes a unit of :float_second, :second, \
+                           :millisecond, :microsecond or :nanosecond yet";
+                return self.error(unit.expect("matched"), msg);
+            }
+        };
+        if let Some(unit) = unit {
+            self.expr(unit, true)?;
+        }
         let ty = self.expr(arg, true)?;
         if ty != Ty::Int {
             let msg = format!(
@@ -5825,14 +5867,18 @@ impl<'a, 'u> Checker<'a, 'u> {
             );
             return self.error(arg, msg);
         }
+        let (method, overload, ret) = match unit_index {
+            None => (MethodId::PROCESS_CLOCK_GETTIME, 0, Ty::Float),
+            Some(i) => (MethodId::PROCESS_CLOCK_GETTIME_UNIT, i, Ty::Int),
+        };
         let resolution = Resolution {
-            method: MethodId::PROCESS_CLOCK_GETTIME,
-            overload: 0,
-            sig: self.sigs.get(Some(&Ty::Int), &Ty::Float),
+            method,
+            overload,
+            sig: self.sigs.get(Some(&Ty::Int), &ret),
             arms: None,
         };
         self.resolve(node, resolution);
-        Some(Ty::Float)
+        Some(ret)
     }
 
     fn math(&mut self, node: &Node<'_>, f: usize, args: &[Node<'_>]) -> Option<Ty> {
@@ -8377,6 +8423,7 @@ impl<'a, 'u> Checker<'a, 'u> {
             } else {
                 "values"
             };
+            let name = name.strip_prefix("__kernel_").unwrap_or(name);
             let msg = format!(
                 "`{name}` yields {} {values}, but the block takes {} parameters",
                 yielded.len(),

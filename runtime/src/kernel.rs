@@ -285,12 +285,11 @@ pub unsafe extern "C" fn pleon_rt_chr_error(
 
 /// # Safety
 /// `site` and `frame` as for `raise_kind`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pleon_rt_clock_gettime(
+unsafe fn clock_now(
     id: i64,
     site: *const Site,
     frame: *const NativeFrame,
-) -> f64 {
+) -> Option<libc::timespec> {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -300,9 +299,40 @@ pub unsafe extern "C" fn pleon_rt_clock_gettime(
         let msg = format_args!("Invalid argument - clock_gettime");
         // SAFETY: the caller passes its site and frame.
         unsafe { raise_kind(site, frame, crate::exc::KIND_ARGUMENT, msg) };
-        return 0.0;
+        return None;
     }
-    ts.tv_sec as f64 + ts.tv_nsec as f64 / 1e9
+    Some(ts)
+}
+
+/// # Safety
+/// `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_clock_gettime(
+    id: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> f64 {
+    // SAFETY: the caller passes its site and frame.
+    match unsafe { clock_now(id, site, frame) } {
+        Some(ts) => ts.tv_sec as f64 + ts.tv_nsec as f64 / 1e9,
+        None => 0.0,
+    }
+}
+
+/// # Safety
+/// `site` and `frame` as for `raise_kind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pleon_rt_clock_gettime_int(
+    id: i64,
+    div: i64,
+    site: *const Site,
+    frame: *const NativeFrame,
+) -> i64 {
+    // SAFETY: the caller passes its site and frame.
+    match unsafe { clock_now(id, site, frame) } {
+        Some(ts) => (ts.tv_sec * 1_000_000_000 + ts.tv_nsec) / div,
+        None => 0,
+    }
 }
 
 // Not in `libc`: libm, which the link adds.

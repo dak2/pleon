@@ -309,6 +309,12 @@ const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("slice", false, 2, "__array_slice"),
     ("slice!", false, 2, "__array_slice!"),
     ("[]=", false, 3, "__array_splice"),
+    ("reduce", true, 1, "__array_reduce"),
+    ("inject", true, 1, "__array_reduce"),
+    // Not Ruby's quicksort: Pleon's sort is always stable, which matches CRuby on glibc.
+    ("sort!", true, 0, "__array_sort_with!"),
+    // Not a receiver: `__kernel_` defs take none.
+    ("loop", true, 0, "__kernel_loop"),
     ("sort", false, 0, "__array_sort"),
     ("transpose", false, 0, "__array_transpose"),
     ("[]", false, 1, "__array_range"),
@@ -319,13 +325,17 @@ const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
 pub fn prelude_receiver(def: &str) -> &'static str {
     if def.starts_with("__str_") {
         "String"
+    } else if def.starts_with("__kernel_") {
+        "Kernel"
     } else {
         "Array"
     }
 }
 
 pub fn is_reserved(name: &str) -> bool {
-    name.starts_with("__array_") || name.starts_with("__str_")
+    ["__array_", "__str_", "__kernel_"]
+        .iter()
+        .any(|p| name.starts_with(p))
 }
 
 // Not a Range object: `a[b..e]` passes its endpoints to the def, so the call allocates nothing.
@@ -411,7 +421,9 @@ fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool, complex: bool) -> Option<
         out.push_str(COMPLEX);
     }
     for def in PRELUDE.split_inclusive("\nend\n").map(str::trim_start) {
-        let name = def.strip_prefix("def ").and_then(|d| d.split('(').next());
+        let name = def
+            .strip_prefix("def ")
+            .and_then(|d| d.split(['(', '\n']).next());
         let called = (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
             Some(d) == name
                 && (calls.2.contains(d)

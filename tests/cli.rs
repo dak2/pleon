@@ -331,7 +331,7 @@ fn assert_runs(name: &str, files: &[(&str, &str)], stdout: &str, warnings: &str)
 }
 
 const PRELUDE_CALLS_NIL_P: &str = "class V\ndef initialize(n)\n@n = n\nend\n\
-    def ==(o)\ntrue\nend\ndef nil?\nloop { break }\nfalse\nend\nend\n\
+    def ==(o)\ntrue\nend\ndef nil?\neval(\"1\")\nfalse\nend\nend\n\
     xs = [V.new(1)]\nputs xs.include?(V.new(2))\n";
 
 #[test]
@@ -347,7 +347,7 @@ fn a_def_only_the_prelude_calls_is_reached() {
         ),
         (
             Some(1),
-            "t.rb:9:1: error: `loop` does not take a block\n".to_string()
+            "t.rb:9:1: error: C2: `eval` is not allowed\n".to_string()
         )
     );
 }
@@ -355,7 +355,7 @@ fn a_def_only_the_prelude_calls_is_reached() {
 #[test]
 fn a_call_in_the_receiver_of_a_multiple_assignment_is_reached() {
     let src = "class A\ndef initialize\n@v = 0\nend\ndef v=(x)\n@v = x\nend\nend\n\
-               def holder\nloop { break }\nA.new\nend\n\
+               def holder\neval(\"1\")\nA.new\nend\n\
                holder.v, y = 1, 2\nputs y\n";
     let sig = "class A\n@v: Integer\ndef initialize: () -> void\n\
                def v=: (Integer) -> Integer\nend\n\
@@ -364,7 +364,7 @@ fn a_call_in_the_receiver_of_a_multiple_assignment_is_reached() {
         pleon_in_dir("reach-target", src, sig, &["check", "t.rb"]),
         (
             Some(1),
-            "t.rb:10:1: error: `loop` does not take a block\n".to_string()
+            "t.rb:10:1: error: C2: `eval` is not allowed\n".to_string()
         )
     );
 }

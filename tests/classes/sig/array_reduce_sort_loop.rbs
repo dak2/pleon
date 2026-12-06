@@ -1,0 +1,4 @@
+class Object
+  def first_big: (Array[Integer] xs) -> Integer
+  def find_loop: () -> Integer?
+end

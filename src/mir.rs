@@ -152,6 +152,7 @@ pub enum RuntimeFn {
     IoGets,
     IoClose,
     ClockGettime,
+    ClockGettimeInt,
     ClockId,
     FloatRound,
     ArraySortBy,
@@ -231,7 +232,7 @@ pub enum RuntimeFn {
 }
 
 impl RuntimeFn {
-    pub const COUNT: usize = 163;
+    pub const COUNT: usize = 164;
 
     pub fn symbol(self) -> &'static str {
         match self {
@@ -362,6 +363,7 @@ impl RuntimeFn {
             RuntimeFn::IoGets => "pleon_rt_io_gets",
             RuntimeFn::IoClose => "pleon_rt_io_close",
             RuntimeFn::ClockGettime => "pleon_rt_clock_gettime",
+            RuntimeFn::ClockGettimeInt => "pleon_rt_clock_gettime_int",
             RuntimeFn::ClockId => "pleon_rt_clock_id",
             RuntimeFn::FloatRound => "pleon_rt_float_round",
             RuntimeFn::ArraySortBy => "pleon_rt_array_sort_by",
@@ -420,6 +422,7 @@ impl RuntimeFn {
             RuntimeFn::IoGets => sig(&[Ptr], Some(Ptr)).site(),
             RuntimeFn::IoClose => sig(&[Ptr], None),
             RuntimeFn::ClockGettime => sig(&[I64], Some(F64)).site(),
+            RuntimeFn::ClockGettimeInt => sig(&[I64, I64], Some(I64)).site(),
             RuntimeFn::ClockId => sig(&[I64], Some(I64)).effects(Effects::Pure),
             RuntimeFn::FloatRound => sig(&[F64, I64], Some(F64)).effects(Effects::Pure),
             RuntimeFn::ArraySortBy => sig(&[Ptr, Ptr], Some(Ptr)).site(),
@@ -611,6 +614,7 @@ impl RuntimeFn {
                 | RuntimeFn::WriteStr
                 | RuntimeFn::IoClose
                 | RuntimeFn::ClockGettime
+                | RuntimeFn::ClockGettimeInt
                 | RuntimeFn::ClockId
                 | RuntimeFn::FloatRound
                 | RuntimeFn::StrEq
@@ -3768,7 +3772,7 @@ impl Function {
                     .map(|&(bi, args)| (bi, kind(bi, args[k])))
                     .collect();
                 if carries.iter().any(|&(_, c)| c == Carry::Flag) {
-                    rewrites.push((fact.join, site, Some((head, carries))));
+                    rewrites.push((fact.join, site, Some((head, k, carries))));
                 }
             }
         }
@@ -3801,9 +3805,9 @@ impl Function {
             };
             let flag = match head {
                 None => flag,
-                Some((head, carries)) => *head_flags
+                Some((head, k, carries)) => *head_flags
                     .entry((join, head))
-                    .or_insert_with(|| self.add_carried_flag(head, flag, &carries)),
+                    .or_insert_with(|| self.add_carried_flag(head, k, flag, &carries)),
             };
             if let Some(Inst::Branch { cond, .. }) =
                 self.blocks[site.block.0 as usize].insts.last_mut()
@@ -3818,11 +3822,19 @@ impl Function {
     }
 
     // Not a proof by the header parameter alone: the flag says the value
-    // entered below the fixnum maximum or came from a taken `< n`, and any
-    // other edge says false.
-    fn add_carried_flag(&mut self, head: BlockId, flag: Value, carries: &[(u32, Carry)]) -> Value {
-        let carried = self.new_value(Repr::I8);
-        self.push_param(head, carried);
+    // entered below the fixnum maximum or came from a taken `< n`. An edge
+    // that passes the parameter back unchanged repeats the header's flag; any
+    // other edge is tested where it leaves.
+    fn add_carried_flag(
+        &mut self,
+        head: BlockId,
+        k: usize,
+        flag: Value,
+        carries: &[(u32, Carry)],
+    ) -> Value {
+        let carried_flag = self.new_value(Repr::I8);
+        self.push_param(head, carried_flag);
+        let param = self.blocks[head.0 as usize].params[k];
         let mut edges = carries.iter();
         for bi in 0..self.blocks.len() {
             let Some(last) = self.blocks[bi].insts.last() else {
@@ -3833,18 +3845,20 @@ impl Function {
                 let &(_, carry) = edges.next().expect("edges match the listing");
                 let arg = match carry {
                     Carry::Flag => flag,
-                    Carry::Yes | Carry::No => {
-                        let val = self.new_value(Repr::I8);
-                        let block = &mut self.blocks[bi];
-                        let at = block.insts.len() - 1;
-                        block.insts.insert(
-                            at,
-                            Inst::ConstBool {
-                                dst: val,
-                                val: carry == Carry::Yes,
-                            },
-                        );
-                        val
+                    Carry::Yes => self.push_const_flag(bi, true),
+                    // Not false: a value no fact bounds is tested here, once per
+                    // edge, so the step stays inline rather than calling the runtime.
+                    Carry::No => {
+                        let last = self.blocks[bi].insts.last().expect("a terminator");
+                        let (_, args) = (last.successors().filter(|&(t, _)| t == head))
+                            .nth(side)
+                            .expect("an edge");
+                        let passed = args[k];
+                        if passed == param {
+                            carried_flag
+                        } else {
+                            self.push_fixnum_below_max(bi, passed)
+                        }
                     }
                 };
                 match self.blocks[bi].insts.last_mut() {
@@ -3858,7 +3872,72 @@ impl Function {
                 }
             }
         }
-        carried
+        carried_flag
+    }
+
+    fn push_const_flag(&mut self, bi: usize, val: bool) -> Value {
+        let dst = self.new_value(Repr::I8);
+        let block = &mut self.blocks[bi];
+        let at = block.insts.len() - 1;
+        block.insts.insert(at, Inst::ConstBool { dst, val });
+        dst
+    }
+
+    // Not a runtime call: an odd word below the limit is a fixnum whose `+ 1` cannot overflow.
+    fn push_fixnum_below_max(&mut self, bi: usize, arg: Value) -> Value {
+        let word = self.new_value(Repr::I64);
+        let one = self.new_value(Repr::I64);
+        let low = self.new_value(Repr::I64);
+        let zero = self.new_value(Repr::I64);
+        let odd = self.new_value(Repr::I8);
+        let limit = self.new_value(Repr::I64);
+        let below = self.new_value(Repr::I8);
+        let no = self.new_value(Repr::I8);
+        let dst = self.new_value(Repr::I8);
+        let insts = [
+            Inst::Retag {
+                dst: word,
+                val: arg,
+            },
+            Inst::ConstInt { dst: one, val: 1 },
+            Inst::IBit {
+                dst: low,
+                op: BitOp::And,
+                a: word,
+                b: one,
+            },
+            Inst::ConstInt { dst: zero, val: 0 },
+            Inst::ICmp {
+                dst: odd,
+                op: CmpOp::Ne,
+                a: low,
+                b: zero,
+            },
+            Inst::ConstInt {
+                dst: limit,
+                val: pleon_abi::FIXNUM_MAX << 1,
+            },
+            Inst::ICmp {
+                dst: below,
+                op: CmpOp::Lt,
+                a: word,
+                b: limit,
+            },
+            Inst::ConstBool {
+                dst: no,
+                val: false,
+            },
+            Inst::Select {
+                dst,
+                cond: odd,
+                a: below,
+                b: no,
+            },
+        ];
+        let block = &mut self.blocks[bi];
+        let at = block.insts.len() - 1;
+        block.insts.splice(at..at, insts);
+        dst
     }
 
     // Not set by the runtime compare: only the inline one proves two fixnums.
@@ -7320,7 +7399,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     let f = resolved.map_or(0, |r| r.overload >> 2);
                     Labels::Fixed(std::slice::from_ref(&front::MATH_LABELS[f as usize]))
                 }
-                Some(MethodId::PROCESS_CLOCK_GETTIME) => Labels::Fixed(&["Process.clock_gettime"]),
+                Some(MethodId::PROCESS_CLOCK_GETTIME | MethodId::PROCESS_CLOCK_GETTIME_UNIT) => {
+                    Labels::Fixed(&["Process.clock_gettime"])
+                }
                 // Not `String#<<`: CRuby runs it as an instruction, with no frame.
                 // Not `Array#max` either: `[a, b].max` is `opt_newarray_send`.
                 Some(
@@ -8377,6 +8458,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let name = String::from_utf8_lossy(call.name().as_slice());
             let class = match call.receiver().map(|r| self.ty(&r)) {
                 Some(Ty::String) => "String",
+                None => "Kernel",
                 _ => "Array",
             };
             Arc::<str>::from(format!("{class}#{name}"))
@@ -11812,6 +11894,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                 });
                 return None;
             }
+            MethodId::PROCESS_CLOCK_GETTIME_UNIT => {
+                let div = self.value(Repr::I64, |dst| Inst::ConstInt {
+                    dst,
+                    val: check::CLOCK_DIVISORS[overload as usize],
+                });
+                let args = self.sited(smallvec![operands[0], div]);
+                let raw = self.value(Repr::I64, |dst| Inst::CallRuntime {
+                    dst: Some(dst),
+                    func: RuntimeFn::ClockGettimeInt,
+                    args,
+                });
+                return Some(self.int_tag(raw));
+            }
             MethodId::PROCESS_CLOCK_GETTIME => {
                 let args = self.sited(smallvec![operands[0]]);
                 return Some(self.value(Repr::F64, |dst| Inst::CallRuntime {
@@ -12386,7 +12481,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             M::STRING_INDEX => (&[2], &[], &[]),
             M::STRING_SETBYTE => (&[1], &[], &[2]),
             M::FLOAT_ROUND_DIGITS => (&[1], &[], &[]),
-            M::PROCESS_CLOCK_GETTIME => (&[0], &[], &[]),
+            M::PROCESS_CLOCK_GETTIME | M::PROCESS_CLOCK_GETTIME_UNIT => (&[0], &[], &[]),
             M::KERNEL_PUTC if overload == check::PUTC_INT => (&[0], &[], &[]),
             M::STRING_APPEND if overload == check::APPEND_CODEPOINT => (&[], &[1], &[]),
             M::INTEGER_CHR => (&[], &[0], &[]),
@@ -12885,6 +12980,44 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     });
                 }
                 result
+            }
+            Promote::Spaceship => {
+                let b = ops[1];
+                let fixnums = self.int_fixnums(&[a, b]);
+                let cmp = self.int_paths(
+                    fixnums,
+                    Repr::I64,
+                    |cx, _| {
+                        let (x, y) = (cx.int_word(a), cx.int_word(b));
+                        let word = |cx: &mut Self, val| {
+                            cx.value(Repr::I64, |dst| Inst::ConstInt { dst, val })
+                        };
+                        let (zero, one, minus) = (word(cx, 0), word(cx, 1), word(cx, -1));
+                        let test = |cx: &mut Self, op| {
+                            cx.value(Repr::I8, |dst| Inst::ICmp {
+                                dst,
+                                op,
+                                a: x,
+                                b: y,
+                            })
+                        };
+                        let (lt, gt) = (test(cx, CmpOp::Lt), test(cx, CmpOp::Gt));
+                        let up = cx.value(Repr::I64, |dst| Inst::Select {
+                            dst,
+                            cond: gt,
+                            a: one,
+                            b: zero,
+                        });
+                        cx.value(Repr::I64, |dst| Inst::Select {
+                            dst,
+                            cond: lt,
+                            a: minus,
+                            b: up,
+                        })
+                    },
+                    |cx| cx.int_runtime(RuntimeFn::IntCmp, &[a, b]),
+                );
+                self.int_tag(cmp)
             }
             Promote::Cmp(op) => {
                 let b = ops[1];
@@ -16621,6 +16754,7 @@ pub mod tests {
         RuntimeFn::IoGets,
         RuntimeFn::IoClose,
         RuntimeFn::ClockGettime,
+        RuntimeFn::ClockGettimeInt,
         RuntimeFn::ClockId,
         RuntimeFn::FloatRound,
         RuntimeFn::ArraySortBy,
@@ -16755,6 +16889,7 @@ pub mod tests {
             (M::INTEGER_GE, "1 >= 2"),
             (M::INTEGER_EQ, "1 == 2"),
             (M::INTEGER_NE, "1 != 2"),
+            (M::INTEGER_CMP, "1 <=> 2"),
             (M::INTEGER_NEG, "x = 1\n-x"),
             (M::BOOL_NOT, "!true"),
             (M::STRING_CONCAT, "\"a\" + \"b\""),
