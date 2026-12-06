@@ -136,8 +136,16 @@ b22:
 b23:
   unreachable
 b24:
-  v286 = const false
-  jump b25(v65, v286)
+  v286 = retag v65
+  v287 = const 1
+  v288 = iand v286, v287
+  v289 = const 0
+  v290 = icmp.ne v288, v289
+  v291 = const 9223372036854775806
+  v292 = icmp.slt v286, v291
+  v293 = const false
+  v294 = select v290, v292, v293
+  jump b25(v65, v294)
 b25(v72: Tagged, v285: I8):
   v73 = const 3
   v74 = retag v73 fixnum
@@ -486,11 +494,11 @@ b88:
 b89:
   unreachable
 b90:
-  v287 = bnot v187
-  br v287, b63, b98
+  v295 = bnot v187
+  br v295, b63, b98
 b91:
-  v288 = bnot v188
-  br v288, b63, b99
+  v296 = bnot v188
+  br v296, b63, b99
 b92:
   jump b72(v211)
 b93:

@@ -256,3 +256,74 @@ def __str_hex(s)
   end
   neg ? -v : v
 end
+
+def __array_reduce(a, acc)
+  a.each { |x| acc = yield(acc, x) }
+  acc
+end
+
+def __array_sort_with!(a)
+  n = a.size
+  return a if n < 2
+  src = a.dup
+  # Not assigned first in the loops: a local a loop assigns may be nil after it.
+  i = j = m = e = l = r = k = s = hi = 0
+  # Not `n <= 16` alone: a longer array sorts runs of 16 by insertion first, then merges.
+  s = 0
+  while s < n
+    hi = s + 16
+    hi = n if hi > n
+    i = s + 1
+    while i < hi
+      x = src[i]
+      j = i
+      while j > s && yield(src[j - 1], x) > 0
+        src[j] = src[j - 1]
+        j -= 1
+      end
+      src[j] = x
+      i += 1
+    end
+    s = hi
+  end
+  if n > 16
+    dst = src.dup
+    w = 16
+    while w < n
+      i = 0
+      while i < n
+        m = i + w
+        m = n if m > n
+        e = m + w
+        e = n if e > n
+        l = i
+        r = m
+        k = i
+        while k < e
+          if l < m && (r >= e || yield(src[l], src[r]) <= 0)
+            dst[k] = src[l]
+            l += 1
+          else
+            dst[k] = src[r]
+            r += 1
+          end
+          k += 1
+        end
+        i = e
+      end
+      t = src
+      src = dst
+      dst = t
+      w *= 2
+    end
+  end
+  a.__splice(0, a.size, src)
+end
+
+def __kernel_loop
+  while true
+    yield
+  end
+rescue StopIteration
+  nil
+end

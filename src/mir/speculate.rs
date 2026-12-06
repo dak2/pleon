@@ -75,6 +75,19 @@ fn grows(f: &Function, dom: &Dominators) -> bool {
     };
     let int_op =
         |v: Value| from_word(v).or_else(|| joined[v.0 as usize].iter().find_map(|&a| from_word(a)));
+    // Not every header param grows: one each back edge passes back unchanged is invariant.
+    let mut varies = vec![false; f.value_reprs.len()];
+    for (i, b) in f.blocks.iter().enumerate() {
+        for inst in &b.insts {
+            for (h, args) in inst.successors() {
+                if dom.dominates(h.0, i as u32) {
+                    for (&p, &a) in f.blocks[h.0 as usize].params.iter().zip(args) {
+                        varies[p.0 as usize] |= a != p;
+                    }
+                }
+            }
+        }
+    }
     for (i, b) in f.blocks.iter().enumerate() {
         for inst in &b.insts {
             for (h, args) in inst.successors() {
@@ -88,7 +101,12 @@ fn grows(f: &Function, dom: &Dominators) -> bool {
                     }
                     match int_op(a) {
                         Some((Op::Mul, x, y)) if x == p || y == p => return true,
-                        Some((Op::Add, x, y)) if params.contains(&x) && params.contains(&y) => {
+                        Some((Op::Add, x, y))
+                            if params.contains(&x)
+                                && params.contains(&y)
+                                && varies[x.0 as usize]
+                                && varies[y.0 as usize] =>
+                        {
                             return true;
                         }
                         _ => {}
