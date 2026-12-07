@@ -1,0 +1,7 @@
+class LutAttr
+  TILE: Array[Array[Integer]]
+  @upd: Hash[Integer, Array[[Array[[Integer, Integer]]?, Array[[Integer, Array[Integer], Integer]]?]?]]
+  @attr: Array[[Integer, Array[Integer], Integer]]
+  def initialize: () -> void
+  def setup: () -> void
+end

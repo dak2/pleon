@@ -1,0 +1,1 @@
+tests/diagnostics/hash_or_write_nil_value.rb:2:10: error: `||=` stores nil where Integer is held

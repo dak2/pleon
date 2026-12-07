@@ -8417,6 +8417,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             return self.send(node, &call, arms);
         }
         let class_method = self.shared.in_class(res.method);
+        let mut range_ends = None;
         let recv = match receiver {
             Some(_) if front::math_fn(&call).is_some() => None,
             Some(_)
@@ -8424,6 +8425,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     || front::stream_write(&call).is_some()
                     || front::file_call(&call).is_some() =>
             {
+                None
+            }
+            Some(r) if self.table.union_iters.contains(&id) => {
+                let v = self.expr(&r).expect("a union has a run-time value");
+                Some(self.union_to_array(v, self.ty(&r)))
+            }
+            // Not a Range object: the def takes its first and inclusive last Integer.
+            Some(r)
+                if self.table.prelude_calls.contains(&id)
+                    && matches!(self.ty(&r), Ty::Range(_)) =>
+            {
+                let parts = self.range_parts(&r);
+                range_ends = Some([parts.first, parts.max]);
                 None
             }
             Some(r) => self.expr(&r),
@@ -8445,6 +8459,11 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             .collect();
         // Not a receiver: a prelude def takes the Array as its first argument.
         let recv = match self.table.prelude_calls.contains(&id) {
+            true if range_ends.is_some() => {
+                let ends = range_ends.expect("checked above");
+                vals.insert_many(0, ends.map(Some));
+                None
+            }
             true => {
                 vals.insert(0, recv);
                 None
@@ -8527,6 +8546,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             let name = String::from_utf8_lossy(call.name().as_slice());
             let class = match call.receiver().map(|r| self.ty(&r)) {
                 Some(Ty::String) => "String",
+                Some(Ty::Range(_)) => "Range",
                 None => "Kernel",
                 _ => "Array",
             };
@@ -9491,8 +9511,13 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             })
         });
         let call = node.as_call_node().expect("an iterator is a call");
-        let Ty::Array(elem) = self.used_ty(&call.receiver().expect("an iterator has a receiver"))
-        else {
+        static INTS: std::sync::LazyLock<Ty> =
+            std::sync::LazyLock::new(|| Ty::Array(Box::new(Ty::Int)));
+        let recv_ty = match self.table.union_iters.contains(&NodeId::of(node)) {
+            true => &*INTS,
+            false => self.used_ty(&call.receiver().expect("an iterator has a receiver")),
+        };
+        let Ty::Array(elem) = recv_ty else {
             unreachable!("checked Array receiver")
         };
         let elem_repr = elem.repr();
@@ -9559,6 +9584,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         );
         let value = self.widen_ret(Some(result.unwrap_or(recv)), ret, node);
         self.close_sink(value, repr)
+    }
+
+    // Not `to_a` on the Array arm: only the Range arm needs the conversion.
+    fn union_to_array(&mut self, v: Value, wide: &'a Ty) -> Value {
+        let array = Ty::Array(Box::new(Ty::Int));
+        let class = (pleon_abi::CLASS_ARRAY, pleon_abi::CLASS_ARRAY + 1, false);
+        let test = check::IsA {
+            ty: array.clone(),
+            always: false,
+            class: Some(class),
+        };
+        let is_array = self.type_test(wide, Some(v), &test);
+        let (t, e) = self.split(is_array);
+        let before = self.vars.clone();
+        self.cur = t;
+        let arr = self.unbox(Some(v), wide, &array);
+        let arr = self.arm(arr, before);
+        self.cur = e;
+        let obj = self
+            .unbox(Some(v), wide, &Ty::Range(Box::new(Ty::Int)))
+            .expect("a Range");
+        let repr = Ty::Int.repr();
+        let mut field = |offset| self.value(repr, |dst| Inst::IvarGet { dst, obj, offset });
+        let parts = RangeParts {
+            first: field(RANGE_FIRST),
+            last: field(RANGE_LAST),
+            max: field(RANGE_MAX),
+            obj: Some(obj),
+        };
+        let made = self.range_call(MethodId::RANGE_TO_A, parts, &[]);
+        let made = self.arm(Some(made), Vec::new());
+        self.join([arr, made], Some(Repr::Ptr)).expect("an Array")
     }
 
     // Not an object for a literal receiver: `(1..n).each` needs only its ends.
@@ -15394,6 +15451,19 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     cx.hash_store(recv, (&kv.0, &kv.1), key, v);
                 })
             }
+            Ty::Tuple(_) => {
+                let at = table.tuple_slots[&NodeId::of(node)] as usize;
+                let read = self.tuple_get(recv, at, read_ty);
+                self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
+                    let val = cx.slot_word(v, slot);
+                    let offset = tuple_offset(at);
+                    cx.push(Inst::TupleSlotSet {
+                        obj: recv,
+                        offset,
+                        val,
+                    });
+                })
+            }
             _ => unreachable!("checked Array or Hash receiver"),
         }
     }
@@ -16684,16 +16754,38 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         self.open_cells(NodeId::of(&block.as_node()));
         let table = self.table;
         let parts;
+        let names = front::block_params(block);
         let yielded = match table.splats.get(&NodeId::of(&block.as_node())) {
             Some(Ty::Tuple(ts)) => {
                 let t = yielded[0].expect("a tuple has a run-time value");
                 parts = self.tuple_parts(t, ts);
                 &parts[..]
             }
+            Some(Ty::Array(e)) => {
+                let arr = yielded[0].expect("an Array has a run-time value");
+                let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr });
+                let opt = check::elem_or_nil(e);
+                // Not read when the block never mentions the parameter: a
+                // short inner `Array[Float]` would raise for a nil it never sees.
+                let seen = (**e == Ty::Float).then(|| front::block_mentions_all(block, &names));
+                parts = (0..names.len())
+                    .map(|i| {
+                        if seen.as_ref().is_some_and(|s| !s[i]) {
+                            return Some(
+                                self.value(Repr::F64, |dst| Inst::ConstFloat { dst, val: 0.0 }),
+                            );
+                        }
+                        let val = i as i64;
+                        let index = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val });
+                        self.get_or_nil([arr, len, index, index], e, &opt, Take::No, None)
+                    })
+                    .collect();
+                &parts[..]
+            }
             _ => yielded,
         };
         let scope = NodeId::of(&block.as_node());
-        for (p, &v) in front::block_params(block).iter().zip(yielded) {
+        for (p, &v) in names.iter().zip(yielded) {
             self.bind_param(scope, p, v);
         }
         self.jumps.push(Jumps {
