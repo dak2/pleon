@@ -1,0 +1,2 @@
+tests/diagnostics/frozen_ivar_alias.rb:9:5: error: `<<` may change a frozen ivar's value
+tests/diagnostics/frozen_ivar_alias.rb:11:5: error: `push` may change a frozen ivar's value

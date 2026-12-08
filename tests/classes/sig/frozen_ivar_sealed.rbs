@@ -1,0 +1,6 @@
+class FrozenIvarSealed
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def show: () -> void
+  def sum: () -> Integer
+end

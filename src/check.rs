@@ -1137,19 +1137,27 @@ pub struct ExternInfo {
     pub decl: MethodDecl,
 }
 
+const FREEZE_POSITION: &str = "`freeze` on an Array is supported only as a declared constant's \
+                               value, an element of an Array literal there, or a new Array stored \
+                               in an ivar without a reader, yet";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
     Method(Option<Rc<str>>, Rc<str>),
     Class(Rc<str>),
     // Not imported: a frozen constant's value, which every unit reading it must only read.
     Frozen(Rc<str>),
+    // Not per class: a write of this ivar name that is no fresh `freeze`, anywhere in the program.
+    Unsealed(Rc<str>),
 }
 
 impl std::fmt::Display for Key {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Key::Method(Some(c), m) => write!(f, "{c}#{m}"),
-            Key::Method(None, m) | Key::Class(m) | Key::Frozen(m) => f.write_str(m),
+            Key::Method(None, m) | Key::Class(m) | Key::Frozen(m) | Key::Unsealed(m) => {
+                f.write_str(m)
+            }
         }
     }
 }
@@ -1310,6 +1318,9 @@ pub struct TypeTable {
     pub sends: FxHashMap<NodeId, Box<[SendArm]>>,
     pub typed_consts: FxHashMap<NodeId, (Rc<str>, Ty)>,
     pub frozen_calls: FxHashSet<NodeId>,
+    pub frozen_ivar_nodes: FxHashSet<NodeId>,
+    // Not `frozen_ivar_nodes`: reads of an ivar that holds only fresh frozen Arrays, which nothing else can write.
+    pub sealed_ivar_reads: FxHashSet<NodeId>,
     pub fetch_targets: FxHashSet<NodeId>,
 }
 
@@ -1624,6 +1635,10 @@ pub fn collect<'a, 'u>(
         void_defs: FxHashSet::default(),
         frozen_hashes: FxHashMap::default(),
         user_methods: FxHashSet::default(),
+        frozen_ivars: FxHashSet::default(),
+        frozen_pairs: FxHashSet::default(),
+        unsealed: FxHashSet::default(),
+        has_freeze: unit.source().windows(6).any(|w| w == b"freeze"),
         refs: Vec::new(),
         params: SmallVec::new(),
         param_locals: SmallVec::new(),
@@ -1680,6 +1695,7 @@ pub fn collect<'a, 'u>(
         .collect();
     cx.captures = Captures::of(unit, closure_names);
     cx.collect_defs();
+    cx.collect_unsealed();
     cx.define_keys = cx.define_keys();
     Ok(Collected(cx))
 }
@@ -1753,7 +1769,12 @@ impl<'a, 'u> Collected<'a, 'u> {
         cx.index = index;
         let unit = cx.unit;
         cx.scopes.push(NodeId::of(&unit.ast.node()));
-        cx.user_methods = user_methods(program);
+        (
+            cx.user_methods,
+            cx.frozen_ivars,
+            cx.frozen_pairs,
+            cx.unsealed,
+        ) = program_names(program);
         (cx.literals, cx.arrays) = literal_constants(&unit.statements(), &cx.user_methods);
         cx.objects = cx.object_constants(&unit.statements());
         cx.sites = cx.constant_sites();
@@ -2147,6 +2168,12 @@ struct Checker<'a, 'u> {
     void_defs: FxHashSet<NodeId>,
     frozen_hashes: FxHashMap<Rc<str>, Named<Literal>>,
     user_methods: FxHashSet<&'a str>,
+    // Not the keys: a read asks by name first, so a program with no frozen ivar builds none.
+    frozen_ivars: FxHashSet<&'a [u8]>,
+    // Not built as keys: a read looks up these borrowed names without allocating.
+    frozen_pairs: FxHashSet<(&'a str, &'a [u8])>,
+    unsealed: FxHashSet<&'a str>,
+    has_freeze: bool,
     refs: Vec<(Option<usize>, Ref)>,
     // (caller def, callee def) for each call that passes a block.
     block_calls: Vec<(usize, usize)>,
@@ -2888,6 +2915,12 @@ impl<'a, 'u> Checker<'a, 'u> {
         let found = self.env.class_named(name);
         if let Some(c) = found {
             for w in definition.body() {
+                if let Some(d) = w.as_def_node() {
+                    if self.has_freeze {
+                        self.collect_frozen_ivars(c, &d);
+                    }
+                    continue;
+                }
                 let Some(cw) = w.as_constant_write_node() else {
                     continue;
                 };
@@ -3382,12 +3415,186 @@ impl<'a, 'u> Checker<'a, 'u> {
             return self.call(node, "freeze", Some(ty), (false, used, None), &[]);
         }
         if !self.freeze_ok.contains(&NodeId::of(node)) {
-            let msg = "`freeze` on an Array is supported only as a declared constant's \
-                       value, or as an element of an Array literal there, yet";
-            return self.error(node, msg);
+            return self.error(node, FREEZE_POSITION);
         }
         self.checked.table.frozen_calls.insert(NodeId::of(node));
         Some(ty)
+    }
+
+    // Not every `@x = v.freeze`: an ivar with a reader escapes the class, so its writes cannot be traced.
+    fn collect_frozen_ivars(&mut self, c: ClassId, def: &ruby_prism::DefNode<'_>) {
+        struct Writes<'pr>(Vec<Node<'pr>>);
+        impl<'pr> Visit<'pr> for Writes<'pr> {
+            fn visit_instance_variable_write_node(
+                &mut self,
+                node: &ruby_prism::InstanceVariableWriteNode<'pr>,
+            ) {
+                self.0.push(node.as_node());
+                ruby_prism::visit_instance_variable_write_node(self, node);
+            }
+        }
+        let Some(body) = def.body() else {
+            return;
+        };
+        // Not a walk of every def: no `freeze` in its text means no frozen write.
+        let loc = def.location();
+        let text = &self.unit.source()[loc.start() as usize..loc.end() as usize];
+        if !text.windows(6).any(|w| w == b"freeze") {
+            return;
+        }
+        let mut writes = Writes(Vec::new());
+        writes.visit(&body);
+        for w in writes
+            .0
+            .iter()
+            .filter_map(|n| n.as_instance_variable_write_node())
+        {
+            let fresh = front::frozen_value(&w.value()).is_some_and(|r| front::fresh_array(&r));
+            let name = w.name().as_slice();
+            if !fresh
+                || !matches!(self.env.class(c).ivar(name), Some(i) if matches!(i.ty, Ty::Array(_)))
+            {
+                continue;
+            }
+            let owner = self.ivar_owner(c, name);
+            if self.ivar_reader(owner, name) {
+                continue;
+            }
+            // Not one key per write: a second write of the ivar is no second definition.
+            let key = self.frozen_ivar_key(owner, name);
+            if !self.frozen_keys.iter().any(|(k, _)| *k == key) {
+                let start = NodeId::of(&w.as_node()).start;
+                self.frozen_keys.push((key, start));
+            }
+        }
+    }
+
+    // Not per class or per def: a subclass, a module or a reopened class in another unit reaches the same slot, so one write by name that is no fresh `freeze` leaves every ivar of that name unsealed.
+    fn collect_unsealed(&mut self) {
+        struct Writes(Vec<(Rc<str>, u32)>, FxHashSet<Rc<str>>);
+        impl Writes {
+            fn add(&mut self, name: &[u8], at: u32) {
+                let name = String::from_utf8_lossy(name);
+                if !self.1.contains(&*name) {
+                    let name: Rc<str> = Rc::from(&*name);
+                    self.1.insert(Rc::clone(&name));
+                    self.0.push((name, at));
+                }
+            }
+        }
+        impl<'pr> Visit<'pr> for Writes {
+            fn visit_instance_variable_write_node(
+                &mut self,
+                node: &ruby_prism::InstanceVariableWriteNode<'pr>,
+            ) {
+                let fresh =
+                    front::frozen_value(&node.value()).is_some_and(|r| front::fresh_array(&r));
+                if !fresh {
+                    self.add(node.name().as_slice(), node.location().start());
+                }
+                ruby_prism::visit_instance_variable_write_node(self, node);
+            }
+            fn visit_instance_variable_operator_write_node(
+                &mut self,
+                node: &ruby_prism::InstanceVariableOperatorWriteNode<'pr>,
+            ) {
+                self.add(node.name().as_slice(), node.location().start());
+                ruby_prism::visit_instance_variable_operator_write_node(self, node);
+            }
+            fn visit_instance_variable_or_write_node(
+                &mut self,
+                node: &ruby_prism::InstanceVariableOrWriteNode<'pr>,
+            ) {
+                self.add(node.name().as_slice(), node.location().start());
+                ruby_prism::visit_instance_variable_or_write_node(self, node);
+            }
+            fn visit_instance_variable_and_write_node(
+                &mut self,
+                node: &ruby_prism::InstanceVariableAndWriteNode<'pr>,
+            ) {
+                self.add(node.name().as_slice(), node.location().start());
+                ruby_prism::visit_instance_variable_and_write_node(self, node);
+            }
+            fn visit_call_node(&mut self, node: &ruby_prism::CallNode<'pr>) {
+                // Not a write into the Array: a writer only replaces the ivar, which no longer holds a sealed value.
+                if node.receiver().is_none()
+                    && matches!(node.name().as_slice(), b"attr_writer" | b"attr_accessor")
+                {
+                    for a in node
+                        .arguments()
+                        .into_iter()
+                        .flat_map(|a| a.arguments().iter())
+                    {
+                        let name = match (a.as_symbol_node(), a.as_string_node()) {
+                            (Some(s), _) => s.unescaped().to_vec(),
+                            (_, Some(s)) => s.unescaped().to_vec(),
+                            _ => continue,
+                        };
+                        self.add(&[b"@", &name[..]].concat(), node.location().start());
+                    }
+                }
+                ruby_prism::visit_call_node(self, node);
+            }
+            fn visit_instance_variable_target_node(
+                &mut self,
+                node: &ruby_prism::InstanceVariableTargetNode<'pr>,
+            ) {
+                self.add(node.name().as_slice(), node.location().start());
+            }
+        }
+        // Not a walk of a unit with no ivar: there is nothing to write.
+        if !self.unit.source().contains(&b'@') {
+            return;
+        }
+        let mut writes = Writes(Vec::new(), FxHashSet::default());
+        writes.visit(&self.unit.ast.node());
+        self.frozen_keys
+            .extend(writes.0.into_iter().map(|(n, at)| (Key::Unsealed(n), at)));
+    }
+
+    // Not `frozen_ivar` alone: that proves no write goes through a read, while a sealed ivar also holds no Array that another reference could write.
+    fn unsealed_ivar(&self, name: &[u8]) -> bool {
+        self.unsealed.contains(&*String::from_utf8_lossy(name))
+    }
+
+    // Not by name alone: `freeze` goes unchecked only on a fresh Array, and a user's `map` may return one it keeps.
+    fn frozen_ivar_write(&mut self, node: &Node<'_>, value: &Node<'_>) -> Option<()> {
+        let recv = front::frozen_value(value).expect("a frozen write holds a freeze");
+        let user = recv.as_call_node().is_some()
+            && !(self.checked.table.calls.get(&NodeId::of(&recv)))
+                .is_some_and(|r| !r.runs_user_method());
+        if user {
+            self.checked.table.frozen_calls.remove(&NodeId::of(value));
+            return self.error(value, FREEZE_POSITION);
+        }
+        self.checked
+            .table
+            .frozen_ivar_nodes
+            .insert(NodeId::of(node));
+        Some(())
+    }
+
+    // Not built unless some ivar of that name is frozen: most programs have none.
+    fn frozen_ivar(&self, c: ClassId, name: &[u8]) -> bool {
+        self.frozen_ivars.contains(name)
+            && (self.frozen_pairs)
+                .contains(&(&*self.env.class(self.ivar_owner(c, name)).name, name))
+    }
+
+    fn frozen_ivar_key(&self, owner: ClassId, name: &[u8]) -> Key {
+        let class = &self.env.class(owner).name;
+        Key::Frozen(Rc::from(format!(
+            "{class}#{}",
+            String::from_utf8_lossy(name)
+        )))
+    }
+
+    // Not only the owner: a subclass's or module's reader of the same name reads it too.
+    fn ivar_reader(&self, owner: ClassId, name: &[u8]) -> bool {
+        let reader = String::from_utf8_lossy(&name[1..]);
+        (0..self.env.classes.len() as u32).map(ClassId).any(|k| {
+            self.env.class(k).methods.contains_key(&*reader) && self.ivar_owner(k, name) == owner
+        })
     }
 
     fn class_const_name(&self, c: ClassId, name: &[u8]) -> Rc<str> {
@@ -4677,6 +4884,19 @@ impl<'a, 'u> Checker<'a, 'u> {
         } else if let Some(r) = node.as_instance_variable_read_node() {
             let name = r.name().as_slice();
             self.ivar(node, name)?;
+            let c = self.class.expect("validated ivar is in a class");
+            if self.frozen_ivar(c, name) {
+                self.checked
+                    .table
+                    .frozen_ivar_nodes
+                    .insert(NodeId::of(node));
+                if !self.unsealed_ivar(name) {
+                    self.checked
+                        .table
+                        .sealed_ivar_reads
+                        .insert(NodeId::of(node));
+                }
+            }
             self.read(node, name)?
         } else if let Some(w) = node.as_instance_variable_write_node() {
             let name = w.name().as_slice();
@@ -4687,11 +4907,23 @@ impl<'a, 'u> Checker<'a, 'u> {
             if is_nil_chain(&w.value()) {
                 self.chained_nil = Some(NodeId::of(&w.value()));
             }
+            let value = w.value();
+            let frozen = self.frozen_ivar(c, name)
+                && front::frozen_value(&value).is_some_and(|r| front::fresh_array(&r));
+            if frozen {
+                self.freeze_ok.insert(NodeId::of(&value));
+            }
             let ty = match self.env.class(c).ivar(name).map(|i| i.ty.clone()) {
-                Some(want) => (self.expr_want(&w.value(), &want))
-                    .map(|ty| self.nil_value(&w.value(), ty, &want, &None)),
-                None => self.expr(&w.value(), true),
+                Some(want) => (self.expr_want(&value, &want))
+                    .map(|ty| self.nil_value(&value, ty, &want, &None)),
+                None => self.expr(&value, true),
             };
+            if frozen {
+                self.freeze_ok.remove(&NodeId::of(&value));
+                if ty.is_some() {
+                    self.frozen_ivar_write(node, &value)?;
+                }
+            }
             self.ivar(node, name)?;
             if w.value().as_string_node().is_some() && self.unread_ivar(c, name) {
                 self.checked
@@ -14502,13 +14734,35 @@ fn cyclic(edges: &[SmallVec<[usize; 2]>]) -> Vec<usize> {
     found
 }
 
-fn user_methods(program: &FxHashSet<Key>) -> FxHashSet<&str> {
-    (program.iter())
-        .filter_map(|k| match k {
-            Key::Method(_, name) => Some(&**name),
-            Key::Class(_) | Key::Frozen(_) => None,
-        })
-        .collect()
+type ProgramNames<'a> = (
+    FxHashSet<&'a str>,
+    FxHashSet<&'a [u8]>,
+    FxHashSet<(&'a str, &'a [u8])>,
+    FxHashSet<&'a str>,
+);
+
+fn program_names(program: &FxHashSet<Key>) -> ProgramNames<'_> {
+    let (mut methods, mut ivars) = (FxHashSet::default(), FxHashSet::default());
+    let (mut pairs, mut unsealed) = (FxHashSet::default(), FxHashSet::default());
+    for k in program {
+        match k {
+            Key::Method(_, name) => {
+                methods.insert(&**name);
+            }
+            // Not a constant: `Class#@name` is the only frozen key with a `#`.
+            Key::Frozen(name) => {
+                if let Some((class, ivar)) = name.split_once('#') {
+                    ivars.insert(ivar.as_bytes());
+                    pairs.insert((class, ivar.as_bytes()));
+                }
+            }
+            Key::Unsealed(name) => {
+                unsealed.insert(&**name);
+            }
+            Key::Class(_) => {}
+        }
+    }
+    (methods, ivars, pairs, unsealed)
 }
 
 // Not past the first other statement: code from there on may call a method
@@ -15676,6 +15930,7 @@ impl Checker<'_, '_> {
         let reads: FxHashSet<NodeId> = (table.typed_consts.iter())
             .filter(|(_, (full, _))| self.defined(&Key::Frozen(Rc::clone(full))))
             .map(|(&id, _)| id)
+            .chain(table.frozen_ivar_nodes.iter().copied())
             .collect();
         if reads.is_empty() {
             return Vec::new();
@@ -15693,7 +15948,7 @@ impl Checker<'_, '_> {
             unit: self.unit,
             void_defs: &self.void_defs,
             reads,
-            tainted: FxHashMap::default(),
+            locals: FxHashMap::default(),
             missed: Default::default(),
             grew: false,
             scopes: Vec::new(),
@@ -15708,7 +15963,7 @@ impl Checker<'_, '_> {
             if !has_read {
                 continue;
             }
-            v.tainted.clear();
+            v.locals.clear();
             // Not one pass: a loop may read a local before the write that taints it.
             loop {
                 v.scopes.clear();
@@ -15723,11 +15978,20 @@ impl Checker<'_, '_> {
                 }
             }
             walked.append(&mut v.diags);
-            for (id, at) in std::mem::take(&mut v.seen) {
+            for (id, at, kind) in std::mem::take(&mut v.seen) {
                 if !v.allowed.contains(&id) {
-                    let msg = "a frozen constant's value, and any Array or Hash inside it, can \
-                               only be read here: as the receiver of a method that does not \
-                               change it, or an argument of `==`, `puts`, `print` or `p`";
+                    let msg = match kind == Frozen::Deep {
+                        true => {
+                            "a frozen constant's value, and any Array or Hash inside it, \
+                                 can only be read here: as the receiver of a method that does \
+                                 not change it, or an argument of `==`, `puts`, `print` or `p`"
+                        }
+                        false => {
+                            "a frozen ivar's value can only be read here: as the receiver \
+                                  of a method that does not change it, or an argument of `==`, \
+                                  `puts`, `print` or `p`"
+                        }
+                    };
                     unread.push(self.unit.error_offset(at, msg));
                 }
             }
@@ -15754,8 +16018,10 @@ impl<'pr> FrozenScopes<'_, 'pr> {
     }
 
     fn enter(&mut self, node: &Node<'pr>) {
-        let constant =
-            node.as_constant_read_node().is_some() || node.as_constant_path_node().is_some();
+        let constant = node.as_constant_read_node().is_some()
+            || node.as_constant_path_node().is_some()
+            || node.as_instance_variable_read_node().is_some()
+            || node.as_instance_variable_write_node().is_some();
         if constant && self.reads.contains(&NodeId::of(node)) {
             if let Some(&i) = self.stack.last() {
                 self.scopes[i].1 = true;
@@ -15796,18 +16062,27 @@ impl<'pr> Visit<'pr> for FrozenScopes<'_, 'pr> {
     }
 }
 
+// Not a bool: a constant's elements are frozen too, but an ivar's `freeze` is shallow, as in Ruby.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Frozen {
+    No,
+    Shallow,
+    Deep,
+}
+
 struct FrozenReads<'a, 'u> {
     table: &'a TypeTable,
     unit: &'a SourceUnit<'u>,
     void_defs: &'a FxHashSet<NodeId>,
     reads: FxHashSet<NodeId>,
-    tainted: FxHashMap<NodeId, FxHashSet<Box<[u8]>>>,
+    // Not a set of names: a local holding only an ivar's shallow-frozen value gives unfrozen elements.
+    locals: FxHashMap<NodeId, FxHashMap<Box<[u8]>, Frozen>>,
     // Not the names: no allocation, and a collision only costs one more visit.
     missed: std::cell::RefCell<FxHashSet<u64>>,
     grew: bool,
     scopes: Vec<NodeId>,
     allowed: FxHashSet<NodeId>,
-    seen: Vec<(NodeId, u32)>,
+    seen: Vec<(NodeId, u32, Frozen)>,
     diags: Vec<Diagnostic>,
 }
 
@@ -15840,6 +16115,15 @@ const FROZEN_ITERATORS: &[&str] = &[
     "sort_by",
     "min_by",
     "max_by",
+];
+
+// Not `map` or `select`: they give a new Array, while these give the receiver back.
+const RETURNS_SELF: &[&str] = &[
+    "each",
+    "each_with_index",
+    "each_key",
+    "each_value",
+    "each_pair",
 ];
 
 const FRESH_RESULTS: &[&str] = &[
@@ -15908,14 +16192,22 @@ impl FrozenReads<'_, '_> {
         self.scopes[self.scopes.len() - 1 - depth as usize]
     }
 
-    fn taint(&mut self, scope: NodeId, name: &[u8]) {
-        if self.tainted.get(&scope).is_some_and(|s| s.contains(name)) {
+    // Not `grew` for a first write only: a read before a stronger one took the local as weaker.
+    fn raise(&mut self, scope: NodeId, name: &[u8], to: Frozen) {
+        let at = self.locals.entry(scope).or_default();
+        let had = at.get(name).copied().unwrap_or(Frozen::No);
+        if had >= to {
             return;
         }
-        self.tainted.entry(scope).or_default().insert(name.into());
-        if self.missed.get_mut().contains(&Self::hash(scope, name)) {
+        at.insert(name.into(), to);
+        if had != Frozen::No || self.missed.get_mut().contains(&Self::hash(scope, name)) {
             self.grew = true;
         }
+    }
+
+    // Not shallow: a block param takes an element of a deep-frozen value.
+    fn taint(&mut self, scope: NodeId, name: &[u8]) {
+        self.raise(scope, name, Frozen::Deep);
     }
 
     fn hash(scope: NodeId, name: &[u8]) -> u64 {
@@ -15924,56 +16216,92 @@ impl FrozenReads<'_, '_> {
         h.finish()
     }
 
-    fn local(&self, scope: NodeId, name: &[u8]) -> bool {
-        if self.tainted.get(&scope).is_some_and(|s| s.contains(name)) {
-            return true;
+    fn local(&self, scope: NodeId, name: &[u8]) -> Frozen {
+        if let Some(&k) = self.locals.get(&scope).and_then(|s| s.get(name)) {
+            return k;
         }
         self.missed.borrow_mut().insert(Self::hash(scope, name));
-        false
+        Frozen::No
     }
 
-    fn frozen(&self, node: &Node<'_>) -> bool {
+    fn kind(&self, node: &Node<'_>) -> Frozen {
         let id = NodeId::of(node);
         if node.as_constant_read_node().is_some() || node.as_constant_path_node().is_some() {
-            return self.reads.contains(&id) && self.holds(node);
+            return self.kept(self.reads.contains(&id), Frozen::Deep, node);
+        }
+        // Not the value only: the write itself hands out the frozen Array too.
+        if node.as_instance_variable_read_node().is_some()
+            || node.as_instance_variable_write_node().is_some()
+        {
+            return self.kept(self.reads.contains(&id), Frozen::Shallow, node);
         }
         if let Some(r) = node.as_local_variable_read_node() {
-            return self.local(self.scope(r.depth()), r.name().as_slice()) && self.holds(node);
+            let k = self.local(self.scope(r.depth()), r.name().as_slice());
+            return self.kept(k != Frozen::No, k, node);
         }
         if node.as_it_local_variable_read_node().is_some() {
-            return self.local(self.scope(0), b"it") && self.holds(node);
+            let k = self.local(self.scope(0), b"it");
+            return self.kept(k != Frozen::No, k, node);
         }
         if let Some(w) = node.as_local_variable_write_node() {
-            return self.frozen(&w.value());
+            return self.kind(&w.value());
         }
         if let Some(o) = node.as_or_node() {
-            return (self.frozen(&o.left()) || self.frozen(&o.right())) && self.holds(node);
+            return self.either(&o.left(), &o.right(), node);
         }
         if let Some(a) = node.as_and_node() {
-            return (self.frozen(&a.left()) || self.frozen(&a.right())) && self.holds(node);
+            return self.either(&a.left(), &a.right(), node);
         }
         let Some(call) = node.as_call_node() else {
-            return false;
+            return Frozen::No;
         };
         if !self.holds(node) {
-            return false;
+            return Frozen::No;
         }
         let name = String::from_utf8_lossy(call.name().as_slice());
-        if call.receiver().is_none() && name == "p" {
+        let Some(recv) = call.receiver() else {
+            if name != "p" || !self.builtin(node) {
+                return Frozen::No;
+            }
             let args = call
                 .arguments()
                 .into_iter()
                 .flat_map(|a| a.arguments().iter());
-            return self.builtin(node) && args.into_iter().any(|a| self.frozen(&a));
+            return args.map(|a| self.kind(&a)).max().unwrap_or(Frozen::No);
+        };
+        match self.kind(&recv) {
+            Frozen::No => Frozen::No,
+            // Not frozen past a shallow root: its `freeze` leaves the elements writable, and only a call that gives the receiver back still holds it.
+            Frozen::Shallow if RETURNS_SELF.contains(&&*name) => Frozen::Shallow,
+            Frozen::Shallow => Frozen::No,
+            Frozen::Deep => match self.table.node_types.get(&NodeId::of(node)) {
+                Some(ty) if FRESH_RESULTS.contains(&&*name) || self.is_range_copy(node, &name) => {
+                    match Self::elements_mutable(ty) {
+                        true => Frozen::Deep,
+                        false => Frozen::No,
+                    }
+                }
+                _ => Frozen::Deep,
+            },
         }
-        if !call.receiver().is_some_and(|r| self.frozen(&r)) {
-            return false;
+    }
+
+    // Not the right side once the left is Deep, nor `holds` for No: neither changes the result.
+    fn either(&self, left: &Node<'_>, right: &Node<'_>, node: &Node<'_>) -> Frozen {
+        let mut k = self.kind(left);
+        if k != Frozen::Deep {
+            k = k.max(self.kind(right));
         }
-        match self.table.node_types.get(&id) {
-            Some(ty) if FRESH_RESULTS.contains(&&*name) || self.is_range_copy(node, &name) => {
-                Self::elements_mutable(ty)
-            }
-            _ => true,
+        match k {
+            Frozen::No => Frozen::No,
+            _ => self.kept(true, k, node),
+        }
+    }
+
+    fn kept(&self, frozen: bool, kind: Frozen, node: &Node<'_>) -> Frozen {
+        match frozen && self.holds(node) {
+            true => kind,
+            false => Frozen::No,
         }
     }
 
@@ -16074,14 +16402,18 @@ impl FrozenReads<'_, '_> {
 
 impl<'pr> Visit<'pr> for FrozenReads<'_, '_> {
     fn visit_branch_node_enter(&mut self, node: Node<'pr>) {
-        if self.frozen(&node) {
-            self.seen.push((NodeId::of(&node), node.location().start()));
+        let kind = self.kind(&node);
+        if kind != Frozen::No {
+            self.seen
+                .push((NodeId::of(&node), node.location().start(), kind));
         }
     }
 
     fn visit_leaf_node_enter(&mut self, node: Node<'pr>) {
-        if self.frozen(&node) {
-            self.seen.push((NodeId::of(&node), node.location().start()));
+        let kind = self.kind(&node);
+        if kind != Frozen::No {
+            self.seen
+                .push((NodeId::of(&node), node.location().start(), kind));
         }
     }
 
@@ -16237,8 +16569,14 @@ impl<'pr> Visit<'pr> for FrozenReads<'_, '_> {
         &mut self,
         node: &ruby_prism::LocalVariableOperatorWriteNode<'pr>,
     ) {
-        if self.local(self.scope(node.depth()), node.name().as_slice()) {
-            let msg = format!("`{}` may change a frozen constant's value", {
+        let kind = self.local(self.scope(node.depth()), node.name().as_slice());
+        if kind != Frozen::No {
+            let whose = if kind == Frozen::Deep {
+                "constant's"
+            } else {
+                "ivar's"
+            };
+            let msg = format!("`{}` may change a frozen {whose} value", {
                 String::from_utf8_lossy(node.binary_operator().as_slice())
             });
             self.error(node.location().start(), msg);
@@ -16251,17 +16589,20 @@ impl<'pr> Visit<'pr> for FrozenReads<'_, '_> {
         let name = String::from_utf8_lossy(call.name().as_slice());
         let block = call.block();
         let literal_block = block.as_ref().and_then(|b| b.as_block_node());
-        if let Some(recv) = call.receiver().filter(|r| self.frozen(r)) {
+        let recv_kind = call.receiver().map_or(Frozen::No, |r| self.kind(&r));
+        if let Some(recv) = call.receiver().filter(|_| recv_kind != Frozen::No) {
             self.allowed.insert(NodeId::of(&recv));
             let reads = match (&block, &literal_block) {
                 (None, _) => FROZEN_READS.contains(&&*name),
                 (Some(_), Some(_)) => FROZEN_ITERATORS.contains(&&*name),
                 _ => false,
             };
-            if let (true, Some(b)) = (reads, &literal_block) {
+            let deep = recv_kind == Frozen::Deep;
+            if let (true, true, Some(b)) = (reads, deep, &literal_block) {
                 self.params(NodeId::of(&b.as_node()), b);
             } else if !reads {
-                let msg = format!("`{name}` may change a frozen constant's value");
+                let whose = if deep { "constant's" } else { "ivar's" };
+                let msg = format!("`{name}` may change a frozen {whose} value");
                 self.error(call.location().start(), msg);
             }
         }
@@ -16288,15 +16629,16 @@ impl<'pr> Visit<'pr> for FrozenReads<'_, '_> {
 
 impl FrozenReads<'_, '_> {
     fn test(&mut self, node: &Node<'_>) {
-        if self.frozen(node) {
+        if self.kind(node) != Frozen::No {
             self.allowed.insert(NodeId::of(node));
         }
     }
 
     fn keep(&mut self, scope: NodeId, name: &[u8], value: &Node<'_>) {
-        if self.frozen(value) {
+        let kind = self.kind(value);
+        if kind != Frozen::No {
             self.allowed.insert(NodeId::of(value));
-            self.taint(scope, name);
+            self.raise(scope, name, kind);
         }
     }
 }

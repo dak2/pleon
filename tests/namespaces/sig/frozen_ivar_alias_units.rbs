@@ -1,0 +1,13 @@
+class SealedBase
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def tick: () -> void
+  def scan: () -> void
+end
+
+class SealedDerived < SealedBase
+  @src: Array[Integer]
+  def initialize: () -> void
+  def tick: () -> void
+  def adopt: (Array[Integer] x) -> void
+end

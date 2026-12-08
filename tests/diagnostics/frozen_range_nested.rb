@@ -7,5 +7,4 @@ class FrozenRange
   end
 end
 
-# Names the def above, so its error stays an error.
 [:run].size

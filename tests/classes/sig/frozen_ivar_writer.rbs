@@ -1,0 +1,6 @@
+class FrozenIvarWriter
+  @lut: Array[Integer]
+  attr_writer lut: Array[Integer]
+  def initialize: () -> void
+  def sum: () -> Integer
+end

@@ -1,0 +1,11 @@
+class FrozenIvarValue
+  @lut: Array[Integer]
+  @b: Array[Integer]
+  def initialize: () -> void
+  def setup: () -> Array[Integer]
+  def stored: () -> void
+  def chained: () -> void
+  def direct: () -> void
+  def statement: () -> void
+  def void_last: () -> nil
+end

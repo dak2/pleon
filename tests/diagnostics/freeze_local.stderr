@@ -1,1 +1,1 @@
-tests/diagnostics/freeze_local.rb:1:5: error: `freeze` on an Array is supported only as a declared constant's value, or as an element of an Array literal there, yet
+tests/diagnostics/freeze_local.rb:1:5: error: `freeze` on an Array is supported only as a declared constant's value, an element of an Array literal there, or a new Array stored in an ivar without a reader, yet

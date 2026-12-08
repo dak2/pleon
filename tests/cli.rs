@@ -3173,3 +3173,46 @@ fn release_does_not_test_late_ivars_only_a_subclass_has() {
     assert_eq!(unset_checks(&mir, "_PLEONLateBase.I.run"), 0);
     assert!(!mir.contains("fn _PLEONset$LateDerived"), "{mir}");
 }
+
+// Not `promote_emit`: that reads tests/programs, and these live in tests/classes with a sig of their own.
+fn class_mir(test: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("pleon-{test}-mir-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sig")).unwrap();
+    std::fs::copy(format!("tests/classes/{test}.rb"), dir.join("main.rb")).unwrap();
+    std::fs::copy(
+        format!("tests/classes/sig/{test}.rbs"),
+        dir.join("sig/main.rbs"),
+    )
+    .unwrap();
+    let out = pleon()
+        .current_dir(&dir)
+        .args(["build", "main.rb", "--release", "--emit", "mir"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let mir = read(dir.join("main.mir"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    mir
+}
+
+// Not reloaded after the call in the loop: no code writes a sealed ivar's Array, so its length and buffer stay.
+#[test]
+fn sealed_ivar_array_header_is_read_once() {
+    let mir = class_mir("frozen_ivar_sealed");
+    for name in [
+        "_PLEONFrozenIvarSealed.I.show",
+        "_PLEONFrozenIvarSealed.I.sum",
+    ] {
+        let body = mir_fn(&mir, name);
+        assert_eq!(body.matches("array.len ").count(), 1, "{name}:\n{body}");
+        assert_eq!(body.matches("array.data ").count(), 1, "{name}:\n{body}");
+    }
+}
+
+// Not sealed: `@lut = x` stores an Array that the caller still holds and `<<` writes.
+#[test]
+fn unsealed_ivar_array_header_is_reloaded() {
+    let mir = class_mir("frozen_ivar_alias_write");
+    let body = mir_fn(&mir, "_PLEONFrozenIvarAliased.I.show");
+    assert!(body.matches("array.len ").count() > 1, "{body}");
+}
