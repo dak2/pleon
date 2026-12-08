@@ -2364,6 +2364,8 @@ pub struct Function {
     pub nil_safe: FxHashSet<Value>,
     // Not nil: their hole test folded away, and only a non-nil element type has one.
     pub present: FxHashSet<Value>,
+    // Not reloaded after a call: no code writes these Arrays, so their length and buffer never change.
+    pub sealed_arrays: FxHashSet<Value>,
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
     pub fixnums: FxHashSet<Value>,
     // Not rooted: the runtime makes no Symbol, so a non-nil one is a static object.
@@ -11314,6 +11316,9 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             (Self::ivar_name(node), called)
         });
         self.know_ivar(self.self_class, offset, v);
+        if table.sealed_ivar_reads.contains(&NodeId::of(node)) {
+            self.f.sealed_arrays.insert(v);
+        }
         Some(v)
     }
 

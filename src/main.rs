@@ -825,6 +825,21 @@ fn check_once(
     report_last(&diags)?;
     let mut defined: FxHashSet<check::Key> = collected.iter().flat_map(|c| c.defines()).collect();
     defined.extend(check::core_defines(env));
+    // Not every written name: only an ivar with a frozen key asks whether it is unsealed.
+    let frozen_ivars: FxHashSet<&str> = (defined.iter())
+        .filter_map(|k| match k {
+            check::Key::Frozen(n) => n.split_once('#').map(|(_, ivar)| ivar),
+            _ => None,
+        })
+        .collect();
+    let dead: Vec<check::Key> = (defined.iter())
+        .filter(|k| matches!(k, check::Key::Unsealed(n) if !frozen_ivars.contains(&**n)))
+        .cloned()
+        .collect();
+    drop(frozen_ivars);
+    for k in &dead {
+        defined.remove(k);
+    }
     let mut constants = FxHashMap::default();
     for (i, c) in collected.iter().enumerate() {
         for name in c.constants() {
@@ -960,7 +975,7 @@ fn check_once(
         .flat_map(|c| &c.interface.imports)
         .filter_map(|i| match &i.key {
             check::Key::Method(class, name) => Some(method_symbol(class.as_deref(), name)),
-            check::Key::Class(_) | check::Key::Frozen(_) => None,
+            check::Key::Class(_) | check::Key::Frozen(_) | check::Key::Unsealed(_) => None,
         })
         .collect();
     exported.extend(
@@ -1044,6 +1059,7 @@ fn shape_hash(
             check::Key::Method(class, name) => (0, class.as_deref(), &**name),
             check::Key::Class(name) => (1, None, &**name),
             check::Key::Frozen(name) => (2, None, &**name),
+            check::Key::Unsealed(name) => (3, None, &**name),
         })
         .collect();
     keys.sort_unstable();

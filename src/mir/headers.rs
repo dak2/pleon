@@ -250,6 +250,53 @@ impl Build<'_> {
 }
 
 impl Function {
+    // Not only the loads: a block param that every edge feeds a sealed Array holds one too.
+    // Not pessimistic: a loop-carried param feeds itself, and starting from none would never prove it.
+    fn sealed_values(&self) -> FxHashSet<Value> {
+        let mut sealed = self.sealed_arrays.clone();
+        if sealed.is_empty() {
+            return sealed;
+        }
+        // Not the entry's params (its callers pass them), nor a param no sealed value reaches.
+        let mut feeds: Vec<(Value, Value)> = Vec::new();
+        let mut bad: Vec<Value> = Vec::new();
+        for inst in self.blocks.iter().flat_map(|b| &b.insts) {
+            for (t, args) in inst.successors() {
+                if t.0 == 0 {
+                    continue;
+                }
+                let params = &self.blocks[t.0 as usize].params;
+                if params.len() != args.len() {
+                    bad.extend(params.iter().copied());
+                } else {
+                    feeds.extend(params.iter().copied().zip(args.iter().copied()));
+                }
+            }
+        }
+        let mut alive: FxHashSet<Value> = (feeds.iter())
+            .filter(|(_, a)| sealed.contains(a))
+            .map(|&(p, _)| p)
+            .collect();
+        let mut users: FxHashMap<Value, Vec<Value>> = FxHashMap::default();
+        for &(p, a) in &feeds {
+            if sealed.contains(&a) {
+                continue;
+            }
+            if alive.contains(&a) {
+                users.entry(a).or_default().push(p);
+            } else {
+                bad.push(p);
+            }
+        }
+        while let Some(p) = bad.pop() {
+            if alive.remove(&p) {
+                bad.extend(users.get(&p).into_iter().flatten().copied());
+            }
+        }
+        sealed.extend(alive);
+        sealed
+    }
+
     // Not left to LLVM: a store slow path in the loop calls the runtime, and the
     // append path writes `len`, so LICM keeps reloading `len` and the buffer
     // before every element access. Ruby code alone decides when they change.
@@ -372,6 +419,7 @@ impl Function {
             .collect();
         // A loop whose frozen bit is cached holds nothing that changes it.
         let unchanged: Vec<Vec<u32>> = vec![Vec::new(); n];
+        let sealed = self.sealed_values();
         let cfg = Cfg {
             preds,
             header,
@@ -416,8 +464,8 @@ impl Function {
                     f: self,
                     cfg: &cfg,
                     clob: match field {
-                        Field::Len | Field::Data => &clob,
-                        Field::Frozen => &unchanged,
+                        Field::Len | Field::Data if !sealed.contains(&arr) => &clob,
+                        _ => &unchanged,
                     },
                     loops_of: &loops_of,
                     head: h,

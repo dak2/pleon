@@ -3151,6 +3151,16 @@ fn elements_frozen(array: &Node<'_>, out: &mut Vec<check::NodeId>) {
     }
 }
 
+// Not a mapped literal only: an ivar's freeze is shallow, so any new Array has no other reference yet.
+pub fn fresh_array(node: &Node<'_>) -> bool {
+    node.as_array_node().is_some()
+        || node.as_call_node().is_some_and(|c| {
+            matches!(c.name().as_slice(), b"map" | b"select" | b"filter")
+                && c.block().is_some()
+                && c.receiver().is_some()
+        })
+}
+
 // Not any expression: a literal, or a new Array mapped from one, has no other reference that could write it after `freeze`.
 pub fn fresh_value(node: &Node<'_>) -> bool {
     if node.as_array_node().is_some() || node.as_hash_node().is_some() {

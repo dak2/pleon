@@ -94,6 +94,14 @@ pub fn resolve(units: &[(&str, &Interface)], loaders: &[Vec<usize>]) -> Vec<Diag
     for (u, (_, i)) in units.iter().enumerate() {
         for (d, (key, at)) in i.defines.iter().enumerate() {
             if let Some(&(v, e)) = defined.get(key) {
+                // Not a duplicate: units that reopen a class may each freeze one of its ivars.
+                if match key {
+                    Key::Frozen(name) => name.contains('#'),
+                    Key::Unsealed(_) => true,
+                    _ => false,
+                } {
+                    continue;
+                }
                 let (here, there) = (
                     i.namespaces.contains(key),
                     units[v].1.namespaces.contains(key),
@@ -155,12 +163,12 @@ pub fn resolve(units: &[(&str, &Interface)], loaders: &[Vec<usize>]) -> Vec<Diag
 
 fn load_order(first: &Key, reached: &Key, defined_in: &str, back: bool) -> String {
     let verb = |k: &Key| match k {
-        Key::Class(_) | Key::Frozen(_) => "uses",
+        Key::Class(_) | Key::Frozen(_) | Key::Unsealed(_) => "uses",
         Key::Method(..) => "calls",
     };
     let what = if first == reached {
         let used = match first {
-            Key::Class(_) | Key::Frozen(_) => "used",
+            Key::Class(_) | Key::Frozen(_) | Key::Unsealed(_) => "used",
             Key::Method(..) => "called",
         };
         format!("`{first}` is {used}")
