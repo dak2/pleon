@@ -321,10 +321,20 @@ const PRELUDE_METHODS: &[(&str, bool, usize, &str)] = &[
     ("[]", false, 1, "__array_range_excl"),
     ("hex", false, 0, "__str_hex"),
     ("flat_map", true, 0, "__array_flat_map"),
+    ("uniq", true, 0, "__array_uniq_by"),
+    // Not Array's def: a tuple keeps its size, so a duplicate cannot be removed.
+    ("uniq!", true, 0, "__tuple_uniq_by!"),
     // Not Array's defs: a Range yields its Integers without building an Array.
     ("all?", true, 0, "__range_all?"),
     ("any?", true, 0, "__range_any?"),
     ("none?", true, 0, "__range_none?"),
+];
+
+// Not found by parsing each def: the few that call another prelude def name it here.
+const PRELUDE_DEPS: &[(&str, &str)] = &[
+    ("__array_uniq_by", "__array_include?"),
+    ("__tuple_uniq_by!", "__array_uniq_by"),
+    ("__tuple_uniq_by!", "__array_include?"),
 ];
 
 pub fn prelude_receiver(def: &str) -> &'static str {
@@ -334,13 +344,15 @@ pub fn prelude_receiver(def: &str) -> &'static str {
         "Kernel"
     } else if def.starts_with("__range_") {
         "Range"
+    } else if def.starts_with("__tuple_") {
+        "Tuple"
     } else {
         "Array"
     }
 }
 
 pub fn is_reserved(name: &str) -> bool {
-    ["__array_", "__str_", "__kernel_", "__range_"]
+    ["__array_", "__str_", "__kernel_", "__range_", "__tuple_"]
         .iter()
         .any(|p| name.starts_with(p))
 }
@@ -372,7 +384,12 @@ pub fn prelude_label(label: &str) -> Option<String> {
     let def = label.strip_prefix("Object#")?;
     let def = def.split('[').next().unwrap_or(def);
     let name = PRELUDE_METHODS.iter().find(|m| m.3 == def)?.0;
-    Some(format!("{}#{name}", prelude_receiver(def)))
+    // Not "Tuple": Ruby sees a tuple as an Array.
+    let class = match prelude_receiver(def) {
+        "Tuple" => "Array",
+        c => c,
+    };
+    Some(format!("{class}#{name}"))
 }
 
 // Not the whole prelude: only the defs of methods the unit calls by name,
@@ -427,18 +444,30 @@ fn prelude_for(unit: &SourceUnit<'_>, array_ops: bool, complex: bool) -> Option<
     if complex {
         out.push_str(COMPLEX);
     }
-    for def in PRELUDE.split_inclusive("\nend\n").map(str::trim_start) {
-        let name = def
-            .strip_prefix("def ")
-            .and_then(|d| d.split(['(', '\n']).next());
-        let called = (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
+    let defs = || {
+        (PRELUDE.split_inclusive("\nend\n").map(str::trim_start)).map(|def| {
+            let name = def
+                .strip_prefix("def ")
+                .and_then(|d| d.split(['(', '\n']).next());
+            (def, name)
+        })
+    };
+    let called = |name: Option<&str>| {
+        (PRELUDE_METHODS.iter()).any(|&(m, block, args, d)| {
             Some(d) == name
                 && (calls.2.contains(d)
                     || calls.0.contains(&(m.as_bytes(), block, args))
                     || (!block && args == 0 && calls.1.contains(m))
                     || array_ops && matches!(m, "+" | "*"))
-        });
-        if called {
+        })
+    };
+    // Not a parse of each def: the few defs that call another def name it here.
+    let deps: SmallVec<[&str; 4]> = (PRELUDE_DEPS.iter())
+        .filter(|&&(from, _)| called(Some(from)))
+        .map(|&(_, to)| to)
+        .collect();
+    for (def, name) in defs() {
+        if called(name) || name.is_some_and(|n| deps.contains(&n)) {
             out.push_str(def);
         }
     }

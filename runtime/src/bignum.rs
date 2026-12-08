@@ -99,6 +99,20 @@ pub extern "C" fn pleon_rt_int_from_i64(n: i64) -> u64 {
     word(IBig::from(n))
 }
 
+// Not CRuby's counter for objects: the collector never moves an object, so
+// its address names it while it lives. Integers and the special constants
+// get CRuby's ids, which no aligned address takes.
+#[unsafe(no_mangle)]
+pub extern "C" fn pleon_rt_object_id(v: u64) -> u64 {
+    let id = match v {
+        crate::TAG_NIL => 4,
+        crate::TAG_FALSE => 0,
+        crate::TAG_TRUE => 20,
+        v => return tag(v as i64).unwrap_or_else(|| word(IBig::from(v as i64))),
+    };
+    tag(id).expect("a small id")
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_int_add(a: u64, b: u64) -> u64 {
     word(unsafe { with(a, |a| with(b, |b| a + b)) })

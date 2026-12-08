@@ -1,0 +1,3 @@
+class UniqKeys
+  def self.go: (Array[Integer | Float] xs) -> void
+end

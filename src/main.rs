@@ -969,12 +969,16 @@ fn check_once(
             .filter(|i| i.body.is_none())
             .map(|i| method_symbol(i.class.as_ref().map(|c| &*c.1), &i.name)),
     );
-    let vtables = vtables(env, &defined);
-    exported.extend(
-        vtables
-            .iter()
-            .flat_map(|v| v.entries.iter().flatten().cloned()),
-    );
+    let abstracts: FxHashSet<(types::ClassId, std::rc::Rc<str>)> = (checked.iter())
+        .flat_map(|c| c.shared.abstracts.iter().cloned())
+        .collect();
+    let vtables = vtables(env, &defined, &abstracts);
+    exported.extend(vtables.iter().flat_map(|v| {
+        let stubs: FxHashSet<&String> = v.stubs.iter().map(|(s, _)| s).collect();
+        (v.entries.iter().flatten())
+            .filter(move |e| !stubs.contains(e))
+            .cloned()
+    }));
     let message_overrides = message_overrides(env, &defined);
     exported.extend(
         (message_overrides.iter())
@@ -1071,6 +1075,9 @@ fn vtables_hash(vtables: &[mir::Vtable]) -> cache::Key {
         for e in &vt.entries {
             h.str(e.as_deref().unwrap_or(""))
                 .u64(u64::from(e.is_some()));
+        }
+        for (symbol, msg) in &vt.stubs {
+            h.str(symbol).str(msg);
         }
     }
     h.finish()
@@ -1303,20 +1310,38 @@ fn class_names(env: &types::Env) -> Vec<std::sync::Arc<str>> {
 
 // Not only the entries calls may reach: a class no unit defines has none,
 // and every other entry the checker made sure is defined.
-fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable> {
+fn vtables(
+    env: &types::Env,
+    defined: &FxHashSet<check::Key>,
+    abstracts: &FxHashSet<(types::ClassId, std::rc::Rc<str>)>,
+) -> Vec<mir::Vtable> {
     use std::rc::Rc;
     let vtables = env.vtables.iter().map(|vt| {
+        let mut stubs = Vec::new();
         let entries = (env.table_classes(vt.class).iter())
             .map(|&d| {
                 if !env.is_subclass(d, vt.class) {
                     return None;
                 }
                 let class = check::Key::Class(Rc::clone(&env.class(d).name));
-                let (owner, _) = env.lookup(d, &vt.method)?;
-                let owner = &env.class(owner).name;
+                let (owner_id, _) = env.lookup(d, &vt.method)?;
+                let owner = &env.class(owner_id).name;
                 let method = check::Key::Method(Some(Rc::clone(owner)), Rc::clone(&vt.method));
                 if !defined.contains(&method) {
-                    return None;
+                    if !abstracts.contains(&(owner_id, Rc::clone(&vt.method)))
+                        || !defined.contains(&class)
+                    {
+                        return None;
+                    }
+                    let name = &env.class(d).name;
+                    let symbol = format!(
+                        "{}.missing.{}",
+                        codegen::vtable_symbol(&env.class(vt.class).name, &vt.method),
+                        stubs.len()
+                    );
+                    let msg = format!("undefined method '{}' for an instance of {name}", vt.method);
+                    stubs.push((symbol.clone(), msg));
+                    return Some(symbol);
                 }
                 // Not only defined classes: runtime errors build instances of
                 // core classes the core Ruby never defines.
@@ -1334,6 +1359,7 @@ fn vtables(env: &types::Env, defined: &FxHashSet<check::Key>) -> Vec<mir::Vtable
                 class.runtime_id
             },
             entries,
+            stubs,
         }
     });
     vtables.collect()

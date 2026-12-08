@@ -355,3 +355,24 @@ def __range_none?(b, m)
   (b..m).each { |x| return false if yield(x) }
   true
 end
+
+def __array_uniq_by(a)
+  keys = a.map { |x| yield(x) }
+  kept = keys.__with_capacity(keys.size)
+  r = a.__with_capacity(a.size)
+  i = 0
+  a.each do |x|
+    k = keys.fetch(i)
+    i += 1
+    next if kept.include?(k)
+    kept << k
+    r << x
+  end
+  r
+end
+
+def __tuple_uniq_by!(a)
+  r = a.uniq { |x| yield(x) }
+  raise TypeError, "can't remove elements from a tuple" if r.size != a.size
+  nil
+end

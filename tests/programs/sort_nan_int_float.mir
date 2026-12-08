@@ -1,0 +1,171 @@
+fn main {
+b0:
+  v0 = const 0.0
+  v1 = const 0.0
+  v2 = fdiv v0, v1
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = box.float v2
+  v6 = const 2.5
+  v7 = box.float v6
+  v8 = const 15
+  v9 = retag v8 fixnum
+  v10 = const 4
+  v11 = const 5
+  v12 = call.runtime array_new(v10, v11)
+  array.init v12, 0, v4
+  array.init v12, 1, v5
+  array.init v12, 2, v7
+  array.init v12, 3, v9
+  site.set s0
+  v13 = call f3(v12)
+  v14 = exc.pending
+  br v14, b1, b2
+b1:
+  jump b3
+b2:
+  jump b8
+b3:
+  v15 = exc.class
+  v16 = const 160
+  v17 = const 2
+  v18 = isub.wrap v15, v16
+  v19 = icmp.ult v18, v17
+  br v19, b4, b5
+b4:
+  v20 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v21 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v20)
+  v22 = class.of v20
+  call.runtime puts_class(v22)
+  call.runtime errinfo_set(v21)
+  jump b8
+b8:
+  v23 = array.len v12
+  v24 = const 5
+  v25 = call.runtime array_with_capacity(v23, v24)
+  v26 = const 0
+  jump b9(v26, v2, v12, v12)
+b9(v30: I64, v27: F64, v28: Ptr, v29: Ptr):
+  v31 = array.len v12
+  v32 = icmp.slt v30, v31
+  br v32, b10, b11
+b10:
+  v33 = array.get v12, v30
+  v34 = is.hole v33
+  br v34, b12, b14
+b11:
+  v38 = const s1
+  v39 = call.runtime array_sort_by(v29, v25, v38)
+  v40 = exc.pending
+  br v40, b15, b16
+b12:
+  v35 = const s1
+  call.runtime hole_error(v30, v35)
+  jump b6
+b13:
+  unreachable
+b14:
+  array.push v25, v33
+  v36 = const 1
+  v37 = iadd.nsw v30, v36 nuw
+  jump b9(v37, v27, v28, v29)
+b15:
+  jump b18
+b16:
+  jump b17(v39)
+b17(v41: Ptr):
+  jump b22
+b18:
+  v42 = exc.class
+  v43 = const 160
+  v44 = const 2
+  v45 = isub.wrap v42, v43
+  v46 = icmp.ult v45, v44
+  br v46, b19, b20
+b19:
+  v47 = call.runtime exc_take()
+  jump b21
+b20:
+  jump b6
+b21:
+  v48 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v47)
+  v49 = class.of v47
+  call.runtime puts_class(v49)
+  call.runtime errinfo_set(v48)
+  jump b22
+b22:
+  ret
+s0: tests/programs/sort_nan_int_float.rb:4 Array#sort < tests/programs/sort_nan_int_float.rb:4 <main>
+s1: tests/programs/sort_nan_int_float.rb:9 Array#sort_by < tests/programs/sort_nan_int_float.rb:9 <main>
+}
+fn __array_sort[Integer | Float] {
+b0(v0: Ptr):
+  v1 = const s0
+  v2 = call.runtime array_sort_by(v0, v0, v1)
+  v3 = exc.pending
+  br v3, b1, b2
+b1:
+  jump b3
+b2:
+  ret v2
+b3:
+  v4 = const nil
+  ret v4
+s0:
+}
+fn __array_sort_by[Integer | Float, Integer | Float] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 5
+  v4 = call.runtime array_with_capacity(v2, v3)
+  v5 = const 0
+  jump b1(v5, v0)
+b1(v7: I64, v6: Ptr):
+  v8 = array.len v0
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v0, v7
+  v11 = is.hole v10
+  br v11, b4, b7
+b3:
+  v19 = const s0
+  v20 = call.runtime array_sort_by(v6, v4, v19)
+  v21 = exc.pending
+  br v21, b10, b11
+b4:
+  v12 = const s0
+  call.runtime hole_error(v7, v12)
+  jump b5
+b5:
+  v13 = const nil
+  ret v13
+b6:
+  unreachable
+b7:
+  v14 = closure.get v1, 16
+  site.set s0
+  v15 = call.indirect v14(v1, v10)
+  v16 = exc.pending
+  br v16, b8, b9
+b8:
+  jump b5
+b9:
+  array.push v4, v15
+  v17 = const 1
+  v18 = iadd.nsw v7, v17
+  jump b1(v18, v6)
+b10:
+  jump b5
+b11:
+  ret v20
+s0:
+}
