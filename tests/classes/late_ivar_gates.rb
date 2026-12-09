@@ -10,7 +10,10 @@ class LateExtra
     @b = 2
   end
 
+  # Recurses on a path these inputs never take, so release keeps it a call.
   def bump(i)
+    return bump(i - 100) + 1 if i > 100
+
     @b + i + @n
   end
 
@@ -35,7 +38,10 @@ class LateCond
     @log = [0] if debug
   end
 
+  # Recurses on a path these inputs never take, so release keeps it a call.
   def step(i)
+    return step(i - 10_000) if i > 10_000
+
     @total = (@total + i * @n) & 0xffff
     @log << @total if i < 0
     @total

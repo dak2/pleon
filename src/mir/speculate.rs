@@ -986,8 +986,13 @@ fn speculate_one(funcs: &mut Vec<Function>, fi: usize) -> Option<FuncId> {
     let func = FuncId(funcs.len() as u32);
     let f = &mut funcs[fi];
     f.handoff = Some(func);
+    // Not shared past a size: every slow path then feeds every handed-over
+    // value into one block, and LLVM's register allocator slows down with the
+    // product (optcarrot's PPU loop: 208 paths, 60 values, 40 s).
+    const SHARED_LIMIT: usize = 2000;
     let shared = match slow.len() {
         0..=2 => None,
+        n if n * ins.len() > SHARED_LIMIT => None,
         _ => Some(Handoff::Shared(handoff(f, func, &ins))),
     };
     for (k, &s) in slow.iter().enumerate() {
@@ -1333,6 +1338,9 @@ fn pads(inst: &Inst, may_pad: &[bool], consts: &FxHashMap<Value, i64>) -> bool {
             .and_then(|p| consts.get(p))
             .is_none_or(|&p| p == 0),
         Inst::CallRuntime { func, .. } if func.may_pad() => true,
+        // Not only padding: `[nil] * n` raises the flag too, and a body inlined
+        // after it would otherwise keep the entry's answer.
+        Inst::HolesMark => true,
         Inst::CallStatic { func, .. } => may_pad.get(func.0 as usize).is_none_or(|&p| p),
         Inst::CallVtable { .. } | Inst::CallIndirect { .. } => true,
         _ => false,

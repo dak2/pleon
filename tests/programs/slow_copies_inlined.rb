@@ -1,4 +1,8 @@
+# sci_cell recurses on a path these inputs never take, so release builds
+# keep it as a call instead of inlining it.
 def sci_cell(cells, w, h, x, y)
+  return sci_cell(cells, w, h, x - w, y) if x > 100
+
   cells[((y + h) % h) * w + (x + w) % w]
 end
 

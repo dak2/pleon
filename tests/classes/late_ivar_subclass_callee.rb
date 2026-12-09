@@ -25,7 +25,10 @@ class LateDerived < LateBase
     @w = w
   end
 
+  # Recurses on a path these inputs never take, so release keeps it a call.
   def extra(i)
+    return extra(i - 100) + 1 if i > 100
+
     i + @z.length + @y.length + @w.length
   end
 end
