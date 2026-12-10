@@ -1837,7 +1837,8 @@ fn overflow_checks(mir: &str, name: &str) -> usize {
 fn pure_recursion_gets_a_kernel_only_without_side_effects() {
     let mir = promote_mir("pure_recursion", "main");
     for name in [
-        "pr_pow2", "pr_fib", "pr_grow", "pr_neg", "pr_tak", "pr_fact",
+        "pr_pow2", "pr_fib", "pr_grow", "pr_neg", "pr_tak", "pr_fact", "pr_ack", "pr_odd",
+        "pr_paths",
     ] {
         assert!(
             mir.contains(&format!("fn _PLEONpure$Object.I.{name} ")),
@@ -1852,6 +1853,27 @@ fn pure_recursion_gets_a_kernel_only_without_side_effects() {
     }
     // Not `slow$` or `fix$`: a call made after the handoff must not rerun the kernel.
     assert!(mir.contains("fn _PLEONstay$Object.I.pr_fib_big "), "{mir}");
+    let thresholds = |name: &str| {
+        let body = mir_fn(&mir, &format!("_PLEONpure$Object.I.{name}"));
+        body.matches("= icmp.sge ").count()
+    };
+    assert_eq!(thresholds("pr_fib"), 1, "{mir}");
+    assert!(mir.contains("fn _PLEONbig$Object.I.pr_fib "), "{mir}");
+    // Not one `and` of two I8 tests: the validator wants I64 operands.
+    assert_eq!(thresholds("pr_paths"), 2, "{mir}");
+    // Not a threshold when a test stays in every copy: a param that does not
+    // shrink, another call's result or `n & 1` is not folded by it.
+    // Not one for a single self call either (pow2, fact): nothing to merge.
+    for name in [
+        "pr_tak", "pr_grow", "pr_ack", "pr_odd", "pr_pow2", "pr_fact",
+    ] {
+        assert_eq!(thresholds(name), 0, "{name}: {mir}");
+        assert!(
+            !mir.contains(&format!("fn _PLEONsmall$Object.I.{name} ")),
+            "{name}"
+        );
+    }
+    assert!(mir.contains("fn _PLEONsmall$Object.I.pr_fib "), "{mir}");
 }
 
 #[test]

@@ -1904,6 +1904,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if f.always_inline {
             self.add_value_attr(func, AttributeLoc::Function, "alwaysinline", 0);
         }
+        if f.never_inline {
+            self.add_value_attr(func, AttributeLoc::Function, "noinline", 0);
+        }
         self.keep_frame_pointer(func);
         // Not one shared .text on ELF: `--gc-sections` can only drop whole
         // sections. Mach-O dead-strips per symbol already.
@@ -3078,6 +3081,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     false => call.add_attribute(AttributeLoc::Function, self.unit.nomerge),
                     // Not a loop: a pure recursion that never ends must still raise
                     // SystemStackError, and LLVM's accumulator TRE would spin instead.
+                    // Not `notail` in a dispatcher: its two calls are all it does, and a
+                    // `tail` jump runs them without a prologue before the test.
+                    true if self.f.tail_calls => {
+                        call.set_tail_call_kind(LLVMTailCallKind::LLVMTailCallKindTail)
+                    }
                     true => call.set_tail_call_kind(LLVMTailCallKind::LLVMTailCallKindNoTail),
                 }
             }

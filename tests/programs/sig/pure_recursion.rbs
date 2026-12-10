@@ -10,5 +10,9 @@ class Object
   def pr_q: (Integer n, Integer t) -> Integer?
   def pr_tri: (Integer n) -> Integer
   def pr_fib_big: (Integer n) -> Integer
+  def pr_ack: (Integer m, Integer n) -> Integer
+  def pr_odd: (Integer n) -> Integer
+  def pr_paths: (Integer r, Integer c) -> Integer
+  def pr_loop: (Integer n) -> Integer
   def pr_loud: (Integer n) -> Integer
 end

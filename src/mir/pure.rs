@@ -1,16 +1,37 @@
+use std::cell::RefCell;
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use super::{Args, FuncId, Function, Inst, Repr};
+use super::{Args, BitOp, BlockId, CmpOp, FuncId, Function, Inst, Repr, Value};
 
 // Not deeper: a body with three self calls grows 3^d, and past 40 body
 // copies in all (1 + 3 + 9 + 27, the root counted) LLVM spends more time than
 // the unrolling saves. Not fewer: tak and tarai run 11% slower at 13 copies.
 const MAX_COPIES: usize = 40;
-const MAX_DEPTH: u32 = 4;
+const MAX_DEPTH: usize = 4;
 const MAX_INSTS: usize = 9000;
+// Not the same cap when a threshold folds every base-case test: LLVM then
+// merges the copies' calls down to d+1, so fib keeps gaining. Not deeper than
+// 6 levels (63 copies and the dispatch): fib(45) gains 18% more at 7 but
+// compiles 10% slower and fib(20) in a loop runs 60% slower.
+const MAX_FOLDED_COPIES: usize = 64;
+const MAX_FOLDED_DEPTH: usize = 6;
+const MAX_FOLDED_INSTS: usize = 24000;
+
+fn chain_len(calls: usize, insts: usize, caps: (usize, usize, usize), extra: usize) -> usize {
+    let (max_len, max_copies, max_insts) = caps;
+    let (mut len, mut level, mut copies) = (0, 1usize, extra);
+    while len < max_len {
+        copies = copies.saturating_add(level);
+        if copies > max_copies || insts.saturating_mul(copies) > max_insts {
+            break;
+        }
+        (len, level) = (len + 1, level.saturating_mul(calls));
+    }
+    len
+}
 
 // Not left to LLVM: it never inlines a function into itself, so a pure
 // recursive body is unrolled here through `alwaysinline` clones, and
@@ -28,30 +49,86 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
             continue;
         };
         let insts: usize = funcs[fi].blocks.iter().map(|b| b.insts.len()).sum();
-        let (mut depth, mut level, mut copies) = (0, 1usize, 1usize);
-        while depth < MAX_DEPTH {
-            level = level.saturating_mul(calls);
-            let total = copies.saturating_add(level);
-            if total > MAX_COPIES || insts.saturating_mul(total) > MAX_INSTS {
-                break;
-            }
-            (depth, copies) = (depth + 1, total);
-        }
-        if depth == 0 {
+        let flat = chain_len(calls, insts, (MAX_DEPTH + 1, MAX_COPIES, MAX_INSTS), 0);
+        if flat < 2 {
             continue;
         }
+        // Not folded for a single self call (fact, pow2): no equal calls exist to
+        // merge, and the chain would only double the code.
+        let big = (calls >= 2)
+            .then(|| shrinking_params(&funcs[fi], fi))
+            .filter(|shrink| shrink.folds && !shrink.params.is_empty())
+            .and_then(|shrink| {
+                let caps = (MAX_FOLDED_DEPTH, MAX_FOLDED_COPIES, MAX_FOLDED_INSTS);
+                let len = chain_len(calls, insts, caps, 1);
+                let thresholds = (shrink.params.iter())
+                    .map(|&(p, bound, step)| {
+                        let t = step.checked_mul(i64::try_from(len).ok()? - 1)?;
+                        Some((p, t.checked_add(bound)?.checked_add(1)?))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                (len > flat).then_some((len, thresholds))
+            });
         let base = funcs.len() as u32;
         let suffix = funcs[fi].name.trim_start_matches("_PLEONfix$").to_string();
-        funcs.reserve(depth as usize + 2);
-        for i in 0..=depth {
-            let next = FuncId(base + (i + 1) % (depth + 1));
-            let mut k = kernel(&funcs[fi], fi, cont, next);
-            k.name = match i {
-                0 => format!("_PLEONpure${suffix}"),
-                _ => format!("_PLEONpure{i}${suffix}"),
-            };
-            k.always_inline = i > 0;
-            funcs.push(k);
+        match big {
+            None => {
+                funcs.reserve(flat + 1);
+                for i in 0..flat {
+                    let next = FuncId(base + ((i + 1) % flat) as u32);
+                    let mut k = kernel(&funcs[fi], fi, cont, next);
+                    k.name = match i {
+                        0 => format!("_PLEONpure${suffix}"),
+                        _ => format!("_PLEONpure{i}${suffix}"),
+                    };
+                    k.always_inline = i > 0;
+                    funcs.push(k);
+                }
+            }
+            Some((len, thresholds)) => {
+                // Not a threshold test per self call: shrinking params never grow, so
+                // once below it the plain chain runs on and never tests again.
+                let small = base + len as u32 + 1;
+                let mut head = Function::new(format!("_PLEONpure${suffix}"));
+                head.pure = true;
+                head.never_inline = true;
+                head.tail_calls = true;
+                head.ret = funcs[fi].ret;
+                head.rescue = funcs[fi].rescue;
+                head.ret_int = funcs[fi].ret_int;
+                dispatch(
+                    &mut head,
+                    &funcs[fi],
+                    FuncId(base + 1),
+                    FuncId(small),
+                    &thresholds,
+                );
+                funcs.reserve(len + flat + 1);
+                funcs.push(head);
+                for i in 1..=len {
+                    let next = FuncId(base + ((i + 1) % (len + 1)) as u32);
+                    let mut k = kernel(&funcs[fi], fi, cont, next);
+                    // Not inlined into the dispatcher: the test then runs after the
+                    // prologue of the whole chain, and the small path pays for it too.
+                    k.name = match i {
+                        1 => format!("_PLEONbig${suffix}"),
+                        _ => format!("_PLEONpure{i}${suffix}"),
+                    };
+                    k.always_inline = i > 1;
+                    k.never_inline = i == 1;
+                    funcs.push(k);
+                }
+                for i in 0..flat {
+                    let next = FuncId(small + ((i + 1) % flat) as u32);
+                    let mut k = kernel(&funcs[fi], fi, cont, next);
+                    k.name = match i {
+                        0 => format!("_PLEONsmall${suffix}"),
+                        _ => format!("_PLEONsmall{i}${suffix}"),
+                    };
+                    k.always_inline = i > 0;
+                    funcs.push(k);
+                }
+            }
         }
         let plain = FuncId(funcs.len() as u32);
         let mut body = try_kernel_first(&mut funcs[fi], FuncId(base), plain);
@@ -238,4 +315,309 @@ fn try_kernel_first(f: &mut Function, kernel: FuncId, plain: FuncId) -> Function
     f.cold.insert(slow);
     debug_assert!(f.validate().is_ok(), "{:?}", f.validate());
     body
+}
+
+// Not unrolled below the threshold: there a copy's base-case test depends
+// on `n`, and the equal calls sit behind different tests that LLVM cannot
+// merge.
+// Not one `and` of the tests: its operands are I8, which `IBit` rejects.
+fn dispatch(
+    k: &mut Function,
+    f: &Function,
+    big: FuncId,
+    small: FuncId,
+    thresholds: &[(usize, i64)],
+) {
+    let params: Args = f.params().iter().map(|&p| k.param(f.repr(p))).collect();
+    let call = |k: &mut Function, block: BlockId, func| {
+        let dst = k.new_value(Repr::Tagged);
+        k.blocks[block.0 as usize].insts.extend([
+            Inst::CallStatic {
+                dst: Some(dst),
+                func,
+                args: params.clone(),
+            },
+            Inst::Return { value: Some(dst) },
+        ]);
+    };
+    let (big_b, small_b) = (k.new_block(), k.new_block());
+    call(k, big_b, big);
+    call(k, small_b, small);
+    let mut at = BlockId(0);
+    for (i, &(p, t)) in thresholds.iter().enumerate() {
+        let (c, ge) = (k.new_value(Repr::I64), k.new_value(Repr::I8));
+        let word = match k.repr(params[p]) {
+            Repr::Tagged => k.new_value(Repr::I64),
+            _ => params[p],
+        };
+        let block = &mut k.blocks[at.0 as usize].insts;
+        block.push(Inst::ConstInt { dst: c, val: t });
+        if word != params[p] {
+            block.push(Inst::Retag {
+                dst: word,
+                val: params[p],
+            });
+        }
+        block.push(Inst::ICmp {
+            dst: ge,
+            op: CmpOp::Ge,
+            a: word,
+            b: c,
+        });
+        let pass = match i + 1 == thresholds.len() {
+            true => big_b,
+            false => k.new_block(),
+        };
+        k.blocks[at.0 as usize].insts.push(Inst::Branch {
+            cond: ge,
+            then_: Box::new((pass, Args::new())),
+            else_: Box::new((small_b, Args::new())),
+        });
+        at = pass;
+    }
+    debug_assert!(k.validate().is_ok(), "{:?}", k.validate());
+}
+
+#[derive(Clone, Copy)]
+struct Affine {
+    param: Option<usize>,
+    offset: i64,
+}
+
+struct Shrinking {
+    params: Vec<(usize, i64, i64)>,
+    folds: bool,
+}
+
+// Not a threshold for a param whose base-case tests are not all against a
+// constant, or that some self call passes grown or swapped: no bound on the
+// copies' tests follows from it (tak). Not folded caps for a test of anything
+// else, a self call's result or a `n & 1` included: it stays in every copy.
+fn shrinking_params(f: &Function, fi: usize) -> Shrinking {
+    let cold_check = |t: super::BlockId| {
+        let b = &f.blocks[t.0 as usize];
+        f.handoff_blocks.contains(&t)
+            || matches!(b.insts.last(), Some(Inst::Jump { target, .. }) if f.handoff_blocks.contains(target))
+            || b.insts
+                .iter()
+                .any(|i| matches!(i, Inst::CallStatic { func, .. } if Some(*func) == f.handoff))
+    };
+    let mut reached = vec![false; f.blocks.len()];
+    let mut work = vec![0usize];
+    while let Some(b) = work.pop() {
+        if !std::mem::replace(&mut reached[b], true) {
+            for inst in &f.blocks[b].insts {
+                work.extend(inst.successors().map(|(t, _)| t.0 as usize));
+            }
+        }
+    }
+    let mut folds = true;
+    let ninsts: usize = f.blocks.iter().map(|b| b.insts.len()).sum();
+    let mut defs: FxHashMap<Value, &Inst> =
+        FxHashMap::with_capacity_and_hasher(ninsts, Default::default());
+    for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        if let Some(d) = inst.dst() {
+            defs.insert(d, inst);
+        }
+    }
+    let mut joins: FxHashMap<Value, Vec<Value>> = FxHashMap::default();
+    for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        for (t, args) in inst.successors() {
+            for (&p, &a) in f.blocks[t.0 as usize].params.iter().zip(args) {
+                joins.entry(p).or_default().push(a);
+            }
+        }
+    }
+    let params = f.params();
+    let cx = Cx {
+        params,
+        defs: &defs,
+        joins: &joins,
+        memo: RefCell::default(),
+    };
+    let affine = |v: Value| cx.affine(v);
+    fn collect(
+        defs: &FxHashMap<Value, &Inst>,
+        joins: &FxHashMap<Value, Vec<Value>>,
+        v: Value,
+        out: &mut Vec<(CmpOp, Value, Value)>,
+        seen: &mut FxHashSet<Value>,
+    ) -> bool {
+        if !seen.insert(v) {
+            return true;
+        }
+        if let Some(ins) = joins.get(&v) {
+            return ins.iter().all(|&w| collect(defs, joins, w, out, seen));
+        }
+        match defs.get(&v) {
+            Some(&&Inst::ICmp { op, a, b, .. }) => {
+                out.push((op, a, b));
+                true
+            }
+            Some(Inst::ConstBool { .. }) => true,
+            _ => false,
+        }
+    }
+    let tests = |v: Value, out: &mut Vec<(CmpOp, Value, Value)>| {
+        collect(&defs, &joins, v, out, &mut FxHashSet::default())
+    };
+    let n = params.len();
+    let mut bound: Vec<Option<i64>> = vec![None; n];
+    let mut step: Vec<Option<i64>> = vec![Some(0); n];
+    let mut tested_otherwise = vec![false; n];
+    let mut tested = vec![false; n];
+    let mut cmps = Vec::new();
+    for (at, inst) in
+        (f.blocks.iter().enumerate()).flat_map(|(i, b)| b.insts.iter().map(move |x| (i, x)))
+    {
+        match inst {
+            Inst::CallStatic { func, args, .. } if func.0 as usize == fi => {
+                for (p, &a) in args.iter().enumerate() {
+                    step[p] = match (step[p], affine(a)) {
+                        (
+                            Some(s),
+                            Some(Affine {
+                                param: Some(q),
+                                offset,
+                            }),
+                        ) if q == p && offset <= 0 => Some(s.max(-offset)),
+                        _ => None,
+                    };
+                }
+            }
+            Inst::Branch { cond, then_, else_ } => {
+                if !reached[at] || cold_check(then_.0) || cold_check(else_.0) {
+                    continue;
+                }
+                cmps.clear();
+                if !tests(*cond, &mut cmps) {
+                    folds = false;
+                }
+                for &(op, a, b) in &cmps {
+                    folds &= op != CmpOp::Ult;
+                    match (affine(a), affine(b)) {
+                        (
+                            Some(Affine {
+                                param: Some(p),
+                                offset: o,
+                            }),
+                            Some(Affine {
+                                param: None,
+                                offset: c,
+                            }),
+                        )
+                        | (
+                            Some(Affine {
+                                param: None,
+                                offset: c,
+                            }),
+                            Some(Affine {
+                                param: Some(p),
+                                offset: o,
+                            }),
+                        ) => {
+                            tested[p] = true;
+                            let Some(edge) = c.checked_sub(o) else {
+                                tested_otherwise[p] = true;
+                                continue;
+                            };
+                            bound[p] = Some(bound[p].map_or(edge, |b| b.max(edge)));
+                        }
+                        (x, y) => {
+                            folds = false;
+                            for side in [x, y].into_iter().flatten() {
+                                if let Some(p) = side.param {
+                                    tested_otherwise[p] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let params: Vec<_> = (0..n)
+        .filter_map(|p| match (bound[p], step[p], tested_otherwise[p]) {
+            (Some(b), Some(s), false) if s > 0 => Some((p, b, s)),
+            _ => None,
+        })
+        .collect();
+    folds &= (0..n).all(|t| !tested[t] || params.iter().any(|&(p, ..)| p == t));
+    Shrinking { params, folds }
+}
+
+struct Cx<'a> {
+    params: &'a [Value],
+    defs: &'a FxHashMap<Value, &'a Inst>,
+    joins: &'a FxHashMap<Value, Vec<Value>>,
+    // Not recomputed per use: joins fan out and a cycle would never end.
+    memo: RefCell<FxHashMap<Value, Option<Affine>>>,
+}
+
+impl Cx<'_> {
+    fn affine(&self, v: Value) -> Option<Affine> {
+        if let Some(&hit) = self.memo.borrow().get(&v) {
+            return hit;
+        }
+        self.memo.borrow_mut().insert(v, None);
+        let out = self.compute(v);
+        self.memo.borrow_mut().insert(v, out);
+        out
+    }
+
+    fn compute(&self, v: Value) -> Option<Affine> {
+        if let Some(p) = self.params.iter().position(|&q| q == v) {
+            return Some(Affine {
+                param: Some(p),
+                offset: 0,
+            });
+        }
+        let of = |w: Value| self.affine(w);
+        let konst = |w: Value| of(w).filter(|a| a.param.is_none()).map(|a| a.offset);
+        let shift = |a: Affine, by: Option<i64>| {
+            Some(Affine {
+                param: a.param,
+                offset: a.offset.checked_add(by?)?,
+            })
+        };
+        if let Some(ins) = self.joins.get(&v) {
+            let (first, rest) = ins.split_first()?;
+            let a = of(*first)?;
+            return (rest.iter())
+                .all(|&w| of(w).is_some_and(|b| b.param == a.param && b.offset == a.offset))
+                .then_some(a);
+        }
+        match **self.defs.get(&v)? {
+            Inst::ConstInt { val, .. } => Some(Affine {
+                param: None,
+                offset: val,
+            }),
+            Inst::Retag { val, .. } => of(val),
+            Inst::IBit { op, a, b, .. } => {
+                let (x, y) = (konst(a)?, konst(b)?);
+                let offset = match op {
+                    BitOp::And => x & y,
+                    BitOp::Or => x | y,
+                    BitOp::Xor => x ^ y,
+                    BitOp::Sar => x.checked_shr(u32::try_from(y).ok()?)?,
+                };
+                Some(Affine {
+                    param: None,
+                    offset,
+                })
+            }
+            Inst::IAddNsw { a, b, .. } | Inst::IAddOvf { a, b, .. } => {
+                let (x, y) = (of(a), of(b));
+                match y.filter(|y| y.param.is_none()) {
+                    Some(c) => shift(x?, Some(c.offset)),
+                    None => shift(y?, x.filter(|x| x.param.is_none()).map(|x| x.offset)),
+                }
+            }
+            Inst::ISubNsw { a, b, .. }
+            | Inst::ISubOvf { a, b, .. }
+            | Inst::ISubWrap { a, b, .. } => shift(of(a)?, konst(b).and_then(i64::checked_neg)),
+            _ => None,
+        }
+    }
 }

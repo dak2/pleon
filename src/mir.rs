@@ -2395,6 +2395,11 @@ pub struct Function {
     // Not a callee that reads or writes memory: LLVM may merge equal calls.
     pub pure: bool,
     pub always_inline: bool,
+    // Not inlined into the always-inline copies that call it: they would then
+    // form a cycle that LLVM cannot unroll into itself.
+    pub never_inline: bool,
+    // Not `notail`: a dispatcher whose calls are its whole body jumps to them.
+    pub tail_calls: bool,
     // Not `ret`: `Integer?` is tagged too, and a nil from a kernel would pass for its own.
     pub ret_int: bool,
     // Not sized for speed: the checked body of a big method runs until its object is set.
