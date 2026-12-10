@@ -25,7 +25,7 @@ use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, StructType
 use inkwell::values::{
     AggregateValueEnum, AsValueRef, BasicMetadataValueEnum, BasicValue, BasicValueEnum,
     CallSiteValue, FastMathFlags, FloatValue, FunctionValue, GlobalValue, InstructionOpcode,
-    InstructionValue, IntValue, MetadataValue, PhiValue, PointerValue,
+    InstructionValue, IntValue, LLVMTailCallKind, MetadataValue, PhiValue, PointerValue,
 };
 use inkwell::{AddressSpace, FloatPredicate, GlobalVisibility, IntPredicate, OptimizationLevel};
 use pleon_abi::{
@@ -230,7 +230,7 @@ impl Codegen {
             .collect::<Result<Vec<_>, _>>()?;
         for (i, (f, &func)) in funcs.iter().zip(&fns).enumerate() {
             if !f.external {
-                FnCx::new(&mut unit, i, f, func, &fns).translate()?;
+                FnCx::new(&mut unit, i, funcs, func, &fns).translate()?;
             }
         }
         if let Some(di) = &unit.di {
@@ -518,6 +518,7 @@ struct Unit<'ctx, 'm> {
     tbaa: Tbaa<'ctx>,
     nounwind: Attribute,
     nomerge: Attribute,
+    memory_kind: u32,
     invariant_load: (u32, MetadataValue<'ctx>),
     bool_range: MetadataValue<'ctx>,
     argv: Option<ArgvLoad<'ctx>>,
@@ -732,6 +733,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             tbaa: Tbaa::new(ctx),
             nounwind: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nounwind"), 0),
             nomerge: ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nomerge"), 0),
+            memory_kind: Attribute::get_named_enum_kind_id("memory"),
             invariant_load: (ctx.get_kind_id("invariant.load"), ctx.metadata_node(&[])),
             bool_range: ctx.metadata_node(&[
                 ctx.i8_type().const_zero().into(),
@@ -1266,10 +1268,10 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
                 self.ctx.create_enum_attribute(kind, 0),
             );
         }
-        let memory = Attribute::get_named_enum_kind_id("memory");
         f.add_attribute(
             AttributeLoc::Function,
-            self.ctx.create_enum_attribute(memory, MEMORY_NONE),
+            self.ctx
+                .create_enum_attribute(self.memory_kind, MEMORY_NONE),
         );
         Ok(f)
     }
@@ -1653,10 +1655,9 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             Effects::Any => (None, false, false),
         };
         if let Some(memory) = memory {
-            let kind = Attribute::get_named_enum_kind_id("memory");
             f.add_attribute(
                 AttributeLoc::Function,
-                self.ctx.create_enum_attribute(kind, memory),
+                self.ctx.create_enum_attribute(self.memory_kind, memory),
             );
         }
         if returns {
@@ -1889,6 +1890,20 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
         if f.optsize {
             self.add_value_attr(func, AttributeLoc::Function, "optsize", 0);
         }
+        // Not `willreturn`: a pure body that never ends must still not be dropped.
+        if f.pure {
+            for attr in ["nofree", "nosync"] {
+                self.add_value_attr(func, AttributeLoc::Function, attr, 0);
+            }
+            func.add_attribute(
+                AttributeLoc::Function,
+                self.ctx
+                    .create_enum_attribute(self.memory_kind, MEMORY_NONE),
+            );
+        }
+        if f.always_inline {
+            self.add_value_attr(func, AttributeLoc::Function, "alwaysinline", 0);
+        }
         self.keep_frame_pointer(func);
         // Not one shared .text on ELF: `--gc-sections` can only drop whole
         // sections. Mach-O dead-strips per symbol already.
@@ -1941,6 +1956,7 @@ struct FnCx<'u, 'ctx, 'm> {
     unit: &'u mut Unit<'ctx, 'm>,
     index: usize,
     f: &'u Function,
+    funcs: &'u [Function],
     func: FunctionValue<'ctx>,
     fns: &'u [FunctionValue<'ctx>],
     scope: Option<DISubprogram<'ctx>>,
@@ -1962,14 +1978,16 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     fn new(
         unit: &'u mut Unit<'ctx, 'm>,
         index: usize,
-        f: &'u Function,
+        funcs: &'u [Function],
         func: FunctionValue<'ctx>,
         fns: &'u [FunctionValue<'ctx>],
     ) -> Self {
+        let f = &funcs[index];
         FnCx {
             unit,
             index,
             f,
+            funcs,
             func,
             fns,
             scope: None,
@@ -2117,6 +2135,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             self.at = i as usize;
             if i == 0 {
                 self.push_frame(&order)?;
+                self.assume_fixnum_params()?;
             }
             for &p in &self.f.blocks[i as usize].params {
                 self.root(p)?;
@@ -2129,6 +2148,22 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             }
         }
         self.b().unset_current_debug_location();
+        Ok(())
+    }
+
+    // Not for every Tagged param: only those the `fix$` guard has tested, and a
+    // kernel is entered from `fix$` or from itself with them proven fixnums.
+    fn assume_fixnum_params(&mut self) -> Result<(), String> {
+        if !self.f.pure {
+            return Ok(());
+        }
+        for &p in &self.f.assume_fixnum {
+            if self.f.repr(p) != Repr::Tagged {
+                continue;
+            }
+            let word = self.get(p)?.into_int_value();
+            self.assume_odd(word)?;
+        }
         Ok(())
     }
 
@@ -2716,6 +2751,11 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             }
             Inst::Retag { dst, val } => {
                 let v = self.int(*val)?;
+                // Not left to LLVM: it cannot see through the overflow intrinsic that a
+                // sum is odd, so the nil test at each join of the kernel would stay.
+                if self.f.pure && self.f.fixnums.contains(dst) {
+                    self.assume_odd(v)?;
+                }
                 self.set(*dst, v);
             }
             Inst::BNot { dst, a } => {
@@ -3034,7 +3074,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     let value = call.try_as_basic_value().basic();
                     self.narrow_known(*d, value.and_then(|v| v.as_instruction_value()))?;
                 }
-                call.add_attribute(AttributeLoc::Function, self.unit.nomerge);
+                match self.funcs[func.0 as usize].pure {
+                    false => call.add_attribute(AttributeLoc::Function, self.unit.nomerge),
+                    // Not a loop: a pure recursion that never ends must still raise
+                    // SystemStackError, and LLVM's accumulator TRE would spin instead.
+                    true => call.set_tail_call_kind(LLVMTailCallKind::LLVMTailCallKindNoTail),
+                }
             }
             Inst::CallVtable { dst, slot, args } => self.call_vtable(*dst, *slot, args)?,
             Inst::CallRuntime {
@@ -4578,6 +4623,17 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         self.branch_on_overflow(of.into_int_value(), on_ovf)?;
         self.set(dst, v);
         Ok(())
+    }
+
+    fn assume_odd(&self, word: IntValue<'ctx>) -> Result<(), String> {
+        let ty = word.get_type();
+        let bd = self.b();
+        let low = bd
+            .build_and(word, ty.const_int(1, false), "")
+            .map_err(err)?;
+        let odd =
+            (bd.build_int_compare(IntPredicate::NE, low, ty.const_zero(), "")).map_err(err)?;
+        self.assume(odd)
     }
 
     fn branch_on_overflow(&mut self, of: IntValue<'ctx>, on_ovf: BlockId) -> Result<(), String> {

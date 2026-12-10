@@ -1197,6 +1197,7 @@ fn lower(
             f.cache_array_headers();
         }
         mir::rotate_tail_calls(&mut funcs);
+        mir::unroll_pure_recursion(&mut funcs);
     }
     funcs
 }

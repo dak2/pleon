@@ -18,6 +18,7 @@ pub use crate::types::Boxed;
 use crate::types::{ClassId, MethodDecl, Params, Repr, Ty};
 
 mod headers;
+mod pure;
 mod ranges;
 mod rotate;
 mod scalar;
@@ -25,6 +26,7 @@ mod settle;
 mod speculate;
 mod unset;
 
+pub use pure::unroll_pure_recursion;
 pub use rotate::rotate_tail_calls;
 pub use settle::settle_ivars;
 pub use speculate::{speculate, version_holes};
@@ -2390,6 +2392,11 @@ pub struct Function {
     pub body: bool,
     // Not optnone: the rest of a caller's loop runs here after one slow path.
     pub cont_loop: bool,
+    // Not a callee that reads or writes memory: LLVM may merge equal calls.
+    pub pure: bool,
+    pub always_inline: bool,
+    // Not `ret`: `Integer?` is tagged too, and a nil from a kernel would pass for its own.
+    pub ret_int: bool,
     // Not sized for speed: the checked body of a big method runs until its object is set.
     pub optsize: bool,
     // Not an escape: what is handed to this function never comes back.
@@ -5404,6 +5411,7 @@ fn lower_def<'pr>(
     f.self_class = class;
     let sig = &decl.sig;
     f.ret = sig.ret.value_repr();
+    f.ret_int = sig.ret == Ty::Int;
     let scope = Scope {
         method: label,
         depth: 0,
