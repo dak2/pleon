@@ -16,6 +16,21 @@ end
 def pr_tri(n) = n < 3 ? n + 4611686018427387900 : pr_tri(n - 1) + pr_tri(n - 2) + pr_tri(n - 3)
 def pr_fib_big(n) = n < 2 ? n + 4611686018427387900 : pr_fib_big(n - 1) + pr_fib_big(n - 2)
 
+def pr_ack(m, n) = m == 0 ? n + 1 : (n == 0 ? pr_ack(m - 1, 1) : pr_ack(m - 1, pr_ack(m, n - 1)))
+def pr_odd(n) = n == 0 ? 0 : (n & 1 == 0 ? pr_odd(n - 1) + 1 : pr_odd(n - 1) + 2)
+def pr_paths(r, c) = (r == 0 || c == 0) ? 1 : pr_paths(r - 1, c) + pr_paths(r, c - 1)
+
+def pr_loop(n)
+  return n if n < 2
+  i = 0
+  s = 0
+  while i < 3
+    s += i
+    i += 1
+  end
+  pr_loop(n - 1) + pr_loop(n - 2) + s
+end
+
 def pr_loud(n)
   return 0 if n == 0
   puts n
@@ -37,3 +52,7 @@ puts pr_q(3, 1 << 40)
 p pr_q(3, 0)
 puts pr_tri(20)
 puts pr_fib_big(22)
+puts pr_ack(2, 3)
+puts pr_odd(9)
+puts pr_paths(8, 7)
+puts pr_loop(15)
