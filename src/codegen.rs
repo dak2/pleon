@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::fmt::Write;
 use std::mem::offset_of;
 use std::path::Path;
@@ -9,8 +9,8 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::debug_info::{
-    AsDIScope, DICompileUnit, DIFlags, DIFlagsConstants, DISubprogram, DISubroutineType,
-    DWARFEmissionKind, DWARFSourceLanguage, DebugInfoBuilder,
+    AsDIScope, DICompileUnit, DIFlags, DIFlagsConstants, DILocation, DISubprogram,
+    DISubroutineType, DWARFEmissionKind, DWARFSourceLanguage, DebugInfoBuilder,
 };
 use inkwell::intrinsics::Intrinsic;
 use inkwell::llvm_sys;
@@ -223,6 +223,7 @@ impl Codegen {
         mir::validate_unit(funcs)?;
         let mut unit = Unit::new(ctx, "unit", &self.machine, &shared.vtables);
         unit.rescue = shared.rescue;
+        unit.release = self.opt == OptLevel::Release;
         unit.enable_debug_lines();
         let fns = funcs
             .iter()
@@ -513,6 +514,7 @@ struct Unit<'ctx, 'm> {
     slow_ran: Option<GlobalValue<'ctx>>,
     holes: Option<GlobalValue<'ctx>>,
     rescue: bool,
+    release: bool,
     vtables: &'m [Vtable],
     vtable_globals: FxHashMap<u32, GlobalValue<'ctx>>,
     tbaa: Tbaa<'ctx>,
@@ -682,6 +684,118 @@ impl<'ctx> Tbaa<'ctx> {
     }
 }
 
+fn pred_counts(f: &Function) -> Vec<u8> {
+    let mut n = vec![0u8; f.blocks.len()];
+    for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+        for (t, _) in inst.successors() {
+            let c = &mut n[t.0 as usize];
+            *c = c.saturating_add(1);
+        }
+    }
+    n
+}
+
+struct FastLive {
+    root: Vec<u32>,
+    words: usize,
+    live_in: Vec<u64>,
+}
+
+impl FastLive {
+    fn new(f: &Function, order: &[u32]) -> Self {
+        let n = f.value_reprs.len();
+        let mut root: Vec<u32> = (0..n as u32).collect();
+        for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+            if let Inst::Retag { dst, val } = inst {
+                root[dst.0 as usize] = val.0;
+            }
+        }
+        // Not a plain chain walk per value: a long retag chain would be O(n^2).
+        for v in 0..n {
+            let mut r = v as u32;
+            while root[r as usize] != r {
+                root[r as usize] = root[root[r as usize] as usize];
+                r = root[r as usize];
+            }
+            root[v] = r;
+        }
+        let words = n.div_ceil(64).max(1);
+        let nb = f.blocks.len();
+        let (mut live_in, mut def) = (vec![0u64; nb * words], vec![0u64; nb * words]);
+        let (mut succ_start, mut succ) = (Vec::with_capacity(nb + 1), Vec::new());
+        let bit = |r: u32| (r as usize / 64, 1u64 << (r % 64));
+        for (b, blk) in f.blocks.iter().enumerate() {
+            let at = b * words;
+            succ_start.push(succ.len() as u32);
+            for &p in &blk.params {
+                let (w, m) = bit(root[p.0 as usize]);
+                def[at + w] |= m;
+            }
+            for inst in &blk.insts {
+                for u in inst.uses() {
+                    let (w, m) = bit(root[u.0 as usize]);
+                    if def[at + w] & m == 0 {
+                        live_in[at + w] |= m;
+                    }
+                }
+                succ.extend(inst.successors().map(|(t, _)| t.0));
+                if let Some(d) = inst.dst()
+                    && !matches!(inst, Inst::Retag { .. })
+                {
+                    let (w, m) = bit(d.0);
+                    def[at + w] |= m;
+                }
+            }
+        }
+        succ_start.push(succ.len() as u32);
+        // Not a second pass to confirm: without a back edge the first one is exact.
+        let mut pos = vec![u32::MAX; nb];
+        for (i, &b) in order.iter().enumerate() {
+            pos[b as usize] = i as u32;
+        }
+        let acyclic = order.iter().all(|&b| {
+            let (s, e) = (succ_start[b as usize], succ_start[b as usize + 1]);
+            succ[s as usize..e as usize]
+                .iter()
+                .all(|&t| pos[t as usize] > pos[b as usize])
+        });
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &b in order.iter().rev() {
+                let at = b as usize * words;
+                let (s, e) = (succ_start[b as usize], succ_start[b as usize + 1]);
+                for w in 0..words {
+                    let mut out = 0;
+                    for &t in &succ[s as usize..e as usize] {
+                        out |= live_in[t as usize * words + w];
+                    }
+                    let new = live_in[at + w] | (out & !def[at + w]);
+                    if new != live_in[at + w] {
+                        live_in[at + w] = new;
+                        changed = true;
+                    }
+                }
+            }
+            changed &= !acyclic;
+        }
+        FastLive {
+            root,
+            words,
+            live_in,
+        }
+    }
+
+    fn root(&self, v: Value) -> u32 {
+        self.root[v.0 as usize]
+    }
+
+    fn live_in(&self, block: u32, root: u32) -> bool {
+        let at = block as usize * self.words + root as usize / 64;
+        self.live_in[at] & (1 << (root % 64)) != 0
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum OverflowOp {
     Add,
@@ -728,6 +842,7 @@ impl<'ctx, 'm> Unit<'ctx, 'm> {
             slow_ran: None,
             holes: None,
             rescue: false,
+            release: false,
             vtables,
             vtable_globals: FxHashMap::default(),
             tbaa: Tbaa::new(ctx),
@@ -1975,6 +2090,21 @@ struct FnCx<'u, 'ctx, 'm> {
     sites: Vec<Option<GlobalValue<'ctx>>>,
     // Values that hold `ExcPending`, so branches on them are unlikely.
     exc_conds: FxHashSet<Value>,
+    preds: Vec<u8>,
+    live: OnceCell<FastLive>,
+    hot_ovf: bool,
+    idx: usize,
+    last_read: RefCell<Option<(usize, FxHashMap<u32, usize>)>>,
+    remat: FxHashMap<u32, Remat<'ctx>>,
+    swap: Option<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>)>,
+}
+
+struct Remat<'ctx> {
+    of: IntValue<'ctx>,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+    sub: bool,
+    at: Option<DILocation<'ctx>>,
 }
 
 impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
@@ -1986,6 +2116,10 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         fns: &'u [FunctionValue<'ctx>],
     ) -> Self {
         let f = &funcs[index];
+        let hot_ovf = unit.release
+            && !f.cont
+            && (f.blocks.iter().flat_map(|b| &b.insts))
+                .any(|i| matches!(i, Inst::IAddOvf { .. } | Inst::ISubOvf { .. }));
         FnCx {
             unit,
             index,
@@ -2005,6 +2139,14 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             at: 0,
             sites: vec![None; f.sites.len()],
             exc_conds: FxHashSet::default(),
+            // Not counted elsewhere: only a hot overflow check rebuilds an operand.
+            preds: if hot_ovf { pred_counts(f) } else { Vec::new() },
+            live: OnceCell::new(),
+            hot_ovf,
+            idx: 0,
+            last_read: RefCell::new(None),
+            remat: FxHashMap::default(),
+            swap: None,
         }
     }
 
@@ -2017,11 +2159,12 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
     }
 
     fn get(&self, v: Value) -> Result<BasicValueEnum<'ctx>, String> {
-        self.values
-            .get(v.0 as usize)
-            .copied()
-            .flatten()
-            .ok_or_else(|| format!("{v} used before definition"))
+        let got = (self.values.get(v.0 as usize).copied().flatten())
+            .ok_or_else(|| format!("{v} used before definition"))?;
+        Ok(match self.swap {
+            Some((old, new)) if got == old => new,
+            _ => got,
+        })
     }
 
     fn int(&self, v: Value) -> Result<IntValue<'ctx>, String> {
@@ -2143,12 +2286,15 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             for &p in &self.f.blocks[i as usize].params {
                 self.root(p)?;
             }
-            for inst in &self.f.blocks[i as usize].insts {
+            self.remat_operand(i)?;
+            for (k, inst) in self.f.blocks[i as usize].insts.iter().enumerate() {
+                self.idx = k;
                 self.inst(inst)?;
                 if let Some(d) = inst.dst() {
                     self.root(d)?;
                 }
             }
+            self.swap = None;
         }
         self.b().unset_current_debug_location();
         Ok(())
@@ -4616,6 +4762,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         b: Value,
         on_ovf: BlockId,
     ) -> Result<(), String> {
+        let (va, vb) = (a, b);
         let (a, b) = (self.int(a)?, self.int(b)?);
         let decl = self.unit.overflow_fn(op)?;
         let bd = self.b();
@@ -4628,8 +4775,117 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
             .into_struct_value();
         let v = bd.build_extract_value(pair, 0, "").map_err(err)?;
         let of = bd.build_extract_value(pair, 1, "").map_err(err)?;
+        let w = v.into_int_value();
+        // Not in a cold copy, a debug build, or `x + x`: no gain there.
+        // Not `va != vb`: two retags of one value are `x + x` too.
+        let hot = self.unit.release
+            && !self.f.cont
+            && a != b
+            && !(a.is_const() && b.is_const())
+            && self.preds.get(on_ovf.0 as usize) == Some(&1);
+        let dies = |v: Value, x: IntValue<'ctx>| !x.is_const() && self.dies_at(v, on_ovf);
+        let remat = match op {
+            _ if !hot => None,
+            // Not the operand that outlives the add: rebuilding it saves no register.
+            OverflowOp::Add if dies(va, a) => Some((a, w, b, true)),
+            OverflowOp::Add if dies(vb, b) => Some((b, w, a, true)),
+            OverflowOp::Add => None,
+            OverflowOp::Sub if dies(va, a) => Some((a, w, b, false)),
+            OverflowOp::Sub if dies(vb, b) => Some((b, a, w, true)),
+            OverflowOp::Sub => None,
+            // Not Mul: the wrapped product does not determine its operands.
+            OverflowOp::Mul => None,
+        };
+        if let Some((of, lhs, rhs, sub)) = remat {
+            let at = self.b().get_current_debug_location();
+            self.remat.insert(
+                on_ovf.0,
+                Remat {
+                    of,
+                    lhs,
+                    rhs,
+                    sub,
+                    at,
+                },
+            );
+        }
         self.branch_on_overflow(of.into_int_value(), on_ovf)?;
         self.set(dst, v);
+        Ok(())
+    }
+
+    fn dies_at(&self, v: Value, on_ovf: BlockId) -> bool {
+        if !self.hot_ovf || on_ovf.0 as usize == self.at {
+            return false;
+        }
+        // Not eager: a function with no candidate never needs liveness.
+        let live = self.live.get_or_init(|| {
+            let order = self.f.reverse_postorder();
+            FastLive::new(self.f, &order)
+        });
+        let root = live.root(v);
+        let mut cache = self.last_read.borrow_mut();
+        let last = match &mut *cache {
+            Some((b, last)) if *b == self.at => last,
+            slot => &mut slot.insert((self.at, self.last_reads(live))).1,
+        };
+        last.get(&root).is_none_or(|&p| p <= self.idx)
+            && !(self.f.blocks[on_ovf.0 as usize].insts.iter())
+                .flat_map(Inst::successors)
+                .any(|(t, _)| live.live_in(t.0, root))
+    }
+
+    // Not a scan per query: quadratic in a block full of checks.
+    fn last_reads(&self, live: &FastLive) -> FxHashMap<u32, usize> {
+        let insts = &self.f.blocks[self.at].insts;
+        let mut last: FxHashMap<u32, usize> = FxHashMap::default();
+        for i in insts {
+            if let Inst::IAddOvf { a, b, .. } | Inst::ISubOvf { a, b, .. } = i {
+                last.insert(live.root(*a), 0);
+                last.insert(live.root(*b), 0);
+            }
+        }
+        let mut seen = FxHashSet::default();
+        for (j, i) in insts.iter().enumerate().rev() {
+            let roots = i
+                .uses()
+                .map(|u| live.root(u))
+                .filter(|r| last.contains_key(r));
+            let roots: SmallVec<[u32; 4]> = roots.collect();
+            for r in roots {
+                if seen.insert(r) {
+                    last.insert(r, j);
+                }
+            }
+            for (t, _) in i.successors() {
+                for (&r, p) in last.iter_mut() {
+                    if !seen.contains(&r) && live.live_in(t.0, r) {
+                        *p = j;
+                        seen.insert(r);
+                    }
+                }
+            }
+        }
+        last.retain(|r, _| seen.contains(r));
+        last
+    }
+
+    // Not the operand itself: a two-operand x86 `add` overwrites it, costing a `mov`.
+    fn remat_operand(&mut self, block: u32) -> Result<(), String> {
+        let Some(r) = self.remat.remove(&block) else {
+            return Ok(());
+        };
+        let bd = self.b();
+        match r.at {
+            Some(at) => bd.set_current_debug_location(at),
+            None => bd.unset_current_debug_location(),
+        }
+        let v = if r.sub {
+            bd.build_int_sub(r.lhs, r.rhs, "").map_err(err)?
+        } else {
+            bd.build_int_add(r.lhs, r.rhs, "").map_err(err)?
+        };
+        self.swap = Some((r.of.into(), v.into()));
         Ok(())
     }
 

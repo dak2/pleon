@@ -1716,6 +1716,68 @@ fn fetch_target_raises_on_the_miss_path() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+// Not the cont$ copies: they run only after a slow path.
+fn overflow_hot_ir() -> &'static str {
+    static HOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HOT.get_or_init(|| {
+        let ir = promote_emit("overflow_remat", "t", "llvm-ir");
+        let at = ir.find("define internal fastcc i64 @\"_PLEONcont$");
+        ir[..at.unwrap_or(ir.len())].to_string()
+    })
+}
+
+#[test]
+fn release_overflow_exits_rebuild_the_dying_operand() {
+    let hot = overflow_hot_ir();
+    let lines = || hot.lines().map(str::trim);
+    assert!(
+        lines().any(|l| l.contains("= sub i64 %") && l.contains(", %")),
+        "no sum operand rebuilt:\n{hot}"
+    );
+    assert!(
+        lines().any(|l| l.contains("= add i64 %") && l.contains(", %")),
+        "no difference operand rebuilt:\n{hot}"
+    );
+}
+
+// Not an affine accumulator: LSR rebuilds that induction variable anyway.
+#[test]
+fn release_overflow_rebuilds_a_non_affine_operand() {
+    let hot = overflow_hot_ir();
+    assert!(
+        hot.contains("sadd.with.overflow.i64(i64 %") && hot.contains(", i64 2000006)"),
+        "no tagged sum with the constant:\n{hot}"
+    );
+    assert!(
+        hot.lines()
+            .any(|l| l.contains("= add i64 %") && l.ends_with(", -2000006")),
+        "xor result not rebuilt from the sum:\n{hot}"
+    );
+}
+
+#[test]
+fn release_overflow_keeps_the_invariant_operand() {
+    let hot = overflow_hot_ir();
+    let rebuilt: Vec<&str> = (hot.lines().map(str::trim))
+        .filter_map(|l| l.split_once(" = sub i64 ").map(|(d, _)| d))
+        .collect();
+    let calls: Vec<&str> = (hot.lines())
+        .filter(|l| l.contains("@\"_PLEONcont$Object.I.or_add_rev\"("))
+        .collect();
+    assert!(!calls.is_empty(), "no slow call of or_add_rev:\n{hot}");
+    for call in calls {
+        let args = call.split_once('(').unwrap().1;
+        for d in &rebuilt {
+            let arg = format!(" {d},");
+            let last = format!(" {d})");
+            assert!(
+                !args.contains(&arg) && !args.contains(&last),
+                "invariant operand rebuilt in `{call}`"
+            );
+        }
+    }
+}
+
 fn mir_fn<'a>(mir: &'a str, name: &str) -> &'a str {
     let fast = format!("fn {name}$fast ");
     let at = match mir.contains(&fast) {
