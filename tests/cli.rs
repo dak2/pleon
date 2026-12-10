@@ -1834,6 +1834,27 @@ fn overflow_checks(mir: &str, name: &str) -> usize {
 }
 
 #[test]
+fn pure_recursion_gets_a_kernel_only_without_side_effects() {
+    let mir = promote_mir("pure_recursion", "main");
+    for name in [
+        "pr_pow2", "pr_fib", "pr_grow", "pr_neg", "pr_tak", "pr_fact",
+    ] {
+        assert!(
+            mir.contains(&format!("fn _PLEONpure$Object.I.{name} ")),
+            "{name}"
+        );
+    }
+    for name in ["pr_loud", "pr_q"] {
+        assert!(
+            !mir.contains(&format!("fn _PLEONpure$Object.I.{name} ")),
+            "{name}"
+        );
+    }
+    // Not `slow$` or `fix$`: a call made after the handoff must not rerun the kernel.
+    assert!(mir.contains("fn _PLEONstay$Object.I.pr_fib_big "), "{mir}");
+}
+
+#[test]
 fn promote_drops_the_overflow_check_of_an_accumulator_bounded_by_trip_counts() {
     let mir = accumulator_bounds_mir();
     for name in ["ab_nested", "ab_sum_of_counter", "ab_down"] {
@@ -2022,7 +2043,10 @@ fn promote_calls_no_fast_function_from_a_continuation_or_a_slow_copy() {
             // Not a fast function: a recursive def's fixnum copy hands its slow
             // paths to a continuation.
             assert!(
-                slow(callee) || callee.starts_with("_PLEONfix$"),
+                slow(callee)
+                    || ["_PLEONfix$", "_PLEONstay$"]
+                        .iter()
+                        .any(|p| callee.starts_with(p)),
                 "{name} calls {callee}: {body}"
             );
         }
@@ -2434,7 +2458,11 @@ fn self_calls(mir: &str, name: &str) -> usize {
 #[test]
 fn release_rotates_self_tail_calls_into_loops() {
     let mir = promote_mir("tail_rotate", "main");
-    let fix = |name: &str| format!("_PLEONfix$Object.I.{name}");
+    // Not `fix$` for a pure body: that is the kernel's wrapper, and the rotated body is `plain$`.
+    let fix = |name: &str| match mir.contains(&format!("fn _PLEONplain$Object.I.{name} ")) {
+        true => format!("_PLEONplain$Object.I.{name}"),
+        false => format!("_PLEONfix$Object.I.{name}"),
+    };
     assert_eq!(self_calls(&mir, &fix("tr_tarai")), 3, "{mir}");
     for name in ["tr_swap", "tr_two", "tr_header_sites"] {
         assert_eq!(self_calls(&mir, &fix(name)), 0, "{name}");

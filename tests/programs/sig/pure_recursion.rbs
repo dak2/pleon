@@ -1,0 +1,14 @@
+class Object
+  private
+
+  def pr_pow2: (Integer n) -> Integer
+  def pr_fib: (Integer n) -> Integer
+  def pr_grow: (Integer a, Integer b) -> Integer
+  def pr_neg: (Integer n) -> Integer
+  def pr_tak: (Integer x, Integer y, Integer z) -> Integer
+  def pr_fact: (Integer n) -> Integer
+  def pr_q: (Integer n, Integer t) -> Integer?
+  def pr_tri: (Integer n) -> Integer
+  def pr_fib_big: (Integer n) -> Integer
+  def pr_loud: (Integer n) -> Integer
+end

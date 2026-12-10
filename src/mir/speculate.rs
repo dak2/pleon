@@ -258,7 +258,7 @@ fn plain(r: Repr) -> bool {
     )
 }
 
-fn emit_fixnum_test(f: &mut Function, v: Value) -> ([Inst; 5], Value) {
+pub(super) fn emit_fixnum_test(f: &mut Function, v: Value) -> ([Inst; 5], Value) {
     let word = f.new_value(Repr::I64);
     let one = f.new_value(Repr::I64);
     let low = f.new_value(Repr::I64);
