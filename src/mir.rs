@@ -2256,7 +2256,7 @@ impl Inst {
         operands!(self, f, iter);
     }
 
-    fn uses(&self) -> impl Iterator<Item = Value> + '_ {
+    pub fn uses(&self) -> impl Iterator<Item = Value> + '_ {
         let mut out: SmallVec<[Value; 8]> = SmallVec::new();
         self.for_each_use(|v| out.push(v));
         out.into_iter()
