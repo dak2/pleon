@@ -639,17 +639,17 @@ b66(v512: Tagged, v513: I8):
   v527 = call f10(v488, v12, v512)
   call.runtime puts_int_tagged(v527)
   ret
-s0: tests/programs/overflow_remat.rb:54 <main>
-s1: tests/programs/overflow_remat.rb:55 <main>
-s2: tests/programs/overflow_remat.rb:56 <main>
-s3: tests/programs/overflow_remat.rb:57 <main>
-s4: tests/programs/overflow_remat.rb:58 <main>
-s5: tests/programs/overflow_remat.rb:59 <main>
-s6: tests/programs/overflow_remat.rb:60 <main>
-s7: tests/programs/overflow_remat.rb:61 <main>
-s8: tests/programs/overflow_remat.rb:62 <main>
-s9: tests/programs/overflow_remat.rb:63 <main>
-s10: tests/programs/overflow_remat.rb:64 <main>
+s0: tests/programs/overflow_remat.rb:50 <main>
+s1: tests/programs/overflow_remat.rb:51 <main>
+s2: tests/programs/overflow_remat.rb:52 <main>
+s3: tests/programs/overflow_remat.rb:53 <main>
+s4: tests/programs/overflow_remat.rb:54 <main>
+s5: tests/programs/overflow_remat.rb:55 <main>
+s6: tests/programs/overflow_remat.rb:56 <main>
+s7: tests/programs/overflow_remat.rb:57 <main>
+s8: tests/programs/overflow_remat.rb:58 <main>
+s9: tests/programs/overflow_remat.rb:59 <main>
+s10: tests/programs/overflow_remat.rb:60 <main>
 }
 fn or_add {
 b0(v0: Tagged, v1: Tagged, v2: Tagged):
@@ -721,7 +721,7 @@ b8(v39: Tagged, v40: I8):
   jump b9(v54)
 b9(v55: Tagged):
   ret v55
-s0: tests/programs/overflow_remat.rb:7 Object#or_add
+s0: tests/programs/overflow_remat.rb:4 Object#or_add
 }
 fn or_add_rev {
 b0(v0: Tagged, v1: Tagged, v2: Tagged):
@@ -793,7 +793,7 @@ b8(v39: Tagged, v40: I8):
   jump b9(v54)
 b9(v55: Tagged):
   ret v55
-s0: tests/programs/overflow_remat.rb:11 Object#or_add_rev
+s0: tests/programs/overflow_remat.rb:8 Object#or_add_rev
 }
 fn or_add_lit {
 b0(v0: Tagged, v1: Tagged):
@@ -867,7 +867,7 @@ b8(v40: Tagged, v41: I8):
   jump b9(v55)
 b9(v56: Tagged):
   ret v56
-s0: tests/programs/overflow_remat.rb:15 Object#or_add_lit
+s0: tests/programs/overflow_remat.rb:12 Object#or_add_lit
 }
 fn or_add_cnt {
 b0(v0: Tagged, v1: Tagged):
@@ -939,7 +939,7 @@ b8(v38: Tagged, v39: I8):
   jump b9(v53)
 b9(v54: Tagged):
   ret v54
-s0: tests/programs/overflow_remat.rb:19 Object#or_add_cnt
+s0: tests/programs/overflow_remat.rb:16 Object#or_add_cnt
 }
 fn or_sub {
 b0(v0: Tagged, v1: Tagged, v2: Tagged):
@@ -1011,7 +1011,7 @@ b8(v39: Tagged, v40: I8):
   jump b9(v54)
 b9(v55: Tagged):
   ret v55
-s0: tests/programs/overflow_remat.rb:23 Object#or_sub
+s0: tests/programs/overflow_remat.rb:20 Object#or_sub
 }
 fn or_sub_rev {
 b0(v0: Tagged, v1: Tagged, v2: Tagged):
@@ -1083,7 +1083,7 @@ b8(v39: Tagged, v40: I8):
   jump b9(v54)
 b9(v55: Tagged):
   ret v55
-s0: tests/programs/overflow_remat.rb:27 Object#or_sub_rev
+s0: tests/programs/overflow_remat.rb:24 Object#or_sub_rev
 }
 fn or_sub_lit {
 b0(v0: Tagged, v1: Tagged):
@@ -1157,7 +1157,7 @@ b8(v40: Tagged, v41: I8):
   jump b9(v55)
 b9(v56: Tagged):
   ret v56
-s0: tests/programs/overflow_remat.rb:31 Object#or_sub_lit
+s0: tests/programs/overflow_remat.rb:28 Object#or_sub_lit
 }
 fn or_double {
 b0(v0: Tagged, v1: Tagged):
@@ -1229,7 +1229,7 @@ b8(v38: Tagged, v39: I8):
   jump b9(v53)
 b9(v54: Tagged):
   ret v54
-s0: tests/programs/overflow_remat.rb:35 Object#or_double
+s0: tests/programs/overflow_remat.rb:32 Object#or_double
 }
 fn or_xor {
 b0(v0: Tagged, v1: Tagged):
@@ -1330,7 +1330,7 @@ b11(v63: Tagged, v64: I8):
   jump b12(v78)
 b12(v79: Tagged):
   ret v79
-s0: tests/programs/overflow_remat.rb:41 Object#or_xor
+s0: tests/programs/overflow_remat.rb:37 Object#or_xor
 }
 fn or_xor_rev {
 b0(v0: Tagged, v1: Tagged, v2: Tagged):
@@ -1429,7 +1429,7 @@ b11(v62: Tagged, v63: I8):
   jump b12(v77)
 b12(v78: Tagged):
   ret v78
-s0: tests/programs/overflow_remat.rb:45 Object#or_xor_rev
+s0: tests/programs/overflow_remat.rb:41 Object#or_xor_rev
 }
 fn or_sum {
 b0(v0: Tagged, v1: Tagged, v2: Tagged):
@@ -1527,5 +1527,5 @@ b11(v61: Tagged, v62: I8):
   jump b12(v76)
 b12(v77: Tagged):
   ret v77
-s0: tests/programs/overflow_remat.rb:49 Object#or_sum
+s0: tests/programs/overflow_remat.rb:45 Object#or_sum
 }
