@@ -204,6 +204,7 @@ fn rotate(f: &mut Function, fi: u32) -> bool {
                         &mut f.nil_safe,
                         &mut f.present,
                         &mut f.sealed_arrays,
+                        &mut f.speculated,
                     ] {
                         if set.contains(d) {
                             set.insert(w);

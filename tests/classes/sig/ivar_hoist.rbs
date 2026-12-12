@@ -1,0 +1,11 @@
+class IvarHoist
+  @xs: Array[Integer]
+  @k: Integer
+
+  def initialize: (Integer n) -> void
+  def scan: (Integer t, Integer i) -> Integer
+  def grow: (Integer n) -> Integer
+  def bump: () -> Integer
+  def through_call: (Integer n) -> Integer
+  def nested: (Integer n) -> Integer
+end

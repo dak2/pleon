@@ -250,6 +250,134 @@ impl Build<'_> {
 }
 
 impl Function {
+    fn edges(&self) -> (Vec<SmallVec<[Edge; 2]>>, Vec<bool>) {
+        let n = self.blocks.len();
+        let mut preds: Vec<SmallVec<[Edge; 2]>> = vec![SmallVec::new(); n];
+        let mut bare = vec![false; n];
+        for (i, b) in self.blocks.iter().enumerate() {
+            for (j, inst) in b.insts.iter().enumerate() {
+                bare[i] |= inst.overflow_target().is_some();
+                for (k, (t, _)) in inst.successors().enumerate() {
+                    preds[t.0 as usize].push((i as u32, j as u32, k as u8));
+                }
+            }
+        }
+        (preds, bare)
+    }
+
+    // Not left to LLVM: the read sits after the loop's first exit, so LICM
+    // must speculate it and drops `!dereferenceable`, and the Array's length
+    // and buffer behind it stay in the loop. Not another object's ivar: one
+    // of a union type may be a smaller class until a test inside the loop.
+    fn hoist_self_ivars(
+        &mut self,
+        preds: &[SmallVec<[Edge; 2]>],
+        dom: &Dominators,
+        loops_of: &[SmallVec<[u32; 4]>],
+    ) -> bool {
+        if self.self_class.is_none()
+            || self.cont
+            || self.closure_bytes.is_some()
+            || self.block_arg.is_some()
+        {
+            return false;
+        }
+        let Some(&me) = self.blocks.first().and_then(|b| b.params.first()) else {
+            return false;
+        };
+        if self.repr(me) != Repr::Ptr {
+            return false;
+        }
+        let n = self.blocks.len();
+        // Not a header field: a runtime call may set the frozen flag.
+        let first = size_of::<pleon_abi::Header>() as u32;
+        let mut calls = vec![false; n];
+        let mut written: Vec<SmallVec<[u32; 2]>> = vec![SmallVec::new(); n];
+        let mut any = false;
+        for (i, b) in self.blocks.iter().enumerate() {
+            if loops_of[i].is_empty() {
+                continue;
+            }
+            for inst in &b.insts {
+                match *inst {
+                    Inst::IvarSet { offset, .. } => {
+                        for &h in &loops_of[i] {
+                            written[h as usize].push(offset);
+                        }
+                    }
+                    Inst::CallStatic { .. }
+                    | Inst::CallVtable { .. }
+                    | Inst::CallIndirect { .. } => {
+                        for &h in &loops_of[i] {
+                            calls[h as usize] = true;
+                        }
+                    }
+                    // Not every runtime call: a fiber switch or an inspect runs Ruby code.
+                    Inst::CallRuntime { func, .. } if !func.keeps_ivars() => {
+                        for &h in &loops_of[i] {
+                            calls[h as usize] = true;
+                        }
+                    }
+                    Inst::IvarGet { obj, offset, .. } if obj == me && offset >= first => any = true,
+                    _ => {}
+                }
+            }
+        }
+        if !any {
+            return false;
+        }
+        // Not a header entered from two blocks: the read would need a param.
+        let entry = |h: u32| -> Option<u32> {
+            let mut outside = (preds[h as usize].iter())
+                .map(|p| p.0)
+                .filter(|&p| dom.reachable(p) && !loops_of[p as usize].contains(&h));
+            let p = outside.next()?;
+            outside.all(|q| q == p).then_some(p)
+        };
+        let mut moves: Vec<(u32, u32, u32)> = Vec::new();
+        for (i, b) in self.blocks.iter().enumerate() {
+            if loops_of[i].is_empty() || !dom.reachable(i as u32) {
+                continue;
+            }
+            for (j, inst) in b.insts.iter().enumerate() {
+                let Inst::IvarGet { obj, offset, .. } = *inst else {
+                    continue;
+                };
+                if obj != me || offset < first {
+                    continue;
+                }
+                let to = (loops_of[i].iter().copied())
+                    .filter(|&h| !calls[h as usize] && !written[h as usize].contains(&offset))
+                    .filter_map(|h| Some((h, entry(h)?)))
+                    .min_by_key(|&(h, _)| dom.enter(h));
+                if let Some((_, p)) = to {
+                    moves.push((i as u32, j as u32, p));
+                }
+            }
+        }
+        if moves.is_empty() {
+            return false;
+        }
+        let mut into: Vec<Vec<Inst>> = vec![Vec::new(); n];
+        for &(i, j, p) in moves.iter().rev() {
+            let inst = self.blocks[i as usize].insts.remove(j as usize);
+            if let Some(d) = inst.dst() {
+                self.speculated.insert(d);
+            }
+            into[p as usize].push(inst);
+        }
+        for (p, mut hoisted) in into.into_iter().enumerate() {
+            if hoisted.is_empty() {
+                continue;
+            }
+            hoisted.reverse();
+            let insts = &mut self.blocks[p].insts;
+            let at = insts.len() - 1;
+            insts.splice(at..at, hoisted);
+        }
+        true
+    }
+
     // Not only the loads: a block param that every edge feeds a sealed Array holds one too.
     // Not pessimistic: a loop-carried param feeds itself, and starting from none would never prove it.
     fn sealed_values(&self) -> FxHashSet<Value> {
@@ -303,16 +431,7 @@ impl Function {
     // The same holds for the frozen bit and a Hash insert.
     pub fn cache_array_headers(&mut self) {
         let n = self.blocks.len();
-        let mut preds: Vec<SmallVec<[Edge; 2]>> = vec![SmallVec::new(); n];
-        let mut bare = vec![false; n];
-        for (i, b) in self.blocks.iter().enumerate() {
-            for (j, inst) in b.insts.iter().enumerate() {
-                bare[i] |= inst.overflow_target().is_some();
-                for (k, (t, _)) in inst.successors().enumerate() {
-                    preds[t.0 as usize].push((i as u32, j as u32, k as u8));
-                }
-            }
-        }
+        let (mut preds, mut bare) = self.edges();
         let succ = Graph::from_edges(
             n,
             (preds.iter().enumerate()).flat_map(|(t, ps)| ps.iter().map(move |p| (p.0, t as u32))),
@@ -352,6 +471,9 @@ impl Function {
         }
         if !any_loop {
             return;
+        }
+        if self.hoist_self_ivars(&preds, &dom, &loops_of) {
+            (preds, bare) = self.edges();
         }
         let mut def = vec![u32::MAX; self.value_reprs.len()];
         for (i, b) in self.blocks.iter().enumerate() {
