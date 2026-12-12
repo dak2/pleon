@@ -1804,6 +1804,25 @@ fn array_header_cache_rewrites_loop_accesses() {
     assert!(body.contains(" nil_safe"), "{body}");
 }
 
+#[test]
+fn self_ivar_reads_leave_loops_that_cannot_write_them() {
+    let rb = read(root().join("tests/classes/ivar_hoist.rb"));
+    let rbs = read(root().join("tests/classes/sig/ivar_hoist.rbs"));
+    let mir = emit_release("ivar-hoist", &rb, &rbs, "mir");
+    let body = |name: &str| mir_fn(&mir, &format!("_PLEONIvarHoist.I.{name}"));
+    let preheader = |name: &str| {
+        let b = body(name);
+        b.split("\nb1(").next().unwrap().contains("ivar.get v0,")
+    };
+    for name in ["scan", "nested"] {
+        assert!(body(name).contains(" cached("), "{name}: {}", body(name));
+    }
+    // Not hoisted: the loop assigns the ivar, or calls a method that may.
+    for name in ["grow", "through_call"] {
+        assert!(!preheader(name), "{name}: {}", body(name));
+    }
+}
+
 // Not an ivar load: the frozen check would make the loop watch the slow flag.
 #[test]
 fn hash_store_in_a_loop_leaves_the_slow_flag_unwatched() {
@@ -2076,8 +2095,10 @@ fn promote_folds_the_fixnum_test_of_a_loaded_ivar() {
             .split(&format!("fn _PLEON{class}.I.total"))
             .nth(1)
             .unwrap();
-        let load = body.split("ivar.get").nth(1).unwrap();
-        let tested = load.split("iadd.ovf").next().unwrap();
+        let load = body.split(" = ivar.get").next().unwrap();
+        let dst = load.rsplit(' ').next().unwrap();
+        let read = body.split(&format!("retag {dst}\n")).nth(1).unwrap();
+        let tested = read.split("iadd.ovf").next().unwrap();
         let masks = tested
             .lines()
             .filter_map(|l| l.split_once("= iand ")?.1.split_once(", "))

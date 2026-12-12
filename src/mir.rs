@@ -892,6 +892,10 @@ impl RuntimeFn {
         )
     }
 
+    pub fn keeps_ivars(self) -> bool {
+        self.keeps_frozen() || self.raised().is_some() || self == RuntimeFn::ArraySlot
+    }
+
     pub fn allocates(self) -> bool {
         matches!(self, RuntimeFn::Alloc | RuntimeFn::BoxFloat)
     }
@@ -2366,6 +2370,9 @@ pub struct Function {
     pub nil_safe: FxHashSet<Value>,
     // Not nil: their hole test folded away, and only a non-nil element type has one.
     pub present: FxHashSet<Value>,
+    // Not `noundef`: hoisted above the loop's first exit, so it may read a slot
+    // the loop never would.
+    pub speculated: FxHashSet<Value>,
     // Not reloaded after a call: no code writes these Arrays, so their length and buffer never change.
     pub sealed_arrays: FxHashSet<Value>,
     // Not rooted or heap-boxed: a proven fixnum is only a tag.
