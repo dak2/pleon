@@ -614,10 +614,27 @@ pub(crate) fn capacity_overflow() -> ! {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pleon_rt_init(argc: i64, argv: *const *const c_char) {
     gc::init();
+    keep_freed_pages();
     // SAFETY: the caller passes `main`'s arguments.
     unsafe { kernel::init(argc, argv) };
     overflow::init();
 }
+
+// Not glibc's defaults: a sweep frees buffers in a batch, glibc trims the heap
+// top, and the next allocations fault every page back in (so_lists: 16k faults).
+// Not a 32 MiB mmap threshold: realloc of 128K-32M buffers loses mremap and
+// copies; two arrays grown alternately ran 68% slower.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn keep_freed_pages() {
+    // SAFETY: mallopt only changes glibc's tunables.
+    unsafe {
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 64 << 20);
+        libc::mallopt(libc::M_TOP_PAD, 1 << 20);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn keep_freed_pages() {}
 
 // Not zeroed past the header: compiled code clears the fields itself with a
 // constant-size store LLVM merges with the initializing stores, and nothing can
