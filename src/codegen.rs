@@ -4727,7 +4727,7 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         };
         inst.set_metadata(range, ctx.get_kind_id("range"))
             .map_err(err)?;
-        if inst.get_opcode() == InstructionOpcode::Load {
+        if inst.get_opcode() == InstructionOpcode::Load && !self.f.speculated.contains(&dst) {
             inst.set_metadata(self.unit.invariant_load.1, ctx.get_kind_id("noundef"))
                 .map_err(err)?;
         }
