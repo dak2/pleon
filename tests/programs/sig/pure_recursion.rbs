@@ -12,6 +12,9 @@ class Object
   def pr_fib_big: (Integer n) -> Integer
   def pr_ack: (Integer m, Integer n) -> Integer
   def pr_odd: (Integer n) -> Integer
+  def pr_neg_pow: (Integer n) -> Integer
+  def pr_up: (Integer n) -> Integer
+  def pr_down: (Integer n) -> Integer
   def pr_paths: (Integer r, Integer c) -> Integer
   def pr_loop: (Integer n) -> Integer
   def pr_loud: (Integer n) -> Integer
