@@ -1,0 +1,3 @@
+tests/programs/bt_op_method.rb:3:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_op_method.rb:3:in 'BtVec#+'
+	from tests/programs/bt_op_method.rb:7:in '<main>'

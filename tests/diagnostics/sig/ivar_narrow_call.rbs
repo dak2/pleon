@@ -1,0 +1,7 @@
+class InOsc
+  @len: Integer?
+  def initialize: () -> void
+  def poke: () -> Integer?
+  def loop_poke: (Integer n) -> void
+  def clear: () -> void
+end

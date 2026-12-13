@@ -1,0 +1,3 @@
+class MsOwn
+  def self.method: (Symbol s) -> Integer
+end

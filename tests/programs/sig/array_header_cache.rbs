@@ -1,0 +1,8 @@
+class Object
+  def hc_alias: (Integer n) -> Integer
+  def hc_shift: (Integer n) -> Integer
+  def hc_nested: (Integer n) -> Integer
+  def hc_each: (Integer n) -> Integer
+  def hc_negative: (Integer n) -> Integer
+  def hc_nil: (Array[Integer]? a, Integer n) -> Integer
+end

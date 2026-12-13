@@ -1,0 +1,4 @@
+class CbcCounter
+  self.@count: Integer
+  def self.bump: () -> Integer
+end

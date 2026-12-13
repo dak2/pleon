@@ -1,0 +1,8 @@
+class CbTable
+  def self.op: (Integer i, Integer n) -> void
+  def read: () -> Integer
+end
+
+module CbGreeter
+  def self.hello: (String name) -> void
+end

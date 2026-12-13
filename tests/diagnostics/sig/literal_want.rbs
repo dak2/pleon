@@ -1,0 +1,8 @@
+class Spec
+  @ops: Array[Integer | Symbol]
+  @mix: Hash[Symbol, Integer | bool]
+
+  def initialize: () -> void
+  def width: (Symbol | Array[Symbol | Integer] spec) -> Integer
+  def run: () -> void
+end

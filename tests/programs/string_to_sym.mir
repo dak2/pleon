@@ -1,0 +1,107 @@
+fn main {
+b0:
+  v0 = const 2
+  v1 = const 66816
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const :"frames"
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"print_fps"
+  v9 = const 3
+  v10 = retag v9 fixnum
+  v11 = call.runtime hash_insert_obj(v2, v8)
+  v12 = hash.entry v2, v11
+  entry.setvalue v12, v10
+  v13 = const "frames"
+  v14 = call.runtime str_lit(v13)
+  v15 = const "print-fps"
+  v16 = call.runtime str_lit(v15)
+  v17 = const "other"
+  v18 = call.runtime str_lit(v17)
+  v19 = const "other"
+  v20 = call.runtime str_lit(v19)
+  v21 = const 4
+  v22 = const 2
+  v23 = call.runtime array_new(v21, v22)
+  array.init v23, 0, v14
+  array.init v23, 1, v16
+  array.init v23, 2, v18
+  array.init v23, 3, v20
+  v24 = const 0
+  v25 = const 66048
+  v26 = call.runtime hash_new(v24, v25)
+  v27 = const 0
+  jump b1(v27)
+b1(v28: I64):
+  v29 = array.len v23
+  v30 = icmp.slt v28, v29
+  br v30, b2, b3
+b2:
+  v31 = array.get v23, v28
+  v32 = is.hole v31
+  br v32, b4, b5
+b3:
+  v59 = hash.len v26
+  v60 = box.int v59 fixnum
+  call.runtime puts_int_tagged(v60)
+  v61 = const "intern"
+  v62 = call.runtime str_lit(v61)
+  v63 = call.runtime str_to_sym(v62)
+  v64 = call.runtime inspect_obj(v63)
+  call.runtime puts_str(v64)
+  ret
+b4:
+  v33 = const s0
+  call.runtime hole_error(v28, v33)
+  unreachable
+b5:
+  v34 = const "-"
+  v36 = const "_"
+  v38 = const s1
+  v39 = call.runtime str_tr(v31, v34, v36, v38)
+  v40 = call.runtime str_to_sym(v39)
+  v41 = call.runtime inspect_obj(v40)
+  call.runtime puts_str(v41)
+  v42 = call.runtime hash_find_obj(v2, v40)
+  v43 = const 0
+  v44 = icmp.sge v42, v43
+  br v44, b6, b7
+b6:
+  v45 = const "true"
+  jump b8(v45)
+b7:
+  v46 = const "false"
+  jump b8(v46)
+b8(v47: Ptr):
+  call.runtime puts_str(v47)
+  v48 = const :"frames"
+  v49 = icmp.eq v40, v48
+  br v49, b9, b10
+b9:
+  v50 = const "true"
+  jump b11(v50)
+b10:
+  v51 = const "false"
+  jump b11(v51)
+b11(v52: Ptr):
+  call.runtime puts_str(v52)
+  v53 = frozen v26
+  br v53, b12, b13
+b12:
+  v54 = const s2
+  call.runtime hash_frozen_error(v26, v54)
+  unreachable
+b13:
+  v55 = call.runtime hash_insert_obj(v26, v40)
+  v56 = hash.entry v26, v55
+  entry.setvalue v56, v31
+  v57 = const 1
+  v58 = iadd.nsw v28, v57 nuw
+  jump b1(v58)
+s0: tests/programs/string_to_sym.rb:4 Array#each < tests/programs/string_to_sym.rb:4 <main>
+s1: tests/programs/string_to_sym.rb:5 String#tr < tests/programs/string_to_sym.rb:5 block in <main> < tests/programs/string_to_sym.rb:4 Array#each < tests/programs/string_to_sym.rb:4 <main>
+s2: tests/programs/string_to_sym.rb:9 block in <main> < tests/programs/string_to_sym.rb:4 Array#each < tests/programs/string_to_sym.rb:4 <main>
+}

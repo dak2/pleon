@@ -1,0 +1,5 @@
+class OrWriteBox
+  @count: Integer
+  def initialize: () -> void
+  def bump: () -> Integer
+end

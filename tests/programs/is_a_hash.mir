@@ -1,0 +1,105 @@
+fn main {
+b0:
+  v0 = const true
+  site.set s0
+  v1 = call f1(v0)
+  call.runtime puts_int_tagged(v1)
+  v2 = const false
+  site.set s1
+  v3 = call f1(v2)
+  call.runtime puts_int_tagged(v3)
+  ret
+s0: tests/programs/is_a_hash.rb:10 <main>
+s1: tests/programs/is_a_hash.rb:11 <main>
+}
+fn hash_or_array {
+b0(v0: I8):
+  br v0, b1, b2
+b1:
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = const 5
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v2
+  v6 = box.ptr v5
+  jump b3(v6)
+b2:
+  v7 = const 1
+  v8 = const 66816
+  v9 = call.runtime hash_new(v7, v8)
+  v10 = const :"a"
+  v11 = const 3
+  v12 = retag v11 fixnum
+  v13 = call.runtime hash_insert_obj(v9, v10)
+  v14 = hash.entry v9, v13
+  entry.setvalue v14, v12
+  v15 = box.ptr v9
+  jump b3(v15)
+b3(v16: Tagged):
+  v17 = is.class v16, 5
+  br v17, b4, b5
+b4:
+  v18 = unbox.ptr v16
+  v19 = const :"a"
+  v20 = call.runtime hash_find_obj(v18, v19)
+  v21 = const 0
+  v22 = icmp.sge v20, v21
+  br v22, b6, b7
+b5:
+  v51 = unbox.ptr v16
+  v52 = array.len v51
+  v53 = box.int v52 fixnum
+  jump b15
+b6:
+  v23 = hash.entry v18, v20
+  v24 = entry.value v23
+  jump b8(v24)
+b7:
+  v25 = const s0
+  call.runtime key_error_obj(v18, v19, v25)
+  unreachable
+b8(v26: Tagged):
+  v27 = const 21
+  v28 = retag v27 fixnum
+  v29 = const 1
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = retag v28
+  v33 = iand v32, v31
+  v34 = const 0
+  v35 = icmp.ne v33, v34
+  br v35, b9, b10
+b9:
+  v38 = retag v26
+  v39 = retag v28
+  v40 = const 1
+  v41 = ixor v39, v40
+  v42 = iadd.ovf v38, v41 else b10
+  v43 = retag v42
+  v44 = const true
+  jump b13
+b10:
+  v45 = call.runtime int_add(v26, v28)
+  v46 = const 1
+  v47 = retag v45
+  v48 = iand v47, v46
+  v49 = const 0
+  v50 = icmp.ne v48, v49
+  jump b14
+b11:
+  unreachable
+b12:
+  unreachable
+b13:
+  jump b16
+b14:
+  jump b17
+b15:
+  ret v53
+b16:
+  ret v43
+b17:
+  ret v45
+s0: tests/programs/is_a_hash.rb:4 Hash#fetch < tests/programs/is_a_hash.rb:4 Object#hash_or_array
+}

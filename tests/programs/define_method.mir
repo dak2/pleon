@@ -1,0 +1,167 @@
+fn main {
+b0:
+  v0 = const 21
+  v1 = retag v0 fixnum
+  site.set s0
+  v2 = call f2()
+  call.runtime puts_int_tagged(v2)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 5
+  v6 = retag v5 fixnum
+  site.set s1
+  v7 = call f3(v4, v6)
+  call.runtime puts_int_tagged(v7)
+  v8 = const 11
+  v9 = retag v8 fixnum
+  v10 = const 1
+  v11 = retag v10 fixnum
+  site.set s2
+  v12 = call f3(v9, v11)
+  call.runtime puts_int_tagged(v12)
+  v13 = const "there"
+  v14 = call.runtime str_lit(v13)
+  site.set s3
+  v15 = call f4(v14)
+  call.runtime puts_str(v15)
+  site.set s4
+  v16 = call f1()
+  call.runtime puts_int_tagged(v16)
+  v17 = const 24
+  v18 = const 41
+  v19 = const class [0]
+  v20 = call.runtime alloc(v17, v18, v19)
+  site.set s5
+  call f5(v20)
+  v21 = call f7(v20)
+  call.runtime puts_int_tagged(v21)
+  ret
+s0: tests/programs/define_method.rb:13 <main>
+s1: tests/programs/define_method.rb:14 <main>
+s2: tests/programs/define_method.rb:15 <main>
+s3: tests/programs/define_method.rb:16 <main>
+s4: tests/programs/define_method.rb:18 <main>
+s5: tests/programs/define_method.rb:29 <main>
+}
+fn dm_limit {
+b0:
+  v0 = const 21
+  v1 = retag v0 fixnum
+  ret v1
+}
+fn dm_zero {
+b0:
+  v0 = const 1
+  v1 = retag v0 fixnum
+  ret v1
+}
+fn dm_add {
+b0(v0: Tagged, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = retag v1
+  v5 = retag v3
+  v6 = icmp.eq v4, v5
+  br v6, b1, b2
+b1:
+  ret v0
+b2:
+  jump b4
+b3:
+  unreachable
+b4:
+  v7 = const 1
+  v8 = retag v0
+  v9 = iand v8, v7
+  v10 = retag v1
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  br v13, b5, b6
+b5:
+  v16 = retag v0
+  v17 = retag v1
+  v18 = const 1
+  v19 = ixor v17, v18
+  v20 = iadd.ovf v16, v19 else b6
+  v21 = retag v20
+  v22 = const true
+  jump b8
+b6:
+  v23 = call.runtime int_add(v0, v1)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b9
+b7:
+  unreachable
+b8:
+  ret v21
+b9:
+  ret v23
+}
+fn dm_greet {
+b0(v0: Ptr):
+  v1 = const "hi "
+  v2 = const 3
+  v3 = call.runtime strbuf_new(v2)
+  call.runtime strbuf_push_str(v3, v1)
+  call.runtime strbuf_push_str(v3, v0)
+  v4 = call.runtime strbuf_finish(v3)
+  ret v4
+}
+fn DmCounter#initialize {
+b0(v0: Ptr):
+  v1 = const 7
+  v2 = retag v1 fixnum
+  ivar.set v0, 16, v2
+  ret
+}
+fn DmCounter#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn DmCounter#twice {
+b0(v0: Ptr):
+  site.set s0
+  v1 = call f6(v0)
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = isar v13, v15
+  v18 = imul.ovf v17, v16 else b2
+  v19 = ior v18, v15
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b4
+b2:
+  v22 = call.runtime int_mul(v1, v3)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v20
+b5:
+  ret v22
+s0: tests/programs/define_method.rb:26 DmCounter#twice
+}

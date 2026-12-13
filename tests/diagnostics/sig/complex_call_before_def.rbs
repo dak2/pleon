@@ -1,0 +1,4 @@
+class Object
+  def complex_g: () -> Float
+  def complex_h: () -> void
+end

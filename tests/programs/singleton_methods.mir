@@ -1,0 +1,173 @@
+fn main {
+b0:
+  v0 = const meta Registry
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ivar.set v0, 16, v2
+  v3 = const 0
+  v4 = const 2
+  v5 = call.runtime array_new(v3, v4)
+  ivar.set v0, 24, v5
+  v6 = const meta Registry
+  site.set s0
+  v7 = call f4(v6)
+  v8 = call.runtime inspect_obj(v7)
+  call.runtime puts_str(v8)
+  v9 = const meta Registry
+  v10 = const "a"
+  v11 = call.runtime str_lit(v10)
+  site.set s1
+  v12 = call f1(v9, v11)
+  v13 = const meta Registry
+  v14 = const "bb"
+  v15 = call.runtime str_lit(v14)
+  site.set s2
+  v16 = call f1(v13, v15)
+  v17 = const meta Registry
+  site.set s3
+  v18 = call f2(v17)
+  call.runtime puts_int_tagged(v18)
+  v19 = const meta Registry
+  site.set s4
+  v20 = call f3(v19)
+  v21 = call.runtime inspect_obj(v20)
+  call.runtime puts_str(v21)
+  v22 = const meta Registry
+  site.set s5
+  v23 = call f4(v22)
+  v24 = call.runtime inspect_obj(v23)
+  call.runtime puts_str(v24)
+  v25 = const meta Registry
+  site.set s6
+  v26 = call f5(v25)
+  call.runtime puts_int_tagged(v26)
+  v27 = const 24
+  v28 = const 84
+  v29 = const class [0]
+  v30 = call.runtime alloc(v27, v28, v29)
+  site.set s7
+  call f6(v30)
+  v31 = call f7(v30)
+  call.runtime puts_int_tagged(v31)
+  ret
+s0: tests/programs/singleton_methods.rb:42 <main>
+s1: tests/programs/singleton_methods.rb:43 <main>
+s2: tests/programs/singleton_methods.rb:44 <main>
+s3: tests/programs/singleton_methods.rb:45 <main>
+s4: tests/programs/singleton_methods.rb:46 <main>
+s5: tests/programs/singleton_methods.rb:47 <main>
+s6: tests/programs/singleton_methods.rb:48 <main>
+s7: tests/programs/singleton_methods.rb:49 <main>
+}
+fn #<Class:Registry>#add {
+b0(v0: Ptr, v1: Ptr):
+  v2 = ivar.get v0, 24
+  array.push v2, v1
+  ivar.set v0, 32, v1
+  v3 = ivar.get v0, 16
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = retag v5
+  v10 = iand v8, v8
+  v11 = const 0
+  v12 = icmp.ne v10, v11
+  br v12, b1, b2
+b1:
+  v15 = retag v3
+  v16 = retag v5
+  v17 = const 1
+  v18 = ixor v16, v17
+  v19 = iadd.ovf v15, v18 else b2
+  v20 = retag v19 fixnum
+  v21 = const true
+  jump b3(v20, v21)
+b2:
+  v22 = call.runtime int_add(v3, v5)
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  jump b3(v22, v27)
+b3(v13: Tagged, v14: I8):
+  ivar.set v0, 16, v13
+  ret v13
+}
+fn #<Class:Registry>#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn #<Class:Registry>#names {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn #<Class:Registry>#last {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 32
+  ret v1
+}
+fn #<Class:Registry>#size {
+b0(v0: Ptr):
+  site.set s0
+  v1 = call f2(v0)
+  v2 = call f3(v0)
+  v3 = array.len v2
+  v4 = box.int v3 fixnum
+  v5 = const 1
+  v6 = retag v1
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v7, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b1, b2
+b1:
+  v14 = retag v1
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = iadd.ovf v14, v17 else b2
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b4
+b2:
+  v21 = call.runtime int_add(v1, v4)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v19
+b5:
+  ret v21
+s0: tests/programs/singleton_methods.rb:24 Registry.size
+}
+fn Tally#initialize {
+b0(v0: Ptr):
+  v1 = const meta Tally
+  site.set s0
+  v2 = call f8(v1)
+  ivar.set v0, 16, v2
+  ret
+s0: tests/programs/singleton_methods.rb:30 Tally#initialize
+}
+fn Tally#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn #<Class:Tally>#zero {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ret v2
+}

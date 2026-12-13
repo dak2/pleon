@@ -1,0 +1,7 @@
+class Object
+  def guard: (Array[Integer], Integer) -> Integer
+  def get: (Array[Integer], Integer) -> Integer?
+  def push: (Array[Integer], Integer) -> Array[Integer?]
+  def fmt: (Array[Integer], Integer) -> String
+  def cmp: (Array[Integer], Integer) -> bool
+end

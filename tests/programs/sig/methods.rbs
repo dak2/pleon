@@ -1,0 +1,20 @@
+class Object
+  private
+
+  def fib: (Integer n) -> Integer
+  def square: (Integer x) -> Integer
+  def even: (Integer n) -> bool
+  def collatz_steps: (Integer n) -> Integer
+  def show: (Integer a, bool flag) -> void
+  def nothing: () -> nil
+  def sign: (Integer n) -> Integer
+  def first_multiple: (Integer n, Integer k) -> Integer
+  def clamp: (Integer n) -> Integer
+  def log_positive: (Integer n) -> void
+  def fizzbuzz: (Integer n) -> String
+  def greet: (String name) -> String
+  def total: (Array[Integer] xs) -> Integer
+  def squares: (Array[Integer] out, Integer n) -> Array[Integer]
+  def words: () -> Array[String]
+  def churn: (Integer n) -> Array[String]
+end

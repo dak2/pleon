@@ -1,0 +1,30 @@
+interface _Sized
+  def size: () -> Integer
+  def label: () -> String
+end
+
+class Crate
+  @n: Integer
+
+  def initialize: (Integer n) -> void
+  def size: () -> Integer
+  def label: () -> String
+end
+
+class Jar
+  def size: () -> Integer
+  def label: () -> String
+end
+
+class BigJar < Jar
+  def size: () -> Integer
+end
+
+class Lid
+  def size: () -> Integer
+end
+
+class Object
+  def sized_text: (_Sized s) -> String
+  def sized_total: (Array[_Sized] xs) -> Integer
+end

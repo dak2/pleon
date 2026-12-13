@@ -1,0 +1,91 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 8
+  v2 = const class [0]
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 24
+  v5 = const 7
+  v6 = const class []
+  v7 = call.runtime alloc(v4, v5, v6)
+  v8 = const f1
+  closure.set v7, 16, v8
+  ivar.set v3, 16, v7
+  v9 = const 32
+  v10 = const 7
+  v11 = const class [1]
+  v12 = call.runtime alloc(v9, v10, v11)
+  v13 = const f2
+  closure.set v12, 16, v13
+  closure.set v12, 24, v3
+  v14 = const 3
+  v15 = retag v14 fixnum
+  v16 = closure.get v12, 16
+  site.set s0
+  v17 = call.indirect v16(v12, v15)
+  call.runtime puts_int_tagged(v17)
+  v18 = const 1
+  v19 = retag v18 fixnum
+  v20 = closure.get v12, 16
+  site.set s1
+  v21 = call.indirect v20(v12, v19)
+  ret
+s0: tests/programs/bt_lambda.rb:3 <main>
+s1: tests/programs/bt_lambda.rb:4 <main>
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = retag v1
+  v7 = retag v5
+  v8 = icmp.eq v6, v7
+  br v8, b1, b2
+b1:
+  v9 = const s0
+  call.runtime zero_division(v9)
+  unreachable
+b2:
+  v10 = const 1
+  v11 = retag v3
+  v12 = iand v11, v10
+  v13 = retag v1
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  br v16, b3, b4
+b3:
+  v19 = unbox.int v3
+  v20 = unbox.int v1
+  v21 = idiv.floor.ovf v19, v20 else b4
+  v22 = box.int v21 fixnum
+  v23 = const true
+  jump b6
+b4:
+  v24 = call.runtime int_div(v3, v1)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b7
+b5:
+  unreachable
+b6:
+  ret v22
+b7:
+  ret v24
+s0: tests/programs/bt_lambda.rb:1 Integer#/ < tests/programs/bt_lambda.rb:1 block in <main>
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v2: Tagged):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = closure.get v3, 16
+  site.set s0
+  v5 = call.indirect v4(v3, v2)
+  ret v5
+s0: tests/programs/bt_lambda.rb:2 block in <main>
+}

@@ -1,0 +1,152 @@
+fn main {
+b0:
+  v0 = const 21
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = retag v3
+  v7 = retag v5
+  v8 = icmp.eq v6, v7
+  jump b1
+b1:
+  v9 = const s0
+  jump b7
+b2:
+  unreachable
+b3:
+  v10 = const 1
+  v11 = retag v1
+  v12 = iand v11, v10
+  v13 = retag v3
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  br v16, b4, b5
+b4:
+  v19 = unbox.int v1
+  v20 = unbox.int v3
+  v21 = idiv.floor.ovf v19, v20 else b5
+  v22 = box.int v21
+  v23 = const true
+  jump b26
+b5:
+  v24 = call.runtime int_div(v1, v3)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b27
+b6:
+  unreachable
+b7:
+  v30 = const -1
+  v31 = retag v30 fixnum
+  jump b8(v31)
+b8(v32: Tagged):
+  call.runtime puts_int_tagged(v32)
+  v33 = const 9
+  v34 = retag v33 fixnum
+  v35 = const 11
+  v36 = retag v35 fixnum
+  v37 = const 2
+  v38 = const 5
+  v39 = call.runtime array_new(v37, v38)
+  array.init v39, 0, v34
+  array.init v39, 1, v36
+  v40 = const 19
+  v41 = retag v40 fixnum
+  v42 = const 9
+  v43 = array.len v39
+  v44 = icmp.ult v42, v43
+  br v44, b9(v42), b10
+b9(v45: I64):
+  v51 = array.get v39, v45 fixnum present
+  v52 = is.hole v51
+  jump b15
+b10:
+  v46 = const 0
+  v47 = isub.wrap v46, v43
+  v48 = isub.wrap v42, v47
+  v49 = icmp.ult v48, v43
+  br v49, b9(v48), b11
+b11:
+  v50 = const s1
+  jump b16
+b12:
+  unreachable
+b13:
+  v53 = const s1
+  jump b16
+b14:
+  unreachable
+b15:
+  jump b17(v51)
+b16:
+  v54 = const 1
+  v55 = retag v54 fixnum
+  jump b17(v55)
+b17(v56: Tagged):
+  call.runtime puts_int_tagged(v56)
+  v57 = const 17
+  v58 = retag v57 fixnum
+  v59 = const 5
+  v60 = retag v59 fixnum
+  v61 = const 1
+  v62 = retag v61 fixnum
+  v63 = retag v60
+  v64 = retag v62
+  v65 = icmp.eq v63, v64
+  jump b20
+b18:
+  v66 = const s2
+  jump b24
+b19:
+  unreachable
+b20:
+  v67 = const 1
+  v68 = retag v58
+  v69 = iand v68, v67
+  v70 = retag v60
+  v71 = iand v70, v69
+  v72 = const 0
+  v73 = icmp.ne v71, v72
+  jump b21
+b21:
+  v76 = unbox.int v58
+  v77 = unbox.int v60
+  v78 = idiv.floor.ovf v76, v77 else b22
+  v79 = box.int v78 fixnum
+  v80 = const true
+  jump b28
+b22:
+  v81 = call.runtime int_div(v58, v60)
+  v82 = const 1
+  v83 = retag v81
+  v84 = iand v83, v82
+  v85 = const 0
+  v86 = icmp.ne v84, v85
+  jump b29
+b23:
+  unreachable
+b24:
+  v87 = const 199
+  v88 = retag v87
+  jump b25(v88)
+b25(v89: Tagged):
+  call.runtime puts_int_tagged(v89)
+  ret
+b26:
+  jump b8(v22)
+b27:
+  jump b8(v24)
+b28:
+  jump b25(v79)
+b29:
+  jump b25(v81)
+s0: tests/programs/rescue_modifier.rb:1 Integer#/ < tests/programs/rescue_modifier.rb:1 <main>
+s1: tests/programs/rescue_modifier.rb:3 Array#fetch < tests/programs/rescue_modifier.rb:3 <main>
+s2: tests/programs/rescue_modifier.rb:5 Integer#/ < tests/programs/rescue_modifier.rb:5 <main>
+}

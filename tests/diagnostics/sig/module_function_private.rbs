@@ -1,0 +1,4 @@
+module PrivateScope
+  def self?.a: () -> Integer
+  def self?.b: () -> Integer
+end

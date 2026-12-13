@@ -1,0 +1,15 @@
+interface _Metered
+  def level: () -> Integer
+end
+
+class Meter
+  def level: () -> Integer
+end
+
+class Probe
+  def level: () -> Integer
+end
+
+class Object
+  def meter_total: (_Metered | Meter m) -> Integer
+end

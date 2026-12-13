@@ -1,0 +1,10 @@
+class Object
+  def bhf_aset: (Hash[Integer, Integer] h) -> Integer
+  def bhf_op_write: (Hash[Integer, Integer] h) -> Integer
+  def bhf_or_write: (Hash[Integer, Integer] h) -> Integer
+  def bhf_or_write_optional: (Hash[Integer, String?] h) -> String
+  def bhf_table: () -> Hash[Integer, String?]
+  def bhf_multiple: (Hash[Integer, Integer] h) -> void
+  def bhf_explicit: (Hash[Integer, Integer] h) -> Integer
+  def bhf_remove: (Hash[Integer, Integer] h) -> Integer?
+end

@@ -1,0 +1,15 @@
+class CbsA
+  def arr: () { (Array[Integer]) -> void } -> void
+  def pick: [T] (T x) -> Integer
+  def list: () -> Array[Integer]
+  def self.sum: () -> Integer
+end
+
+class CbsB
+  def two: () -> Array[Integer]
+  def k: () -> Integer
+end
+
+class Object
+  def top_yield: () { (Array[Integer]) -> void } -> void
+end

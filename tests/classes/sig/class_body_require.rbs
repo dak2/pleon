@@ -1,0 +1,3 @@
+class CbrLib
+  def self.v: () -> Integer
+end

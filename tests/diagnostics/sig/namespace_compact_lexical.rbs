@@ -1,0 +1,5 @@
+module NsOuter
+  class Inner
+    def limit: () -> Integer
+  end
+end

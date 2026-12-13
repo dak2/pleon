@@ -1,0 +1,7 @@
+class Object
+  def ar_step: (Integer x) -> Integer
+  def ar_chain: (Integer start, Integer n) -> Integer
+  def ar_grow: (Integer n, Integer acc) -> Integer
+  def ar_tri: (Integer x, Integer y, Integer z) -> Integer
+  def ar_mix: (Integer n, Integer seed) -> Integer
+end

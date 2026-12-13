@@ -1,0 +1,7 @@
+tests/diagnostics/keyword_args.rb:5:1: error: `opt` needs keyword `r:`
+tests/diagnostics/keyword_args.rb:6:1: error: wrong number of arguments to `opt` (given 3, expected 1..2)
+tests/diagnostics/keyword_args.rb:7:19: error: `opt` has no keyword `z:`
+tests/diagnostics/keyword_args.rb:8:19: error: keyword `r:` is given twice
+tests/diagnostics/keyword_args.rb:9:11: error: type mismatch: `opt` expects String, got Integer
+tests/diagnostics/keyword_args.rb:10:11: error: type mismatch: `opt` expects Integer, got nil
+tests/diagnostics/keyword_args.rb:12:21: error: `Math.sqrt` does not take keyword arguments

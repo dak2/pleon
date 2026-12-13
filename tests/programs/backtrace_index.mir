@@ -1,0 +1,194 @@
+fn main {
+b0:
+  site.set s0
+  call f1()
+  v0 = exc.pending
+  br v0, b1, b2
+b1:
+  jump b3
+b2:
+  jump b39
+b3:
+  v1 = exc.class
+  v2 = const 146
+  v3 = const 42
+  v4 = isub.wrap v1, v2
+  v5 = icmp.ult v4, v3
+  br v5, b4, b5
+b4:
+  v6 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v7 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v6)
+  v8 = call.runtime exc_backtrace(v6)
+  v9 = isnil v8
+  br v9, b8, b9
+b8:
+  v10 = const 11
+  v11 = const "undefined method '[]' for nil"
+  v12 = const s1
+  call.runtime raise_kind(v10, v11, v12)
+  jump b38
+b9:
+  v13 = const 1
+  v14 = retag v13 fixnum
+  v15 = const 0
+  v16 = array.len v8
+  v17 = icmp.ult v15, v16
+  br v17, b11(v15), b12
+b10:
+  unreachable
+b11(v18: I64):
+  v23 = array.get v8, v18
+  v24 = is.hole v23
+  br v24, b14, b15
+b12:
+  v19 = const 0
+  v20 = isub.wrap v19, v16
+  v21 = isub.wrap v15, v20
+  v22 = icmp.ult v21, v16
+  br v22, b11(v21), b13
+b13:
+  v26 = const nil
+  jump b16(v26)
+b14:
+  v25 = const nil
+  jump b16(v25)
+b15:
+  jump b16(v23)
+b16(v27: Ptr):
+  v28 = box.ptr v27
+  call.runtime puts_tagged(v28)
+  v29 = call.runtime exc_backtrace(v6)
+  v30 = isnil v29
+  br v30, b17, b18
+b17:
+  v31 = const 11
+  v32 = const "undefined method '[]' for nil"
+  v33 = const s2
+  call.runtime raise_kind(v31, v32, v33)
+  jump b38
+b18:
+  v34 = const 3
+  v35 = retag v34 fixnum
+  v36 = const 1
+  v37 = array.len v29
+  v38 = icmp.ult v36, v37
+  br v38, b20(v36), b21
+b19:
+  unreachable
+b20(v39: I64):
+  v44 = array.get v29, v39
+  v45 = is.hole v44
+  br v45, b23, b24
+b21:
+  v40 = const 0
+  v41 = isub.wrap v40, v37
+  v42 = isub.wrap v36, v41
+  v43 = icmp.ult v42, v37
+  br v43, b20(v42), b22
+b22:
+  v47 = const nil
+  jump b25(v47)
+b23:
+  v46 = const nil
+  jump b25(v46)
+b24:
+  jump b25(v44)
+b25(v48: Ptr):
+  v49 = box.ptr v48
+  call.runtime puts_tagged(v49)
+  v50 = call.runtime exc_backtrace(v6)
+  v51 = isnil v50
+  br v51, b26, b27
+b26:
+  v52 = const 11
+  v53 = const "undefined method 'each' for nil"
+  v54 = const s3
+  call.runtime raise_kind(v52, v53, v54)
+  jump b38
+b27:
+  v55 = const 0
+  jump b29(v55)
+b28:
+  unreachable
+b29(v56: I64):
+  v57 = array.len v50
+  v58 = icmp.slt v56, v57
+  br v58, b30, b31
+b30:
+  v59 = array.get v50, v56
+  v60 = is.hole v59
+  br v60, b32, b34
+b31:
+  call.runtime errinfo_set(v7)
+  jump b39
+b32:
+  v61 = const s3
+  call.runtime hole_error(v56, v61)
+  jump b38
+b33:
+  unreachable
+b34:
+  v62 = call.runtime str_length(v59)
+  v63 = box.int v62 fixnum
+  v64 = const 1
+  v65 = retag v64 fixnum
+  v66 = const 1
+  v67 = retag v63
+  v68 = iand v67, v66
+  v69 = retag v65
+  v70 = iand v69, v68
+  v71 = const 0
+  v72 = icmp.ne v70, v71
+  jump b35
+b35:
+  v74 = unbox.int v65
+  v75 = icmp.sgt v62, v74
+  jump b37(v75)
+b36:
+  v76 = call.runtime int_cmp(v63, v65)
+  v77 = const 0
+  v78 = icmp.sgt v76, v77
+  jump b37(v78)
+b37(v73: I8):
+  call.runtime puts_bool(v73)
+  v79 = const 1
+  v80 = iadd.nsw v56, v79 nuw
+  jump b29(v80)
+b38:
+  call.runtime errinfo_set(v7)
+  jump b6
+b39:
+  ret
+s0: tests/programs/backtrace_index.rb:6 <main>
+s1: tests/programs/backtrace_index.rb:8 Array#[] < tests/programs/backtrace_index.rb:8 <main>
+s2: tests/programs/backtrace_index.rb:10 Array#[] < tests/programs/backtrace_index.rb:10 <main>
+s3: tests/programs/backtrace_index.rb:11 Array#each < tests/programs/backtrace_index.rb:11 <main>
+}
+fn bi_fail {
+b0:
+  v0 = const "bad"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 160
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b1
+b1:
+  ret
+b2:
+  unreachable
+b3:
+  unreachable
+s0: tests/programs/backtrace_index.rb:2 Object#bi_fail (highlighted)
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

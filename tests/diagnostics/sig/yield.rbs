@@ -1,0 +1,8 @@
+class Object
+  def no_block: () -> void
+  def gives: (Integer n) { (Integer) -> void } -> void
+  def counts: () { (Integer) -> Integer } -> Integer
+  def again: () { () -> void } -> void
+  def ping: () { () -> void } -> void
+  def pong: () { () -> void } -> void
+end

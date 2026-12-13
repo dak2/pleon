@@ -1,0 +1,182 @@
+fn main {
+b0:
+  site.set s0
+  v0 = call f2()
+  jump b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_int_tagged(v0)
+  ret
+b3:
+  ret
+s0: tests/programs/block_ensure_return.rb:17 <main>
+}
+fn guarded {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = closure.get v0, 16
+  site.set s0
+  call.indirect v3(v0, v2)
+  v4 = exc.pending
+  br v4, b1, b2
+b1:
+  jump b5
+b2:
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = closure.get v0, 16
+  site.set s1
+  call.indirect v7(v0, v6)
+  v8 = exc.pending
+  br v8, b3, b4
+b3:
+  jump b5
+b4:
+  jump b13
+b5:
+  v9 = exc.class
+  v10 = const 146
+  v11 = const 42
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b6, b7
+b6:
+  v14 = call.runtime exc_take()
+  jump b9
+b7:
+  jump b8
+b8:
+  ret
+b9:
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v14)
+  site.set s2
+  v16 = call.vtable [12](v14)
+  v17 = exc.pending
+  br v17, b10, b11
+b10:
+  jump b12
+b11:
+  call.runtime puts_str(v16)
+  call.runtime errinfo_set(v15)
+  jump b13
+b12:
+  call.runtime errinfo_set(v15)
+  jump b8
+b13:
+  ret
+s0: tests/programs/block_ensure_return.rb:2 Object#guarded
+s1: tests/programs/block_ensure_return.rb:3 Object#guarded
+s2: tests/programs/block_ensure_return.rb:5 Object#guarded
+}
+fn ret_find {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = retag v1
+  v5 = retag v3
+  v6 = icmp.eq v4, v5
+  jump b2
+b1:
+  v7 = const 15
+  v8 = retag v7
+  v9 = const 1
+  v10 = retag v1
+  v11 = iand v10, v9
+  v12 = retag v8
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
+b2:
+  jump b7
+b3:
+  v18 = retag v1
+  v19 = retag v8
+  v20 = const 1
+  v21 = ixor v19, v20
+  v22 = isar v18, v20
+  v23 = imul.ovf v22, v21 else b4
+  v24 = ior v23, v20
+  v25 = retag v24
+  v26 = const true
+  jump b5(v25, v26)
+b4:
+  v27 = call.runtime int_mul(v1, v8)
+  v28 = const 1
+  v29 = retag v27
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  jump b5(v27, v32)
+b5(v16: Tagged, v17: I8):
+  call.runtime puts_int_tagged(v1)
+  ret v16
+b6:
+  unreachable
+b7:
+  jump b8
+b8:
+  call.runtime puts_int_tagged(v1)
+  v33 = const 5
+  v34 = retag v33 fixnum
+  v35 = const 5
+  v36 = retag v35 fixnum
+  v37 = retag v34
+  v38 = retag v36
+  v39 = icmp.eq v37, v38
+  jump b9
+b9:
+  v40 = const 15
+  v41 = retag v40 fixnum
+  v42 = const 1
+  v43 = retag v34
+  v44 = iand v43, v42
+  v45 = retag v41
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b11
+b10:
+  jump b15
+b11:
+  v51 = retag v34
+  v52 = retag v41
+  v53 = const 1
+  v54 = ixor v52, v53
+  v55 = isar v51, v53
+  v56 = imul.nsw v55, v54 nuw
+  v57 = ior v56, v53
+  v58 = retag v57 fixnum
+  v59 = const true
+  jump b13(v58, v59)
+b12:
+  v60 = call.runtime int_mul(v34, v41)
+  v61 = const 1
+  v62 = retag v60
+  v63 = iand v62, v61
+  v64 = const 0
+  v65 = icmp.ne v63, v64
+  jump b13(v60, v65)
+b13(v49: Tagged, v50: I8):
+  call.runtime puts_int_tagged(v34)
+  ret v49
+b14:
+  unreachable
+b15:
+  jump b16
+b16:
+  call.runtime puts_int_tagged(v34)
+  jump b17
+b17:
+  jump b18
+b18:
+  v66 = const 1
+  v67 = retag v66
+  ret v67
+}
+extern fn Exception#message(Ptr) -> Ptr

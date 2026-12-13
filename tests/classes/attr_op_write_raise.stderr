@@ -1,0 +1,2 @@
+tests/classes/attr_op_write_raise.rb:15:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/classes/attr_op_write_raise.rb:15:in '<main>'

@@ -1,0 +1,68 @@
+fn main {
+b0:
+  v0 = const 16
+  v1 = const 22
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  site.set s0
+  v6 = call f2(v3, v5)
+  ret
+s0: tests/programs/bt_zsuper_statement.rb:14 <main>
+}
+fn BtBase#f {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = retag v1
+  v7 = retag v5
+  v8 = icmp.eq v6, v7
+  br v8, b1, b2
+b1:
+  v9 = const s0
+  call.runtime zero_division(v9)
+  unreachable
+b2:
+  v10 = const 1
+  v11 = retag v3
+  v12 = iand v11, v10
+  v13 = retag v1
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  br v16, b3, b4
+b3:
+  v19 = unbox.int v3
+  v20 = unbox.int v1
+  v21 = idiv.floor.ovf v19, v20 else b4
+  v22 = box.int v21 fixnum
+  v23 = const true
+  jump b6
+b4:
+  v24 = call.runtime int_div(v3, v1)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b7
+b5:
+  unreachable
+b6:
+  ret v22
+b7:
+  ret v24
+s0: tests/programs/bt_zsuper_statement.rb:3 Integer#/ < tests/programs/bt_zsuper_statement.rb:3 BtBase#f
+}
+fn BtChild#f {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const "child"
+  call.runtime puts_str(v2)
+  site.set s0
+  v4 = call f1(v0, v1)
+  ret v4
+s0: tests/programs/bt_zsuper_statement.rb:10 BtChild#f
+}

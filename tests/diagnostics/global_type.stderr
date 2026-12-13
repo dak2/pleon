@@ -1,0 +1,1 @@
+tests/diagnostics/global_type.rb:1:1: error: `$gtype` is declared as Integer, got String

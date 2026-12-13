@@ -1,0 +1,8 @@
+class Object
+  def early: () -> void
+  def nested: () -> void
+end
+
+class Runner
+  def go: () -> void
+end

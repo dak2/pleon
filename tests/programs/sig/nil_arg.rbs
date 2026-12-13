@@ -1,0 +1,4 @@
+class Object
+  def arg_maybe: (Integer n) -> Integer?
+  def arg_twice: (Integer n) -> Integer
+end

@@ -1,0 +1,33 @@
+fn main {
+b0:
+  v0 = const nil
+  v1 = const 0
+  v2 = const 40
+  v3 = const 152
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f1(v5, v0, v1)
+  v6 = const s0
+  call.runtime raise_object(v5, v6)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/raise_custom_default.rb:7 <main>
+}
+fn AppError#initialize {
+b0(v0: Ptr, v1: Ptr, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const "app failed"
+  v5 = call.runtime str_lit(v4)
+  jump b3(v5)
+b3(v6: Ptr):
+  v7 = const 1
+  ivar.set v0, 16, v6
+  ret
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

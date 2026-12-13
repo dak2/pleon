@@ -1,0 +1,3 @@
+class Object
+  def nil_key_bump: (Hash[String, Integer] h, String? k) -> Integer
+end

@@ -1,0 +1,56 @@
+fn main {
+b0:
+  v0 = const "a"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 177
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v8 = exc.class
+  v9 = const 146
+  v10 = const 42
+  v11 = isub.wrap v8, v9
+  v12 = icmp.ult v11, v10
+  br v12, b4, b5
+b4:
+  v13 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v14 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v13)
+  v15 = const "b"
+  v17 = const 1
+  v18 = const 40
+  v19 = const 177
+  v20 = const class [0, 1, 2]
+  v21 = call.runtime alloc(v18, v19, v20)
+  ivar.set v21, 16, v15
+  v22 = const s1
+  call.runtime raise_object(v21, v22)
+  jump b10
+b8:
+  unreachable
+b9:
+  unreachable
+b10:
+  call.runtime errinfo_set(v14)
+  jump b6
+b11:
+  unreachable
+s0: tests/programs/cause_rescue_uncaught.rb:2 <main>
+s1: tests/programs/cause_rescue_uncaught.rb:4 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

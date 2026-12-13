@@ -1,0 +1,16 @@
+class SendPad
+  @down: Integer
+  @up: Integer
+  def initialize: () -> void
+  def keydown: (Integer player, Integer b) -> Integer
+  def keyup: (Integer player, Integer b) -> Integer
+  def press: (:keydown | :keyup type) -> Integer
+  def report: () -> String
+end
+
+class Object
+  def pad_event: (SendPad pads, :keydown | :keyup type, Integer player) -> Integer
+  def key_word: (:keydown | :keyup t) -> String
+  def down_word: (:keydown t) -> String
+  def is_down: (:keydown | :keyup t) -> String
+end

@@ -1,0 +1,12 @@
+class Pad
+  attr_accessor buttons: Integer
+  def initialize: () -> void
+end
+
+class Pads
+  @pads: Array[Pad]
+  def initialize: () -> void
+  def keydown: (Integer pad, Integer btn) -> Integer
+  def keyup: (Integer pad, Integer btn) -> Integer
+  def state: () -> Array[Integer]
+end

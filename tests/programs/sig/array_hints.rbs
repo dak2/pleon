@@ -1,0 +1,6 @@
+class Object
+  private
+  def pick: (bool flag) -> Array[Integer]
+  def other: (bool flag) -> Array[Integer]
+  def early: (bool flag) -> Array[Integer]
+end

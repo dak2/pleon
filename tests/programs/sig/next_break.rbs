@@ -1,0 +1,7 @@
+class Object
+  def each_entry: (Array[Integer] xs) { (Integer) -> void } -> void
+  def sum_until: (Array[Integer] xs, Integer limit) -> Integer
+  def find_big: (Array[Integer] xs) -> void
+  def pick_big: (Array[Integer] xs) -> Integer
+  def scan_entries: (Array[Integer] xs) { (Integer) -> void } -> Integer
+end

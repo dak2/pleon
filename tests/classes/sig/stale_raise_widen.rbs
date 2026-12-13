@@ -1,0 +1,20 @@
+class WidenBase
+  def +: (Integer n) -> WidenSub
+end
+
+class WidenSub < WidenBase
+  def only: () -> String
+end
+
+class WidenOther
+  def +: (Integer n) -> WidenBase
+end
+
+class WidenBox
+  @b: WidenBase
+  @u: WidenBase | WidenOther
+  def initialize: () -> void
+  def reset: () -> void
+  def stale: () -> String
+  def widened: () -> void
+end

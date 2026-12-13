@@ -1,0 +1,85 @@
+class Osc
+  @len: Integer?
+  @freq: Integer
+  def initialize: (Integer? len) -> void
+  def poke: (Integer data) -> Integer
+  def tick: () -> Integer
+  def high?: () -> bool
+  def masked: () -> Integer
+  def grouped: () -> Integer
+  def cleared_before_yield: () -> Integer
+  def run: () { () -> void } -> void
+  def cleared_in_condition: () -> bool
+  def clear: () -> Integer
+  def update: () -> void
+end
+
+class Wave
+  def volume: () -> Integer
+end
+
+class Channel
+  @wave: Wave?
+  def initialize: () -> void
+  def volume: () -> Integer
+  def drop: () -> Integer
+end
+
+class Slots
+  @b: bool?
+  @v: Integer | Float
+  @s: Integer | String
+  def initialize: (bool? b, Integer | Float v, Integer | String s) -> void
+  def same: () -> bool
+  def flipped: () -> bool
+  def doubled: () -> Float
+  def bumped: () -> Float
+  def mixed: () -> (Integer | Float)
+  def banged: () -> String
+end
+
+class Loops
+  @len: Integer?
+  @list: Array[Integer]?
+  @ticks: Integer
+  def initialize: (Integer? len, Array[Integer]? list) -> void
+  def summed: (Integer n) -> Integer
+  def counted: (Integer n) -> Integer
+  def trailing: (Integer n) -> Integer
+  def nested: () -> Integer
+  def blocks: (Integer n) -> Integer
+  def echo: [T] (T x) -> T
+  def clobbered_later: (Integer n) -> Integer
+  def drop: () -> void
+  def spun: [T] (T x) -> T
+  def idle: (Integer n) -> Integer
+  def awaited: () -> Integer
+  def awaited_trailing: () -> Integer
+  def bump: () -> Integer
+  def fill: () -> void
+end
+
+class Retests
+  @len: Integer?
+  @flag: bool?
+  @v: Integer | Float
+  @m: (Integer | String)?
+  @ticks: Integer
+  def initialize: (Integer? len, bool? flag, Integer | Float v, (Integer | String)? m) -> void
+  def branches: () -> Integer
+  def operators: () -> Integer
+  def nil_tests: () -> Array[bool]
+  def loops: (Integer n) -> Integer
+  def churned: (Integer n) -> Integer
+  def drained: () -> Integer
+  def generic: [T] (T x) -> T
+  def flags: () -> String
+  def numbers: () -> Array[Integer]
+  def mixed: () -> Array[Integer]
+  def drain: () -> void
+  def bump: () -> Integer
+end
+
+class Object
+  def retest: (Retests r) -> void
+end

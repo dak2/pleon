@@ -1,0 +1,178 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 24
+  v3 = const 73
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f1(v5, v1)
+  v6 = call f8(v5)
+  call.runtime puts_str(v6)
+  v7 = const 16
+  v8 = const 74
+  v9 = const class []
+  v10 = call.runtime alloc(v7, v8, v9)
+  site.set s1
+  v11 = call f8(v10)
+  call.runtime puts_str(v11)
+  v12 = const 16
+  v13 = const 75
+  v14 = const class []
+  v15 = call.runtime alloc(v12, v13, v14)
+  site.set s2
+  v16 = call f8(v15)
+  call.runtime puts_str(v16)
+  v17 = const 11
+  v18 = retag v17 fixnum
+  v19 = const 24
+  v20 = const 73
+  v21 = const class [0]
+  v22 = call.runtime alloc(v19, v20, v21)
+  site.set s3
+  call f1(v22, v18)
+  v23 = const 16
+  v24 = const 74
+  v25 = const class []
+  v26 = call.runtime alloc(v23, v24, v25)
+  v27 = const 16
+  v28 = const 75
+  v29 = const class []
+  v30 = call.runtime alloc(v27, v28, v29)
+  v31 = const 3
+  v32 = const 4
+  v33 = call.runtime array_new(v31, v32)
+  array.init v33, 0, v22
+  array.init v33, 1, v26
+  array.init v33, 2, v30
+  site.set s4
+  v34 = call f9(v33)
+  call.runtime puts_int_tagged(v34)
+  v35 = const 16
+  v36 = const 76
+  v37 = const class []
+  v38 = call.runtime alloc(v35, v36, v37)
+  site.set s5
+  v39 = call f7(v38)
+  call.runtime puts_int_tagged(v39)
+  ret
+s0: tests/programs/interfaces.rb:33 <main>
+s1: tests/programs/interfaces.rb:34 <main>
+s2: tests/programs/interfaces.rb:35 <main>
+s3: tests/programs/interfaces.rb:36 <main>
+s4: tests/programs/interfaces.rb:37 <main>
+s5: tests/programs/interfaces.rb:38 <main>
+}
+fn Crate#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Crate#size {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Crate#label {
+b0(v0: Ptr):
+  v1 = const "crate"
+  v2 = call.runtime str_lit(v1)
+  ret v2
+}
+fn Jar#size {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  ret v2
+}
+fn Jar#label {
+b0(v0: Ptr):
+  v1 = const "jar"
+  v2 = call.runtime str_lit(v1)
+  ret v2
+}
+fn BigJar#size {
+b0(v0: Ptr):
+  v1 = const 21
+  v2 = retag v1 fixnum
+  ret v2
+}
+fn Lid#size {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ret v2
+}
+fn sized_text {
+b0(v0: Ptr):
+  site.set s0
+  v1 = call.vtable [15](v0)
+  v2 = const ": "
+  v3 = call.vtable [16](v0)
+  v4 = const 2
+  v5 = call.runtime strbuf_new(v4)
+  call.runtime strbuf_push_str(v5, v1)
+  call.runtime strbuf_push_str(v5, v2)
+  call.runtime strbuf_push_int_tagged(v5, v3)
+  v6 = call.runtime strbuf_finish(v5)
+  ret v6
+s0: tests/programs/interfaces.rb:24 Object#sized_text
+}
+fn sized_total {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 0
+  jump b1(v3, v2)
+b1(v5: I64, v4: Tagged):
+  v6 = array.len v0
+  v7 = icmp.slt v5, v6
+  br v7, b2, b3
+b2:
+  v8 = array.get v0, v5
+  v9 = is.hole v8
+  br v9, b4, b5
+b3:
+  ret v4
+b4:
+  v10 = const s0
+  call.runtime hole_error(v5, v10)
+  unreachable
+b5:
+  site.set s1
+  v11 = call.vtable [16](v8)
+  v12 = const 1
+  v13 = retag v4
+  v14 = iand v13, v12
+  v15 = retag v11
+  v16 = iand v15, v14
+  v17 = const 0
+  v18 = icmp.ne v16, v17
+  br v18, b6, b7
+b6:
+  v21 = retag v4
+  v22 = retag v11
+  v23 = const 1
+  v24 = ixor v22, v23
+  v25 = iadd.ovf v21, v24 else b7
+  v26 = retag v25
+  v27 = const true
+  jump b8(v26, v27)
+b7:
+  v28 = call.runtime int_add(v4, v11)
+  v29 = const 1
+  v30 = retag v28
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  jump b8(v28, v33)
+b8(v19: Tagged, v20: I8):
+  v34 = const 1
+  v35 = iadd.nsw v5, v34 nuw
+  jump b1(v35, v19)
+s0: tests/programs/interfaces.rb:29 Array#each < tests/programs/interfaces.rb:29 Object#sized_total
+s1: tests/programs/interfaces.rb:29 block in Object#sized_total < tests/programs/interfaces.rb:29 Array#each < tests/programs/interfaces.rb:29 Object#sized_total
+}
+extern fn _Sized#label(Ptr) -> Ptr
+extern fn _Sized#size(Ptr) -> Tagged

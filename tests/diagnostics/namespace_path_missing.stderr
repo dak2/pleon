@@ -1,0 +1,2 @@
+tests/diagnostics/namespace_path_missing.rb:6:6: error: uninitialized constant `NsPnNone::BAR`; it must be a class, or a literal assigned in a class or module body above in this file
+tests/diagnostics/namespace_path_missing.rb:7:6: error: uninitialized constant `NsPn::NOPE`; it must be a class, or a literal assigned in a class or module body above in this file

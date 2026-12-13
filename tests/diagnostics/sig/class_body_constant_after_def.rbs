@@ -1,0 +1,3 @@
+class CbrA
+  def f: () -> Integer
+end

@@ -1,0 +1,223 @@
+fn main {
+b0:
+  v0 = const -1
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v3
+  site.set s0
+  v7 = call f3(v6, v1)
+  v8 = call.runtime inspect_obj(v7)
+  call.runtime puts_str(v8)
+  ret
+s0: tests/programs/array_prelude_raise.rb:2 Array#* < tests/programs/array_prelude_raise.rb:2 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+fn __array_times[Integer] {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.slt v12, v13
+  jump b35
+b2:
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.slt v15, v16
+  jump b36
+b3:
+  unreachable
+b4:
+  v18 = const "negative argument"
+  v20 = const 1
+  v21 = const 40
+  v22 = const 160
+  v23 = const class [0, 1, 2]
+  v24 = call.runtime alloc(v21, v22, v23)
+  ivar.set v24, 16, v18
+  v25 = const s0
+  call.runtime raise_object(v24, v25)
+  unreachable
+b5:
+  unreachable
+b6:
+  unreachable
+b7:
+  v26 = array.len v0
+  v27 = box.int v26 fixnum
+  v28 = const 1
+  v29 = retag v28 fixnum
+  v30 = const 1
+  v31 = retag v27
+  v32 = iand v31, v30
+  v33 = retag v29
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  jump b8
+b8:
+  v38 = unbox.int v29
+  v39 = icmp.sgt v26, v38
+  jump b10(v39)
+b9:
+  v40 = call.runtime int_cmp(v27, v29)
+  v41 = const 0
+  v42 = icmp.sgt v40, v41
+  jump b10(v42)
+b10(v37: I8):
+  br v37, b11, b12
+b11:
+  v43 = const 2305843009213693951
+  v44 = retag v43 fixnum
+  v45 = const 1
+  v46 = retag v45 fixnum
+  v47 = retag v27
+  v48 = retag v46
+  v49 = icmp.eq v47, v48
+  br v49, b13, b14
+b12:
+  jump b21(v37)
+b13:
+  v50 = const s0
+  call.runtime zero_division(v50)
+  unreachable
+b14:
+  v51 = const 1
+  v52 = retag v44
+  v53 = iand v52, v51
+  v54 = retag v27
+  v55 = iand v54, v53
+  v56 = const 0
+  v57 = icmp.ne v55, v56
+  jump b15
+b15:
+  v60 = unbox.int v44
+  v61 = unbox.int v27
+  v62 = idiv.floor.ovf v60, v61 else b16
+  v63 = box.int v62 fixnum
+  v64 = const true
+  jump b17(v63, v64)
+b16:
+  v65 = call.runtime int_div(v44, v27)
+  v66 = const 1
+  v67 = retag v65
+  v68 = iand v67, v66
+  v69 = const 0
+  v70 = icmp.ne v68, v69
+  jump b17(v65, v70)
+b17(v58: Tagged, v59: I8):
+  v71 = const 1
+  v72 = retag v1
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  v76 = const false
+  v77 = select v75, v59, v76
+  br v77, b18, b19
+b18:
+  v79 = retag v1
+  v80 = retag v58
+  v81 = icmp.sgt v79, v80
+  jump b37
+b19:
+  v82 = call.runtime int_cmp(v1, v58)
+  v83 = const 0
+  v84 = icmp.sgt v82, v83
+  jump b38
+b20:
+  unreachable
+b21(v85: I8):
+  br v85, b22, b23
+b22:
+  v86 = const "9223372036854775807"
+  v87 = call.runtime int_from_decimal(v86)
+  v88 = const 1
+  v89 = retag v1
+  v90 = iand v89, v88
+  v91 = retag v87
+  v92 = iand v91, v90
+  v93 = const 0
+  v94 = icmp.ne v92, v93
+  br v94, b24, b25
+b23:
+  jump b27(v85)
+b24:
+  v96 = retag v1
+  v97 = retag v87
+  v98 = icmp.sle v96, v97
+  jump b39
+b25:
+  v99 = call.runtime int_cmp(v1, v87)
+  v100 = const 0
+  v101 = icmp.sle v99, v100
+  jump b40
+b26:
+  unreachable
+b27(v102: I8):
+  br v102, b28, b29
+b28:
+  v103 = const "argument too big"
+  v105 = const 1
+  v106 = const 40
+  v107 = const 160
+  v108 = const class [0, 1, 2]
+  v109 = call.runtime alloc(v106, v107, v108)
+  ivar.set v109, 16, v103
+  v110 = const s0
+  call.runtime raise_object(v109, v110)
+  unreachable
+b29:
+  jump b31
+b30:
+  unreachable
+b31:
+  v111 = const 1
+  v112 = retag v1
+  v113 = iand v112, v111
+  v114 = const 0
+  v115 = icmp.ne v113, v114
+  br v115, b32, b33
+b32:
+  v117 = retag v1
+  v118 = const 1
+  v119 = isar v117, v118
+  jump b34(v119)
+b33:
+  v120 = const s0
+  v121 = call.runtime int_to_long(v1, v120)
+  jump b34(v121)
+b34(v116: I64):
+  v122 = const 5
+  v123 = call.runtime array_times(v0, v116, v122)
+  ret v123
+b35:
+  br v14, b4, b41
+b36:
+  br v17, b4, b42
+b37:
+  jump b21(v81)
+b38:
+  jump b21(v84)
+b39:
+  jump b27(v98)
+b40:
+  jump b27(v101)
+b41:
+  jump b7
+b42:
+  jump b7
+s0:
+}

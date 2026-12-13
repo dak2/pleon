@@ -1,0 +1,6 @@
+class FrozenIvarWrites
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def run: () -> void
+  def keep: (Array[Integer] a) -> void
+end

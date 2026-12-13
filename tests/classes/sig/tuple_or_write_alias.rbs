@@ -1,0 +1,5 @@
+class Alias
+  @t: [Array[Integer]?, Integer]
+  def initialize: () -> void
+  def run: () -> void
+end

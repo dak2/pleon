@@ -1,0 +1,4 @@
+class Object
+  def pick: (Integer n) -> (Symbol | bool | Array[Integer] | nil)
+  def kind: (Integer n) -> (Symbol | [Integer, Symbol])
+end

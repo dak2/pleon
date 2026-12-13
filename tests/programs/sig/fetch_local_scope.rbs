@@ -1,0 +1,3 @@
+class Object
+  def mask: (Array[Integer], Integer) -> Integer
+end

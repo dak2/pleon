@@ -1,0 +1,6 @@
+class Object
+  def gblock_count: [E] (Array[E] items) { (E) -> bool } -> Integer
+  def gblock_fold: [E, U] (Array[E] items, U init) { (U, E) -> U } -> U
+  def gblock_map: [E, U] (Array[E] items) { (E) -> U } -> Array[U]
+  def gblock_first: [E] (Array[E] items) { (E) -> bool } -> E
+end

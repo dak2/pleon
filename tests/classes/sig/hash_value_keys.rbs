@@ -1,0 +1,14 @@
+type peek = Array[Integer] | ^(Integer) -> Integer
+type poke = ^(Integer, Integer) -> void
+
+class Bus
+  @ram: Array[Integer]
+  @peeks: Hash[peek, peek]
+  @pokes: Hash[poke?, poke?]
+  @count: Integer
+  def initialize: () -> void
+  def peek_a: (Integer addr) -> Integer
+  def poke_a: (Integer addr, Integer data) -> void
+  def add: (peek peek, poke? poke) -> [peek, poke?]
+  def run: () -> void
+end

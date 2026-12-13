@@ -1,0 +1,29 @@
+module Emu
+  module Mem
+    class Ram
+      @cells: Array[Integer]
+      def initialize: () -> void
+      def peek: (Integer a) -> Integer
+      def poke: (Integer a, Integer v) -> Integer
+    end
+
+    class Rom
+      def size: () -> Integer
+    end
+  end
+
+  class Error < StandardError
+  end
+
+  class Cpu
+    @ram: Mem::Ram
+    @acc: Integer
+    def initialize: (Mem::Ram ram) -> void
+    def step: (Integer a) -> Integer
+    def self.make: () -> Cpu
+  end
+
+  class Bus < Cpu
+    def step: (Integer a) -> Integer
+  end
+end

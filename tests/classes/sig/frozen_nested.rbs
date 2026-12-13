@@ -1,0 +1,11 @@
+class FrozenNested
+  WAVE_DUTY: Array[Array[Integer]]
+  PAIRS: Array[[Integer, String]]
+  EMPTY: Array[Integer]
+  NAME: String
+  PATH: String
+  MERGED: Hash[Symbol, Integer]
+  ROWS: Array[Array[Integer]]
+  def take: (String s) -> void
+  def run: (Integer x, Integer y) -> void
+end

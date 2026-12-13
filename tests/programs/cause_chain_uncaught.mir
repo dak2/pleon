@@ -1,0 +1,129 @@
+fn main {
+b0:
+  v0 = const 5
+  v1 = retag v0 fixnum
+  site.set s0
+  call f1(v1)
+  v2 = exc.pending
+  br v2, b1, b2
+b1:
+  jump b3
+b2:
+  ret
+b3:
+  ret
+s0: tests/programs/cause_chain_uncaught.rb:10 <main>
+}
+fn ca_g {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = retag v0
+  v4 = retag v2
+  v5 = icmp.eq v3, v4
+  br v5, b1, b2
+b1:
+  v6 = const "level "
+  v7 = const 6
+  v8 = call.runtime strbuf_new(v7)
+  call.runtime strbuf_push_str(v8, v6)
+  call.runtime strbuf_push_int_tagged(v8, v0)
+  v9 = call.runtime strbuf_finish(v8)
+  v10 = const 1
+  v11 = const 40
+  v12 = const 177
+  v13 = const class [0, 1, 2]
+  v14 = call.runtime alloc(v11, v12, v13)
+  ivar.set v14, 16, v9
+  v15 = const s0
+  call.runtime raise_object(v14, v15)
+  jump b3
+b2:
+  jump b6
+b3:
+  ret
+b4:
+  unreachable
+b5:
+  unreachable
+b6:
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const 1
+  v19 = retag v0
+  v20 = iand v19, v18
+  v21 = retag v17
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  br v24, b7, b8
+b7:
+  v27 = retag v0
+  v28 = retag v17
+  v29 = const 1
+  v30 = ixor v28, v29
+  v31 = isub.ovf v27, v30 else b8
+  v32 = retag v31
+  v33 = const true
+  jump b9(v32, v33)
+b8:
+  v34 = call.runtime int_sub(v0, v17)
+  v35 = const 1
+  v36 = retag v34
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  jump b9(v34, v39)
+b9(v25: Tagged, v26: I8):
+  site.set s1
+  call f1(v25)
+  v40 = exc.pending
+  br v40, b10, b11
+b10:
+  jump b12
+b11:
+  jump b19
+b12:
+  v41 = exc.class
+  v42 = const 146
+  v43 = const 42
+  v44 = isub.wrap v41, v42
+  v45 = icmp.ult v44, v43
+  br v45, b13, b14
+b13:
+  v46 = call.runtime exc_take()
+  jump b15
+b14:
+  jump b3
+b15:
+  v47 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v46)
+  v48 = const "level "
+  v49 = const 6
+  v50 = call.runtime strbuf_new(v49)
+  call.runtime strbuf_push_str(v50, v48)
+  call.runtime strbuf_push_int_tagged(v50, v0)
+  v51 = call.runtime strbuf_finish(v50)
+  v52 = const 1
+  v53 = const 40
+  v54 = const 177
+  v55 = const class [0, 1, 2]
+  v56 = call.runtime alloc(v53, v54, v55)
+  ivar.set v56, 16, v51
+  v57 = const s2
+  call.runtime raise_object(v56, v57)
+  jump b18
+b16:
+  unreachable
+b17:
+  unreachable
+b18:
+  call.runtime errinfo_set(v47)
+  jump b3
+b19:
+  ret
+s0: tests/programs/cause_chain_uncaught.rb:2 Object#ca_g
+s1: tests/programs/cause_chain_uncaught.rb:4 Object#ca_g
+s2: tests/programs/cause_chain_uncaught.rb:6 Object#ca_g
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

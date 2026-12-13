@@ -1,0 +1,8 @@
+class Object
+  def gt_churn: (Integer n) -> Integer
+  def gs_pair: (Integer i) -> [String, String]
+  def gs_trip: (Integer i) -> [String, Integer, String]
+  def gs_tup: (Integer n, String s) -> Integer
+  def gs_pre: (String a, String b, Integer n) -> String
+  def gs_nest: (Integer n) -> String
+end

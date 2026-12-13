@@ -1,0 +1,3 @@
+tests/diagnostics/generics_annotation_unknown.rb:2:12: error: `U` is not a type parameter of this method
+tests/diagnostics/generics_annotation_unknown.rb:3:3: error: `out` is not assigned on every path here, so it may be nil
+tests/diagnostics/generics_annotation_unknown.rb:4:3: error: `out` is not assigned on every path here, so it may be nil

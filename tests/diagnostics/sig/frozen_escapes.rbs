@@ -1,0 +1,10 @@
+class Peer
+  def ==: (Array[Integer] other) -> bool
+end
+class FrozenEscapes
+  ROWS: Array[Array[Integer]]
+  SIZES: Array[Integer]
+  def puts: (Array[Integer] a) -> void
+  def run: (Integer i) -> void
+  def keep: (Array[Integer] a) -> void
+end

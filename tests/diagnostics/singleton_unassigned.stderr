@@ -1,0 +1,1 @@
+tests/diagnostics/singleton_unassigned.rb:1:1: error: the body of `Conf` must assign `@level`

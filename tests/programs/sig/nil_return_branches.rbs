@@ -1,0 +1,6 @@
+class Object
+  def peek_at: (String s, Integer i) -> String
+  def pick_at: (Array[Integer] a, Integer i) -> Integer
+  def name_of: (Array[String] names, Integer n) -> String
+  def early_at: (Array[Integer] a, Integer i) -> Integer
+end

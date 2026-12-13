@@ -1,0 +1,18 @@
+class KwShortBase
+  def take: (x: Integer, ?y: Integer) -> Integer
+end
+
+class KwShort < KwShortBase
+  attr_reader n: Integer
+  def initialize: (?n: Integer) -> void
+  def a: () -> Integer
+  def b: () -> Integer
+  def pair: (a: Integer, b: Integer) -> Integer
+  def order: () -> Integer
+  def secret: () -> Integer
+  def via_method: () -> Integer
+  def take: (x: Integer, ?y: Integer) -> Integer
+  def build: () -> KwShort
+  def via_local: () -> Integer
+  def through_block: () -> Integer
+end

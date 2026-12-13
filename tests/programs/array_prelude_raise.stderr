@@ -1,0 +1,2 @@
+tests/programs/array_prelude_raise.rb:2:in 'Array#*': negative argument (ArgumentError)
+	from tests/programs/array_prelude_raise.rb:2:in '<main>'

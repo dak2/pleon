@@ -1,0 +1,5 @@
+class DefProbe
+  LIMIT: Integer
+  def pair: (cycles: Integer, ?flags: Integer) -> Integer
+  def run: (Integer cycles) -> Integer
+end

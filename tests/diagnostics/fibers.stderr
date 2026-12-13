@@ -1,0 +1,7 @@
+tests/diagnostics/fibers.rb:7:5: error: `Fiber.yield` without a value yields nil, but fibers yield Integer
+tests/diagnostics/fibers.rb:11:17: error: type mismatch: `Fiber.yield` expects Integer, got String
+tests/diagnostics/fibers.rb:15:5: error: `Fiber#alive?` is not supported yet
+tests/diagnostics/fibers.rb:19:5: error: wrong number of arguments to `resume` (given 1, expected 0)
+tests/diagnostics/fibers.rb:23:5: error: `Fiber.yield` takes at most one value yet
+tests/diagnostics/fibers.rb:27:5: error: cannot infer what this fiber yields; declare it, as in `@fiber: Fiber[Integer?]`
+tests/diagnostics/fibers.rb:28:5: error: `Fiber.new` needs a block

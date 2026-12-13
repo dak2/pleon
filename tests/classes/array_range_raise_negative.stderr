@@ -1,0 +1,2 @@
+tests/classes/array_range_raise_negative.rb:3:in 'Array#[]': index -6 outside of array bounds: -3...3 (IndexError)
+	from tests/classes/array_range_raise_negative.rb:3:in '<main>'

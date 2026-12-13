@@ -1,0 +1,3 @@
+tests/diagnostics/default_assign.rb:1:24: error: assignment in a default value is not supported yet
+tests/diagnostics/default_assign.rb:5:24: error: assignment in a default value is not supported yet
+tests/diagnostics/default_assign.rb:9:23: error: assignment in a default value is not supported yet

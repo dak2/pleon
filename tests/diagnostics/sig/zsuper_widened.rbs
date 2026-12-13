@@ -1,0 +1,14 @@
+class ZsBase
+  def number: (Integer) -> void
+  def text: (String) -> void
+end
+
+class ZsSub < ZsBase
+  def number: (Integer) -> void
+  def text: (String) -> void
+end
+
+class ZsLoop < ZsBase
+  def number: (Integer) -> void
+  def text: (String) -> void
+end

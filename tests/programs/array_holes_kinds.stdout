@@ -1,0 +1,14 @@
+[1.5, nil, 2.5]
+1.5
+
+2.5
+[true, nil, false]
+nil
+["a", nil, "c"]
+a
+
+c
+nil
+false
+["a", "b", "c"]
+true

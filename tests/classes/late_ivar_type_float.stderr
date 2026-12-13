@@ -1,0 +1,2 @@
+tests/classes/late_ivar_type_float.rb:6:in 'LfGauge#show': `@rate` is nil, which its type cannot hold (TypeError)
+	from tests/classes/late_ivar_type_float.rb:10:in '<main>'

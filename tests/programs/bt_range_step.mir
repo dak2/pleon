@@ -1,0 +1,112 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 21
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = const 1
+  v9 = retag v5
+  v10 = iand v9, v8
+  v11 = retag v7
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  jump b1
+b1:
+  v16 = retag v5
+  v17 = retag v7
+  v18 = icmp.sle v16, v17
+  jump b15
+b2:
+  v19 = call.runtime int_cmp(v5, v7)
+  v20 = const 0
+  v21 = icmp.sle v19, v20
+  jump b16
+b3:
+  unreachable
+b4:
+  v22 = retag v5
+  v23 = retag v7
+  v24 = icmp.eq v22, v23
+  v25 = const 0
+  v26 = const -1
+  v27 = select v24, v25, v26
+  v28 = const s0
+  call.runtime step_error(v27, v28)
+  unreachable
+b5:
+  jump b6(v1)
+b6(v29: Tagged):
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = retag v3
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  br v36, b7, b8
+b7:
+  v38 = retag v29
+  v39 = retag v3
+  v40 = icmp.sle v38, v39
+  jump b17
+b8:
+  v41 = call.runtime int_cmp(v29, v3)
+  v42 = const 0
+  v43 = icmp.sle v41, v42
+  jump b18
+b9:
+  unreachable
+b10:
+  call.runtime puts_int_tagged(v29)
+  v44 = const 1
+  v45 = retag v29
+  v46 = iand v45, v44
+  v47 = retag v5
+  v48 = iand v47, v46
+  v49 = const 0
+  v50 = icmp.ne v48, v49
+  br v50, b12, b13
+b11:
+  unreachable
+b12:
+  v53 = retag v29
+  v54 = retag v5
+  v55 = const 1
+  v56 = ixor v54, v55
+  v57 = iadd.ovf v53, v56 else b13
+  v58 = retag v57
+  v59 = const true
+  jump b19
+b13:
+  v60 = call.runtime int_add(v29, v5)
+  v61 = const 1
+  v62 = retag v60
+  v63 = iand v62, v61
+  v64 = const 0
+  v65 = icmp.ne v63, v64
+  jump b20
+b14:
+  unreachable
+b15:
+  jump b4
+b16:
+  jump b4
+b17:
+  br v40, b10, b21
+b18:
+  br v43, b10, b22
+b19:
+  jump b6(v58)
+b20:
+  jump b6(v60)
+b21:
+  ret
+b22:
+  ret
+s0: tests/programs/bt_range_step.rb:1 Range#step < tests/programs/bt_range_step.rb:1 <main> (highlighted)
+}

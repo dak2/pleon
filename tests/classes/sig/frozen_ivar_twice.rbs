@@ -1,0 +1,9 @@
+class FrozenTwice
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def reset: (bool flag) -> void
+  def show: () -> void
+end
+class FrozenTwiceChild < FrozenTwice
+  def again: () -> void
+end

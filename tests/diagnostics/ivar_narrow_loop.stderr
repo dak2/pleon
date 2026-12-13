@@ -1,0 +1,33 @@
+tests/diagnostics/ivar_narrow_loop.rb:25:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:36:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:46:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:57:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:67:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:80:11: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:93:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:107:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:115:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:127:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:139:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:150:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:161:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:172:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:202:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:212:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:227:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:235:9: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:257:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:267:11: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:287:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:300:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:311:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:321:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:332:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:343:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:355:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:367:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:378:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:389:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_loop.rb:412:5: error: undefined method `+` with Integer for String in Integer | String
+tests/diagnostics/ivar_narrow_loop.rb:420:5: error: undefined method `+` with Integer for String in Integer | String
+tests/diagnostics/ivar_narrow_loop.rb:428:5: error: undefined method `+` with Integer for String in Integer | String

@@ -1,0 +1,6 @@
+class Money
+  @cents: Integer
+
+  def initialize: (Integer cents) -> void
+  def inspect: () -> String
+end

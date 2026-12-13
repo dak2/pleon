@@ -1,0 +1,24 @@
+$seen: Integer
+
+class OpV
+  @o: OpOsc
+  def initialize: (OpOsc o) -> void
+  def +: (Integer n) -> OpV
+  def []=: (Integer i, Integer x) -> void
+end
+
+class OpOsc
+  @len: Integer?
+  @v: OpV
+  attr_accessor v: OpV
+  attr_writer len: Integer?
+  def initialize: () -> void
+  def local: () -> Integer?
+  def ivar: () -> Integer?
+  def index: () -> Integer?
+  def attribute: () -> Integer?
+  def in_loop: () -> void
+  def attribute_target: () -> Integer?
+  def index_target: () -> Integer?
+  def clear: () -> Integer
+end

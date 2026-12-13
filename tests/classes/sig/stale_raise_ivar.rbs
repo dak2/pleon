@@ -1,0 +1,19 @@
+class RaiseBase
+  def +: (Integer n) -> RaiseDerived
+end
+
+class RaiseDerived < RaiseBase
+  def only: () -> Integer
+end
+
+class RaiseHolder
+  @x: RaiseBase
+  @n: Integer
+  def initialize: () -> void
+  def reset: () -> bool
+  def after_call: () -> void
+  def after_right_side: () -> void
+  def in_loop: () -> void
+  def in_block: () -> void
+  def after_rescue: () -> void
+end

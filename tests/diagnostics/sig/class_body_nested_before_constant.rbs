@@ -1,0 +1,5 @@
+class CbnHole
+  def self.f: () -> Integer
+  class In
+  end
+end

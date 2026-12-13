@@ -1,0 +1,11 @@
+class Equal
+  def eq: (Array[Integer]? a, Array[Integer]? b) -> bool
+  def ne: (Array[Integer]? a, Array[Integer]? b) -> bool
+  def arg: (Array[Integer] a, Array[Integer]? b) -> bool
+  def arg_ne: (Array[Integer] a, Array[Integer]? b) -> bool
+  def left: (Array[Integer]? a, Array[Integer] b) -> bool
+  def left_ne: (Array[Integer]? a, Array[Integer] b) -> bool
+  def paren: (Array[Integer]? a, Array[Integer]? b) -> void
+  def slices: (Array[Integer] a) -> void
+  def ends: (Array[Array[Integer]] a) -> void
+end

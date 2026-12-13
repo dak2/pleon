@@ -1,0 +1,113 @@
+fn main {
+b0:
+  v0 = const "boom"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 177
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b4
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  unreachable
+b4:
+  v10 = const "e"
+  call.runtime puts_str(v10)
+  jump b6
+b5:
+  unreachable
+b6:
+  v12 = exc.class
+  v13 = const 146
+  v14 = const 42
+  v15 = isub.wrap v12, v13
+  v16 = icmp.ult v15, v14
+  br v16, b7, b8
+b7:
+  v17 = call.runtime exc_take()
+  jump b10
+b8:
+  jump b9
+b9:
+  ret
+b10:
+  v18 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v17)
+  site.set s1
+  v19 = call.vtable [12](v17)
+  v20 = exc.pending
+  br v20, b11, b12
+b11:
+  jump b13
+b12:
+  call.runtime puts_str(v19)
+  call.runtime errinfo_set(v18)
+  jump b14
+b13:
+  call.runtime errinfo_set(v18)
+  jump b9
+b14:
+  v21 = const "blk"
+  call.runtime puts_str(v21)
+  v23 = const 3
+  v24 = retag v23 fixnum
+  jump b16(v24)
+b15:
+  unreachable
+b16(v25: Tagged):
+  call.runtime puts_int_tagged(v25)
+  ret
+s0: tests/programs/rescue_inline_dead.rb:13 block in <main> < tests/programs/rescue_inline_dead.rb:2 Object#rx_with_log < tests/programs/rescue_inline_dead.rb:13 <main>
+s1: tests/programs/rescue_inline_dead.rb:15 <main>
+}
+fn rx_with_log {
+b0(v0: Ptr):
+  v1 = closure.get v0, 16
+  site.set s0
+  call.indirect v1(v0)
+  v2 = exc.pending
+  br v2, b1, b2
+b1:
+  jump b4
+b2:
+  jump b3
+b3:
+  v3 = const "e"
+  call.runtime puts_str(v3)
+  ret
+b4:
+  v7 = const "e"
+  call.runtime puts_str(v7)
+  jump b5
+b5:
+  ret
+s0: tests/programs/rescue_inline_dead.rb:2 Object#rx_with_log
+}
+fn rx_ret_last {
+b0(v0: Ptr):
+  v1 = closure.get v0, 16
+  site.set s0
+  call.indirect v1(v0)
+  v2 = exc.pending
+  br v2, b1, b2
+b1:
+  jump b3
+b2:
+  v4 = const 3
+  v5 = retag v4 fixnum
+  ret v5
+b3:
+  v3 = const nil
+  ret v3
+b4:
+  unreachable
+s0: tests/programs/rescue_inline_dead.rb:8 Object#rx_ret_last
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

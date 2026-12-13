@@ -1,0 +1,1 @@
+tests/diagnostics/require/early_box.rb:1:6: error: `Box` is used before tests/diagnostics/require/box.rb is loaded; require_relative it first

@@ -1,0 +1,1 @@
+tests/diagnostics/visibility_mismatch.rb:7:3: error: `open` is private here but public as declared at tests/diagnostics/sig/classes.rbs:29:3

@@ -1,0 +1,198 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 7
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = const 11
+  v10 = retag v9 fixnum
+  v11 = const 5
+  v12 = array.len v8
+  v13 = icmp.ult v11, v12
+  br v13, b1(v11), b2
+b1(v14: I64):
+  v20 = array.get v8, v14 fixnum present
+  v21 = is.hole v20
+  jump b8
+b2:
+  v15 = const 0
+  v16 = isub.wrap v15, v12
+  v17 = isub.wrap v11, v16
+  v18 = icmp.ult v17, v12
+  br v18, b1(v17), b3
+b3:
+  v19 = const s0
+  call.runtime index_error(v11, v12, v19)
+  jump b9
+b4:
+  unreachable
+b5:
+  v22 = const s0
+  call.runtime hole_error(v14, v22)
+  jump b6
+b6:
+  ret
+b7:
+  unreachable
+b8:
+  call.runtime puts_int_tagged(v20)
+  jump b13
+b9:
+  v23 = exc.class
+  v24 = const 167
+  v25 = const 4
+  v26 = isub.wrap v23, v24
+  v27 = icmp.ult v26, v25
+  br v27, b10, b11
+b10:
+  v28 = call.runtime exc_take()
+  jump b12
+b11:
+  jump b6
+b12:
+  v29 = call.runtime exc_message(v28)
+  call.runtime puts_str(v29)
+  jump b13
+b13:
+  v30 = const 1
+  v31 = const 132352
+  v32 = call.runtime hash_new(v30, v31)
+  v33 = const "a"
+  v34 = const 3
+  v35 = retag v34 fixnum
+  v36 = call.runtime hash_insert_str(v32, v33)
+  v37 = hash.entry v32, v36
+  entry.setvalue v37, v35
+  v38 = const "b"
+  v39 = call.runtime str_lit(v38)
+  v40 = call.runtime hash_find_str(v32, v39)
+  v41 = const 0
+  v42 = icmp.sge v40, v41
+  br v42, b14, b15
+b14:
+  v43 = hash.entry v32, v40
+  v44 = entry.value v43
+  jump b17(v44)
+b15:
+  v45 = const s1
+  call.runtime key_error_obj(v32, v39, v45)
+  jump b18
+b16:
+  unreachable
+b17(v46: Tagged):
+  call.runtime puts_int_tagged(v46)
+  jump b22
+b18:
+  v47 = exc.class
+  v48 = const 168
+  v49 = const 1
+  v50 = isub.wrap v47, v48
+  v51 = icmp.ult v50, v49
+  br v51, b19, b20
+b19:
+  v52 = call.runtime exc_take()
+  jump b21
+b20:
+  jump b6
+b21:
+  v53 = call.runtime exc_message(v52)
+  call.runtime puts_str(v53)
+  jump b22
+b22:
+  v54 = const "a"
+  v55 = call.runtime str_lit(v54)
+  v56 = call.runtime hash_find_str(v32, v55)
+  v57 = const 0
+  v58 = icmp.sge v56, v57
+  br v58, b23, b24
+b23:
+  v59 = hash.entry v32, v56
+  v60 = entry.value v59
+  jump b26(v60)
+b24:
+  v61 = const s2
+  call.runtime key_error_obj(v32, v55, v61)
+  jump b6
+b25:
+  unreachable
+b26(v62: Tagged):
+  call.runtime puts_int_tagged(v62)
+  v63 = const 9
+  v64 = retag v63 fixnum
+  v65 = const 3
+  v66 = retag v65 fixnum
+  v67 = const 1
+  v68 = retag v67 fixnum
+  v69 = const 1
+  v70 = retag v69 fixnum
+  v71 = retag v68
+  v72 = retag v70
+  v73 = icmp.eq v71, v72
+  jump b27
+b27:
+  v74 = const s3
+  call.runtime zero_division(v74)
+  jump b33
+b28:
+  unreachable
+b29:
+  v75 = const 1
+  v76 = retag v66
+  v77 = iand v76, v75
+  v78 = retag v68
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  br v81, b30, b31
+b30:
+  v84 = unbox.int v66
+  v85 = unbox.int v68
+  v86 = idiv.floor.ovf v84, v85 else b31
+  v87 = box.int v86
+  v88 = const true
+  jump b32(v87, v88)
+b31:
+  v89 = call.runtime int_div(v66, v68)
+  v90 = const 1
+  v91 = retag v89
+  v92 = iand v91, v90
+  v93 = const 0
+  v94 = icmp.ne v92, v93
+  jump b32(v89, v94)
+b32(v82: Tagged, v83: I8):
+  call.runtime puts_int_tagged(v82)
+  jump b37
+b33:
+  v95 = exc.class
+  v96 = const 181
+  v97 = const 1
+  v98 = isub.wrap v95, v96
+  v99 = icmp.ult v98, v97
+  br v99, b34, b35
+b34:
+  v100 = call.runtime exc_take()
+  jump b36
+b35:
+  jump b6
+b36:
+  v101 = call.runtime exc_message(v100)
+  call.runtime puts_str(v101)
+  jump b37
+b37:
+  v102 = const 19
+  v103 = retag v102 fixnum
+  call.runtime puts_int_tagged(v103)
+  ret
+s0: tests/programs/rescue_rebind.rb:3 Array#fetch < tests/programs/rescue_rebind.rb:3 <main>
+s1: tests/programs/rescue_rebind.rb:9 Hash#fetch < tests/programs/rescue_rebind.rb:9 <main>
+s2: tests/programs/rescue_rebind.rb:13 Hash#fetch < tests/programs/rescue_rebind.rb:13 <main>
+s3: tests/programs/rescue_rebind.rb:17 Integer#/ < tests/programs/rescue_rebind.rb:17 <main>
+}

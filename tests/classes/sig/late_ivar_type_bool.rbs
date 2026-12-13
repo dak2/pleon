@@ -1,0 +1,4 @@
+class LbSwitch
+  @on: bool
+  def flip: () -> void
+end

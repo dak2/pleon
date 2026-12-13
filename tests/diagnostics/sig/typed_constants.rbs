@@ -1,0 +1,4 @@
+class TdcBox
+  WRONG: Array[String]
+  def names: () -> Hash[Symbol, Integer]
+end

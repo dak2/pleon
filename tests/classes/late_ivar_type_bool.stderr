@@ -1,0 +1,2 @@
+tests/classes/late_ivar_type_bool.rb:4:in 'LbSwitch#flip': `@on` is nil, which its type cannot hold (TypeError)
+	from tests/classes/late_ivar_type_bool.rb:8:in '<main>'

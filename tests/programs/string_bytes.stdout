@@ -1,0 +1,35 @@
+6
+5
+195
+111
+nil
+[104, 195, 169, 108, 108, 111]
+él
+true
+nil
+lo
+nil
+nil
+bc
+true
+321
+Ab
+2
+Ay
+xy
+[16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+ababab
+0
+éé
+-1
+1
+1
+0
+true
+false
+true
+true
+index 5 out of string
+can't modify frozen String: "ab"
+negative argument
+undefined method '+' for nil

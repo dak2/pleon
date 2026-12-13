@@ -1,0 +1,2 @@
+tests/diagnostics/constants_big_literal.rb:5:3: error: constants can only be read in top-level code yet, unless assigned `C.new(...)`, or an Integer literal that fits in 64 bits, a Float or bool literal or an Array of them before any top-level code that calls a method
+tests/diagnostics/constants_big_literal.rb:9:3: error: constants can only be read in top-level code yet, unless assigned `C.new(...)`, or an Integer literal that fits in 64 bits, a Float or bool literal or an Array of them before any top-level code that calls a method

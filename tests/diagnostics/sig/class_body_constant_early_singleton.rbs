@@ -1,0 +1,6 @@
+class CbeFirst
+end
+
+class CbeSecond
+  def self.at: (Integer i) -> Integer
+end

@@ -1,0 +1,1 @@
+tests/diagnostics/type_mismatch.rb:2:5: error: type mismatch: `+` expects Integer, got nil

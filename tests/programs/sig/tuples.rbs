@@ -1,0 +1,5 @@
+class Object
+  def tuple_minmax: (Array[Integer] xs) -> [Integer, Integer]
+  def tuple_label: (Integer n) -> [String, Integer]
+  def tuple_flags: (Integer n) -> [Integer, bool, Symbol]
+end

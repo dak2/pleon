@@ -1,0 +1,732 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 7
+  v8 = retag v7 fixnum
+  v9 = const 1
+  v10 = const 5
+  v11 = call.runtime array_new(v9, v10)
+  array.init v11, 0, v8
+  v12 = const 2
+  v13 = const 3
+  v14 = call.runtime array_new(v12, v13)
+  array.init v14, 0, v6
+  array.init v14, 1, v11
+  v15 = const 18001
+  v16 = retag v15 fixnum
+  v17 = const 9
+  v18 = retag v17 fixnum
+  v19 = tuple (v16, v14, v18)
+  v20 = v19.0
+  v21 = v19.1
+  v22 = v19.2
+  v23 = box.ptr v21
+  v24 = const 3
+  v25 = const 5
+  v26 = call.runtime array_new(v24, v25)
+  array.init v26, 0, v20
+  array.init v26, 1, v23
+  array.init v26, 2, v22
+  v27 = array.len v26
+  v28 = const 5
+  v29 = call.runtime array_with_capacity(v27, v28)
+  v30 = const 0
+  jump b1(v30, v14, v19, v26, v26)
+b1(v35: I64, v31: Ptr, v32: Tuple([Tagged, Ptr, Tagged]), v33: Ptr, v34: Ptr):
+  v36 = array.len v26
+  v37 = icmp.slt v35, v36
+  br v37, b2, b3
+b2:
+  v38 = array.get v26, v35
+  v39 = is.hole v38
+  br v39, b4, b5
+b3:
+  v45 = array.len v29
+  v46 = box.int v45 fixnum
+  v47 = const 5
+  v48 = call.runtime array_with_capacity(v45, v47)
+  v49 = array.len v34
+  v50 = box.int v49 fixnum
+  v51 = const 5
+  v52 = call.runtime array_with_capacity(v49, v51)
+  v53 = const 1
+  v54 = retag v53 fixnum
+  v55 = const 0
+  jump b6(v55, v54)
+b4:
+  v40 = const s0
+  call.runtime hole_error(v35, v40)
+  unreachable
+b5:
+  v41 = retag v38
+  v42 = box.int v41
+  array.push v29, v42
+  v43 = const 1
+  v44 = iadd.nsw v35, v43 nuw
+  jump b1(v44, v31, v32, v33, v34)
+b6(v57: I64, v56: Tagged):
+  v58 = array.len v34
+  v59 = icmp.slt v57, v58
+  br v59, b7, b8
+b7:
+  v60 = array.get v34, v57
+  v61 = is.hole v60
+  br v61, b9, b10
+b8:
+  jump b24(v52)
+b9:
+  v62 = const s0
+  call.runtime hole_error(v57, v62)
+  unreachable
+b10:
+  v63 = const 1
+  v64 = retag v56
+  v65 = iand v64, v63
+  v66 = const 0
+  v67 = icmp.ne v65, v66
+  jump b11
+b11:
+  v69 = retag v56
+  v70 = const 1
+  v71 = isar v69, v70
+  jump b13(v71)
+b12:
+  v72 = const s0
+  v73 = call.runtime int_to_long(v56, v72)
+  jump b13(v73)
+b13(v68: I64):
+  v74 = array.fetch v29, v68 at s0 present
+  v75 = is.hole v74
+  jump b15
+b14:
+  v76 = const s0
+  call.runtime hole_error(v68, v76)
+  unreachable
+b15:
+  v77 = const 3
+  v78 = retag v77 fixnum
+  v79 = const 1
+  v80 = retag v56
+  v81 = iand v80, v79
+  v82 = retag v78
+  v83 = iand v82, v81
+  v84 = const 0
+  v85 = icmp.ne v83, v84
+  jump b16
+b16:
+  v88 = retag v56
+  v89 = retag v78
+  v90 = const 1
+  v91 = ixor v89, v90
+  v92 = iadd.nsw v88, v91 nuw
+  v93 = retag v92 fixnum
+  v94 = const true
+  jump b18(v93, v94)
+b17:
+  v95 = call.runtime int_add(v56, v78)
+  v96 = const 1
+  v97 = retag v95
+  v98 = iand v97, v96
+  v99 = const 0
+  v100 = icmp.ne v98, v99
+  jump b18(v95, v100)
+b18(v86: Tagged, v87: I8):
+  site.set s0
+  v101 = call f7(v48, v74)
+  br v101, b19, b20
+b19:
+  jump b23
+b20:
+  jump b22
+b21:
+  unreachable
+b22:
+  array.push v48, v74
+  array.push v52, v60
+  jump b23
+b23:
+  v102 = const 1
+  v103 = iadd.nsw v57, v102 nuw
+  jump b6(v103, v86)
+b24(v104: Ptr):
+  v105 = array.len v104
+  v106 = box.int v105 fixnum
+  v107 = array.len v33
+  v108 = box.int v107 fixnum
+  v109 = const 1
+  v110 = retag v106
+  v111 = iand v110, v109
+  v112 = retag v108
+  v113 = iand v112, v111
+  v114 = const 0
+  v115 = icmp.ne v113, v114
+  jump b25
+b25:
+  v117 = retag v106
+  v118 = retag v108
+  v119 = icmp.eq v117, v118
+  jump b45
+b26:
+  v120 = call.runtime int_eq(v106, v108)
+  jump b46
+b27:
+  unreachable
+b28:
+  v122 = const "can't remove elements from a tuple"
+  v124 = const 1
+  v125 = const 40
+  v126 = const 180
+  v127 = const class [0, 1, 2]
+  v128 = call.runtime alloc(v125, v126, v127)
+  ivar.set v128, 16, v122
+  v129 = const s0
+  call.runtime raise_object(v128, v129)
+  unreachable
+b29:
+  unreachable
+b30:
+  unreachable
+b31:
+  unreachable
+b32:
+  v130 = const "nil"
+  call.runtime puts_str(v130)
+  v131 = v32.0
+  v132 = v32.1
+  v133 = v32.2
+  v134 = const 40
+  v135 = const 9
+  v136 = const shape [5, 3, 5]
+  v137 = call.runtime alloc(v134, v135, v136)
+  tuple.set v137, 16, v131
+  tuple.set v137, 24, v132
+  tuple.set v137, 32, v133
+  v138 = call.runtime inspect_obj(v137)
+  call.runtime puts_str(v138)
+  v139 = const 7
+  v140 = retag v139 fixnum
+  v141 = retag v140
+  v142 = box.int v141 fixnum
+  call.runtime puts_int_tagged(v142)
+  v143 = const nil
+  v144 = call.runtime object_id(v143)
+  call.runtime puts_int_tagged(v144)
+  v145 = const true
+  v146 = box.bool v145
+  v147 = call.runtime object_id(v146)
+  call.runtime puts_int_tagged(v147)
+  v148 = const false
+  v149 = box.bool v148
+  v150 = call.runtime object_id(v149)
+  call.runtime puts_int_tagged(v150)
+  v151 = box.ptr v31
+  v152 = retag v151
+  v153 = box.int v152 fixnum
+  v154 = box.ptr v31
+  v155 = retag v154
+  v156 = box.int v155 fixnum
+  v157 = const 1
+  v158 = retag v153
+  v159 = iand v158, v157
+  v160 = retag v156
+  v161 = iand v160, v159
+  v162 = const 0
+  v163 = icmp.ne v161, v162
+  br v163, b33, b34
+b33:
+  v165 = retag v153
+  v166 = retag v156
+  v167 = icmp.eq v165, v166
+  jump b47
+b34:
+  v168 = call.runtime int_eq(v153, v156)
+  jump b48
+b35:
+  unreachable
+b36:
+  v169 = const "true"
+  jump b38(v169)
+b37:
+  v170 = const "false"
+  jump b38(v170)
+b38(v171: Ptr):
+  call.runtime puts_str(v171)
+  v172 = box.ptr v31
+  v173 = retag v172
+  v174 = box.int v173 fixnum
+  v175 = const 3
+  v176 = retag v175 fixnum
+  v177 = const 5
+  v178 = retag v177 fixnum
+  v179 = const 2
+  v180 = const 5
+  v181 = call.runtime array_new(v179, v180)
+  array.init v181, 0, v176
+  array.init v181, 1, v178
+  v182 = const 7
+  v183 = retag v182 fixnum
+  v184 = const 1
+  v185 = const 5
+  v186 = call.runtime array_new(v184, v185)
+  array.init v186, 0, v183
+  v187 = const 2
+  v188 = const 3
+  v189 = call.runtime array_new(v187, v188)
+  array.init v189, 0, v181
+  array.init v189, 1, v186
+  v190 = box.ptr v189
+  v191 = retag v190
+  v192 = box.int v191 fixnum
+  v193 = const 1
+  v194 = retag v174
+  v195 = iand v194, v193
+  v196 = retag v192
+  v197 = iand v196, v195
+  v198 = const 0
+  v199 = icmp.ne v197, v198
+  br v199, b39, b40
+b39:
+  v201 = retag v174
+  v202 = retag v192
+  v203 = icmp.eq v201, v202
+  jump b49
+b40:
+  v204 = call.runtime int_eq(v174, v192)
+  jump b50
+b41:
+  unreachable
+b42:
+  v205 = const "true"
+  jump b44(v205)
+b43:
+  v206 = const "false"
+  jump b44(v206)
+b44(v207: Ptr):
+  call.runtime puts_str(v207)
+  ret
+b45:
+  v208 = bnot v119
+  br v208, b28, b51
+b46:
+  v209 = bnot v120
+  br v209, b28, b52
+b47:
+  br v167, b36, b37
+b48:
+  br v168, b36, b37
+b49:
+  br v203, b42, b43
+b50:
+  br v204, b42, b43
+b51:
+  jump b53
+b52:
+  jump b54
+b53:
+  jump b32
+b54:
+  jump b32
+s0: tests/programs/object_id.rb:3 Array#uniq! < tests/programs/object_id.rb:3 <main>
+}
+extern fn __tuple_uniq_by!()
+extern fn Exception#initialize(Ptr, Ptr, I64)
+fn __tuple_uniq_by![Integer | Array[Array[Integer]], Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 5
+  v4 = call.runtime array_with_capacity(v2, v3)
+  v5 = const 0
+  jump b1(v5, v0, v0)
+b1(v8: I64, v6: Ptr, v7: Ptr):
+  v9 = array.len v0
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
+b2:
+  v11 = array.get v0, v8
+  v12 = is.hole v11
+  br v12, b4, b5
+b3:
+  v18 = array.len v4
+  v19 = box.int v18 fixnum
+  v20 = const 5
+  v21 = call.runtime array_with_capacity(v18, v20)
+  v22 = array.len v7
+  v23 = box.int v22 fixnum
+  v24 = const 5
+  v25 = call.runtime array_with_capacity(v22, v24)
+  v26 = const 1
+  v27 = retag v26 fixnum
+  v28 = const 0
+  jump b6(v28, v27)
+b4:
+  v13 = const s0
+  call.runtime hole_error(v8, v13)
+  unreachable
+b5:
+  v14 = closure.get v1, 16
+  site.set s0
+  v15 = call.indirect v14(v1, v11)
+  array.push v4, v15
+  v16 = const 1
+  v17 = iadd.nsw v8, v16 nuw
+  jump b1(v17, v6, v7)
+b6(v30: I64, v29: Tagged):
+  v31 = array.len v7
+  v32 = icmp.slt v30, v31
+  br v32, b7, b8
+b7:
+  v33 = array.get v7, v30
+  v34 = is.hole v33
+  br v34, b9, b10
+b8:
+  jump b24(v25)
+b9:
+  v35 = const s0
+  call.runtime hole_error(v30, v35)
+  unreachable
+b10:
+  v36 = const 1
+  v37 = retag v29
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  jump b11
+b11:
+  v42 = retag v29
+  v43 = const 1
+  v44 = isar v42, v43
+  jump b13(v44)
+b12:
+  v45 = const s0
+  v46 = call.runtime int_to_long(v29, v45)
+  jump b13(v46)
+b13(v41: I64):
+  v47 = array.fetch v4, v41 at s0 present
+  v48 = is.hole v47
+  jump b15
+b14:
+  v49 = const s0
+  call.runtime hole_error(v41, v49)
+  unreachable
+b15:
+  v50 = const 3
+  v51 = retag v50 fixnum
+  v52 = const 1
+  v53 = retag v29
+  v54 = iand v53, v52
+  v55 = retag v51
+  v56 = iand v55, v54
+  v57 = const 0
+  v58 = icmp.ne v56, v57
+  jump b16
+b16:
+  v61 = retag v29
+  v62 = retag v51
+  v63 = const 1
+  v64 = ixor v62, v63
+  v65 = iadd.nsw v61, v64 nuw
+  v66 = retag v65 fixnum
+  v67 = const true
+  jump b18(v66, v67)
+b17:
+  v68 = call.runtime int_add(v29, v51)
+  v69 = const 1
+  v70 = retag v68
+  v71 = iand v70, v69
+  v72 = const 0
+  v73 = icmp.ne v71, v72
+  jump b18(v68, v73)
+b18(v59: Tagged, v60: I8):
+  site.set s0
+  v74 = call f7(v21, v47)
+  br v74, b19, b20
+b19:
+  jump b23
+b20:
+  jump b22
+b21:
+  unreachable
+b22:
+  array.push v21, v47
+  array.push v25, v33
+  jump b23
+b23:
+  v75 = const 1
+  v76 = iadd.nsw v30, v75 nuw
+  jump b6(v76, v59)
+b24(v77: Ptr):
+  v78 = array.len v77
+  v79 = box.int v78 fixnum
+  v80 = array.len v6
+  v81 = box.int v80 fixnum
+  v82 = const 1
+  v83 = retag v79
+  v84 = iand v83, v82
+  v85 = retag v81
+  v86 = iand v85, v84
+  v87 = const 0
+  v88 = icmp.ne v86, v87
+  jump b25
+b25:
+  v90 = retag v79
+  v91 = retag v81
+  v92 = icmp.eq v90, v91
+  jump b32
+b26:
+  v93 = call.runtime int_eq(v79, v81)
+  jump b33
+b27:
+  unreachable
+b28:
+  v95 = const "can't remove elements from a tuple"
+  v97 = const 1
+  v98 = const 40
+  v99 = const 180
+  v100 = const class [0, 1, 2]
+  v101 = call.runtime alloc(v98, v99, v100)
+  ivar.set v101, 16, v95
+  v102 = const s0
+  call.runtime raise_object(v101, v102)
+  unreachable
+b29:
+  unreachable
+b30:
+  unreachable
+b31:
+  unreachable
+b32:
+  v103 = bnot v92
+  br v103, b28, b34
+b33:
+  v104 = bnot v93
+  br v104, b28, b35
+b34:
+  jump b36
+b35:
+  jump b37
+b36:
+  ret
+b37:
+  ret
+s0:
+}
+fn __array_uniq_by[Integer | Array[Array[Integer]], Integer] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 5
+  v4 = call.runtime array_with_capacity(v2, v3)
+  v5 = const 0
+  jump b1(v5, v0)
+b1(v7: I64, v6: Ptr):
+  v8 = array.len v0
+  v9 = icmp.slt v7, v8
+  br v9, b2, b3
+b2:
+  v10 = array.get v0, v7
+  v11 = is.hole v10
+  br v11, b4, b5
+b3:
+  v17 = array.len v4
+  v18 = box.int v17 fixnum
+  v19 = const 5
+  v20 = call.runtime array_with_capacity(v17, v19)
+  v21 = array.len v6
+  v22 = box.int v21 fixnum
+  v23 = const 5
+  v24 = call.runtime array_with_capacity(v21, v23)
+  v25 = const 1
+  v26 = retag v25 fixnum
+  v27 = const 0
+  jump b6(v27, v26)
+b4:
+  v12 = const s0
+  call.runtime hole_error(v7, v12)
+  unreachable
+b5:
+  v13 = closure.get v1, 16
+  site.set s0
+  v14 = call.indirect v13(v1, v10)
+  array.push v4, v14
+  v15 = const 1
+  v16 = iadd.nsw v7, v15 nuw
+  jump b1(v16, v6)
+b6(v29: I64, v28: Tagged):
+  v30 = array.len v6
+  v31 = icmp.slt v29, v30
+  br v31, b7, b8
+b7:
+  v32 = array.get v6, v29
+  v33 = is.hole v32
+  br v33, b9, b10
+b8:
+  ret v24
+b9:
+  v34 = const s0
+  call.runtime hole_error(v29, v34)
+  unreachable
+b10:
+  v35 = const 1
+  v36 = retag v28
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  jump b11
+b11:
+  v41 = retag v28
+  v42 = const 1
+  v43 = isar v41, v42
+  jump b13(v43)
+b12:
+  v44 = const s0
+  v45 = call.runtime int_to_long(v28, v44)
+  jump b13(v45)
+b13(v40: I64):
+  v46 = array.fetch v4, v40 at s0 present
+  v47 = is.hole v46
+  jump b15
+b14:
+  v48 = const s0
+  call.runtime hole_error(v40, v48)
+  unreachable
+b15:
+  v49 = const 3
+  v50 = retag v49 fixnum
+  v51 = const 1
+  v52 = retag v28
+  v53 = iand v52, v51
+  v54 = retag v50
+  v55 = iand v54, v53
+  v56 = const 0
+  v57 = icmp.ne v55, v56
+  jump b16
+b16:
+  v60 = retag v28
+  v61 = retag v50
+  v62 = const 1
+  v63 = ixor v61, v62
+  v64 = iadd.nsw v60, v63 nuw
+  v65 = retag v64 fixnum
+  v66 = const true
+  jump b18(v65, v66)
+b17:
+  v67 = call.runtime int_add(v28, v50)
+  v68 = const 1
+  v69 = retag v67
+  v70 = iand v69, v68
+  v71 = const 0
+  v72 = icmp.ne v70, v71
+  jump b18(v67, v72)
+b18(v58: Tagged, v59: I8):
+  site.set s0
+  v73 = call f7(v20, v46)
+  br v73, b19, b20
+b19:
+  jump b23
+b20:
+  jump b22
+b21:
+  unreachable
+b22:
+  array.push v20, v46
+  array.push v24, v32
+  jump b23
+b23:
+  v74 = const 1
+  v75 = iadd.nsw v29, v74 nuw
+  jump b6(v75, v58)
+s0:
+}
+fn __array_include?[Integer] {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 0
+  jump b1(v2)
+b1(v3: I64):
+  v4 = array.len v0
+  v5 = icmp.slt v3, v4
+  br v5, b2, b3
+b2:
+  v6 = array.get v0, v3
+  v7 = is.hole v6
+  br v7, b4, b5
+b3:
+  v28 = const false
+  ret v28
+b4:
+  v8 = const s0
+  call.runtime hole_error(v3, v8)
+  unreachable
+b5:
+  v9 = const false
+  br v9, b6, b7
+b6:
+  v10 = const false
+  br v10, b8, b9
+b7:
+  v12 = const false
+  v13 = const 1
+  v14 = retag v6
+  v15 = iand v14, v13
+  v16 = retag v1
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  br v19, b12, b13
+b8:
+  v11 = const true
+  ret v11
+b9:
+  jump b11
+b10:
+  unreachable
+b11:
+  jump b19
+b12:
+  v21 = retag v6
+  v22 = retag v1
+  v23 = icmp.eq v21, v22
+  jump b20
+b13:
+  v24 = call.runtime int_eq(v6, v1)
+  jump b21
+b14:
+  unreachable
+b15:
+  unreachable
+b16:
+  unreachable
+b17:
+  unreachable
+b18:
+  unreachable
+b19:
+  v26 = const 1
+  v27 = iadd.nsw v3, v26
+  jump b1(v27)
+b20:
+  br v23, b22, b24
+b21:
+  br v24, b23, b25
+b22:
+  v29 = const true
+  ret v29
+b23:
+  v30 = const true
+  ret v30
+b24:
+  jump b26
+b25:
+  jump b27
+b26:
+  jump b19
+b27:
+  jump b19
+s0:
+}

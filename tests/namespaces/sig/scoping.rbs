@@ -1,0 +1,64 @@
+class Node
+  def tag: () -> String
+end
+
+module Tree
+  class Node
+    def tag: () -> String
+  end
+
+  class Leaf < Node
+    def pair: () -> Array[String]
+  end
+end
+
+module Graph
+  class Node
+    def tag: () -> String
+  end
+end
+
+module Outer
+  module Mid
+    module Deep
+      class Probe
+        def depth: () -> Integer
+      end
+    end
+
+    class Holder
+      class Slot
+        def limit: () -> Integer
+      end
+    end
+  end
+end
+
+module Greeter
+  def greet: () -> String
+end
+
+module Zoo
+  module Parts
+    module Loud
+      def shout: () -> String
+    end
+
+    class Pebble
+    end
+
+    class Cat
+      include Loud
+      include Greeter
+
+      def kind: (Pebble | Integer x) -> String
+      def pick: [T] (T x) -> T
+      def identity: [T] (T x) -> T
+    end
+  end
+
+  class RuntimeError < StandardError
+  end
+
+  def self.fail_here: () -> Integer
+end

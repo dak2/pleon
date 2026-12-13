@@ -1,0 +1,3 @@
+class Hexer
+  def __array_range: (Array[Integer] a) -> Array[Integer]
+end

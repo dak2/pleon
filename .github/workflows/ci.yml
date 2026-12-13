@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+# Not left running: a force push makes the older run's result useless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Not macOS on PRs: its minutes cost 10x, so it runs only on main.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-26.04"]') || fromJSON('["ubuntu-26.04", "macos-26"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all --check
+        if: runner.os == 'Linux'
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0.10"
+      # Not the whole /usr/lib/llvm-23: llvm.sh also installs clang and lldb,
+      # and pleon links only the static LLVM libraries through llvm-config.
+      - name: Restore LLVM 23
+        if: runner.os == 'Linux'
+        id: llvm
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-23
+          key: llvm-23-${{ matrix.os }}-${{ runner.arch }}-v1
+      - name: Install LLVM 23
+        if: runner.os == 'Linux' && steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 23
+          sudo apt-get install -y llvm-23-dev libpolly-23-dev libzstd-dev
+          src=/usr/lib/llvm-23 dst=$HOME/llvm-23
+          mkdir -p "$dst/bin" "$dst/lib" "$dst/include"
+          cp -L "$src/bin/llvm-config" "$dst/bin/"
+          cp -RL "$src/include/llvm" "$src/include/llvm-c" "$dst/include/"
+          cp -L "$src"/lib/libLLVM*.a "$src"/lib/libPolly*.a "$dst/lib/"
+      - name: Use LLVM 23
+        if: runner.os == 'Linux'
+        run: |
+          pkgs="zlib1g-dev libzstd-dev libncurses-dev libxml2-dev"
+          sudo apt-get install -y $pkgs || { sudo apt-get update -q && sudo apt-get install -y $pkgs; }
+          ~/llvm-23/bin/llvm-config --version | grep -q '^23\.'
+          echo "LLVM_SYS_231_PREFIX=$HOME/llvm-23" >> "$GITHUB_ENV"
+      - name: Install LLVM 23
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm@23 || brew install llvm
+          prefix=$(brew --prefix llvm@23 2>/dev/null || brew --prefix llvm)
+          "$prefix/bin/llvm-config" --version | grep -q '^23\.'
+          echo "LLVM_SYS_231_PREFIX=$prefix" >> "$GITHUB_ENV"
+      # Not saved from PRs: they restore main's cache, so the cache store
+      # keeps one entry per OS instead of one per branch.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --all-targets -- -D warnings
+        if: runner.os == 'Linux'
+      - run: cargo test

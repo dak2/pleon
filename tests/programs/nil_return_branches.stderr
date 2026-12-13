@@ -1,0 +1,2 @@
+tests/programs/nil_return_branches.rb:10:in 'Object#pick_at': `pick_at` must return Integer, got nil (TypeError)
+	from tests/programs/nil_return_branches.rb:40:in '<main>'

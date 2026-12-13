@@ -1,0 +1,36 @@
+fps: 59.94 (in the last 10 frames)
+PC:C004 A:05 X: -7 : nop
+..f01 10 101 +3  4
+ab    |    xy|
+1.234568e+04 0.0001234 -001.235
+ and "q"
+Hi
+1180591620717411303424%
+too few arguments
+invalid value for Integer(): "abc"
+__profile_mode
+ifmmp
+**ll*
+he
+invalid range "z-a" in string transliteration
+out-cpu-MODE.dump
+a..b.c
+4
+[0, 1, 195, 169]
+4
+true
+false
+Lan_Master.nes
+dir
+/
+No such file or directory @ rb_sysopen - /tmp/pleon_text_methods_test.sav
+Lan_master.nes
+99999999999999999999991 and then A
+ffffffffffffffffffff1 then A
+ArgumentError: width too big
+ArgumentError: precision too big
+RangeError: integer 2147483648 too big to convert to 'int'
+RangeError: integer 2147483648 too big to convert to 'int'
+1
+h^xxo
+No space left on device @ fptr_finalize_flush - /dev/full

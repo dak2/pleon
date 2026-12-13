@@ -1,0 +1,7 @@
+tests/programs/cause_ensure_uncaught.rb:4:in 'Object#ca_f': from ensure (RuntimeError)
+	from tests/programs/cause_ensure_uncaught.rb:7:in '<main>'
+tests/programs/cause_ensure_uncaught.rb:2:in 'Object#ca_f': inner (ArgumentError)
+
+  raise ArgumentError, "inner"
+        ^^^^^^^^^^^^^^^^^^^^^^
+	from tests/programs/cause_ensure_uncaught.rb:7:in '<main>'

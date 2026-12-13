@@ -1,0 +1,11 @@
+class Object
+  def eu_other: (Array[Integer] xs, Array[Integer] ys, Integer i) -> Array[Integer]
+  def eu_call: (Array[Integer] xs) -> Array[Integer]
+  def eu_nil: (Array[Integer?] xs, Integer i) -> Array[Integer]
+  def eu_user: (Array[Integer] xs, EuMod m) -> Array[Integer]
+  def eu_lit: (Array[Integer] xs) -> Array[Integer]
+end
+
+class EuMod
+  def %: (Integer other) -> Integer
+end

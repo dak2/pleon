@@ -1,0 +1,1 @@
+tests/diagnostics/not_defined.rb:1:6: error: `missing` is declared at tests/diagnostics/sig/methods.rbs:6:3 but not defined

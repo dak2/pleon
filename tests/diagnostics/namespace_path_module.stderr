@@ -1,0 +1,1 @@
+tests/diagnostics/namespace_path_module.rb:6:5: error: `NsPm::Mem` is a module; only calls on it are supported yet

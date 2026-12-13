@@ -1,0 +1,2 @@
+tests/programs/cause_rescue_uncaught.rb:4:in '<main>': b (RuntimeError)
+tests/programs/cause_rescue_uncaught.rb:2:in '<main>': a (RuntimeError)

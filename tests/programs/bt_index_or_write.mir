@@ -1,0 +1,75 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const nil
+  v3 = const 2
+  v4 = const 5
+  v5 = call.runtime array_new(v3, v4)
+  array.init v5, 0, v1
+  array.init v5, 1, v2
+  v6 = const 5
+  v7 = retag v6 fixnum
+  v8 = const -9
+  v9 = retag v8 fixnum
+  v10 = const -5
+  v11 = array.len v5
+  v12 = icmp.ult v10, v11
+  br v12, b1(v10), b2
+b1(v13: I64):
+  v18 = array.get v5, v13
+  jump b4(v18)
+b2:
+  v14 = const 0
+  v15 = isub.wrap v14, v11
+  v16 = isub.wrap v10, v15
+  v17 = icmp.ult v16, v11
+  br v17, b1(v16), b3
+b3:
+  v19 = const nil
+  jump b4(v19)
+b4(v20: Tagged):
+  v21 = truthy v20
+  br v21, b5, b6
+b5:
+  jump b16(v20)
+b6:
+  v22 = const 15
+  v23 = retag v22 fixnum
+  v24 = array.len v5
+  v25 = icmp.ult v10, v24
+  br v25, b7, b8
+b7:
+  array.set v5, v10, v23
+  jump b15
+b8:
+  v26 = icmp.eq v10, v24
+  jump b10
+b9:
+  array.push v5, v23
+  jump b14
+b10:
+  v27 = const 0
+  v28 = icmp.slt v10, v27
+  jump b11
+b11:
+  v29 = iadd.nsw v10, v24
+  v30 = icmp.ult v29, v24
+  br v30, b13, b12
+b12:
+  v31 = const 1
+  v32 = const s0
+  v33 = call.runtime array_slot(v5, v10, v31, v32)
+  slot.set v33, v23
+  jump b14
+b13:
+  array.set v5, v29, v23
+  jump b14
+b14:
+  jump b15
+b15:
+  jump b16(v23)
+b16(v34: Tagged):
+  ret
+s0: tests/programs/bt_index_or_write.rb:3 <main>
+}

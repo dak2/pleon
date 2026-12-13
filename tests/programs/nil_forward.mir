@@ -1,0 +1,152 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = const 1
+  v10 = retag v9 fixnum
+  v11 = const 3
+  v12 = retag v11 fixnum
+  v13 = const true
+  site.set s0
+  v14 = call f1(v8, v10, v12, v13)
+  call.runtime puts_bool(v14)
+  v15 = const 1
+  v16 = retag v15 fixnum
+  v17 = const 3
+  v18 = retag v17 fixnum
+  v19 = const false
+  site.set s1
+  v20 = call f1(v8, v16, v18, v19)
+  call.runtime puts_bool(v20)
+  v21 = const 11
+  v22 = retag v21 fixnum
+  v23 = const 3
+  v24 = retag v23 fixnum
+  v25 = const true
+  site.set s2
+  v26 = call f1(v8, v22, v24, v25)
+  call.runtime puts_bool(v26)
+  v27 = const 1
+  v28 = retag v27 fixnum
+  v29 = const 15
+  v30 = retag v29 fixnum
+  v31 = const false
+  site.set s3
+  v32 = call f1(v8, v28, v30, v31)
+  call.runtime puts_bool(v32)
+  ret
+s0: tests/programs/nil_forward.rb:7 <main>
+s1: tests/programs/nil_forward.rb:8 <main>
+s2: tests/programs/nil_forward.rb:9 <main>
+s3: tests/programs/nil_forward.rb:10 <main>
+}
+fn either_is_one {
+b0(v0: Ptr, v1: Tagged, v2: Tagged, v3: I8):
+  br v3, b1, b2
+b1:
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = const 0
+  v8 = icmp.ne v6, v7
+  br v8, b3, b4
+b2:
+  v27 = const 1
+  v28 = retag v2
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  br v31, b12, b13
+b3:
+  v10 = retag v1
+  v11 = const 1
+  v12 = isar v10, v11
+  jump b5(v12)
+b4:
+  v13 = const s0
+  v14 = call.runtime int_to_long(v1, v13)
+  jump b5(v14)
+b5(v9: I64):
+  v15 = array.len v0
+  v16 = icmp.ult v9, v15
+  br v16, b6(v9), b7
+b6(v17: I64):
+  v22 = array.get v0, v17
+  v23 = is.hole v22
+  br v23, b9, b10
+b7:
+  v18 = const 0
+  v19 = isub.wrap v18, v15
+  v20 = isub.wrap v9, v19
+  v21 = icmp.ult v20, v15
+  br v21, b6(v20), b8
+b8:
+  v25 = const nil
+  jump b11(v25)
+b9:
+  v24 = const nil
+  jump b11(v24)
+b10:
+  jump b11(v22)
+b11(v26: Tagged):
+  jump b21(v26)
+b12:
+  v33 = retag v2
+  v34 = const 1
+  v35 = isar v33, v34
+  jump b14(v35)
+b13:
+  v36 = const s0
+  v37 = call.runtime int_to_long(v2, v36)
+  jump b14(v37)
+b14(v32: I64):
+  v38 = array.len v0
+  v39 = icmp.ult v32, v38
+  br v39, b15(v32), b16
+b15(v40: I64):
+  v45 = array.get v0, v40
+  v46 = is.hole v45
+  br v46, b18, b19
+b16:
+  v41 = const 0
+  v42 = isub.wrap v41, v38
+  v43 = isub.wrap v32, v42
+  v44 = icmp.ult v43, v38
+  br v44, b15(v43), b17
+b17:
+  v48 = const nil
+  jump b20(v48)
+b18:
+  v47 = const nil
+  jump b20(v47)
+b19:
+  jump b20(v45)
+b20(v49: Tagged):
+  jump b21(v49)
+b21(v50: Tagged):
+  v51 = const 3
+  v52 = retag v51 fixnum
+  v53 = isnil v50
+  br v53, b22, b23
+b22:
+  v54 = const false
+  jump b24(v54)
+b23:
+  v55 = retag v50
+  v56 = retag v52
+  v57 = icmp.eq v55, v56
+  jump b24(v57)
+b24(v58: I8):
+  ret v58
+s0: tests/programs/nil_forward.rb:2 Array#[] < tests/programs/nil_forward.rb:2 Object#either_is_one
+}

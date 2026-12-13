@@ -1,0 +1,2 @@
+tests/diagnostics/keyword_positional.rb:5:1: error: wrong number of arguments to `kw_pos` (given 0, expected 1)
+tests/diagnostics/keyword_positional.rb:5:17: error: `kw_pos` has no keyword `a:`

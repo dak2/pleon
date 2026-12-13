@@ -1,0 +1,12 @@
+module CbcField
+  def self.add: (Integer a, Integer b) -> Integer
+  def self.half: () -> Integer
+  def self.scaled: (Float x) -> Float
+end
+
+class CbcBag
+  @items: Array[Integer]?
+  def initialize: (Array[Integer]? items) -> void
+  def items: () -> Array[Integer]
+  def mod: (Integer x) -> Integer
+end

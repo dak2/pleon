@@ -1,0 +1,97 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  call.runtime puts_int_tagged(v1)
+  v2 = const 3
+  v3 = retag v2 fixnum
+  site.set s0
+  v4 = call f2(v3)
+  ret
+s0: tests/programs/bt_method_chain.rb:10 <main>
+}
+fn bt_quotient {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = retag v2
+  v6 = retag v4
+  v7 = icmp.eq v5, v6
+  jump b1
+b1:
+  v8 = const s0
+  call.runtime zero_division(v8)
+  unreachable
+b2:
+  v9 = const 1
+  v10 = retag v0
+  v11 = iand v10, v9
+  v12 = retag v2
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
+b3:
+  v18 = unbox.int v0
+  v19 = unbox.int v2
+  v20 = idiv.floor.ovf v18, v19 else b4
+  v21 = box.int v20
+  v22 = const true
+  jump b6
+b4:
+  v23 = call.runtime int_div(v0, v2)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b7
+b5:
+  unreachable
+b6:
+  ret v21
+b7:
+  ret v23
+s0: tests/programs/bt_method_chain.rb:2 Integer#/ < tests/programs/bt_method_chain.rb:2 Object#bt_quotient
+}
+fn bt_caller {
+b0(v0: Tagged):
+  site.set s0
+  v1 = call f1(v0)
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v6, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v1
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v1, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+s0: tests/programs/bt_method_chain.rb:6 Object#bt_caller
+}

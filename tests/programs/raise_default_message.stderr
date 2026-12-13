@@ -1,0 +1,4 @@
+tests/programs/raise_default_message.rb:1:in '<main>': ArgumentError (ArgumentError)
+
+raise ArgumentError
+      ^^^^^^^^^^^^^

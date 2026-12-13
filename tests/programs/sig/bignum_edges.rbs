@@ -1,0 +1,3 @@
+class Object
+  def show_folded: () -> void
+end

@@ -1,0 +1,5 @@
+tests/diagnostics/array_min_max_types.rb:13:4: error: `max` of an Array literal takes Integer, Float or String elements yet, not Integer?
+tests/diagnostics/array_min_max_types.rb:14:4: error: `min` of an Array literal takes Integer, Float or String elements yet, not nil
+tests/diagnostics/array_min_max_types.rb:15:3: error: `max` of an Array literal cannot mix String with numbers
+tests/diagnostics/array_min_max_types.rb:16:4: error: `max` of an Array literal takes Integer, Float or String elements yet, not Weight
+tests/diagnostics/array_min_max_types.rb:17:3: error: `max` for Array[Integer] does not take a block

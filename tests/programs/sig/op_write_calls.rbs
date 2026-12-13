@@ -1,0 +1,26 @@
+class Gauge
+  @n: Integer
+
+  def initialize: () -> void
+  def +: (Integer x, ?Integer y) -> Gauge
+  def level: () -> Integer
+end
+
+class Ping
+  def +: (Integer x) -> (Ping | Pong)
+  def name: () -> String
+end
+
+class Pong
+  def +: (Integer x) -> (Ping | Pong)
+  def name: () -> String
+end
+
+class Dial
+  @gauges: Array[Gauge]
+  @picks: Array[Ping | Pong]
+
+  def initialize: () -> void
+  def read: () -> String
+  def turn: () -> String
+end

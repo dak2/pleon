@@ -1,0 +1,3 @@
+class Object
+  def so_deep: (Integer n) -> Integer
+end

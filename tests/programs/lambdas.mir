@@ -1,0 +1,725 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 8
+  v2 = const class [0]
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const 24
+  v5 = const 8
+  v6 = const class [0]
+  v7 = call.runtime alloc(v4, v5, v6)
+  v8 = const 7
+  v9 = retag v8 fixnum
+  site.set s0
+  v10 = call f4(v9)
+  v11 = const 9
+  v12 = retag v11 fixnum
+  v13 = closure.get v10, 16
+  site.set s1
+  v14 = call.indirect v13(v10, v12)
+  call.runtime puts_int_tagged(v14)
+  v15 = const 3
+  v16 = retag v15 fixnum
+  site.set s2
+  v17 = call f5(v10, v16)
+  call.runtime puts_int_tagged(v17)
+  v18 = const 24
+  v19 = const 7
+  v20 = const class []
+  v21 = call.runtime alloc(v18, v19, v20)
+  v22 = const f8
+  closure.set v21, 16, v22
+  v23 = const 11
+  v24 = retag v23 fixnum
+  v25 = closure.get v21, 16
+  site.set s3
+  v26 = call.indirect v25(v21, v24)
+  call.runtime puts_int_tagged(v26)
+  v27 = const 13
+  v28 = retag v27 fixnum
+  v29 = closure.get v21, 16
+  site.set s4
+  v30 = call.indirect v29(v21, v28)
+  call.runtime puts_int_tagged(v30)
+  v31 = const 1
+  v32 = retag v31 fixnum
+  ivar.set v3, 16, v32
+  v33 = const 32
+  v34 = const 7
+  v35 = const class [1]
+  v36 = call.runtime alloc(v33, v34, v35)
+  v37 = const f9
+  closure.set v36, 16, v37
+  closure.set v36, 24, v3
+  v38 = const 11
+  v39 = retag v38 fixnum
+  v40 = closure.get v36, 16
+  site.set s5
+  v41 = call.indirect v40(v36, v39)
+  v42 = const 15
+  v43 = retag v42 fixnum
+  v44 = closure.get v36, 16
+  site.set s6
+  v45 = call.indirect v44(v36, v43)
+  v46 = ivar.get v3, 16
+  call.runtime puts_int_tagged(v46)
+  v47 = const 21
+  v48 = retag v47 fixnum
+  ivar.set v7, 16, v48
+  v49 = const 32
+  v50 = const 7
+  v51 = const class [1]
+  v52 = call.runtime alloc(v49, v50, v51)
+  v53 = const f10
+  closure.set v52, 16, v53
+  closure.set v52, 24, v7
+  v54 = const 41
+  v55 = retag v54 fixnum
+  ivar.set v7, 16, v55
+  v56 = closure.get v52, 16
+  site.set s7
+  v57 = call.indirect v56(v52)
+  call.runtime puts_int_tagged(v57)
+  v58 = const 0
+  v59 = const 4
+  v60 = call.runtime array_new(v58, v59)
+  v61 = const 3
+  v62 = retag v61 fixnum
+  v63 = const 5
+  v64 = retag v63 fixnum
+  v65 = const 7
+  v66 = retag v65 fixnum
+  v67 = const 3
+  v68 = const 5
+  v69 = call.runtime array_new(v67, v68)
+  array.init v69, 0, v62
+  array.init v69, 1, v64
+  array.init v69, 2, v66
+  v70 = const 0
+  jump b1(v70)
+b1(v71: I64):
+  v72 = array.len v69
+  v73 = icmp.slt v71, v72
+  br v73, b2, b3
+b2:
+  v74 = array.get v69, v71 fixnum present
+  v75 = is.hole v74
+  jump b5
+b3:
+  v88 = const 0
+  jump b6(v88)
+b4:
+  v76 = const s8
+  call.runtime hole_error(v71, v76)
+  unreachable
+b5:
+  v77 = const 24
+  v78 = const 8
+  v79 = const class [0]
+  v80 = call.runtime alloc(v77, v78, v79)
+  ivar.set v80, 16, v74
+  v81 = const 32
+  v82 = const 7
+  v83 = const class [1]
+  v84 = call.runtime alloc(v81, v82, v83)
+  v85 = const f11
+  closure.set v84, 16, v85
+  closure.set v84, 24, v80
+  array.push v60, v84
+  v86 = const 1
+  v87 = iadd.nsw v71, v86 nuw
+  jump b1(v87)
+b6(v89: I64):
+  v90 = array.len v60
+  v91 = icmp.slt v89, v90
+  br v91, b7, b8
+b7:
+  v92 = array.get v60, v89
+  v93 = is.hole v92
+  br v93, b9, b10
+b8:
+  v99 = const 24
+  v100 = const 84
+  v101 = const class [0]
+  v102 = call.runtime alloc(v99, v100, v101)
+  site.set s11
+  call f1(v102)
+  site.set s12
+  v103 = call f2(v102)
+  v104 = closure.get v103, 16
+  site.set s13
+  v105 = call.indirect v104(v103)
+  v106 = closure.get v103, 16
+  site.set s14
+  v107 = call.indirect v106(v103)
+  site.set s15
+  v108 = call f3(v102)
+  call.runtime puts_int_tagged(v108)
+  v109 = const 24
+  v110 = const 7
+  v111 = const class []
+  v112 = call.runtime alloc(v109, v110, v111)
+  v113 = const f12
+  closure.set v112, 16, v113
+  v114 = closure.get v112, 16
+  site.set s16
+  call.indirect v114(v112)
+  v115 = const 24
+  v116 = const 7
+  v117 = const class []
+  v118 = call.runtime alloc(v115, v116, v117)
+  v119 = const f14
+  closure.set v118, 16, v119
+  v120 = const 3
+  v121 = retag v120 fixnum
+  v122 = closure.get v118, 16
+  site.set s17
+  v123 = call.indirect v122(v118, v121)
+  v124 = const 5
+  v125 = retag v124 fixnum
+  v126 = closure.get v123, 16
+  v127 = call.indirect v126(v123, v125)
+  call.runtime puts_int_tagged(v127)
+  v128 = const 24
+  v129 = const 7
+  v130 = const class []
+  v131 = call.runtime alloc(v128, v129, v130)
+  v132 = const f15
+  closure.set v131, 16, v132
+  v133 = const -9
+  v134 = retag v133 fixnum
+  v135 = closure.get v131, 16
+  site.set s18
+  v136 = call.indirect v135(v131, v134)
+  call.runtime puts_int_tagged(v136)
+  v137 = const 11
+  v138 = retag v137 fixnum
+  v139 = closure.get v131, 16
+  site.set s19
+  v140 = call.indirect v139(v131, v138)
+  call.runtime puts_int_tagged(v140)
+  v141 = const 0
+  v142 = const 4
+  v143 = call.runtime array_new(v141, v142)
+  v144 = const 7
+  v145 = retag v144 fixnum
+  v146 = const 1
+  v147 = retag v146 fixnum
+  jump b11(v147)
+b9:
+  v94 = const s9
+  call.runtime hole_error(v89, v94)
+  unreachable
+b10:
+  v95 = closure.get v92, 16
+  site.set s10
+  v96 = call.indirect v95(v92)
+  call.runtime puts_int_tagged(v96)
+  v97 = const 1
+  v98 = iadd.nsw v89, v97 nuw
+  jump b6(v98)
+b11(v148: Tagged):
+  v149 = const 1
+  v150 = retag v148
+  v151 = iand v150, v149
+  v152 = retag v145
+  v153 = iand v152, v151
+  v154 = const 0
+  v155 = icmp.ne v153, v154
+  jump b12
+b12:
+  v157 = retag v148
+  v158 = retag v145
+  v159 = icmp.slt v157, v158
+  jump b25
+b13:
+  v160 = call.runtime int_cmp(v148, v145)
+  v161 = const 0
+  v162 = icmp.slt v160, v161
+  jump b26
+b14:
+  unreachable
+b15:
+  v163 = const 24
+  v164 = const 8
+  v165 = const class [0]
+  v166 = call.runtime alloc(v163, v164, v165)
+  v167 = const "n"
+  v169 = call.runtime int_to_s_tagged(v148)
+  v170 = call.runtime str_concat(v167, v169)
+  ivar.set v166, 16, v170
+  v171 = const 32
+  v172 = const 7
+  v173 = const class [1]
+  v174 = call.runtime alloc(v171, v172, v173)
+  v175 = const f16
+  closure.set v174, 16, v175
+  closure.set v174, 24, v166
+  array.push v143, v174
+  v176 = const 3
+  v177 = retag v176 fixnum
+  v178 = const 1
+  v179 = retag v148
+  v180 = iand v179, v178
+  v181 = retag v177
+  v182 = iand v181, v180
+  v183 = const 0
+  v184 = icmp.ne v182, v183
+  jump b17
+b16:
+  v200 = const 0
+  jump b20(v200)
+b17:
+  v187 = retag v148
+  v188 = retag v177
+  v189 = const 1
+  v190 = ixor v188, v189
+  v191 = iadd.nsw v187, v190 nuw
+  v192 = retag v191 fixnum
+  v193 = const true
+  jump b27
+b18:
+  v194 = call.runtime int_add(v148, v177)
+  v195 = const 1
+  v196 = retag v194
+  v197 = iand v196, v195
+  v198 = const 0
+  v199 = icmp.ne v197, v198
+  jump b28
+b19:
+  unreachable
+b20(v201: I64):
+  v202 = array.len v143
+  v203 = icmp.slt v201, v202
+  br v203, b21, b22
+b21:
+  v204 = array.get v143, v201
+  v205 = is.hole v204
+  br v205, b23, b24
+b22:
+  ret
+b23:
+  v206 = const s20
+  call.runtime hole_error(v201, v206)
+  unreachable
+b24:
+  v207 = closure.get v204, 16
+  site.set s21
+  v208 = call.indirect v207(v204)
+  call.runtime puts_str(v208)
+  v209 = const 1
+  v210 = iadd.nsw v201, v209 nuw
+  jump b20(v210)
+b25:
+  br v159, b15, b16
+b26:
+  br v162, b15, b16
+b27:
+  jump b11(v192)
+b28:
+  jump b11(v194)
+s0: tests/programs/lambdas.rb:23 <main>
+s1: tests/programs/lambdas.rb:24 <main>
+s2: tests/programs/lambdas.rb:25 <main>
+s3: tests/programs/lambdas.rb:27 <main>
+s4: tests/programs/lambdas.rb:28 <main>
+s5: tests/programs/lambdas.rb:32 <main>
+s6: tests/programs/lambdas.rb:33 <main>
+s7: tests/programs/lambdas.rb:39 <main>
+s8: tests/programs/lambdas.rb:42 Array#each < tests/programs/lambdas.rb:42 <main>
+s9: tests/programs/lambdas.rb:43 Array#each < tests/programs/lambdas.rb:43 <main>
+s10: tests/programs/lambdas.rb:43 block in <main> < tests/programs/lambdas.rb:43 Array#each < tests/programs/lambdas.rb:43 <main>
+s11: tests/programs/lambdas.rb:45 <main>
+s12: tests/programs/lambdas.rb:46 <main>
+s13: tests/programs/lambdas.rb:47 <main>
+s14: tests/programs/lambdas.rb:48 <main>
+s15: tests/programs/lambdas.rb:49 <main>
+s16: tests/programs/lambdas.rb:52 <main>
+s17: tests/programs/lambdas.rb:55 <main>
+s18: tests/programs/lambdas.rb:58 <main>
+s19: tests/programs/lambdas.rb:59 <main>
+s20: tests/programs/lambdas.rb:66 Array#each < tests/programs/lambdas.rb:66 <main>
+s21: tests/programs/lambdas.rb:66 block in <main> < tests/programs/lambdas.rb:66 Array#each < tests/programs/lambdas.rb:66 <main>
+}
+fn Tally#initialize {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  ivar.set v0, 16, v2
+  ret
+}
+fn Tally#incrementer {
+b0(v0: Ptr):
+  v1 = const 32
+  v2 = const 7
+  v3 = const class [1]
+  v4 = call.runtime alloc(v1, v2, v3)
+  v5 = const f6
+  closure.set v4, 16, v5
+  closure.set v4, 24, v0
+  ret v4
+}
+fn Tally#count {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn make_adder {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v0
+  v5 = const 32
+  v6 = const 7
+  v7 = const class [1]
+  v8 = call.runtime alloc(v5, v6, v7)
+  v9 = const f7
+  closure.set v8, 16, v9
+  closure.set v8, 24, v4
+  ret v8
+}
+fn apply_twice {
+b0(v0: Ptr, v1: Tagged):
+  v2 = closure.get v0, 16
+  site.set s0
+  v3 = call.indirect v2(v0, v1)
+  v4 = closure.get v0, 16
+  v5 = call.indirect v4(v0, v3)
+  ret v5
+s0: tests/programs/lambdas.rb:20 Object#apply_twice
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v7, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b1, b2
+b1:
+  v14 = retag v2
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = iadd.ovf v14, v17 else b2
+  v19 = retag v18 fixnum
+  v20 = const true
+  jump b3(v19, v20)
+b2:
+  v21 = call.runtime int_add(v2, v4)
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b3(v21, v26)
+b3(v12: Tagged, v13: I8):
+  ivar.set v1, 16, v12
+  ret v12
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr, v2: Tagged):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = const 1
+  v5 = retag v2
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v2
+  v14 = retag v3
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v2, v3)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn _PLEONlambda2$main {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v1
+  v4 = iand v3, v2
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = const 0
+  v8 = icmp.ne v6, v7
+  br v8, b1, b2
+b1:
+  v11 = retag v1
+  v12 = retag v1
+  v13 = const 1
+  v14 = ixor v12, v13
+  v15 = isar v11, v13
+  v16 = imul.ovf v15, v14 else b2
+  v17 = ior v16, v13
+  v18 = retag v17 fixnum
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_mul(v1, v1)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn _PLEONlambda3$main {
+b0(v0: Ptr, v2: Tagged):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = const 1
+  v5 = retag v3
+  v6 = iand v5, v4
+  v7 = retag v2
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v3
+  v14 = retag v2
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b3(v18, v19)
+b2:
+  v20 = call.runtime int_add(v3, v2)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b3(v20, v25)
+b3(v11: Tagged, v12: I8):
+  ivar.set v1, 16, v11
+  ret v11
+}
+fn _PLEONlambda4$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  ret v2
+}
+fn _PLEONlambda5$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  v3 = const 21
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v7, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b1, b2
+b1:
+  v14 = retag v2
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = isar v14, v16
+  v19 = imul.ovf v18, v17 else b2
+  v20 = ior v19, v16
+  v21 = retag v20 fixnum
+  v22 = const true
+  jump b4
+b2:
+  v23 = call.runtime int_mul(v2, v4)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v21
+b5:
+  ret v23
+}
+fn _PLEONlambda6$main {
+b0(v0: Ptr):
+  v1 = const "hi"
+  call.runtime puts_str(v1)
+  ret
+}
+fn _PLEONlambda7$main {
+b0(v0: Ptr, v2: Tagged):
+  v1 = closure.get v0, 24
+  v3 = ivar.get v1, 16
+  v4 = const 1
+  v5 = retag v3
+  v6 = iand v5, v4
+  v7 = retag v2
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v13 = retag v3
+  v14 = retag v2
+  v15 = const 1
+  v16 = ixor v14, v15
+  v17 = iadd.ovf v13, v16 else b2
+  v18 = retag v17
+  v19 = const true
+  jump b4
+b2:
+  v20 = call.runtime int_add(v3, v2)
+  v21 = const 1
+  v22 = retag v20
+  v23 = iand v22, v21
+  v24 = const 0
+  v25 = icmp.ne v23, v24
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v18
+b5:
+  ret v20
+}
+fn _PLEONlambda8$main {
+b0(v0: Ptr, v5: Tagged):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v5
+  v6 = const 32
+  v7 = const 7
+  v8 = const class [1]
+  v9 = call.runtime alloc(v6, v7, v8)
+  v10 = const f13
+  closure.set v9, 16, v10
+  closure.set v9, 24, v4
+  ret v9
+}
+fn _PLEONlambda9$main {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.slt v12, v13
+  jump b11
+b2:
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.slt v15, v16
+  jump b12
+b3:
+  unreachable
+b4:
+  unreachable
+b5:
+  unreachable
+b6:
+  unreachable
+b7:
+  v20 = const 5
+  v21 = retag v20 fixnum
+  v22 = const 1
+  v23 = retag v1
+  v24 = iand v23, v22
+  v25 = retag v21
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  br v28, b8, b9
+b8:
+  v31 = retag v1
+  v32 = retag v21
+  v33 = const 1
+  v34 = ixor v32, v33
+  v35 = isar v31, v33
+  v36 = imul.ovf v35, v34 else b9
+  v37 = ior v36, v33
+  v38 = retag v37 fixnum
+  v39 = const true
+  jump b13
+b9:
+  v40 = call.runtime int_mul(v1, v21)
+  v41 = const 1
+  v42 = retag v40
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b14
+b10:
+  unreachable
+b11:
+  br v14, b15, b17
+b12:
+  br v17, b16, b18
+b13:
+  ret v38
+b14:
+  ret v40
+b15:
+  v46 = const 1
+  v47 = retag v46
+  ret v47
+b16:
+  v48 = const 1
+  v49 = retag v48
+  ret v49
+b17:
+  jump b7
+b18:
+  jump b7
+}
+fn _PLEONlambda10$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  ret v2
+}

@@ -1,0 +1,2 @@
+tests/programs/elem_read_missing.rb:3:in 'Array#[]': index 5 outside of array bounds: -2...2 (IndexError)
+	from tests/programs/elem_read_missing.rb:3:in '<main>'

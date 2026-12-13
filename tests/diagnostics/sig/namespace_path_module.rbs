@@ -1,0 +1,4 @@
+module NsPm
+  module Mem
+  end
+end

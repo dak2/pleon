@@ -1,0 +1,1 @@
+tests/diagnostics/require/cycle.rb:1:1: error: `../require_cycle` is still loading; circular requires are not supported

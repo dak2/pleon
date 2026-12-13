@@ -1,0 +1,5 @@
+class Object
+  def sci_cell: (Array[Integer] cells, Integer w, Integer h, Integer x, Integer y) -> Integer
+  def sci_neighbors: (Array[Integer] cells, Integer w, Integer h, Integer x, Integer y) -> Integer
+  def sci_step: (Array[Integer] cells, Integer w, Integer h) -> Integer
+end

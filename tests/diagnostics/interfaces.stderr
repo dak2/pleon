@@ -1,0 +1,2 @@
+tests/diagnostics/interfaces.rb:10:13: error: undefined method `author` for _Named
+tests/diagnostics/interfaces.rb:14:17: error: type mismatch: `show_title` expects _Named, got Statue

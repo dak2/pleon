@@ -1,0 +1,12 @@
+class Object
+  def tr_tarai: (Integer x, Integer y, Integer z) -> Integer
+  def tr_swap: (Integer a, Integer b, Integer n) -> Integer
+  def tr_two: (Integer a, Integer b) -> Integer
+  def tr_header: (Integer n, Integer acc) -> Integer
+  def tr_header_sites: (Integer n, Integer acc) -> Integer
+  def tr_grow: (Integer n, Integer acc) -> Integer
+  def tr_edge: (Integer a, Integer b) -> Integer
+  def tr_raise: (Integer n, Integer m) -> Integer
+  def tr_rescue: (Integer n, Integer m) -> Integer
+  def tr_wide: (Integer n, Integer acc) -> Integer
+end

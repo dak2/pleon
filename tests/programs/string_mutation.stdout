@@ -1,0 +1,29 @@
+ababab
+6
+false
+lit!
+lit
+xyz
+hi!
+hi!hi!
+false
+false
+true
+false
+false
+true
+q
+qr
+a!
+ab
+1
+true
+1
+key2
+can't modify frozen String: "frozen"
+FrozenError
+-1 out of char range
+invalid codepoint 0xD800 in UTF-8
+false
+false
+bad!

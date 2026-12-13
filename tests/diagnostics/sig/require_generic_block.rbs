@@ -1,0 +1,3 @@
+class Object
+  def gextern_each: [E] (Array[E] items) { (E) -> void } -> void
+end

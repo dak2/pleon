@@ -1,0 +1,8 @@
+class StoreCheck
+  @step: Integer
+  @total: Integer
+  def initialize: (Integer s) -> void
+  def f: (Integer k) -> Integer
+  def init: (Integer k) -> Integer
+  def g: (Integer k) -> Integer
+end

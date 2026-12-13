@@ -1,0 +1,3 @@
+class Object
+  def paren_arm: (Integer | String node, Hash[String, Integer] env) -> Integer
+end

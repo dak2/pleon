@@ -1,0 +1,5 @@
+class OpMismatch
+  @n: Integer
+  attr_accessor n: Integer
+  def initialize: () -> void
+end

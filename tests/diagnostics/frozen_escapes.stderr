@@ -1,0 +1,10 @@
+tests/diagnostics/frozen_escapes.rb:18:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_escapes.rb:20:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_escapes.rb:22:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_escapes.rb:23:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_escapes.rb:24:5: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_escapes.rb:25:17: error: a frozen constant's value, and any Array or Hash inside it, can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_escapes.rb:26:10: error: a frozen constant's value, and any Array or Hash inside it, can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_escapes.rb:27:23: error: `<<` may change a frozen constant's value
+tests/diagnostics/frozen_escapes.rb:28:28: error: a frozen constant's value, and any Array or Hash inside it, can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_escapes.rb:29:22: error: a frozen constant's value, and any Array or Hash inside it, can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`

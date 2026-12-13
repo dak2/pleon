@@ -1,0 +1,5 @@
+class Object
+  def hsl_square: (Integer i) -> Integer
+  def hsl_fill: (Integer n) -> Integer
+  def hsl_freeze_midway: (Integer n) -> Integer
+end

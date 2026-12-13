@@ -1,0 +1,13 @@
+class Object
+  def fa_grow: (Integer n) -> Array[Integer]
+  def fa_mixed: (Integer n) -> Integer
+  def fa_push: (Integer n) -> Integer
+  def fa_const: (Integer n) -> Integer
+  def fa_take: (Array[Integer] a) -> Integer
+  def fa_passed: (Integer n) -> Integer
+  def fa_aliased: (Integer n) -> Integer
+  def fa_closure: (Integer n) -> Integer
+  def fa_padded: (Integer n) -> Integer
+  def fa_nilable: (Integer n) -> Integer
+  def fa_returned: (Integer n) -> [Array[Integer], Integer]
+end

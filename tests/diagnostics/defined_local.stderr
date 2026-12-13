@@ -1,0 +1,1 @@
+tests/diagnostics/defined_local.rb:2:3: error: `defined?` of anything but a constant is not supported yet

@@ -1,0 +1,5 @@
+tests/diagnostics/or_value.rb:1:5: error: the left of `||` must be bool, or nilable and not bool, got Integer
+tests/diagnostics/or_value.rb:3:5: error: the left of `||` must be bool, or nilable and not bool, got bool?
+tests/diagnostics/or_value.rb:4:13: error: type mismatch: `Integer` expects Integer, got Float
+tests/diagnostics/or_value.rb:6:5: error: cannot `Integer` Integer | Symbol yet
+tests/diagnostics/or_value.rb:7:5: error: the left of `||` must be bool, or nilable and not bool, got nil

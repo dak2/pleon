@@ -1,0 +1,190 @@
+fn main {
+b0:
+  v0 = const -1.0
+  v1 = const 0.0
+  v2 = fcmp.olt v0, v1
+  br v2, b1, b3
+b1:
+  v3 = const 6
+  v4 = const "Numerical argument is out of domain - sqrt"
+  v5 = const s0
+  call.runtime raise_kind(v3, v4, v5)
+  jump b4
+b2:
+  unreachable
+b3:
+  v6 = const 0.0
+  v7 = fadd v0, v6
+  v8 = fsqrt v7
+  call.runtime puts_f64(v8)
+  jump b9
+b4:
+  v9 = exc.class
+  v10 = const 162
+  v11 = const 1
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b5, b6
+b5:
+  v14 = call.runtime exc_take()
+  jump b8
+b6:
+  jump b7
+b7:
+  ret
+b8:
+  v15 = const "dom "
+  v16 = call.runtime exc_message(v14)
+  v17 = const 4
+  v18 = call.runtime strbuf_new(v17)
+  call.runtime strbuf_push_str(v18, v15)
+  call.runtime strbuf_push_str(v18, v16)
+  v19 = call.runtime strbuf_finish(v18)
+  call.runtime puts_str(v19)
+  jump b9
+b9:
+  v20 = const -7
+  v21 = retag v20 fixnum
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b10
+b10:
+  v28 = unbox.int v21
+  v29 = itof v28
+  jump b12(v29)
+b11:
+  v30 = call.runtime int_to_f(v21)
+  jump b12(v30)
+b12(v27: F64):
+  v31 = const 0.0
+  v32 = fcmp.olt v27, v31
+  br v32, b13, b15
+b13:
+  v33 = const 6
+  v34 = const "Numerical argument is out of domain - sqrt"
+  v35 = const s1
+  call.runtime raise_kind(v33, v34, v35)
+  jump b16
+b14:
+  unreachable
+b15:
+  v36 = const 0.0
+  v37 = fadd v27, v36
+  v38 = fsqrt v37
+  jump b23
+b16:
+  v39 = exc.class
+  v40 = const 146
+  v41 = const 42
+  v42 = isub.wrap v39, v40
+  v43 = icmp.ult v42, v41
+  br v43, b17, b18
+b17:
+  v44 = call.runtime exc_take()
+  jump b19
+b18:
+  jump b7
+b19:
+  v45 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v44)
+  site.set s2
+  v46 = call.vtable [12](v44)
+  v47 = exc.pending
+  br v47, b20, b21
+b20:
+  jump b22
+b21:
+  call.runtime puts_str(v46)
+  call.runtime errinfo_set(v45)
+  jump b23
+b22:
+  call.runtime errinfo_set(v45)
+  jump b7
+b23:
+  v48 = const 9.0
+  site.set s3
+  v49 = call f1(v48)
+  v50 = exc.pending
+  br v50, b24, b25
+b24:
+  jump b7
+b25:
+  call.runtime puts_f64(v49)
+  v51 = const -9.0
+  site.set s4
+  v52 = call f1(v51)
+  v53 = exc.pending
+  br v53, b26, b27
+b26:
+  jump b7
+b27:
+  call.runtime puts_f64(v52)
+  v54 = const -1.0
+  v55 = const 0.0
+  v56 = fcmp.olt v54, v55
+  br v56, b28, b30
+b28:
+  v57 = const 6
+  v58 = const "Numerical argument is out of domain - sqrt"
+  v59 = const s5
+  call.runtime raise_kind(v57, v58, v59)
+  jump b7
+b29:
+  unreachable
+b30:
+  v60 = const 0.0
+  v61 = fadd v54, v60
+  v62 = fsqrt v61
+  call.runtime puts_f64(v62)
+  ret
+s0: tests/programs/rescue_math_domain.rb:2 Math.sqrt < tests/programs/rescue_math_domain.rb:2 <main>
+s1: tests/programs/rescue_math_domain.rb:8 Math.sqrt < tests/programs/rescue_math_domain.rb:8 <main>
+s2: tests/programs/rescue_math_domain.rb:10 <main>
+s3: tests/programs/rescue_math_domain.rb:19 <main>
+s4: tests/programs/rescue_math_domain.rb:20 <main>
+s5: tests/programs/rescue_math_domain.rb:21 Math.sqrt < tests/programs/rescue_math_domain.rb:21 <main>
+}
+fn rx_root {
+b0(v0: F64):
+  v1 = const 0.0
+  v2 = fcmp.olt v0, v1
+  br v2, b1, b3
+b1:
+  v3 = const 6
+  v4 = const "Numerical argument is out of domain - sqrt"
+  v5 = const s0
+  call.runtime raise_kind(v3, v4, v5)
+  jump b4
+b2:
+  unreachable
+b3:
+  v6 = const 0.0
+  v7 = fadd v0, v6
+  v8 = fsqrt v7
+  jump b9(v8)
+b4:
+  v9 = exc.class
+  v10 = const 162
+  v11 = const 1
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b5, b6
+b5:
+  exc.clear
+  jump b8
+b6:
+  jump b7
+b7:
+  v14 = const 0.0
+  ret v14
+b8:
+  v15 = const -1.0
+  jump b9(v15)
+b9(v16: F64):
+  ret v16
+s0: tests/programs/rescue_math_domain.rb:14 Math.sqrt < tests/programs/rescue_math_domain.rb:14 Object#rx_root
+}
+extern fn Exception#message(Ptr) -> Ptr

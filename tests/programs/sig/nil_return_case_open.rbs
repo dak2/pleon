@@ -1,0 +1,4 @@
+class Object
+  def open_lookup: (Integer | String node, Hash[String, Integer] env) -> Integer
+  def in_lookup: (Integer | String node, Hash[String, Integer] env) -> Integer
+end

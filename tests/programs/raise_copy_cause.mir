@@ -1,0 +1,105 @@
+fn main {
+b0:
+  v0 = const "first"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 160
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v8 = exc.class
+  v9 = const 146
+  v10 = const 42
+  v11 = isub.wrap v8, v9
+  v12 = icmp.ult v11, v10
+  br v12, b4, b5
+b4:
+  v13 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v14 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v13)
+  v15 = const "second"
+  v16 = call.runtime str_lit(v15)
+  v17 = call.runtime exc_with_message(v13, v16)
+  v18 = const s1
+  call.runtime raise_object(v17, v18)
+  jump b10
+b8:
+  unreachable
+b9:
+  unreachable
+b10:
+  v19 = exc.class
+  v20 = const 146
+  v21 = const 42
+  v22 = isub.wrap v19, v20
+  v23 = icmp.ult v22, v21
+  br v23, b11, b12
+b11:
+  v24 = call.runtime exc_take()
+  jump b13
+b12:
+  jump b23(v13)
+b13:
+  v25 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v24)
+  site.set s2
+  v26 = call.vtable [12](v24)
+  v27 = exc.pending
+  br v27, b14, b15
+b14:
+  jump b21
+b15:
+  call.runtime puts_str(v26)
+  v28 = ivar.get v24, 32
+  v29 = truthy v28
+  br v29, b16, b17
+b16:
+  site.set s3
+  v30 = call.vtable [12](v28)
+  v31 = exc.pending
+  br v31, b18, b19
+b17:
+  jump b20
+b18:
+  jump b21
+b19:
+  call.runtime puts_str(v30)
+  jump b20
+b20:
+  v32 = ivar.get v13, 32
+  v33 = isnil v32
+  call.runtime puts_bool(v33)
+  call.runtime errinfo_set(v25)
+  jump b22
+b21:
+  call.runtime errinfo_set(v25)
+  jump b23(v24)
+b22:
+  call.runtime errinfo_set(v14)
+  jump b24
+b23(v34: Ptr):
+  call.runtime errinfo_set(v14)
+  jump b6
+b24:
+  ret
+s0: tests/programs/raise_copy_cause.rb:2 <main> (highlighted)
+s1: tests/programs/raise_copy_cause.rb:5 <main>
+s2: tests/programs/raise_copy_cause.rb:7 <main>
+s3: tests/programs/raise_copy_cause.rb:9 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

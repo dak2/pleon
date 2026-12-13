@@ -1,0 +1,2702 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 263424
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v5 fixnum
+  v7 = retag v4
+  v8 = call.runtime hash_insert(v2, v7)
+  v9 = hash.entry v2, v8
+  entry.setvalue v9, v6
+  v10 = const 11
+  v11 = retag v10 fixnum
+  site.set s0
+  v12 = call f3(v2, v11)
+  v13 = exc.pending
+  br v13, b1, b2
+b1:
+  jump b3
+b2:
+  call.runtime puts_int_tagged(v12)
+  v14 = const 1
+  v15 = const 263424
+  v16 = call.runtime hash_new(v14, v15)
+  v17 = const 1
+  v18 = retag v17 fixnum
+  v19 = const 1
+  v20 = retag v19 fixnum
+  v21 = retag v18
+  v22 = call.runtime hash_insert(v16, v21)
+  v23 = hash.entry v16, v22
+  entry.setvalue v23, v20
+  call.runtime str_freeze(v16)
+  v24 = const 1
+  v25 = retag v24 fixnum
+  site.set s1
+  v26 = call f3(v16, v25)
+  v27 = exc.pending
+  br v27, b4, b5
+b3:
+  ret
+b4:
+  jump b3
+b5:
+  call.runtime puts_int_tagged(v26)
+  v28 = const 1
+  v29 = const 263424
+  v30 = call.runtime hash_new(v28, v29)
+  v31 = const 15
+  v32 = retag v31 fixnum
+  v33 = const 15
+  v34 = retag v33 fixnum
+  v35 = retag v32
+  v36 = call.runtime hash_insert(v30, v35)
+  v37 = hash.entry v30, v36
+  entry.setvalue v37, v34
+  call.runtime str_freeze(v30)
+  v38 = const 7
+  v39 = retag v38 fixnum
+  site.set s2
+  v40 = call f3(v30, v39)
+  v41 = exc.pending
+  br v41, b6, b7
+b6:
+  jump b8
+b7:
+  jump b12
+b8:
+  v42 = exc.class
+  v43 = const 178
+  v44 = const 1
+  v45 = isub.wrap v42, v43
+  v46 = icmp.ult v45, v44
+  br v46, b9, b10
+b9:
+  v47 = call.runtime exc_take()
+  jump b11
+b10:
+  jump b3
+b11:
+  v48 = call.runtime exc_message(v47)
+  call.runtime puts_str(v48)
+  jump b12
+b12:
+  v49 = const 1
+  v50 = const 263424
+  v51 = call.runtime hash_new(v49, v50)
+  v52 = const 17
+  v53 = retag v52 fixnum
+  v54 = const 17
+  v55 = retag v54 fixnum
+  v56 = retag v53
+  v57 = call.runtime hash_insert(v51, v56)
+  v58 = hash.entry v51, v57
+  entry.setvalue v58, v55
+  call.runtime str_freeze(v51)
+  v59 = const 7
+  v60 = retag v59 fixnum
+  site.set s3
+  v61 = call f4(v51, v60)
+  v62 = exc.pending
+  br v62, b13, b14
+b13:
+  jump b15
+b14:
+  jump b19
+b15:
+  v63 = exc.class
+  v64 = const 178
+  v65 = const 1
+  v66 = isub.wrap v63, v64
+  v67 = icmp.ult v66, v65
+  br v67, b16, b17
+b16:
+  v68 = call.runtime exc_take()
+  jump b18
+b17:
+  jump b3
+b18:
+  v69 = call.runtime exc_message(v68)
+  call.runtime puts_str(v69)
+  jump b19
+b19:
+  v70 = const 1
+  v71 = const 263424
+  v72 = call.runtime hash_new(v70, v71)
+  v73 = const 1
+  v74 = retag v73 fixnum
+  v75 = const 1
+  v76 = retag v75 fixnum
+  v77 = retag v74
+  v78 = call.runtime hash_insert(v72, v77)
+  v79 = hash.entry v72, v78
+  entry.setvalue v79, v76
+  call.runtime str_freeze(v72)
+  v80 = const 101
+  v81 = retag v80 fixnum
+  site.set s4
+  v82 = call f5(v72, v81)
+  v83 = exc.pending
+  br v83, b20, b21
+b20:
+  jump b3
+b21:
+  call.runtime puts_int_tagged(v82)
+  v84 = const nil
+  v85 = const 7
+  v86 = retag v85 fixnum
+  site.set s5
+  v87 = call f6(v84, v86)
+  v88 = exc.pending
+  br v88, b22, b23
+b22:
+  jump b3
+b23:
+  call.runtime puts_int_tagged(v87)
+  v89 = const 1
+  v90 = const 263424
+  v91 = call.runtime hash_new(v89, v90)
+  v92 = const 1
+  v93 = retag v92 fixnum
+  v94 = const 1
+  v95 = retag v94 fixnum
+  v96 = retag v93
+  v97 = call.runtime hash_insert(v91, v96)
+  v98 = hash.entry v91, v97
+  entry.setvalue v98, v95
+  v99 = const 7
+  v100 = retag v99 fixnum
+  site.set s6
+  v101 = call f6(v91, v100)
+  v102 = exc.pending
+  br v102, b24, b25
+b24:
+  jump b3
+b25:
+  call.runtime puts_int_tagged(v101)
+  v103 = const 1
+  v104 = const 263424
+  v105 = call.runtime hash_new(v103, v104)
+  v106 = const 1
+  v107 = retag v106 fixnum
+  v108 = const 1
+  v109 = retag v108 fixnum
+  v110 = retag v107
+  v111 = call.runtime hash_insert(v105, v110)
+  v112 = hash.entry v105, v111
+  entry.setvalue v112, v109
+  call.runtime str_freeze(v105)
+  v113 = const 1
+  v114 = retag v113 fixnum
+  site.set s7
+  v115 = call f6(v105, v114)
+  v116 = exc.pending
+  br v116, b26, b27
+b26:
+  jump b3
+b27:
+  call.runtime puts_int_tagged(v115)
+  v117 = const 1
+  v118 = const 263424
+  v119 = call.runtime hash_new(v117, v118)
+  v120 = const 19
+  v121 = retag v120 fixnum
+  v122 = const 19
+  v123 = retag v122 fixnum
+  v124 = retag v121
+  v125 = call.runtime hash_insert(v119, v124)
+  v126 = hash.entry v119, v125
+  entry.setvalue v126, v123
+  call.runtime str_freeze(v119)
+  v127 = const 7
+  v128 = retag v127 fixnum
+  site.set s8
+  v129 = call f6(v119, v128)
+  v130 = exc.pending
+  br v130, b28, b29
+b28:
+  jump b30
+b29:
+  jump b34
+b30:
+  v131 = exc.class
+  v132 = const 178
+  v133 = const 1
+  v134 = isub.wrap v131, v132
+  v135 = icmp.ult v134, v133
+  br v135, b31, b32
+b31:
+  v136 = call.runtime exc_take()
+  jump b33
+b32:
+  jump b3
+b33:
+  v137 = call.runtime exc_message(v136)
+  call.runtime puts_str(v137)
+  jump b34
+b34:
+  v138 = const 2
+  v139 = const 263424
+  v140 = call.runtime hash_new(v138, v139)
+  v141 = const 1
+  v142 = retag v141 fixnum
+  v143 = const 1
+  v144 = retag v143 fixnum
+  v145 = retag v142
+  v146 = call.runtime hash_insert(v140, v145)
+  v147 = hash.entry v140, v146
+  entry.setvalue v147, v144
+  v148 = const 11
+  v149 = retag v148 fixnum
+  v150 = const 11
+  v151 = retag v150 fixnum
+  v152 = retag v149
+  v153 = call.runtime hash_insert(v140, v152)
+  v154 = hash.entry v140, v153
+  entry.setvalue v154, v151
+  v155 = const 7
+  v156 = retag v155 fixnum
+  site.set s9
+  v157 = call f7(v140, v156)
+  v158 = exc.pending
+  br v158, b35, b36
+b35:
+  jump b3
+b36:
+  call.runtime puts_int_tagged(v157)
+  v159 = const 1
+  v160 = const 263424
+  v161 = call.runtime hash_new(v159, v160)
+  v162 = const 1
+  v163 = retag v162 fixnum
+  v164 = const 1
+  v165 = retag v164 fixnum
+  v166 = retag v163
+  v167 = call.runtime hash_insert(v161, v166)
+  v168 = hash.entry v161, v167
+  entry.setvalue v168, v165
+  call.runtime str_freeze(v161)
+  v169 = const 1
+  v170 = retag v169 fixnum
+  site.set s10
+  v171 = call f7(v161, v170)
+  v172 = exc.pending
+  br v172, b37, b38
+b37:
+  jump b3
+b38:
+  call.runtime puts_int_tagged(v171)
+  v173 = const 1
+  v174 = const 263424
+  v175 = call.runtime hash_new(v173, v174)
+  v176 = const 9
+  v177 = retag v176 fixnum
+  v178 = const 9
+  v179 = retag v178 fixnum
+  v180 = retag v177
+  v181 = call.runtime hash_insert(v175, v180)
+  v182 = hash.entry v175, v181
+  entry.setvalue v182, v179
+  call.runtime str_freeze(v175)
+  v183 = const 7
+  v184 = retag v183 fixnum
+  site.set s11
+  v185 = call f7(v175, v184)
+  v186 = exc.pending
+  br v186, b39, b40
+b39:
+  jump b41
+b40:
+  jump b45
+b41:
+  v187 = exc.class
+  v188 = const 178
+  v189 = const 1
+  v190 = isub.wrap v187, v188
+  v191 = icmp.ult v190, v189
+  br v191, b42, b43
+b42:
+  v192 = call.runtime exc_take()
+  jump b44
+b43:
+  jump b3
+b44:
+  v193 = call.runtime exc_message(v192)
+  call.runtime puts_str(v193)
+  jump b45
+b45:
+  v194 = const 21
+  v195 = retag v194 fixnum
+  site.set s12
+  v196 = call f8(v195)
+  v197 = exc.pending
+  br v197, b46, b47
+b46:
+  jump b3
+b47:
+  call.runtime puts_int_tagged(v196)
+  v198 = const 21
+  v199 = retag v198 fixnum
+  site.set s13
+  v200 = call f9(v199)
+  v201 = exc.pending
+  br v201, b48, b49
+b48:
+  jump b3
+b49:
+  call.runtime puts_int_tagged(v200)
+  v202 = const 21
+  v203 = retag v202 fixnum
+  site.set s14
+  v204 = call f10(v203)
+  v205 = exc.pending
+  br v205, b50, b51
+b50:
+  jump b3
+b51:
+  call.runtime puts_int_tagged(v204)
+  v206 = const 21
+  v207 = retag v206 fixnum
+  site.set s15
+  v208 = call f11(v207)
+  v209 = exc.pending
+  br v209, b52, b53
+b52:
+  jump b3
+b53:
+  call.runtime puts_int_tagged(v208)
+  v210 = const 21
+  v211 = retag v210 fixnum
+  site.set s16
+  v212 = call f12(v211)
+  v213 = exc.pending
+  br v213, b54, b55
+b54:
+  jump b3
+b55:
+  call.runtime puts_int_tagged(v212)
+  v214 = const 21
+  v215 = retag v214 fixnum
+  site.set s17
+  v216 = call f13(v215)
+  v217 = exc.pending
+  br v217, b56, b57
+b56:
+  jump b3
+b57:
+  call.runtime puts_int_tagged(v216)
+  v218 = const 21
+  v219 = retag v218 fixnum
+  site.set s18
+  v220 = call f15(v219)
+  v221 = exc.pending
+  br v221, b58, b59
+b58:
+  jump b3
+b59:
+  call.runtime puts_int_tagged(v220)
+  v222 = const 21
+  v223 = retag v222 fixnum
+  site.set s19
+  v224 = call f16(v223)
+  v225 = exc.pending
+  br v225, b60, b61
+b60:
+  jump b3
+b61:
+  call.runtime puts_int_tagged(v224)
+  v226 = const 21
+  v227 = retag v226 fixnum
+  site.set s20
+  v228 = call f17(v227)
+  v229 = exc.pending
+  br v229, b62, b63
+b62:
+  jump b3
+b63:
+  call.runtime puts_int_tagged(v228)
+  v230 = const 1
+  v231 = const 263424
+  v232 = call.runtime hash_new(v230, v231)
+  v233 = const 1
+  v234 = retag v233 fixnum
+  v235 = const 1
+  v236 = retag v235 fixnum
+  v237 = retag v234
+  v238 = call.runtime hash_insert(v232, v237)
+  v239 = hash.entry v232, v238
+  entry.setvalue v239, v236
+  v240 = const 13
+  v241 = retag v240 fixnum
+  site.set s21
+  v242 = call f18(v232, v241)
+  v243 = exc.pending
+  br v243, b64, b65
+b64:
+  jump b3
+b65:
+  call.runtime puts_int_tagged(v242)
+  v244 = const 1
+  v245 = const 263424
+  v246 = call.runtime hash_new(v244, v245)
+  v247 = const 13
+  v248 = retag v247 fixnum
+  v249 = const 13
+  v250 = retag v249 fixnum
+  v251 = retag v248
+  v252 = call.runtime hash_insert(v246, v251)
+  v253 = hash.entry v246, v252
+  entry.setvalue v253, v250
+  call.runtime str_freeze(v246)
+  v254 = const 13
+  v255 = retag v254 fixnum
+  site.set s22
+  v256 = call f18(v246, v255)
+  v257 = exc.pending
+  br v257, b66, b67
+b66:
+  jump b68
+b67:
+  jump b72
+b68:
+  v258 = exc.class
+  v259 = const 178
+  v260 = const 1
+  v261 = isub.wrap v258, v259
+  v262 = icmp.ult v261, v260
+  br v262, b69, b70
+b69:
+  v263 = call.runtime exc_take()
+  jump b71
+b70:
+  jump b3
+b71:
+  v264 = call.runtime exc_message(v263)
+  call.runtime puts_str(v264)
+  jump b72
+b72:
+  v265 = const 17
+  v266 = retag v265 fixnum
+  site.set s23
+  v267 = call f19(v266)
+  jump b74
+b73:
+  jump b3
+b74:
+  call.runtime puts_int_tagged(v267)
+  v269 = const "word"
+  call.runtime str_freeze(v269)
+  call.runtime str_freeze(v269)
+  v270 = call.runtime str_frozen(v269)
+  call.runtime puts_bool(v270)
+  v271 = const "a"
+  v272 = const "b"
+  v273 = call.runtime str_concat(v271, v272)
+  v274 = call.runtime str_frozen(v273)
+  call.runtime puts_bool(v274)
+  call.runtime str_freeze(v273)
+  call.runtime str_freeze(v273)
+  v275 = call.runtime str_frozen(v273)
+  call.runtime puts_bool(v275)
+  ret
+s0: tests/programs/hash_frozen_loop.rb:236 <main>
+s1: tests/programs/hash_frozen_loop.rb:237 <main>
+s2: tests/programs/hash_frozen_loop.rb:239 <main>
+s3: tests/programs/hash_frozen_loop.rb:244 <main>
+s4: tests/programs/hash_frozen_loop.rb:248 <main>
+s5: tests/programs/hash_frozen_loop.rb:249 <main>
+s6: tests/programs/hash_frozen_loop.rb:250 <main>
+s7: tests/programs/hash_frozen_loop.rb:251 <main>
+s8: tests/programs/hash_frozen_loop.rb:253 <main>
+s9: tests/programs/hash_frozen_loop.rb:257 <main>
+s10: tests/programs/hash_frozen_loop.rb:258 <main>
+s11: tests/programs/hash_frozen_loop.rb:260 <main>
+s12: tests/programs/hash_frozen_loop.rb:264 <main>
+s13: tests/programs/hash_frozen_loop.rb:265 <main>
+s14: tests/programs/hash_frozen_loop.rb:266 <main>
+s15: tests/programs/hash_frozen_loop.rb:267 <main>
+s16: tests/programs/hash_frozen_loop.rb:268 <main>
+s17: tests/programs/hash_frozen_loop.rb:269 <main>
+s18: tests/programs/hash_frozen_loop.rb:270 <main>
+s19: tests/programs/hash_frozen_loop.rb:271 <main>
+s20: tests/programs/hash_frozen_loop.rb:272 <main>
+s21: tests/programs/hash_frozen_loop.rb:273 <main>
+s22: tests/programs/hash_frozen_loop.rb:275 <main>
+s23: tests/programs/hash_frozen_loop.rb:279 <main>
+}
+fn hfl_lock {
+b0(v0: Ptr):
+  call.runtime str_freeze(v0)
+  ret v0
+}
+fn hfl_once {
+b0(v0: Ptr):
+  v1 = closure.get v0, 16
+  site.set s0
+  call.indirect v1(v0)
+  v2 = exc.pending
+  br v2, b1, b2
+b1:
+  jump b3
+b2:
+  ret
+b3:
+  ret
+s0: tests/programs/hash_frozen_loop.rb:8 Object#hfl_once
+}
+fn hfl_fill {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v3)
+b1(v4: Tagged):
+  v5 = const 1
+  v6 = retag v4
+  v7 = iand v6, v5
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b2, b3
+b2:
+  v13 = retag v4
+  v14 = retag v1
+  v15 = icmp.slt v13, v14
+  v52 = const true
+  jump b4(v15, v52)
+b3:
+  v16 = call.runtime int_cmp(v4, v1)
+  v17 = const 0
+  v18 = icmp.slt v16, v17
+  v53 = const false
+  jump b4(v18, v53)
+b4(v12: I8, v51: I8):
+  br v12, b5, b6
+b5:
+  v19 = frozen v0
+  br v19, b7, b8
+b6:
+  v49 = hash.len v0
+  v50 = box.int v49 fixnum
+  ret v50
+b7:
+  v20 = const s0
+  call.runtime hash_frozen_error(v0, v20)
+  jump b9
+b8:
+  v22 = retag v4
+  v23 = call.runtime hash_insert(v0, v22)
+  v24 = hash.entry v0, v23
+  entry.setvalue v24, v4
+  v25 = const 3
+  v26 = retag v25 fixnum
+  v27 = const 1
+  v28 = retag v4
+  v29 = iand v28, v27
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v51, b11, b12
+b9:
+  v21 = const nil
+  ret v21
+b10:
+  unreachable
+b11:
+  v36 = retag v4
+  v37 = retag v26
+  v38 = const 1
+  v39 = ixor v37, v38
+  v40 = iadd.nsw v36, v39
+  v41 = retag v40
+  v42 = const true
+  jump b14
+b12:
+  v43 = call.runtime int_add(v4, v26)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b15
+b13:
+  unreachable
+b14:
+  jump b1(v41)
+b15:
+  jump b1(v43)
+s0: tests/programs/hash_frozen_loop.rb:14 Object#hfl_fill
+}
+fn hfl_print {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v3)
+b1(v4: Tagged):
+  v5 = const 1
+  v6 = retag v4
+  v7 = iand v6, v5
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b2, b3
+b2:
+  v13 = retag v4
+  v14 = retag v1
+  v15 = icmp.slt v13, v14
+  v50 = const true
+  jump b4(v15, v50)
+b3:
+  v16 = call.runtime int_cmp(v4, v1)
+  v17 = const 0
+  v18 = icmp.slt v16, v17
+  v51 = const false
+  jump b4(v18, v51)
+b4(v12: I8, v49: I8):
+  br v12, b5, b6
+b5:
+  call.runtime puts_int_tagged(v4)
+  v19 = frozen v0
+  br v19, b7, b8
+b6:
+  ret v4
+b7:
+  v20 = const s0
+  call.runtime hash_frozen_error(v0, v20)
+  jump b9
+b8:
+  v22 = retag v4
+  v23 = call.runtime hash_insert(v0, v22)
+  v24 = hash.entry v0, v23
+  entry.setvalue v24, v4
+  v25 = const 3
+  v26 = retag v25 fixnum
+  v27 = const 1
+  v28 = retag v4
+  v29 = iand v28, v27
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v49, b11, b12
+b9:
+  v21 = const nil
+  ret v21
+b10:
+  unreachable
+b11:
+  v36 = retag v4
+  v37 = retag v26
+  v38 = const 1
+  v39 = ixor v37, v38
+  v40 = iadd.nsw v36, v39
+  v41 = retag v40
+  v42 = const true
+  jump b14
+b12:
+  v43 = call.runtime int_add(v4, v26)
+  v44 = const 1
+  v45 = retag v43
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  jump b15
+b13:
+  unreachable
+b14:
+  jump b1(v41)
+b15:
+  jump b1(v43)
+s0: tests/programs/hash_frozen_loop.rb:24 Object#hfl_print
+}
+fn hfl_late {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v3)
+b1(v4: Tagged):
+  v5 = const 1
+  v6 = retag v4
+  v7 = iand v6, v5
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b2, b3
+b2:
+  v13 = retag v4
+  v14 = retag v1
+  v15 = icmp.slt v13, v14
+  v66 = const true
+  jump b4(v15, v66)
+b3:
+  v16 = call.runtime int_cmp(v4, v1)
+  v17 = const 0
+  v18 = icmp.slt v16, v17
+  v67 = const false
+  jump b4(v18, v67)
+b4(v12: I8, v65: I8):
+  br v12, b5, b6
+b5:
+  v19 = const 201
+  v20 = retag v19 fixnum
+  v21 = const 1
+  v22 = retag v4
+  v23 = iand v22, v21
+  v24 = retag v20
+  v25 = iand v24, v23
+  v26 = const 0
+  v27 = icmp.ne v25, v26
+  br v27, b7, b8
+b6:
+  ret v4
+b7:
+  v29 = retag v4
+  v30 = retag v20
+  v31 = icmp.sgt v29, v30
+  jump b20
+b8:
+  v32 = call.runtime int_cmp(v4, v20)
+  v33 = const 0
+  v34 = icmp.sgt v32, v33
+  jump b21
+b9:
+  unreachable
+b10:
+  v35 = frozen v0
+  br v35, b12, b13
+b11:
+  unreachable
+b12:
+  v36 = const s0
+  call.runtime hash_frozen_error(v0, v36)
+  jump b14
+b13:
+  v38 = retag v4
+  v39 = call.runtime hash_insert(v0, v38)
+  v40 = hash.entry v0, v39
+  entry.setvalue v40, v4
+  jump b16
+b14:
+  v37 = const nil
+  ret v37
+b15:
+  unreachable
+b16:
+  v41 = const 3
+  v42 = retag v41 fixnum
+  v43 = const 1
+  v44 = retag v4
+  v45 = iand v44, v43
+  v46 = retag v42
+  v47 = iand v46, v45
+  v48 = const 0
+  v49 = icmp.ne v47, v48
+  br v65, b17, b18
+b17:
+  v52 = retag v4
+  v53 = retag v42
+  v54 = const 1
+  v55 = ixor v53, v54
+  v56 = iadd.nsw v52, v55
+  v57 = retag v56
+  v58 = const true
+  jump b22
+b18:
+  v59 = call.runtime int_add(v4, v42)
+  v60 = const 1
+  v61 = retag v59
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  jump b23
+b19:
+  unreachable
+b20:
+  br v31, b10, b24
+b21:
+  br v34, b10, b25
+b22:
+  jump b1(v57)
+b23:
+  jump b1(v59)
+b24:
+  jump b16
+b25:
+  jump b16
+s0: tests/programs/hash_frozen_loop.rb:33 Object#hfl_late
+}
+fn hfl_maybe {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v3)
+b1(v4: Tagged):
+  v5 = const 1
+  v6 = retag v4
+  v7 = iand v6, v5
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b2, b3
+b2:
+  v13 = retag v4
+  v14 = retag v1
+  v15 = icmp.slt v13, v14
+  v51 = const true
+  jump b4(v15, v51)
+b3:
+  v16 = call.runtime int_cmp(v4, v1)
+  v17 = const 0
+  v18 = icmp.slt v16, v17
+  v52 = const false
+  jump b4(v18, v52)
+b4(v12: I8, v50: I8):
+  br v12, b5, b6
+b5:
+  v19 = truthy v0
+  br v19, b7, b8
+b6:
+  ret v4
+b7:
+  v20 = frozen v0
+  br v20, b9, b10
+b8:
+  jump b13
+b9:
+  v21 = const s0
+  call.runtime hash_frozen_error(v0, v21)
+  jump b11
+b10:
+  v23 = retag v4
+  v24 = call.runtime hash_insert(v0, v23)
+  v25 = hash.entry v0, v24
+  entry.setvalue v25, v4
+  jump b13
+b11:
+  v22 = const nil
+  ret v22
+b12:
+  unreachable
+b13:
+  v26 = const 3
+  v27 = retag v26 fixnum
+  v28 = const 1
+  v29 = retag v4
+  v30 = iand v29, v28
+  v31 = retag v27
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  br v50, b14, b15
+b14:
+  v37 = retag v4
+  v38 = retag v27
+  v39 = const 1
+  v40 = ixor v38, v39
+  v41 = iadd.nsw v37, v40
+  v42 = retag v41
+  v43 = const true
+  jump b17
+b15:
+  v44 = call.runtime int_add(v4, v27)
+  v45 = const 1
+  v46 = retag v44
+  v47 = iand v46, v45
+  v48 = const 0
+  v49 = icmp.ne v47, v48
+  jump b18
+b16:
+  unreachable
+b17:
+  jump b1(v42)
+b18:
+  jump b1(v44)
+s0: tests/programs/hash_frozen_loop.rb:42 Object#hfl_maybe
+}
+fn hfl_delete {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  jump b1(v3)
+b1(v4: Tagged):
+  v5 = const 1
+  v6 = retag v4
+  v7 = iand v6, v5
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b2, b3
+b2:
+  v13 = retag v4
+  v14 = retag v1
+  v15 = icmp.slt v13, v14
+  v57 = const true
+  jump b4(v15, v57)
+b3:
+  v16 = call.runtime int_cmp(v4, v1)
+  v17 = const 0
+  v18 = icmp.slt v16, v17
+  v58 = const false
+  jump b4(v18, v58)
+b4(v12: I8, v56: I8):
+  br v12, b5, b6
+b5:
+  v19 = frozen v0
+  br v19, b7, b8
+b6:
+  v54 = hash.len v0
+  v55 = box.int v54 fixnum
+  ret v55
+b7:
+  v20 = const s0
+  call.runtime hash_frozen_error(v0, v20)
+  jump b9
+b8:
+  v22 = retag v4
+  v23 = call.runtime hash_find(v0, v22)
+  v24 = const 0
+  v25 = icmp.sge v23, v24
+  br v25, b11, b12
+b9:
+  v21 = const nil
+  ret v21
+b10:
+  unreachable
+b11:
+  v26 = hash.entry v0, v23
+  v27 = entry.value v26
+  call.runtime hash_remove_at(v0, v23)
+  jump b13(v27)
+b12:
+  v28 = const nil
+  jump b13(v28)
+b13(v29: Tagged):
+  v30 = const 3
+  v31 = retag v30 fixnum
+  v32 = const 1
+  v33 = retag v4
+  v34 = iand v33, v32
+  v35 = retag v31
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  br v56, b14, b15
+b14:
+  v41 = retag v4
+  v42 = retag v31
+  v43 = const 1
+  v44 = ixor v42, v43
+  v45 = iadd.nsw v41, v44
+  v46 = retag v45
+  v47 = const true
+  jump b17
+b15:
+  v48 = call.runtime int_add(v4, v31)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b18
+b16:
+  unreachable
+b17:
+  jump b1(v46)
+b18:
+  jump b1(v48)
+s0: tests/programs/hash_frozen_loop.rb:51 Hash#delete < tests/programs/hash_frozen_loop.rb:51 Object#hfl_delete
+}
+fn hfl_direct {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v71 = const true
+  jump b4(v24, v71)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v72 = const false
+  jump b4(v27, v72)
+b4(v21: I8, v70: I8):
+  br v21, b5, b6
+b5:
+  v28 = frozen v3
+  br v28, b7, b8
+b6:
+  jump b21
+b7:
+  v29 = const s0
+  call.runtime hash_frozen_error(v3, v29)
+  jump b16
+b8:
+  v30 = retag v13
+  v31 = call.runtime hash_insert(v3, v30)
+  v32 = hash.entry v3, v31
+  entry.setvalue v32, v13
+  v33 = const 5
+  v34 = retag v33 fixnum
+  v35 = retag v13
+  v36 = retag v34
+  v37 = icmp.eq v35, v36
+  br v37, b10, b11
+b9:
+  unreachable
+b10:
+  call.runtime str_freeze(v3)
+  jump b12
+b11:
+  jump b12
+b12:
+  v38 = const 3
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v13
+  v42 = iand v41, v40
+  v43 = retag v39
+  v44 = iand v43, v42
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  br v70, b13, b14
+b13:
+  v49 = retag v13
+  v50 = retag v39
+  v51 = const 1
+  v52 = ixor v50, v51
+  v53 = iadd.nsw v49, v52
+  v54 = retag v53
+  v55 = const true
+  jump b22
+b14:
+  v56 = call.runtime int_add(v13, v39)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b23
+b15:
+  unreachable
+b16:
+  v62 = exc.class
+  v63 = const 178
+  v64 = const 1
+  v65 = isub.wrap v62, v63
+  v66 = icmp.ult v65, v64
+  br v66, b17, b18
+b17:
+  v67 = call.runtime exc_take()
+  jump b20
+b18:
+  jump b19
+b19:
+  v68 = const nil
+  ret v68
+b20:
+  v69 = call.runtime exc_message(v67)
+  call.runtime puts_str(v69)
+  jump b21
+b21:
+  ret v13
+b22:
+  jump b1(v54)
+b23:
+  jump b1(v56)
+s0: tests/programs/hash_frozen_loop.rb:62 Object#hfl_direct
+}
+fn hfl_alias {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v101 = const true
+  jump b4(v24, v101)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v102 = const false
+  jump b4(v27, v102)
+b4(v21: I8, v100: I8):
+  br v21, b5, b6
+b5:
+  v28 = const 1
+  v29 = retag v28 fixnum
+  v30 = retag v29
+  v31 = call.runtime hash_find(v3, v30)
+  v32 = const 0
+  v33 = icmp.sge v31, v32
+  br v33, b7, b8
+b6:
+  jump b27
+b7:
+  v36 = hash.entry v3, v31
+  v37 = entry.value v36
+  v38 = const 3
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v37
+  v42 = iand v41, v40
+  v43 = retag v39
+  v44 = iand v43, v42
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  br v46, b11, b12
+b8:
+  v34 = const s0
+  call.runtime key_error(v3, v30, v34)
+  jump b9
+b9:
+  v35 = const nil
+  ret v35
+b10:
+  unreachable
+b11:
+  v49 = retag v37
+  v50 = retag v39
+  v51 = const 1
+  v52 = ixor v50, v51
+  v53 = iadd.ovf v49, v52 else b12
+  v54 = retag v53
+  v55 = const true
+  jump b13(v54, v55)
+b12:
+  v56 = call.runtime int_add(v37, v39)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b13(v56, v61)
+b13(v47: Tagged, v48: I8):
+  v62 = frozen v3
+  br v62, b14, b15
+b14:
+  v63 = const s1
+  call.runtime hash_frozen_error(v3, v63)
+  jump b23
+b15:
+  entry.setvalue v36, v47
+  v64 = const 5
+  v65 = retag v64 fixnum
+  v66 = retag v13
+  v67 = retag v65
+  v68 = icmp.eq v66, v67
+  br v68, b17, b18
+b16:
+  unreachable
+b17:
+  call.runtime str_freeze(v3)
+  jump b19
+b18:
+  jump b19
+b19:
+  v69 = const 3
+  v70 = retag v69 fixnum
+  v71 = const 1
+  v72 = retag v13
+  v73 = iand v72, v71
+  v74 = retag v70
+  v75 = iand v74, v73
+  v76 = const 0
+  v77 = icmp.ne v75, v76
+  br v100, b20, b21
+b20:
+  v80 = retag v13
+  v81 = retag v70
+  v82 = const 1
+  v83 = ixor v81, v82
+  v84 = iadd.nsw v80, v83
+  v85 = retag v84
+  v86 = const true
+  jump b28
+b21:
+  v87 = call.runtime int_add(v13, v70)
+  v88 = const 1
+  v89 = retag v87
+  v90 = iand v89, v88
+  v91 = const 0
+  v92 = icmp.ne v90, v91
+  jump b29
+b22:
+  unreachable
+b23:
+  v93 = exc.class
+  v94 = const 178
+  v95 = const 1
+  v96 = isub.wrap v93, v94
+  v97 = icmp.ult v96, v95
+  br v97, b24, b25
+b24:
+  v98 = call.runtime exc_take()
+  jump b26
+b25:
+  jump b9
+b26:
+  v99 = call.runtime exc_message(v98)
+  call.runtime puts_str(v99)
+  jump b27
+b27:
+  ret v13
+b28:
+  jump b1(v85)
+b29:
+  jump b1(v87)
+s0: tests/programs/hash_frozen_loop.rb:78 Hash#[] < tests/programs/hash_frozen_loop.rb:78 Object#hfl_alias
+s1: tests/programs/hash_frozen_loop.rb:78 Object#hfl_alias
+}
+fn hfl_callee {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v114 = const true
+  jump b4(v24, v114)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v115 = const false
+  jump b4(v27, v115)
+b4(v21: I8, v113: I8):
+  br v21, b5, b6
+b5:
+  v28 = retag v13
+  v29 = call.runtime hash_find(v3, v28)
+  v30 = const 0
+  v31 = icmp.sge v29, v30
+  br v31, b7, b8
+b6:
+  jump b35
+b7:
+  v37 = hash.entry v3, v29
+  v38 = entry.value v37
+  jump b12(v38)
+b8:
+  v32 = frozen v3
+  br v32, b9, b10
+b9:
+  v33 = const s0
+  call.runtime hash_frozen_error(v3, v33)
+  jump b30
+b10:
+  v34 = retag v13
+  v35 = call.runtime hash_insert(v3, v34)
+  v36 = hash.entry v3, v35
+  entry.setvalue v36, v13
+  jump b12(v13)
+b11:
+  unreachable
+b12(v39: Tagged):
+  v40 = const 201
+  v41 = retag v40 fixnum
+  v42 = const 1
+  v43 = retag v13
+  v44 = iand v43, v42
+  v45 = retag v41
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  br v48, b13, b14
+b13:
+  v51 = retag v13
+  v52 = retag v41
+  v53 = const 1
+  v54 = ixor v52, v53
+  v55 = iadd.ovf v51, v54 else b14
+  v56 = retag v55
+  v57 = const true
+  jump b15(v56, v57)
+b14:
+  v58 = call.runtime int_add(v13, v41)
+  v59 = const 1
+  v60 = retag v58
+  v61 = iand v60, v59
+  v62 = const 0
+  v63 = icmp.ne v61, v62
+  jump b15(v58, v63)
+b15(v49: Tagged, v50: I8):
+  v64 = frozen v3
+  br v64, b16, b17
+b16:
+  v65 = const s1
+  call.runtime hash_frozen_error(v3, v65)
+  jump b30
+b17:
+  v66 = retag v49
+  v67 = call.runtime hash_find(v3, v66)
+  v68 = const 0
+  v69 = icmp.sge v67, v68
+  br v69, b19, b20
+b18:
+  unreachable
+b19:
+  v70 = hash.entry v3, v67
+  v71 = entry.value v70
+  call.runtime hash_remove_at(v3, v67)
+  jump b21(v71)
+b20:
+  v72 = const nil
+  jump b21(v72)
+b21(v73: Tagged):
+  v74 = const 5
+  v75 = retag v74 fixnum
+  v76 = retag v13
+  v77 = retag v75
+  v78 = icmp.eq v76, v77
+  br v78, b22, b23
+b22:
+  site.set s2
+  v79 = call f1(v3)
+  jump b25
+b23:
+  jump b26
+b24:
+  jump b30
+b25:
+  jump b26
+b26:
+  v81 = const 3
+  v82 = retag v81 fixnum
+  v83 = const 1
+  v84 = retag v13
+  v85 = iand v84, v83
+  v86 = retag v82
+  v87 = iand v86, v85
+  v88 = const 0
+  v89 = icmp.ne v87, v88
+  br v113, b27, b28
+b27:
+  v92 = retag v13
+  v93 = retag v82
+  v94 = const 1
+  v95 = ixor v93, v94
+  v96 = iadd.nsw v92, v95
+  v97 = retag v96
+  v98 = const true
+  jump b36
+b28:
+  v99 = call.runtime int_add(v13, v82)
+  v100 = const 1
+  v101 = retag v99
+  v102 = iand v101, v100
+  v103 = const 0
+  v104 = icmp.ne v102, v103
+  jump b37
+b29:
+  unreachable
+b30:
+  v105 = exc.class
+  v106 = const 178
+  v107 = const 1
+  v108 = isub.wrap v105, v106
+  v109 = icmp.ult v108, v107
+  br v109, b31, b32
+b31:
+  v110 = call.runtime exc_take()
+  jump b34
+b32:
+  jump b33
+b33:
+  v111 = const nil
+  ret v111
+b34:
+  v112 = call.runtime exc_message(v110)
+  call.runtime puts_str(v112)
+  jump b35
+b35:
+  ret v13
+b36:
+  jump b1(v97)
+b37:
+  jump b1(v99)
+s0: tests/programs/hash_frozen_loop.rb:93 Object#hfl_callee
+s1: tests/programs/hash_frozen_loop.rb:94 Hash#delete < tests/programs/hash_frozen_loop.rb:94 Object#hfl_callee
+s2: tests/programs/hash_frozen_loop.rb:95 Object#hfl_callee
+}
+fn hfl_each {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v83 = const true
+  jump b4(v24, v83)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v84 = const false
+  jump b4(v27, v84)
+b4(v21: I8, v82: I8):
+  br v21, b5, b6
+b5:
+  v28 = frozen v3
+  br v28, b7, b8
+b6:
+  jump b27
+b7:
+  v29 = const s0
+  call.runtime hash_frozen_error(v3, v29)
+  jump b23
+b8:
+  v30 = retag v13
+  v31 = call.runtime hash_insert(v3, v30)
+  v32 = hash.entry v3, v31
+  entry.setvalue v32, v13
+  v33 = const 1
+  v34 = const 5
+  v35 = call.runtime array_new(v33, v34)
+  array.init v35, 0, v13
+  v36 = const 0
+  jump b10(v36)
+b9:
+  unreachable
+b10(v37: I64):
+  v38 = array.len v35
+  v39 = icmp.slt v37, v38
+  br v39, b11, b12
+b11:
+  v40 = array.get v35, v37 present
+  v41 = is.hole v40
+  jump b16
+b12:
+  v51 = const 3
+  v52 = retag v51 fixnum
+  v53 = const 1
+  v54 = retag v13
+  v55 = iand v54, v53
+  v56 = retag v52
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  br v82, b20, b21
+b13:
+  v42 = const s1
+  call.runtime hole_error(v37, v42)
+  jump b14
+b14:
+  v43 = const nil
+  ret v43
+b15:
+  unreachable
+b16:
+  v44 = const 5
+  v45 = retag v44 fixnum
+  v46 = retag v40
+  v47 = retag v45
+  v48 = icmp.eq v46, v47
+  br v48, b17, b18
+b17:
+  call.runtime str_freeze(v3)
+  jump b19
+b18:
+  jump b19
+b19:
+  v49 = const 1
+  v50 = iadd.nsw v37, v49 nuw
+  jump b10(v50)
+b20:
+  v62 = retag v13
+  v63 = retag v52
+  v64 = const 1
+  v65 = ixor v63, v64
+  v66 = iadd.nsw v62, v65
+  v67 = retag v66
+  v68 = const true
+  jump b28
+b21:
+  v69 = call.runtime int_add(v13, v52)
+  v70 = const 1
+  v71 = retag v69
+  v72 = iand v71, v70
+  v73 = const 0
+  v74 = icmp.ne v72, v73
+  jump b29
+b22:
+  unreachable
+b23:
+  v75 = exc.class
+  v76 = const 178
+  v77 = const 1
+  v78 = isub.wrap v75, v76
+  v79 = icmp.ult v78, v77
+  br v79, b24, b25
+b24:
+  v80 = call.runtime exc_take()
+  jump b26
+b25:
+  jump b14
+b26:
+  v81 = call.runtime exc_message(v80)
+  call.runtime puts_str(v81)
+  jump b27
+b27:
+  ret v13
+b28:
+  jump b1(v67)
+b29:
+  jump b1(v69)
+s0: tests/programs/hash_frozen_loop.rb:109 Object#hfl_each
+s1: tests/programs/hash_frozen_loop.rb:110 Array#each < tests/programs/hash_frozen_loop.rb:110 Object#hfl_each
+}
+fn hfl_yield {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v71 = const true
+  jump b4(v24, v71)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v72 = const false
+  jump b4(v27, v72)
+b4(v21: I8, v70: I8):
+  br v21, b5, b6
+b5:
+  v28 = frozen v3
+  br v28, b7, b8
+b6:
+  jump b22
+b7:
+  v29 = const s0
+  call.runtime hash_frozen_error(v3, v29)
+  jump b17
+b8:
+  v30 = retag v13
+  v31 = call.runtime hash_insert(v3, v30)
+  v32 = hash.entry v3, v31
+  entry.setvalue v32, v13
+  v33 = const 5
+  v34 = retag v33 fixnum
+  v35 = retag v13
+  v36 = retag v34
+  v37 = icmp.eq v35, v36
+  br v37, b10, b11
+b9:
+  unreachable
+b10:
+  call.runtime str_freeze(v3)
+  jump b12
+b11:
+  jump b12
+b12:
+  jump b13
+b13:
+  v38 = const 3
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v13
+  v42 = iand v41, v40
+  v43 = retag v39
+  v44 = iand v43, v42
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  br v70, b14, b15
+b14:
+  v49 = retag v13
+  v50 = retag v39
+  v51 = const 1
+  v52 = ixor v50, v51
+  v53 = iadd.nsw v49, v52
+  v54 = retag v53
+  v55 = const true
+  jump b23
+b15:
+  v56 = call.runtime int_add(v13, v39)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b24
+b16:
+  unreachable
+b17:
+  v62 = exc.class
+  v63 = const 178
+  v64 = const 1
+  v65 = isub.wrap v62, v63
+  v66 = icmp.ult v65, v64
+  br v66, b18, b19
+b18:
+  v67 = call.runtime exc_take()
+  jump b21
+b19:
+  jump b20
+b20:
+  v68 = const nil
+  ret v68
+b21:
+  v69 = call.runtime exc_message(v67)
+  call.runtime puts_str(v69)
+  jump b22
+b22:
+  ret v13
+b23:
+  jump b1(v54)
+b24:
+  jump b1(v56)
+s0: tests/programs/hash_frozen_loop.rb:124 Object#hfl_yield
+}
+fn hfl_lambda {
+b0(v0: Tagged):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  v5 = const 1
+  v6 = const 263424
+  v7 = call.runtime hash_new(v5, v6)
+  v8 = const 1
+  v9 = retag v8 fixnum
+  v10 = const 1
+  v11 = retag v10 fixnum
+  v12 = retag v9
+  v13 = call.runtime hash_insert(v7, v12)
+  v14 = hash.entry v7, v13
+  entry.setvalue v14, v11
+  ivar.set v4, 16, v7
+  v15 = const 32
+  v16 = const 7
+  v17 = const class [1]
+  v18 = call.runtime alloc(v15, v16, v17)
+  v19 = const f20
+  closure.set v18, 16, v19
+  closure.set v18, 24, v4
+  v20 = const 1
+  v21 = retag v20 fixnum
+  jump b1(v21)
+b1(v22: Tagged):
+  v23 = const 1
+  v24 = retag v22
+  v25 = iand v24, v23
+  v26 = retag v0
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  br v29, b2, b3
+b2:
+  v31 = retag v22
+  v32 = retag v0
+  v33 = icmp.slt v31, v32
+  v84 = const true
+  jump b4(v33, v84)
+b3:
+  v34 = call.runtime int_cmp(v22, v0)
+  v35 = const 0
+  v36 = icmp.slt v34, v35
+  v85 = const false
+  jump b4(v36, v85)
+b4(v30: I8, v83: I8):
+  br v30, b5, b6
+b5:
+  v37 = ivar.get v4, 16
+  v38 = frozen v37
+  br v38, b7, b8
+b6:
+  jump b23
+b7:
+  v39 = const s0
+  call.runtime hash_frozen_error(v37, v39)
+  jump b18
+b8:
+  v40 = retag v22
+  v41 = call.runtime hash_insert(v37, v40)
+  v42 = hash.entry v37, v41
+  entry.setvalue v42, v22
+  v43 = const 5
+  v44 = retag v43 fixnum
+  v45 = retag v22
+  v46 = retag v44
+  v47 = icmp.eq v45, v46
+  br v47, b10, b11
+b9:
+  unreachable
+b10:
+  v48 = closure.get v18, 16
+  site.set s1
+  v49 = call.indirect v48(v18)
+  v50 = exc.pending
+  br v50, b12, b13
+b11:
+  jump b14
+b12:
+  jump b18
+b13:
+  jump b14
+b14:
+  v51 = const 3
+  v52 = retag v51 fixnum
+  v53 = const 1
+  v54 = retag v22
+  v55 = iand v54, v53
+  v56 = retag v52
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  br v83, b15, b16
+b15:
+  v62 = retag v22
+  v63 = retag v52
+  v64 = const 1
+  v65 = ixor v63, v64
+  v66 = iadd.nsw v62, v65
+  v67 = retag v66
+  v68 = const true
+  jump b24
+b16:
+  v69 = call.runtime int_add(v22, v52)
+  v70 = const 1
+  v71 = retag v69
+  v72 = iand v71, v70
+  v73 = const 0
+  v74 = icmp.ne v72, v73
+  jump b25
+b17:
+  unreachable
+b18:
+  v75 = exc.class
+  v76 = const 178
+  v77 = const 1
+  v78 = isub.wrap v75, v76
+  v79 = icmp.ult v78, v77
+  br v79, b19, b20
+b19:
+  v80 = call.runtime exc_take()
+  jump b22
+b20:
+  jump b21
+b21:
+  v81 = const nil
+  ret v81
+b22:
+  v82 = call.runtime exc_message(v80)
+  call.runtime puts_str(v82)
+  jump b23
+b23:
+  ret v22
+b24:
+  jump b1(v67)
+b25:
+  jump b1(v69)
+s0: tests/programs/hash_frozen_loop.rb:140 Object#hfl_lambda
+s1: tests/programs/hash_frozen_loop.rb:141 Object#hfl_lambda
+}
+fn hfl_locker {
+b0(v0: Ptr):
+  v1 = const 24
+  v2 = const 8
+  v3 = const class [0]
+  v4 = call.runtime alloc(v1, v2, v3)
+  ivar.set v4, 16, v0
+  v5 = const 32
+  v6 = const 7
+  v7 = const class [1]
+  v8 = call.runtime alloc(v5, v6, v7)
+  v9 = const f21
+  closure.set v8, 16, v9
+  closure.set v8, 24, v4
+  v10 = call.runtime fiber_new(v8)
+  ret v10
+}
+fn hfl_fiber {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  site.set s0
+  v11 = call f14(v3)
+  jump b2
+b1:
+  jump b3
+b2:
+  v14 = const 1
+  v15 = retag v14 fixnum
+  jump b4(v15)
+b3:
+  v13 = const nil
+  ret v13
+b4(v16: Tagged):
+  v17 = const 1
+  v18 = retag v16
+  v19 = iand v18, v17
+  v20 = retag v0
+  v21 = iand v20, v19
+  v22 = const 0
+  v23 = icmp.ne v21, v22
+  br v23, b5, b6
+b5:
+  v25 = retag v16
+  v26 = retag v0
+  v27 = icmp.slt v25, v26
+  v76 = const true
+  jump b7(v27, v76)
+b6:
+  v28 = call.runtime int_cmp(v16, v0)
+  v29 = const 0
+  v30 = icmp.slt v28, v29
+  v77 = const false
+  jump b7(v30, v77)
+b7(v24: I8, v75: I8):
+  br v24, b8, b9
+b8:
+  v31 = frozen v3
+  br v31, b10, b11
+b9:
+  jump b25
+b10:
+  v32 = const s1
+  call.runtime hash_frozen_error(v3, v32)
+  jump b21
+b11:
+  v33 = retag v16
+  v34 = call.runtime hash_insert(v3, v33)
+  v35 = hash.entry v3, v34
+  entry.setvalue v35, v16
+  v36 = const 5
+  v37 = retag v36 fixnum
+  v38 = retag v16
+  v39 = retag v37
+  v40 = icmp.eq v38, v39
+  br v40, b13, b14
+b12:
+  unreachable
+b13:
+  v41 = const s2
+  v42 = call.runtime fiber_resume(v11, v41)
+  v43 = exc.pending
+  br v43, b15, b16
+b14:
+  jump b17
+b15:
+  jump b21
+b16:
+  jump b17
+b17:
+  v44 = const 3
+  v45 = retag v44 fixnum
+  v46 = const 1
+  v47 = retag v16
+  v48 = iand v47, v46
+  v49 = retag v45
+  v50 = iand v49, v48
+  v51 = const 0
+  v52 = icmp.ne v50, v51
+  br v75, b18, b19
+b18:
+  v55 = retag v16
+  v56 = retag v45
+  v57 = const 1
+  v58 = ixor v56, v57
+  v59 = iadd.nsw v55, v58
+  v60 = retag v59
+  v61 = const true
+  jump b26
+b19:
+  v62 = call.runtime int_add(v16, v45)
+  v63 = const 1
+  v64 = retag v62
+  v65 = iand v64, v63
+  v66 = const 0
+  v67 = icmp.ne v65, v66
+  jump b27
+b20:
+  unreachable
+b21:
+  v68 = exc.class
+  v69 = const 178
+  v70 = const 1
+  v71 = isub.wrap v68, v69
+  v72 = icmp.ult v71, v70
+  br v72, b22, b23
+b22:
+  v73 = call.runtime exc_take()
+  jump b24
+b23:
+  jump b3
+b24:
+  v74 = call.runtime exc_message(v73)
+  call.runtime puts_str(v74)
+  jump b25
+b25:
+  ret v16
+b26:
+  jump b4(v60)
+b27:
+  jump b4(v62)
+s0: tests/programs/hash_frozen_loop.rb:160 Object#hfl_fiber
+s1: tests/programs/hash_frozen_loop.rb:164 Object#hfl_fiber
+s2: tests/programs/hash_frozen_loop.rb:165 Fiber#resume < tests/programs/hash_frozen_loop.rb:165 Object#hfl_fiber
+}
+fn hfl_nested {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v116 = const true
+  jump b4(v24, v116)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v117 = const false
+  jump b4(v27, v117)
+b4(v21: I8, v115: I8):
+  br v21, b5, b6
+b5:
+  v28 = const 1
+  v29 = retag v28 fixnum
+  jump b7(v29)
+b6:
+  jump b32
+b7(v30: Tagged):
+  v31 = const 7
+  v32 = retag v31 fixnum
+  v33 = const 1
+  v34 = retag v30
+  v35 = iand v34, v33
+  v36 = retag v32
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  jump b8
+b8:
+  v41 = retag v30
+  v42 = retag v32
+  v43 = icmp.slt v41, v42
+  jump b33
+b9:
+  v44 = call.runtime int_cmp(v30, v32)
+  v45 = const 0
+  v46 = icmp.slt v44, v45
+  jump b34
+b10:
+  unreachable
+b11:
+  v47 = frozen v3
+  br v47, b13, b14
+b12:
+  v76 = const 3
+  v77 = retag v76 fixnum
+  v78 = retag v13
+  v79 = retag v77
+  v80 = icmp.eq v78, v79
+  br v80, b19, b20
+b13:
+  v48 = const s0
+  call.runtime hash_frozen_error(v3, v48)
+  jump b27
+b14:
+  v49 = retag v30
+  v50 = call.runtime hash_insert(v3, v49)
+  v51 = hash.entry v3, v50
+  entry.setvalue v51, v13
+  v52 = const 3
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = retag v30
+  v56 = iand v55, v54
+  v57 = retag v53
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  jump b16
+b15:
+  unreachable
+b16:
+  v63 = retag v30
+  v64 = retag v53
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = iadd.nsw v63, v66 nuw
+  v68 = retag v67 fixnum
+  v69 = const true
+  jump b35
+b17:
+  v70 = call.runtime int_add(v30, v53)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b36
+b18:
+  unreachable
+b19:
+  site.set s1
+  v81 = call f1(v3)
+  jump b22
+b20:
+  jump b23
+b21:
+  jump b27
+b22:
+  jump b23
+b23:
+  v83 = const 3
+  v84 = retag v83 fixnum
+  v85 = const 1
+  v86 = retag v13
+  v87 = iand v86, v85
+  v88 = retag v84
+  v89 = iand v88, v87
+  v90 = const 0
+  v91 = icmp.ne v89, v90
+  br v115, b24, b25
+b24:
+  v94 = retag v13
+  v95 = retag v84
+  v96 = const 1
+  v97 = ixor v95, v96
+  v98 = iadd.nsw v94, v97
+  v99 = retag v98
+  v100 = const true
+  jump b37
+b25:
+  v101 = call.runtime int_add(v13, v84)
+  v102 = const 1
+  v103 = retag v101
+  v104 = iand v103, v102
+  v105 = const 0
+  v106 = icmp.ne v104, v105
+  jump b38
+b26:
+  unreachable
+b27:
+  v107 = exc.class
+  v108 = const 178
+  v109 = const 1
+  v110 = isub.wrap v107, v108
+  v111 = icmp.ult v110, v109
+  br v111, b28, b29
+b28:
+  v112 = call.runtime exc_take()
+  jump b31
+b29:
+  jump b30
+b30:
+  v113 = const nil
+  ret v113
+b31:
+  v114 = call.runtime exc_message(v112)
+  call.runtime puts_str(v114)
+  jump b32
+b32:
+  ret v13
+b33:
+  br v43, b11, b12
+b34:
+  br v46, b11, b12
+b35:
+  jump b7(v68)
+b36:
+  jump b7(v70)
+b37:
+  jump b1(v99)
+b38:
+  jump b1(v101)
+s0: tests/programs/hash_frozen_loop.rb:181 Object#hfl_nested
+s1: tests/programs/hash_frozen_loop.rb:184 Object#hfl_nested
+}
+fn hfl_reentered {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  jump b1(v12)
+b1(v13: Tagged):
+  v14 = const 1
+  v15 = retag v13
+  v16 = iand v15, v14
+  v17 = retag v0
+  v18 = iand v17, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b2, b3
+b2:
+  v22 = retag v13
+  v23 = retag v0
+  v24 = icmp.slt v22, v23
+  v72 = const true
+  jump b4(v24, v72)
+b3:
+  v25 = call.runtime int_cmp(v13, v0)
+  v26 = const 0
+  v27 = icmp.slt v25, v26
+  v73 = const false
+  jump b4(v27, v73)
+b4(v21: I8, v71: I8):
+  br v21, b5, b6
+b5:
+  v28 = const 5
+  v29 = retag v28 fixnum
+  site.set s0
+  v30 = call f3(v3, v29)
+  v31 = exc.pending
+  br v31, b7, b8
+b6:
+  jump b22
+b7:
+  jump b17
+b8:
+  site.set s1
+  v32 = call f3(v3, v13)
+  v33 = exc.pending
+  br v33, b9, b10
+b9:
+  jump b17
+b10:
+  v34 = const 5
+  v35 = retag v34 fixnum
+  v36 = retag v13
+  v37 = retag v35
+  v38 = icmp.eq v36, v37
+  br v38, b11, b12
+b11:
+  call.runtime str_freeze(v3)
+  jump b13
+b12:
+  jump b13
+b13:
+  v39 = const 3
+  v40 = retag v39 fixnum
+  v41 = const 1
+  v42 = retag v13
+  v43 = iand v42, v41
+  v44 = retag v40
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  br v71, b14, b15
+b14:
+  v50 = retag v13
+  v51 = retag v40
+  v52 = const 1
+  v53 = ixor v51, v52
+  v54 = iadd.nsw v50, v53
+  v55 = retag v54
+  v56 = const true
+  jump b23
+b15:
+  v57 = call.runtime int_add(v13, v40)
+  v58 = const 1
+  v59 = retag v57
+  v60 = iand v59, v58
+  v61 = const 0
+  v62 = icmp.ne v60, v61
+  jump b24
+b16:
+  unreachable
+b17:
+  v63 = exc.class
+  v64 = const 178
+  v65 = const 1
+  v66 = isub.wrap v63, v64
+  v67 = icmp.ult v66, v65
+  br v67, b18, b19
+b18:
+  v68 = call.runtime exc_take()
+  jump b21
+b19:
+  jump b20
+b20:
+  v69 = const nil
+  ret v69
+b21:
+  v70 = call.runtime exc_message(v68)
+  call.runtime puts_str(v70)
+  jump b22
+b22:
+  ret v13
+b23:
+  jump b1(v55)
+b24:
+  jump b1(v57)
+s0: tests/programs/hash_frozen_loop.rb:198 Object#hfl_reentered
+s1: tests/programs/hash_frozen_loop.rb:199 Object#hfl_reentered
+}
+fn hfl_big {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 8000000000000000001
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  jump b1(v3, v5)
+b1(v6: Tagged, v7: Tagged):
+  v8 = const 1
+  v9 = retag v7
+  v10 = iand v9, v8
+  v11 = retag v1
+  v12 = iand v11, v10
+  v13 = const 0
+  v14 = icmp.ne v12, v13
+  br v14, b2, b3
+b2:
+  v16 = retag v7
+  v17 = retag v1
+  v18 = icmp.slt v16, v17
+  v101 = const true
+  jump b4(v18, v101)
+b3:
+  v19 = call.runtime int_cmp(v7, v1)
+  v20 = const 0
+  v21 = icmp.slt v19, v20
+  v102 = const false
+  jump b4(v21, v102)
+b4(v15: I8, v100: I8):
+  br v15, b5, b6
+b5:
+  v22 = const 800000000000000001
+  v23 = retag v22 fixnum
+  v24 = const 1
+  v25 = retag v6
+  v26 = iand v25, v24
+  v27 = retag v23
+  v28 = iand v27, v26
+  v29 = const 0
+  v30 = icmp.ne v28, v29
+  br v30, b7, b8
+b6:
+  v76 = hash.len v0
+  v77 = box.int v76 fixnum
+  v78 = const 1
+  v79 = retag v6
+  v80 = iand v79, v78
+  v81 = retag v77
+  v82 = iand v81, v80
+  v83 = const 0
+  v84 = icmp.ne v82, v83
+  br v84, b17, b18
+b7:
+  v33 = retag v6
+  v34 = retag v23
+  v35 = const 1
+  v36 = ixor v34, v35
+  v37 = iadd.ovf v33, v36 else b8
+  v38 = retag v37
+  v39 = const true
+  jump b9(v38, v39)
+b8:
+  v40 = call.runtime int_add(v6, v23)
+  v41 = const 1
+  v42 = retag v40
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b9(v40, v45)
+b9(v31: Tagged, v32: I8):
+  v46 = frozen v0
+  br v46, b10, b11
+b10:
+  v47 = const s0
+  call.runtime hash_frozen_error(v0, v47)
+  jump b12
+b11:
+  v49 = retag v7
+  v50 = call.runtime hash_insert(v0, v49)
+  v51 = hash.entry v0, v50
+  entry.setvalue v51, v7
+  v52 = const 3
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = retag v7
+  v56 = iand v55, v54
+  v57 = retag v53
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  br v100, b14, b15
+b12:
+  v48 = const nil
+  ret v48
+b13:
+  unreachable
+b14:
+  v63 = retag v7
+  v64 = retag v53
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = iadd.nsw v63, v66
+  v68 = retag v67
+  v69 = const true
+  jump b20
+b15:
+  v70 = call.runtime int_add(v7, v53)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b21
+b16:
+  unreachable
+b17:
+  v87 = retag v6
+  v88 = retag v77
+  v89 = const 1
+  v90 = ixor v88, v89
+  v91 = iadd.ovf v87, v90 else b18
+  v92 = retag v91
+  v93 = const true
+  jump b22
+b18:
+  v94 = call.runtime int_add(v6, v77)
+  v95 = const 1
+  v96 = retag v94
+  v97 = iand v96, v95
+  v98 = const 0
+  v99 = icmp.ne v97, v98
+  jump b23
+b19:
+  unreachable
+b20:
+  jump b1(v31, v68)
+b21:
+  jump b1(v31, v70)
+b22:
+  ret v92
+b23:
+  ret v94
+s0: tests/programs/hash_frozen_loop.rb:214 Object#hfl_big
+}
+fn hfl_rescued {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = const 263424
+  v3 = call.runtime hash_new(v1, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = retag v5
+  v9 = call.runtime hash_insert(v3, v8)
+  v10 = hash.entry v3, v9
+  entry.setvalue v10, v7
+  v11 = const 1
+  v12 = retag v11 fixnum
+  v13 = const 1
+  v14 = retag v13 fixnum
+  jump b1(v12, v14)
+b1(v15: Tagged, v16: Tagged):
+  v17 = const 1
+  v18 = retag v15
+  v19 = iand v18, v17
+  v20 = retag v0
+  v21 = iand v20, v19
+  v22 = const 0
+  v23 = icmp.ne v21, v22
+  br v23, b2, b3
+b2:
+  v25 = retag v15
+  v26 = retag v0
+  v27 = icmp.slt v25, v26
+  v91 = const true
+  jump b4(v27, v91)
+b3:
+  v28 = call.runtime int_cmp(v15, v0)
+  v29 = const 0
+  v30 = icmp.slt v28, v29
+  v92 = const false
+  jump b4(v30, v92)
+b4(v24: I8, v90: I8):
+  br v24, b5, b6
+b5:
+  v31 = frozen v3
+  br v31, b7, b8
+b6:
+  ret v16
+b7:
+  v32 = const s0
+  jump b10
+b8:
+  v33 = retag v15
+  v34 = call.runtime hash_insert(v3, v33)
+  v35 = hash.entry v3, v34
+  entry.setvalue v35, v15
+  jump b14(v16)
+b9:
+  unreachable
+b10:
+  v36 = const 3
+  v37 = retag v36 fixnum
+  v38 = const 1
+  v39 = retag v16
+  v40 = iand v39, v38
+  v41 = retag v37
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  br v44, b11, b12
+b11:
+  v47 = retag v16
+  v48 = retag v37
+  v49 = const 1
+  v50 = ixor v48, v49
+  v51 = iadd.ovf v47, v50 else b12
+  v52 = retag v51
+  v53 = const true
+  jump b21
+b12:
+  v54 = call.runtime int_add(v16, v37)
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b22
+b13:
+  unreachable
+b14(v60: Tagged):
+  v61 = const 5
+  v62 = retag v61 fixnum
+  v63 = retag v15
+  v64 = retag v62
+  v65 = icmp.eq v63, v64
+  br v65, b15, b16
+b15:
+  call.runtime str_freeze(v3)
+  jump b17
+b16:
+  jump b17
+b17:
+  v66 = const 3
+  v67 = retag v66 fixnum
+  v68 = const 1
+  v69 = retag v15
+  v70 = iand v69, v68
+  v71 = retag v67
+  v72 = iand v71, v70
+  v73 = const 0
+  v74 = icmp.ne v72, v73
+  br v90, b18, b19
+b18:
+  v77 = retag v15
+  v78 = retag v67
+  v79 = const 1
+  v80 = ixor v78, v79
+  v81 = iadd.nsw v77, v80
+  v82 = retag v81
+  v83 = const true
+  jump b23
+b19:
+  v84 = call.runtime int_add(v15, v67)
+  v85 = const 1
+  v86 = retag v84
+  v87 = iand v86, v85
+  v88 = const 0
+  v89 = icmp.ne v87, v88
+  jump b24
+b20:
+  unreachable
+b21:
+  jump b14(v52)
+b22:
+  jump b14(v54)
+b23:
+  jump b1(v82, v60)
+b24:
+  jump b1(v84, v60)
+s0: tests/programs/hash_frozen_loop.rb:226 Object#hfl_rescued
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  call.runtime str_freeze(v2)
+  ret v2
+}
+fn _PLEONlambda1$main {
+b0(v0: Ptr):
+  v1 = closure.get v0, 24
+  v2 = ivar.get v1, 16
+  call.runtime str_freeze(v2)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const s0
+  call.runtime fiber_yield(v4, v5)
+  v6 = exc.pending
+  br v6, b1, b2
+b1:
+  jump b3
+b2:
+  v8 = const 1
+  v9 = retag v8 fixnum
+  ret v9
+b3:
+  v7 = const nil
+  ret v7
+s0: tests/programs/hash_frozen_loop.rb:153 Fiber.yield < tests/programs/hash_frozen_loop.rb:153 block in Object#hfl_locker
+}

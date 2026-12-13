@@ -1,0 +1,12 @@
+class FrozenIvarHolder
+  @a: Array[Integer]
+  def initialize: () -> void
+  def map: () { (Integer) -> Integer } -> Array[Integer]
+  def add: () -> void
+end
+class FrozenIvarUserMap
+  @h: FrozenIvarHolder
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def run: () -> void
+end

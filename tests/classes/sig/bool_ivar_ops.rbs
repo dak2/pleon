@@ -1,0 +1,7 @@
+class HaltFlags
+  @halted: bool
+  @irq: bool
+  @n: Integer
+  def initialize: () -> void
+  def tick: (Integer c) -> Array[bool]
+end

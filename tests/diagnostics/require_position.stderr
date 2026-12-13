@@ -1,0 +1,1 @@
+tests/diagnostics/require_position.rb:2:1: error: `require_relative` is only supported at the top of a file, with a string literal

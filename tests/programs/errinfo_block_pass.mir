@@ -1,0 +1,608 @@
+fn main {
+b0:
+  v0 = const "a"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 177
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v8 = exc.class
+  v9 = const 146
+  v10 = const 42
+  v11 = isub.wrap v8, v9
+  v12 = icmp.ult v11, v10
+  br v12, b4, b5
+b4:
+  v13 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v14 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v13)
+  v15 = const 3
+  v16 = retag v15 fixnum
+  v17 = const 1
+  v18 = const 5
+  v19 = call.runtime array_new(v17, v18)
+  array.init v19, 0, v16
+  v20 = const 0
+  jump b8(v20, v13)
+b8(v22: I64, v21: Ptr):
+  v23 = array.len v19
+  v24 = icmp.slt v22, v23
+  br v24, b9, b10
+b9:
+  v25 = array.get v19, v22 fixnum present
+  v26 = is.hole v25
+  jump b13
+b10:
+  call.runtime errinfo_set(v14)
+  jump b20
+b11:
+  v27 = const s1
+  call.runtime hole_error(v22, v27)
+  jump b19
+b12:
+  unreachable
+b13:
+  v28 = call.runtime errinfo_get()
+  v29 = isnil v28
+  br v29, b14, b15
+b14:
+  v30 = const "nil"
+  v31 = call.runtime str_lit(v30)
+  jump b18(v31)
+b15:
+  site.set s2
+  v32 = call.vtable [12](v28)
+  v33 = exc.pending
+  br v33, b16, b17
+b16:
+  jump b19
+b17:
+  jump b18(v32)
+b18(v34: Ptr):
+  call.runtime puts_str(v34)
+  v35 = const 1
+  v36 = iadd.nsw v22, v35 nuw
+  jump b8(v36, v21)
+b19:
+  call.runtime errinfo_set(v14)
+  jump b6
+b20:
+  jump b21
+b21:
+  v37 = const "b"
+  v39 = const 1
+  v40 = const 40
+  v41 = const 177
+  v42 = const class [0, 1, 2]
+  v43 = call.runtime alloc(v40, v41, v42)
+  ivar.set v43, 16, v37
+  v44 = const s3
+  call.runtime raise_object(v43, v44)
+  jump b24
+b22:
+  unreachable
+b23:
+  unreachable
+b24:
+  v45 = exc.class
+  v46 = const 146
+  v47 = const 42
+  v48 = isub.wrap v45, v46
+  v49 = icmp.ult v48, v47
+  br v49, b25, b26
+b25:
+  v50 = call.runtime exc_take()
+  jump b27
+b26:
+  jump b6
+b27:
+  v51 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v50)
+  v52 = const 3
+  v53 = retag v52 fixnum
+  v54 = const 1
+  v55 = retag v54 fixnum
+  jump b28(v55, v50)
+b28(v57: Tagged, v56: Ptr):
+  v58 = const 1
+  v59 = retag v57
+  v60 = iand v59, v58
+  v61 = retag v53
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  jump b29
+b29:
+  v66 = retag v57
+  v67 = retag v53
+  v68 = icmp.slt v66, v67
+  jump b73
+b30:
+  v69 = call.runtime int_cmp(v57, v53)
+  v70 = const 0
+  v71 = icmp.slt v69, v70
+  jump b74
+b31:
+  unreachable
+b32:
+  v72 = call.runtime errinfo_get()
+  v73 = isnil v72
+  br v73, b34, b35
+b33:
+  call.runtime errinfo_set(v51)
+  jump b43
+b34:
+  v74 = const "nil"
+  v75 = call.runtime str_lit(v74)
+  jump b38(v75)
+b35:
+  site.set s4
+  v76 = call.vtable [12](v72)
+  v77 = exc.pending
+  br v77, b36, b37
+b36:
+  jump b42
+b37:
+  jump b38(v76)
+b38(v78: Ptr):
+  call.runtime puts_str(v78)
+  v79 = const 3
+  v80 = retag v79 fixnum
+  v81 = const 1
+  v82 = retag v57
+  v83 = iand v82, v81
+  v84 = retag v80
+  v85 = iand v84, v83
+  v86 = const 0
+  v87 = icmp.ne v85, v86
+  jump b39
+b39:
+  v90 = retag v57
+  v91 = retag v80
+  v92 = const 1
+  v93 = ixor v91, v92
+  v94 = iadd.nsw v90, v93 nuw
+  v95 = retag v94 fixnum
+  v96 = const true
+  jump b75
+b40:
+  v97 = call.runtime int_add(v57, v80)
+  v98 = const 1
+  v99 = retag v97
+  v100 = iand v99, v98
+  v101 = const 0
+  v102 = icmp.ne v100, v101
+  jump b76
+b41:
+  unreachable
+b42:
+  call.runtime errinfo_set(v51)
+  jump b6
+b43:
+  jump b44
+b44:
+  v103 = const "d"
+  v105 = const 1
+  v106 = const 40
+  v107 = const 177
+  v108 = const class [0, 1, 2]
+  v109 = call.runtime alloc(v106, v107, v108)
+  ivar.set v109, 16, v103
+  v110 = const s5
+  call.runtime raise_object(v109, v110)
+  jump b47
+b45:
+  unreachable
+b46:
+  unreachable
+b47:
+  v111 = exc.class
+  v112 = const 146
+  v113 = const 42
+  v114 = isub.wrap v111, v112
+  v115 = icmp.ult v114, v113
+  br v115, b48, b49
+b48:
+  v116 = call.runtime exc_take()
+  jump b50
+b49:
+  jump b62
+b50:
+  v117 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v116)
+  v118 = const 3
+  v119 = retag v118 fixnum
+  v120 = const 1
+  v121 = const 5
+  v122 = call.runtime array_new(v120, v121)
+  array.init v122, 0, v119
+  v123 = const 0
+  jump b51(v123, v116)
+b51(v125: I64, v124: Ptr):
+  v126 = array.len v122
+  v127 = icmp.slt v125, v126
+  br v127, b52, b53
+b52:
+  v128 = array.get v122, v125 fixnum present
+  v129 = is.hole v128
+  jump b56
+b53:
+  call.runtime errinfo_set(v117)
+  jump b60
+b54:
+  v130 = const s6
+  call.runtime hole_error(v125, v130)
+  jump b59
+b55:
+  unreachable
+b56:
+  v131 = const "inner"
+  v133 = const 1
+  v134 = const 40
+  v135 = const 160
+  v136 = const class [0, 1, 2]
+  v137 = call.runtime alloc(v134, v135, v136)
+  ivar.set v137, 16, v131
+  v138 = const s7
+  call.runtime raise_object(v137, v138)
+  jump b59
+b57:
+  unreachable
+b58:
+  unreachable
+b59:
+  call.runtime errinfo_set(v117)
+  jump b62
+b60:
+  jump b61
+b61:
+  jump b72
+b62:
+  v139 = exc.class
+  v140 = const 146
+  v141 = const 42
+  v142 = isub.wrap v139, v140
+  v143 = icmp.ult v142, v141
+  br v143, b63, b64
+b63:
+  v144 = call.runtime exc_take()
+  jump b65
+b64:
+  jump b6
+b65:
+  v145 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v144)
+  v146 = ivar.get v144, 32
+  v147 = isnil v146
+  br v147, b66, b67
+b66:
+  v148 = const "nil"
+  v149 = call.runtime str_lit(v148)
+  jump b70(v149)
+b67:
+  site.set s8
+  v150 = call.vtable [12](v146)
+  v151 = exc.pending
+  br v151, b68, b69
+b68:
+  jump b71
+b69:
+  jump b70(v150)
+b70(v152: Ptr):
+  call.runtime puts_str(v152)
+  call.runtime errinfo_set(v145)
+  jump b72
+b71:
+  call.runtime errinfo_set(v145)
+  jump b6
+b72:
+  ret
+b73:
+  br v68, b32, b33
+b74:
+  br v71, b32, b33
+b75:
+  jump b28(v95, v56)
+b76:
+  jump b28(v97, v56)
+s0: tests/programs/errinfo_block_pass.rb:3 Object#run_each < tests/programs/errinfo_block_pass.rb:8 <main>
+s1: tests/programs/errinfo_block_pass.rb:5 Array#each < tests/programs/errinfo_block_pass.rb:5 Object#run_each < tests/programs/errinfo_block_pass.rb:8 <main>
+s2: tests/programs/errinfo_block_pass.rb:8 block in <main> < tests/programs/errinfo_block_pass.rb:5 Object#run_each < tests/programs/errinfo_block_pass.rb:8 <main>
+s3: tests/programs/errinfo_block_pass.rb:12 Object#run_times < tests/programs/errinfo_block_pass.rb:17 <main>
+s4: tests/programs/errinfo_block_pass.rb:17 block in <main> < tests/programs/errinfo_block_pass.rb:14 Object#run_times < tests/programs/errinfo_block_pass.rb:17 <main>
+s5: tests/programs/errinfo_block_pass.rb:21 Object#run_raise < tests/programs/errinfo_block_pass.rb:27 <main>
+s6: tests/programs/errinfo_block_pass.rb:23 Array#each < tests/programs/errinfo_block_pass.rb:23 Object#run_raise < tests/programs/errinfo_block_pass.rb:27 <main>
+s7: tests/programs/errinfo_block_pass.rb:27 block in <main> < tests/programs/errinfo_block_pass.rb:23 Object#run_raise < tests/programs/errinfo_block_pass.rb:27 <main> (highlighted)
+s8: tests/programs/errinfo_block_pass.rb:30 <main>
+}
+fn run_each {
+b0(v0: Ptr):
+  v1 = const "a"
+  v3 = const 1
+  v4 = const 40
+  v5 = const 177
+  v6 = const class [0, 1, 2]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v1
+  v8 = const s0
+  call.runtime raise_object(v7, v8)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v9 = exc.class
+  v10 = const 146
+  v11 = const 42
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b4, b5
+b4:
+  v14 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v14)
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const 1
+  v19 = const 5
+  v20 = call.runtime array_new(v18, v19)
+  array.init v20, 0, v17
+  v21 = const 0
+  jump b8(v21, v14)
+b8(v23: I64, v22: Ptr):
+  v24 = array.len v20
+  v25 = icmp.slt v23, v24
+  br v25, b9, b10
+b9:
+  v26 = array.get v20, v23 fixnum present
+  v27 = is.hole v26
+  jump b13
+b10:
+  call.runtime errinfo_set(v15)
+  jump b17
+b11:
+  v28 = const s1
+  call.runtime hole_error(v23, v28)
+  jump b16
+b12:
+  unreachable
+b13:
+  v29 = closure.get v0, 16
+  site.set s2
+  call.indirect v29(v0, v26)
+  v30 = exc.pending
+  br v30, b14, b15
+b14:
+  jump b16
+b15:
+  v31 = const 1
+  v32 = iadd.nsw v23, v31 nuw
+  jump b8(v32, v22)
+b16:
+  call.runtime errinfo_set(v15)
+  jump b6
+b17:
+  ret
+s0: tests/programs/errinfo_block_pass.rb:3 Object#run_each
+s1: tests/programs/errinfo_block_pass.rb:5 Array#each < tests/programs/errinfo_block_pass.rb:5 Object#run_each
+s2: tests/programs/errinfo_block_pass.rb:5 Object#run_each
+}
+fn run_times {
+b0(v0: Ptr):
+  v1 = const "b"
+  v3 = const 1
+  v4 = const 40
+  v5 = const 177
+  v6 = const class [0, 1, 2]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v1
+  v8 = const s0
+  call.runtime raise_object(v7, v8)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v9 = exc.class
+  v10 = const 146
+  v11 = const 42
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b4, b5
+b4:
+  v14 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v14)
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const 1
+  v19 = retag v18 fixnum
+  jump b8(v19, v14)
+b8(v21: Tagged, v20: Ptr):
+  v22 = const 1
+  v23 = retag v21
+  v24 = iand v23, v22
+  v25 = retag v17
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b9
+b9:
+  v30 = retag v21
+  v31 = retag v17
+  v32 = icmp.slt v30, v31
+  jump b21
+b10:
+  v33 = call.runtime int_cmp(v21, v17)
+  v34 = const 0
+  v35 = icmp.slt v33, v34
+  jump b22
+b11:
+  unreachable
+b12:
+  v36 = closure.get v0, 16
+  site.set s1
+  call.indirect v36(v0, v21)
+  v37 = exc.pending
+  br v37, b14, b15
+b13:
+  call.runtime errinfo_set(v15)
+  jump b20
+b14:
+  jump b19
+b15:
+  v38 = const 3
+  v39 = retag v38 fixnum
+  v40 = const 1
+  v41 = retag v21
+  v42 = iand v41, v40
+  v43 = retag v39
+  v44 = iand v43, v42
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  jump b16
+b16:
+  v49 = retag v21
+  v50 = retag v39
+  v51 = const 1
+  v52 = ixor v50, v51
+  v53 = iadd.nsw v49, v52 nuw
+  v54 = retag v53 fixnum
+  v55 = const true
+  jump b23
+b17:
+  v56 = call.runtime int_add(v21, v39)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b24
+b18:
+  unreachable
+b19:
+  call.runtime errinfo_set(v15)
+  jump b6
+b20:
+  ret
+b21:
+  br v32, b12, b13
+b22:
+  br v35, b12, b13
+b23:
+  jump b8(v54, v20)
+b24:
+  jump b8(v56, v20)
+s0: tests/programs/errinfo_block_pass.rb:12 Object#run_times
+s1: tests/programs/errinfo_block_pass.rb:14 Object#run_times
+}
+fn run_raise {
+b0(v0: Ptr):
+  v1 = const "d"
+  v3 = const 1
+  v4 = const 40
+  v5 = const 177
+  v6 = const class [0, 1, 2]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v1
+  v8 = const s0
+  call.runtime raise_object(v7, v8)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v9 = exc.class
+  v10 = const 146
+  v11 = const 42
+  v12 = isub.wrap v9, v10
+  v13 = icmp.ult v12, v11
+  br v13, b4, b5
+b4:
+  v14 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v14)
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const 1
+  v19 = const 5
+  v20 = call.runtime array_new(v18, v19)
+  array.init v20, 0, v17
+  v21 = const 0
+  jump b8(v21, v14)
+b8(v23: I64, v22: Ptr):
+  v24 = array.len v20
+  v25 = icmp.slt v23, v24
+  br v25, b9, b10
+b9:
+  v26 = array.get v20, v23 fixnum present
+  v27 = is.hole v26
+  jump b13
+b10:
+  call.runtime errinfo_set(v15)
+  jump b17
+b11:
+  v28 = const s1
+  call.runtime hole_error(v23, v28)
+  jump b16
+b12:
+  unreachable
+b13:
+  v29 = closure.get v0, 16
+  site.set s2
+  call.indirect v29(v0, v26)
+  v30 = exc.pending
+  br v30, b14, b15
+b14:
+  jump b16
+b15:
+  v31 = const 1
+  v32 = iadd.nsw v23, v31 nuw
+  jump b8(v32, v22)
+b16:
+  call.runtime errinfo_set(v15)
+  jump b6
+b17:
+  ret
+s0: tests/programs/errinfo_block_pass.rb:21 Object#run_raise
+s1: tests/programs/errinfo_block_pass.rb:23 Array#each < tests/programs/errinfo_block_pass.rb:23 Object#run_raise
+s2: tests/programs/errinfo_block_pass.rb:23 Object#run_raise
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

@@ -1,0 +1,7 @@
+class VoidSink
+  @n: Integer
+  def initialize: () -> void
+  def put: (Integer v) -> void
+  def route: (Integer v) -> void
+  def n: () -> Integer
+end

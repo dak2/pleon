@@ -1,0 +1,3 @@
+class Object
+  def hash_or_array: (bool c) -> Integer
+end

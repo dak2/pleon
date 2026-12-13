@@ -1,0 +1,4 @@
+class PutsSplat
+  def self.go: (Array[Integer | Symbol] a) -> void
+  def self.take: (Array[Integer | Symbol | nil] x) -> void
+end

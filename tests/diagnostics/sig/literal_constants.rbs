@@ -1,0 +1,7 @@
+class Object
+  def size: () -> Integer
+  def offsets: () -> Array[Integer]
+  def calls: () -> void
+  def class_call: () -> void
+  def unassigned: () -> void
+end

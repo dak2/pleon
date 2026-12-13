@@ -1,0 +1,5 @@
+class Object
+  def run_each: () { (Integer) -> void } -> void
+  def run_times: () { (Integer) -> void } -> void
+  def run_raise: () { (Integer) -> void } -> void
+end

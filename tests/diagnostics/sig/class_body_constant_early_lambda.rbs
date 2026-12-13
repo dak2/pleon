@@ -1,0 +1,3 @@
+class CbeLate
+  def at: (Integer i) -> Integer
+end

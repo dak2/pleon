@@ -1,0 +1,16 @@
+class CbpA
+  def self.at: (Integer i) -> Integer
+  def at: (Integer i) -> Integer
+  def each_t: () { (Array[Integer]) -> void } -> void
+end
+
+class CbpB
+  def at: (Integer i) -> Integer
+  def self.from_a: (Integer i) -> Integer
+end
+
+class Object
+  def pick: (bool flag) -> Integer
+  def call_it: (^() -> Integer f) -> Integer
+  def with_each: (CbpA a) -> void
+end

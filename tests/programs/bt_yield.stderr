@@ -1,0 +1,4 @@
+tests/programs/bt_yield.rb:6:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_yield.rb:6:in 'block in <main>'
+	from tests/programs/bt_yield.rb:3:in 'Object#bt_twice'
+	from tests/programs/bt_yield.rb:6:in '<main>'

@@ -1,0 +1,27 @@
+"a""b""c"
+"a[b|b||a|cb|\\x|\\|]c[b|b||abc||\\x|\\|]"
+"-a-b-c-"
+-あ-い-
+"a\\c"
+"ba"
+"abc"
+false
+"!\x81\x82"
+"a\\bc\\b"
+undefined group name reference: a
+"abc"
+invalid group name reference format
+"a\\kc"
+"-"
+"ac"
+"ああ|"
+"ああいああ"
+"a\xFFc"
+"aあc"
+undefined group name reference: a
+true
+false
+"abc"
+"abc!"
+"abc!"
+"!\x81\x82"

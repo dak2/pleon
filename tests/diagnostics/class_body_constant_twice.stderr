@@ -1,0 +1,1 @@
+tests/diagnostics/class_body_constant_twice.rb:3:3: error: constant `Same` is already assigned

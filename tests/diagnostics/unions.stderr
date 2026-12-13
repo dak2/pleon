@@ -1,0 +1,1 @@
+tests/diagnostics/unions.rb:9:12: error: type mismatch: `maybe` expects Integer?, got String

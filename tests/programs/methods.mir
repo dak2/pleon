@@ -1,0 +1,287 @@
+fn main {
+b0:
+  v0 = const 25
+  v1 = retag v0 fixnum
+  site.set s0
+  v2 = call f1(v1)
+  v3 = const 15
+  v4 = retag v3 fixnum
+  v5 = call f2(v4)
+  call f4(v2, v5)
+  v6 = const 55
+  v7 = retag v6 fixnum
+  site.set s1
+  v8 = call f3(v7)
+  call.runtime puts_int_tagged(v8)
+  site.set s2
+  call f5()
+  ret
+s0: tests/programs/methods.rb:26 <main>
+s1: tests/programs/methods.rb:27 <main>
+s2: tests/programs/methods.rb:28 <main>
+}
+fn square {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v0
+  v3 = iand v2, v1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = const 0
+  v7 = icmp.ne v5, v6
+  br v7, b1, b2
+b1:
+  v10 = retag v0
+  v11 = retag v0
+  v12 = const 1
+  v13 = ixor v11, v12
+  v14 = isar v10, v12
+  v15 = imul.ovf v14, v13 else b2
+  v16 = ior v15, v12
+  v17 = retag v16 fixnum
+  v18 = const true
+  jump b4
+b2:
+  v19 = call.runtime int_mul(v0, v0)
+  v20 = const 1
+  v21 = retag v19
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v17
+b5:
+  ret v19
+}
+fn even {
+b0(v0: Tagged):
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = retag v2
+  v6 = retag v4
+  v7 = icmp.eq v5, v6
+  jump b2
+b1:
+  v8 = const s0
+  call.runtime zero_division(v8)
+  unreachable
+b2:
+  v9 = const 1
+  v10 = retag v0
+  v11 = iand v10, v9
+  v12 = retag v2
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
+b3:
+  v18 = unbox.int v0
+  v19 = unbox.int v2
+  v20 = imod.floor v18, v19 below
+  v21 = box.int v20 fixnum
+  v22 = const true
+  jump b6
+b4:
+  v23 = call.runtime int_mod(v0, v2)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b7
+b5:
+  unreachable
+b6:
+  v34 = const 1
+  v35 = retag v34
+  v36 = retag v21
+  v37 = retag v35
+  v38 = icmp.eq v36, v37
+  ret v38
+b7:
+  v39 = const 1
+  v40 = retag v39
+  v41 = retag v23
+  v42 = retag v40
+  v43 = icmp.eq v41, v42
+  ret v43
+s0: tests/programs/methods.rb:6 Integer#% < tests/programs/methods.rb:6 Object#even
+}
+fn collatz_steps {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  jump b1(v0, v2)
+b1(v3: Tagged, v4: Tagged):
+  v5 = const 3
+  v6 = retag v5 fixnum
+  v7 = retag v3
+  v8 = retag v6
+  v9 = icmp.eq v7, v8
+  v10 = bnot v9
+  br v10, b2, b3
+b2:
+  site.set s0
+  v11 = call f2(v3)
+  br v11, b4, b5
+b3:
+  ret v4
+b4:
+  v12 = const 5
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v14 fixnum
+  v16 = retag v13
+  v17 = retag v15
+  v18 = icmp.eq v16, v17
+  jump b7
+b5:
+  v40 = const 7
+  v41 = retag v40 fixnum
+  v42 = const 1
+  v43 = retag v41
+  v44 = iand v43, v42
+  v45 = retag v3
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  br v48, b11, b12
+b6:
+  v19 = const s1
+  call.runtime zero_division(v19)
+  unreachable
+b7:
+  v20 = const 1
+  v21 = retag v3
+  v22 = iand v21, v20
+  v23 = retag v13
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  br v26, b8, b9
+b8:
+  v29 = unbox.int v3
+  v30 = unbox.int v13
+  v31 = idiv.floor.ovf v29, v30 else b9
+  v32 = box.int v31 fixnum
+  v33 = const true
+  jump b21
+b9:
+  v34 = call.runtime int_div(v3, v13)
+  v35 = const 1
+  v36 = retag v34
+  v37 = iand v36, v35
+  v38 = const 0
+  v39 = icmp.ne v37, v38
+  jump b22
+b10:
+  unreachable
+b11:
+  v51 = retag v41
+  v52 = retag v3
+  v53 = const 1
+  v54 = ixor v52, v53
+  v55 = isar v51, v53
+  v56 = imul.ovf v55, v54 else b12
+  v57 = ior v56, v53
+  v58 = retag v57 fixnum
+  v59 = const true
+  jump b13(v58, v59)
+b12:
+  v60 = call.runtime int_mul(v41, v3)
+  v61 = const 1
+  v62 = retag v60
+  v63 = iand v62, v61
+  v64 = const 0
+  v65 = icmp.ne v63, v64
+  jump b13(v60, v65)
+b13(v49: Tagged, v50: I8):
+  v66 = const 3
+  v67 = retag v66 fixnum
+  v68 = const 1
+  v69 = retag v67
+  v70 = iand v69, v68
+  v71 = const 0
+  v72 = icmp.ne v70, v71
+  v73 = const false
+  v74 = select v72, v50, v73
+  br v74, b14, b15
+b14:
+  v77 = retag v49
+  v78 = retag v67
+  v79 = const 1
+  v80 = ixor v78, v79
+  v81 = iadd.ovf v77, v80 else b15
+  v82 = retag v81
+  v83 = const true
+  jump b23
+b15:
+  v84 = call.runtime int_add(v49, v67)
+  v85 = const 1
+  v86 = retag v84
+  v87 = iand v86, v85
+  v88 = const 0
+  v89 = icmp.ne v87, v88
+  jump b24
+b16:
+  unreachable
+b17(v90: Tagged):
+  v91 = const 3
+  v92 = retag v91 fixnum
+  v93 = const 1
+  v94 = retag v4
+  v95 = iand v94, v93
+  v96 = retag v92
+  v97 = iand v96, v95
+  v98 = const 0
+  v99 = icmp.ne v97, v98
+  br v99, b18, b19
+b18:
+  v102 = retag v4
+  v103 = retag v92
+  v104 = const 1
+  v105 = ixor v103, v104
+  v106 = iadd.ovf v102, v105 else b19
+  v107 = retag v106
+  v108 = const true
+  jump b25
+b19:
+  v109 = call.runtime int_add(v4, v92)
+  v110 = const 1
+  v111 = retag v109
+  v112 = iand v111, v110
+  v113 = const 0
+  v114 = icmp.ne v112, v113
+  jump b26
+b20:
+  unreachable
+b21:
+  jump b17(v32)
+b22:
+  jump b17(v34)
+b23:
+  jump b17(v82)
+b24:
+  jump b17(v84)
+b25:
+  jump b1(v90, v107)
+b26:
+  jump b1(v90, v109)
+s0: tests/programs/methods.rb:12 Object#collatz_steps
+s1: tests/programs/methods.rb:12 Integer#/ < tests/programs/methods.rb:12 Object#collatz_steps
+}
+fn show {
+b0(v0: Tagged, v1: I8):
+  call.runtime puts_int_tagged(v0)
+  call.runtime puts_bool(v1)
+  ret
+}
+fn nothing {
+b0:
+  ret
+}

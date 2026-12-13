@@ -1,0 +1,10 @@
+4
+3
+20
+undefined method '+' for nil
+undefined method 'abs' for nil
+nil can't be coerced into Integer
+no implicit conversion from nil to integer
+no implicit conversion from nil to integer
+comparison of Integer with nil failed
+true

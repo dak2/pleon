@@ -1,0 +1,13 @@
+class LogicOsc
+  @len: Integer?
+  def initialize: () -> void
+  def if_and: () -> Integer?
+  def and_expr: () -> Integer
+  def or_return: () -> Integer
+  def while_and: () -> void
+  def ternary_and: () -> Integer
+  def written: () -> Integer?
+  def local: () -> Integer
+  def local_or: () -> Integer
+  def clear: () -> Integer
+end

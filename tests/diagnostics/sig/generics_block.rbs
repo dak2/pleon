@@ -1,0 +1,3 @@
+class Object
+  def gbad_free: [E] () { (E) -> void } -> Integer
+end

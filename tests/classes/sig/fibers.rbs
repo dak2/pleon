@@ -1,0 +1,27 @@
+type fb_value = Integer | bool | :done | nil
+
+class FbClock
+  @limit: Integer
+  @hclk: Integer
+  @target: Integer
+  @frames: Integer
+  @fiber: Fiber[fb_value]?
+  attr_reader hclk: Integer
+  attr_reader frames: Integer
+  def initialize: (Integer limit) -> void
+  def run: (Integer target) -> fb_value
+  def main_loop: () -> void
+  def wait_one_clock: () -> void
+  def wait_frame: () -> void
+end
+
+class FbWords
+  @fiber: Fiber[fb_value]
+  def initialize: (Integer n) -> void
+  def step: () -> fb_value
+end
+
+class Object
+  def fb_counter: (Integer start) -> Fiber[fb_value]
+  def fb_raiser: () -> Fiber[fb_value]
+end

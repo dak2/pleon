@@ -1,0 +1,104 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = retag v1
+  v7 = retag v5
+  v8 = icmp.eq v6, v7
+  jump b2
+b1:
+  v9 = const s0
+  call.runtime zero_division(v9)
+  unreachable
+b2:
+  v10 = const 1
+  v11 = retag v3
+  v12 = iand v11, v10
+  v13 = retag v1
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  jump b3
+b3:
+  v19 = unbox.int v3
+  v20 = unbox.int v1
+  v21 = idiv.floor.ovf v19, v20 else b4
+  v22 = box.int v21 fixnum
+  v23 = const true
+  jump b5(v22, v23)
+b4:
+  v24 = call.runtime int_div(v3, v1)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b5(v24, v29)
+b5(v17: Tagged, v18: I8):
+  call.runtime puts_int_tagged(v17)
+  v30 = const 1
+  v31 = retag v30 fixnum
+  v32 = const 3
+  v33 = retag v32 fixnum
+  v34 = const 1
+  v35 = retag v34 fixnum
+  v36 = retag v31
+  v37 = retag v35
+  v38 = icmp.eq v36, v37
+  jump b6
+b6:
+  v39 = const s1
+  call.runtime zero_division(v39)
+  unreachable
+b7:
+  v40 = const 1
+  v41 = retag v33
+  v42 = iand v41, v40
+  v43 = retag v31
+  v44 = iand v43, v42
+  v45 = const 0
+  v46 = icmp.ne v44, v45
+  br v46, b8, b9
+b8:
+  v49 = unbox.int v33
+  v50 = unbox.int v31
+  v51 = idiv.floor.ovf v49, v50 else b9
+  v52 = box.int v51
+  v53 = const true
+  jump b10(v52, v53)
+b9:
+  v54 = call.runtime int_div(v33, v31)
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b10(v54, v59)
+b10(v47: Tagged, v48: I8):
+  call.runtime puts_int_tagged(v47)
+  jump b11
+b11:
+  ret
+s0: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:2 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
+s1: tests/programs/bt_yield.rb:6 Integer#/ < tests/programs/bt_yield.rb:6 block in <main> < tests/programs/bt_yield.rb:3 Object#bt_twice < tests/programs/bt_yield.rb:6 <main>
+}
+fn bt_twice {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = closure.get v0, 16
+  site.set s0
+  call.indirect v3(v0, v2)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = closure.get v0, 16
+  site.set s1
+  call.indirect v6(v0, v5)
+  ret
+s0: tests/programs/bt_yield.rb:2 Object#bt_twice
+s1: tests/programs/bt_yield.rb:3 Object#bt_twice
+}

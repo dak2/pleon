@@ -1,0 +1,107 @@
+fn main {
+b0:
+  v0 = const 9
+  v1 = retag v0 fixnum
+  v2 = const 24
+  v3 = const 20
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f1(v5, v1)
+  v6 = const 1
+  v7 = retag v6 fixnum
+  v8 = call f3(v5, v7)
+  ret
+s0: tests/programs/bt_instance.rb:15 <main>
+}
+fn BtCell#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn BtCell#ratio {
+b0(v0: Ptr, v1: Tagged):
+  v2 = ivar.get v0, 16
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = retag v1
+  v6 = retag v4
+  v7 = icmp.eq v5, v6
+  br v7, b1, b2
+b1:
+  v8 = const s0
+  call.runtime zero_division(v8)
+  unreachable
+b2:
+  v9 = const 1
+  v10 = retag v2
+  v11 = iand v10, v9
+  v12 = retag v1
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  br v15, b3, b4
+b3:
+  v18 = unbox.int v2
+  v19 = unbox.int v1
+  v20 = idiv.floor.ovf v18, v19 else b4
+  v21 = box.int v20
+  v22 = const true
+  jump b6
+b4:
+  v23 = call.runtime int_div(v2, v1)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b7
+b5:
+  unreachable
+b6:
+  ret v21
+b7:
+  ret v23
+s0: tests/programs/bt_instance.rb:7 Integer#/ < tests/programs/bt_instance.rb:7 BtCell#ratio
+}
+fn BtCell#twice {
+b0(v0: Ptr, v1: Tagged):
+  site.set s0
+  v2 = call f2(v0, v1)
+  v3 = const 5
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v7, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b1, b2
+b1:
+  v14 = retag v2
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = isar v14, v16
+  v19 = imul.ovf v18, v17 else b2
+  v20 = ior v19, v16
+  v21 = retag v20 fixnum
+  v22 = const true
+  jump b4
+b2:
+  v23 = call.runtime int_mul(v2, v4)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b5
+b3:
+  unreachable
+b4:
+  ret v21
+b5:
+  ret v23
+s0: tests/programs/bt_instance.rb:11 BtCell#twice
+}

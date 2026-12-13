@@ -1,0 +1,87 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const "x"
+  v3 = call.runtime str_lit(v2)
+  v4 = const 1
+  site.set s0
+  v5 = call f3(v3, v1, v4)
+  call.runtime puts_str(v5)
+  v6 = const 2.5
+  v7 = const nil
+  v8 = const 0
+  site.set s1
+  v9 = call f4(v6, v7, v8)
+  call.runtime puts_f64(v9)
+  v10 = const "a"
+  v11 = call.runtime str_lit(v10)
+  v12 = const "z"
+  v13 = call.runtime str_lit(v12)
+  v14 = const 1
+  site.set s2
+  v15 = call f5(v11, v13, v14)
+  call.runtime puts_str(v15)
+  v16 = const 3
+  v17 = retag v16 fixnum
+  v18 = const nil
+  v19 = const 0
+  site.set s3
+  v20 = call f6(v17, v18, v19)
+  call.runtime puts_int_tagged(v20)
+  ret
+s0: tests/programs/generics_keyword.rb:9 <main>
+s1: tests/programs/generics_keyword.rb:10 <main>
+s2: tests/programs/generics_keyword.rb:11 <main>
+s3: tests/programs/generics_keyword.rb:12 <main>
+}
+extern fn kw_pick()
+extern fn kw_opt()
+fn kw_pick[String] {
+b0(v0: Ptr, v1: Tagged, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const 1
+  v5 = retag v4 fixnum
+  jump b3(v5)
+b3(v6: Tagged):
+  ret v0
+}
+fn kw_pick[Float] {
+b0(v0: F64, v1: Tagged, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const 1
+  v5 = retag v4 fixnum
+  jump b3(v5)
+b3(v6: Tagged):
+  ret v0
+}
+fn kw_opt[String] {
+b0(v0: Ptr, v1: Ptr, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v0)
+b3(v4: Ptr):
+  ret v4
+}
+fn kw_opt[Integer] {
+b0(v0: Tagged, v1: Tagged, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v0)
+b3(v4: Tagged):
+  ret v4
+}

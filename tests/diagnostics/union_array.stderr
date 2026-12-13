@@ -1,0 +1,2 @@
+tests/diagnostics/union_array.rb:3:9: error: type mismatch: `[]=` expects Integer, got String
+tests/diagnostics/union_array.rb:4:4: error: type mismatch: `[]=` expects Integer, got String

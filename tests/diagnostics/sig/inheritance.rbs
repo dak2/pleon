@@ -1,0 +1,36 @@
+class Animal
+  @name: String
+
+  def initialize: (String name) -> void
+  def speak: () -> String
+  def legs: (Integer extra) -> Integer
+end
+
+class Dog < Animal
+  @tricks: Integer
+
+  def initialize: (String name, Integer tricks) -> void
+  def speak: () -> String
+end
+
+class Puppy < Dog
+  def initialize: (String name) -> void
+end
+
+class Cat < Animal
+  def speak: () -> String
+end
+
+class Fish < Animal
+  def speak: () -> String
+end
+
+class Bird < Animal
+  def speak: () -> String
+end
+
+class Base
+end
+
+class Early < Base
+end

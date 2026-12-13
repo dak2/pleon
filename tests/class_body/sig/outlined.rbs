@@ -1,0 +1,4 @@
+class CboLog
+  self.@items: Array[Integer]
+  def self.items: () -> Array[Integer]
+end

@@ -1,0 +1,3 @@
+class Object
+  def grow: [T] (T x) -> Integer
+end

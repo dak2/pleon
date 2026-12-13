@@ -1,0 +1,352 @@
+fn main {
+b0:
+  v0 = const "a,b,,"
+  v2 = const ","
+  v4 = call.runtime str_split(v0, v2)
+  v5 = call.runtime inspect_obj(v4)
+  call.runtime puts_str(v5)
+  v6 = const ",a"
+  v8 = const ","
+  v10 = call.runtime str_split(v6, v8)
+  v11 = call.runtime inspect_obj(v10)
+  call.runtime puts_str(v11)
+  v12 = const ""
+  v14 = const ","
+  v16 = call.runtime str_split(v12, v14)
+  v17 = call.runtime inspect_obj(v16)
+  call.runtime puts_str(v17)
+  v18 = const "  a  b \n c "
+  v20 = const " "
+  v22 = call.runtime str_split(v18, v20)
+  v23 = call.runtime inspect_obj(v22)
+  call.runtime puts_str(v23)
+  v24 = const "abc"
+  v26 = const ""
+  v28 = call.runtime str_split(v24, v26)
+  v29 = call.runtime inspect_obj(v28)
+  call.runtime puts_str(v29)
+  v30 = const "héllo"
+  v32 = const ""
+  v34 = call.runtime str_split(v30, v32)
+  v35 = array.len v34
+  v36 = box.int v35 fixnum
+  call.runtime puts_int_tagged(v36)
+  v37 = const 3
+  v38 = retag v37 fixnum
+  v39 = const 1
+  v40 = array.len v34
+  v41 = icmp.ult v39, v40
+  br v41, b1(v39), b2
+b1(v42: I64):
+  v47 = array.get v34, v42
+  v48 = is.hole v47
+  br v48, b4, b5
+b2:
+  v43 = const 0
+  v44 = isub.wrap v43, v40
+  v45 = isub.wrap v39, v44
+  v46 = icmp.ult v45, v40
+  br v46, b1(v45), b3
+b3:
+  v50 = const nil
+  jump b6(v50)
+b4:
+  v49 = const nil
+  jump b6(v49)
+b5:
+  jump b6(v47)
+b6(v51: Ptr):
+  v52 = box.ptr v51
+  call.runtime puts_tagged(v52)
+  v53 = const "a--b--"
+  v55 = const "--"
+  v57 = call.runtime str_split(v53, v55)
+  v58 = call.runtime inspect_obj(v57)
+  call.runtime puts_str(v58)
+  v59 = const "abc"
+  v61 = const "x"
+  v63 = call.runtime str_split(v59, v61)
+  v64 = call.runtime inspect_obj(v63)
+  call.runtime puts_str(v64)
+  v65 = const "x,y"
+  v67 = const ","
+  v69 = call.runtime str_split(v65, v67)
+  v70 = const 1
+  v71 = retag v70 fixnum
+  v72 = const 0
+  v73 = array.len v69
+  v74 = icmp.ult v72, v73
+  br v74, b7(v72), b8
+b7(v75: I64):
+  v83 = array.get v69, v75
+  v84 = is.hole v83
+  br v84, b10, b11
+b8:
+  v76 = const 0
+  v77 = isub.wrap v76, v73
+  v78 = isub.wrap v72, v77
+  v79 = icmp.ult v78, v73
+  br v79, b7(v78), b9
+b9:
+  v80 = const 11
+  v81 = const "undefined method '<<' for nil"
+  v82 = const s1
+  call.runtime raise_kind(v80, v81, v82)
+  unreachable
+b10:
+  v85 = const 11
+  v86 = const "undefined method '<<' for nil"
+  v87 = const s1
+  call.runtime raise_kind(v85, v86, v87)
+  unreachable
+b11:
+  v88 = const "!"
+  v90 = const s1
+  call.runtime str_append(v83, v88, v90)
+  v91 = call.runtime inspect_obj(v69)
+  call.runtime puts_str(v91)
+  v92 = const " \t a b \n"
+  v94 = const 0
+  v95 = call.runtime str_strip(v92, v94)
+  v96 = call.runtime str_lit(v95)
+  v97 = call.runtime inspect_obj(v96)
+  call.runtime puts_str(v97)
+  v98 = const "  ab "
+  v100 = const 1
+  v101 = call.runtime str_strip(v98, v100)
+  v102 = call.runtime str_lit(v101)
+  v103 = call.runtime inspect_obj(v102)
+  call.runtime puts_str(v103)
+  v104 = const " ab  "
+  v106 = const 2
+  v107 = call.runtime str_strip(v104, v106)
+  v108 = call.runtime str_lit(v107)
+  v109 = call.runtime inspect_obj(v108)
+  call.runtime puts_str(v109)
+  v110 = const ""
+  v112 = const 0
+  v113 = call.runtime str_strip(v110, v112)
+  v114 = call.runtime str_lit(v113)
+  v115 = call.runtime inspect_obj(v114)
+  call.runtime puts_str(v115)
+  v116 = const "ab"
+  v118 = const 0
+  v119 = call.runtime str_strip(v116, v118)
+  v120 = call.runtime str_lit(v119)
+  v121 = call.runtime inspect_obj(v120)
+  call.runtime puts_str(v121)
+  v122 = const "  q  "
+  v124 = const 0
+  v125 = call.runtime str_strip(v122, v124)
+  v126 = call.runtime str_lit(v125)
+  v127 = const "r"
+  v129 = const s2
+  call.runtime str_append(v126, v127, v129)
+  v130 = call.runtime inspect_obj(v126)
+  call.runtime puts_str(v130)
+  v131 = const "héllo"
+  v133 = const "l"
+  v135 = const 0
+  v136 = call.runtime str_index(v131, v133, v135)
+  v137 = call.runtime inspect_tagged(v136)
+  call.runtime puts_str(v137)
+  v138 = const "héllo"
+  v140 = const "l"
+  v142 = const 7
+  v143 = retag v142 fixnum
+  v144 = const 3
+  v145 = call.runtime str_index(v138, v140, v144)
+  v146 = call.runtime inspect_tagged(v145)
+  call.runtime puts_str(v146)
+  v147 = const "abc"
+  v149 = const ""
+  v151 = const 0
+  v152 = call.runtime str_index(v147, v149, v151)
+  v153 = call.runtime inspect_tagged(v152)
+  call.runtime puts_str(v153)
+  v154 = const "abc"
+  v156 = const ""
+  v158 = const 7
+  v159 = retag v158 fixnum
+  v160 = const 3
+  v161 = call.runtime str_index(v154, v156, v160)
+  v162 = call.runtime inspect_tagged(v161)
+  call.runtime puts_str(v162)
+  v163 = const "abc"
+  v165 = const ""
+  v167 = const 9
+  v168 = retag v167 fixnum
+  v169 = const 4
+  v170 = call.runtime str_index(v163, v165, v169)
+  v171 = call.runtime inspect_tagged(v170)
+  call.runtime puts_str(v171)
+  v172 = const "abc"
+  v174 = const "c"
+  v176 = const -1
+  v177 = retag v176 fixnum
+  v178 = const -1
+  v179 = call.runtime str_index(v172, v174, v178)
+  v180 = call.runtime inspect_tagged(v179)
+  call.runtime puts_str(v180)
+  v181 = const "abc"
+  v183 = const "a"
+  v185 = const -9
+  v186 = retag v185 fixnum
+  v187 = const -5
+  v188 = call.runtime str_index(v181, v183, v187)
+  v189 = call.runtime inspect_tagged(v188)
+  call.runtime puts_str(v189)
+  v190 = const "abc"
+  v192 = const "z"
+  v194 = const 0
+  v195 = call.runtime str_index(v190, v192, v194)
+  v196 = call.runtime inspect_tagged(v195)
+  call.runtime puts_str(v196)
+  v197 = const "key: value"
+  v199 = const ":"
+  v201 = const 0
+  v202 = call.runtime str_index(v197, v199, v201)
+  v203 = isnil v202
+  v204 = bnot v203
+  br v204, b12, b13
+b12:
+  v205 = const 3
+  v206 = retag v205 fixnum
+  v207 = const 1
+  v208 = retag v202
+  v209 = iand v208, v207
+  v210 = retag v206
+  v211 = iand v210, v209
+  v212 = const 0
+  v213 = icmp.ne v211, v212
+  br v213, b14, b15
+b13:
+  jump b17
+b14:
+  v216 = retag v202
+  v217 = retag v206
+  v218 = const 1
+  v219 = ixor v217, v218
+  v220 = iadd.ovf v216, v219 else b15
+  v221 = retag v220
+  v222 = const true
+  jump b16(v221, v222)
+b15:
+  v223 = call.runtime int_add(v202, v206)
+  v224 = const 1
+  v225 = retag v223
+  v226 = iand v225, v224
+  v227 = const 0
+  v228 = icmp.ne v226, v227
+  jump b16(v223, v228)
+b16(v214: Tagged, v215: I8):
+  call.runtime puts_int_tagged(v214)
+  jump b17
+b17:
+  v229 = const " -12_3abc"
+  v230 = call.runtime str_lit(v229)
+  v231 = call.runtime str_to_i_tagged(v230)
+  call.runtime puts_int_tagged(v231)
+  v232 = const "+5"
+  v233 = call.runtime str_lit(v232)
+  v234 = call.runtime str_to_i_tagged(v233)
+  call.runtime puts_int_tagged(v234)
+  v235 = const "abc"
+  v236 = call.runtime str_lit(v235)
+  v237 = call.runtime str_to_i_tagged(v236)
+  call.runtime puts_int_tagged(v237)
+  v238 = const "1__2"
+  v239 = call.runtime str_lit(v238)
+  v240 = call.runtime str_to_i_tagged(v239)
+  call.runtime puts_int_tagged(v240)
+  v241 = const "0x1f"
+  v242 = call.runtime str_lit(v241)
+  v243 = call.runtime str_to_i_tagged(v242)
+  call.runtime puts_int_tagged(v243)
+  v244 = const "_1"
+  v245 = call.runtime str_lit(v244)
+  v246 = call.runtime str_to_i_tagged(v245)
+  call.runtime puts_int_tagged(v246)
+  v247 = const "abc"
+  v249 = const "ab"
+  v251 = const 0
+  v252 = call.runtime str_affix(v247, v249, v251)
+  br v252, b18, b19
+b18:
+  v253 = const "true"
+  jump b20(v253)
+b19:
+  v254 = const "false"
+  jump b20(v254)
+b20(v255: Ptr):
+  call.runtime puts_str(v255)
+  v256 = const "abc"
+  v258 = const "b"
+  v260 = const 0
+  v261 = call.runtime str_affix(v256, v258, v260)
+  br v261, b21, b22
+b21:
+  v262 = const "true"
+  jump b23(v262)
+b22:
+  v263 = const "false"
+  jump b23(v263)
+b23(v264: Ptr):
+  call.runtime puts_str(v264)
+  v265 = const "abc"
+  v267 = const "bc"
+  v269 = const 1
+  v270 = call.runtime str_affix(v265, v267, v269)
+  br v270, b24, b25
+b24:
+  v271 = const "true"
+  jump b26(v271)
+b25:
+  v272 = const "false"
+  jump b26(v272)
+b26(v273: Ptr):
+  call.runtime puts_str(v273)
+  v274 = const "abc"
+  v276 = const "abcd"
+  v278 = const 1
+  v279 = call.runtime str_affix(v274, v276, v278)
+  br v279, b27, b28
+b27:
+  v280 = const "true"
+  jump b29(v280)
+b28:
+  v281 = const "false"
+  jump b29(v281)
+b29(v282: Ptr):
+  call.runtime puts_str(v282)
+  v283 = const "abc"
+  v285 = const ""
+  v287 = const 0
+  v288 = call.runtime str_affix(v283, v285, v287)
+  br v288, b30, b31
+b30:
+  v289 = const "true"
+  jump b32(v289)
+b31:
+  v290 = const "false"
+  jump b32(v290)
+b32(v291: Ptr):
+  call.runtime puts_str(v291)
+  v292 = const "é"
+  v294 = const "é"
+  v296 = const 1
+  v297 = call.runtime str_affix(v292, v294, v296)
+  br v297, b33, b34
+b33:
+  v298 = const "true"
+  jump b35(v298)
+b34:
+  v299 = const "false"
+  jump b35(v299)
+b35(v300: Ptr):
+  call.runtime puts_str(v300)
+  ret
+s0: tests/programs/string_search.rb:12 Array#[] < tests/programs/string_search.rb:12 <main>
+s1: tests/programs/string_search.rb:12 <main>
+s2: tests/programs/string_search.rb:21 <main>
+}

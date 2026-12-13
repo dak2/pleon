@@ -1,0 +1,2 @@
+tests/classes/element_fetch_missing.rb:8:in 'Pair#split': the value has too few elements (IndexError)
+	from tests/classes/element_fetch_missing.rb:15:in '<main>'

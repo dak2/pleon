@@ -1,0 +1,4 @@
+class LbPick
+  @b: bool
+  def pick: () -> Integer
+end

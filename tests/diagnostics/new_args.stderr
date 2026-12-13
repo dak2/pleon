@@ -1,0 +1,4 @@
+tests/diagnostics/new_args.rb:12:1: error: wrong number of arguments to `new` (given 1, expected 2)
+tests/diagnostics/new_args.rb:13:13: error: type mismatch: `new` expects Integer, got String
+tests/diagnostics/new_args.rb:14:6: error: type mismatch: `puts` expects Integer, got Pair
+tests/diagnostics/new_args.rb:15:1: error: undefined method `nope` for Pair

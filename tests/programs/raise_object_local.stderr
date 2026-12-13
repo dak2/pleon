@@ -1,0 +1,4 @@
+tests/programs/raise_object_local.rb:3:in '<main>': bad input (ArgumentError)
+
+raise error
+      ^^^^^

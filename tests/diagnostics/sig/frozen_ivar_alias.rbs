@@ -1,0 +1,5 @@
+class FrozenIvarAlias
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def run: () -> void
+end

@@ -1,0 +1,7 @@
+tests/diagnostics/ivar_narrow_opwrite.rb:28:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_opwrite.rb:35:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_opwrite.rb:43:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_opwrite.rb:50:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_opwrite.rb:59:9: error: `$seen` is declared as Integer, got Integer?
+tests/diagnostics/ivar_narrow_opwrite.rb:69:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_opwrite.rb:77:7: error: undefined method `&` for Integer?

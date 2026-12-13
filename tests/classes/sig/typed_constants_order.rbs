@@ -1,0 +1,19 @@
+class TcoA
+  F: Float
+  FLAG: bool
+  N: Integer
+  def self.f: () -> Float
+  def self.flag: () -> bool
+  def self.n: () -> Integer
+end
+
+class TcoC
+  A: Integer
+  B: Array[Integer]
+  def self.a: () -> Integer
+  def self.b: () -> Array[Integer]
+end
+
+module TcoLib
+  V: Array[Integer]
+end

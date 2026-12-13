@@ -1,0 +1,3 @@
+class Never
+  def ==: (Never other) -> bool
+end

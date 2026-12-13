@@ -1,0 +1,98 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 7
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 0
+  jump b1(v7)
+b1(v8: I64):
+  v9 = array.len v6
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
+b2:
+  v11 = array.get v6, v8 fixnum present
+  v12 = is.hole v11
+  jump b5
+b3:
+  ret
+b4:
+  v13 = const s0
+  call.runtime hole_error(v8, v13)
+  unreachable
+b5:
+  site.set s1
+  v14 = call f1(v11)
+  call.runtime puts_int_tagged(v14)
+  v15 = const 1
+  v16 = iadd.nsw v8, v15 nuw
+  jump b1(v16)
+s0: tests/programs/raise_subclass.rb:12 Array#each < tests/programs/raise_subclass.rb:12 <main>
+s1: tests/programs/raise_subclass.rb:12 block in <main> < tests/programs/raise_subclass.rb:12 Array#each < tests/programs/raise_subclass.rb:12 <main>
+}
+fn raise_connect {
+b0(v0: Tagged):
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v0
+  v5 = iand v4, v3
+  v6 = retag v2
+  v7 = iand v6, v5
+  v8 = const 0
+  v9 = icmp.ne v7, v8
+  br v9, b1, b2
+b1:
+  v11 = retag v0
+  v12 = retag v2
+  v13 = icmp.sgt v11, v12
+  jump b8
+b2:
+  v14 = call.runtime int_cmp(v0, v2)
+  v15 = const 0
+  v16 = icmp.sgt v14, v15
+  jump b9
+b3:
+  unreachable
+b4:
+  v17 = const "no route after "
+  v18 = const 15
+  v19 = call.runtime strbuf_new(v18)
+  call.runtime strbuf_push_str(v19, v17)
+  call.runtime strbuf_push_int_tagged(v19, v0)
+  v20 = call.runtime strbuf_finish(v19)
+  v21 = const 1
+  v22 = const 40
+  v23 = const 154
+  v24 = const class [0, 1, 2]
+  v25 = call.runtime alloc(v22, v23, v24)
+  ivar.set v25, 16, v20
+  v26 = const s0
+  call.runtime raise_object(v25, v26)
+  unreachable
+b5:
+  unreachable
+b6:
+  unreachable
+b7:
+  unreachable
+b8:
+  br v13, b4, b10
+b9:
+  br v16, b4, b11
+b10:
+  jump b12
+b11:
+  jump b13
+b12:
+  ret v0
+b13:
+  ret v0
+s0: tests/programs/raise_subclass.rb:8 Object#raise_connect
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

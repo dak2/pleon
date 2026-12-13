@@ -1,0 +1,2 @@
+tests/classes/late_ivar_type_branch.rb:4:in 'LbPick#pick': `@b` is nil, which its type cannot hold (TypeError)
+	from tests/classes/late_ivar_type_branch.rb:8:in '<main>'

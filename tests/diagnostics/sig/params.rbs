@@ -1,0 +1,14 @@
+class Object
+  def opt: (Integer a, ?Integer b, ?k: Integer, r: String) -> Integer
+  def opt_count: (?Integer a) -> Integer
+  def kw_missing: (?k: Integer) -> Integer
+  def kw_extra: () -> Integer
+  def kw_required: (k: Integer) -> Integer
+  def kw_optional: (?k: Integer) -> Integer
+  def bad_default: (?Integer a) -> Integer
+  def yield_default: (?Integer a) { () -> void } -> void
+  def assign_default: (?Integer a) -> Integer
+  def paren_default: (?Integer a) -> Integer
+  def block_default: (?Integer a) { () -> void } -> void
+  def kw_pos: (Integer a, ?b: Integer) -> Integer
+end

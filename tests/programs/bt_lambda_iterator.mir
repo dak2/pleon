@@ -1,0 +1,85 @@
+fn main {
+b0:
+  v0 = const 24
+  v1 = const 7
+  v2 = const class []
+  v3 = call.runtime alloc(v0, v1, v2)
+  v4 = const f1
+  closure.set v3, 16, v4
+  v5 = const 1
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = const 5
+  v9 = call.runtime array_new(v7, v8)
+  array.init v9, 0, v6
+  v10 = const 0
+  jump b1(v10)
+b1(v11: I64):
+  v12 = array.len v9
+  v13 = icmp.slt v11, v12
+  br v13, b2, b3
+b2:
+  v14 = array.get v9, v11 fixnum present
+  v15 = is.hole v14
+  jump b5
+b3:
+  ret
+b4:
+  v16 = const s0
+  call.runtime hole_error(v11, v16)
+  unreachable
+b5:
+  v17 = closure.get v3, 16
+  site.set s0
+  v18 = call.indirect v17(v3, v14)
+  v19 = const 1
+  v20 = iadd.nsw v11, v19 nuw
+  jump b1(v20)
+s0: tests/programs/bt_lambda_iterator.rb:2 Array#each < tests/programs/bt_lambda_iterator.rb:2 <main>
+}
+fn _PLEONlambda0$main {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = retag v1
+  v7 = retag v5
+  v8 = icmp.eq v6, v7
+  br v8, b1, b2
+b1:
+  v9 = const s0
+  call.runtime zero_division(v9)
+  unreachable
+b2:
+  v10 = const 1
+  v11 = retag v3
+  v12 = iand v11, v10
+  v13 = retag v1
+  v14 = iand v13, v12
+  v15 = const 0
+  v16 = icmp.ne v14, v15
+  br v16, b3, b4
+b3:
+  v19 = unbox.int v3
+  v20 = unbox.int v1
+  v21 = idiv.floor.ovf v19, v20 else b4
+  v22 = box.int v21 fixnum
+  v23 = const true
+  jump b6
+b4:
+  v24 = call.runtime int_div(v3, v1)
+  v25 = const 1
+  v26 = retag v24
+  v27 = iand v26, v25
+  v28 = const 0
+  v29 = icmp.ne v27, v28
+  jump b7
+b5:
+  unreachable
+b6:
+  ret v22
+b7:
+  ret v24
+s0: tests/programs/bt_lambda_iterator.rb:1 Integer#/ < tests/programs/bt_lambda_iterator.rb:1 block in <main>
+}

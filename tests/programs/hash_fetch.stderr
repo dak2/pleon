@@ -1,0 +1,2 @@
+tests/programs/hash_fetch.rb:3:in 'Hash#fetch': key not found: 3 (KeyError)
+	from tests/programs/hash_fetch.rb:3:in '<main>'

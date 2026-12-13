@@ -1,0 +1,100 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const 1
+  v8 = retag v7 fixnum
+  v9 = const 0
+  v10 = array.len v6
+  v11 = icmp.ult v9, v10
+  br v11, b1(v9), b2
+b1(v12: I64):
+  v17 = array.get v6, v12 fixnum present
+  v18 = is.hole v17
+  jump b5
+b2:
+  v13 = const 0
+  v14 = isub.wrap v13, v10
+  v15 = isub.wrap v9, v14
+  v16 = icmp.ult v15, v10
+  br v16, b1(v15), b3
+b3:
+  v20 = const nil
+  jump b6(v20)
+b4:
+  v19 = const nil
+  jump b6(v19)
+b5:
+  jump b6(v17)
+b6(v21: Tagged):
+  v22 = const 3
+  v23 = retag v22 fixnum
+  v24 = const 1
+  v25 = array.len v6
+  v26 = icmp.ult v24, v25
+  br v26, b7(v24), b8
+b7(v27: I64):
+  v32 = array.get v6, v27 fixnum present
+  v33 = is.hole v32
+  jump b11
+b8:
+  v28 = const 0
+  v29 = isub.wrap v28, v25
+  v30 = isub.wrap v24, v29
+  v31 = icmp.ult v30, v25
+  br v31, b7(v30), b9
+b9:
+  v35 = const nil
+  jump b12(v35)
+b10:
+  v34 = const nil
+  jump b12(v34)
+b11:
+  jump b12(v32)
+b12(v36: Tagged):
+  v37 = const 2
+  v38 = const 5
+  v39 = call.runtime array_new(v37, v38)
+  array.init v39, 0, v21
+  array.init v39, 1, v36
+  v40 = call.runtime inspect_obj(v39)
+  call.runtime puts_str(v40)
+  v41 = const 1
+  v42 = retag v41 fixnum
+  v43 = const 0
+  v44 = array.fetch v6, v43 at s0 fixnum present
+  v45 = is.hole v44
+  jump b14
+b13:
+  v46 = const s0
+  call.runtime hole_error(v43, v46)
+  unreachable
+b14:
+  v47 = const 11
+  v48 = retag v47 fixnum
+  v49 = const 5
+  v50 = array.fetch v6, v49 at s0 fixnum present
+  v51 = is.hole v50
+  jump b16
+b15:
+  v52 = const s0
+  call.runtime hole_error(v49, v52)
+  unreachable
+b16:
+  v53 = const 2
+  v54 = const 5
+  v55 = call.runtime array_new(v53, v54)
+  array.init v55, 0, v44
+  array.init v55, 1, v50
+  v56 = call.runtime inspect_obj(v55)
+  call.runtime puts_str(v56)
+  ret
+s0: tests/programs/elem_read_missing.rb:3 Array#[] < tests/programs/elem_read_missing.rb:3 <main>
+}

@@ -1,0 +1,10 @@
+class Object
+  private
+
+  def bucket: (Integer n) -> String
+  def signum: (Integer x) -> Integer
+  def color: (String name) -> Integer?
+  def probe: (Integer v) -> Integer
+  def nested: (Integer a, Integer b) -> String
+  def first_hit: (Integer n) -> String
+end

@@ -1,0 +1,6 @@
+tests/diagnostics/patterns.rb:3:4: error: `String` never matches Integer
+tests/diagnostics/patterns.rb:7:4: error: an array pattern never matches Integer
+tests/diagnostics/patterns.rb:11:14: error: `String` never matches Integer
+tests/diagnostics/patterns.rb:18:4: error: a hash pattern needs Symbol keys, got Hash[String, Integer]
+tests/diagnostics/patterns.rb:23:4: error: this pattern never matches [Integer, String]: it takes 3 values
+tests/diagnostics/patterns.rb:26:4: error: `nil` never matches Integer

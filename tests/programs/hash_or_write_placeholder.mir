@@ -1,0 +1,257 @@
+fn main {
+b0:
+  v0 = const 0
+  v1 = const 262912
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 1
+  v4 = retag v3 fixnum
+  v5 = const 1
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = const 5
+  v9 = call.runtime array_new(v7, v8)
+  array.init v9, 0, v6
+  v10 = frozen v2
+  br v10, b1, b2
+b1:
+  v11 = const s0
+  call.runtime hash_frozen_error(v2, v11)
+  unreachable
+b2:
+  v12 = retag v4
+  v13 = call.runtime hash_insert(v2, v12)
+  v14 = hash.entry v2, v13
+  entry.setvalue v14, v9
+  v15 = const 7
+  v16 = retag v15 fixnum
+  v17 = const 9
+  v18 = retag v17 fixnum
+  v19 = const 7
+  v20 = retag v19 fixnum
+  v21 = const 3
+  v22 = const 5
+  v23 = call.runtime array_new(v21, v22)
+  array.init v23, 0, v16
+  array.init v23, 1, v18
+  array.init v23, 2, v20
+  v24 = const 0
+  jump b3(v24)
+b3(v25: I64):
+  v26 = array.len v23
+  v27 = icmp.slt v25, v26
+  br v27, b4, b5
+b4:
+  v28 = array.get v23, v25 fixnum present
+  v29 = is.hole v28
+  jump b7
+b5:
+  v74 = call.runtime inspect_obj(v2)
+  call.runtime puts_str(v74)
+  v75 = const 0
+  v76 = const 263168
+  v77 = call.runtime hash_new(v75, v76)
+  v78 = const 1
+  v79 = retag v78 fixnum
+  v80 = const 1
+  v81 = const 263424
+  v82 = call.runtime hash_new(v80, v81)
+  v83 = const 1
+  v84 = retag v83 fixnum
+  v85 = const 1
+  v86 = retag v85 fixnum
+  v87 = retag v84
+  v88 = call.runtime hash_insert(v82, v87)
+  v89 = hash.entry v82, v88
+  entry.setvalue v89, v86
+  v90 = frozen v77
+  br v90, b16, b17
+b6:
+  v30 = const s1
+  call.runtime hole_error(v25, v30)
+  unreachable
+b7:
+  v31 = retag v28
+  v32 = call.runtime hash_find(v2, v31)
+  v33 = const 0
+  v34 = icmp.sge v32, v33
+  br v34, b8, b9
+b8:
+  v43 = hash.entry v2, v32
+  v44 = entry.value v43
+  jump b12(v44)
+b9:
+  v35 = const 0
+  v36 = const 5
+  v37 = call.runtime array_new(v35, v36)
+  v38 = frozen v2
+  br v38, b10, b11
+b10:
+  v39 = const s2
+  call.runtime hash_frozen_error(v2, v39)
+  unreachable
+b11:
+  v40 = retag v28
+  v41 = call.runtime hash_insert(v2, v40)
+  v42 = hash.entry v2, v41
+  entry.setvalue v42, v37
+  jump b12(v37)
+b12(v45: Ptr):
+  v46 = const 5
+  v47 = retag v46 fixnum
+  v48 = const 1
+  v49 = retag v28
+  v50 = const 1
+  v51 = retag v47
+  v52 = const 1
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  jump b13
+b13:
+  v57 = retag v28
+  v58 = retag v47
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = isar v57, v59
+  v62 = imul.ovf v61, v60 else b14
+  v63 = ior v62, v59
+  v64 = retag v63 fixnum
+  v65 = const true
+  jump b15(v64, v65)
+b14:
+  v66 = call.runtime int_mul(v28, v47)
+  v67 = const 1
+  v68 = retag v66
+  v69 = iand v68, v67
+  v70 = const 0
+  v71 = icmp.ne v69, v70
+  jump b15(v66, v71)
+b15(v55: Tagged, v56: I8):
+  array.push v45, v55
+  v72 = const 1
+  v73 = iadd.nsw v25, v72 nuw
+  jump b3(v73)
+b16:
+  v91 = const s3
+  call.runtime hash_frozen_error(v77, v91)
+  unreachable
+b17:
+  v92 = retag v79
+  v93 = call.runtime hash_insert(v77, v92)
+  v94 = hash.entry v77, v93
+  entry.setvalue v94, v82
+  v95 = const 3
+  v96 = retag v95 fixnum
+  v97 = retag v96
+  v98 = call.runtime hash_find(v77, v97)
+  v99 = const 0
+  v100 = icmp.sge v98, v99
+  br v100, b18, b19
+b18:
+  v109 = hash.entry v77, v98
+  v110 = entry.value v109
+  jump b22(v110)
+b19:
+  v101 = const 0
+  v102 = const 263424
+  v103 = call.runtime hash_new(v101, v102)
+  v104 = frozen v77
+  br v104, b20, b21
+b20:
+  v105 = const s4
+  call.runtime hash_frozen_error(v77, v105)
+  unreachable
+b21:
+  v106 = retag v96
+  v107 = call.runtime hash_insert(v77, v106)
+  v108 = hash.entry v77, v107
+  entry.setvalue v108, v103
+  jump b22(v103)
+b22(v111: Ptr):
+  v112 = const 5
+  v113 = retag v112 fixnum
+  v114 = const 7
+  v115 = retag v114 fixnum
+  v116 = frozen v111
+  br v116, b23, b24
+b23:
+  v117 = const s4
+  call.runtime hash_frozen_error(v111, v117)
+  unreachable
+b24:
+  v118 = retag v113
+  v119 = call.runtime hash_insert(v111, v118)
+  v120 = hash.entry v111, v119
+  entry.setvalue v120, v115
+  v121 = call.runtime inspect_obj(v77)
+  call.runtime puts_str(v121)
+  v122 = const 0
+  v123 = const 131840
+  v124 = call.runtime hash_new(v122, v123)
+  v125 = const "a"
+  v126 = call.runtime str_lit(v125)
+  v127 = const "b"
+  v128 = call.runtime str_lit(v127)
+  v129 = const "a"
+  v130 = call.runtime str_lit(v129)
+  v131 = const 3
+  v132 = const 2
+  v133 = call.runtime array_new(v131, v132)
+  array.init v133, 0, v126
+  array.init v133, 1, v128
+  array.init v133, 2, v130
+  v134 = const 0
+  jump b25(v134)
+b25(v135: I64):
+  v136 = array.len v133
+  v137 = icmp.slt v135, v136
+  br v137, b26, b27
+b26:
+  v138 = array.get v133, v135
+  v139 = is.hole v138
+  br v139, b28, b29
+b27:
+  v157 = call.runtime inspect_obj(v124)
+  call.runtime puts_str(v157)
+  ret
+b28:
+  v140 = const s5
+  call.runtime hole_error(v135, v140)
+  unreachable
+b29:
+  v141 = box.int v135 fixnum
+  v142 = call.runtime hash_find_str(v124, v138)
+  v143 = const 0
+  v144 = icmp.sge v142, v143
+  br v144, b30, b31
+b30:
+  v152 = hash.entry v124, v142
+  v153 = entry.value v152
+  jump b34(v153)
+b31:
+  v145 = const 0
+  v146 = const 5
+  v147 = call.runtime array_new(v145, v146)
+  v148 = frozen v124
+  br v148, b32, b33
+b32:
+  v149 = const s6
+  call.runtime hash_frozen_error(v124, v149)
+  unreachable
+b33:
+  v150 = call.runtime hash_insert_str(v124, v138)
+  v151 = hash.entry v124, v150
+  entry.setvalue v151, v147
+  jump b34(v147)
+b34(v154: Ptr):
+  array.push v154, v141
+  v155 = const 1
+  v156 = iadd.nsw v135, v155 nuw
+  jump b25(v156)
+s0: tests/programs/hash_or_write_placeholder.rb:2 <main>
+s1: tests/programs/hash_or_write_placeholder.rb:3 Array#each < tests/programs/hash_or_write_placeholder.rb:3 <main>
+s2: tests/programs/hash_or_write_placeholder.rb:4 block in <main> < tests/programs/hash_or_write_placeholder.rb:3 Array#each < tests/programs/hash_or_write_placeholder.rb:3 <main>
+s3: tests/programs/hash_or_write_placeholder.rb:8 <main>
+s4: tests/programs/hash_or_write_placeholder.rb:9 <main>
+s5: tests/programs/hash_or_write_placeholder.rb:12 Array#each_with_index < tests/programs/hash_or_write_placeholder.rb:12 <main>
+s6: tests/programs/hash_or_write_placeholder.rb:12 block in <main> < tests/programs/hash_or_write_placeholder.rb:12 Array#each < tests/programs/hash_or_write_placeholder.rb:12 Enumerable#each_with_index < tests/programs/hash_or_write_placeholder.rb:12 <main>
+}

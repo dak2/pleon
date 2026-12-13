@@ -1,0 +1,6 @@
+class Object
+  def slice_a: (Array[Integer] a) -> Array[Integer]
+  def slice_b: (Array[Integer] a) -> Array[Integer]
+  def hex_a: (String s) -> Integer
+  def hex_b: (String s) -> Integer
+end

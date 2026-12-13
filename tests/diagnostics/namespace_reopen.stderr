@@ -1,0 +1,1 @@
+tests/diagnostics/namespace_reopen.rb:5:1: error: `NsReopen` is defined twice; reopening modules is not supported

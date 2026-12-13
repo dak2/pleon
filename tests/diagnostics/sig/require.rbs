@@ -1,0 +1,12 @@
+class Object
+  def late_value: (Integer n) -> Integer
+  def dup_value: (Integer n) -> Integer
+  def front: (Integer n) -> Integer
+  def back: (Integer n) -> Integer
+  def twice: () { () -> void } -> void
+end
+
+class Box
+  def initialize: (Integer v) -> void
+  attr_reader v: Integer
+end

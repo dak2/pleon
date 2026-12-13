@@ -1,0 +1,6 @@
+class FrozenIvarReader
+  @shown: Array[Integer]
+  attr_reader shown: Array[Integer]
+  def initialize: () -> void
+  def run: () -> void
+end

@@ -1,0 +1,47 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  site.set s0
+  v2 = call f2(v1)
+  v3 = array.len v2
+  v4 = box.int v3 fixnum
+  call.runtime puts_int_tagged(v4)
+  v5 = const "a"
+  v6 = call.runtime str_lit(v5)
+  site.set s1
+  v7 = call f3(v6)
+  v8 = const 1
+  v9 = retag v8 fixnum
+  v10 = const 0
+  v11 = array.fetch v7, v10 at s2
+  v12 = is.hole v11
+  br v12, b1, b2
+b1:
+  v13 = const s2
+  call.runtime hole_error(v10, v13)
+  unreachable
+b2:
+  call.runtime puts_str(v11)
+  ret
+s0: tests/programs/generics_annotation.rb:7 <main>
+s1: tests/programs/generics_annotation.rb:8 <main>
+s2: tests/programs/generics_annotation.rb:8 Array#fetch < tests/programs/generics_annotation.rb:8 <main>
+}
+extern fn ann_collect()
+fn ann_collect[Integer] {
+b0(v0: Tagged):
+  v1 = const 0
+  v2 = const 5
+  v3 = call.runtime array_new(v1, v2)
+  array.push v3, v0
+  ret v3
+}
+fn ann_collect[String] {
+b0(v0: Ptr):
+  v1 = const 0
+  v2 = const 2
+  v3 = call.runtime array_new(v1, v2)
+  array.push v3, v0
+  ret v3
+}

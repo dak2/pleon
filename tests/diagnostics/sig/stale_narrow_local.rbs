@@ -1,0 +1,3 @@
+class Object
+  def element_or_write_new: () -> void
+end

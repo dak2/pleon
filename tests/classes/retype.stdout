@@ -1,0 +1,309 @@
+1
+x=true
+false
+nil
+a=s|s
+ftrue
+y=
+"s"
+2
+RtA
+3
+"str"
+{a: 1, list: 2}
+true
+1|1|
+1
+true
+true|true|
+undefined method 'to_i' for true
+true
+42x|42x|
+42
+false
+||
+0
+true
+sym|sym|
+undefined method 'to_i' for an instance of Symbol
+[3, 4]
+[nil, nil]
+true
+<true>
+false
+""
+true
+"true"
+""
+["true", "false"]
+false
+false
+3
+"on"
+false
+"on"
+3
+"de"
+4
+nil
+"y"
+0
+0
+"z"
+["q", 1]
+[2, 2]
+["qq", 1]
+1
+false
+2
+"yes"
+undefined method 'to_i' for an instance of Array
+1
+"big"
+[2, nil]
+1
+"l8"
+4
+"big"
+1
+"big"
+"s3"
+2
+boom
+true
+6
+bad true
+bad false
+3
+2
+10
+"str"
+3
+str
+1
+1
+"a"
+"a"
+""
+""
+false
+"?"
+""
+"<>"
+""
+"12"
+"12"
+false
+"12?"
+"12"
+"<12>"
+"1212"
+"1208925819614629174706176"
+"1208925819614629174706176"
+false
+"1208925819614629174706176?"
+"1208925819614629174706176"
+"<1208925819614629174706176>"
+"12089258196146291747061761208925819614629174706176"
+"true"
+"true"
+false
+"true?"
+"true"
+"<true>"
+"truetrue"
+"false"
+"false"
+false
+"false?"
+"false"
+"<false>"
+"falsefalse"
+""
+""
+false
+"?"
+""
+"<>"
+""
+"abc"
+"abc"
+false
+"abc?"
+"abc"
+"<abc>"
+"abcabc"
+"é"
+"é"
+false
+"é?"
+"é"
+"<é>"
+"éé"
+"\xC3\xA9"
+"\xC3\xA9"
+false
+"\xC3\xA9?"
+"\xC3\xA9"
+"<\xC3\xA9>"
+"\xC3\xA9\xC3\xA9"
+"abc"
+"abc"
+false
+"abc?"
+"abc"
+"<abc>"
+"abcabc"
+"sym"
+"sym"
+false
+"sym?"
+"sym"
+"<sym>"
+"symsym"
+"é x"
+"é x"
+false
+"é x?"
+"é x"
+"<é x>"
+"é xé x"
+"[\"x\", \"y\"]"
+"[\"x\", \"y\"]"
+false
+"[\"x\", \"y\"]?"
+"[\"x\", \"y\"]"
+"<[\"x\", \"y\"]>"
+"[\"x\", \"y\"][\"x\", \"y\"]"
+"[\"é\", \"a\"]"
+"[\"é\", \"a\"]"
+false
+"[\"é\", \"a\"]?"
+"[\"é\", \"a\"]"
+"<[\"é\", \"a\"]>"
+"[\"é\", \"a\"][\"é\", \"a\"]"
+"\xC3\xA91"
+"x\xC3\xA9-1y"
+"1\xC3\xA9"
+"x1-\xC3\xA9y"
+"abcé"
+"xabc-éy"
+"éabc"
+"xé-abcy"
+"\xC3\xA9"
+"x-\xC3\xA9y"
+"\xC3\xA9"
+"x\xC3\xA9-y"
+"[\"é\"]true"
+"x[\"é\"]-truey"
+"é"
+"xé-y"
+""
+"x-y"
+"abcé"
+"éabc"
+"é"
+"1abcé"
+"é1"
+"abcé"
+"éabcé"
+"éé"
+"abcé"
+"[\"é\"]trueé"
+"é[\"é\"]"
+"trueé"
+"éé"
+"é"
+"éé"
+"true"
+"true?"
+"true"
+"true"
+false
+"<truefalse>"
+"false"
+"false?"
+"false"
+"false"
+false
+"<falsetrue>"
+"true"
+"true?"
+"true"
+"true"
+false
+"<truefalse>"
+"false"
+"false?"
+"false"
+"false"
+false
+"<falsetrue>"
+"true"
+"true"
+"atrue"
+"false"
+"false"
+"afalse"
+"[\"1\"]-2"
+"[\"1\", \"9\"]-0"
+"s-0"
+"sz-2"
+"4-0"
+"4-0"
+0
+1
+7
+8
+-7
+-6
+4611686018427387903
+4611686018427387904
+4611686018427387904
+4611686018427387905
+-1180591620717411303424
+-1180591620717411303423
+123456789012345678901234567890
+123456789012345678901234567891
+0
+1
+3
+"3"
+"<3>"
+"3"
+2
+"2.5"
+"<2.5>"
+"2.5"
+-2
+"-2.9"
+"<-2.9>"
+"-2.9"
+1499999999999999889089448902656
+"1.5e+30"
+"<1.5e+30>"
+"1.5e+30"
+1180591620717411303424
+"1180591620717411303424"
+"<1180591620717411303424>"
+"1180591620717411303424"
+"s"
+[1]
+:made
+"t"
+[]
+["a"]
+nil
+two
+three
+3
+"t"
+"s"
+1
+nil
+"late2"
+"s"
+1
+1
+nil
+nil

@@ -1,0 +1,3 @@
+class Object
+  def magnitude: (Integer x) -> Integer
+end

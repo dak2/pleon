@@ -1,0 +1,38 @@
+class RecheckBase
+  def +: (Integer n) -> RecheckDerived
+  def name: () -> String
+end
+
+class RecheckDerived < RecheckBase
+  def name: () -> String
+  def only: () -> String
+end
+
+class RecheckHolder
+  @x: RecheckBase
+  @n: Integer
+  def initialize: () -> void
+  def reset: () -> bool
+  def noop: () -> bool
+  def twice: () -> void
+  def after_call: () -> void
+  def after_clearing_call: () -> void
+  def valid_on_declared_type: () -> void
+  def in_block: () -> void
+  def in_loop: () -> void
+  def in_retry: () -> void
+  def in_rescue: () -> void
+  def copied: () -> void
+end
+
+class Object
+  def rechecked_and_not: (Integer? x, bool c) -> void
+  def rechecked_right_side: (Integer? x, bool c) -> void
+  def rechecked_nothing: () -> nil
+  def rechecked_pattern_guard: (Integer? x, bool c) -> void
+  def rechecked_when_value: (Integer? x, bool c) -> void
+  def rechecked_takes: (Integer v) -> void
+  def rechecked_argument: (Integer? x, bool c) -> void
+  def rechecked_takes_a: (:a v) -> void
+  def rechecked_symbol: (:a | :b s, bool c) -> void
+end

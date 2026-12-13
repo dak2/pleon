@@ -1,0 +1,3 @@
+tests/diagnostics/attr_mismatch.rb:2:15: error: `v` reads `@v`, so it must be declared as `() -> Integer` at tests/diagnostics/sig/classes.rbs:49:3
+tests/diagnostics/attr_mismatch.rb:2:19: error: `attr_reader` uses `@zz`, which is not declared in `class Cell`
+tests/diagnostics/attr_mismatch.rb:6:15: error: `w=` is private here but public as declared at tests/diagnostics/sig/classes.rbs:50:3

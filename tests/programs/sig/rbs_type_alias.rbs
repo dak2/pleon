@@ -1,0 +1,9 @@
+type ta_shape = ta_square | WhenCircle
+type ta_ints = Array[ta_int]
+type ta_square = WhenSquare
+type ta_int = Integer
+
+class Object
+  def ta_measure: (ta_shape s) -> ta_int
+  def ta_first: (ta_ints xs) -> ta_int
+end

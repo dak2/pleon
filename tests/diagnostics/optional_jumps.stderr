@@ -1,0 +1,4 @@
+tests/diagnostics/optional_jumps.rb:4:31: error: `next` gives Integer, but the block gives String
+tests/diagnostics/optional_jumps.rb:5:32: error: `next` gives nil, but the block gives String
+tests/diagnostics/optional_jumps.rb:6:34: error: `next` gives String, but the block gives Integer?
+tests/diagnostics/optional_jumps.rb:7:39: error: `break` gives Array[String], but `each` returns Array[Integer]

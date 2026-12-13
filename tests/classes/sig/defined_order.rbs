@@ -1,0 +1,8 @@
+class DefOrdLater
+  LIM: Integer
+  def self_check: () -> Array[String?]
+end
+
+class DefOrdAfter
+  def go: () -> Array[String?]
+end

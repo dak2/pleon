@@ -1,0 +1,2 @@
+tests/programs/bt_index_op_write_bignum_index.rb:2:in 'Object#bignum_index_bump': bignum too big to convert into 'long' (RangeError)
+	from tests/programs/bt_index_op_write_bignum_index.rb:5:in '<main>'

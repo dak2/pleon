@@ -1,0 +1,11 @@
+class SlPad
+  def down: (Integer n) -> Integer
+  private
+
+  def hidden: (Integer n) -> Integer
+end
+
+class Object
+  def sl_kind: (:down | :up t) -> String
+  def sl_errors: (:down | :up t, Symbol s, SlPad pad) -> Integer
+end

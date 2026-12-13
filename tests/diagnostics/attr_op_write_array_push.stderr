@@ -1,0 +1,1 @@
+tests/diagnostics/attr_op_write_array_push.rb:10:1: error: `.items <<= v` is not supported yet

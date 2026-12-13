@@ -1,0 +1,4 @@
+class LiLabel
+  @n: Integer
+  def text: () -> String
+end

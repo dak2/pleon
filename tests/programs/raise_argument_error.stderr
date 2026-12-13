@@ -1,0 +1,5 @@
+tests/programs/raise_argument_error.rb:2:in 'Object#bt_check': bad: -1 (ArgumentError)
+
+  raise ArgumentError, "bad: #{x}" if x < 0
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+	from tests/programs/raise_argument_error.rb:7:in '<main>'

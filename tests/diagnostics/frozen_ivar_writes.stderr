@@ -1,0 +1,4 @@
+tests/diagnostics/frozen_ivar_writes.rb:8:5: error: `<<` may change a frozen ivar's value
+tests/diagnostics/frozen_ivar_writes.rb:9:5: error: `[]=` may change a frozen ivar's value
+tests/diagnostics/frozen_ivar_writes.rb:11:5: error: `push` may change a frozen ivar's value
+tests/diagnostics/frozen_ivar_writes.rb:12:10: error: a frozen ivar's value can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`

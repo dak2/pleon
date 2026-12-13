@@ -1,0 +1,1 @@
+tests/diagnostics/uniq_int_float_key.rb:3:7: error: `uniq` with the key Integer | Float is not supported yet: `1 == 1.0` but `1.eql?(1.0)` is false

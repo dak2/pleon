@@ -1,0 +1,3 @@
+class TupleRetype
+  def self.go: (Integer i) -> void
+end

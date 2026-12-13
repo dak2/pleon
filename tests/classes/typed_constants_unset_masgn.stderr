@@ -1,0 +1,3 @@
+tests/classes/typed_constants_unset_masgn.rb:2:in 'Array#size': uninitialized constant TcmA::T (NameError)
+	from tests/classes/typed_constants_unset_masgn.rb:2:in 'TcmA.mk'
+	from tests/classes/typed_constants_unset_masgn.rb:3:in '<main>'

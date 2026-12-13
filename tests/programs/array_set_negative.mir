@@ -1,0 +1,51 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 2
+  v5 = const 5
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v1
+  array.init v6, 1, v3
+  v7 = const -5
+  v8 = retag v7 fixnum
+  v9 = const 1
+  v10 = retag v9 fixnum
+  v11 = const -3
+  v12 = array.len v6
+  v13 = icmp.ult v11, v12
+  br v13, b1, b2
+b1:
+  array.set v6, v11, v10
+  jump b9
+b2:
+  v14 = icmp.eq v11, v12
+  jump b4
+b3:
+  array.push v6, v10
+  jump b8
+b4:
+  v15 = const 0
+  v16 = icmp.slt v11, v15
+  jump b5
+b5:
+  v17 = iadd.nsw v11, v12
+  v18 = icmp.ult v17, v12
+  br v18, b7, b6
+b6:
+  v19 = const 0
+  v20 = const s0
+  v21 = call.runtime array_slot(v6, v11, v19, v20)
+  slot.set v21, v10
+  jump b8
+b7:
+  array.set v6, v17, v10
+  jump b8
+b8:
+  jump b9
+b9:
+  ret
+s0: tests/programs/array_set_negative.rb:2 <main>
+}

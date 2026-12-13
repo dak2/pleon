@@ -1,0 +1,1 @@
+tests/diagnostics/kw_shorthand_missing.rb:4:6: error: undefined method `x`

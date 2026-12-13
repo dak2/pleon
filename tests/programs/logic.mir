@@ -1,0 +1,198 @@
+fn main {
+b0:
+  v0 = const 15
+  v1 = retag v0 fixnum
+  v2 = const -3
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
+b1:
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.slt v12, v13
+  jump b3(v14)
+b2:
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.slt v15, v16
+  jump b3(v17)
+b3(v11: I8):
+  call.runtime puts_bool(v11)
+  v18 = const 15
+  v19 = retag v18 fixnum
+  v20 = const 1
+  v21 = retag v1
+  v22 = iand v21, v20
+  v23 = retag v19
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b4
+b4:
+  v28 = retag v1
+  v29 = retag v19
+  v30 = icmp.sle v28, v29
+  jump b6(v30)
+b5:
+  v31 = call.runtime int_cmp(v1, v19)
+  v32 = const 0
+  v33 = icmp.sle v31, v32
+  jump b6(v33)
+b6(v27: I8):
+  call.runtime puts_bool(v27)
+  v34 = const 1
+  v35 = retag v1
+  v36 = iand v35, v34
+  v37 = retag v3
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  jump b7
+b7:
+  v42 = retag v1
+  v43 = retag v3
+  v44 = icmp.sgt v42, v43
+  jump b9(v44)
+b8:
+  v45 = call.runtime int_cmp(v1, v3)
+  v46 = const 0
+  v47 = icmp.sgt v45, v46
+  jump b9(v47)
+b9(v41: I8):
+  call.runtime puts_bool(v41)
+  v48 = const 1
+  v49 = retag v48 fixnum
+  v50 = const 1
+  v51 = retag v3
+  v52 = iand v51, v50
+  v53 = retag v49
+  v54 = iand v53, v52
+  v55 = const 0
+  v56 = icmp.ne v54, v55
+  jump b10
+b10:
+  v58 = retag v3
+  v59 = retag v49
+  v60 = icmp.sge v58, v59
+  jump b12(v60)
+b11:
+  v61 = call.runtime int_cmp(v3, v49)
+  v62 = const 0
+  v63 = icmp.sge v61, v62
+  jump b12(v63)
+b12(v57: I8):
+  call.runtime puts_bool(v57)
+  v64 = const 15
+  v65 = retag v64 fixnum
+  v66 = retag v1
+  v67 = retag v65
+  v68 = icmp.eq v66, v67
+  call.runtime puts_bool(v68)
+  v69 = const 15
+  v70 = retag v69 fixnum
+  v71 = retag v1
+  v72 = retag v70
+  v73 = icmp.eq v71, v72
+  v74 = bnot v73
+  call.runtime puts_bool(v74)
+  v75 = const 1
+  v76 = retag v1
+  v77 = iand v76, v75
+  v78 = retag v3
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  jump b13
+b13:
+  v83 = retag v1
+  v84 = retag v3
+  v85 = icmp.slt v83, v84
+  jump b15(v85)
+b14:
+  v86 = call.runtime int_cmp(v1, v3)
+  v87 = const 0
+  v88 = icmp.slt v86, v87
+  jump b15(v88)
+b15(v82: I8):
+  v89 = bnot v82
+  jump b16
+b16:
+  v90 = const 1
+  v91 = retag v90 fixnum
+  v92 = retag v3
+  v93 = retag v91
+  v94 = icmp.eq v92, v93
+  v95 = bnot v94
+  jump b18(v95)
+b17:
+  jump b18(v89)
+b18(v96: I8):
+  call.runtime puts_bool(v96)
+  v97 = const false
+  jump b20
+b19:
+  jump b21(v97)
+b20:
+  v98 = const 15
+  v99 = retag v98 fixnum
+  v100 = retag v1
+  v101 = retag v99
+  v102 = icmp.eq v100, v101
+  jump b21(v102)
+b21(v103: I8):
+  call.runtime puts_bool(v103)
+  v104 = const true
+  jump b22
+b22:
+  v105 = const false
+  jump b24(v105)
+b23:
+  jump b24(v104)
+b24(v106: I8):
+  call.runtime puts_bool(v106)
+  v107 = const true
+  v108 = bnot v107
+  call.runtime puts_bool(v108)
+  v109 = const 7
+  v110 = retag v109 fixnum
+  v111 = const 1
+  v112 = retag v1
+  v113 = iand v112, v111
+  v114 = retag v110
+  v115 = iand v114, v113
+  v116 = const 0
+  v117 = icmp.ne v115, v116
+  jump b25
+b25:
+  v119 = retag v1
+  v120 = retag v110
+  v121 = icmp.sgt v119, v120
+  jump b27(v121)
+b26:
+  v122 = call.runtime int_cmp(v1, v110)
+  v123 = const 0
+  v124 = icmp.sgt v122, v123
+  jump b27(v124)
+b27(v118: I8):
+  jump b28
+b28:
+  v125 = const 3
+  v126 = retag v125 fixnum
+  v127 = const 3
+  v128 = retag v127 fixnum
+  v129 = retag v126
+  v130 = retag v128
+  v131 = icmp.eq v129, v130
+  jump b30(v131)
+b29:
+  jump b30(v118)
+b30(v132: I8):
+  call.runtime puts_bool(v132)
+  ret
+}

@@ -1,0 +1,4 @@
+class Object
+  def tuple_divmod: (Integer a, Integer b) -> [Integer, Integer]
+  def tuple_tag: (Integer n) -> [Integer, String, bool]
+end

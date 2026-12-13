@@ -1,0 +1,1 @@
+tests/diagnostics/interface_union.rb:10:3: error: a call on _Metered | Meter is not supported yet: _Metered is a module

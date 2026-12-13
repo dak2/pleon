@@ -1,0 +1,522 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 263424
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const 5
+  v6 = retag v5 fixnum
+  v7 = retag v4
+  v8 = call.runtime hash_insert(v2, v7)
+  v9 = hash.entry v2, v8
+  entry.setvalue v9, v6
+  call.runtime str_freeze(v2)
+  site.set s0
+  v10 = call f1(v2)
+  v11 = exc.pending
+  br v11, b1, b2
+b1:
+  jump b3
+b2:
+  jump b8
+b3:
+  v12 = exc.class
+  v13 = const 178
+  v14 = const 1
+  v15 = isub.wrap v12, v13
+  v16 = icmp.ult v15, v14
+  br v16, b4, b5
+b4:
+  v17 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v18 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v17)
+  v19 = call.runtime exc_message(v17)
+  call.runtime puts_str(v19)
+  v20 = call.runtime exc_backtrace(v17)
+  v21 = box.ptr v20
+  call.runtime puts_tagged(v21)
+  call.runtime errinfo_set(v18)
+  jump b8
+b8:
+  site.set s1
+  v22 = call f2(v2)
+  v23 = exc.pending
+  br v23, b9, b10
+b9:
+  jump b11
+b10:
+  jump b15
+b11:
+  v24 = exc.class
+  v25 = const 178
+  v26 = const 1
+  v27 = isub.wrap v24, v25
+  v28 = icmp.ult v27, v26
+  br v28, b12, b13
+b12:
+  v29 = call.runtime exc_take()
+  jump b14
+b13:
+  jump b6
+b14:
+  v30 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v29)
+  v31 = call.runtime exc_backtrace(v29)
+  v32 = box.ptr v31
+  call.runtime puts_tagged(v32)
+  call.runtime errinfo_set(v30)
+  jump b15
+b15:
+  site.set s2
+  v33 = call f3(v2)
+  v34 = exc.pending
+  br v34, b16, b17
+b16:
+  jump b18
+b17:
+  jump b22
+b18:
+  v35 = exc.class
+  v36 = const 178
+  v37 = const 1
+  v38 = isub.wrap v35, v36
+  v39 = icmp.ult v38, v37
+  br v39, b19, b20
+b19:
+  v40 = call.runtime exc_take()
+  jump b21
+b20:
+  jump b6
+b21:
+  v41 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v40)
+  v42 = call.runtime exc_backtrace(v40)
+  v43 = box.ptr v42
+  call.runtime puts_tagged(v43)
+  call.runtime errinfo_set(v41)
+  jump b22
+b22:
+  site.set s3
+  v44 = call f5()
+  jump b24
+b23:
+  jump b27
+b24:
+  call.runtime str_freeze(v44)
+  site.set s3
+  v46 = call f4(v44)
+  v47 = exc.pending
+  br v47, b25, b26
+b25:
+  jump b27
+b26:
+  jump b31
+b27:
+  v48 = exc.class
+  v49 = const 178
+  v50 = const 1
+  v51 = isub.wrap v48, v49
+  v52 = icmp.ult v51, v50
+  br v52, b28, b29
+b28:
+  v53 = call.runtime exc_take()
+  jump b30
+b29:
+  jump b6
+b30:
+  v54 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v53)
+  v55 = call.runtime exc_backtrace(v53)
+  v56 = box.ptr v55
+  call.runtime puts_tagged(v56)
+  call.runtime errinfo_set(v54)
+  jump b31
+b31:
+  site.set s4
+  call f6(v2)
+  v57 = exc.pending
+  br v57, b32, b33
+b32:
+  jump b34
+b33:
+  jump b38
+b34:
+  v58 = exc.class
+  v59 = const 178
+  v60 = const 1
+  v61 = isub.wrap v58, v59
+  v62 = icmp.ult v61, v60
+  br v62, b35, b36
+b35:
+  v63 = call.runtime exc_take()
+  jump b37
+b36:
+  jump b6
+b37:
+  v64 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v63)
+  v65 = call.runtime exc_backtrace(v63)
+  v66 = box.ptr v65
+  call.runtime puts_tagged(v66)
+  call.runtime errinfo_set(v64)
+  jump b38
+b38:
+  site.set s5
+  v67 = call f7(v2)
+  v68 = exc.pending
+  br v68, b39, b40
+b39:
+  jump b41
+b40:
+  jump b45
+b41:
+  v69 = exc.class
+  v70 = const 178
+  v71 = const 1
+  v72 = isub.wrap v69, v70
+  v73 = icmp.ult v72, v71
+  br v73, b42, b43
+b42:
+  v74 = call.runtime exc_take()
+  jump b44
+b43:
+  jump b6
+b44:
+  v75 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v74)
+  v76 = call.runtime exc_backtrace(v74)
+  v77 = box.ptr v76
+  call.runtime puts_tagged(v77)
+  call.runtime errinfo_set(v75)
+  jump b45
+b45:
+  site.set s6
+  v78 = call f8(v2)
+  v79 = exc.pending
+  br v79, b46, b47
+b46:
+  jump b48
+b47:
+  jump b52
+b48:
+  v80 = exc.class
+  v81 = const 178
+  v82 = const 1
+  v83 = isub.wrap v80, v81
+  v84 = icmp.ult v83, v82
+  br v84, b49, b50
+b49:
+  v85 = call.runtime exc_take()
+  jump b51
+b50:
+  jump b6
+b51:
+  v86 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v85)
+  v87 = call.runtime exc_backtrace(v85)
+  v88 = box.ptr v87
+  call.runtime puts_tagged(v88)
+  call.runtime errinfo_set(v86)
+  jump b52
+b52:
+  site.set s7
+  v89 = call f1(v2)
+  v90 = exc.pending
+  br v90, b53, b54
+b53:
+  jump b6
+b54:
+  ret
+s0: tests/programs/bt_hash_frozen_write.rb:36 <main>
+s1: tests/programs/bt_hash_frozen_write.rb:42 <main>
+s2: tests/programs/bt_hash_frozen_write.rb:47 <main>
+s3: tests/programs/bt_hash_frozen_write.rb:52 <main>
+s4: tests/programs/bt_hash_frozen_write.rb:57 <main>
+s5: tests/programs/bt_hash_frozen_write.rb:62 <main>
+s6: tests/programs/bt_hash_frozen_write.rb:67 <main>
+s7: tests/programs/bt_hash_frozen_write.rb:71 <main>
+}
+fn bhf_aset {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 7
+  v4 = retag v3 fixnum
+  v5 = frozen v0
+  br v5, b1, b2
+b1:
+  v6 = const s0
+  call.runtime hash_frozen_error(v0, v6)
+  jump b3
+b2:
+  v8 = retag v2
+  v9 = call.runtime hash_insert(v0, v8)
+  v10 = hash.entry v0, v9
+  entry.setvalue v10, v4
+  ret v4
+b3:
+  v7 = const nil
+  ret v7
+b4:
+  unreachable
+s0: tests/programs/bt_hash_frozen_write.rb:2 Object#bhf_aset
+}
+fn bhf_op_write {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = retag v2
+  v4 = call.runtime hash_find(v0, v3)
+  v5 = const 0
+  v6 = icmp.sge v4, v5
+  br v6, b1, b2
+b1:
+  v9 = hash.entry v0, v4
+  v10 = entry.value v9
+  v11 = const 7
+  v12 = retag v11 fixnum
+  v13 = const 1
+  v14 = retag v10
+  v15 = iand v14, v13
+  v16 = retag v12
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  br v19, b5, b6
+b2:
+  v7 = const s0
+  call.runtime key_error(v0, v3, v7)
+  jump b3
+b3:
+  v8 = const nil
+  ret v8
+b4:
+  unreachable
+b5:
+  v22 = retag v10
+  v23 = retag v12
+  v24 = const 1
+  v25 = ixor v23, v24
+  v26 = iadd.ovf v22, v25 else b6
+  v27 = retag v26
+  v28 = const true
+  jump b7(v27, v28)
+b6:
+  v29 = call.runtime int_add(v10, v12)
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b7(v29, v34)
+b7(v20: Tagged, v21: I8):
+  v35 = frozen v0
+  br v35, b8, b9
+b8:
+  v36 = const s1
+  call.runtime hash_frozen_error(v0, v36)
+  jump b3
+b9:
+  entry.setvalue v9, v20
+  ret v20
+b10:
+  unreachable
+s0: tests/programs/bt_hash_frozen_write.rb:6 Hash#[] < tests/programs/bt_hash_frozen_write.rb:6 Object#bhf_op_write
+s1: tests/programs/bt_hash_frozen_write.rb:6 Object#bhf_op_write
+}
+fn bhf_or_write {
+b0(v0: Ptr):
+  v1 = const 7
+  v2 = retag v1 fixnum
+  v3 = retag v2
+  v4 = call.runtime hash_find(v0, v3)
+  v5 = const 0
+  v6 = icmp.sge v4, v5
+  br v6, b1, b2
+b1:
+  v15 = hash.entry v0, v4
+  v16 = entry.value v15
+  jump b7(v16)
+b2:
+  v7 = const 7
+  v8 = retag v7 fixnum
+  v9 = frozen v0
+  br v9, b3, b4
+b3:
+  v10 = const s0
+  call.runtime hash_frozen_error(v0, v10)
+  jump b5
+b4:
+  v12 = retag v2
+  v13 = call.runtime hash_insert(v0, v12)
+  v14 = hash.entry v0, v13
+  entry.setvalue v14, v8
+  jump b7(v8)
+b5:
+  v11 = const nil
+  ret v11
+b6:
+  unreachable
+b7(v17: Tagged):
+  ret v17
+s0: tests/programs/bt_hash_frozen_write.rb:10 Object#bhf_or_write
+}
+fn bhf_or_write_optional {
+b0(v0: Ptr):
+  v1 = const 5
+  v2 = retag v1 fixnum
+  v3 = retag v2
+  v4 = call.runtime hash_find(v0, v3)
+  v5 = const 0
+  v6 = icmp.sge v4, v5
+  br v6, b1, b2
+b1:
+  v7 = hash.entry v0, v4
+  v8 = entry.value v7
+  jump b3(v8)
+b2:
+  v9 = const nil
+  jump b3(v9)
+b3(v10: Ptr):
+  v11 = truthy v10
+  br v11, b4, b5
+b4:
+  jump b10(v10)
+b5:
+  v12 = const "b"
+  v13 = call.runtime str_lit(v12)
+  v14 = frozen v0
+  br v14, b6, b7
+b6:
+  v15 = const s0
+  call.runtime hash_frozen_error(v0, v15)
+  jump b8
+b7:
+  v17 = retag v2
+  v18 = call.runtime hash_insert(v0, v17)
+  v19 = hash.entry v0, v18
+  entry.setvalue v19, v13
+  jump b10(v13)
+b8:
+  v16 = const nil
+  ret v16
+b9:
+  unreachable
+b10(v20: Ptr):
+  ret v20
+s0: tests/programs/bt_hash_frozen_write.rb:14 Object#bhf_or_write_optional
+}
+fn bhf_table {
+b0:
+  v0 = const 2
+  v1 = const 263424
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const 3
+  v4 = retag v3 fixnum
+  v5 = const "a"
+  v6 = call.runtime str_lit(v5)
+  v7 = retag v4
+  v8 = call.runtime hash_insert(v2, v7)
+  v9 = hash.entry v2, v8
+  entry.setvalue v9, v6
+  v10 = const 5
+  v11 = retag v10 fixnum
+  v12 = const nil
+  v13 = retag v11
+  v14 = call.runtime hash_insert(v2, v13)
+  v15 = hash.entry v2, v14
+  entry.setvalue v15, v12
+  ret v2
+}
+fn bhf_multiple {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 7
+  v4 = retag v3 fixnum
+  v5 = const 9
+  v6 = retag v5 fixnum
+  v7 = frozen v0
+  br v7, b1, b2
+b1:
+  v8 = const s0
+  call.runtime hash_frozen_error(v0, v8)
+  jump b3
+b2:
+  v9 = retag v2
+  v10 = call.runtime hash_insert(v0, v9)
+  v11 = hash.entry v0, v10
+  entry.setvalue v11, v4
+  call.runtime puts_int_tagged(v6)
+  ret
+b3:
+  ret
+b4:
+  unreachable
+s0: tests/programs/bt_hash_frozen_write.rb:22 Object#bhf_multiple
+}
+fn bhf_explicit {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const 7
+  v4 = retag v3 fixnum
+  v5 = frozen v0
+  br v5, b1, b2
+b1:
+  v6 = const s0
+  call.runtime hash_frozen_error(v0, v6)
+  jump b3
+b2:
+  v8 = retag v2
+  v9 = call.runtime hash_insert(v0, v8)
+  v10 = hash.entry v0, v9
+  entry.setvalue v10, v4
+  ret v4
+b3:
+  v7 = const nil
+  ret v7
+b4:
+  unreachable
+s0: tests/programs/bt_hash_frozen_write.rb:27 Object#bhf_explicit
+}
+fn bhf_remove {
+b0(v0: Ptr):
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = frozen v0
+  br v3, b1, b2
+b1:
+  v4 = const s0
+  call.runtime hash_frozen_error(v0, v4)
+  jump b3
+b2:
+  v6 = retag v2
+  v7 = call.runtime hash_find(v0, v6)
+  v8 = const 0
+  v9 = icmp.sge v7, v8
+  br v9, b5, b6
+b3:
+  v5 = const nil
+  ret v5
+b4:
+  unreachable
+b5:
+  v10 = hash.entry v0, v7
+  v11 = entry.value v10
+  call.runtime hash_remove_at(v0, v7)
+  jump b7(v11)
+b6:
+  v12 = const nil
+  jump b7(v12)
+b7(v13: Tagged):
+  ret v13
+s0: tests/programs/bt_hash_frozen_write.rb:31 Hash#delete < tests/programs/bt_hash_frozen_write.rb:31 Object#bhf_remove
+}

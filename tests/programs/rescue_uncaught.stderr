@@ -1,0 +1,3 @@
+tests/programs/rescue_uncaught.rb:2:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/rescue_uncaught.rb:2:in 'Object#rs_divide'
+	from tests/programs/rescue_uncaught.rb:12:in '<main>'

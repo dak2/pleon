@@ -1,0 +1,200 @@
+fn main {
+b0:
+  site.set s0
+  v0 = call f1()
+  call.runtime puts_int_tagged(v0)
+  v1 = const 3
+  v2 = retag v1 fixnum
+  v3 = const "x"
+  v4 = call.runtime str_lit(v3)
+  v5 = box.ptr v4
+  v6 = const :"y"
+  v7 = box.ptr v6
+  v8 = const 3
+  v9 = const 5
+  v10 = call.runtime array_new(v8, v9)
+  array.init v10, 0, v2
+  array.init v10, 1, v5
+  array.init v10, 2, v7
+  v11 = const 0
+  jump b1(v11)
+b1(v12: I64):
+  v13 = array.len v10
+  v14 = icmp.slt v12, v13
+  br v14, b2, b3
+b2:
+  v15 = array.get v10, v12
+  v16 = is.hole v15
+  br v16, b4, b5
+b3:
+  v20 = const 5
+  v21 = retag v20 fixnum
+  v22 = const 2
+  v23 = array.len v10
+  v24 = icmp.ult v22, v23
+  br v24, b6(v22), b7
+b4:
+  v17 = const s1
+  call.runtime hole_error(v12, v17)
+  unreachable
+b5:
+  call.runtime puts_tagged(v15)
+  v18 = const 1
+  v19 = iadd.nsw v12, v18 nuw
+  jump b1(v19)
+b6(v25: I64):
+  v30 = array.get v10, v25
+  v31 = is.hole v30
+  br v31, b9, b10
+b7:
+  v26 = const 0
+  v27 = isub.wrap v26, v23
+  v28 = isub.wrap v22, v27
+  v29 = icmp.ult v28, v23
+  br v29, b6(v28), b8
+b8:
+  v33 = const nil
+  jump b11(v33)
+b9:
+  v32 = const nil
+  jump b11(v32)
+b10:
+  jump b11(v30)
+b11(v34: Tagged):
+  call.runtime puts_tagged(v34)
+  v35 = const 1
+  v36 = retag v35 fixnum
+  v37 = const "z"
+  v38 = call.runtime str_lit(v37)
+  v39 = box.ptr v38
+  v40 = const 0
+  v41 = array.len v10
+  v42 = icmp.ult v40, v41
+  br v42, b12, b13
+b12:
+  array.set v10, v40, v39
+  jump b20
+b13:
+  v43 = icmp.eq v40, v41
+  br v43, b14, b15
+b14:
+  array.push v10, v39
+  jump b19
+b15:
+  v44 = const 0
+  v45 = icmp.slt v40, v44
+  jump b17
+b16:
+  v46 = iadd.nsw v40, v41
+  v47 = icmp.ult v46, v41
+  br v47, b18, b17
+b17:
+  v48 = const 0
+  v49 = const s2
+  v50 = call.runtime array_slot(v10, v40, v48, v49)
+  slot.set v50, v39
+  jump b19
+b18:
+  array.set v10, v46, v39
+  jump b19
+b19:
+  jump b20
+b20:
+  v51 = const 1
+  v52 = retag v51 fixnum
+  v53 = const 0
+  v54 = array.len v10
+  v55 = icmp.ult v53, v54
+  br v55, b21(v53), b22
+b21(v56: I64):
+  v61 = array.get v10, v56
+  v62 = is.hole v61
+  br v62, b24, b25
+b22:
+  v57 = const 0
+  v58 = isub.wrap v57, v54
+  v59 = isub.wrap v53, v58
+  v60 = icmp.ult v59, v54
+  br v60, b21(v59), b23
+b23:
+  v64 = const nil
+  jump b26(v64)
+b24:
+  v63 = const nil
+  jump b26(v63)
+b25:
+  jump b26(v61)
+b26(v65: Tagged):
+  call.runtime puts_tagged(v65)
+  v66 = const "a"
+  v67 = call.runtime str_lit(v66)
+  v68 = const nil
+  v69 = const "c"
+  v70 = call.runtime str_lit(v69)
+  v71 = const 3
+  v72 = const 5
+  v73 = call.runtime array_new(v71, v72)
+  array.init v73, 0, v67
+  array.init v73, 1, v68
+  array.init v73, 2, v70
+  v74 = array.len v73
+  v75 = box.int v74 fixnum
+  call.runtime puts_int_tagged(v75)
+  v76 = const 3
+  v77 = retag v76 fixnum
+  v78 = const 1
+  v79 = array.len v73
+  v80 = icmp.ult v78, v79
+  br v80, b27(v78), b28
+b27(v81: I64):
+  v86 = array.get v73, v81
+  jump b30(v86)
+b28:
+  v82 = const 0
+  v83 = isub.wrap v82, v79
+  v84 = isub.wrap v78, v83
+  v85 = icmp.ult v84, v79
+  br v85, b27(v84), b29
+b29:
+  v87 = const nil
+  jump b30(v87)
+b30(v88: Ptr):
+  v89 = isnil v88
+  call.runtime puts_bool(v89)
+  v90 = const 3
+  v91 = retag v90 fixnum
+  v92 = const "one"
+  v93 = call.runtime str_lit(v92)
+  v94 = tuple (v91, v93)
+  v95 = v94.0
+  v96 = v94.1
+  call.runtime puts_int_tagged(v95)
+  call.runtime puts_str(v96)
+  ret
+s0: tests/programs/tuple_fallback.rb:8 <main>
+s1: tests/programs/tuple_fallback.rb:11 Array#each < tests/programs/tuple_fallback.rb:11 <main>
+s2: tests/programs/tuple_fallback.rb:14 <main>
+}
+fn fallback_grow {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const "a"
+  v3 = call.runtime str_lit(v2)
+  v4 = box.ptr v3
+  v5 = const 2
+  v6 = const 5
+  v7 = call.runtime array_new(v5, v6)
+  array.init v7, 0, v1
+  array.init v7, 1, v4
+  v8 = const 5
+  v9 = retag v8 fixnum
+  array.push v7, v9
+  v10 = const "b"
+  v11 = call.runtime str_lit(v10)
+  v12 = box.ptr v11
+  array.push v7, v12
+  v13 = array.len v7
+  v14 = box.int v13 fixnum
+  ret v14
+}

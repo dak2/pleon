@@ -1,0 +1,23 @@
+class Object
+  def rx_swallow: () -> Integer
+  def rx_chain: () -> Integer
+  def rx_with_log: () { () -> void } -> void
+  def rx_ret_last: () { () -> void } -> Integer
+  def rx_wrap: () { () -> void } -> void
+  def rx_root: (Float x) -> Float
+end
+class Object
+  def rx_partial: (Integer n) -> Integer
+end
+
+class RxFirst < StandardError
+end
+
+class RxSecond < StandardError
+end
+
+class Object
+  def rx_log: (Integer n) -> void
+  def rx_fail: (Integer n) -> void
+  def rx_rethrow: (Integer n) -> void
+end

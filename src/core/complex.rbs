@@ -1,0 +1,23 @@
+# Not ruby/rbs's Complex: it declares methods src/core/complex.rb lacks.
+class Complex
+  @real: Float
+  @imaginary: Float
+
+  def self.polar: (Float | Integer r, Float theta) -> Complex
+  def initialize: (Float real, Float imaginary) -> void
+  attr_reader real: Float
+  attr_reader imaginary: Float
+  def +: (Complex o) -> Complex
+  def -: (Complex o) -> Complex
+  def *: (Complex o) -> Complex
+  def conjugate: () -> Complex
+  def abs: () -> Float
+  def arg: () -> Float
+  def to_s: () -> String
+  def inspect: () -> String
+
+  private
+
+  def product: (Float a, Float b) -> Float
+  def unit: (Float v) -> Float
+end

@@ -1,0 +1,4 @@
+class Object
+  def local_first: (Array[Integer] xs) -> Integer?
+  def local_last: (Array[Integer] xs) -> Integer?
+end

@@ -1,0 +1,4 @@
+module NsReopen
+  def self.twice: (Integer n) -> Integer
+  def self.half: (Integer n) -> Integer
+end

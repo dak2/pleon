@@ -1,0 +1,4 @@
+class Object
+  def maybe: (Integer? n) -> Integer?
+  def needs_int: (Integer n) -> Integer
+end

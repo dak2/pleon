@@ -1,0 +1,40 @@
+class Object
+  private
+
+  def __array_count_of: [E] (Array[E] a, E v) -> Integer
+  def __array_count_by: [E] (Array[E] a) { (E) -> bool } -> Integer
+  def __array_sum: (Array[Integer] a) -> Integer
+  def __array_sum_by: [E] (Array[E] a) { (E) -> Integer } -> Integer
+  def __array_any?: [E] (Array[E] a) { (E) -> bool } -> bool
+  def __array_all?: [E] (Array[E] a) { (E) -> bool } -> bool
+  def __array_none?: [E] (Array[E] a) { (E) -> bool } -> bool
+  def __array_find_index: [E] (Array[E] a) { (E) -> bool } -> Integer?
+  def __array_sort_by: [E, K] (Array[E] a) { (E) -> K } -> Array[E]
+  def __array_include?: [E] (Array[E] a, E v) -> bool
+  def __array_fill: [E] (Array[E] a, E v) -> Array[E]
+  def __array_concat: [E] (Array[E] a, Array[E] b) -> Array[E]
+  def __array_replace: [E] (Array[E] a, Array[E] b) -> Array[E]
+  def __array_plus: [E] (Array[E] a, Array[E] b) -> Array[E]
+  def __array_times: [E] (Array[E] a, Integer n) -> Array[E]
+  def __array_reverse: [E] (Array[E] a) -> Array[E]
+  def __array_rotate!: [E] (Array[E] a, Integer n) -> Array[E]
+  def __array_join: [E] (Array[E] a, String sep) -> String
+  def __array_join0: [E] (Array[E] a) -> String
+  def __array_slice: [E] (Array[E] a, Integer start, Integer len) -> Array[E]?
+  def __array_slice!: [E] (Array[E] a, Integer start, Integer len) -> Array[E]?
+  def __array_splice: [E] (Array[E] a, Integer start, Integer len, Array[E] b) -> Array[E]
+  def __array_reduce: [E, A] (Array[E] a, A acc) { (A, E) -> A } -> A
+  def __array_sort_with!: [E] (Array[E] a) { (E, E) -> Integer } -> Array[E]
+  def __kernel_loop: () { () -> void } -> nil
+  def __array_sort: [E] (Array[E] a) -> Array[E]
+  def __array_transpose: [E] (Array[Array[E]] a) -> Array[Array[E]]
+  def __array_range: [E] (Array[E] a, Integer b, Integer e) -> Array[E]
+  def __array_range_excl: [E] (Array[E] a, Integer b, Integer e) -> Array[E]
+  def __str_hex: (String s) -> Integer
+  def __array_flat_map: [E, U] (Array[E] a) { (E) -> Array[U] } -> Array[U]
+  def __array_uniq_by: [E, K] (Array[E] a) { (E) -> K } -> Array[E]
+  def __tuple_uniq_by!: [E, K] (Array[E] a) { (E) -> K } -> nil
+  def __range_all?: (Integer b, Integer m) { (Integer) -> bool } -> bool
+  def __range_any?: (Integer b, Integer m) { (Integer) -> bool } -> bool
+  def __range_none?: (Integer b, Integer m) { (Integer) -> bool } -> bool
+end

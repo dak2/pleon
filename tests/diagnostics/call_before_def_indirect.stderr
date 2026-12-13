@@ -1,0 +1,1 @@
+tests/diagnostics/call_before_def_indirect.rb:5:6: error: `outer` calls `inner` before its definition

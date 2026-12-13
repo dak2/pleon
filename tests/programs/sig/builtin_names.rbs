@@ -1,0 +1,6 @@
+class Object
+  private
+
+  def round: (Integer x) -> Integer
+  def abs: (Integer x) -> Integer
+end

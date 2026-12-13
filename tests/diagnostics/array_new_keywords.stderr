@@ -1,0 +1,1 @@
+tests/diagnostics/array_new_keywords.rb:1:1: error: `Array.new` takes positional arguments only

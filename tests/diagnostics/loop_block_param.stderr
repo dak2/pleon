@@ -1,0 +1,1 @@
+tests/diagnostics/loop_block_param.rb:1:1: error: `loop` yields 0 values, but the block takes 1 parameters

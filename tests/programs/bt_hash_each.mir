@@ -1,0 +1,72 @@
+fn main {
+b0:
+  v0 = const 2
+  v1 = const 66816
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const :"a"
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"b"
+  v9 = const 1
+  v10 = retag v9 fixnum
+  v11 = call.runtime hash_insert_obj(v2, v8)
+  v12 = hash.entry v2, v11
+  entry.setvalue v12, v10
+  v13 = const 0
+  jump b1(v13)
+b1(v14: I64):
+  v15 = hash.len v2
+  v16 = icmp.slt v14, v15
+  br v16, b2, b3
+b2:
+  v17 = hash.entry v2, v14
+  v18 = entry.key v17
+  v19 = entry.value v17
+  v20 = const 3
+  v21 = retag v20 fixnum
+  v22 = const 1
+  v23 = retag v22 fixnum
+  v24 = retag v19
+  v25 = retag v23
+  v26 = icmp.eq v24, v25
+  br v26, b4, b5
+b3:
+  ret
+b4:
+  v27 = const s0
+  call.runtime zero_division(v27)
+  unreachable
+b5:
+  v28 = const 1
+  v29 = retag v21
+  v30 = iand v29, v28
+  v31 = retag v19
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  br v34, b6, b7
+b6:
+  v37 = unbox.int v21
+  v38 = unbox.int v19
+  v39 = idiv.floor.ovf v37, v38 else b7
+  v40 = box.int v39 fixnum
+  v41 = const true
+  jump b8(v40, v41)
+b7:
+  v42 = call.runtime int_div(v21, v19)
+  v43 = const 1
+  v44 = retag v42
+  v45 = iand v44, v43
+  v46 = const 0
+  v47 = icmp.ne v45, v46
+  jump b8(v42, v47)
+b8(v35: Tagged, v36: I8):
+  call.runtime puts_int_tagged(v35)
+  v48 = const 1
+  v49 = iadd.nsw v14, v48 nuw
+  jump b1(v49)
+s0: tests/programs/bt_hash_each.rb:1 Integer#/ < tests/programs/bt_hash_each.rb:1 block in <main> < tests/programs/bt_hash_each.rb:1 Hash#each < tests/programs/bt_hash_each.rb:1 <main>
+}

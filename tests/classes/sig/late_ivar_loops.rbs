@@ -1,0 +1,8 @@
+class LateCounter
+  @step: Integer
+  @total: Integer
+  @count: Integer
+  def initialize: (Integer step) -> void
+  def start: () -> void
+  def add: (Integer k) -> Integer
+end

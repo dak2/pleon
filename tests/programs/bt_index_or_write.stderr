@@ -1,0 +1,1 @@
+tests/programs/bt_index_or_write.rb:3:in '<main>': index -5 too small for array; minimum: -2 (IndexError)

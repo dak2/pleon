@@ -1,0 +1,1 @@
+tests/diagnostics/multibyte.rb:1:12: error: type mismatch: `+` expects String, got Float

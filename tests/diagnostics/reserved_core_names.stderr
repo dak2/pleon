@@ -1,0 +1,3 @@
+tests/diagnostics/reserved_core_names.rb:1:1: error: `__str_hex` is reserved for the core library
+tests/diagnostics/reserved_core_names.rb:4:3: error: `__array_range` is reserved for the core library
+tests/diagnostics/reserved_core_names.rb:7:3: error: `__str_hex` is reserved for the core library

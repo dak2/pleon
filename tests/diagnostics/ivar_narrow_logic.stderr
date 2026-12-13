@@ -1,0 +1,8 @@
+tests/diagnostics/ivar_narrow_logic.rb:8:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:13:40: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:19:5: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:24:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:29:28: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:34:7: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:40:41: error: undefined method `&` for Integer?
+tests/diagnostics/ivar_narrow_logic.rb:47:5: error: undefined method `&` for Integer?

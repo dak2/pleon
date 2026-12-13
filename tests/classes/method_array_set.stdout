@@ -1,0 +1,10 @@
+[0, 7, 0, 0, nil, nil, 9]
+[0, 7, 0, 0, nil, nil, 5]
+true
+false
+[true, false, nil, true]
+"index -20 too small for array; minimum: -7"
+[42, 7, 0, 0, nil, nil, 5]
+[0, 42]
+[5, 2]
+[:b]

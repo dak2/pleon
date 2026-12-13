@@ -1,0 +1,7 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = retag v0 fixnum
+  call.runtime puts_int_tagged(v1)
+  ret
+}

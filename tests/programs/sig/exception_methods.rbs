@@ -1,0 +1,17 @@
+class Object
+  def em_fail: () -> void
+end
+
+class EmNotFound < StandardError
+  @key: String
+  def initialize: (String key) -> void
+  def message: () -> String
+end
+
+class EmLabel < StandardError
+  def to_s: () -> String
+end
+
+class EmBad < StandardError
+  def message: () -> String
+end

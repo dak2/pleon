@@ -1,0 +1,25 @@
+module Plus
+  def f: () -> Integer
+end
+
+module Init
+  def initialize: () -> void
+end
+
+class Base
+  def f: () -> Integer
+end
+
+class Derived < Base
+  include Plus
+
+  def f: () -> Integer
+end
+
+class Booted
+  include Init
+
+  @x: Integer
+
+  def initialize: () -> void
+end

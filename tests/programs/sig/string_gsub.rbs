@@ -1,0 +1,3 @@
+class Object
+  def quote: (String value) -> String
+end

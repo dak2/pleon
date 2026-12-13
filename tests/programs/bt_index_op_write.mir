@@ -1,0 +1,52 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 11
+  v6 = retag v5 fixnum
+  v7 = const 5
+  v8 = array.index v4, v7 at s0
+  v9 = array.get v4, v8 present
+  v10 = is.hole v9
+  jump b2
+b1:
+  v11 = const s0
+  call.runtime hole_error(v8, v11)
+  unreachable
+b2:
+  v12 = const 3
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = retag v9
+  v16 = iand v15, v14
+  v17 = retag v13
+  v18 = iand v16, v16
+  v19 = const 0
+  v20 = icmp.ne v18, v19
+  br v20, b3, b4
+b3:
+  v23 = retag v9
+  v24 = retag v13
+  v25 = const 1
+  v26 = ixor v24, v25
+  v27 = iadd.ovf v23, v26 else b4
+  v28 = retag v27
+  v29 = const true
+  jump b5(v28, v29)
+b4:
+  v30 = call.runtime int_add(v9, v13)
+  v31 = const 1
+  v32 = retag v30
+  v33 = iand v32, v31
+  v34 = const 0
+  v35 = icmp.ne v33, v34
+  jump b5(v30, v35)
+b5(v21: Tagged, v22: I8):
+  array.set v4, v8, v21
+  ret
+s0: tests/programs/bt_index_op_write.rb:2 Array#[] < tests/programs/bt_index_op_write.rb:2 <main>
+}

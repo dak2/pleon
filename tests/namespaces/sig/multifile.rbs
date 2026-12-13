@@ -1,0 +1,15 @@
+module Shared
+  def self.one: () -> Integer
+
+  class Reader
+    def width: () -> Integer
+  end
+
+  class More
+    def width: () -> Integer
+  end
+
+  class Writer
+    def width: () -> Integer
+  end
+end

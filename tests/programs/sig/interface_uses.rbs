@@ -1,0 +1,25 @@
+interface _Weighty
+  def weight: () -> Integer
+end
+
+class Pebble
+  def weight: () -> Integer
+end
+
+class Brick
+  def weight: () -> Integer
+  def stones: () -> Integer
+end
+
+class Scale
+  @item: _Weighty
+
+  def initialize: (_Weighty item) -> void
+  def reading: () -> Integer
+end
+
+class Object
+  def heaviest: (_Weighty a, _Weighty b) -> _Weighty
+  def maybe: (_Weighty? w) -> Integer
+  def brick_or_other: (_Weighty w) -> String
+end

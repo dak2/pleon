@@ -1,0 +1,1 @@
+tests/diagnostics/array_splat_operand.rb:1:5: error: `*` in an array literal takes an Array or a Range, got Integer

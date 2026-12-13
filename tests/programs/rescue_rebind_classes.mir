@@ -1,0 +1,216 @@
+fn main {
+b0:
+  v0 = const "first"
+  v2 = const 1
+  v3 = const 40
+  v4 = const 158
+  v5 = const class [0, 1, 2]
+  v6 = call.runtime alloc(v3, v4, v5)
+  ivar.set v6, 16, v0
+  v7 = const s0
+  call.runtime raise_object(v6, v7)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v8 = exc.class
+  v9 = const 158
+  v10 = const 1
+  v11 = isub.wrap v8, v9
+  v12 = icmp.ult v11, v10
+  br v12, b4, b5
+b4:
+  v13 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v14 = call.runtime exc_message(v13)
+  call.runtime puts_str(v14)
+  jump b8
+b8:
+  v15 = const "second"
+  v17 = const 1
+  v18 = const 40
+  v19 = const 160
+  v20 = const class [0, 1, 2]
+  v21 = call.runtime alloc(v18, v19, v20)
+  ivar.set v21, 16, v15
+  v22 = const s1
+  call.runtime raise_object(v21, v22)
+  jump b11
+b9:
+  unreachable
+b10:
+  unreachable
+b11:
+  v23 = exc.class
+  v24 = const 160
+  v25 = const 2
+  v26 = isub.wrap v23, v24
+  v27 = icmp.ult v26, v25
+  br v27, b12, b13
+b12:
+  v28 = call.runtime exc_take()
+  jump b14
+b13:
+  jump b6
+b14:
+  v29 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v28)
+  site.set s2
+  v30 = call.vtable [12](v28)
+  v31 = exc.pending
+  br v31, b15, b16
+b15:
+  jump b17
+b16:
+  call.runtime puts_str(v30)
+  call.runtime errinfo_set(v29)
+  jump b18
+b17:
+  call.runtime errinfo_set(v29)
+  jump b6
+b18:
+  v32 = const 3
+  v33 = retag v32 fixnum
+  v34 = const 1
+  v35 = retag v34 fixnum
+  v36 = const 1
+  v37 = retag v36 fixnum
+  v38 = retag v35
+  v39 = retag v37
+  v40 = icmp.eq v38, v39
+  jump b19
+b19:
+  v41 = const s3
+  call.runtime zero_division(v41)
+  jump b25
+b20:
+  unreachable
+b21:
+  v42 = const 1
+  v43 = retag v33
+  v44 = iand v43, v42
+  v45 = retag v35
+  v46 = iand v45, v44
+  v47 = const 0
+  v48 = icmp.ne v46, v47
+  br v48, b22, b23
+b22:
+  v51 = unbox.int v33
+  v52 = unbox.int v35
+  v53 = idiv.floor.ovf v51, v52 else b23
+  v54 = box.int v53
+  v55 = const true
+  jump b45
+b23:
+  v56 = call.runtime int_div(v33, v35)
+  v57 = const 1
+  v58 = retag v56
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b46
+b24:
+  unreachable
+b25:
+  v62 = exc.class
+  v63 = const 181
+  v64 = const 1
+  v65 = isub.wrap v62, v63
+  v66 = icmp.ult v65, v64
+  br v66, b26, b27
+b26:
+  v67 = call.runtime exc_take()
+  jump b28
+b27:
+  jump b6
+b28:
+  v68 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v67)
+  site.set s4
+  v69 = call.vtable [12](v67)
+  v70 = exc.pending
+  br v70, b29, b30
+b29:
+  jump b31
+b30:
+  call.runtime puts_str(v69)
+  call.runtime errinfo_set(v68)
+  jump b32(v67)
+b31:
+  call.runtime errinfo_set(v68)
+  jump b6
+b32(v71: Ptr):
+  v72 = const "third"
+  v74 = const 1
+  v75 = const 40
+  v76 = const 159
+  v77 = const class [0, 1, 2]
+  v78 = call.runtime alloc(v75, v76, v77)
+  ivar.set v78, 16, v72
+  v79 = const s5
+  call.runtime raise_object(v78, v79)
+  jump b35
+b33:
+  unreachable
+b34:
+  unreachable
+b35:
+  v80 = exc.class
+  v81 = const 159
+  v82 = const 1
+  v83 = isub.wrap v80, v81
+  v84 = icmp.ult v83, v82
+  br v84, b36, b37
+b36:
+  v85 = call.runtime exc_take()
+  jump b40(v85, v85)
+b37:
+  v86 = const 158
+  v87 = const 1
+  v88 = isub.wrap v80, v86
+  v89 = icmp.ult v88, v87
+  br v89, b38, b39
+b38:
+  v90 = call.runtime exc_take()
+  jump b40(v90, v90)
+b39:
+  jump b6
+b40(v91: Ptr, v92: Ptr):
+  v93 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v92)
+  site.set s6
+  v94 = call.vtable [12](v91)
+  v95 = exc.pending
+  br v95, b41, b42
+b41:
+  jump b43
+b42:
+  call.runtime puts_str(v94)
+  call.runtime errinfo_set(v93)
+  jump b44
+b43:
+  call.runtime errinfo_set(v93)
+  jump b6
+b44:
+  ret
+b45:
+  jump b32(v28)
+b46:
+  jump b32(v28)
+s0: tests/programs/rescue_rebind_classes.rb:8 <main>
+s1: tests/programs/rescue_rebind_classes.rb:14 <main> (highlighted)
+s2: tests/programs/rescue_rebind_classes.rb:16 <main>
+s3: tests/programs/rescue_rebind_classes.rb:20 Integer#/ < tests/programs/rescue_rebind_classes.rb:20 <main>
+s4: tests/programs/rescue_rebind_classes.rb:22 <main>
+s5: tests/programs/rescue_rebind_classes.rb:26 <main>
+s6: tests/programs/rescue_rebind_classes.rb:28 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

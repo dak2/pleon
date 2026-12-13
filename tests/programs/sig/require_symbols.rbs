@@ -1,0 +1,3 @@
+class Object
+  def weekday_sym: (Integer n) -> Symbol
+end

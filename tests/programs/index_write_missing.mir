@@ -1,0 +1,127 @@
+fn main {
+b0:
+  v0 = const 1
+  v1 = const 66816
+  v2 = call.runtime hash_new(v0, v1)
+  v3 = const :"a"
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = call.runtime hash_insert_obj(v2, v3)
+  v7 = hash.entry v2, v6
+  entry.setvalue v7, v5
+  v8 = const :"a"
+  v9 = call.runtime hash_find_obj(v2, v8)
+  v10 = const 0
+  v11 = icmp.sge v9, v10
+  br v11, b1, b2
+b1:
+  v13 = hash.entry v2, v9
+  v14 = entry.value v13
+  v15 = const 3
+  v16 = retag v15 fixnum
+  v17 = const 1
+  v18 = retag v14
+  v19 = iand v18, v17
+  v20 = retag v16
+  v21 = iand v20, v19
+  v22 = const 0
+  v23 = icmp.ne v21, v22
+  br v23, b3, b4
+b2:
+  v12 = const s0
+  call.runtime key_error_obj(v2, v8, v12)
+  unreachable
+b3:
+  v26 = retag v14
+  v27 = retag v16
+  v28 = const 1
+  v29 = ixor v27, v28
+  v30 = iadd.ovf v26, v29 else b4
+  v31 = retag v30
+  v32 = const true
+  jump b5(v31, v32)
+b4:
+  v33 = call.runtime int_add(v14, v16)
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b5(v33, v38)
+b5(v24: Tagged, v25: I8):
+  v39 = frozen v2
+  br v39, b6, b7
+b6:
+  v40 = const s1
+  call.runtime hash_frozen_error(v2, v40)
+  unreachable
+b7:
+  entry.setvalue v13, v24
+  v41 = const :"a"
+  v42 = call.runtime hash_find_obj(v2, v41)
+  v43 = const 0
+  v44 = icmp.sge v42, v43
+  br v44, b8, b9
+b8:
+  v45 = hash.entry v2, v42
+  v46 = entry.value v45
+  jump b10(v46)
+b9:
+  v47 = const nil
+  jump b10(v47)
+b10(v48: Tagged):
+  call.runtime puts_tagged(v48)
+  v49 = const :"b"
+  v50 = call.runtime hash_find_obj(v2, v49)
+  v51 = const 0
+  v52 = icmp.sge v50, v51
+  br v52, b11, b12
+b11:
+  v54 = hash.entry v2, v50
+  v55 = entry.value v54
+  v56 = const 3
+  v57 = retag v56 fixnum
+  v58 = const 1
+  v59 = retag v55
+  v60 = iand v59, v58
+  v61 = retag v57
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  br v64, b13, b14
+b12:
+  v53 = const s2
+  call.runtime key_error_obj(v2, v49, v53)
+  unreachable
+b13:
+  v67 = retag v55
+  v68 = retag v57
+  v69 = const 1
+  v70 = ixor v68, v69
+  v71 = iadd.ovf v67, v70 else b14
+  v72 = retag v71
+  v73 = const true
+  jump b15(v72, v73)
+b14:
+  v74 = call.runtime int_add(v55, v57)
+  v75 = const 1
+  v76 = retag v74
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  jump b15(v74, v79)
+b15(v65: Tagged, v66: I8):
+  v80 = frozen v2
+  br v80, b16, b17
+b16:
+  v81 = const s3
+  call.runtime hash_frozen_error(v2, v81)
+  unreachable
+b17:
+  entry.setvalue v54, v65
+  ret
+s0: tests/programs/index_write_missing.rb:2 Hash#[] < tests/programs/index_write_missing.rb:2 <main>
+s1: tests/programs/index_write_missing.rb:2 <main>
+s2: tests/programs/index_write_missing.rb:4 Hash#[] < tests/programs/index_write_missing.rb:4 <main>
+s3: tests/programs/index_write_missing.rb:4 <main>
+}

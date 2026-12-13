@@ -1,0 +1,74 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 1.5
+  v3 = box.float v2
+  v4 = const -3
+  v5 = retag v4 fixnum
+  v6 = const 2.25
+  v7 = box.float v6
+  v8 = const 21
+  v9 = retag v8 fixnum
+  v10 = const "4611686018427387904"
+  v11 = call.runtime int_from_decimal(v10)
+  v12 = const 0.5
+  v13 = box.float v12
+  v14 = const 7
+  v15 = const 5
+  v16 = call.runtime array_new(v14, v15)
+  array.init v16, 0, v1
+  array.init v16, 1, v3
+  array.init v16, 2, v5
+  array.init v16, 3, v7
+  array.init v16, 4, v9
+  array.init v16, 5, v11
+  array.init v16, 6, v13
+  site.set s0
+  v17 = call f2(v16)
+  v18 = call.runtime inspect_obj(v17)
+  call.runtime puts_str(v18)
+  v19 = const 2.0
+  v20 = box.float v19
+  v21 = const 3
+  v22 = retag v21 fixnum
+  v23 = const 3.5
+  v24 = box.float v23
+  v25 = const 3
+  v26 = const 5
+  v27 = call.runtime array_new(v25, v26)
+  array.init v27, 0, v20
+  array.init v27, 1, v22
+  array.init v27, 2, v24
+  site.set s1
+  v28 = call f2(v27)
+  v29 = array.len v28
+  v30 = const 0
+  v31 = icmp.ult v30, v29
+  br v31, b1, b2
+b1:
+  v32 = array.get v28, v30
+  v33 = is.hole v32
+  br v33, b3, b4
+b2:
+  v35 = const nil
+  jump b5(v35)
+b3:
+  v34 = const nil
+  jump b5(v34)
+b4:
+  jump b5(v32)
+b5(v36: Tagged):
+  v37 = call.runtime inspect_tagged(v36)
+  call.runtime puts_str(v37)
+  ret
+s0: tests/programs/sort_int_float.rb:2 Array#sort < tests/programs/sort_int_float.rb:2 <main>
+s1: tests/programs/sort_int_float.rb:4 Array#sort < tests/programs/sort_int_float.rb:4 <main>
+}
+fn __array_sort[Integer | Float] {
+b0(v0: Ptr):
+  v1 = const s0
+  v2 = call.runtime array_sort_by(v0, v0, v1)
+  ret v2
+s0:
+}

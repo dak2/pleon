@@ -1,0 +1,1 @@
+tests/diagnostics/unassigned.rb:4:6: error: `w` is not assigned on every path here, so it may be nil

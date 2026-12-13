@@ -1,0 +1,34 @@
+class LpFloat
+  @rate: Float
+  def scale: () -> Float
+end
+
+class LpBase
+  @tag: Integer
+  @count: Integer
+  attr_reader count: Integer
+  def initialize: () -> void
+  def bump: () -> Integer
+end
+
+class LpSub < LpBase
+  @extra: Integer
+  def initialize: () -> void
+  def sum: () -> Integer
+end
+
+class LpNone
+  @n: Integer
+  def go: () -> Integer
+end
+
+class LpTuple
+  @pair: [Integer, Float]
+  attr_reader pair: [Integer, Float]
+  def put: () -> [Integer, Float]
+  def get: () -> [Integer, Float]
+end
+
+class Object
+  def try: (String label) { () -> void } -> void
+end

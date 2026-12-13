@@ -1,0 +1,12 @@
+class LateBase
+  @n: Integer
+  def initialize: (Integer n) -> void
+  def run: (Integer lim) -> Integer
+end
+class LateDerived < LateBase
+  @z: String
+  @y: String
+  @w: String
+  def setup: (String z, String y, String w) -> void
+  def extra: (Integer i) -> Integer
+end

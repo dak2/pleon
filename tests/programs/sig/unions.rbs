@@ -1,0 +1,16 @@
+class Object
+  def find_word: (Integer i) -> String?
+  def describe: (Integer | String | nil v) -> (Integer | String | nil)
+  def pick_value: (bool b) -> (Integer | bool)
+  def big: () -> Integer?
+end
+
+class Chain
+  attr_reader value: Integer
+  attr_accessor next_node: Chain?
+  @caption: String?
+
+  def initialize: (Integer value) -> void
+  def caption: () -> String?
+  def tag: (String s) -> void
+end

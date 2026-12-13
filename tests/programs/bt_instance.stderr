@@ -1,0 +1,4 @@
+tests/programs/bt_instance.rb:7:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from tests/programs/bt_instance.rb:7:in 'BtCell#ratio'
+	from tests/programs/bt_instance.rb:11:in 'BtCell#twice'
+	from tests/programs/bt_instance.rb:15:in '<main>'

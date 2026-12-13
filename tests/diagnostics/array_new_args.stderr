@@ -1,0 +1,2 @@
+tests/diagnostics/array_new_args.rb:1:1: error: `Array.new` would build Array[nil], which is not supported
+tests/diagnostics/array_new_args.rb:2:1: error: `Array.new` takes a size and a value, or a size and a block

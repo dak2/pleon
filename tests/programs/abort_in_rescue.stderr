@@ -1,0 +1,1 @@
+tests/programs/abort_in_rescue.rb:2:in '<main>': boom (RuntimeError)

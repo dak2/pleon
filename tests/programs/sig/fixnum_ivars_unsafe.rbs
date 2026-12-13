@@ -1,0 +1,42 @@
+class FiReinit
+  @x: Integer
+
+  def initialize: (Integer x) -> void
+  def reset: (Integer v) -> void
+  def sq: () -> Integer
+  def inc: () -> Integer
+end
+
+class FiBlockParam
+  @x: Integer
+
+  def initialize: (Integer x) -> void
+  def sq: () -> Integer
+  def inc: () -> Integer
+end
+
+class FiLambdaParam
+  @x: Integer
+
+  def initialize: (Integer x) -> void
+  def sq: () -> Integer
+  def inc: () -> Integer
+end
+
+class FiParent
+  @x: Integer
+
+  def initialize: (Integer x) -> void
+  def inc: () -> Integer
+end
+
+class FiChild < FiParent
+  def bump: () -> Integer
+end
+
+class FiBlockNew
+  @x: Integer
+
+  def initialize: (Integer x) -> void
+  def inc: () -> Integer
+end

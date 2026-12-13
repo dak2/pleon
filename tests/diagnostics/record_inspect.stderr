@@ -1,0 +1,2 @@
+tests/diagnostics/record_inspect.rb:3:3: error: `p` of RecPair is not supported yet
+tests/diagnostics/record_inspect.rb:4:6: error: `inspect` of RecPair is not supported yet

@@ -1,0 +1,2 @@
+MSG = "boom"
+raise MSG

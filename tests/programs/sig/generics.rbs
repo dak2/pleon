@@ -1,0 +1,12 @@
+class Object
+  def identity: [T] (T value) -> T
+  def choose_one: [T] (bool first, T a, T b) -> T
+  def repeat_value: [T] (T value, Integer n) -> Array[T]
+  def first_or: [T] (Array[T] items, T fallback) -> T
+  def swap_pair: [A, B] (A a, B b) -> Array[B]
+end
+
+class Object
+  def gen_wrap: [T] (T value) -> Array[T]
+  def gen_pair: [T] (T value) -> Array[T]
+end

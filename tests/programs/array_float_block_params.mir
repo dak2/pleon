@@ -1,0 +1,184 @@
+fn main {
+b0:
+  v0 = const 1.0
+  v1 = const 1
+  v2 = const 6
+  v3 = call.runtime array_new(v1, v2)
+  array.init v3, 0, v0
+  v4 = const 1
+  v5 = const 3
+  v6 = call.runtime array_new(v4, v5)
+  array.init v6, 0, v3
+  v7 = const 0
+  jump b1(v7)
+b1(v8: I64):
+  v9 = array.len v6
+  v10 = icmp.slt v8, v9
+  br v10, b2, b3
+b2:
+  v11 = array.get v6, v8
+  v12 = is.hole v11
+  br v12, b4, b5
+b3:
+  v26 = const 1.5
+  v27 = const 2.5
+  v28 = const 2
+  v29 = const 6
+  v30 = call.runtime array_new(v28, v29)
+  array.init v30, 0, v26
+  array.init v30, 1, v27
+  v31 = const 1
+  v32 = const 3
+  v33 = call.runtime array_new(v31, v32)
+  array.init v33, 0, v30
+  v34 = const 0
+  jump b11(v34)
+b4:
+  v13 = const s0
+  call.runtime hole_error(v8, v13)
+  unreachable
+b5:
+  v14 = array.len v11
+  v15 = const 0
+  v16 = icmp.ult v15, v14
+  br v16, b6, b7
+b6:
+  v17 = array.get v11, v15
+  v18 = is.hole v17
+  br v18, b8, b9
+b7:
+  v20 = const s1
+  call.runtime index_error(v15, v14, v20)
+  unreachable
+b8:
+  v19 = const s1
+  call.runtime hole_error(v15, v19)
+  unreachable
+b9:
+  jump b10(v17)
+b10(v21: F64):
+  v22 = const 0.0
+  v23 = call.runtime float_to_s(v21)
+  call.runtime puts_str(v23)
+  v24 = const 1
+  v25 = iadd.nsw v8, v24
+  jump b1(v25)
+b11(v35: I64):
+  v36 = array.len v33
+  v37 = icmp.slt v35, v36
+  br v37, b12, b13
+b12:
+  v38 = array.get v33, v35
+  v39 = is.hole v38
+  br v39, b14, b15
+b13:
+  v60 = const 1.5
+  v61 = const 2.5
+  v62 = const 3.5
+  v63 = const 3
+  v64 = const 6
+  v65 = call.runtime array_new(v63, v64)
+  array.init v65, 0, v60
+  array.init v65, 1, v61
+  array.init v65, 2, v62
+  v66 = const 1
+  v67 = const 3
+  v68 = call.runtime array_new(v66, v67)
+  array.init v68, 0, v65
+  v69 = const 0
+  jump b26(v69)
+b14:
+  v40 = const s2
+  call.runtime hole_error(v35, v40)
+  unreachable
+b15:
+  v41 = array.len v38
+  v42 = const 0
+  v43 = icmp.ult v42, v41
+  br v43, b16, b17
+b16:
+  v44 = array.get v38, v42
+  v45 = is.hole v44
+  br v45, b18, b19
+b17:
+  v47 = const s3
+  call.runtime index_error(v42, v41, v47)
+  unreachable
+b18:
+  v46 = const s3
+  call.runtime hole_error(v42, v46)
+  unreachable
+b19:
+  jump b20(v44)
+b20(v48: F64):
+  v49 = const 1
+  v50 = icmp.ult v49, v41
+  br v50, b21, b22
+b21:
+  v51 = array.get v38, v49
+  v52 = is.hole v51
+  br v52, b23, b24
+b22:
+  v54 = const s3
+  call.runtime index_error(v49, v41, v54)
+  unreachable
+b23:
+  v53 = const s3
+  call.runtime hole_error(v49, v53)
+  unreachable
+b24:
+  jump b25(v51)
+b25(v55: F64):
+  v56 = fadd v48, v55
+  v57 = call.runtime float_to_s(v56)
+  call.runtime puts_str(v57)
+  v58 = const 1
+  v59 = iadd.nsw v35, v58
+  jump b11(v59)
+b26(v70: I64):
+  v71 = array.len v68
+  v72 = icmp.slt v70, v71
+  br v72, b27, b28
+b27:
+  v73 = array.get v68, v70
+  v74 = is.hole v73
+  br v74, b29, b30
+b28:
+  ret
+b29:
+  v75 = const s4
+  call.runtime hole_error(v70, v75)
+  unreachable
+b30:
+  v76 = array.len v73
+  v77 = const 0.0
+  v78 = const 1
+  v79 = icmp.ult v78, v76
+  br v79, b31, b32
+b31:
+  v80 = array.get v73, v78
+  v81 = is.hole v80
+  br v81, b33, b34
+b32:
+  v83 = const s5
+  call.runtime index_error(v78, v76, v83)
+  unreachable
+b33:
+  v82 = const s5
+  call.runtime hole_error(v78, v82)
+  unreachable
+b34:
+  jump b35(v80)
+b35(v84: F64):
+  v85 = call.runtime float_to_s(v84)
+  call.runtime puts_str(v85)
+  v86 = const 1
+  v87 = iadd.nsw v70, v86
+  jump b26(v87)
+s0: tests/programs/array_float_block_params.rb:1 Array#each < tests/programs/array_float_block_params.rb:1 <main>
+s1: tests/programs/array_float_block_params.rb:1 Array#each < tests/programs/array_float_block_params.rb:1 block in <main> < tests/programs/array_float_block_params.rb:1 Array#each < tests/programs/array_float_block_params.rb:1 <main>
+s2: tests/programs/array_float_block_params.rb:2 Array#each < tests/programs/array_float_block_params.rb:2 <main>
+s3: tests/programs/array_float_block_params.rb:2 Array#each < tests/programs/array_float_block_params.rb:2 block in <main> < tests/programs/array_float_block_params.rb:2 Array#each < tests/programs/array_float_block_params.rb:2 <main>
+s4: tests/programs/array_float_block_params.rb:3 Array#each < tests/programs/array_float_block_params.rb:3 <main>
+s5: tests/programs/array_float_block_params.rb:3 Array#each < tests/programs/array_float_block_params.rb:3 block in <main> < tests/programs/array_float_block_params.rb:3 Array#each < tests/programs/array_float_block_params.rb:3 <main>
+}

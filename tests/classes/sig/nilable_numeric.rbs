@@ -1,0 +1,9 @@
+class Meter
+  @fps: (Integer | Float)?
+  @hist: Array[Integer | Float]
+  @n: Integer
+  def initialize: () -> void
+  def tick: () -> (Integer | Float)
+  def step: () -> void
+  def show: () -> void
+end

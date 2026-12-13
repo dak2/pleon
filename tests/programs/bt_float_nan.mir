@@ -1,0 +1,24 @@
+fn main {
+b0:
+  v0 = const 0.0
+  v1 = const 0.0
+  v2 = fdiv v0, v1
+  v3 = const -9.223372036854776e18
+  v4 = const 9.223372036854776e18
+  v6 = fcmp.oge v2, v3
+  br v6, b2, b1
+b1:
+  v10 = const s0
+  v11 = call.runtime float_to_int(v2, v10)
+  jump b4(v11)
+b2:
+  v7 = fcmp.olt v2, v4
+  br v7, b3, b1
+b3:
+  v8 = ftoi v2
+  v9 = box.int v8
+  jump b4(v9)
+b4(v5: Tagged):
+  ret
+s0: tests/programs/bt_float_nan.rb:2 Float#to_i < tests/programs/bt_float_nan.rb:2 <main>
+}

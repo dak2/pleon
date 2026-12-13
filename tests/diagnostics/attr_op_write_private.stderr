@@ -1,0 +1,1 @@
+tests/diagnostics/attr_op_write_private.rb:8:5: error: private accessor `n` called for OpHidden

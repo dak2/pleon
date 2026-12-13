@@ -1,0 +1,1 @@
+tests/diagnostics/math_sqrt_block.rb:1:6: error: `Math.sqrt` does not take a block

@@ -1,0 +1,5 @@
+class Object
+  def ac_spread: (Integer x) -> Integer
+  def ac_scaled: (Float x) -> Float
+  def ac_grow: () -> Integer
+end

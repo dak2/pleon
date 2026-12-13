@@ -1,0 +1,218 @@
+fn main {
+b0:
+  v0 = const 7
+  v1 = retag v0 fixnum
+  v2 = const 3
+  v3 = const s0
+  call.runtime exit(v2, v3)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v4 = exc.class
+  v5 = const 146
+  v6 = const 42
+  v7 = isub.wrap v4, v5
+  v8 = icmp.ult v7, v6
+  br v8, b4, b5
+b4:
+  v9 = call.runtime exc_take()
+  jump b9
+b5:
+  v10 = const 144
+  v11 = const 1
+  v12 = isub.wrap v4, v10
+  v13 = icmp.ult v12, v11
+  br v13, b6, b7
+b6:
+  v14 = call.runtime exc_take()
+  jump b13
+b7:
+  jump b8
+b8:
+  ret
+b9:
+  v15 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v9)
+  v16 = const "bare rescue: "
+  site.set s1
+  v17 = call.vtable [12](v9)
+  v18 = exc.pending
+  br v18, b10, b11
+b10:
+  jump b12
+b11:
+  v19 = const 13
+  v20 = call.runtime strbuf_new(v19)
+  call.runtime strbuf_push_str(v20, v16)
+  call.runtime strbuf_push_str(v20, v17)
+  v21 = call.runtime strbuf_finish(v20)
+  call.runtime puts_str(v21)
+  call.runtime errinfo_set(v15)
+  jump b14
+b12:
+  call.runtime errinfo_set(v15)
+  jump b8
+b13:
+  v22 = ivar.get v14, 40
+  v23 = box.int v22
+  call.runtime puts_int_tagged(v23)
+  v24 = ivar.get v14, 40
+  v25 = const 0
+  v26 = icmp.eq v24, v25
+  call.runtime puts_bool(v26)
+  v27 = call.runtime exc_message(v14)
+  call.runtime puts_str(v27)
+  jump b14
+b14:
+  v28 = const 0
+  v29 = const s2
+  call.runtime exit(v28, v29)
+  jump b17
+b15:
+  unreachable
+b16:
+  unreachable
+b17:
+  v30 = exc.class
+  v31 = const 144
+  v32 = const 1
+  v33 = isub.wrap v30, v31
+  v34 = icmp.ult v33, v32
+  br v34, b18, b19
+b18:
+  v35 = call.runtime exc_take()
+  jump b20
+b19:
+  jump b8
+b20:
+  v36 = ivar.get v35, 40
+  v37 = box.int v36
+  call.runtime puts_int_tagged(v37)
+  v38 = ivar.get v35, 40
+  v39 = const 0
+  v40 = icmp.eq v38, v39
+  call.runtime puts_bool(v40)
+  jump b21
+b21:
+  v41 = const false
+  v42 = const 0
+  v43 = const 1
+  v44 = select v41, v42, v43
+  v45 = const s3
+  call.runtime exit(v44, v45)
+  jump b24
+b22:
+  unreachable
+b23:
+  unreachable
+b24:
+  v46 = exc.class
+  v47 = const 144
+  v48 = const 1
+  v49 = isub.wrap v46, v47
+  v50 = icmp.ult v49, v48
+  br v50, b25, b26
+b25:
+  v51 = call.runtime exc_take()
+  jump b27
+b26:
+  jump b8
+b27:
+  v52 = ivar.get v51, 40
+  v53 = box.int v52
+  call.runtime puts_int_tagged(v53)
+  jump b28
+b28:
+  v54 = const 5
+  v55 = retag v54 fixnum
+  v56 = const 2
+  v57 = const s4
+  call.runtime exit(v56, v57)
+  jump b32
+b29:
+  unreachable
+b30:
+  unreachable
+b31:
+  unreachable
+b32:
+  v60 = const "ensure ran"
+  call.runtime puts_str(v60)
+  jump b33
+b33:
+  v62 = exc.class
+  v63 = const 144
+  v64 = const 1
+  v65 = isub.wrap v62, v63
+  v66 = icmp.ult v65, v64
+  br v66, b34, b35
+b34:
+  exc.clear
+  jump b36
+b35:
+  jump b8
+b36:
+  v67 = const "caught"
+  call.runtime puts_str(v67)
+  jump b37
+b37:
+  v69 = const nil
+  v70 = const 0
+  v71 = const 48
+  v72 = const 144
+  v73 = const class [0, 1, 2, 3]
+  v74 = call.runtime alloc(v71, v72, v73)
+  ivar.set v74, 16, v69
+  v75 = const 0
+  ivar.set v74, 40, v75
+  v76 = ivar.get v74, 40
+  v77 = box.int v76
+  call.runtime puts_int_tagged(v77)
+  v78 = ivar.get v74, 40
+  v79 = const 0
+  v80 = icmp.eq v78, v79
+  call.runtime puts_bool(v80)
+  v81 = call.runtime exc_message(v74)
+  call.runtime puts_str(v81)
+  v82 = const "bye"
+  v83 = call.runtime str_lit(v82)
+  v84 = const 1
+  v85 = const 48
+  v86 = const 144
+  v87 = const class [0, 1, 2, 3]
+  v88 = call.runtime alloc(v85, v86, v87)
+  ivar.set v88, 16, v83
+  v89 = const 0
+  ivar.set v88, 40, v89
+  v90 = call.runtime exc_message(v88)
+  call.runtime puts_str(v90)
+  v91 = const "leaving"
+  call.runtime puts_str(v91)
+  v93 = const 7
+  v94 = retag v93 fixnum
+  v95 = const 3
+  v96 = const s5
+  call.runtime exit(v95, v96)
+  jump b41
+b38:
+  unreachable
+b39:
+  unreachable
+b40:
+  unreachable
+b41:
+  v99 = const "last ensure"
+  call.runtime puts_str(v99)
+  jump b8
+s0: tests/programs/system_exit.rb:2 <main>
+s1: tests/programs/system_exit.rb:4 <main>
+s2: tests/programs/system_exit.rb:12 <main>
+s3: tests/programs/system_exit.rb:19 <main>
+s4: tests/programs/system_exit.rb:26 <main>
+s5: tests/programs/system_exit.rb:42 <main>
+}
+extern fn Exception#message(Ptr) -> Ptr
+extern fn SystemExit#initialize(Ptr, Ptr, I64)

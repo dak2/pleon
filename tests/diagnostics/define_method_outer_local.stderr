@@ -1,0 +1,1 @@
+tests/diagnostics/define_method_outer_local.rb:2:21: error: a `define_method` block cannot use the surrounding locals yet

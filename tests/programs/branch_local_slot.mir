@@ -1,0 +1,32 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = array.len v4
+  v6 = box.int v5 fixnum
+  v7 = const 5
+  v8 = retag v7 fixnum
+  v9 = retag v6
+  v10 = retag v8
+  v11 = icmp.eq v9, v10
+  br v11, b1, b2
+b1:
+  v12 = const 11
+  v13 = retag v12 fixnum
+  call.runtime puts_int_tagged(v13)
+  jump b3
+b2:
+  jump b3
+b3:
+  v14 = const 15
+  v15 = retag v14 fixnum
+  v16 = const 19
+  v17 = retag v16 fixnum
+  call.runtime puts_int_tagged(v17)
+  call.runtime puts_int_tagged(v15)
+  ret
+}

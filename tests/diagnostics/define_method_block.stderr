@@ -1,0 +1,2 @@
+tests/diagnostics/define_method_block.rb:1:22: error: only required parameters are supported in a `define_method` block yet
+tests/diagnostics/define_method_block.rb:3:3: error: C3: `define_method` is not allowed

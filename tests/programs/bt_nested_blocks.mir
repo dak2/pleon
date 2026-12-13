@@ -1,0 +1,95 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 0
+  jump b1(v5)
+b1(v6: I64):
+  v7 = array.len v4
+  v8 = icmp.slt v6, v7
+  br v8, b2, b3
+b2:
+  v9 = array.get v4, v6 fixnum present
+  v10 = is.hole v9
+  jump b5
+b3:
+  ret
+b4:
+  v11 = const s0
+  call.runtime hole_error(v6, v11)
+  unreachable
+b5:
+  v12 = const 1
+  v13 = retag v12 fixnum
+  v14 = const 1
+  v15 = const 5
+  v16 = call.runtime array_new(v14, v15)
+  array.init v16, 0, v13
+  v17 = const 0
+  jump b6(v17)
+b6(v18: I64):
+  v19 = array.len v16
+  v20 = icmp.slt v18, v19
+  br v20, b7, b8
+b7:
+  v21 = array.get v16, v18 fixnum present
+  v22 = is.hole v21
+  jump b10
+b8:
+  v54 = const 1
+  v55 = iadd.nsw v6, v54 nuw
+  jump b1(v55)
+b9:
+  v23 = const s1
+  call.runtime hole_error(v18, v23)
+  unreachable
+b10:
+  v24 = const 3
+  v25 = retag v24 fixnum
+  v26 = const 1
+  v27 = retag v26 fixnum
+  v28 = retag v21
+  v29 = retag v27
+  v30 = icmp.eq v28, v29
+  br v30, b11, b12
+b11:
+  v31 = const s2
+  call.runtime zero_division(v31)
+  unreachable
+b12:
+  v32 = const 1
+  v33 = retag v25
+  v34 = const 1
+  v35 = retag v21
+  v36 = const 1
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  jump b13
+b13:
+  v41 = unbox.int v25
+  v42 = unbox.int v21
+  v43 = idiv.floor.ovf v41, v42 else b14
+  v44 = box.int v43 fixnum
+  v45 = const true
+  jump b15(v44, v45)
+b14:
+  v46 = call.runtime int_div(v25, v21)
+  v47 = const 1
+  v48 = retag v46
+  v49 = iand v48, v47
+  v50 = const 0
+  v51 = icmp.ne v49, v50
+  jump b15(v46, v51)
+b15(v39: Tagged, v40: I8):
+  call.runtime puts_int_tagged(v39)
+  v52 = const 1
+  v53 = iadd.nsw v18, v52 nuw
+  jump b6(v53)
+s0: tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>
+s1: tests/programs/bt_nested_blocks.rb:2 Array#each < tests/programs/bt_nested_blocks.rb:2 block in <main> < tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>
+s2: tests/programs/bt_nested_blocks.rb:3 Integer#/ < tests/programs/bt_nested_blocks.rb:3 block (2 levels) in <main> < tests/programs/bt_nested_blocks.rb:2 Array#each < tests/programs/bt_nested_blocks.rb:2 block in <main> < tests/programs/bt_nested_blocks.rb:1 Array#each < tests/programs/bt_nested_blocks.rb:1 <main>
+}

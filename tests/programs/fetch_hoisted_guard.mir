@@ -1,0 +1,277 @@
+fn main {
+b0:
+  v0 = const 9
+  v1 = retag v0 fixnum
+  v2 = const 21
+  v3 = retag v2 fixnum
+  v4 = const 41
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = const 1
+  v10 = retag v9 fixnum
+  v11 = const 1
+  v12 = retag v11 fixnum
+  v13 = const 7
+  v14 = retag v13 fixnum
+  v15 = const 9
+  v16 = retag v15 fixnum
+  v17 = const 2
+  v18 = const 5
+  v19 = call.runtime array_new(v17, v18)
+  array.init v19, 0, v14
+  array.init v19, 1, v16
+  v20 = array.len v19
+  v21 = const 0
+  v22 = icmp.ult v21, v20
+  br v22, b1, b2
+b1:
+  v23 = array.get v19, v21 fixnum present
+  v24 = is.hole v23
+  jump b4
+b2:
+  v26 = const nil
+  jump b5(v26)
+b3:
+  v25 = const nil
+  jump b5(v25)
+b4:
+  jump b5(v23)
+b5(v27: Tagged):
+  v28 = const 1
+  v29 = icmp.ult v28, v20
+  br v29, b6, b7
+b6:
+  v30 = array.get v19, v28 fixnum present
+  v31 = is.hole v30
+  jump b9
+b7:
+  v33 = const nil
+  jump b10(v33)
+b8:
+  v32 = const nil
+  jump b10(v32)
+b9:
+  jump b10(v30)
+b10(v34: Tagged):
+  v35 = isnil v27
+  br v35, b11, b12
+b11:
+  v36 = const 11
+  v37 = const "undefined method '+' for nil"
+  v38 = const s0
+  call.runtime raise_kind(v36, v37, v38)
+  unreachable
+b12:
+  v39 = isnil v34
+  br v39, b13, b14
+b13:
+  v40 = const 12
+  v41 = const "`+` expects Integer, got nil"
+  v42 = const s0
+  call.runtime raise_kind(v40, v41, v42)
+  unreachable
+b14:
+  v43 = const 1
+  v44 = retag v27
+  v45 = iand v44, v43
+  v46 = retag v34
+  v47 = iand v46, v45
+  v48 = const 0
+  v49 = icmp.ne v47, v48
+  br v49, b15, b16
+b15:
+  v52 = retag v27
+  v53 = retag v34
+  v54 = const 1
+  v55 = ixor v53, v54
+  v56 = iadd.ovf v52, v55 else b16
+  v57 = retag v56
+  v58 = const true
+  jump b17(v57, v58)
+b16:
+  v59 = call.runtime int_add(v27, v34)
+  v60 = const 1
+  v61 = retag v59
+  v62 = iand v61, v60
+  v63 = const 0
+  v64 = icmp.ne v62, v63
+  jump b17(v59, v64)
+b17(v50: Tagged, v51: I8):
+  call.runtime puts_int_tagged(v50)
+  v65 = const 3
+  v66 = retag v65 fixnum
+  v67 = const 1
+  v68 = array.len v8
+  v69 = icmp.ult v67, v68
+  br v69, b18(v67), b19
+b18(v70: I64):
+  v75 = array.get v8, v70 fixnum present
+  v76 = is.hole v75
+  jump b22
+b19:
+  v71 = const 0
+  v72 = isub.wrap v71, v68
+  v73 = isub.wrap v67, v72
+  v74 = icmp.ult v73, v68
+  br v74, b18(v73), b20
+b20:
+  v78 = const nil
+  jump b23(v78)
+b21:
+  v77 = const nil
+  jump b23(v77)
+b22:
+  jump b23(v75)
+b23(v79: Tagged):
+  v80 = isnil v79
+  br v80, b24, b25
+b24:
+  jump b42
+b25:
+  v81 = const 11
+  v82 = retag v81 fixnum
+  v83 = const 31
+  v84 = retag v83 fixnum
+  v85 = const 1
+  v86 = retag v79
+  v87 = iand v86, v85
+  v88 = const 0
+  v89 = icmp.ne v87, v88
+  br v89, b26, b27
+b26:
+  v91 = retag v82
+  v92 = retag v79
+  v93 = icmp.sle v91, v92
+  br v93, b29, b30
+b27:
+  v99 = const false
+  jump b57
+b28:
+  unreachable
+b29:
+  v94 = retag v79
+  v95 = retag v84
+  v96 = icmp.sle v94, v95
+  jump b31(v96)
+b30:
+  v97 = const false
+  jump b31(v97)
+b31(v98: I8):
+  jump b58
+b32:
+  v100 = const "mid"
+  v101 = call.runtime str_lit(v100)
+  jump b44(v101)
+b33:
+  v102 = const 33
+  v103 = retag v102 fixnum
+  v104 = const 61
+  v105 = retag v104 fixnum
+  v106 = const 1
+  v107 = retag v79
+  v108 = iand v107, v106
+  v109 = const 0
+  v110 = icmp.ne v108, v109
+  br v110, b34, b35
+b34:
+  v112 = retag v103
+  v113 = retag v79
+  v114 = icmp.sle v112, v113
+  br v114, b37, b38
+b35:
+  v120 = const false
+  jump b59
+b36:
+  unreachable
+b37:
+  v115 = retag v79
+  v116 = retag v105
+  v117 = icmp.sle v115, v116
+  jump b39(v117)
+b38:
+  v118 = const false
+  jump b39(v118)
+b39(v119: I8):
+  jump b60
+b40:
+  v121 = const "high"
+  v122 = call.runtime str_lit(v121)
+  jump b43(v122)
+b41:
+  unreachable
+b42:
+  v123 = const "other"
+  v124 = call.runtime str_lit(v123)
+  jump b43(v124)
+b43(v125: Ptr):
+  jump b44(v125)
+b44(v126: Ptr):
+  call.runtime puts_str(v126)
+  v127 = const 19
+  v128 = retag v127 fixnum
+  v129 = const 9
+  v130 = array.len v8
+  v131 = icmp.ult v129, v130
+  br v131, b45(v129), b46
+b45(v132: I64):
+  v137 = array.get v8, v132 fixnum present
+  v138 = is.hole v137
+  jump b49
+b46:
+  v133 = const 0
+  v134 = isub.wrap v133, v130
+  v135 = isub.wrap v129, v134
+  v136 = icmp.ult v135, v130
+  br v136, b45(v135), b47
+b47:
+  v140 = const nil
+  jump b50(v140)
+b48:
+  v139 = const nil
+  jump b50(v139)
+b49:
+  jump b50(v137)
+b50(v141: Tagged):
+  v142 = isnil v141
+  br v142, b51, b52
+b51:
+  jump b55
+b52:
+  v143 = const 21
+  v144 = retag v143 fixnum
+  v145 = retag v141
+  v146 = retag v144
+  v147 = icmp.eq v145, v146
+  br v147, b53, b54
+b53:
+  v148 = const "ten"
+  v149 = call.runtime str_lit(v148)
+  jump b56(v149)
+b54:
+  jump b55
+b55:
+  v150 = const "none"
+  v151 = call.runtime str_lit(v150)
+  jump b56(v151)
+b56(v152: Ptr):
+  call.runtime puts_str(v152)
+  ret
+b57:
+  br v99, b32, b33
+b58:
+  br v98, b32, b33
+b59:
+  br v120, b40, b61
+b60:
+  br v119, b40, b62
+b61:
+  jump b42
+b62:
+  jump b42
+s0: tests/programs/fetch_hoisted_guard.rb:6 Integer#+ < tests/programs/fetch_hoisted_guard.rb:6 <main>
+}

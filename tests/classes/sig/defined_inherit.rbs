@@ -1,0 +1,27 @@
+module DefInhMixin
+  MIXED: Integer
+end
+
+class DefInhBase
+  BASE: Integer
+  LATE: Integer
+  Unset: Integer
+end
+
+class DefInhChild < DefInhBase
+  include DefInhMixin
+  def probe: () -> Array[String?]
+  def missing: () -> Array[String?]
+end
+
+module DefInhOuter
+  OUT: Integer
+end
+
+class DefInhOuter::Inner
+  def look: () -> Array[String?]
+end
+
+class DefInhRbsOnly
+  LIM: Integer
+end

@@ -1,0 +1,5 @@
+class Object
+  def undeclared_block: () -> void
+  def ints_only: () { (Integer) -> void } -> void
+  def wants_int: () { (Integer) -> Integer } -> Integer
+end

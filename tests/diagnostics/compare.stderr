@@ -1,0 +1,1 @@
+tests/diagnostics/compare.rb:1:10: error: type mismatch: `<` expects Integer, got bool

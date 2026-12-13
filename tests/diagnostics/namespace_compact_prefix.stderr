@@ -1,0 +1,1 @@
+tests/diagnostics/namespace_compact_prefix.rb:1:7: error: `NsCpx` is declared at tests/diagnostics/sig/namespace_compact_prefix.rbs:1:1 but not defined

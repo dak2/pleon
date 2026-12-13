@@ -1,0 +1,268 @@
+fn main {
+b0:
+  v0 = call.runtime argv()
+  v1 = array.len v0
+  v2 = box.int v1 fixnum
+  v3 = const 130637
+  v4 = retag v3 fixnum
+  v5 = const 33
+  v6 = retag v5 fixnum
+  v7 = const 16
+  v8 = const s0
+  v9 = call.runtime int_to_s_radix(v4, v7, v8)
+  v10 = exc.pending
+  br v10, b1, b2
+b1:
+  jump b3
+b2:
+  v11 = const 511
+  v12 = retag v11 fixnum
+  v13 = const 1
+  v14 = retag v2
+  v15 = iand v14, v13
+  v16 = retag v12
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  jump b4
+b3:
+  ret
+b4:
+  v22 = retag v2
+  v23 = retag v12
+  v24 = const 1
+  v25 = ixor v23, v24
+  v26 = isub.nsw v22, v25
+  v27 = retag v26 fixnum
+  v28 = const true
+  jump b6(v27, v28)
+b5:
+  v29 = call.runtime int_sub(v2, v12)
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b6(v29, v34)
+b6(v20: Tagged, v21: I8):
+  v35 = const 5
+  v36 = retag v35 fixnum
+  v37 = const 2
+  v38 = const s1
+  v39 = call.runtime int_to_s_radix(v20, v37, v38)
+  v40 = exc.pending
+  br v40, b7, b8
+b7:
+  jump b3
+b8:
+  v41 = const 73
+  v42 = retag v41 fixnum
+  v43 = const 36
+  v44 = const s2
+  v45 = call.runtime int_to_s_radix(v2, v43, v44)
+  v46 = exc.pending
+  br v46, b9, b10
+b9:
+  jump b3
+b10:
+  v47 = const 71
+  v48 = retag v47 fixnum
+  v49 = const 73
+  v50 = retag v49 fixnum
+  v51 = const 36
+  v52 = const s3
+  v53 = call.runtime int_to_s_radix(v48, v51, v52)
+  v54 = exc.pending
+  br v54, b11, b12
+b11:
+  jump b3
+b12:
+  v55 = call.runtime inspect_obj(v9)
+  call.runtime puts_str(v55)
+  v56 = call.runtime inspect_obj(v39)
+  call.runtime puts_str(v56)
+  v57 = call.runtime inspect_obj(v45)
+  call.runtime puts_str(v57)
+  v58 = call.runtime inspect_obj(v53)
+  call.runtime puts_str(v58)
+  v59 = tuple (v9, v39, v45, v53)
+  v60 = const 5
+  v61 = retag v60 fixnum
+  v62 = const 141
+  v63 = retag v62 fixnum
+  v64 = const s4
+  v65 = call.runtime int_pow(v61, v63, v64)
+  v66 = exc.pending
+  br v66, b13, b14
+b13:
+  jump b3
+b14:
+  v67 = const 1
+  v68 = retag v65
+  v69 = iand v68, v67
+  v70 = retag v2
+  v71 = iand v70, v69
+  v72 = const 0
+  v73 = icmp.ne v71, v72
+  br v73, b15, b16
+b15:
+  v76 = retag v65
+  v77 = retag v2
+  v78 = const 1
+  v79 = ixor v77, v78
+  v80 = iadd.ovf v76, v79 else b16
+  v81 = retag v80
+  v82 = const true
+  jump b17(v81, v82)
+b16:
+  v83 = call.runtime int_add(v65, v2)
+  v84 = const 1
+  v85 = retag v83
+  v86 = iand v85, v84
+  v87 = const 0
+  v88 = icmp.ne v86, v87
+  jump b17(v83, v88)
+b17(v74: Tagged, v75: I8):
+  v89 = const 33
+  v90 = retag v89 fixnum
+  v91 = const 16
+  v92 = const s5
+  v93 = call.runtime int_to_s_radix(v74, v91, v92)
+  v94 = exc.pending
+  br v94, b18, b19
+b18:
+  jump b3
+b19:
+  v95 = call.runtime inspect_obj(v93)
+  call.runtime puts_str(v95)
+  v96 = const "Invalid APU read at "
+  v97 = const 130639
+  v98 = retag v97 fixnum
+  v99 = const 1
+  v100 = retag v98
+  v101 = iand v100, v99
+  v102 = retag v2
+  v103 = iand v102, v101
+  v104 = const 0
+  v105 = icmp.ne v103, v104
+  jump b20
+b20:
+  v108 = retag v98
+  v109 = retag v2
+  v110 = const 1
+  v111 = ixor v109, v110
+  v112 = iadd.nsw v108, v111 nuw
+  v113 = retag v112 fixnum
+  v114 = const true
+  jump b22(v113, v114)
+b21:
+  v115 = call.runtime int_add(v98, v2)
+  v116 = const 1
+  v117 = retag v115
+  v118 = iand v117, v116
+  v119 = const 0
+  v120 = icmp.ne v118, v119
+  jump b22(v115, v120)
+b22(v106: Tagged, v107: I8):
+  v121 = const 33
+  v122 = retag v121 fixnum
+  v123 = const 16
+  v124 = const s6
+  v125 = call.runtime int_to_s_radix(v106, v123, v124)
+  v126 = exc.pending
+  br v126, b23, b24
+b23:
+  jump b3
+b24:
+  v127 = const 20
+  v128 = call.runtime strbuf_new(v127)
+  call.runtime strbuf_push_str(v128, v96)
+  call.runtime strbuf_push_str(v128, v125)
+  v129 = call.runtime strbuf_finish(v128)
+  call.runtime puts_str(v129)
+  v130 = const 3
+  v131 = retag v130 fixnum
+  v132 = const 75
+  v133 = retag v132 fixnum
+  v134 = const 1
+  v135 = retag v2
+  v136 = iand v135, v134
+  v137 = retag v133
+  v138 = iand v137, v136
+  v139 = const 0
+  v140 = icmp.ne v138, v139
+  jump b25
+b25:
+  v143 = retag v2
+  v144 = retag v133
+  v145 = const 1
+  v146 = ixor v144, v145
+  v147 = iadd.nsw v143, v146 nuw
+  v148 = retag v147 fixnum
+  v149 = const true
+  jump b27(v148, v149)
+b26:
+  v150 = call.runtime int_add(v2, v133)
+  v151 = const 1
+  v152 = retag v150
+  v153 = iand v152, v151
+  v154 = const 0
+  v155 = icmp.ne v153, v154
+  jump b27(v150, v155)
+b27(v141: Tagged, v142: I8):
+  jump b28
+b28:
+  v157 = retag v141
+  v158 = const 1
+  v159 = isar v157, v158
+  jump b30(v159)
+b29:
+  v160 = const s7
+  v161 = call.runtime int_to_long(v141, v160)
+  v162 = exc.pending
+  br v162, b31, b32
+b30(v156: I64):
+  v163 = const s8
+  v164 = call.runtime int_to_s_radix(v131, v156, v163)
+  v165 = exc.pending
+  br v165, b33, b34
+b31:
+  jump b35
+b32:
+  jump b30(v161)
+b33:
+  jump b35
+b34:
+  jump b39
+b35:
+  v166 = exc.class
+  v167 = const 160
+  v168 = const 2
+  v169 = isub.wrap v166, v167
+  v170 = icmp.ult v169, v168
+  br v170, b36, b37
+b36:
+  v171 = call.runtime exc_take()
+  jump b38
+b37:
+  jump b3
+b38:
+  v172 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v171)
+  v173 = call.runtime exc_message(v171)
+  v174 = call.runtime inspect_obj(v173)
+  call.runtime puts_str(v174)
+  call.runtime errinfo_set(v172)
+  jump b39
+b39:
+  ret
+s0: tests/programs/int_to_s_base.rb:2 Integer#to_s < tests/programs/int_to_s_base.rb:2 <main> (highlighted)
+s1: tests/programs/int_to_s_base.rb:2 Integer#to_s < tests/programs/int_to_s_base.rb:2 <main> (highlighted)
+s2: tests/programs/int_to_s_base.rb:2 Integer#to_s < tests/programs/int_to_s_base.rb:2 <main> (highlighted)
+s3: tests/programs/int_to_s_base.rb:2 Integer#to_s < tests/programs/int_to_s_base.rb:2 <main> (highlighted)
+s4: tests/programs/int_to_s_base.rb:3 Integer#** < tests/programs/int_to_s_base.rb:3 <main>
+s5: tests/programs/int_to_s_base.rb:3 Integer#to_s < tests/programs/int_to_s_base.rb:3 <main> (highlighted)
+s6: tests/programs/int_to_s_base.rb:4 Integer#to_s < tests/programs/int_to_s_base.rb:4 <main> (highlighted)
+s7: tests/programs/int_to_s_base.rb:6 Integer#to_s < tests/programs/int_to_s_base.rb:6 <main>
+s8: tests/programs/int_to_s_base.rb:6 Integer#to_s < tests/programs/int_to_s_base.rb:6 <main> (highlighted)
+}

@@ -1,0 +1,5 @@
+class FrozenConfig
+  DEFAULTS: Hash[Symbol, bool | Integer | String | nil]
+
+  def self.options: (Integer frames) -> Hash[Symbol, bool | Integer | String | nil]
+end

@@ -1,0 +1,7 @@
+class FrozenIvar
+  @lut: Array[[Integer, Array[Integer]]]
+  @rows: Array[Array[Integer]]
+  def initialize: () -> void
+  def setup: () -> void
+  def run: () -> void
+end

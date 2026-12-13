@@ -1,0 +1,1 @@
+tests/diagnostics/builtin_needs_receiver.rb:1:6: error: `round` needs a receiver

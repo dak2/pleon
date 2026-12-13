@@ -1,0 +1,5 @@
+class Object
+  def key_down: (Integer player, Integer b) -> Integer
+  def key_up: (Integer player, Integer b) -> Integer
+  def key_event: (:key_down | :key_up type, Integer player) -> Integer
+end

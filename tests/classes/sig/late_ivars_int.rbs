@@ -1,0 +1,17 @@
+class LiLoop
+  @n: Integer
+  attr_reader n: Integer
+  def set: (Integer k) -> void
+  def sum: (Integer m) -> Integer
+  def less: () -> bool
+  def twice: () -> Integer
+  def both: (Integer o) -> Integer
+end
+
+class LiRange
+  @r: Integer
+  def reset: () -> void
+  def flip: () -> void
+  def twice: () -> Integer
+  def lt: () -> bool
+end

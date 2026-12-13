@@ -1,0 +1,1 @@
+tests/diagnostics/constants_shared.rb:2:6: error: constant `N` is assigned in another file; constants are not shared between files yet

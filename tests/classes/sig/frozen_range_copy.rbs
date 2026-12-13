@@ -1,0 +1,10 @@
+class Cartridge
+  LOGO: Array[Integer]
+  DUMP: Array[Integer]
+  @data: Array[Integer]
+  def initialize: (Array[Integer] data) -> void
+  def check: () -> Integer
+  def head: () -> Array[Integer]
+  def hexes: () -> Array[String]
+  def grow: (Integer n) -> Array[Integer]
+end

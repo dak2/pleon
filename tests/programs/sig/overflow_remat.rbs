@@ -1,0 +1,13 @@
+class Object
+  def or_add: (Integer n, Integer x, Integer y) -> Integer
+  def or_add_rev: (Integer n, Integer x, Integer y) -> Integer
+  def or_add_lit: (Integer n, Integer x) -> Integer
+  def or_add_cnt: (Integer n, Integer x) -> Integer
+  def or_sub: (Integer n, Integer x, Integer y) -> Integer
+  def or_sub_rev: (Integer n, Integer x, Integer y) -> Integer
+  def or_sub_lit: (Integer n, Integer x) -> Integer
+  def or_double: (Integer n, Integer x) -> Integer
+  def or_xor: (Integer n, Integer x) -> Integer
+  def or_xor_rev: (Integer n, Integer x, Integer y) -> Integer
+  def or_sum: (Integer n, Integer x, Integer y) -> Integer
+end

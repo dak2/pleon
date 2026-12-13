@@ -1,0 +1,1 @@
+tests/diagnostics/frozen_ivar_reader.rb:9:14: error: `freeze` on an Array is supported only as a declared constant's value, an element of an Array literal there, or a new Array stored in an ivar without a reader, yet

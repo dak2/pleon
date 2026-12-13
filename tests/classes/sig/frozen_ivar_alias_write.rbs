@@ -1,0 +1,7 @@
+class FrozenIvarAliased
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def alias_in: (Array[Integer] x) -> Array[Integer]
+  def show: () -> void
+  def sum: () -> Integer
+end

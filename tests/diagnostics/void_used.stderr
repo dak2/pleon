@@ -1,0 +1,1 @@
+tests/diagnostics/void_used.rb:5:5: error: `log` returns void; its value cannot be used

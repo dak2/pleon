@@ -1,0 +1,2 @@
+tests/programs/bt_hash_op_write_nil_key.rb:2:in 'Object#nil_key_bump': `[]` expects String, got nil (TypeError)
+	from tests/programs/bt_hash_op_write_nil_key.rb:5:in '<main>'

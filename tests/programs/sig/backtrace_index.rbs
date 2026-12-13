@@ -1,0 +1,3 @@
+class Object
+  def bi_fail: () -> void
+end

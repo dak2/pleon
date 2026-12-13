@@ -1,0 +1,59 @@
+fn main {
+b0:
+  v0 = const 1.5
+  v1 = const 2.0
+  v2 = const 0.25
+  site.set s0
+  v3 = call f1(v0, v1, v2)
+  call.runtime puts_f64(v3)
+  v4 = const 1.5
+  v5 = const 2.0
+  v6 = const 0.25
+  site.set s1
+  v7 = call f2(v4, v5, v6)
+  call.runtime puts_f64(v7)
+  v8 = const 1.5
+  v9 = const 2.0
+  v10 = const 8.0
+  v11 = const 0.5
+  site.set s2
+  v12 = call f3(v8, v9, v10, v11)
+  call.runtime puts_f64(v12)
+  v13 = const 0.25
+  v14 = const 1.5
+  v15 = const 2.0
+  site.set s3
+  v16 = call f4(v13, v14, v15)
+  call.runtime puts_f64(v16)
+  ret
+s0: tests/programs/float_contract.rb:19 <main>
+s1: tests/programs/float_contract.rb:20 <main>
+s2: tests/programs/float_contract.rb:21 <main>
+s3: tests/programs/float_contract.rb:22 <main>
+}
+fn fma_fused {
+b0(v0: F64, v1: F64, v2: F64):
+  v3 = fmul.contract v0, v1
+  v4 = fadd.contract v3, v2
+  ret v4
+}
+fn fma_split {
+b0(v0: F64, v1: F64, v2: F64):
+  v3 = fmul v0, v1
+  v4 = fadd v3, v2
+  ret v4
+}
+fn fma_nested {
+b0(v0: F64, v1: F64, v2: F64, v3: F64):
+  v4 = fmul.contract v0, v1
+  v5 = fsub.contract v2, v4
+  v6 = fmul.contract v3, v0
+  v7 = fadd.contract v5, v6
+  ret v7
+}
+fn fma_local_write {
+b0(v0: F64, v1: F64, v2: F64):
+  v3 = fmul.contract v1, v2
+  v4 = fadd.contract v0, v3
+  ret v4
+}

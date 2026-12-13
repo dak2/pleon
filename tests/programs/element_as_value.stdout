@@ -1,0 +1,13 @@
+3
+4
+2
+a!
+true
+undefined method '+' for nil
+nil can't be coerced into Integer
+comparison of Integer with nil failed
+undefined method '-' for nil
+nil can't be coerced into Integer
+undefined method '+' for nil
+2.5
+no implicit conversion of nil into String

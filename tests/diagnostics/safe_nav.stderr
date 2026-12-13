@@ -1,0 +1,1 @@
+tests/diagnostics/safe_nav.rb:1:4: error: safe navigation `&.` is not supported

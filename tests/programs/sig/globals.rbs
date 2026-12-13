@@ -1,0 +1,9 @@
+$count: Integer
+$name: String
+$unset: Integer
+$big: Integer
+
+class Object
+  def bump: () -> Integer
+  def peek: () -> bool
+end

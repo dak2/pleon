@@ -1,0 +1,77 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 24
+  v3 = const 105
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f1(v5, v1)
+  v6 = const "opened"
+  call.runtime puts_str(v6)
+  v8 = const -1
+  v9 = retag v8 fixnum
+  v10 = const 24
+  v11 = const 105
+  v12 = const class [0]
+  v13 = call.runtime alloc(v10, v11, v12)
+  site.set s1
+  call f1(v13, v9)
+  ret
+s0: tests/programs/raise_in_initialize.rb:8 <main>
+s1: tests/programs/raise_in_initialize.rb:10 <main>
+}
+fn Vault#initialize {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 1
+  v5 = retag v1
+  v6 = iand v5, v4
+  v7 = retag v3
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b1, b2
+b1:
+  v12 = retag v1
+  v13 = retag v3
+  v14 = icmp.slt v12, v13
+  jump b8
+b2:
+  v15 = call.runtime int_cmp(v1, v3)
+  v16 = const 0
+  v17 = icmp.slt v15, v16
+  jump b9
+b3:
+  unreachable
+b4:
+  v18 = const "negative balance"
+  v20 = const 1
+  v21 = const 40
+  v22 = const 160
+  v23 = const class [0, 1, 2]
+  v24 = call.runtime alloc(v21, v22, v23)
+  ivar.set v24, 16, v18
+  v25 = const s0
+  call.runtime raise_object(v24, v25)
+  unreachable
+b5:
+  unreachable
+b6:
+  unreachable
+b7:
+  ivar.set v0, 16, v1
+  ret
+b8:
+  br v14, b4, b10
+b9:
+  br v17, b4, b11
+b10:
+  jump b7
+b11:
+  jump b7
+s0: tests/programs/raise_in_initialize.rb:3 Vault#initialize (highlighted)
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

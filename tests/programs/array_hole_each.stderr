@@ -1,0 +1,2 @@
+tests/programs/array_hole_each.rb:5:in 'Array#each': element 1 is nil, which the element type cannot hold (TypeError)
+	from tests/programs/array_hole_each.rb:5:in '<main>'

@@ -1,0 +1,2 @@
+tests/diagnostics/patterns_syntax.rb:2:4: error: find patterns are not supported yet
+tests/diagnostics/patterns_syntax.rb:6:12: error: `**rest` in a hash pattern is not supported yet

@@ -1,0 +1,5 @@
+tests/classes/nil_reads_raise.rb:4:in 'block in Reads#short': start index outside of array bounds (IndexError)
+	from tests/classes/nil_reads_raise.rb:4:in 'Range#each'
+	from tests/classes/nil_reads_raise.rb:4:in 'Enumerable#map'
+	from tests/classes/nil_reads_raise.rb:4:in 'Reads#short'
+	from tests/classes/nil_reads_raise.rb:18:in '<main>'

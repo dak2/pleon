@@ -1,0 +1,818 @@
+fn main {
+b0:
+  v0 = const "Ruby"
+  v1 = call.runtime str_lit(v0)
+  v2 = const nil
+  v3 = const nil
+  v4 = const 0
+  site.set s0
+  v5 = call f1(v1, v2, v3, v4)
+  call.runtime puts_str(v5)
+  v6 = const "Ruby"
+  v7 = call.runtime str_lit(v6)
+  v8 = const "Hi"
+  v9 = call.runtime str_lit(v8)
+  v10 = const nil
+  v11 = const 1
+  site.set s1
+  v12 = call f1(v7, v9, v10, v11)
+  call.runtime puts_str(v12)
+  v13 = const "Ruby"
+  v14 = call.runtime str_lit(v13)
+  v15 = const "?"
+  v16 = call.runtime str_lit(v15)
+  v17 = const nil
+  v18 = const 2
+  site.set s2
+  v19 = call f1(v14, v17, v16, v18)
+  call.runtime puts_str(v19)
+  v20 = const "Ruby"
+  v21 = call.runtime str_lit(v20)
+  v22 = const "Hey"
+  v23 = call.runtime str_lit(v22)
+  v24 = const "."
+  v25 = call.runtime str_lit(v24)
+  v26 = const 3
+  site.set s3
+  v27 = call f1(v21, v23, v25, v26)
+  call.runtime puts_str(v27)
+  v28 = const 7
+  v29 = retag v28 fixnum
+  v30 = const nil
+  v31 = const 0
+  site.set s4
+  v32 = call f2(v29, v30, v31)
+  call.runtime puts_int_tagged(v32)
+  v33 = const 5
+  v34 = retag v33 fixnum
+  v35 = const 11
+  v36 = retag v35 fixnum
+  v37 = const 1
+  site.set s5
+  v38 = call f2(v36, v34, v37)
+  call.runtime puts_int_tagged(v38)
+  v39 = const 1.5
+  v40 = const 0.0
+  v41 = const 0
+  site.set s6
+  v42 = call f3(v39, v40, v41)
+  call.runtime puts_f64(v42)
+  v43 = const 1.5
+  v44 = const 4.0
+  v45 = const 1
+  site.set s7
+  v46 = call f3(v43, v44, v45)
+  call.runtime puts_f64(v46)
+  v47 = const 21
+  v48 = retag v47 fixnum
+  v49 = const nil
+  v50 = const nil
+  v51 = const 0
+  site.set s8
+  v52 = call f4(v49, v48, v50, v51)
+  call.runtime puts_int_tagged(v52)
+  v53 = const 11
+  v54 = retag v53 fixnum
+  v55 = const 21
+  v56 = retag v55 fixnum
+  v57 = const 5
+  v58 = retag v57 fixnum
+  v59 = const 3
+  site.set s9
+  v60 = call f4(v54, v56, v58, v59)
+  call.runtime puts_int_tagged(v60)
+  v61 = const 21
+  v62 = retag v61 fixnum
+  v63 = const 41
+  v64 = retag v63 fixnum
+  v65 = const 3
+  site.set s10
+  v66 = call f6(v62, v64, v65)
+  call.runtime puts_int_tagged(v66)
+  v67 = const 11
+  v68 = retag v67 fixnum
+  v69 = const nil
+  v70 = const 2
+  site.set s11
+  v71 = call f6(v69, v68, v70)
+  call.runtime puts_int_tagged(v71)
+  v72 = const nil
+  v73 = const nil
+  v74 = const 0
+  site.set s12
+  v75 = call f6(v72, v73, v74)
+  call.runtime puts_int_tagged(v75)
+  v76 = const nil
+  v77 = const nil
+  v78 = const 0
+  v79 = const 32
+  v80 = const 100
+  v81 = const class [0, 1]
+  v82 = call.runtime alloc(v79, v80, v81)
+  site.set s13
+  call f8(v82, v76, v77, v78)
+  v83 = call f9(v82)
+  call.runtime puts_str(v83)
+  v84 = const 15
+  v85 = retag v84 fixnum
+  v86 = const nil
+  v87 = const 2
+  v88 = const 32
+  v89 = const 100
+  v90 = const class [0, 1]
+  v91 = call.runtime alloc(v88, v89, v90)
+  site.set s14
+  call f8(v91, v86, v85, v87)
+  v92 = call f9(v91)
+  call.runtime puts_str(v92)
+  v93 = const 3
+  v94 = retag v93 fixnum
+  v95 = const 5
+  v96 = retag v95 fixnum
+  v97 = const 3
+  v98 = const 32
+  v99 = const 100
+  v100 = const class [0, 1]
+  v101 = call.runtime alloc(v98, v99, v100)
+  site.set s15
+  call f8(v101, v94, v96, v97)
+  v102 = const nil
+  v103 = const nil
+  v104 = const 0
+  v105 = call f10(v101, v102, v103, v104)
+  v106 = call f9(v105)
+  call.runtime puts_str(v106)
+  v107 = const nil
+  v108 = const nil
+  v109 = const 0
+  v110 = const 32
+  v111 = const 100
+  v112 = const class [0, 1]
+  v113 = call.runtime alloc(v110, v111, v112)
+  site.set s16
+  call f8(v113, v107, v108, v109)
+  v114 = const 7
+  v115 = retag v114 fixnum
+  v116 = const nil
+  v117 = const 1
+  v118 = call f10(v113, v115, v116, v117)
+  v119 = call f9(v118)
+  call.runtime puts_str(v119)
+  v120 = const nil
+  v121 = const nil
+  v122 = const 0
+  v123 = const 32
+  v124 = const 100
+  v125 = const class [0, 1]
+  v126 = call.runtime alloc(v123, v124, v125)
+  site.set s17
+  call f8(v126, v120, v121, v122)
+  v127 = const 11
+  v128 = retag v127 fixnum
+  v129 = const nil
+  v130 = const 2
+  v131 = call f10(v126, v129, v128, v130)
+  v132 = call f9(v131)
+  call.runtime puts_str(v132)
+  v133 = const 11
+  v134 = retag v133 fixnum
+  v135 = const 3
+  v136 = retag v135 fixnum
+  v137 = const 1
+  v138 = retag v137 fixnum
+  jump b1(v134, v136, v138)
+b1(v139: Tagged, v140: Tagged, v141: Tagged):
+  v142 = const 1
+  v143 = retag v141
+  v144 = iand v143, v142
+  v145 = retag v139
+  v146 = iand v145, v144
+  v147 = const 0
+  v148 = icmp.ne v146, v147
+  jump b2
+b2:
+  v150 = retag v141
+  v151 = retag v139
+  v152 = icmp.slt v150, v151
+  jump b21
+b3:
+  v153 = call.runtime int_cmp(v141, v139)
+  v154 = const 0
+  v155 = icmp.slt v153, v154
+  jump b22
+b4:
+  unreachable
+b5:
+  call.runtime puts_int_tagged(v141)
+  v156 = const 1
+  v157 = retag v141
+  v158 = iand v157, v156
+  v159 = retag v140
+  v160 = iand v159, v158
+  v161 = const 0
+  v162 = icmp.ne v160, v161
+  jump b7
+b6:
+  unreachable
+b7:
+  v165 = retag v141
+  v166 = retag v140
+  v167 = const 1
+  v168 = ixor v166, v167
+  v169 = iadd.nsw v165, v168 nuw
+  v170 = retag v169 fixnum
+  v171 = const true
+  jump b23
+b8:
+  v172 = call.runtime int_add(v141, v140)
+  v173 = const 1
+  v174 = retag v172
+  v175 = iand v174, v173
+  v176 = const 0
+  v177 = icmp.ne v175, v176
+  jump b24
+b9:
+  unreachable
+b10:
+  v178 = const 13
+  v179 = retag v178 fixnum
+  v180 = const 7
+  v181 = retag v180 fixnum
+  v182 = const 1
+  v183 = retag v182 fixnum
+  jump b11(v179, v181, v183)
+b11(v184: Tagged, v185: Tagged, v186: Tagged):
+  v187 = const 1
+  v188 = retag v186
+  v189 = iand v188, v187
+  v190 = retag v184
+  v191 = iand v190, v189
+  v192 = const 0
+  v193 = icmp.ne v191, v192
+  jump b12
+b12:
+  v195 = retag v186
+  v196 = retag v184
+  v197 = icmp.slt v195, v196
+  jump b25
+b13:
+  v198 = call.runtime int_cmp(v186, v184)
+  v199 = const 0
+  v200 = icmp.slt v198, v199
+  jump b26
+b14:
+  unreachable
+b15:
+  call.runtime puts_int_tagged(v186)
+  v201 = const 1
+  v202 = retag v186
+  v203 = iand v202, v201
+  v204 = retag v185
+  v205 = iand v204, v203
+  v206 = const 0
+  v207 = icmp.ne v205, v206
+  jump b17
+b16:
+  unreachable
+b17:
+  v210 = retag v186
+  v211 = retag v185
+  v212 = const 1
+  v213 = ixor v211, v212
+  v214 = iadd.nsw v210, v213 nuw
+  v215 = retag v214 fixnum
+  v216 = const true
+  jump b27
+b18:
+  v217 = call.runtime int_add(v186, v185)
+  v218 = const 1
+  v219 = retag v217
+  v220 = iand v219, v218
+  v221 = const 0
+  v222 = icmp.ne v220, v221
+  jump b28
+b19:
+  unreachable
+b20:
+  unreachable
+b21:
+  br v152, b5, b29
+b22:
+  br v155, b5, b30
+b23:
+  jump b1(v139, v140, v170)
+b24:
+  jump b1(v139, v140, v172)
+b25:
+  br v197, b15, b31
+b26:
+  br v200, b15, b32
+b27:
+  jump b11(v184, v185, v215)
+b28:
+  jump b11(v184, v185, v217)
+b29:
+  jump b10
+b30:
+  jump b10
+b31:
+  jump b33
+b32:
+  jump b34
+b33:
+  ret
+b34:
+  ret
+s0: tests/programs/params.rb:55 <main>
+s1: tests/programs/params.rb:56 <main>
+s2: tests/programs/params.rb:57 <main>
+s3: tests/programs/params.rb:58 <main>
+s4: tests/programs/params.rb:59 <main>
+s5: tests/programs/params.rb:60 <main>
+s6: tests/programs/params.rb:61 <main>
+s7: tests/programs/params.rb:62 <main>
+s8: tests/programs/params.rb:63 <main>
+s9: tests/programs/params.rb:64 <main>
+s10: tests/programs/params.rb:65 <main>
+s11: tests/programs/params.rb:66 <main>
+s12: tests/programs/params.rb:67 <main>
+s13: tests/programs/params.rb:68 <main>
+s14: tests/programs/params.rb:69 <main>
+s15: tests/programs/params.rb:70 <main>
+s16: tests/programs/params.rb:71 <main>
+s17: tests/programs/params.rb:72 <main>
+}
+fn salute {
+b0(v0: Ptr, v1: Ptr, v2: Ptr, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const "Hello"
+  v6 = call.runtime str_lit(v5)
+  jump b3(v6)
+b3(v7: Ptr):
+  v8 = hasbit v3, 1
+  br v8, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  v9 = const "!"
+  v10 = call.runtime str_lit(v9)
+  jump b6(v10)
+b6(v11: Ptr):
+  v12 = const ", "
+  v13 = const 2
+  v14 = call.runtime strbuf_new(v13)
+  call.runtime strbuf_push_str(v14, v7)
+  call.runtime strbuf_push_str(v14, v12)
+  call.runtime strbuf_push_str(v14, v0)
+  call.runtime strbuf_push_str(v14, v11)
+  v15 = call.runtime strbuf_finish(v14)
+  ret v15
+}
+fn area {
+b0(v0: Tagged, v1: Tagged, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v0)
+b3(v4: Tagged):
+  v5 = const 1
+  v6 = retag v0
+  v7 = iand v6, v5
+  v8 = retag v4
+  v9 = iand v8, v7
+  v10 = const 0
+  v11 = icmp.ne v9, v10
+  br v11, b4, b5
+b4:
+  v14 = retag v0
+  v15 = retag v4
+  v16 = const 1
+  v17 = ixor v15, v16
+  v18 = isar v14, v16
+  v19 = imul.ovf v18, v17 else b5
+  v20 = ior v19, v16
+  v21 = retag v20 fixnum
+  v22 = const true
+  jump b7
+b5:
+  v23 = call.runtime int_mul(v0, v4)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b8
+b6:
+  unreachable
+b7:
+  ret v21
+b8:
+  ret v23
+}
+fn scale {
+b0(v0: F64, v1: F64, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v4 = const 2.0
+  jump b3(v4)
+b3(v5: F64):
+  v6 = fmul v0, v5
+  ret v6
+}
+fn count {
+b0(v0: Tagged, v1: Tagged, v2: Tagged, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v0)
+b2:
+  v5 = const 1
+  v6 = retag v5 fixnum
+  jump b3(v6)
+b3(v7: Tagged):
+  v8 = hasbit v3, 1
+  br v8, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  v9 = const 3
+  v10 = retag v9 fixnum
+  jump b6(v10)
+b6(v11: Tagged):
+  v12 = const 1
+  v13 = retag v12 fixnum
+  jump b7(v13, v7)
+b7(v14: Tagged, v15: Tagged):
+  v16 = const 1
+  v17 = retag v15
+  v18 = iand v17, v16
+  v19 = retag v1
+  v20 = iand v19, v18
+  v21 = const 0
+  v22 = icmp.ne v20, v21
+  br v22, b8, b9
+b8:
+  v24 = retag v15
+  v25 = retag v1
+  v26 = icmp.slt v24, v25
+  jump b19
+b9:
+  v27 = call.runtime int_cmp(v15, v1)
+  v28 = const 0
+  v29 = icmp.slt v27, v28
+  jump b20
+b10:
+  unreachable
+b11:
+  v30 = const 3
+  v31 = retag v30 fixnum
+  v32 = const 1
+  v33 = retag v14
+  v34 = iand v33, v32
+  v35 = retag v31
+  v36 = iand v35, v34
+  v37 = const 0
+  v38 = icmp.ne v36, v37
+  br v38, b13, b14
+b12:
+  unreachable
+b13:
+  v41 = retag v14
+  v42 = retag v31
+  v43 = const 1
+  v44 = ixor v42, v43
+  v45 = iadd.ovf v41, v44 else b14
+  v46 = retag v45
+  v47 = const true
+  jump b15(v46, v47)
+b14:
+  v48 = call.runtime int_add(v14, v31)
+  v49 = const 1
+  v50 = retag v48
+  v51 = iand v50, v49
+  v52 = const 0
+  v53 = icmp.ne v51, v52
+  jump b15(v48, v53)
+b15(v39: Tagged, v40: I8):
+  v54 = const 1
+  v55 = retag v15
+  v56 = iand v55, v54
+  v57 = retag v11
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  br v60, b16, b17
+b16:
+  v63 = retag v15
+  v64 = retag v11
+  v65 = const 1
+  v66 = ixor v64, v65
+  v67 = iadd.ovf v63, v66 else b17
+  v68 = retag v67
+  v69 = const true
+  jump b21
+b17:
+  v70 = call.runtime int_add(v15, v11)
+  v71 = const 1
+  v72 = retag v70
+  v73 = iand v72, v71
+  v74 = const 0
+  v75 = icmp.ne v73, v74
+  jump b22
+b18:
+  unreachable
+b19:
+  br v26, b11, b23
+b20:
+  br v29, b11, b24
+b21:
+  jump b7(v39, v68)
+b22:
+  jump b7(v39, v70)
+b23:
+  ret v14
+b24:
+  ret v14
+}
+fn noisy {
+b0(v0: Tagged):
+  v1 = const "default "
+  v2 = const 8
+  v3 = call.runtime strbuf_new(v2)
+  call.runtime strbuf_push_str(v3, v1)
+  call.runtime strbuf_push_int_tagged(v3, v0)
+  v4 = call.runtime strbuf_finish(v3)
+  call.runtime puts_str(v4)
+  ret v0
+}
+fn choose {
+b0(v0: Tagged, v1: Tagged, v2: I64):
+  v3 = hasbit v2, 0
+  br v3, b1, b2
+b1:
+  jump b3(v0)
+b2:
+  v4 = const 3
+  v5 = retag v4 fixnum
+  site.set s0
+  v6 = call f5(v5)
+  jump b3(v6)
+b3(v7: Tagged):
+  v8 = hasbit v2, 1
+  br v8, b4, b5
+b4:
+  jump b6(v1)
+b5:
+  v9 = const 5
+  v10 = retag v9 fixnum
+  site.set s0
+  v11 = call f5(v10)
+  jump b6(v11)
+b6(v12: Tagged):
+  v13 = const 1
+  v14 = retag v7
+  v15 = iand v14, v13
+  v16 = retag v12
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  br v19, b7, b8
+b7:
+  v22 = retag v7
+  v23 = retag v12
+  v24 = const 1
+  v25 = ixor v23, v24
+  v26 = iadd.ovf v22, v25 else b8
+  v27 = retag v26
+  v28 = const true
+  jump b10
+b8:
+  v29 = call.runtime int_add(v7, v12)
+  v30 = const 1
+  v31 = retag v29
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  jump b11
+b9:
+  unreachable
+b10:
+  ret v27
+b11:
+  ret v29
+s0: tests/programs/params.rb:28 Object#choose
+}
+fn each_step {
+b0(v0: Tagged, v1: Tagged, v2: I64, v3: Ptr):
+  v4 = hasbit v2, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 3
+  v6 = retag v5 fixnum
+  jump b3(v6)
+b3(v7: Tagged):
+  v8 = const 1
+  v9 = retag v8 fixnum
+  jump b4(v0, v7, v9)
+b4(v10: Tagged, v11: Tagged, v12: Tagged):
+  v13 = const 1
+  v14 = retag v12
+  v15 = iand v14, v13
+  v16 = retag v10
+  v17 = iand v16, v15
+  v18 = const 0
+  v19 = icmp.ne v17, v18
+  br v19, b5, b6
+b5:
+  v21 = retag v12
+  v22 = retag v10
+  v23 = icmp.slt v21, v22
+  jump b13
+b6:
+  v24 = call.runtime int_cmp(v12, v10)
+  v25 = const 0
+  v26 = icmp.slt v24, v25
+  jump b14
+b7:
+  unreachable
+b8:
+  v27 = closure.get v3, 16
+  site.set s0
+  call.indirect v27(v3, v12)
+  v28 = const 1
+  v29 = retag v12
+  v30 = iand v29, v28
+  v31 = retag v11
+  v32 = iand v31, v30
+  v33 = const 0
+  v34 = icmp.ne v32, v33
+  br v34, b10, b11
+b9:
+  unreachable
+b10:
+  v37 = retag v12
+  v38 = retag v11
+  v39 = const 1
+  v40 = ixor v38, v39
+  v41 = iadd.ovf v37, v40 else b11
+  v42 = retag v41
+  v43 = const true
+  jump b15
+b11:
+  v44 = call.runtime int_add(v12, v11)
+  v45 = const 1
+  v46 = retag v44
+  v47 = iand v46, v45
+  v48 = const 0
+  v49 = icmp.ne v47, v48
+  jump b16
+b12:
+  unreachable
+b13:
+  br v23, b8, b17
+b14:
+  br v26, b8, b18
+b15:
+  jump b4(v10, v11, v42)
+b16:
+  jump b4(v10, v11, v44)
+b17:
+  ret
+b18:
+  ret
+s0: tests/programs/params.rb:35 Object#each_step
+}
+fn Spot#initialize {
+b0(v0: Ptr, v1: Tagged, v2: Tagged, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 1
+  v6 = retag v5 fixnum
+  jump b3(v6)
+b3(v7: Tagged):
+  v8 = hasbit v3, 1
+  br v8, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  v9 = const 1
+  v10 = retag v9 fixnum
+  jump b6(v10)
+b6(v11: Tagged):
+  ivar.set v0, 16, v7
+  ivar.set v0, 24, v11
+  ret
+}
+fn Spot#to_s {
+b0(v0: Ptr):
+  v1 = const "("
+  v2 = ivar.get v0, 16
+  v3 = const ", "
+  v4 = ivar.get v0, 24
+  v5 = const ")"
+  v6 = const 4
+  v7 = call.runtime strbuf_new(v6)
+  call.runtime strbuf_push_str(v7, v1)
+  call.runtime strbuf_push_int_tagged(v7, v2)
+  call.runtime strbuf_push_str(v7, v3)
+  call.runtime strbuf_push_int_tagged(v7, v4)
+  call.runtime strbuf_push_str(v7, v5)
+  v8 = call.runtime strbuf_finish(v7)
+  ret v8
+}
+fn Spot#shift {
+b0(v0: Ptr, v1: Tagged, v2: Tagged, v3: I64):
+  v4 = hasbit v3, 0
+  br v4, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  v5 = const 3
+  v6 = retag v5 fixnum
+  jump b3(v6)
+b3(v7: Tagged):
+  v8 = hasbit v3, 1
+  br v8, b4, b5
+b4:
+  jump b6(v2)
+b5:
+  jump b6(v7)
+b6(v9: Tagged):
+  v10 = ivar.get v0, 16
+  v11 = const 1
+  v12 = retag v10
+  v13 = iand v12, v11
+  v14 = retag v7
+  v15 = iand v14, v13
+  v16 = const 0
+  v17 = icmp.ne v15, v16
+  br v17, b7, b8
+b7:
+  v20 = retag v10
+  v21 = retag v7
+  v22 = const 1
+  v23 = ixor v20, v22
+  v24 = iadd.ovf v21, v23 else b8
+  v25 = retag v24
+  v26 = const true
+  jump b9(v25, v26)
+b8:
+  v27 = call.runtime int_add(v10, v7)
+  v28 = const 1
+  v29 = retag v27
+  v30 = iand v29, v28
+  v31 = const 0
+  v32 = icmp.ne v30, v31
+  jump b9(v27, v32)
+b9(v18: Tagged, v19: I8):
+  v33 = ivar.get v0, 24
+  v34 = const 1
+  v35 = retag v33
+  v36 = iand v35, v34
+  v37 = retag v9
+  v38 = iand v37, v36
+  v39 = const 0
+  v40 = icmp.ne v38, v39
+  br v40, b10, b11
+b10:
+  v43 = retag v33
+  v44 = retag v9
+  v45 = const 1
+  v46 = ixor v43, v45
+  v47 = iadd.ovf v44, v46 else b11
+  v48 = retag v47
+  v49 = const true
+  jump b12(v48, v49)
+b11:
+  v50 = call.runtime int_add(v33, v9)
+  v51 = const 1
+  v52 = retag v50
+  v53 = iand v52, v51
+  v54 = const 0
+  v55 = icmp.ne v53, v54
+  jump b12(v50, v55)
+b12(v41: Tagged, v42: I8):
+  v56 = const 3
+  v57 = const 32
+  v58 = const 100
+  v59 = const class [0, 1]
+  v60 = call.runtime alloc(v57, v58, v59)
+  site.set s0
+  call f8(v60, v18, v41, v56)
+  ret v60
+s0: tests/programs/params.rb:51 Spot#shift
+}

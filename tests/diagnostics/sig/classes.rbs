@@ -1,0 +1,70 @@
+class Pair
+  @a: Integer
+  @b: Integer
+
+  def initialize: (Integer a, Integer b) -> void
+  def sum: () -> Integer
+  def secret: () -> Integer
+
+  private
+
+  def hidden: () -> Integer
+end
+
+class Late
+  def ping: () -> Integer
+end
+
+class Missing
+end
+
+class Bare
+  @n: Integer
+
+  def initialize: () -> void
+end
+
+class Gate
+  def initialize: () -> void
+  def open: () -> Integer
+end
+
+class Arity
+  def initialize: (Integer a) -> void
+end
+
+class Outer
+  def initialize: () -> void
+end
+
+class Inner
+  def initialize: () -> void
+end
+
+class Cell
+  @v: Integer
+  @w: Integer
+
+  def initialize: () -> void
+  def v: () -> String
+  attr_writer w: Integer
+  def zz: () -> Integer
+end
+
+class Shelf
+  @books: Array[String]
+
+  def initialize: () -> void
+end
+
+class Caller
+  def run: () -> Integer
+  def helper: () -> Integer
+end
+
+class Stranger
+  def helper: () -> Integer
+end
+
+class GhostError < StandardError
+end

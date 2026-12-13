@@ -1,0 +1,111 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  v5 = const 7
+  v6 = retag v5 fixnum
+  v7 = const 9
+  v8 = retag v7 fixnum
+  v9 = const 3
+  v10 = array.len v4
+  v11 = icmp.ult v9, v10
+  br v11, b1, b2
+b1:
+  array.set v4, v9, v8
+  jump b9
+b2:
+  v12 = icmp.eq v9, v10
+  br v12, b3, b4
+b3:
+  array.push v4, v8
+  jump b8
+b4:
+  v13 = const 0
+  v14 = icmp.slt v9, v13
+  jump b6
+b5:
+  v15 = iadd.nsw v9, v10
+  v16 = icmp.ult v15, v10
+  br v16, b7, b6
+b6:
+  v17 = const 0
+  v18 = const s0
+  v19 = call.runtime array_slot(v4, v9, v17, v18)
+  slot.set v19, v8
+  jump b8
+b7:
+  array.set v4, v15, v8
+  jump b8
+b8:
+  jump b9
+b9:
+  v20 = call.runtime inspect_obj(v4)
+  call.runtime puts_str(v20)
+  v21 = const 3
+  v22 = retag v21 fixnum
+  v23 = array.len v4
+  v24 = box.int v23 fixnum
+  v25 = const 1
+  v26 = retag v25 fixnum
+  v27 = retag v24
+  v28 = retag v26
+  v29 = icmp.eq v27, v28
+  br v29, b10, b11
+b10:
+  v30 = const s1
+  call.runtime zero_division(v30)
+  unreachable
+b11:
+  v31 = const 1
+  v32 = retag v22
+  v33 = iand v32, v31
+  v34 = retag v24
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  jump b12
+b12:
+  v40 = unbox.int v22
+  v41 = unbox.int v24
+  v42 = imod.floor v40, v41 below
+  v43 = box.int v42 fixnum
+  v44 = const true
+  jump b14(v43, v44)
+b13:
+  v45 = call.runtime int_mod(v22, v24)
+  v46 = const 1
+  v47 = retag v45
+  v48 = iand v47, v46
+  v49 = const 0
+  v50 = icmp.ne v48, v49
+  jump b14(v45, v50)
+b14(v38: Tagged, v39: I8):
+  jump b15
+b15:
+  v52 = retag v38
+  v53 = const 1
+  v54 = isar v52, v53
+  jump b17(v54)
+b16:
+  v55 = const s2
+  v56 = call.runtime int_to_long(v38, v55)
+  jump b17(v56)
+b17(v51: I64):
+  v57 = array.fetch v4, v51 at s2
+  v58 = is.hole v57
+  br v58, b18, b19
+b18:
+  v59 = const s2
+  call.runtime hole_error(v51, v59)
+  unreachable
+b19:
+  call.runtime puts_int_tagged(v57)
+  ret
+s0: tests/programs/elem_read_padded.rb:2 <main>
+s1: tests/programs/elem_read_padded.rb:4 Integer#% < tests/programs/elem_read_padded.rb:4 <main>
+s2: tests/programs/elem_read_padded.rb:4 Array#[] < tests/programs/elem_read_padded.rb:4 <main>
+}

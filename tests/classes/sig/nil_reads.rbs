@@ -1,0 +1,11 @@
+class Banks
+  @banks: Array[Array[Integer]]
+  @chr: Array[Integer]
+  @last: Array[Integer]
+  @colors: Array[Integer]
+  @name: String?
+  @count: Integer?
+
+  def initialize: (Array[Integer] buf, bool empty) -> void
+  def show: () -> void
+end

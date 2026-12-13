@@ -1,0 +1,14 @@
+class Particle
+  @x: Float
+  @v: Float
+
+  def initialize: (Float x, Float v) -> void
+  def step: (Float dt) -> Float
+  def x: () -> Float
+end
+
+class Object
+  private
+
+  def mean: (Float a, Float b) -> Float
+end

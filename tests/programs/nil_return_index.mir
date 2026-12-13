@@ -1,0 +1,325 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = const 3
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  site.set s0
+  v9 = call f2(v8)
+  call.runtime puts_int_tagged(v9)
+  v10 = const 11
+  v11 = retag v10 fixnum
+  v12 = const 5
+  v13 = array.len v8
+  v14 = icmp.ult v12, v13
+  br v14, b1(v12), b2
+b1(v15: I64):
+  v20 = array.get v8, v15
+  v21 = is.hole v20
+  br v21, b4, b5
+b2:
+  v16 = const 0
+  v17 = isub.wrap v16, v13
+  v18 = isub.wrap v12, v17
+  v19 = icmp.ult v18, v13
+  br v19, b1(v18), b3
+b3:
+  v23 = const nil
+  jump b6(v23)
+b4:
+  v22 = const nil
+  jump b6(v22)
+b5:
+  jump b6(v20)
+b6(v24: Tagged):
+  v25 = const 3
+  v26 = retag v25 fixnum
+  v27 = isnil v24
+  br v27, b7, b8
+b7:
+  v28 = const false
+  jump b9(v28)
+b8:
+  v29 = retag v24
+  v30 = retag v26
+  v31 = icmp.eq v29, v30
+  jump b9(v31)
+b9(v32: I8):
+  call.runtime puts_bool(v32)
+  v33 = const -1
+  v34 = retag v33 fixnum
+  v35 = const -1
+  v36 = array.len v8
+  v37 = icmp.ult v35, v36
+  br v37, b10(v35), b11
+b10(v38: I64):
+  v43 = array.get v8, v38
+  v44 = is.hole v43
+  br v44, b13, b14
+b11:
+  v39 = const 0
+  v40 = isub.wrap v39, v36
+  v41 = isub.wrap v35, v40
+  v42 = icmp.ult v41, v36
+  br v42, b10(v41), b12
+b12:
+  v46 = const nil
+  jump b15(v46)
+b13:
+  v45 = const nil
+  jump b15(v45)
+b14:
+  jump b15(v43)
+b15(v47: Tagged):
+  v48 = const 3
+  v49 = retag v48 fixnum
+  v50 = isnil v47
+  br v50, b16, b17
+b16:
+  v51 = const true
+  jump b18(v51)
+b17:
+  v52 = retag v47
+  v53 = retag v49
+  v54 = icmp.eq v52, v53
+  v55 = bnot v54
+  jump b18(v55)
+b18(v56: I8):
+  call.runtime puts_bool(v56)
+  v57 = const 5
+  v58 = retag v57 fixnum
+  site.set s1
+  v59 = call f1(v8, v58)
+  call.runtime puts_int_tagged(v59)
+  v60 = const 7
+  v61 = retag v60 fixnum
+  site.set s2
+  v62 = call f1(v8, v61)
+  call.runtime puts_int_tagged(v62)
+  v63 = const "after"
+  call.runtime puts_str(v63)
+  ret
+s0: tests/programs/nil_return_index.rb:16 <main>
+s1: tests/programs/nil_return_index.rb:19 <main>
+s2: tests/programs/nil_return_index.rb:20 <main>
+}
+fn cell_at {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = retag v1
+  v4 = iand v3, v2
+  v5 = const 0
+  v6 = icmp.ne v4, v5
+  br v6, b1, b2
+b1:
+  v8 = retag v1
+  v9 = const 1
+  v10 = isar v8, v9
+  jump b3(v10)
+b2:
+  v11 = const s0
+  v12 = call.runtime int_to_long(v1, v11)
+  jump b3(v12)
+b3(v7: I64):
+  v13 = array.len v0
+  v14 = icmp.ult v7, v13
+  br v14, b4(v7), b5
+b4(v15: I64):
+  v23 = array.get v0, v15
+  v24 = is.hole v23
+  br v24, b7, b8
+b5:
+  v16 = const 0
+  v17 = isub.wrap v16, v13
+  v18 = isub.wrap v7, v17
+  v19 = icmp.ult v18, v13
+  br v19, b4(v18), b6
+b6:
+  v20 = const 12
+  v21 = const "`cell_at` must return Integer, got nil"
+  v22 = const s1
+  call.runtime raise_kind(v20, v21, v22)
+  unreachable
+b7:
+  v25 = const 12
+  v26 = const "`cell_at` must return Integer, got nil"
+  v27 = const s1
+  call.runtime raise_kind(v25, v26, v27)
+  unreachable
+b8:
+  ret v23
+s0: tests/programs/nil_return_index.rb:2 Array#[] < tests/programs/nil_return_index.rb:2 Object#cell_at
+s1: tests/programs/nil_return_index.rb:2 Object#cell_at
+}
+fn ones {
+b0(v0: Ptr):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  v3 = const 1
+  v4 = retag v3 fixnum
+  jump b1(v2, v4)
+b1(v5: Tagged, v6: Tagged):
+  v7 = array.len v0
+  v8 = box.int v7 fixnum
+  v9 = const 1
+  v10 = retag v6
+  v11 = iand v10, v9
+  v12 = retag v8
+  v13 = iand v12, v11
+  v14 = const 0
+  v15 = icmp.ne v13, v14
+  jump b2
+b2:
+  v17 = unbox.int v6
+  v18 = icmp.slt v17, v7
+  jump b28
+b3:
+  v19 = call.runtime int_cmp(v6, v8)
+  v20 = const 0
+  v21 = icmp.slt v19, v20
+  jump b29
+b4:
+  unreachable
+b5:
+  v22 = const 1
+  v23 = retag v6
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  jump b7
+b6:
+  unreachable
+b7:
+  v28 = retag v6
+  v29 = const 1
+  v30 = isar v28, v29
+  jump b9(v30)
+b8:
+  v31 = const s0
+  v32 = call.runtime int_to_long(v6, v31)
+  jump b9(v32)
+b9(v27: I64):
+  v33 = array.len v0
+  v34 = icmp.ult v27, v33
+  br v34, b10(v27), b11
+b10(v35: I64):
+  v40 = array.get v0, v35
+  v41 = is.hole v40
+  br v41, b13, b14
+b11:
+  v36 = const 0
+  v37 = isub.wrap v36, v33
+  v38 = isub.wrap v27, v37
+  v39 = icmp.ult v38, v33
+  br v39, b10(v38), b12
+b12:
+  v43 = const nil
+  jump b15(v43)
+b13:
+  v42 = const nil
+  jump b15(v42)
+b14:
+  jump b15(v40)
+b15(v44: Tagged):
+  v45 = const 3
+  v46 = retag v45 fixnum
+  v47 = isnil v44
+  br v47, b16, b17
+b16:
+  v48 = const false
+  jump b18(v48)
+b17:
+  v49 = retag v44
+  v50 = retag v46
+  v51 = icmp.eq v49, v50
+  jump b18(v51)
+b18(v52: I8):
+  br v52, b19, b20
+b19:
+  v53 = const 3
+  v54 = retag v53 fixnum
+  v55 = const 1
+  v56 = retag v5
+  v57 = iand v56, v55
+  v58 = retag v54
+  v59 = iand v58, v57
+  v60 = const 0
+  v61 = icmp.ne v59, v60
+  jump b21
+b20:
+  jump b24(v5)
+b21:
+  v64 = retag v5
+  v65 = retag v54
+  v66 = const 1
+  v67 = ixor v65, v66
+  v68 = iadd.nsw v64, v67 nuw
+  v69 = retag v68 fixnum
+  v70 = const true
+  jump b30
+b22:
+  v71 = call.runtime int_add(v5, v54)
+  v72 = const 1
+  v73 = retag v71
+  v74 = iand v73, v72
+  v75 = const 0
+  v76 = icmp.ne v74, v75
+  jump b31
+b23:
+  unreachable
+b24(v77: Tagged):
+  v78 = const 3
+  v79 = retag v78 fixnum
+  v80 = const 1
+  v81 = retag v6
+  v82 = iand v81, v80
+  v83 = retag v79
+  v84 = iand v83, v82
+  v85 = const 0
+  v86 = icmp.ne v84, v85
+  jump b25
+b25:
+  v89 = retag v6
+  v90 = retag v79
+  v91 = const 1
+  v92 = ixor v90, v91
+  v93 = iadd.nsw v89, v92 nuw
+  v94 = retag v93 fixnum
+  v95 = const true
+  jump b32
+b26:
+  v96 = call.runtime int_add(v6, v79)
+  v97 = const 1
+  v98 = retag v96
+  v99 = iand v98, v97
+  v100 = const 0
+  v101 = icmp.ne v99, v100
+  jump b33
+b27:
+  unreachable
+b28:
+  br v18, b5, b34
+b29:
+  br v21, b5, b35
+b30:
+  jump b24(v69)
+b31:
+  jump b24(v71)
+b32:
+  jump b1(v77, v94)
+b33:
+  jump b1(v77, v96)
+b34:
+  ret v5
+b35:
+  ret v5
+s0: tests/programs/nil_return_index.rb:9 Array#[] < tests/programs/nil_return_index.rb:9 Object#ones
+}

@@ -1,0 +1,15 @@
+class Beast
+  @name: String
+
+  def initialize: (String name) -> void
+  def sound: () -> String
+  def intro: () -> String
+end
+
+class Wolf < Beast
+  @pack: Integer
+
+  def initialize: (String name, Integer pack) -> void
+  def sound: () -> String
+  def intro: () -> String
+end

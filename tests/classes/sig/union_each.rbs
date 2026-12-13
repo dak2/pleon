@@ -1,0 +1,3 @@
+class UnionEach
+  def self.go: (Integer | Range[Integer]) -> void
+end

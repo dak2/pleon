@@ -1,0 +1,1 @@
+tests/diagnostics/call_before_def.rb:1:6: error: `later` is called before its definition

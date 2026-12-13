@@ -1,0 +1,1 @@
+tests/diagnostics/stale_narrow_local.rb:5:5: error: `z` is not assigned on every path here, so it may be nil

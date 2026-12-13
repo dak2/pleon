@@ -1,0 +1,97 @@
+fn main {
+b0:
+  v0 = call.runtime argv()
+  v1 = array.len v0
+  v2 = box.int v1 fixnum
+  v3 = const 511
+  v4 = retag v3 fixnum
+  v5 = const 33
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = retag v2
+  v9 = iand v8, v7
+  v10 = retag v6
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  jump b1
+b1:
+  v16 = retag v2
+  v17 = retag v6
+  v18 = const 1
+  v19 = ixor v17, v18
+  v20 = iadd.nsw v16, v19 nuw
+  v21 = retag v20 fixnum
+  v22 = const true
+  jump b3(v21, v22)
+b2:
+  v23 = call.runtime int_add(v2, v6)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b3(v23, v28)
+b3(v14: Tagged, v15: I8):
+  jump b4
+b4:
+  v30 = retag v14
+  v31 = const 1
+  v32 = isar v30, v31
+  jump b6(v32)
+b5:
+  v33 = const s0
+  v34 = call.runtime int_to_long(v14, v33)
+  jump b6(v34)
+b6(v29: I64):
+  v35 = const s1
+  v36 = call.runtime int_to_s_radix(v4, v29, v35)
+  call.runtime puts_str(v36)
+  v37 = const 75
+  v38 = retag v37 fixnum
+  v39 = const 1
+  v40 = retag v2
+  v41 = iand v40, v39
+  v42 = retag v38
+  v43 = iand v42, v41
+  v44 = const 0
+  v45 = icmp.ne v43, v44
+  jump b7
+b7:
+  v48 = retag v2
+  v49 = retag v38
+  v50 = const 1
+  v51 = ixor v49, v50
+  v52 = iadd.nsw v48, v51 nuw
+  v53 = retag v52 fixnum
+  v54 = const true
+  jump b9(v53, v54)
+b8:
+  v55 = call.runtime int_add(v2, v38)
+  v56 = const 1
+  v57 = retag v55
+  v58 = iand v57, v56
+  v59 = const 0
+  v60 = icmp.ne v58, v59
+  jump b9(v55, v60)
+b9(v46: Tagged, v47: I8):
+  jump b10
+b10:
+  v62 = retag v46
+  v63 = const 1
+  v64 = isar v62, v63
+  jump b12(v64)
+b11:
+  v65 = const s2
+  v66 = call.runtime int_to_long(v46, v65)
+  jump b12(v66)
+b12(v61: I64):
+  v67 = const s3
+  v68 = call.runtime int_to_s_radix(v2, v61, v67)
+  call.runtime puts_str(v68)
+  ret
+s0: tests/programs/int_to_s_radix_error.rb:2 Integer#to_s < tests/programs/int_to_s_radix_error.rb:2 <main>
+s1: tests/programs/int_to_s_radix_error.rb:2 Integer#to_s < tests/programs/int_to_s_radix_error.rb:2 <main> (highlighted)
+s2: tests/programs/int_to_s_radix_error.rb:3 Integer#to_s < tests/programs/int_to_s_radix_error.rb:3 <main>
+s3: tests/programs/int_to_s_radix_error.rb:3 Integer#to_s < tests/programs/int_to_s_radix_error.rb:3 <main> (highlighted)
+}

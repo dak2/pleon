@@ -1,0 +1,400 @@
+fn main {
+b0:
+  v0 = const 85
+  v1 = retag v0 fixnum
+  site.set s0
+  v2 = call f6(v1)
+  call.runtime puts_int_tagged(v2)
+  v3 = const "hello"
+  v4 = call.runtime str_lit(v3)
+  site.set s1
+  v5 = call f7(v4)
+  call.runtime puts_str(v5)
+  v6 = const 1.5
+  site.set s2
+  v7 = call f8(v6)
+  call.runtime puts_f64(v7)
+  v8 = const false
+  v9 = const 3
+  v10 = retag v9 fixnum
+  v11 = const 5
+  v12 = retag v11 fixnum
+  site.set s3
+  v13 = call f9(v8, v10, v12)
+  call.runtime puts_int_tagged(v13)
+  v14 = const true
+  v15 = const "a"
+  v16 = call.runtime str_lit(v15)
+  v17 = const "b"
+  v18 = call.runtime str_lit(v17)
+  site.set s4
+  v19 = call f10(v14, v16, v18)
+  call.runtime puts_str(v19)
+  v20 = const 15
+  v21 = retag v20 fixnum
+  v22 = const 7
+  v23 = retag v22 fixnum
+  site.set s5
+  v24 = call f11(v21, v23)
+  v25 = const 5
+  v26 = retag v25 fixnum
+  v27 = const 2
+  v28 = array.fetch v24, v27 at s6
+  v29 = is.hole v28
+  br v29, b1, b2
+b1:
+  v30 = const s6
+  call.runtime hole_error(v27, v30)
+  unreachable
+b2:
+  call.runtime puts_int_tagged(v28)
+  v31 = const "x"
+  v32 = call.runtime str_lit(v31)
+  v33 = const 5
+  v34 = retag v33 fixnum
+  site.set s7
+  v35 = call f12(v32, v34)
+  v36 = array.len v35
+  v37 = box.int v36 fixnum
+  call.runtime puts_int_tagged(v37)
+  v38 = const 7
+  v39 = retag v38 fixnum
+  v40 = const 9
+  v41 = retag v40 fixnum
+  v42 = const 2
+  v43 = const 5
+  v44 = call.runtime array_new(v42, v43)
+  array.init v44, 0, v39
+  array.init v44, 1, v41
+  v45 = const 1
+  v46 = retag v45 fixnum
+  site.set s8
+  v47 = call f13(v44, v46)
+  call.runtime puts_int_tagged(v47)
+  v48 = const 0
+  v49 = const 2
+  v50 = call.runtime array_new(v48, v49)
+  v51 = const "none"
+  v52 = call.runtime str_lit(v51)
+  site.set s9
+  v53 = call f14(v50, v52)
+  call.runtime puts_str(v53)
+  v54 = const 3
+  v55 = retag v54 fixnum
+  v56 = const :"sym"
+  site.set s10
+  v57 = call f15(v55, v56)
+  v58 = array.len v57
+  v59 = box.int v58 fixnum
+  call.runtime puts_int_tagged(v59)
+  ret
+s0: tests/programs/generics.rb:23 <main>
+s1: tests/programs/generics.rb:24 <main>
+s2: tests/programs/generics.rb:25 <main>
+s3: tests/programs/generics.rb:26 <main>
+s4: tests/programs/generics.rb:27 <main>
+s5: tests/programs/generics.rb:28 <main>
+s6: tests/programs/generics.rb:28 Array#fetch < tests/programs/generics.rb:28 <main>
+s7: tests/programs/generics.rb:29 <main>
+s8: tests/programs/generics.rb:30 <main>
+s9: tests/programs/generics.rb:31 <main>
+s10: tests/programs/generics.rb:32 <main>
+}
+extern fn identity()
+extern fn choose_one()
+extern fn repeat_value()
+extern fn first_or()
+extern fn swap_pair()
+fn identity[Integer] {
+b0(v0: Tagged):
+  ret v0
+}
+fn identity[String] {
+b0(v0: Ptr):
+  ret v0
+}
+fn identity[Float] {
+b0(v0: F64):
+  ret v0
+}
+fn choose_one[Integer] {
+b0(v0: I8, v1: Tagged, v2: Tagged):
+  br v0, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v2)
+b3(v3: Tagged):
+  ret v3
+}
+fn choose_one[String] {
+b0(v0: I8, v1: Ptr, v2: Ptr):
+  br v0, b1, b2
+b1:
+  jump b3(v1)
+b2:
+  jump b3(v2)
+b3(v3: Ptr):
+  ret v3
+}
+fn repeat_value[Integer] {
+b0(v0: Tagged, v1: Tagged):
+  v2 = const 1
+  v3 = const 5
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  v5 = const 3
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = retag v6
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  br v13, b1, b2
+b1:
+  v16 = retag v1
+  v17 = retag v6
+  v18 = const 1
+  v19 = ixor v17, v18
+  v20 = isub.ovf v16, v19 else b2
+  v21 = retag v20
+  v22 = const true
+  jump b3(v21, v22)
+b2:
+  v23 = call.runtime int_sub(v1, v6)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b3(v23, v28)
+b3(v14: Tagged, v15: I8):
+  v29 = const 1
+  v30 = retag v29 fixnum
+  jump b4(v30)
+b4(v31: Tagged):
+  v32 = const 1
+  v33 = retag v31
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  v37 = const false
+  v38 = select v36, v15, v37
+  br v38, b5, b6
+b5:
+  v40 = retag v31
+  v41 = retag v14
+  v42 = icmp.slt v40, v41
+  v71 = const true
+  jump b7(v42, v71)
+b6:
+  v43 = call.runtime int_cmp(v31, v14)
+  v44 = const 0
+  v45 = icmp.slt v43, v44
+  v72 = const false
+  jump b7(v45, v72)
+b7(v39: I8, v70: I8):
+  br v39, b8, b9
+b8:
+  array.push v4, v0
+  v46 = const 3
+  v47 = retag v46 fixnum
+  v48 = const 1
+  v49 = retag v31
+  v50 = iand v49, v48
+  v51 = retag v47
+  v52 = iand v51, v50
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  br v70, b10, b11
+b9:
+  ret v4
+b10:
+  v57 = retag v31
+  v58 = retag v47
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = iadd.nsw v57, v60
+  v62 = retag v61
+  v63 = const true
+  jump b13
+b11:
+  v64 = call.runtime int_add(v31, v47)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b14
+b12:
+  unreachable
+b13:
+  jump b4(v62)
+b14:
+  jump b4(v64)
+}
+fn repeat_value[String] {
+b0(v0: Ptr, v1: Tagged):
+  v2 = const 1
+  v3 = const 2
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v0
+  v5 = const 3
+  v6 = retag v5 fixnum
+  v7 = const 1
+  v8 = retag v1
+  v9 = iand v8, v7
+  v10 = retag v6
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  br v13, b1, b2
+b1:
+  v16 = retag v1
+  v17 = retag v6
+  v18 = const 1
+  v19 = ixor v17, v18
+  v20 = isub.ovf v16, v19 else b2
+  v21 = retag v20
+  v22 = const true
+  jump b3(v21, v22)
+b2:
+  v23 = call.runtime int_sub(v1, v6)
+  v24 = const 1
+  v25 = retag v23
+  v26 = iand v25, v24
+  v27 = const 0
+  v28 = icmp.ne v26, v27
+  jump b3(v23, v28)
+b3(v14: Tagged, v15: I8):
+  v29 = const 1
+  v30 = retag v29 fixnum
+  jump b4(v30)
+b4(v31: Tagged):
+  v32 = const 1
+  v33 = retag v31
+  v34 = iand v33, v32
+  v35 = const 0
+  v36 = icmp.ne v34, v35
+  v37 = const false
+  v38 = select v36, v15, v37
+  br v38, b5, b6
+b5:
+  v40 = retag v31
+  v41 = retag v14
+  v42 = icmp.slt v40, v41
+  v71 = const true
+  jump b7(v42, v71)
+b6:
+  v43 = call.runtime int_cmp(v31, v14)
+  v44 = const 0
+  v45 = icmp.slt v43, v44
+  v72 = const false
+  jump b7(v45, v72)
+b7(v39: I8, v70: I8):
+  br v39, b8, b9
+b8:
+  array.push v4, v0
+  v46 = const 3
+  v47 = retag v46 fixnum
+  v48 = const 1
+  v49 = retag v31
+  v50 = iand v49, v48
+  v51 = retag v47
+  v52 = iand v51, v50
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  br v70, b10, b11
+b9:
+  ret v4
+b10:
+  v57 = retag v31
+  v58 = retag v47
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = iadd.nsw v57, v60
+  v62 = retag v61
+  v63 = const true
+  jump b13
+b11:
+  v64 = call.runtime int_add(v31, v47)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b14
+b12:
+  unreachable
+b13:
+  jump b4(v62)
+b14:
+  jump b4(v64)
+}
+fn first_or[Integer] {
+b0(v0: Ptr, v1: Tagged):
+  v2 = array.len v0
+  v3 = const 0
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  jump b5(v1)
+b2:
+  v5 = const 1
+  v6 = retag v5 fixnum
+  v7 = const 0
+  v8 = array.fetch v0, v7 at s0
+  v9 = is.hole v8
+  br v9, b3, b4
+b3:
+  v10 = const s0
+  call.runtime hole_error(v7, v10)
+  unreachable
+b4:
+  jump b5(v8)
+b5(v11: Tagged):
+  ret v11
+s0: tests/programs/generics.rb:16 Array#fetch < tests/programs/generics.rb:16 Object#first_or[Integer]
+}
+fn first_or[String] {
+b0(v0: Ptr, v1: Ptr):
+  v2 = array.len v0
+  v3 = const 0
+  v4 = icmp.eq v2, v3
+  br v4, b1, b2
+b1:
+  jump b5(v1)
+b2:
+  v5 = const 1
+  v6 = retag v5 fixnum
+  v7 = const 0
+  v8 = array.fetch v0, v7 at s0
+  v9 = is.hole v8
+  br v9, b3, b4
+b3:
+  v10 = const s0
+  call.runtime hole_error(v7, v10)
+  unreachable
+b4:
+  jump b5(v8)
+b5(v11: Ptr):
+  ret v11
+s0: tests/programs/generics.rb:16 Array#fetch < tests/programs/generics.rb:16 Object#first_or[String]
+}
+fn swap_pair[Integer, Symbol] {
+b0(v0: Tagged, v1: Ptr):
+  v2 = const 1
+  v3 = const 2
+  v4 = call.runtime array_new(v2, v3)
+  array.init v4, 0, v1
+  site.set s0
+  v5 = call f16(v4)
+  ret v5
+s0: tests/programs/generics.rb:20 Object#swap_pair[Integer, Symbol]
+}
+fn identity[Array[Symbol]] {
+b0(v0: Ptr):
+  ret v0
+}

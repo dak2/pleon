@@ -1,0 +1,45 @@
+class LcdMode
+  MODE: Hash[Symbol, Integer]
+  LCDC: Hash[Symbol, Integer]
+  @mode: Integer
+  @lcdc: Integer
+  def initialize: () -> void
+  def step: () -> Integer
+  def enabled?: () -> bool
+  def missing: () -> Integer?
+end
+
+class HashGauge
+  SCALE: Hash[Symbol, Float]
+  FLAGS: Hash[Symbol, bool]
+  DUP: Hash[Symbol, Integer]
+  PLAIN: Hash[Symbol, Integer]
+  FROZEN: Hash[Symbol, Integer]
+  def dup: () -> Integer
+  def keyed: (Symbol k) -> Integer?
+  def plain: () -> Integer?
+  def write: () -> String
+  class Reader
+    def scale: () -> Float
+    def flag: () -> bool
+  end
+end
+
+class HashOther
+  DUP: Hash[Symbol, Integer]
+  def dup: () -> Integer
+end
+
+class NestedFirst
+  MODE: Hash[Symbol, Integer]
+  BUF: Array[Integer]
+  def limit: () -> Integer
+  def mode: () -> Integer?
+  def buf: () -> Integer
+  class Error < StandardError
+  end
+  class Helper
+    attr_reader size: Integer
+    def twice: (Integer x) -> Integer
+  end
+end

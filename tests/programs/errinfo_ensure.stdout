@@ -1,0 +1,5 @@
+ensure: boom
+rescued boom
+ensure: nil
+plain
+ensure: nil

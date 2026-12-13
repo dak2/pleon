@@ -1,0 +1,5 @@
+tests/diagnostics/elem_read_unproven.rb:1:1: error: `eu_other` must return Array[Integer] as declared at tests/diagnostics/sig/elem_read_unproven.rbs:2:3, but returns Array[Integer?]
+tests/diagnostics/elem_read_unproven.rb:6:1: error: `eu_call` must return Array[Integer] as declared at tests/diagnostics/sig/elem_read_unproven.rbs:3:3, but returns Array[Integer?]
+tests/diagnostics/elem_read_unproven.rb:11:1: error: `eu_nil` must return Array[Integer] as declared at tests/diagnostics/sig/elem_read_unproven.rbs:4:3, but returns Array[Integer?]
+tests/diagnostics/elem_read_unproven.rb:21:1: error: `eu_user` must return Array[Integer] as declared at tests/diagnostics/sig/elem_read_unproven.rbs:5:3, but returns Array[Integer?]
+tests/diagnostics/elem_read_unproven.rb:26:1: error: `eu_lit` must return Array[Integer] as declared at tests/diagnostics/sig/elem_read_unproven.rbs:6:3, but returns Array[Integer?]

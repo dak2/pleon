@@ -1,0 +1,37 @@
+class DbConf
+  @mode: nil
+  attr_reader mode: nil
+  def initialize: () -> void
+end
+
+class DbRunner
+  @conf: DbConf
+  @argv: Array[String]
+  def initialize: (DbConf conf, Array[String] argv) -> void
+  def run: () -> void
+end
+
+class DbTyped
+  @m: nil
+  @o: Integer?
+  def initialize: () -> void
+  def val: () -> Integer?
+  def early: () -> Integer?
+  def pick: (Integer? n) -> Integer
+  def pick_elsif: (Integer? n) -> Integer
+  def take: (Integer v) -> Integer
+  def run: () -> void
+end
+
+class DbSkipped
+  @m: nil
+  @o: Integer?
+  def initialize: () -> void
+  def val: () -> Integer?
+  def early: () -> Integer?
+  def pick: (Integer? n) -> Integer
+  def pick_nested: (Integer? n) -> Integer
+  def pick_elsif: (Integer? n) -> Integer
+  def modifier: () -> Integer?
+  def run: () -> void
+end

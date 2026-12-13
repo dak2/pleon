@@ -1,0 +1,3 @@
+tests/diagnostics/unreachable_defs_only.rb:7:5: warning: undefined method `nope` for Integer (nothing calls `named`)
+tests/diagnostics/unreachable_defs_only.rb:11:5: warning: undefined method `nope` for Integer (nothing calls `never`)
+tests/diagnostics/unreachable_defs_only.rb:15:9: warning: type mismatch: `+` expects Integer, got String (nothing calls `never_either`)

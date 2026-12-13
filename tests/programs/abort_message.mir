@@ -1,0 +1,47 @@
+fn main {
+b0:
+  v0 = const "bye"
+  v1 = call.runtime str_lit(v0)
+  v2 = const s0
+  call.runtime abort(v1, v2)
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v3 = exc.class
+  v4 = const 144
+  v5 = const 1
+  v6 = isub.wrap v3, v4
+  v7 = icmp.ult v6, v5
+  br v7, b4, b5
+b4:
+  v8 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v9 = ivar.get v8, 40
+  v10 = box.int v9
+  call.runtime puts_int_tagged(v10)
+  v11 = call.runtime exc_message(v8)
+  call.runtime puts_str(v11)
+  jump b8
+b8:
+  v12 = const "out"
+  call.runtime puts_str(v12)
+  v14 = const "really"
+  v15 = call.runtime str_lit(v14)
+  v16 = const s1
+  call.runtime abort(v15, v16)
+  jump b6
+b9:
+  unreachable
+b10:
+  unreachable
+s0: tests/programs/abort_message.rb:2 <main>
+s1: tests/programs/abort_message.rb:8 <main>
+}

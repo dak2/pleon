@@ -1,0 +1,6 @@
+class BadHeader < StandardError
+end
+
+class Reader
+  def header: (Array[Integer]) -> [Integer, Integer]
+end

@@ -1,0 +1,12 @@
+b
+a
+-1
+14
+7
+20
+58
+{a: 1, z: 5}
+{a: 2, z: 5}
+{z: 5}
+{x: 3, w: 4}
+tests/classes/kw_shorthand.rb:79:in '<main>': boom (RuntimeError)

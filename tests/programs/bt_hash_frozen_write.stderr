@@ -1,0 +1,2 @@
+tests/programs/bt_hash_frozen_write.rb:2:in 'Object#bhf_aset': can't modify frozen Hash: {1 => 2} (FrozenError)
+	from tests/programs/bt_hash_frozen_write.rb:71:in '<main>'

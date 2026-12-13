@@ -1,0 +1,3 @@
+class FmBad < StandardError
+  def message: () -> String
+end

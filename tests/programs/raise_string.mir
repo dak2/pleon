@@ -1,0 +1,20 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  call.runtime puts_int_tagged(v1)
+  v2 = const "boom"
+  v4 = const 1
+  v5 = const 40
+  v6 = const 177
+  v7 = const class [0, 1, 2]
+  v8 = call.runtime alloc(v5, v6, v7)
+  ivar.set v8, 16, v2
+  v9 = const s0
+  call.runtime raise_object(v8, v9)
+  unreachable
+b1:
+  unreachable
+s0: tests/programs/raise_string.rb:2 <main>
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

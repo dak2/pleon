@@ -1,0 +1,1 @@
+tests/diagnostics/namespace_compact_lexical.rb:6:15: error: uninitialized constant `LIMIT`; assign it in top-level code above

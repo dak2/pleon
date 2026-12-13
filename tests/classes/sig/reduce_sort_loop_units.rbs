@@ -1,0 +1,5 @@
+class Object
+  def lib_total: (Array[Integer] xs) -> Integer
+  def lib_sorted: (Array[Integer] xs) -> Array[Integer]
+  def lib_count: (Integer limit) -> Integer
+end

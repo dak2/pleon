@@ -1,0 +1,1 @@
+tests/diagnostics/class_order.rb:1:6: error: `Late` is used before its definition

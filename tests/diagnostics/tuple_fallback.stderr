@@ -1,0 +1,1 @@
+tests/diagnostics/tuple_fallback.rb:1:12: error: array elements must share one type: Float and String

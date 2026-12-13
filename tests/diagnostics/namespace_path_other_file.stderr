@@ -1,0 +1,1 @@
+tests/diagnostics/namespace_path_other_file.rb:3:6: error: uninitialized constant `NsPx::WIDTH`; it must be a class, or a literal assigned in a class or module body above in this file

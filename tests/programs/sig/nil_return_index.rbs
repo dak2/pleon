@@ -1,0 +1,4 @@
+class Object
+  def cell_at: (Array[Integer] cells, Integer i) -> Integer
+  def ones: (Array[Integer] cells) -> Integer
+end

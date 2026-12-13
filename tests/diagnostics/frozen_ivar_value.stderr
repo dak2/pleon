@@ -1,0 +1,4 @@
+tests/diagnostics/frozen_ivar_value.rb:8:5: error: a frozen ivar's value can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_ivar_value.rb:12:10: error: a frozen ivar's value can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_ivar_value.rb:17:10: error: a frozen ivar's value can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`
+tests/diagnostics/frozen_ivar_value.rb:22:6: error: a frozen ivar's value can only be read here: as the receiver of a method that does not change it, or an argument of `==`, `puts`, `print` or `p`

@@ -1,0 +1,5 @@
+true
+false
+abc
+false
+can't modify frozen String: "lit"

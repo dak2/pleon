@@ -1,0 +1,1 @@
+tests/diagnostics/raise_message_type.rb:2:14: error: the message must be a String, got Integer

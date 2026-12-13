@@ -1,0 +1,7 @@
+class Object
+  def ir_lcg: (Integer n) -> Integer
+  def ir_upto: (Integer n) -> Integer
+  def ir_bytes: (String str) -> Integer
+  def ir_mods: (Integer x) -> Array[Integer]
+  def ir_nilable: (Array[Integer] a) -> Integer
+end

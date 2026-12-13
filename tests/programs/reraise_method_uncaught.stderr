@@ -1,0 +1,1 @@
+tests/programs/reraise_method_uncaught.rb:6:in '<main>': x (IndexError)

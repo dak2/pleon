@@ -1,0 +1,15 @@
+class RecPair < Struct[Integer]
+  attr_accessor a: Integer
+  attr_accessor b: Integer
+end
+
+class RecPoint < Data
+  attr_reader x: Integer
+  attr_reader y: Integer
+
+  def initialize: (Integer x, String y) -> void
+end
+
+class RecPlain
+  attr_reader x: Integer
+end

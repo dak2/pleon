@@ -1,0 +1,5 @@
+tests/programs/raise_in_initialize.rb:3:in 'Vault#initialize': negative balance (ArgumentError)
+
+    raise ArgumentError, "negative balance" if balance < 0
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+	from tests/programs/raise_in_initialize.rb:10:in '<main>'

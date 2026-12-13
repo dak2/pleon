@@ -1,0 +1,3 @@
+tests/classes/nil_reads_hole.rb:9:in 'Array#first': element 0 is nil, which the element type cannot hold (TypeError)
+	from tests/classes/nil_reads_hole.rb:9:in 'Holes#first'
+	from tests/classes/nil_reads_hole.rb:70:in '<main>'

@@ -1,0 +1,8 @@
+class Object
+  private
+  def au_shrink: (Array[Integer] a) -> Integer
+  def au_bump: (Array[Integer] a, Integer i) -> Integer
+  def au_min: (Array[Integer] a, Integer i, Integer m) -> Integer
+  def au_nested: (Array[Integer] a, Array[Integer] b) -> Integer
+  def au_alias_write: (Array[Integer] a) -> Integer
+end

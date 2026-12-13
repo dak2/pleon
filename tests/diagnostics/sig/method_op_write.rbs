@@ -1,0 +1,19 @@
+class MowBad
+  @n: Integer
+  @a: Array[Integer]
+  @s: String
+  def initialize: () -> void
+  def n: () { () -> void } -> Integer
+  def n=: (Integer value) -> Integer
+  def w: () -> Integer
+  def w=: (Integer value) { () -> Integer } -> Integer
+  def ro: () -> Integer
+  def opt: () -> Integer
+  def opt=: (Integer value, ?Integer extra) -> Integer
+  def arg: (Integer i) -> Integer
+  def arg=: (Integer value) -> Integer
+  def a: () -> Array[Integer]
+  def a=: (Array[Integer] value) -> Array[Integer]
+  def s: () -> String
+  def s=: (String value) -> String
+end

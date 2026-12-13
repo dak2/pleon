@@ -1,0 +1,2 @@
+tests/classes/late_ivar_type_compare.rb:4:in 'LcCount#zero?': `@n` is nil, which its type cannot hold (TypeError)
+	from tests/classes/late_ivar_type_compare.rb:8:in '<main>'

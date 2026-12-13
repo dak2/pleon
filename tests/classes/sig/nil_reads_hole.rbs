@@ -1,0 +1,12 @@
+class Holes
+  @h: Array[Integer]
+  @e: Array[Integer]
+  @a: Array[Integer]
+  def initialize: () -> void
+  def first: () -> Array[Integer]
+  def last: () -> Array[Integer]
+  def none: () -> Array[Integer]
+  def tail: () -> Array[Integer]
+  def cause: () -> Array[Integer]
+  def add: () -> Integer
+end

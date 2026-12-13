@@ -1,0 +1,24 @@
+"ff26"
+"-11111111"
+"0"
+"z"
+"400000000000000000"
+Invalid APU read at ff27
+"invalid radix 37"
+"-400000000000000000"
+"-10000000000000000000000000000000000000000000000000000000000000000"
+"-ff"
+"-z1ci99jj7474"
+64
+"33653337357"
+"13331215"
+"invalid radix 1"
+"invalid radix 0"
+"invalid radix -2"
+"invalid radix 37"
+a
+1010
+"invalid radix 1"
+"bignum too big to convert into 'long'"
+"bignum too big to convert into 'long'"
+"no implicit conversion from nil to integer"

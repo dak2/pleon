@@ -1,0 +1,7 @@
+class OpWiden
+  @v: Integer | Float
+  def initialize: () -> void
+  def widen: () -> void
+  def reset: () -> void
+  def reset_after_widen: () -> void
+end

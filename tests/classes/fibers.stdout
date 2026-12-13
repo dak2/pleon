@@ -1,0 +1,15 @@
+nil
+3
+true
+5
+true
+:done
+[12, 2]
+attempt to resume a terminated fiber
+attempt to yield on a not resumed fiber
+[11, 12, 13, 1300]
+rescued: inside the fiber
+attempt to resume a terminated fiber
+1389
+301
+2000

@@ -1,0 +1,2 @@
+tests/programs/array_prelude_splice_raise.rb:3:in 'Array#[]=': negative length (-1) (IndexError)
+	from tests/programs/array_prelude_splice_raise.rb:3:in '<main>'

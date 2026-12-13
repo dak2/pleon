@@ -1,0 +1,2 @@
+tests/programs/bt_float_floor.rb:2:in 'Float#floor': Infinity (FloatDomainError)
+	from tests/programs/bt_float_floor.rb:2:in '<main>'

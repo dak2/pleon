@@ -1,0 +1,15 @@
+class Object
+  private
+
+  def dm_zero: () -> Integer
+  def dm_add: (Integer a, Integer b) -> Integer
+  def dm_greet: (String name) -> String
+  def dm_limit: () -> Integer
+end
+
+class DmCounter
+  @n: Integer
+  def initialize: () -> void
+  def count: () -> Integer
+  def twice: () -> Integer
+end

@@ -1,0 +1,78 @@
+fn main {
+b0:
+  v0 = const nil
+  v1 = const 0
+  v2 = const 40
+  v3 = const 151
+  v4 = const class [0, 1, 2]
+  v5 = call.runtime alloc(v2, v3, v4)
+  ivar.set v5, 16, v0
+  v6 = const -1
+  v7 = const s0
+  v8 = call.runtime exc_full_message(v5, v6, v7)
+  v9 = exc.pending
+  br v9, b1, b2
+b1:
+  jump b3
+b2:
+  jump b11
+b3:
+  v10 = exc.class
+  v11 = const 146
+  v12 = const 42
+  v13 = isub.wrap v10, v11
+  v14 = icmp.ult v13, v12
+  br v14, b4, b5
+b4:
+  v15 = call.runtime exc_take()
+  jump b7
+b5:
+  jump b6
+b6:
+  ret
+b7:
+  v16 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v15)
+  v17 = class.of v15
+  call.runtime puts_class(v17)
+  site.set s1
+  v18 = call.vtable [12](v15)
+  v19 = exc.pending
+  br v19, b8, b9
+b8:
+  jump b10
+b9:
+  call.runtime puts_str(v18)
+  call.runtime errinfo_set(v16)
+  jump b11
+b10:
+  call.runtime errinfo_set(v16)
+  jump b6
+b11:
+  ret
+s0: tests/programs/full_message_raises.rb:8 <main>
+s1: tests/programs/full_message_raises.rb:11 <main>
+}
+fn FmBad#message {
+b0(v0: Ptr):
+  v1 = const "oops"
+  v3 = const 1
+  v4 = const 40
+  v5 = const 177
+  v6 = const class [0, 1, 2]
+  v7 = call.runtime alloc(v4, v5, v6)
+  ivar.set v7, 16, v1
+  v8 = const s0
+  call.runtime raise_object(v7, v8)
+  jump b1
+b1:
+  v9 = const nil
+  ret v9
+b2:
+  unreachable
+b3:
+  unreachable
+s0: tests/programs/full_message_raises.rb:3 FmBad#message
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)
+extern fn Exception#message(Ptr) -> Ptr

@@ -1,0 +1,12 @@
+tests/diagnostics/defined_unsupported.rb:1:3: error: `defined?(Set)`: Pleon does not provide `Set` yet
+tests/diagnostics/defined_unsupported.rb:2:3: error: `defined?(Time)`: Pleon does not provide `Time` yet
+tests/diagnostics/defined_unsupported.rb:3:3: error: `defined?(ENV)`: Pleon does not provide `ENV` yet
+tests/diagnostics/defined_unsupported.rb:4:3: error: `defined?(STDOUT)`: Pleon does not provide `STDOUT` yet
+tests/diagnostics/defined_unsupported.rb:5:3: error: `defined?(RUBY_VERSION)`: Pleon does not provide `RUBY_VERSION` yet
+tests/diagnostics/defined_unsupported.rb:6:3: error: `defined?(Float::INFINITY)`: Pleon does not know the constants of `Float` yet
+tests/diagnostics/defined_unsupported.rb:7:3: error: `defined?(Process::Status)`: Pleon does not know the constants of `Process` yet
+tests/diagnostics/defined_unsupported.rb:8:3: error: `defined?(Enumerable)`: Pleon does not provide `Enumerable` yet
+tests/diagnostics/defined_unsupported.rb:9:3: error: `defined?(::Random)`: Pleon does not provide `Random` yet
+tests/diagnostics/defined_unsupported.rb:10:3: error: `defined?(Rational)`: Pleon does not provide `Rational` yet
+tests/diagnostics/defined_unsupported.rb:16:5: error: `defined?(DEF_DIAG_TOP)`: `DEF_DIAG_TOP` is a top-level constant that code outside the top level cannot read yet
+tests/diagnostics/defined_unsupported.rb:21:13: error: `defined?(DEF_DIAG_LATER)`: `DEF_DIAG_LATER` may be assigned before this runs

@@ -1,0 +1,4 @@
+class Object
+  private
+  def am_bump: (Array[Integer] a, Integer i) -> Integer
+end

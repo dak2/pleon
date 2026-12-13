@@ -1,0 +1,9 @@
+class FrozenBase
+  @lut: Array[Integer]
+  def initialize: () -> void
+  def show: () -> void
+end
+
+class FrozenDerived < FrozenBase
+  def again: () -> void
+end

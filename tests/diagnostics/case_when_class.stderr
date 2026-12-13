@@ -1,0 +1,2 @@
+tests/diagnostics/case_when_class.rb:13:6: error: `when Walk` on a module is not supported yet
+tests/diagnostics/case_when_class.rb:18:8: error: undefined method `length` for Integer

@@ -1,0 +1,319 @@
+fn main {
+b0:
+  v0 = const 6
+  v1 = const 11
+  v2 = retag v1 fixnum
+  v3 = const 1.5
+  v4 = const 5
+  v5 = const 0
+  v6 = icmp.slt v4, v5
+  jump b2
+b1:
+  v7 = const s0
+  call.runtime negative_size(v7)
+  unreachable
+b2:
+  v8 = call.runtime array_new(v4, v0)
+  v9 = array.data v8
+  jump b3(v5)
+b3(v10: I64):
+  v11 = icmp.slt v10, v4
+  br v11, b4, b5
+b4:
+  data.set v9, v10, v3
+  v12 = const 1
+  v13 = iadd.nsw v10, v12 nuw
+  jump b3(v13)
+b5:
+  v14 = const 2.0
+  site.set s1
+  v15 = call f1(v8, v14)
+  call.runtime puts_array(v15)
+  v16 = const 2.0
+  site.set s2
+  v17 = call f2(v8, v16)
+  call.runtime puts_array(v17)
+  v18 = const 7
+  v19 = retag v18 fixnum
+  site.set s3
+  v20 = call f3(v19)
+  call.runtime puts_int_tagged(v20)
+  ret
+s0: tests/programs/float_scale_loop.rb:29 Array#initialize < tests/programs/float_scale_loop.rb:29 Array.new < tests/programs/float_scale_loop.rb:29 <main> (highlighted)
+s1: tests/programs/float_scale_loop.rb:30 <main>
+s2: tests/programs/float_scale_loop.rb:31 <main>
+s3: tests/programs/float_scale_loop.rb:32 <main>
+}
+fn scale_floats {
+b0(v0: Ptr, v1: F64):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = array.len v0
+  v5 = box.int v4 fixnum
+  jump b1(v3)
+b1(v6: Tagged):
+  v7 = const 1
+  v8 = retag v6
+  v9 = iand v8, v7
+  v10 = retag v5
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  jump b2
+b2:
+  v15 = unbox.int v6
+  v16 = icmp.slt v15, v4
+  jump b15
+b3:
+  v17 = call.runtime int_cmp(v6, v5)
+  v18 = const 0
+  v19 = icmp.slt v17, v18
+  jump b16
+b4:
+  unreachable
+b5:
+  v20 = const 1
+  v21 = retag v6
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  jump b7
+b6:
+  unreachable
+b7:
+  v26 = retag v6
+  v27 = const 1
+  v28 = isar v26, v27
+  jump b9(v28)
+b8:
+  v29 = const s0
+  v30 = call.runtime int_to_long(v6, v29)
+  jump b9(v30)
+b9(v25: I64):
+  v31 = array.index v0, v25 at s1
+  v32 = array.get v0, v31
+  v33 = is.hole v32
+  br v33, b10, b11
+b10:
+  v34 = const s1
+  call.runtime hole_error(v31, v34)
+  unreachable
+b11:
+  v35 = fmul v32, v1
+  array.set v0, v31, v35
+  v36 = const 3
+  v37 = retag v36 fixnum
+  v38 = const 1
+  v39 = retag v6
+  v40 = iand v39, v38
+  v41 = retag v37
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b12
+b12:
+  v47 = retag v6
+  v48 = retag v37
+  v49 = const 1
+  v50 = ixor v48, v49
+  v51 = iadd.nsw v47, v50 nuw
+  v52 = retag v51 fixnum
+  v53 = const true
+  jump b17
+b13:
+  v54 = call.runtime int_add(v6, v37)
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b18
+b14:
+  unreachable
+b15:
+  br v16, b5, b19
+b16:
+  br v19, b5, b20
+b17:
+  jump b1(v52)
+b18:
+  jump b1(v54)
+b19:
+  ret v0
+b20:
+  ret v0
+s0: tests/programs/float_scale_loop.rb:5 Object#scale_floats
+s1: tests/programs/float_scale_loop.rb:5 Array#[] < tests/programs/float_scale_loop.rb:5 Object#scale_floats
+}
+fn skip_floats {
+b0(v0: Ptr, v1: F64):
+  v2 = const 1
+  v3 = retag v2 fixnum
+  v4 = array.len v0
+  v5 = box.int v4 fixnum
+  jump b1(v3)
+b1(v6: Tagged):
+  v7 = const 1
+  v8 = retag v6
+  v9 = iand v8, v7
+  v10 = retag v5
+  v11 = iand v10, v9
+  v12 = const 0
+  v13 = icmp.ne v11, v12
+  jump b2
+b2:
+  v15 = unbox.int v6
+  v16 = icmp.slt v15, v4
+  jump b15
+b3:
+  v17 = call.runtime int_cmp(v6, v5)
+  v18 = const 0
+  v19 = icmp.slt v17, v18
+  jump b16
+b4:
+  unreachable
+b5:
+  v20 = const 1
+  v21 = retag v6
+  v22 = iand v21, v20
+  v23 = const 0
+  v24 = icmp.ne v22, v23
+  jump b7
+b6:
+  unreachable
+b7:
+  v26 = retag v6
+  v27 = const 1
+  v28 = isar v26, v27
+  jump b9(v28)
+b8:
+  v29 = const s0
+  v30 = call.runtime int_to_long(v6, v29)
+  jump b9(v30)
+b9(v25: I64):
+  v31 = array.index v0, v25 at s1
+  v32 = array.get v0, v31
+  v33 = is.hole v32
+  br v33, b10, b11
+b10:
+  v34 = const s1
+  call.runtime hole_error(v31, v34)
+  unreachable
+b11:
+  v35 = fmul v32, v1
+  array.set v0, v31, v35
+  v36 = const 5
+  v37 = retag v36 fixnum
+  v38 = const 1
+  v39 = retag v6
+  v40 = iand v39, v38
+  v41 = retag v37
+  v42 = iand v41, v40
+  v43 = const 0
+  v44 = icmp.ne v42, v43
+  jump b12
+b12:
+  v47 = retag v6
+  v48 = retag v37
+  v49 = const 1
+  v50 = ixor v48, v49
+  v51 = iadd.nsw v47, v50 nuw
+  v52 = retag v51 fixnum
+  v53 = const true
+  jump b17
+b13:
+  v54 = call.runtime int_add(v6, v37)
+  v55 = const 1
+  v56 = retag v54
+  v57 = iand v56, v55
+  v58 = const 0
+  v59 = icmp.ne v57, v58
+  jump b18
+b14:
+  unreachable
+b15:
+  br v16, b5, b19
+b16:
+  br v19, b5, b20
+b17:
+  jump b1(v52)
+b18:
+  jump b1(v54)
+b19:
+  ret v0
+b20:
+  ret v0
+s0: tests/programs/float_scale_loop.rb:15 Object#skip_floats
+s1: tests/programs/float_scale_loop.rb:15 Array#[] < tests/programs/float_scale_loop.rb:15 Object#skip_floats
+}
+fn count_upto {
+b0(v0: Tagged):
+  v1 = const 1
+  v2 = retag v1 fixnum
+  jump b1(v2)
+b1(v3: Tagged):
+  v4 = const 1
+  v5 = retag v3
+  v6 = iand v5, v4
+  v7 = retag v0
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  br v10, b2, b3
+b2:
+  v12 = retag v3
+  v13 = retag v0
+  v14 = icmp.sle v12, v13
+  jump b10
+b3:
+  v15 = call.runtime int_cmp(v3, v0)
+  v16 = const 0
+  v17 = icmp.sle v15, v16
+  jump b11
+b4:
+  unreachable
+b5:
+  v18 = const 3
+  v19 = retag v18 fixnum
+  v20 = const 1
+  v21 = retag v3
+  v22 = iand v21, v20
+  v23 = retag v19
+  v24 = iand v23, v22
+  v25 = const 0
+  v26 = icmp.ne v24, v25
+  br v26, b7, b8
+b6:
+  unreachable
+b7:
+  v29 = retag v3
+  v30 = retag v19
+  v31 = const 1
+  v32 = ixor v30, v31
+  v33 = iadd.ovf v29, v32 else b8
+  v34 = retag v33
+  v35 = const true
+  jump b12
+b8:
+  v36 = call.runtime int_add(v3, v19)
+  v37 = const 1
+  v38 = retag v36
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b13
+b9:
+  unreachable
+b10:
+  br v14, b5, b14
+b11:
+  br v17, b5, b15
+b12:
+  jump b1(v34)
+b13:
+  jump b1(v36)
+b14:
+  ret v3
+b15:
+  ret v3
+}

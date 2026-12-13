@@ -1,0 +1,25 @@
+class Fl
+  @v: Integer
+  def initialize: (Integer v) -> void
+  def total: (Integer n) -> Integer
+end
+
+class Fr
+  @v: Integer
+  def initialize: (Integer v) -> void
+  def total: (Integer n) -> Integer
+end
+
+class Fx
+  @v: Integer
+  attr_reader v: Integer
+  def initialize: (Integer v) -> void
+  def get: () -> Integer
+  def pre: (Integer n) -> Integer
+  def attr: (Fx o, Integer n) -> Integer
+  def call: (Integer n) -> Integer
+end
+
+class Object
+  def step_first: (Integer n) -> Integer
+end

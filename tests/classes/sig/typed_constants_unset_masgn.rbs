@@ -1,0 +1,6 @@
+class TcmA
+  T: Array[Integer]
+  X: Integer
+  Y: Integer
+  def self.mk: () -> Array[Integer]
+end

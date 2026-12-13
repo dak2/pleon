@@ -1,0 +1,536 @@
+fn main {
+b0:
+  v0 = const 27.0
+  v1 = fcbrt v0
+  call.runtime puts_f64(v1)
+  v2 = const 0.0
+  v3 = fsin v2
+  call.runtime puts_f64(v3)
+  v4 = const 1
+  v5 = retag v4 fixnum
+  v6 = const 1
+  v7 = retag v5
+  v8 = iand v7, v6
+  v9 = const 0
+  v10 = icmp.ne v8, v9
+  jump b1
+b1:
+  v12 = unbox.int v5
+  v13 = itof v12
+  jump b3(v13)
+b2:
+  v14 = call.runtime int_to_f(v5)
+  jump b3(v14)
+b3(v11: F64):
+  v15 = fcos v11
+  call.runtime puts_f64(v15)
+  v16 = const 1
+  v17 = retag v16 fixnum
+  v18 = const 1
+  v19 = retag v17
+  v20 = iand v19, v18
+  v21 = const 0
+  v22 = icmp.ne v20, v21
+  jump b4
+b4:
+  v24 = unbox.int v17
+  v25 = itof v24
+  jump b6(v25)
+b5:
+  v26 = call.runtime int_to_f(v17)
+  jump b6(v26)
+b6(v23: F64):
+  v27 = fexp v23
+  call.runtime puts_f64(v27)
+  v28 = const 1.0
+  v29 = const 0.0
+  v30 = fcmp.olt v28, v29
+  br v30, b7, b10
+b7:
+  v31 = const 6
+  v32 = const "Numerical argument is out of domain - log"
+  v33 = const s0
+  call.runtime raise_kind(v31, v32, v33)
+  jump b8
+b8:
+  ret
+b9:
+  unreachable
+b10:
+  v34 = flog v28
+  call.runtime puts_f64(v34)
+  v35 = const 17
+  v36 = retag v35 fixnum
+  v37 = const 1
+  v38 = retag v36
+  v39 = iand v38, v37
+  v40 = const 0
+  v41 = icmp.ne v39, v40
+  jump b11
+b11:
+  v43 = unbox.int v36
+  v44 = itof v43
+  jump b13(v44)
+b12:
+  v45 = call.runtime int_to_f(v36)
+  jump b13(v45)
+b13(v42: F64):
+  v46 = const 0.0
+  v47 = fcmp.olt v42, v46
+  br v47, b14, b16
+b14:
+  v48 = const 6
+  v49 = const "Numerical argument is out of domain - log2"
+  v50 = const s1
+  call.runtime raise_kind(v48, v49, v50)
+  jump b8
+b15:
+  unreachable
+b16:
+  v51 = flog2 v42
+  call.runtime puts_f64(v51)
+  v52 = const 1000.0
+  v53 = const 0.0
+  v54 = fcmp.olt v52, v53
+  br v54, b17, b19
+b17:
+  v55 = const 6
+  v56 = const "Numerical argument is out of domain - log10"
+  v57 = const s2
+  call.runtime raise_kind(v55, v56, v57)
+  jump b8
+b18:
+  unreachable
+b19:
+  v58 = flog10 v52
+  call.runtime puts_f64(v58)
+  v59 = const 0.0
+  v60 = const 3
+  v61 = retag v60 fixnum
+  v62 = const 1
+  v63 = retag v61
+  v64 = iand v63, v62
+  v65 = const 0
+  v66 = icmp.ne v64, v65
+  jump b20
+b20:
+  v68 = unbox.int v61
+  v69 = itof v68
+  jump b22(v69)
+b21:
+  v70 = call.runtime int_to_f(v61)
+  jump b22(v70)
+b22(v67: F64):
+  v71 = fatan2 v59, v67
+  call.runtime puts_f64(v71)
+  v72 = const 7
+  v73 = retag v72 fixnum
+  v74 = const 4.0
+  v75 = const 1
+  v76 = retag v73
+  v77 = iand v76, v75
+  v78 = const 0
+  v79 = icmp.ne v77, v78
+  jump b23
+b23:
+  v81 = unbox.int v73
+  v82 = itof v81
+  jump b25(v82)
+b24:
+  v83 = call.runtime int_to_f(v73)
+  jump b25(v83)
+b25(v80: F64):
+  v84 = fhypot v80, v74
+  call.runtime puts_f64(v84)
+  v85 = const 0.0
+  v86 = ftanh v85
+  call.runtime puts_f64(v86)
+  v87 = const 1.0
+  v88 = fsin v87
+  v89 = const 0.8414709848078965
+  v90 = fsub v88, v89
+  v91 = fabs v90
+  v92 = const 1e-12
+  v93 = fcmp.olt v91, v92
+  call.runtime puts_bool(v93)
+  v94 = const 1.0
+  v95 = fatan v94
+  v96 = const 9
+  v97 = retag v96 fixnum
+  v98 = const 1
+  v99 = retag v97
+  v100 = iand v99, v98
+  v101 = const 0
+  v102 = icmp.ne v100, v101
+  jump b26
+b26:
+  v104 = unbox.int v97
+  v105 = itof v104
+  jump b28(v105)
+b27:
+  v106 = call.runtime int_to_f(v97)
+  jump b28(v106)
+b28(v103: F64):
+  v107 = fmul.contract v95, v103
+  v108 = const 3.141592653589793
+  v109 = fsub.contract v107, v108
+  v110 = fabs v109
+  v111 = const 1e-12
+  v112 = fcmp.olt v110, v111
+  call.runtime puts_bool(v112)
+  v113 = const -1.0
+  v114 = const 0.0
+  v115 = fcmp.olt v113, v114
+  br v115, b29, b31
+b29:
+  v116 = const 6
+  v117 = const "Numerical argument is out of domain - log"
+  v118 = const s3
+  call.runtime raise_kind(v116, v117, v118)
+  jump b32
+b30:
+  unreachable
+b31:
+  v119 = flog v113
+  jump b36
+b32:
+  v120 = exc.class
+  v121 = const 162
+  v122 = const 1
+  v123 = isub.wrap v120, v121
+  v124 = icmp.ult v123, v122
+  br v124, b33, b34
+b33:
+  v125 = call.runtime exc_take()
+  jump b35
+b34:
+  jump b8
+b35:
+  v126 = call.runtime exc_message(v125)
+  call.runtime puts_str(v126)
+  jump b36
+b36:
+  v127 = const 5
+  v128 = retag v127 fixnum
+  v129 = const 1
+  v130 = retag v128
+  v131 = iand v130, v129
+  v132 = const 0
+  v133 = icmp.ne v131, v132
+  jump b37
+b37:
+  v135 = unbox.int v128
+  v136 = itof v135
+  jump b39(v136)
+b38:
+  v137 = call.runtime int_to_f(v128)
+  jump b39(v137)
+b39(v134: F64):
+  v138 = const -1.0
+  v139 = fcmp.olt v134, v138
+  br v139, b40, b42
+b40:
+  v140 = const 6
+  v141 = const "Numerical argument is out of domain - acos"
+  v142 = const s4
+  call.runtime raise_kind(v140, v141, v142)
+  jump b44
+b41:
+  unreachable
+b42:
+  v143 = const 1.0
+  v144 = fcmp.ogt v134, v143
+  br v144, b40, b43
+b43:
+  v145 = facos v134
+  jump b48
+b44:
+  v146 = exc.class
+  v147 = const 162
+  v148 = const 1
+  v149 = isub.wrap v146, v147
+  v150 = icmp.ult v149, v148
+  br v150, b45, b46
+b45:
+  v151 = call.runtime exc_take()
+  jump b47
+b46:
+  jump b8
+b47:
+  v152 = call.runtime exc_message(v151)
+  call.runtime puts_str(v152)
+  jump b48
+b48:
+  v153 = const 5
+  v154 = retag v153 fixnum
+  v155 = const 21
+  v156 = retag v155 fixnum
+  v157 = const s5
+  v158 = call.runtime int_pow(v154, v156, v157)
+  v159 = exc.pending
+  br v159, b49, b50
+b49:
+  jump b8
+b50:
+  call.runtime puts_int_tagged(v158)
+  v160 = const -5
+  v161 = retag v160 fixnum
+  v162 = const 7
+  v163 = retag v162 fixnum
+  v164 = const s6
+  v165 = call.runtime int_pow(v161, v163, v164)
+  v166 = exc.pending
+  br v166, b51, b52
+b51:
+  jump b8
+b52:
+  call.runtime puts_int_tagged(v165)
+  v167 = const 15
+  v168 = retag v167 fixnum
+  v169 = const 1
+  v170 = retag v169 fixnum
+  v171 = const s7
+  v172 = call.runtime int_pow(v168, v170, v171)
+  v173 = exc.pending
+  br v173, b53, b54
+b53:
+  jump b8
+b54:
+  call.runtime puts_int_tagged(v172)
+  v174 = const 5
+  v175 = retag v174 fixnum
+  v176 = const 125
+  v177 = retag v176 fixnum
+  v178 = const s8
+  v179 = call.runtime int_pow(v175, v177, v178)
+  v180 = exc.pending
+  br v180, b55, b56
+b55:
+  jump b8
+b56:
+  call.runtime puts_int_tagged(v179)
+  v181 = const 2.0
+  v182 = const 0.5
+  v183 = const 0.0
+  v184 = fcmp.olt v181, v183
+  v185 = ffloor v182
+  v186 = fcmp.une v182, v185
+  br v184, b57, b58
+b57:
+  br v186, b59, b61
+b58:
+  v190 = fpow v181, v182
+  call.runtime puts_f64(v190)
+  v191 = const 5
+  v192 = retag v191 fixnum
+  v193 = const 0.5
+  v194 = const 1
+  v195 = retag v192
+  v196 = iand v195, v194
+  v197 = const 0
+  v198 = icmp.ne v196, v197
+  jump b62
+b59:
+  v187 = const 0
+  v188 = const "a negative Float ** a fractional Float is a Complex, which is not supported yet"
+  v189 = const s9
+  call.runtime raise_kind(v187, v188, v189)
+  jump b8
+b60:
+  unreachable
+b61:
+  jump b58
+b62:
+  v200 = unbox.int v192
+  v201 = itof v200
+  jump b64(v201)
+b63:
+  v202 = call.runtime int_to_f(v192)
+  jump b64(v202)
+b64(v199: F64):
+  v203 = const 0.0
+  v204 = fcmp.olt v199, v203
+  v205 = ffloor v193
+  v206 = fcmp.une v193, v205
+  br v204, b65, b66
+b65:
+  br v206, b67, b69
+b66:
+  v210 = fpow v199, v193
+  call.runtime puts_f64(v210)
+  v211 = const 1.5
+  v212 = const 5
+  v213 = retag v212 fixnum
+  v214 = const 1
+  v215 = retag v213
+  v216 = iand v215, v214
+  v217 = const 0
+  v218 = icmp.ne v216, v217
+  jump b70
+b67:
+  v207 = const 0
+  v208 = const "a negative Float ** a fractional Float is a Complex, which is not supported yet"
+  v209 = const s10
+  call.runtime raise_kind(v207, v208, v209)
+  jump b8
+b68:
+  unreachable
+b69:
+  jump b66
+b70:
+  v220 = unbox.int v213
+  v221 = itof v220
+  jump b72(v221)
+b71:
+  v222 = call.runtime int_to_f(v213)
+  jump b72(v222)
+b72(v219: F64):
+  v223 = fpow v211, v219
+  call.runtime puts_f64(v223)
+  v224 = const -8.0
+  v225 = const 7
+  v226 = retag v225 fixnum
+  v227 = const 1
+  v228 = retag v226
+  v229 = iand v228, v227
+  v230 = const 0
+  v231 = icmp.ne v229, v230
+  jump b73
+b73:
+  v233 = unbox.int v226
+  v234 = itof v233
+  jump b75(v234)
+b74:
+  v235 = call.runtime int_to_f(v226)
+  jump b75(v235)
+b75(v232: F64):
+  v236 = fpow v224, v232
+  call.runtime puts_f64(v236)
+  v237 = const 7
+  v238 = retag v237 fixnum
+  v239 = const 5
+  v240 = retag v239 fixnum
+  v241 = const s11
+  v242 = call.runtime int_pow(v238, v240, v241)
+  v243 = exc.pending
+  br v243, b76, b77
+b76:
+  jump b8
+b77:
+  call.runtime puts_int_tagged(v242)
+  v244 = const 1
+  v245 = retag v244 fixnum
+  v246 = const -1
+  v247 = retag v246 fixnum
+  v248 = const s12
+  v249 = call.runtime int_pow(v245, v247, v248)
+  v250 = exc.pending
+  br v250, b78, b79
+b78:
+  jump b80
+b79:
+  call.runtime puts_int_tagged(v249)
+  jump b87
+b80:
+  v251 = exc.class
+  v252 = const 181
+  v253 = const 1
+  v254 = isub.wrap v251, v252
+  v255 = icmp.ult v254, v253
+  br v255, b81, b82
+b81:
+  v256 = call.runtime exc_take()
+  jump b83
+b82:
+  jump b8
+b83:
+  v257 = call.runtime errinfo_get()
+  call.runtime errinfo_set(v256)
+  site.set s13
+  v258 = call.vtable [12](v256)
+  v259 = exc.pending
+  br v259, b84, b85
+b84:
+  jump b86
+b85:
+  call.runtime puts_str(v258)
+  call.runtime errinfo_set(v257)
+  jump b87
+b86:
+  call.runtime errinfo_set(v257)
+  jump b8
+b87:
+  v260 = const -0.0
+  v261 = const 0.0
+  v262 = fcmp.olt v260, v261
+  br v262, b88, b90
+b88:
+  v263 = const 6
+  v264 = const "Numerical argument is out of domain - sqrt"
+  v265 = const s14
+  call.runtime raise_kind(v263, v264, v265)
+  jump b8
+b89:
+  unreachable
+b90:
+  v266 = const 0.0
+  v267 = fadd v260, v266
+  v268 = fsqrt v267
+  call.runtime puts_f64(v268)
+  v269 = const 3
+  v270 = retag v269 fixnum
+  v271 = const -9
+  v272 = retag v271 fixnum
+  v273 = const s15
+  v274 = call.runtime int_pow(v270, v272, v273)
+  v275 = exc.pending
+  br v275, b91, b92
+b91:
+  jump b8
+b92:
+  call.runtime puts_int_tagged(v274)
+  v276 = const -1
+  v277 = retag v276 fixnum
+  v278 = const -5
+  v279 = retag v278 fixnum
+  v280 = const s16
+  v281 = call.runtime int_pow(v277, v279, v280)
+  v282 = exc.pending
+  br v282, b93, b94
+b93:
+  jump b8
+b94:
+  call.runtime puts_int_tagged(v281)
+  v283 = const -1
+  v284 = retag v283 fixnum
+  v285 = const -3
+  v286 = retag v285 fixnum
+  v287 = const s17
+  v288 = call.runtime int_pow(v284, v286, v287)
+  v289 = exc.pending
+  br v289, b95, b96
+b95:
+  jump b8
+b96:
+  call.runtime puts_int_tagged(v288)
+  ret
+s0: tests/programs/math_pow.rb:5 Math.log < tests/programs/math_pow.rb:5 <main>
+s1: tests/programs/math_pow.rb:6 Math.log2 < tests/programs/math_pow.rb:6 <main>
+s2: tests/programs/math_pow.rb:7 Math.log10 < tests/programs/math_pow.rb:7 <main>
+s3: tests/programs/math_pow.rb:14 Math.log < tests/programs/math_pow.rb:14 <main>
+s4: tests/programs/math_pow.rb:19 Math.acos < tests/programs/math_pow.rb:19 <main>
+s5: tests/programs/math_pow.rb:23 Integer#** < tests/programs/math_pow.rb:23 <main>
+s6: tests/programs/math_pow.rb:24 Integer#** < tests/programs/math_pow.rb:24 <main>
+s7: tests/programs/math_pow.rb:25 Integer#** < tests/programs/math_pow.rb:25 <main>
+s8: tests/programs/math_pow.rb:26 Integer#** < tests/programs/math_pow.rb:26 <main>
+s9: tests/programs/math_pow.rb:27 Float#** < tests/programs/math_pow.rb:27 <main>
+s10: tests/programs/math_pow.rb:28 Integer#** < tests/programs/math_pow.rb:28 <main>
+s11: tests/programs/math_pow.rb:32 Integer#** < tests/programs/math_pow.rb:32 <main>
+s12: tests/programs/math_pow.rb:35 Integer#** < tests/programs/math_pow.rb:35 <main>
+s13: tests/programs/math_pow.rb:37 <main>
+s14: tests/programs/math_pow.rb:39 Math.sqrt < tests/programs/math_pow.rb:39 <main>
+s15: tests/programs/math_pow.rb:40 Integer#** < tests/programs/math_pow.rb:40 <main>
+s16: tests/programs/math_pow.rb:41 Integer#** < tests/programs/math_pow.rb:41 <main>
+s17: tests/programs/math_pow.rb:42 Integer#** < tests/programs/math_pow.rb:42 <main>
+}
+extern fn Exception#message(Ptr) -> Ptr

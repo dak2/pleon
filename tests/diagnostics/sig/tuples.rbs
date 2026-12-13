@@ -1,0 +1,4 @@
+class Object
+  def diag_pair: () -> [Integer, String]
+  def diag_other: () -> [Float, Symbol]
+end

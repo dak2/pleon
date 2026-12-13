@@ -1,0 +1,2 @@
+tests/diagnostics/hash_or_write_float_key.rb:1:1: error: `Hash[Float, Integer]` is not supported
+tests/diagnostics/hash_or_write_float_key.rb:2:19: error: `cache` is not assigned on every path here, so it may be nil

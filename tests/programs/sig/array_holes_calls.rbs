@@ -1,0 +1,9 @@
+class Object
+  def holes_pad_it: (Array[Integer] xs, Integer i) -> void
+  def holes_get_it: (Array[Integer] xs, Integer i) -> Integer?
+  def holes_total: (Array[Integer] xs) -> Integer
+  def holes_cnt_nil: (Array[String] ss) -> Integer
+  def holes_run_loop: (Array[Integer] xs, Integer n) -> Integer
+  def holes_rsum: (Array[Integer] xs, Integer i) -> Integer
+  def holes_deep: (Array[String] ss, Integer d) -> Integer
+end

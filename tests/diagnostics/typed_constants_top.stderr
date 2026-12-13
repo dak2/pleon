@@ -1,0 +1,2 @@
+tests/diagnostics/typed_constants_top.rb:1:1: error: constants in a multiple assignment are only supported in a class or module body yet
+tests/diagnostics/typed_constants_top.rb:1:4: error: constants in a multiple assignment are only supported in a class or module body yet

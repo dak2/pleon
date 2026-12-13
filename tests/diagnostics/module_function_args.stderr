@@ -1,0 +1,1 @@
+tests/diagnostics/module_function_args.rb:4:3: error: only bare `module_function` is supported yet

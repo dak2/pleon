@@ -1,0 +1,1 @@
+tests/diagnostics/yield_top.rb:1:11: error: Invalid yield

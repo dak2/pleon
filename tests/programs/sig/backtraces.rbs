@@ -1,0 +1,44 @@
+class Object
+  def bt_quotient: (Integer a) -> Integer
+  def bt_caller: (Integer a) -> Integer
+  def bt_each_ratio: () -> void
+  def bt_twice: () { (Integer) -> void } -> void
+  def bt_inner: () { (Integer) -> void } -> void
+  def bt_outer: () { (Integer) -> void } -> void
+  def bt_inverse: (Integer x) -> Integer
+  def bt_lib_ratio: (Integer x) -> Integer
+end
+
+class BtCell
+  @n: Integer
+
+  def initialize: (Integer n) -> void
+  def ratio: (Integer x) -> Integer
+  def twice: (Integer x) -> Integer
+end
+
+class BtBase
+  def f: (Integer x) -> Integer
+end
+
+class BtChild < BtBase
+  def f: (Integer x) -> Integer
+end
+
+module BtMixin
+  def m: (Integer x) -> Integer
+end
+
+class BtHost
+  include BtMixin
+end
+
+class BtInit
+  @y: Integer
+
+  def initialize: (Integer x) -> void
+end
+
+class BtVec
+  def +: (Integer o) -> Integer
+end

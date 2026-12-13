@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<style>
+.r{fill:#C21A35}.a{fill:#3A3641}.b{fill:#0F0E12}.c{fill:#24212A}
+@media (prefers-color-scheme:dark){polygon{stroke:rgba(255,255,255,.22);stroke-width:1;stroke-linejoin:round}.r{fill:#D42340}.a{fill:#45404D}.b{fill:#17151B}.c{fill:#2B2731}}
+</style>
+<polygon class="r" points="50,4 10,44 40,58"/>
+<polygon class="a" points="50,4 40,58 90,44"/>
+<polygon class="b" points="50,96 10,44 40,58"/>
+<polygon class="c" points="50,96 40,58 90,44"/>
+</svg>

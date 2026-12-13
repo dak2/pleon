@@ -1,0 +1,3 @@
+tests/diagnostics/string_gsub_forms.rb:1:6: error: undefined method `gsub` for String
+tests/diagnostics/string_gsub_forms.rb:2:6: error: `gsub` for String does not take a block
+tests/diagnostics/string_gsub_forms.rb:3:6: error: undefined method `gsub!` for String

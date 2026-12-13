@@ -1,0 +1,4 @@
+tests/programs/float_block_param_missing.rb:1:in 'Array#each': index 1 outside of array bounds: -1...1 (IndexError)
+	from tests/programs/float_block_param_missing.rb:1:in 'block in <main>'
+	from tests/programs/float_block_param_missing.rb:1:in 'Array#each'
+	from tests/programs/float_block_param_missing.rb:1:in '<main>'

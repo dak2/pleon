@@ -1,0 +1,53 @@
+fn main {
+b0:
+  v0 = const 3
+  v1 = retag v0 fixnum
+  v2 = const 5
+  v3 = retag v2 fixnum
+  v4 = const 7
+  v5 = retag v4 fixnum
+  v6 = const 3
+  v7 = const 5
+  v8 = call.runtime array_new(v6, v7)
+  array.init v8, 0, v1
+  array.init v8, 1, v3
+  array.init v8, 2, v5
+  v9 = const "boom"
+  v11 = const 1
+  jump b3
+b1:
+  unreachable
+b2:
+  unreachable
+b3:
+  v12 = const 1
+  v13 = retag v12 fixnum
+  v14 = const 0
+  v15 = array.len v8
+  v16 = icmp.ult v14, v15
+  br v16, b4(v14), b5
+b4(v17: I64):
+  v22 = array.get v8, v17 fixnum present
+  v23 = is.hole v22
+  jump b8
+b5:
+  v18 = const 0
+  v19 = isub.wrap v18, v15
+  v20 = isub.wrap v14, v19
+  v21 = icmp.ult v20, v15
+  br v21, b4(v20), b6
+b6:
+  v25 = const nil
+  jump b9(v25)
+b7:
+  v24 = const nil
+  jump b9(v24)
+b8:
+  jump b9(v22)
+b9(v26: Tagged):
+  call.runtime puts_tagged(v26)
+  jump b10
+b10:
+  ret
+}
+extern fn Exception#initialize(Ptr, Ptr, I64)

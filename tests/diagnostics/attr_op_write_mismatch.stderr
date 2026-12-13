@@ -1,0 +1,1 @@
+tests/diagnostics/attr_op_write_mismatch.rb:10:1: error: `+` gives Float, which `n` cannot hold

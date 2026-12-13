@@ -1,0 +1,18 @@
+class Gauge
+  @level: Float
+  @label: String
+  attr_accessor level: Float
+  attr_accessor label: String
+  def initialize: () -> void
+  def bump: () -> String
+end
+
+class FineGauge < Gauge
+  def initialize: () -> void
+end
+
+class Box
+  @g: Gauge
+  def initialize: (Gauge g) -> void
+  def go: () -> String
+end

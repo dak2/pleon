@@ -1,0 +1,6 @@
+class Loose
+  def ==: (Loose other) -> bool
+end
+class UniqLoose
+  def self.go: (Array[Loose] xs) -> void
+end

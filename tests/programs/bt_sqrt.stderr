@@ -1,0 +1,2 @@
+tests/programs/bt_sqrt.rb:1:in 'Math.sqrt': Numerical argument is out of domain - sqrt (Math::DomainError)
+	from tests/programs/bt_sqrt.rb:1:in '<main>'

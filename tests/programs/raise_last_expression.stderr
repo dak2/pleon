@@ -1,0 +1,5 @@
+tests/programs/raise_last_expression.rb:3:in 'Object#positive': not positive (ArgumentError)
+
+  raise ArgumentError, "not positive"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+	from tests/programs/raise_last_expression.rb:7:in '<main>'

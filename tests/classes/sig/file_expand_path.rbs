@@ -1,0 +1,3 @@
+class Object
+  def lib_dir: () -> String
+end

@@ -1,0 +1,1 @@
+tests/diagnostics/array_range_float.rb:2:5: error: a range must have Integer ends, got Float

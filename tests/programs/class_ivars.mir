@@ -1,0 +1,80 @@
+fn main {
+b0:
+  v0 = const 15
+  v1 = retag v0 fixnum
+  v2 = const 24
+  v3 = const 35
+  v4 = const class [0]
+  v5 = call.runtime alloc(v2, v3, v4)
+  site.set s0
+  call f1(v5, v1)
+  v6 = const 32
+  v7 = const 36
+  v8 = const class [0]
+  v9 = call.runtime alloc(v6, v7, v8)
+  call f3(v9, v5)
+  site.set s1
+  v10 = call f4(v9)
+  call.runtime puts_int_tagged(v10)
+  site.set s2
+  v11 = call f5(v9)
+  v12 = call f2(v11)
+  call.runtime puts_int_tagged(v12)
+  site.set s3
+  v13 = call f6(v9)
+  call.runtime puts_bool(v13)
+  site.set s4
+  call f7(v9)
+  site.set s5
+  v14 = call f6(v9)
+  call.runtime puts_bool(v14)
+  ret
+s0: tests/programs/class_ivars.rb:34 <main>
+s1: tests/programs/class_ivars.rb:35 <main>
+s2: tests/programs/class_ivars.rb:36 <main>
+s3: tests/programs/class_ivars.rb:37 <main>
+s4: tests/programs/class_ivars.rb:38 <main>
+s5: tests/programs/class_ivars.rb:39 <main>
+}
+fn Point#initialize {
+b0(v0: Ptr, v1: Tagged):
+  ivar.set v0, 16, v1
+  ret
+}
+fn Point#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Holder#initialize {
+b0(v0: Ptr, v1: Ptr):
+  ivar.set v0, 16, v1
+  v2 = const false
+  ivar.set v0, 24, v2
+  ret
+}
+fn Holder#x {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  site.set s0
+  v2 = call f2(v1)
+  ret v2
+s0: tests/programs/class_ivars.rb:18 Holder#x
+}
+fn Holder#point {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 16
+  ret v1
+}
+fn Holder#on {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  ret v1
+}
+fn Holder#toggle {
+b0(v0: Ptr):
+  v1 = ivar.get v0, 24
+  v2 = bnot v1
+  ivar.set v0, 24, v2
+  ret
+}

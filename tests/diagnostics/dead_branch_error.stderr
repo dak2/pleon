@@ -1,0 +1,1 @@
+tests/diagnostics/dead_branch_error.rb:13:7: error: type mismatch: `+` expects Integer, got String

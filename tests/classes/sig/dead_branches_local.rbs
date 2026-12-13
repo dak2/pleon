@@ -1,0 +1,5 @@
+class DbLocal
+  @m: nil
+  def initialize: () -> void
+  def run: () -> void
+end

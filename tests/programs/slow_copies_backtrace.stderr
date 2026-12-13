@@ -1,0 +1,4 @@
+tests/programs/slow_copies_backtrace.rb:2:in 'Array#fetch': index 3 outside of array bounds: -3...3 (IndexError)
+	from tests/programs/slow_copies_backtrace.rb:2:in 'Object#scb_inner'
+	from tests/programs/slow_copies_backtrace.rb:6:in 'Object#scb_helper'
+	from tests/programs/slow_copies_backtrace.rb:13:in '<main>'

@@ -1,0 +1,7 @@
+float: undefined method '*' for nil
+none: undefined method '+' for nil
+base: undefined method '+' for nil
+sub: undefined method '+' for nil
+sum: undefined method '+' for nil
+[1, 2.5]
+[1, 2.5]

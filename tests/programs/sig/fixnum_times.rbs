@@ -1,0 +1,3 @@
+class Object
+  def ft_sum: () -> Integer
+end

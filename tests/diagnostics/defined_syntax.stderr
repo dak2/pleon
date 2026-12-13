@@ -1,0 +1,5 @@
+tests/diagnostics/defined_syntax.rb:5:3: error: `defined?` of anything but a constant is not supported yet
+tests/diagnostics/defined_syntax.rb:6:3: error: `defined?` of anything but a constant is not supported yet
+tests/diagnostics/defined_syntax.rb:7:3: error: `defined?` of anything but a constant is not supported yet
+tests/diagnostics/defined_syntax.rb:8:3: error: `defined?` of anything but a constant is not supported yet
+tests/diagnostics/defined_syntax.rb:9:3: error: `defined?` of anything but a constant is not supported yet

@@ -1,0 +1,4 @@
+class Object
+  def br_find: () -> Integer
+  def bru_m: () -> void
+end

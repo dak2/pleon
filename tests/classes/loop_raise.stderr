@@ -1,0 +1,3 @@
+tests/classes/loop_raise.rb:4:in 'block in <main>': boom (RuntimeError)
+	from tests/classes/loop_raise.rb:2:in 'Kernel#loop'
+	from tests/classes/loop_raise.rb:2:in '<main>'

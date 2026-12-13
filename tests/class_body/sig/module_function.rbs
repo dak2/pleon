@@ -1,0 +1,5 @@
+module Palette
+  def self.size: () -> Integer
+  def self?.scale: (Integer n) -> Integer
+  def self?.table: () -> Array[Integer]
+end
