@@ -6,12 +6,17 @@ use smallvec::SmallVec;
 
 use super::{Args, BitOp, BlockId, CmpOp, FuncId, Function, Inst, Repr, Value};
 
+mod raw;
+
 // Not deeper: a body with three self calls grows 3^d, and past 40 body
 // copies in all (1 + 3 + 9 + 27, the root counted) LLVM spends more time than
 // the unrolling saves. Not fewer: tak and tarai run 11% slower at 13 copies.
 const MAX_COPIES: usize = 40;
 const MAX_DEPTH: usize = 4;
 const MAX_INSTS: usize = 9000;
+// Not the 3^d cap for one raw self call: its copies grow the code linearly.
+// Not deeper than 8 copies: ack(3, 9) gains nothing past them.
+const MAX_LINEAR_DEPTH: usize = 8;
 // Not the same cap when a threshold folds every base-case test: LLVM then
 // merges the copies' calls down to d+1, so fib keeps gaining. Not deeper than
 // 6 levels (63 copies and the dispatch): fib(45) gains 18% more at 7 but
@@ -49,7 +54,18 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
             continue;
         };
         let insts: usize = funcs[fi].blocks.iter().map(|b| b.insts.len()).sum();
-        let flat = chain_len(calls, insts, (MAX_DEPTH + 1, MAX_COPIES, MAX_INSTS), 0);
+        let base = funcs.len() as u32;
+        // Not deeper for a tagged kernel: ack runs no faster with 8 tagged copies than with 5.
+        let linear = calls == 1 && {
+            let k = kernel(&funcs[fi], fi, cont, FuncId(base));
+            raw::to_raw(&k, &|f| f.0 == base).is_some()
+        };
+        let depth = if linear {
+            MAX_LINEAR_DEPTH
+        } else {
+            MAX_DEPTH + 1
+        };
+        let flat = chain_len(calls, insts, (depth, MAX_COPIES, MAX_INSTS), 0);
         if flat < 2 {
             continue;
         }
@@ -69,11 +85,11 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
                     .collect::<Option<Vec<_>>>()?;
                 (len > flat).then_some((len, thresholds))
             });
-        let base = funcs.len() as u32;
+        let raw;
         let suffix = funcs[fi].name.trim_start_matches("_PLEONfix$").to_string();
         match big {
             None => {
-                funcs.reserve(flat + 1);
+                let mut chain = Vec::with_capacity(flat);
                 for i in 0..flat {
                     let next = FuncId(base + ((i + 1) % flat) as u32);
                     let mut k = kernel(&funcs[fi], fi, cont, next);
@@ -82,29 +98,17 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
                         _ => format!("_PLEONpure{i}${suffix}"),
                     };
                     k.always_inline = i > 0;
-                    funcs.push(k);
+                    chain.push(k);
                 }
+                let end = base + flat as u32;
+                raw = make_raw(&mut chain, base..end);
+                funcs.extend(chain);
             }
             Some((len, thresholds)) => {
                 // Not a threshold test per self call: shrinking params never grow, so
                 // once below it the plain chain runs on and never tests again.
                 let small = base + len as u32 + 1;
-                let mut head = Function::new(format!("_PLEONpure${suffix}"));
-                head.pure = true;
-                head.never_inline = true;
-                head.tail_calls = true;
-                head.ret = funcs[fi].ret;
-                head.rescue = funcs[fi].rescue;
-                head.ret_int = funcs[fi].ret_int;
-                dispatch(
-                    &mut head,
-                    &funcs[fi],
-                    FuncId(base + 1),
-                    FuncId(small),
-                    &thresholds,
-                );
-                funcs.reserve(len + flat + 1);
-                funcs.push(head);
+                let mut chain = Vec::with_capacity(len + flat);
                 for i in 1..=len {
                     let next = FuncId(base + ((i + 1) % (len + 1)) as u32);
                     let mut k = kernel(&funcs[fi], fi, cont, next);
@@ -116,7 +120,7 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
                     };
                     k.always_inline = i > 1;
                     k.never_inline = i == 1;
-                    funcs.push(k);
+                    chain.push(k);
                 }
                 for i in 0..flat {
                     let next = FuncId(small + ((i + 1) % flat) as u32);
@@ -126,12 +130,32 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
                         _ => format!("_PLEONsmall{i}${suffix}"),
                     };
                     k.always_inline = i > 0;
-                    funcs.push(k);
+                    chain.push(k);
                 }
+                let end = small + flat as u32;
+                raw = make_raw(&mut chain, base..end);
+                let mut head = Function::new(format!("_PLEONpure${suffix}"));
+                head.pure = true;
+                head.never_inline = true;
+                head.tail_calls = true;
+                head.ret = if raw { Some(Repr::I64) } else { funcs[fi].ret };
+                head.rescue = funcs[fi].rescue;
+                head.ret_int = funcs[fi].ret_int && !raw;
+                dispatch(
+                    &mut head,
+                    &funcs[fi],
+                    FuncId(base + 1),
+                    FuncId(small),
+                    &thresholds,
+                    raw,
+                );
+                funcs.reserve(len + flat + 1);
+                funcs.push(head);
+                funcs.extend(chain);
             }
         }
         let plain = FuncId(funcs.len() as u32);
-        let mut body = try_kernel_first(&mut funcs[fi], FuncId(base), plain);
+        let mut body = try_kernel_first(&mut funcs[fi], FuncId(base), plain, raw);
         for inst in body.blocks.iter_mut().flat_map(|b| &mut b.insts) {
             if let Inst::CallStatic { func, .. } = inst
                 && func.0 as usize == fi
@@ -194,6 +218,22 @@ pub fn unroll_pure_recursion(funcs: &mut Vec<Function>) {
             f.quiet_callees = Arc::clone(&quiet);
         }
     }
+}
+
+// Not raw unless every copy converts: the copies call each other, so one
+// calling convention holds for the whole chain.
+fn make_raw(chain: &mut [Function], ids: std::ops::Range<u32>) -> bool {
+    let calls = |f: FuncId| ids.contains(&f.0);
+    let Some(conv) = (chain.iter())
+        .map(|k| raw::to_raw(k, &calls))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
+    for (k, r) in chain.iter_mut().zip(conv) {
+        *k = r;
+    }
+    true
 }
 
 // Not a candidate: a body that reads or writes memory, raises, or calls
@@ -272,7 +312,7 @@ fn kernel(f: &Function, fi: usize, cont: FuncId, next: FuncId) -> Function {
 
 // Not the kernel again below a failed call: in `fact(n)` every level would
 // rerun it to the same overflow, so the plain body recurses into itself.
-fn try_kernel_first(f: &mut Function, kernel: FuncId, plain: FuncId) -> Function {
+fn try_kernel_first(f: &mut Function, kernel: FuncId, plain: FuncId, raw: bool) -> Function {
     let mut body = std::mem::replace(f, Function::new(f.name.clone()));
     body.name = body.name.replacen("_PLEONfix$", "_PLEONplain$", 1);
     f.ret = body.ret;
@@ -284,22 +324,35 @@ fn try_kernel_first(f: &mut Function, kernel: FuncId, plain: FuncId) -> Function
         .iter()
         .map(|&p| f.param(body.repr(p)))
         .collect();
-    let dst = f.new_value(Repr::Tagged);
-    let (test, fix) = super::speculate::emit_fixnum_test(f, dst);
     let done = f.new_block();
     let slow = f.new_block();
-    let entry = &mut f.blocks[0].insts;
-    entry.push(Inst::CallStatic {
-        dst: Some(dst),
-        func: kernel,
-        args: args.clone(),
-    });
-    entry.extend(test);
-    entry.push(Inst::Branch {
-        cond: fix,
-        then_: Box::new((done, Args::new())),
-        else_: Box::new((slow, Args::new())),
-    });
+    let dst = match raw {
+        true => call_raw(f, kernel, &args, slow),
+        false => {
+            let dst = f.new_value(Repr::Tagged);
+            let (test, fix) = super::speculate::emit_fixnum_test(f, dst);
+            let entry = &mut f.blocks[0].insts;
+            entry.push(Inst::CallStatic {
+                dst: Some(dst),
+                func: kernel,
+                args: args.clone(),
+            });
+            entry.extend(test);
+            entry.push(Inst::Branch {
+                cond: fix,
+                then_: Box::new((done, Args::new())),
+                else_: Box::new((slow, Args::new())),
+            });
+            dst
+        }
+    };
+    if raw {
+        let at = f.blocks.len() - 1;
+        f.blocks[at].insts.push(Inst::Jump {
+            target: done,
+            args: Args::new(),
+        });
+    }
     f.blocks[done.0 as usize]
         .insts
         .push(Inst::Return { value: Some(dst) });
@@ -317,6 +370,79 @@ fn try_kernel_first(f: &mut Function, kernel: FuncId, plain: FuncId) -> Function
     body
 }
 
+// Not `emit_fixnum_test` on the result: a raw kernel gives up with i64::MIN,
+// and a result past the fixnum range must not be tagged.
+fn call_raw(f: &mut Function, kernel: FuncId, args: &Args, slow: BlockId) -> Value {
+    let mut entry = Vec::with_capacity(4 * args.len() + 8);
+    let one = f.new_value(Repr::I64);
+    entry.push(Inst::ConstInt { dst: one, val: 1 });
+    let mut xs = Args::new();
+    for &a in args {
+        let (word, x) = (f.new_value(Repr::I64), f.new_value(Repr::I64));
+        entry.extend([
+            Inst::Retag { dst: word, val: a },
+            Inst::IBit {
+                dst: x,
+                op: BitOp::Sar,
+                a: word,
+                b: one,
+            },
+        ]);
+        xs.push(x);
+    }
+    let (r, k, lost) = (
+        f.new_value(Repr::I64),
+        f.new_value(Repr::I64),
+        f.new_value(Repr::I8),
+    );
+    let tag = f.new_block();
+    entry.extend([
+        Inst::CallStatic {
+            dst: Some(r),
+            func: kernel,
+            args: xs,
+        },
+        Inst::ConstInt {
+            dst: k,
+            val: raw::GIVE_UP,
+        },
+        Inst::ICmp {
+            dst: lost,
+            op: CmpOp::Eq,
+            a: r,
+            b: k,
+        },
+        Inst::Branch {
+            cond: lost,
+            then_: Box::new((slow, Args::new())),
+            else_: Box::new((tag, Args::new())),
+        },
+    ]);
+    f.blocks[0].insts.extend(entry);
+    let (half, word, dst) = (
+        f.new_value(Repr::I64),
+        f.new_value(Repr::I64),
+        f.new_value(Repr::Tagged),
+    );
+    f.blocks[tag.0 as usize].insts.extend([
+        Inst::IAddOvf {
+            dst: half,
+            a: r,
+            b: r,
+            on_ovf: slow,
+        },
+        Inst::IBit {
+            dst: word,
+            op: BitOp::Or,
+            a: half,
+            b: one,
+        },
+        Inst::Retag { dst, val: word },
+    ]);
+    f.fixnums.insert(dst);
+    dst
+}
+
 // Not unrolled below the threshold: there a copy's base-case test depends
 // on `n`, and the equal calls sit behind different tests that LLVM cannot
 // merge.
@@ -327,10 +453,14 @@ fn dispatch(
     big: FuncId,
     small: FuncId,
     thresholds: &[(usize, i64)],
+    raw: bool,
 ) {
-    let params: Args = f.params().iter().map(|&p| k.param(f.repr(p))).collect();
+    let repr = |r: Repr| if raw { Repr::I64 } else { r };
+    let params: Args = (f.params().iter())
+        .map(|&p| k.param(repr(f.repr(p))))
+        .collect();
     let call = |k: &mut Function, block: BlockId, func| {
-        let dst = k.new_value(Repr::Tagged);
+        let dst = k.new_value(repr(Repr::Tagged));
         k.blocks[block.0 as usize].insts.extend([
             Inst::CallStatic {
                 dst: Some(dst),
@@ -350,6 +480,8 @@ fn dispatch(
             Repr::Tagged => k.new_value(Repr::I64),
             _ => params[p],
         };
+        // Not the word's threshold on a raw `x`: `2x + 1 >= t` is `x >= floor(t / 2)`.
+        let t = if raw { t.div_euclid(2) } else { t };
         let block = &mut k.blocks[at.0 as usize].insts;
         block.push(Inst::ConstInt { dst: c, val: t });
         if word != params[p] {
