@@ -173,65 +173,59 @@ b0(v0: F64):
   v3 = retag v2 fixnum
   v4 = const 0
   v5 = array.len v1
-  v6 = const 0
-  v7 = icmp.slt v4, v6
-  jump b2
-b1:
-  v8 = iadd.nsw v4, v5
-  jump b3(v8)
+  v6 = icmp.ult v4, v5
+  br v6, b1(v4), b2
+b1(v7: I64):
+  v12 = array.get v1, v7
+  v13 = is.hole v12
+  br v13, b4, b5
 b2:
-  jump b3(v4)
-b3(v9: I64):
-  v10 = icmp.ult v9, v5
-  br v10, b4, b5
+  v8 = const 0
+  v9 = isub.wrap v8, v5
+  v10 = isub.wrap v4, v9
+  v11 = icmp.ult v10, v5
+  br v11, b1(v10), b3
+b3:
+  v15 = const s0
+  call.runtime index_error(v4, v5, v15)
+  unreachable
 b4:
-  v11 = array.get v1, v9
-  v12 = is.hole v11
-  br v12, b6, b7
-b5:
   v14 = const s0
-  call.runtime index_error(v4, v5, v14)
+  call.runtime hole_error(v4, v14)
   unreachable
-b6:
-  v13 = const s0
-  call.runtime hole_error(v4, v13)
-  unreachable
-b7:
-  jump b8(v11)
-b8(v15: F64):
-  v16 = fmul v15, v0
-  v17 = const 3
-  v18 = retag v17 fixnum
-  v19 = const 1
-  v20 = array.len v1
-  v21 = const 0
-  v22 = icmp.slt v19, v21
-  jump b10
+b5:
+  jump b6(v12)
+b6(v16: F64):
+  v17 = fmul v16, v0
+  v18 = const 3
+  v19 = retag v18 fixnum
+  v20 = const 1
+  v21 = array.len v1
+  v22 = icmp.ult v20, v21
+  br v22, b7(v20), b8
+b7(v23: I64):
+  v28 = array.get v1, v23
+  v29 = is.hole v28
+  br v29, b10, b11
+b8:
+  v24 = const 0
+  v25 = isub.wrap v24, v21
+  v26 = isub.wrap v20, v25
+  v27 = icmp.ult v26, v21
+  br v27, b7(v26), b9
 b9:
-  v23 = iadd.nsw v19, v20
-  jump b11(v23)
+  v31 = const s0
+  call.runtime index_error(v20, v21, v31)
+  unreachable
 b10:
-  jump b11(v19)
-b11(v24: I64):
-  v25 = icmp.ult v24, v20
-  br v25, b12, b13
-b12:
-  v26 = array.get v1, v24
-  v27 = is.hole v26
-  br v27, b14, b15
-b13:
-  v29 = const s0
-  call.runtime index_error(v19, v20, v29)
+  v30 = const s0
+  call.runtime hole_error(v20, v30)
   unreachable
-b14:
-  v28 = const s0
-  call.runtime hole_error(v19, v28)
-  unreachable
-b15:
-  jump b16(v26)
-b16(v30: F64):
-  v31 = fadd v16, v30
-  ret v31
+b11:
+  jump b12(v28)
+b12(v32: F64):
+  v33 = fadd v17, v32
+  ret v33
 s0: tests/programs/array_constants.rb:12 Array#[] < tests/programs/array_constants.rb:12 Object#ac_scaled
 }
 fn ac_grow {

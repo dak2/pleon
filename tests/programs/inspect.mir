@@ -345,72 +345,66 @@ b17(v238: Tagged):
   v246 = retag v245 fixnum
   v247 = const 1
   v248 = array.len v244
-  v249 = const 0
-  v250 = icmp.slt v247, v249
-  jump b19
-b18:
-  v251 = iadd.nsw v247, v248
-  jump b20(v251)
+  v249 = icmp.ult v247, v248
+  br v249, b18(v247), b19
+b18(v250: I64):
+  v255 = array.get v244, v250 fixnum present
+  v256 = is.hole v255
+  jump b22
 b19:
-  jump b20(v247)
-b20(v252: I64):
-  v253 = icmp.ult v252, v248
-  br v253, b21, b22
+  v251 = const 0
+  v252 = isub.wrap v251, v248
+  v253 = isub.wrap v247, v252
+  v254 = icmp.ult v253, v248
+  br v254, b18(v253), b20
+b20:
+  v258 = const nil
+  jump b23(v258)
 b21:
-  v254 = array.get v244, v252 fixnum present
-  v255 = is.hole v254
-  jump b24
-b22:
   v257 = const nil
-  jump b25(v257)
-b23:
-  v256 = const nil
-  jump b25(v256)
-b24:
-  jump b25(v254)
-b25(v258: Tagged):
-  v259 = call.runtime inspect_tagged(v258)
-  call.runtime puts_str(v259)
-  v260 = const 1
-  v261 = retag v260 fixnum
-  v262 = const 0
-  v263 = array.len v244
-  v264 = const 0
-  v265 = icmp.slt v262, v264
-  jump b27
+  jump b23(v257)
+b22:
+  jump b23(v255)
+b23(v259: Tagged):
+  v260 = call.runtime inspect_tagged(v259)
+  call.runtime puts_str(v260)
+  v261 = const 1
+  v262 = retag v261 fixnum
+  v263 = const 0
+  v264 = array.len v244
+  v265 = icmp.ult v263, v264
+  br v265, b24(v263), b25
+b24(v266: I64):
+  v271 = array.get v244, v266 fixnum present
+  v272 = is.hole v271
+  jump b28
+b25:
+  v267 = const 0
+  v268 = isub.wrap v267, v264
+  v269 = isub.wrap v263, v268
+  v270 = icmp.ult v269, v264
+  br v270, b24(v269), b26
 b26:
-  v266 = iadd.nsw v262, v263
-  jump b28(v266)
+  v274 = const nil
+  jump b29(v274)
 b27:
-  jump b28(v262)
-b28(v267: I64):
-  v268 = icmp.ult v267, v263
-  br v268, b29, b30
-b29:
-  v269 = array.get v244, v267 fixnum present
-  v270 = is.hole v269
-  jump b32
-b30:
-  v272 = const nil
-  jump b33(v272)
-b31:
-  v271 = const nil
-  jump b33(v271)
-b32:
-  jump b33(v269)
-b33(v273: Tagged):
-  v274 = call.runtime inspect_tagged(v273)
-  call.runtime puts_str(v274)
-  v275 = const 7
-  v276 = retag v275 fixnum
-  v277 = const 24
-  v278 = const 69
-  v279 = const class [0]
-  v280 = call.runtime alloc(v277, v278, v279)
+  v273 = const nil
+  jump b29(v273)
+b28:
+  jump b29(v271)
+b29(v275: Tagged):
+  v276 = call.runtime inspect_tagged(v275)
+  call.runtime puts_str(v276)
+  v277 = const 7
+  v278 = retag v277 fixnum
+  v279 = const 24
+  v280 = const 69
+  v281 = const class [0]
+  v282 = call.runtime alloc(v279, v280, v281)
   site.set s1
-  call f1(v280, v276)
-  v281 = call f2(v280)
-  call.runtime puts_str(v281)
+  call f1(v282, v278)
+  v283 = call f2(v282)
+  call.runtime puts_str(v283)
   ret
 s0: tests/programs/inspect.rb:38 <main>
 s1: tests/programs/inspect.rb:48 <main>

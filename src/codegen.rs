@@ -3081,7 +3081,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     .unit
                     .ty(self.f.repr(*dst))
                     .ok_or("element without a value")?;
-                let at = self.element_index(*arr, *index, *site, *len)?;
+                let nonneg = self.f.nonneg_index.contains(dst);
+                let at = self.element_index(*arr, *index, *site, *len, nonneg)?;
                 let slot = self.slot_of(*arr, *data, at)?;
                 let v = self.b().build_load(ty, slot, "").map_err(err)?;
                 self.tag_slot(v.as_instruction_value())?;
@@ -3100,7 +3101,8 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
                     Some(len) => self.int(*len)?,
                     None => self.array_field(*arr, offset_of!(RArray, len))?,
                 };
-                let at = self.index_in(len, *index, *site, *missing)?;
+                let nonneg = self.f.nonneg_index.contains(dst);
+                let at = self.index_in(len, *index, *site, *missing, nonneg)?;
                 self.set(*dst, at);
             }
             Inst::ArrayGet {
@@ -4098,12 +4100,13 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         index: Value,
         site: SiteId,
         len: Option<Value>,
+        nonneg: bool,
     ) -> Result<IntValue<'ctx>, String> {
         let len = match len {
             Some(len) => self.int(len)?,
             None => self.array_field(arr, offset_of!(RArray, len))?,
         };
-        self.index_in(len, index, site, None)
+        self.index_in(len, index, site, None, nonneg)
     }
 
     fn index_in(
@@ -4112,28 +4115,47 @@ impl<'u, 'ctx, 'm> FnCx<'u, 'ctx, 'm> {
         index: Value,
         site: SiteId,
         missing: Option<(Value, Value)>,
+        nonneg: bool,
     ) -> Result<IntValue<'ctx>, String> {
         let index_v = self.int(index)?;
         let ctx = self.unit.ctx;
         let hit = self.after("in_bounds")?;
         let outside = ctx.append_basic_block(self.func, "outside");
         let bd = self.b();
-        let zero = ctx.i64_type().const_zero();
-        let neg = bd
-            .build_int_compare(IntPredicate::SLT, index_v, zero, "")
-            .map_err(err)?;
-        let shift = bd
-            .build_select(neg, len, zero, "")
-            .map_err(err)?
-            .into_int_value();
-        let at = bd.build_int_nsw_add(shift, index_v, "").map_err(err)?;
         let inside = bd
-            .build_int_compare(IntPredicate::ULT, at, len, "")
+            .build_int_compare(IntPredicate::ULT, index_v, len, "")
             .map_err(err)?;
-        let br = bd
-            .build_conditional_branch(inside, hit, outside)
-            .map_err(err)?;
-        self.set_weights(br, 2000, 1)?;
+        let at = match nonneg {
+            true => {
+                let br = bd
+                    .build_conditional_branch(inside, hit, outside)
+                    .map_err(err)?;
+                self.set_weights(br, 2000, 1)?;
+                index_v
+            }
+            // Not a select on the sign: it costs three ops per read; a negative index takes this cold branch.
+            false => {
+                let entry = bd.get_insert_block().ok_or("no insert block")?;
+                let from_end = ctx.insert_basic_block_after(entry, "from_end");
+                let br = bd
+                    .build_conditional_branch(inside, hit, from_end)
+                    .map_err(err)?;
+                self.set_weights(br, 2000, 1)?;
+                bd.position_at_end(from_end);
+                let back = bd.build_int_add(index_v, len, "").map_err(err)?;
+                let within = bd
+                    .build_int_compare(IntPredicate::ULT, back, len, "")
+                    .map_err(err)?;
+                let br = bd
+                    .build_conditional_branch(within, hit, outside)
+                    .map_err(err)?;
+                self.set_weights(br, 2000, 1)?;
+                bd.position_at_end(hit);
+                let phi = bd.build_phi(ctx.i64_type(), "").map_err(err)?;
+                phi.add_incoming(&[(&index_v, entry), (&back, from_end)]);
+                phi.as_basic_value().into_int_value()
+            }
+        };
         self.b().position_at_end(outside);
         let (raise, args) = match missing {
             Some((kind, msg)) => (RuntimeFn::RaiseKind, [self.get(kind)?, self.get(msg)?]),

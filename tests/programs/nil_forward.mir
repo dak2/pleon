@@ -61,12 +61,12 @@ b1:
   v8 = icmp.ne v6, v7
   br v8, b3, b4
 b2:
-  v26 = const 1
-  v27 = retag v2
-  v28 = iand v27, v26
-  v29 = const 0
-  v30 = icmp.ne v28, v29
-  br v30, b14, b15
+  v27 = const 1
+  v28 = retag v2
+  v29 = iand v28, v27
+  v30 = const 0
+  v31 = icmp.ne v29, v30
+  br v31, b12, b13
 b3:
   v10 = retag v1
   v11 = const 1
@@ -78,81 +78,75 @@ b4:
   jump b5(v14)
 b5(v9: I64):
   v15 = array.len v0
-  v16 = const 0
-  v17 = icmp.slt v9, v16
-  br v17, b6, b7
-b6:
-  v18 = iadd.nsw v9, v15
-  jump b8(v18)
+  v16 = icmp.ult v9, v15
+  br v16, b6(v9), b7
+b6(v17: I64):
+  v22 = array.get v0, v17
+  v23 = is.hole v22
+  br v23, b9, b10
 b7:
-  jump b8(v9)
-b8(v19: I64):
-  v20 = icmp.ult v19, v15
-  br v20, b9, b10
+  v18 = const 0
+  v19 = isub.wrap v18, v15
+  v20 = isub.wrap v9, v19
+  v21 = icmp.ult v20, v15
+  br v21, b6(v20), b8
+b8:
+  v25 = const nil
+  jump b11(v25)
 b9:
-  v21 = array.get v0, v19
-  v22 = is.hole v21
-  br v22, b11, b12
-b10:
   v24 = const nil
-  jump b13(v24)
-b11:
-  v23 = const nil
-  jump b13(v23)
+  jump b11(v24)
+b10:
+  jump b11(v22)
+b11(v26: Tagged):
+  jump b21(v26)
 b12:
-  jump b13(v21)
-b13(v25: Tagged):
-  jump b25(v25)
-b14:
-  v32 = retag v2
-  v33 = const 1
-  v34 = isar v32, v33
-  jump b16(v34)
-b15:
-  v35 = const s0
-  v36 = call.runtime int_to_long(v2, v35)
-  jump b16(v36)
-b16(v31: I64):
-  v37 = array.len v0
-  v38 = const 0
-  v39 = icmp.slt v31, v38
-  br v39, b17, b18
+  v33 = retag v2
+  v34 = const 1
+  v35 = isar v33, v34
+  jump b14(v35)
+b13:
+  v36 = const s0
+  v37 = call.runtime int_to_long(v2, v36)
+  jump b14(v37)
+b14(v32: I64):
+  v38 = array.len v0
+  v39 = icmp.ult v32, v38
+  br v39, b15(v32), b16
+b15(v40: I64):
+  v45 = array.get v0, v40
+  v46 = is.hole v45
+  br v46, b18, b19
+b16:
+  v41 = const 0
+  v42 = isub.wrap v41, v38
+  v43 = isub.wrap v32, v42
+  v44 = icmp.ult v43, v38
+  br v44, b15(v43), b17
 b17:
-  v40 = iadd.nsw v31, v37
-  jump b19(v40)
+  v48 = const nil
+  jump b20(v48)
 b18:
-  jump b19(v31)
-b19(v41: I64):
-  v42 = icmp.ult v41, v37
-  br v42, b20, b21
-b20:
-  v43 = array.get v0, v41
-  v44 = is.hole v43
-  br v44, b22, b23
-b21:
-  v46 = const nil
-  jump b24(v46)
+  v47 = const nil
+  jump b20(v47)
+b19:
+  jump b20(v45)
+b20(v49: Tagged):
+  jump b21(v49)
+b21(v50: Tagged):
+  v51 = const 3
+  v52 = retag v51 fixnum
+  v53 = isnil v50
+  br v53, b22, b23
 b22:
-  v45 = const nil
-  jump b24(v45)
+  v54 = const false
+  jump b24(v54)
 b23:
-  jump b24(v43)
-b24(v47: Tagged):
-  jump b25(v47)
-b25(v48: Tagged):
-  v49 = const 3
-  v50 = retag v49 fixnum
-  v51 = isnil v48
-  br v51, b26, b27
-b26:
-  v52 = const false
-  jump b28(v52)
-b27:
-  v53 = retag v48
-  v54 = retag v50
-  v55 = icmp.eq v53, v54
-  jump b28(v55)
-b28(v56: I8):
-  ret v56
+  v55 = retag v50
+  v56 = retag v52
+  v57 = icmp.eq v55, v56
+  jump b24(v57)
+b24(v58: I8):
+  ret v58
 s0: tests/programs/nil_forward.rb:2 Array#[] < tests/programs/nil_forward.rb:2 Object#either_is_one
 }

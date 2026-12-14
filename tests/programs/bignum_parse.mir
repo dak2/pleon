@@ -220,94 +220,91 @@ b33(v118: Tagged, v119: I8):
   v135 = retag v134 fixnum
   v136 = const 0
   v137 = array.len v133
-  v138 = const 0
-  v139 = icmp.slt v136, v138
-  jump b35
-b34:
-  v140 = iadd.nsw v136, v137
-  jump b36(v140)
+  v138 = icmp.ult v136, v137
+  br v138, b34(v136), b35
+b34(v139: I64):
+  v144 = array.get v133, v139
+  v145 = is.hole v144
+  br v145, b37, b38
 b35:
-  jump b36(v136)
-b36(v141: I64):
-  v142 = icmp.ult v141, v137
-  br v142, b37, b38
+  v140 = const 0
+  v141 = isub.wrap v140, v137
+  v142 = isub.wrap v136, v141
+  v143 = icmp.ult v142, v137
+  br v143, b34(v142), b36
+b36:
+  v147 = const nil
+  jump b39(v147)
 b37:
-  v143 = array.get v133, v141
-  v144 = is.hole v143
-  br v144, b39, b40
-b38:
   v146 = const nil
-  jump b41(v146)
-b39:
-  v145 = const nil
-  jump b41(v145)
+  jump b39(v146)
+b38:
+  jump b39(v144)
+b39(v148: Ptr):
+  v149 = isnil v148
+  br v149, b40, b41
 b40:
-  jump b41(v143)
-b41(v147: Ptr):
-  v148 = isnil v147
-  br v148, b42, b43
+  v150 = const "340282366920938463463374607431768211456"
+  v151 = call.runtime int_from_decimal(v150)
+  v152 = is.int v151
+  br v152, b42, b43
+b41:
+  v158 = const s8
+  v159 = call.runtime integer_of_str_tagged(v148, v158)
+  v160 = exc.pending
+  br v160, b47, b48
 b42:
-  v149 = const "340282366920938463463374607431768211456"
-  v150 = call.runtime int_from_decimal(v149)
-  v151 = is.int v150
-  br v151, b44, b45
+  jump b46(v151)
 b43:
-  v157 = const s8
-  v158 = call.runtime integer_of_str_tagged(v147, v157)
-  v159 = exc.pending
-  br v159, b49, b50
+  v153 = unbox.ptr v151
+  v154 = const s8
+  v155 = call.runtime integer_of_str_tagged(v153, v154)
+  v156 = exc.pending
+  br v156, b44, b45
 b44:
-  jump b48(v150)
+  jump b3
 b45:
-  v152 = unbox.ptr v150
-  v153 = const s8
-  v154 = call.runtime integer_of_str_tagged(v152, v153)
-  v155 = exc.pending
-  br v155, b46, b47
-b46:
-  jump b3
+  jump b46(v155)
+b46(v157: Tagged):
+  jump b49(v157)
 b47:
-  jump b48(v154)
-b48(v156: Tagged):
-  jump b51(v156)
-b49:
   jump b3
-b50:
-  jump b51(v158)
-b51(v160: Tagged):
-  call.runtime puts_int_tagged(v160)
-  v161 = const "9223372036854775807"
-  v162 = call.runtime str_lit(v161)
-  v163 = call.runtime str_to_i_tagged(v162)
-  call.runtime puts_int_tagged(v163)
-  v164 = const "-9223372036854775808"
-  v165 = call.runtime str_lit(v164)
-  v166 = call.runtime str_to_i_tagged(v165)
-  call.runtime puts_int_tagged(v166)
-  v167 = const "9223372036854775808"
-  v168 = call.runtime str_lit(v167)
-  v169 = call.runtime str_to_i_tagged(v168)
-  call.runtime puts_int_tagged(v169)
-  v170 = const "-9223372036854775809"
-  v171 = call.runtime str_lit(v170)
-  v172 = call.runtime str_to_i_tagged(v171)
-  call.runtime puts_int_tagged(v172)
-  v173 = const ""
-  v174 = call.runtime str_lit(v173)
-  v175 = call.runtime str_to_i_tagged(v174)
-  call.runtime puts_int_tagged(v175)
-  v176 = const "_1"
-  v177 = call.runtime str_lit(v176)
-  v178 = call.runtime str_to_i_tagged(v177)
-  call.runtime puts_int_tagged(v178)
-  v179 = const "1_000"
-  v180 = call.runtime str_lit(v179)
-  v181 = call.runtime str_to_i_tagged(v180)
-  call.runtime puts_int_tagged(v181)
-  v182 = const "-0"
-  v183 = call.runtime str_lit(v182)
-  v184 = call.runtime str_to_i_tagged(v183)
-  call.runtime puts_int_tagged(v184)
+b48:
+  jump b49(v159)
+b49(v161: Tagged):
+  call.runtime puts_int_tagged(v161)
+  v162 = const "9223372036854775807"
+  v163 = call.runtime str_lit(v162)
+  v164 = call.runtime str_to_i_tagged(v163)
+  call.runtime puts_int_tagged(v164)
+  v165 = const "-9223372036854775808"
+  v166 = call.runtime str_lit(v165)
+  v167 = call.runtime str_to_i_tagged(v166)
+  call.runtime puts_int_tagged(v167)
+  v168 = const "9223372036854775808"
+  v169 = call.runtime str_lit(v168)
+  v170 = call.runtime str_to_i_tagged(v169)
+  call.runtime puts_int_tagged(v170)
+  v171 = const "-9223372036854775809"
+  v172 = call.runtime str_lit(v171)
+  v173 = call.runtime str_to_i_tagged(v172)
+  call.runtime puts_int_tagged(v173)
+  v174 = const ""
+  v175 = call.runtime str_lit(v174)
+  v176 = call.runtime str_to_i_tagged(v175)
+  call.runtime puts_int_tagged(v176)
+  v177 = const "_1"
+  v178 = call.runtime str_lit(v177)
+  v179 = call.runtime str_to_i_tagged(v178)
+  call.runtime puts_int_tagged(v179)
+  v180 = const "1_000"
+  v181 = call.runtime str_lit(v180)
+  v182 = call.runtime str_to_i_tagged(v181)
+  call.runtime puts_int_tagged(v182)
+  v183 = const "-0"
+  v184 = call.runtime str_lit(v183)
+  v185 = call.runtime str_to_i_tagged(v184)
+  call.runtime puts_int_tagged(v185)
   ret
 s0: tests/programs/bignum_parse.rb:1 <main>
 s1: tests/programs/bignum_parse.rb:2 <main>

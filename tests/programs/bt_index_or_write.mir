@@ -14,65 +14,62 @@ b0:
   v9 = retag v8 fixnum
   v10 = const -5
   v11 = array.len v5
-  v12 = const 0
-  v13 = icmp.slt v10, v12
-  jump b1
-b1:
-  v14 = iadd.nsw v10, v11
-  jump b3(v14)
+  v12 = icmp.ult v10, v11
+  br v12, b1(v10), b2
+b1(v13: I64):
+  v18 = array.get v5, v13
+  jump b4(v18)
 b2:
-  jump b3(v10)
-b3(v15: I64):
-  v16 = icmp.ult v15, v11
-  br v16, b4, b5
-b4:
-  v17 = array.get v5, v15
-  jump b6(v17)
+  v14 = const 0
+  v15 = isub.wrap v14, v11
+  v16 = isub.wrap v10, v15
+  v17 = icmp.ult v16, v11
+  br v17, b1(v16), b3
+b3:
+  v19 = const nil
+  jump b4(v19)
+b4(v20: Tagged):
+  v21 = truthy v20
+  br v21, b5, b6
 b5:
-  v18 = const nil
-  jump b6(v18)
-b6(v19: Tagged):
-  v20 = truthy v19
-  br v20, b7, b8
+  jump b16(v20)
+b6:
+  v22 = const 15
+  v23 = retag v22 fixnum
+  v24 = array.len v5
+  v25 = icmp.ult v10, v24
+  br v25, b7, b8
 b7:
-  jump b18(v19)
+  array.set v5, v10, v23
+  jump b15
 b8:
-  v21 = const 15
-  v22 = retag v21 fixnum
-  v23 = array.len v5
-  v24 = icmp.ult v10, v23
-  br v24, b9, b10
+  v26 = icmp.eq v10, v24
+  jump b10
 b9:
-  array.set v5, v10, v22
-  jump b17
+  array.push v5, v23
+  jump b14
 b10:
-  v25 = icmp.eq v10, v23
-  jump b12
+  v27 = const 0
+  v28 = icmp.slt v10, v27
+  jump b11
 b11:
-  array.push v5, v22
-  jump b16
+  v29 = iadd.nsw v10, v24
+  v30 = icmp.ult v29, v24
+  br v30, b13, b12
 b12:
-  v26 = const 0
-  v27 = icmp.slt v10, v26
-  jump b13
+  v31 = const 1
+  v32 = const s0
+  v33 = call.runtime array_slot(v5, v10, v31, v32)
+  slot.set v33, v23
+  jump b14
 b13:
-  v28 = iadd.nsw v10, v23
-  v29 = icmp.ult v28, v23
-  br v29, b15, b14
+  array.set v5, v29, v23
+  jump b14
 b14:
-  v30 = const 1
-  v31 = const s0
-  v32 = call.runtime array_slot(v5, v10, v30, v31)
-  slot.set v32, v22
-  jump b16
+  jump b15
 b15:
-  array.set v5, v28, v22
-  jump b16
-b16:
-  jump b17
-b17:
-  jump b18(v22)
-b18(v33: Tagged):
+  jump b16(v23)
+b16(v34: Tagged):
   ret
 s0: tests/programs/bt_index_or_write.rb:3 <main>
 }

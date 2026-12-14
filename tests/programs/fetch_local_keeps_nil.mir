@@ -122,116 +122,113 @@ b2:
   jump b3(v12)
 b3(v7: I64):
   v13 = array.len v0
-  v14 = const 0
-  v15 = icmp.slt v7, v14
-  br v15, b4, b5
-b4:
-  v16 = iadd.nsw v7, v13
-  jump b6(v16)
+  v14 = icmp.ult v7, v13
+  br v14, b4(v7), b5
+b4(v15: I64):
+  v20 = array.get v0, v15
+  v21 = is.hole v20
+  br v21, b7, b8
 b5:
-  jump b6(v7)
-b6(v17: I64):
-  v18 = icmp.ult v17, v13
-  br v18, b7, b8
+  v16 = const 0
+  v17 = isub.wrap v16, v13
+  v18 = isub.wrap v7, v17
+  v19 = icmp.ult v18, v13
+  br v19, b4(v18), b6
+b6:
+  v23 = const nil
+  jump b9(v23)
 b7:
-  v19 = array.get v0, v17
-  v20 = is.hole v19
-  br v20, b9, b10
-b8:
   v22 = const nil
-  jump b11(v22)
-b9:
-  v21 = const nil
-  jump b11(v21)
+  jump b9(v22)
+b8:
+  jump b9(v20)
+b9(v24: Tagged):
+  v25 = array.len v0
+  v26 = box.int v25 fixnum
+  v27 = const 1
+  v28 = retag v1
+  v29 = iand v28, v27
+  v30 = retag v26
+  v31 = iand v30, v29
+  v32 = const 0
+  v33 = icmp.ne v31, v32
+  br v33, b10, b11
 b10:
-  jump b11(v19)
-b11(v23: Tagged):
-  v24 = array.len v0
-  v25 = box.int v24 fixnum
-  v26 = const 1
-  v27 = retag v1
-  v28 = iand v27, v26
-  v29 = retag v25
-  v30 = iand v29, v28
-  v31 = const 0
-  v32 = icmp.ne v30, v31
-  br v32, b12, b13
+  v35 = unbox.int v1
+  v36 = icmp.sge v35, v25
+  jump b22
+b11:
+  v37 = call.runtime int_cmp(v1, v26)
+  v38 = const 0
+  v39 = icmp.sge v37, v38
+  jump b23
 b12:
-  v34 = unbox.int v1
-  v35 = icmp.sge v34, v24
-  jump b24
+  unreachable
 b13:
-  v36 = call.runtime int_cmp(v1, v25)
-  v37 = const 0
-  v38 = icmp.sge v36, v37
-  jump b25
+  unreachable
 b14:
   unreachable
 b15:
   unreachable
 b16:
-  unreachable
+  v42 = isnil v24
+  br v42, b17, b18
 b17:
+  v43 = const 11
+  v44 = const "undefined method '+' for nil"
+  v45 = const s1
+  call.runtime raise_kind(v43, v44, v45)
   unreachable
 b18:
-  v41 = isnil v23
-  br v41, b19, b20
+  v46 = const 3
+  v47 = retag v46 fixnum
+  v48 = const 1
+  v49 = retag v24
+  v50 = iand v49, v48
+  v51 = retag v47
+  v52 = iand v51, v50
+  v53 = const 0
+  v54 = icmp.ne v52, v53
+  br v54, b19, b20
 b19:
-  v42 = const 11
-  v43 = const "undefined method '+' for nil"
-  v44 = const s1
-  call.runtime raise_kind(v42, v43, v44)
-  unreachable
+  v57 = retag v24
+  v58 = retag v47
+  v59 = const 1
+  v60 = ixor v58, v59
+  v61 = iadd.ovf v57, v60 else b20
+  v62 = retag v61
+  v63 = const true
+  jump b24
 b20:
-  v45 = const 3
-  v46 = retag v45 fixnum
-  v47 = const 1
-  v48 = retag v23
-  v49 = iand v48, v47
-  v50 = retag v46
-  v51 = iand v50, v49
-  v52 = const 0
-  v53 = icmp.ne v51, v52
-  br v53, b21, b22
+  v64 = call.runtime int_add(v24, v47)
+  v65 = const 1
+  v66 = retag v64
+  v67 = iand v66, v65
+  v68 = const 0
+  v69 = icmp.ne v67, v68
+  jump b25
 b21:
-  v56 = retag v23
-  v57 = retag v46
-  v58 = const 1
-  v59 = ixor v57, v58
-  v60 = iadd.ovf v56, v59 else b22
-  v61 = retag v60
-  v62 = const true
-  jump b26
-b22:
-  v63 = call.runtime int_add(v23, v46)
-  v64 = const 1
-  v65 = retag v63
-  v66 = iand v65, v64
-  v67 = const 0
-  v68 = icmp.ne v66, v67
-  jump b27
-b23:
   unreachable
+b22:
+  br v36, b26, b28
+b23:
+  br v39, b27, b29
 b24:
-  br v35, b28, b30
+  ret v62
 b25:
-  br v38, b29, b31
+  ret v64
 b26:
-  ret v61
+  v70 = const 1
+  v71 = retag v70
+  ret v71
 b27:
-  ret v63
+  v72 = const 1
+  v73 = retag v72
+  ret v73
 b28:
-  v69 = const 1
-  v70 = retag v69
-  ret v70
+  jump b16
 b29:
-  v71 = const 1
-  v72 = retag v71
-  ret v72
-b30:
-  jump b18
-b31:
-  jump b18
+  jump b16
 s0: tests/programs/fetch_local_keeps_nil.rb:2 Array#[] < tests/programs/fetch_local_keeps_nil.rb:2 Object#guard
 s1: tests/programs/fetch_local_keeps_nil.rb:4 Integer#+ < tests/programs/fetch_local_keeps_nil.rb:4 Object#guard
 }
@@ -254,33 +251,30 @@ b2:
   jump b3(v12)
 b3(v7: I64):
   v13 = array.len v0
-  v14 = const 0
-  v15 = icmp.slt v7, v14
-  br v15, b4, b5
-b4:
-  v16 = iadd.nsw v7, v13
-  jump b6(v16)
+  v14 = icmp.ult v7, v13
+  br v14, b4(v7), b5
+b4(v15: I64):
+  v20 = array.get v0, v15
+  v21 = is.hole v20
+  br v21, b7, b8
 b5:
-  jump b6(v7)
-b6(v17: I64):
-  v18 = icmp.ult v17, v13
-  br v18, b7, b8
+  v16 = const 0
+  v17 = isub.wrap v16, v13
+  v18 = isub.wrap v7, v17
+  v19 = icmp.ult v18, v13
+  br v19, b4(v18), b6
+b6:
+  v23 = const nil
+  jump b9(v23)
 b7:
-  v19 = array.get v0, v17
-  v20 = is.hole v19
-  br v20, b9, b10
-b8:
   v22 = const nil
-  jump b11(v22)
-b9:
-  v21 = const nil
-  jump b11(v21)
+  jump b9(v22)
+b8:
+  jump b9(v20)
+b9(v24: Tagged):
+  ret v24
 b10:
-  jump b11(v19)
-b11(v23: Tagged):
-  ret v23
-b12:
-  v24 = const nil
+  v25 = const nil
   unreachable
 s0: tests/programs/fetch_local_keeps_nil.rb:8 Array#[] < tests/programs/fetch_local_keeps_nil.rb:8 Object#get
 }
@@ -306,31 +300,28 @@ b2:
   jump b3(v15)
 b3(v10: I64):
   v16 = array.len v0
-  v17 = const 0
-  v18 = icmp.slt v10, v17
-  br v18, b4, b5
-b4:
-  v19 = iadd.nsw v10, v16
-  jump b6(v19)
+  v17 = icmp.ult v10, v16
+  br v17, b4(v10), b5
+b4(v18: I64):
+  v23 = array.get v0, v18
+  v24 = is.hole v23
+  br v24, b7, b8
 b5:
-  jump b6(v10)
-b6(v20: I64):
-  v21 = icmp.ult v20, v16
-  br v21, b7, b8
+  v19 = const 0
+  v20 = isub.wrap v19, v16
+  v21 = isub.wrap v10, v20
+  v22 = icmp.ult v21, v16
+  br v22, b4(v21), b6
+b6:
+  v26 = const nil
+  jump b9(v26)
 b7:
-  v22 = array.get v0, v20
-  v23 = is.hole v22
-  br v23, b9, b10
-b8:
   v25 = const nil
-  jump b11(v25)
-b9:
-  v24 = const nil
-  jump b11(v24)
-b10:
-  jump b11(v22)
-b11(v26: Tagged):
-  array.push v4, v26
+  jump b9(v25)
+b8:
+  jump b9(v23)
+b9(v27: Tagged):
+  array.push v4, v27
   ret v4
 s0: tests/programs/fetch_local_keeps_nil.rb:14 Array#[] < tests/programs/fetch_local_keeps_nil.rb:14 Object#push
 }
@@ -353,34 +344,31 @@ b2:
   jump b3(v12)
 b3(v7: I64):
   v13 = array.len v0
-  v14 = const 0
-  v15 = icmp.slt v7, v14
-  br v15, b4, b5
-b4:
-  v16 = iadd.nsw v7, v13
-  jump b6(v16)
+  v14 = icmp.ult v7, v13
+  br v14, b4(v7), b5
+b4(v15: I64):
+  v20 = array.get v0, v15
+  v21 = is.hole v20
+  br v21, b7, b8
 b5:
-  jump b6(v7)
-b6(v17: I64):
-  v18 = icmp.ult v17, v13
-  br v18, b7, b8
+  v16 = const 0
+  v17 = isub.wrap v16, v13
+  v18 = isub.wrap v7, v17
+  v19 = icmp.ult v18, v13
+  br v19, b4(v18), b6
+b6:
+  v23 = const nil
+  jump b9(v23)
 b7:
-  v19 = array.get v0, v17
-  v20 = is.hole v19
-  br v20, b9, b10
-b8:
   v22 = const nil
-  jump b11(v22)
-b9:
-  v21 = const nil
-  jump b11(v21)
-b10:
-  jump b11(v19)
-b11(v23: Tagged):
-  v24 = const "%s"
-  v26 = const s1
-  v27 = call.runtime str_format(v24, v23, v26)
-  ret v27
+  jump b9(v22)
+b8:
+  jump b9(v20)
+b9(v24: Tagged):
+  v25 = const "%s"
+  v27 = const s1
+  v28 = call.runtime str_format(v25, v24, v27)
+  ret v28
 s0: tests/programs/fetch_local_keeps_nil.rb:20 Array#[] < tests/programs/fetch_local_keeps_nil.rb:20 Object#fmt
 s1: tests/programs/fetch_local_keeps_nil.rb:21 String#% < tests/programs/fetch_local_keeps_nil.rb:21 Object#fmt
 }
@@ -403,65 +391,62 @@ b2:
   jump b3(v12)
 b3(v7: I64):
   v13 = array.len v0
-  v14 = const 0
-  v15 = icmp.slt v7, v14
-  br v15, b4, b5
-b4:
-  v16 = iadd.nsw v7, v13
-  jump b6(v16)
+  v14 = icmp.ult v7, v13
+  br v14, b4(v7), b5
+b4(v15: I64):
+  v20 = array.get v0, v15
+  v21 = is.hole v20
+  br v21, b7, b8
 b5:
-  jump b6(v7)
-b6(v17: I64):
-  v18 = icmp.ult v17, v13
-  br v18, b7, b8
+  v16 = const 0
+  v17 = isub.wrap v16, v13
+  v18 = isub.wrap v7, v17
+  v19 = icmp.ult v18, v13
+  br v19, b4(v18), b6
+b6:
+  v23 = const nil
+  jump b9(v23)
 b7:
-  v19 = array.get v0, v17
-  v20 = is.hole v19
-  br v20, b9, b10
-b8:
   v22 = const nil
-  jump b11(v22)
-b9:
-  v21 = const nil
-  jump b11(v21)
+  jump b9(v22)
+b8:
+  jump b9(v20)
+b9(v24: Tagged):
+  v25 = isnil v24
+  br v25, b10, b11
 b10:
-  jump b11(v19)
-b11(v23: Tagged):
-  v24 = isnil v23
-  br v24, b12, b13
+  v26 = const 11
+  v27 = const "undefined method '>=' for nil"
+  v28 = const s1
+  call.runtime raise_kind(v26, v27, v28)
+  unreachable
+b11:
+  v29 = const 9
+  v30 = retag v29 fixnum
+  v31 = const 1
+  v32 = retag v24
+  v33 = iand v32, v31
+  v34 = retag v30
+  v35 = iand v34, v33
+  v36 = const 0
+  v37 = icmp.ne v35, v36
+  br v37, b12, b13
 b12:
-  v25 = const 11
-  v26 = const "undefined method '>=' for nil"
-  v27 = const s1
-  call.runtime raise_kind(v25, v26, v27)
-  unreachable
+  v39 = retag v24
+  v40 = retag v30
+  v41 = icmp.sge v39, v40
+  jump b15
 b13:
-  v28 = const 9
-  v29 = retag v28 fixnum
-  v30 = const 1
-  v31 = retag v23
-  v32 = iand v31, v30
-  v33 = retag v29
-  v34 = iand v33, v32
-  v35 = const 0
-  v36 = icmp.ne v34, v35
-  br v36, b14, b15
+  v42 = call.runtime int_cmp(v24, v30)
+  v43 = const 0
+  v44 = icmp.sge v42, v43
+  jump b16
 b14:
-  v38 = retag v23
-  v39 = retag v29
-  v40 = icmp.sge v38, v39
-  jump b17
-b15:
-  v41 = call.runtime int_cmp(v23, v29)
-  v42 = const 0
-  v43 = icmp.sge v41, v42
-  jump b18
-b16:
   unreachable
-b17:
-  ret v40
-b18:
-  ret v43
+b15:
+  ret v41
+b16:
+  ret v44
 s0: tests/programs/fetch_local_keeps_nil.rb:25 Array#[] < tests/programs/fetch_local_keeps_nil.rb:25 Object#cmp
 s1: tests/programs/fetch_local_keeps_nil.rb:26 Integer#>= < tests/programs/fetch_local_keeps_nil.rb:26 Object#cmp
 }

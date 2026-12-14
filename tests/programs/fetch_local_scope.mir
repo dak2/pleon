@@ -27,32 +27,29 @@ b0:
   v18 = retag v17 fixnum
   v19 = const 5
   v20 = array.len v16
-  v21 = const 0
-  v22 = icmp.slt v19, v21
-  jump b2
-b1:
-  v23 = iadd.nsw v19, v20
-  jump b3(v23)
+  v21 = icmp.ult v19, v20
+  br v21, b1(v19), b2
+b1(v22: I64):
+  v27 = array.get v16, v22 fixnum present
+  v28 = is.hole v27
+  jump b5
 b2:
-  jump b3(v19)
-b3(v24: I64):
-  v25 = icmp.ult v24, v20
-  br v25, b4, b5
+  v23 = const 0
+  v24 = isub.wrap v23, v20
+  v25 = isub.wrap v19, v24
+  v26 = icmp.ult v25, v20
+  br v26, b1(v25), b3
+b3:
+  v30 = const nil
+  jump b6(v30)
 b4:
-  v26 = array.get v16, v24 fixnum present
-  v27 = is.hole v26
-  jump b7
-b5:
   v29 = const nil
-  jump b8(v29)
-b6:
-  v28 = const nil
-  jump b8(v28)
-b7:
-  jump b8(v26)
-b8(v30: Tagged):
-  v31 = call.runtime inspect_tagged(v30)
-  call.runtime puts_str(v31)
+  jump b6(v29)
+b5:
+  jump b6(v27)
+b6(v31: Tagged):
+  v32 = call.runtime inspect_tagged(v31)
+  call.runtime puts_str(v32)
   ret
 s0: tests/programs/fetch_local_scope.rb:6 <main>
 }
