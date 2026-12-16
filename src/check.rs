@@ -246,6 +246,8 @@ impl MethodId {
     pub const STRING_TO_SYM: MethodId = MethodId(205);
     pub const TUPLE_SET: MethodId = MethodId(206);
     pub const OBJECT_ID: MethodId = MethodId(207);
+    pub const RECORD_GET: MethodId = MethodId(208);
+    pub const RECORD_SET: MethodId = MethodId(209);
 
     const FIRST_DEF: u32 = 1 << 16;
     const FIRST_EXTERN: u32 = 1 << 28;
@@ -1078,6 +1080,8 @@ pub enum LambdaOwner {
     Instance(u32),
 }
 
+pub type RecordNew = (NewInfo, Box<[(u32, Ty)]>);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewInfo {
     pub class_id: u32,
@@ -1295,6 +1299,9 @@ pub struct TypeTable {
     pub union_iters: FxHashSet<NodeId>,
     // Not the tuple itself: a prelude call gets an Array of its elements.
     pub tuple_arrays: FxHashMap<NodeId, Ty>,
+    // Not a Hash: a record literal allocates one object with a slot per key.
+    pub hash_records: FxHashMap<NodeId, RecordNew>,
+    pub record_fields: FxHashMap<NodeId, u32>,
     pub when_guards: FxHashMap<NodeId, (Ty, Ty)>,
     pub literal_consts: FxHashMap<NodeId, Literal>,
     pub global_consts: FxHashSet<NodeId>,
@@ -2541,6 +2548,8 @@ pub fn promote_kind(method: MethodId, overload: u32) -> Option<Promote> {
         | M::SYMBOL_NE
         | M::STRING_TO_SYM
         | M::TUPLE_SET
+        | M::RECORD_GET
+        | M::RECORD_SET
         | M::VALUE_NOT
         | M::VALUE_TO_I
         | M::HASH_EACH
@@ -6559,7 +6568,7 @@ impl<'a, 'u> Checker<'a, 'u> {
                 }
                 let slot = ts[at as usize].clone();
                 let got = match arg_tys.get(1).cloned().flatten() {
-                    Some(got) => got,
+                    Some(got) => self.refit(value, got, &slot)?,
                     None => self.expr_want(value, &slot)?,
                 };
                 let got = self.nil_value(value, got, &slot, &None);
@@ -7603,6 +7612,10 @@ impl<'a, 'u> Checker<'a, 'u> {
             )
         } else if let Some((method, ret)) = self.core_exit(&site) {
             (method, 0, self.sigs.get(None, &ret))
+        } else if let (Some(Ty::Instance(c, _)), "[]" | "[]=") = (&site.receiver, name)
+            && self.env.class(*c).hash_record
+        {
+            return self.record_call(node, *c, name, args, &arg_tys);
         } else if let Some((c, decl)) = self.user_site(&site)? {
             let method = self.user_method(node, c, name, decl, used)?;
             let generic = !decl.type_params.is_empty();
@@ -8298,6 +8311,22 @@ impl<'a, 'u> Checker<'a, 'u> {
             if !CORE_CLASSES.contains(&class) {
                 return Err(format!("`is_a?({class})` is not supported"));
             }
+            // Not `member`: a record is a Hash in Ruby, stored as its own class.
+            let record = |m: &&Ty| matches!(m, Ty::Instance(c, _) if env.class(*c).hash_record);
+            if class == "Hash" && receiver.members().iter().any(|m| record(&m)) {
+                let mut hashes = receiver.members().iter().filter(|m| record(m) || member(m));
+                let (Some(m @ Ty::Instance(c, _)), None) = (hashes.next(), hashes.next()) else {
+                    return Err(
+                        "`is_a?(Hash)` on more than one Hash type is not supported yet".into(),
+                    );
+                };
+                let decl = env.class(*c);
+                return Ok(Some(IsA {
+                    ty: m.clone(),
+                    always: m == receiver,
+                    class: Some((decl.runtime_id, decl.subtree_end, true)),
+                }));
+            }
             (receiver.members().iter().find(|m| member(m))).map(|m| IsA {
                 ty: m.clone(),
                 always: m == receiver,
@@ -8563,11 +8592,13 @@ impl<'a, 'u> Checker<'a, 'u> {
     fn hides_user_inspect(&self, ty: &Ty, allow_instance: bool) -> bool {
         if allow_instance && let Ty::Instance(c, _) = ty {
             return self.env.class(*c).record.is_some()
+                || self.env.class(*c).hash_record
                 || (self.is_exception(*c) && self.user_decl(Some(ty), "inspect").is_none());
         }
         ty.members().iter().any(|m| match m {
             Ty::Instance(c, _) => {
                 self.env.class(*c).record.is_some()
+                    || self.env.class(*c).hash_record
                     || self.is_exception(*c)
                     || self.user_decl(Some(m), "inspect").is_some()
             }
@@ -10396,21 +10427,209 @@ impl<'a, 'u> Checker<'a, 'u> {
         }
     }
 
+    fn mixed_hash_values(&mut self, values: &[(Node<'_>, Ty)]) -> Option<Ty> {
+        let first = &values[0].1;
+        let (e, t) = (values.iter())
+            .find(|(_, t)| t != first)
+            .expect("values of two types");
+        let msg = format!(
+            "hash values must share one type: {} and {}",
+            self.env.ruby_name(first),
+            self.env.ruby_name(t)
+        );
+        self.error(e, msg)
+    }
+
+    // Not any key order: the slots follow the declared order, which a Hash's
+    // insertion order must match.
+    fn record_literal(
+        &mut self,
+        node: &Node<'_>,
+        hash: &ruby_prism::HashNode<'_>,
+        c: ClassId,
+    ) -> Option<Ty> {
+        let env = self.env;
+        let ivars = &env.class(c).ivars;
+        let ty = Ty::Instance(c, Box::new([]));
+        let elements: SmallVec<[Node<'_>; 4]> = hash.elements().iter().collect();
+        let mut ok = elements.len() == ivars.len();
+        for (e, ivar) in elements.iter().zip(ivars) {
+            let assoc = e.as_assoc_node().expect("validated hash element");
+            let key = assoc.key();
+            let named = key
+                .as_symbol_node()
+                .is_some_and(|s| ivar.name[1..] == *s.unescaped());
+            if !named {
+                ok = false;
+                break;
+            }
+            let v = front::assoc_value(&assoc);
+            match self.expr_want(&v, &ivar.ty) {
+                Some(t) if t == ivar.ty => {}
+                Some(t) => {
+                    let msg = format!(
+                        "type mismatch: `{}` must be {}, got {}",
+                        String::from_utf8_lossy(&ivar.name[1..]),
+                        env.ruby_name(&ivar.ty),
+                        env.ruby_name(&t)
+                    );
+                    self.error::<()>(&v, msg);
+                    return None;
+                }
+                None => return None,
+            }
+        }
+        if !ok {
+            let msg = format!(
+                "type mismatch: expected {}, got a Hash with other keys; write the keys in the declared order",
+                env.ruby_name(&ty)
+            );
+            return self.error(node, msg);
+        }
+        self.record_new(node, c);
+        Some(ty)
+    }
+
+    fn record_new(&mut self, node: &Node<'_>, c: ClassId) {
+        let decl = self.env.class(c);
+        let info = NewInfo {
+            class_id: decl.runtime_id,
+            size: decl.size,
+            pointers: decl.pointers.clone(),
+            holes: std::sync::Arc::from([]),
+            class: c,
+            init: None,
+            core_init: None,
+        };
+        let offsets = (decl.ivars.iter())
+            .map(|i| (i.offset.expect("a record field has a slot"), i.ty.clone()))
+            .collect();
+        (self.checked.table.hash_records).insert(NodeId::of(node), (info, offsets));
+    }
+
+    // Not a Hash lookup: the key is a literal, so it names a field statically.
+    fn record_call(
+        &mut self,
+        node: &Node<'_>,
+        c: ClassId,
+        name: &str,
+        args: &[Node<'_>],
+        arg_tys: &[Option<Ty>],
+    ) -> Option<Ty> {
+        let env = self.env;
+        let record = Ty::Instance(c, Box::new([]));
+        let Some(key) = args.first() else {
+            return self.error(node, format!("`{name}` takes a key"));
+        };
+        let field = key
+            .as_symbol_node()
+            .and_then(|s| (env.class(c).ivars.iter()).find(|i| i.name[1..] == *s.unescaped()));
+        let Some(field) = field else {
+            let msg = format!(
+                "a key of {} must be one of its Symbol literals",
+                env.ruby_name(&record)
+            );
+            return self.error(key, msg);
+        };
+        let offset = field.offset.expect("a record field has a slot");
+        let slot = field.ty.clone();
+        let (method, ret) = match (name, args) {
+            ("[]", [_]) => (MethodId::RECORD_GET, slot.clone()),
+            ("[]=", [_, value]) => {
+                let got = match arg_tys.get(1).cloned().flatten() {
+                    Some(got) => self.refit(value, got, &slot)?,
+                    None => self.expr_want(value, &slot)?,
+                };
+                let got = self.nil_value(value, got, &slot, &None);
+                if !env.fits(&got, &slot) {
+                    let msg = format!(
+                        "type mismatch: `{}` of {} holds {}, got {}",
+                        String::from_utf8_lossy(&field.name[1..]),
+                        env.ruby_name(&record),
+                        env.ruby_name(&slot),
+                        env.ruby_name(&got)
+                    );
+                    return self.error(value, msg);
+                }
+                if got != slot {
+                    self.coerce(value, slot.clone());
+                }
+                (MethodId::RECORD_SET, slot.clone())
+            }
+            _ => {
+                let msg = format!("undefined method `{name}` for {}", env.ruby_name(&record));
+                return self.error(node, msg);
+            }
+        };
+        self.checked
+            .table
+            .record_fields
+            .insert(NodeId::of(node), offset);
+        let params = match method {
+            MethodId::RECORD_SET => vec![Ty::Symbol, slot],
+            _ => vec![Ty::Symbol],
+        };
+        let sig = Arc::new(FnSig {
+            params,
+            ret: ret.clone(),
+        });
+        let resolution = Resolution {
+            method,
+            overload: 0,
+            sig,
+            arms: None,
+        };
+        self.resolve(node, resolution);
+        Some(ret)
+    }
+
+    // Not any union with a record: one that also takes a Hash keeps the
+    // literal a Hash.
+    fn record_want(&self, want: &Ty) -> Option<ClassId> {
+        let is_record = |t: &Ty| match t {
+            &Ty::Instance(c, _) if self.env.class(c).hash_record => Some(c),
+            _ => None,
+        };
+        let Ty::Union(members) = want else {
+            return is_record(want);
+        };
+        if members.iter().any(|m| matches!(m, Ty::Hash(_))) {
+            return None;
+        }
+        let mut records = members.iter().filter_map(is_record);
+        match (records.next(), records.next()) {
+            (Some(c), None) => Some(c),
+            _ => None,
+        }
+    }
+
     fn hash(
         &mut self,
         node: &Node<'_>,
         hash: &ruby_prism::HashNode<'_>,
         want: Option<&Ty>,
     ) -> Option<Ty> {
+        if let Some(c) = want.and_then(|w| self.record_want(w)) {
+            return self.record_literal(node, hash, c);
+        }
         let (want_key, want_value) = match want {
             Some(Ty::Hash(kv)) => (Some(&kv.0), Some(&kv.1)),
             _ => (None, None),
         };
         let (mut key, mut value) = (None, None);
         let mut ok = true;
+        // Not an error yet when values differ: with Symbol literal keys they
+        // may be a record the signatures declare.
+        let mut names: Option<Vec<Rc<str>>> = want_value.is_none().then(Vec::new);
+        let mut values: Vec<(Node<'_>, Ty)> = Vec::new();
+        let mut mixed = false;
         for e in &hash.elements() {
             let assoc = e.as_assoc_node().expect("validated hash element");
             let (k, v) = (assoc.key(), front::assoc_value(&assoc));
+            match (&mut names, k.as_symbol_node()) {
+                (Some(n), Some(sym)) => n.push(String::from_utf8_lossy(sym.unescaped()).into()),
+                _ => names = None,
+            }
             // Not typed as a node: the key of `{x:}` shares its location with
             // the value, which is the one that gets a type.
             if assoc.value().as_implicit_node().is_some() {
@@ -10420,10 +10639,44 @@ impl<'a, 'u> Checker<'a, 'u> {
             } else {
                 ok &= self.sibling(&k, &mut key, want_key, "hash keys");
             }
-            ok &= self.sibling(&v, &mut value, want_value, "hash values");
+            if names.is_none() || !ok {
+                if mixed {
+                    return self.mixed_hash_values(&values);
+                }
+                ok &= self.sibling(&v, &mut value, want_value, "hash values");
+                continue;
+            }
+            let ty = match want_value.or(value.as_ref()) {
+                Some(w) => self.expr_want(&v, w),
+                None => self.expr(&v, true),
+            };
+            let Some(ty) = ty else {
+                ok = false;
+                continue;
+            };
+            match &value {
+                None => value = Some(ty.clone()),
+                Some(first) if *first == ty => {}
+                Some(_) => mixed = true,
+            }
+            values.push((v, ty));
         }
         if !ok {
             return None;
+        }
+        if mixed {
+            let names = names.expect("mixed values are kept only with Symbol keys");
+            let fields: Vec<(Rc<str>, Ty)> = names
+                .into_iter()
+                .zip(values.iter().map(|(_, t)| t.clone()))
+                .collect();
+            return match self.env.record_class(&fields) {
+                Some(c) => {
+                    self.record_new(node, c);
+                    Some(Ty::Instance(c, Box::new([])))
+                }
+                _ => self.mixed_hash_values(&values),
+            };
         }
         match (key, value) {
             (Some(k), Some(v)) => match Ty::hash(k, v) {
@@ -10522,6 +10775,7 @@ impl<'a, 'u> Checker<'a, 'u> {
         let lone = |t: &Ty| {
             matches!(t, Ty::Array(_))
                 || !matches!(t, Ty::Range(_) | Ty::Tuple(_) | Ty::Hash(_) | Ty::Nil)
+                    && !matches!(t, Ty::Instance(c, _) if self.env.class(*c).hash_record)
                     && self.env.fits(t, elem)
         };
         (arrays.next().is_none() && m.iter().all(lone)).then(|| elem.clone())

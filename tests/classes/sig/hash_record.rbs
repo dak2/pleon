@@ -1,0 +1,25 @@
+class RecordSprites
+  @cache: Array[{ y: Integer, x: Integer, flags: Integer }]
+
+  def initialize: () -> void
+  def put: (Integer i, Integer y, Integer x, Integer flags) -> Integer
+  def sorted_xs: () -> Array[Integer]
+  def flag_bits: () -> Integer
+end
+
+class Object
+  private
+
+  def record_label: ({ title: String, price: Integer, rate: Float } item, Integer i) -> String
+  def record_point: ({ px: Integer, py: Integer }? pt) -> Integer
+  def record_kind: ({ px: Integer, py: Integer }? pt) -> String
+  def record_total: (Array[{ title: String, price: Integer, rate: Float }] items) -> Integer
+end
+
+class RecordTicket
+  @t: { id: Integer, status: :open | :closed }
+
+  def initialize: () -> void
+  def close: () -> Symbol
+  def hash_p: () -> bool
+end

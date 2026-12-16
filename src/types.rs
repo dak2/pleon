@@ -253,6 +253,8 @@ pub struct ClassDecl {
     pub meta: Option<ClassId>,
     pub singleton_of: Option<ClassId>,
     pub record: Option<front::Record>,
+    // Not a Hash at run time: a record `{k: T}` is an object with an ivar per key.
+    pub hash_record: bool,
 }
 
 impl ClassDecl {
@@ -277,6 +279,7 @@ impl ClassDecl {
             meta: None,
             singleton_of: None,
             record: None,
+            hash_record: false,
         }
     }
 
@@ -306,11 +309,14 @@ pub struct Vtable {
     pub method: Rc<str>,
 }
 
+pub type RecordField = (Rc<str>, Ty);
+
 #[derive(Debug, Default)]
 pub struct Env {
     pub object_methods: FxHashMap<String, MethodDecl>,
     pub classes: Vec<ClassDecl>,
     pub class_index: FxHashMap<String, ClassId>,
+    records: FxHashMap<Box<[RecordField]>, ClassId>,
     pub preorder: Vec<ClassId>,
     pub core_complex: bool,
     pub vtables: Vec<Vtable>,
@@ -348,6 +354,10 @@ impl Env {
 
     pub fn class(&self, id: ClassId) -> &ClassDecl {
         &self.classes[id.0 as usize]
+    }
+
+    pub fn record_class(&self, fields: &[(Rc<str>, Ty)]) -> Option<ClassId> {
+        self.records.get(fields).copied()
     }
 
     pub fn class_named(&self, name: &str) -> Option<ClassId> {
@@ -432,7 +442,8 @@ impl Env {
             let Ty::Instance(c, _) = t else {
                 return None;
             };
-            if self.class(*c).module {
+            // Not a record: Ruby says Hash, which its class can't stand for.
+            if self.class(*c).module || self.class(*c).hash_record {
                 return None;
             }
             common = Some(match common {
@@ -757,7 +768,7 @@ fn load_aliases(
         let before = pending.len();
         let mut failed = Vec::new();
         for (name, path, src, a) in pending {
-            match resolve(env, &[], &[], &a.type_()) {
+            match resolve_mut(env, &[], &[], &a.type_()) {
                 Ok(ty) => {
                     env.aliases.insert(Rc::from(name.as_str()), ty);
                 }
@@ -1843,7 +1854,7 @@ impl SigLoader<'_> {
     }
 
     fn ty(&mut self, node: &RbsNode<'_>) -> Option<Ty> {
-        resolve(self.env, &self.vars, &self.ns, node)
+        resolve_mut(self.env, &self.vars, &self.ns, node)
             .map_err(|e| {
                 if !matches!(e.kind, ErrorKind::NamesFailedAlias) {
                     self.error(e.at, e.msg);
@@ -1889,8 +1900,86 @@ pub fn annotation(
     resolve(env, vars, ns, &alias.type_()).map_err(|e| e.msg)
 }
 
+// Not `&mut Env` alone: an annotation is resolved while checking, where only
+// record types the signatures declared exist.
+trait Records {
+    fn env(&self) -> &Env;
+    fn record(&mut self, fields: Vec<(Rc<str>, Ty)>) -> Option<ClassId>;
+}
+
+pub fn record_name(env: &Env, fields: &[(Rc<str>, Ty)]) -> String {
+    let plain = |k: &str| {
+        let mut cs = k.chars();
+        cs.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && cs.all(|c| c.is_alphanumeric() || c == '_')
+    };
+    let fields: Vec<String> = (fields.iter())
+        .map(|(k, t)| match plain(k) {
+            true => format!("{k}: {}", env.ruby_name(t)),
+            false => format!("{k:?}: {}", env.ruby_name(t)),
+        })
+        .collect();
+    format!("{{{}}}", fields.join(", "))
+}
+
+impl Records for &Env {
+    fn env(&self) -> &Env {
+        self
+    }
+
+    fn record(&mut self, fields: Vec<(Rc<str>, Ty)>) -> Option<ClassId> {
+        self.record_class(&fields)
+    }
+}
+
+impl Records for &mut Env {
+    fn env(&self) -> &Env {
+        self
+    }
+
+    fn record(&mut self, fields: Vec<(Rc<str>, Ty)>) -> Option<ClassId> {
+        if let Some(c) = self.record_class(&fields) {
+            return Some(c);
+        }
+        let name = record_name(self, &fields);
+        let mut class = ClassDecl::new(&name, Rc::from("<record>"));
+        class.hash_record = true;
+        class.ivars = (fields.iter())
+            .map(|(k, ty)| IvarDecl {
+                name: Rc::from(format!("@{k}").as_bytes()),
+                ty: ty.clone(),
+                offset: None,
+            })
+            .collect();
+        class.own_ivars = class.ivars.len();
+        let c = ClassId(self.classes.len() as u32);
+        // Not keyed by `name`: distinct shapes can print the same.
+        self.records.insert(fields.into_boxed_slice(), c);
+        self.classes.push(class);
+        Some(c)
+    }
+}
+
 fn resolve(
     env: &Env,
+    vars: &[(Rc<str>, TyVarId)],
+    ns: &[Rc<str>],
+    node: &RbsNode<'_>,
+) -> Result<Ty, ResolveError> {
+    resolve_in(&mut &*env, vars, ns, node)
+}
+
+fn resolve_mut(
+    env: &mut Env,
+    vars: &[(Rc<str>, TyVarId)],
+    ns: &[Rc<str>],
+    node: &RbsNode<'_>,
+) -> Result<Ty, ResolveError> {
+    resolve_in(&mut &mut *env, vars, ns, node)
+}
+
+fn resolve_in<R: Records>(
+    r: &mut R,
     vars: &[(Rc<str>, TyVarId)],
     ns: &[Rc<str>],
     node: &RbsNode<'_>,
@@ -1918,15 +2007,17 @@ fn resolve(
         },
         RbsNode::NilType(_) => Ok(Ty::Nil),
         RbsNode::OptionalType(t) => {
-            union(env, node, [resolve(env, vars, ns, &t.type_())?, Ty::Nil])
+            let t = resolve_in(r, vars, ns, &t.type_())?;
+            union(r.env(), node, [t, Ty::Nil])
         }
         RbsNode::UnionType(u) => {
-            let members = u.types().iter().map(|t| resolve(env, vars, ns, &t));
-            union(env, node, members.collect::<Result<Vec<_>, _>>()?)
+            let members = u.types().iter().map(|t| resolve_in(r, vars, ns, &t));
+            let members = members.collect::<Result<Vec<_>, _>>()?;
+            union(r.env(), node, members)
         }
         RbsNode::TupleType(t) => {
             let elems = (t.types().iter())
-                .map(|e| resolve(env, vars, ns, &e))
+                .map(|e| resolve_in(r, vars, ns, &e))
                 .collect::<Result<Box<[_]>, _>>()?;
             let ty = Ty::Tuple(elems);
             let Ty::Tuple(elems) = &ty else {
@@ -1939,7 +2030,7 @@ fn resolve(
                     .iter()
                     .any(|e| e.array_elem_kind().is_none() || e.untaggable())
             {
-                let msg = format!("`{}` is not supported", env.ruby_name(&ty));
+                let msg = format!("`{}` is not supported", r.env().ruby_name(&ty));
                 return Err((location(node), msg).into());
             }
             Ok(ty)
@@ -1947,38 +2038,38 @@ fn resolve(
         RbsNode::ClassInstanceType(t) => {
             let mut args = t.args().iter();
             let (first, second) = (args.next(), args.next());
-            let name = type_name(env, ns, &t.name());
+            let name = type_name(r.env(), ns, &t.name());
             match (Some(name.as_str()), first, second) {
                 (Some("Integer"), None, _) => Ok(Ty::Int),
                 (Some("Float"), None, _) => Ok(Ty::Float),
                 (Some("String"), None, _) => Ok(Ty::String),
                 (Some("Symbol"), None, _) => Ok(Ty::Symbol),
                 (Some("Array"), Some(elem), None) => {
-                    let elem = resolve(env, vars, ns, &elem)?;
+                    let elem = resolve_in(r, vars, ns, &elem)?;
                     // Not `Array[nil]`: its elements would have no slot to live in.
                     if elem.array_elem_kind().is_none() {
-                        let msg = format!("`Array[{}]` is not supported", env.ruby_name(&elem));
+                        let msg = format!("`Array[{}]` is not supported", r.env().ruby_name(&elem));
                         return Err((location(node), msg).into());
                     }
                     Ok(Ty::Array(Box::new(elem)))
                 }
-                (Some("Range"), Some(elem), None) => match resolve(env, vars, ns, &elem)? {
+                (Some("Range"), Some(elem), None) => match resolve_in(r, vars, ns, &elem)? {
                     Ty::Int => Ok(Ty::Range(Box::new(Ty::Int))),
                     other => {
                         let msg = format!(
                             "`Range[{}]` is not supported, only `Range[Integer]`",
-                            env.ruby_name(&other)
+                            r.env().ruby_name(&other)
                         );
                         Err((location(node), msg).into())
                     }
                 },
                 (Some("Fiber"), Some(y), None) => {
-                    let y = resolve(env, vars, ns, &y)?;
+                    let y = resolve_in(r, vars, ns, &y)?;
                     // Not any type: the runtime passes one tagged word.
                     if y.value_repr() != Some(Repr::Tagged) {
                         let msg = format!(
                             "`Fiber[{}]` is not supported; a fiber yields an Integer or a union",
-                            env.ruby_name(&y)
+                            r.env().ruby_name(&y)
                         );
                         return Err((location(node), msg).into());
                     }
@@ -1986,15 +2077,15 @@ fn resolve(
                 }
                 (Some("Hash"), Some(key), Some(value)) if args.next().is_none() => {
                     let (key, value) = (
-                        resolve(env, vars, ns, &key)?,
-                        resolve(env, vars, ns, &value)?,
+                        resolve_in(r, vars, ns, &key)?,
+                        resolve_in(r, vars, ns, &value)?,
                     );
                     Ty::hash(key, value).map_err(|ty| {
-                        let msg = format!("`{}` is not supported", env.ruby_name(&ty));
+                        let msg = format!("`{}` is not supported", r.env().ruby_name(&ty));
                         (location(node), msg).into()
                     })
                 }
-                (Some(name), None, _) => match env.class_named(name) {
+                (Some(name), None, _) => match r.env().class_named(name) {
                     Some(c) => Ok(Ty::Instance(c, Box::new([]))),
                     None if is_type_variable_name(name) => {
                         let msg = format!("`{name}` is not a type parameter of this method");
@@ -2030,12 +2121,12 @@ fn resolve(
             }
             let params = positional_types(f.required_positionals())
                 .iter()
-                .map(|t| resolve(env, vars, ns, t))
+                .map(|t| resolve_in(r, vars, ns, t))
                 .collect::<Result<Vec<_>, _>>()?;
             // Not a type of its own: a `void` proc gives nil to its caller.
             let ret = match f.return_type() {
                 RbsNode::VoidType(_) => Ty::Nil,
-                r => resolve(env, vars, ns, &r)?,
+                ret => resolve_in(r, vars, ns, &ret)?,
             };
             Ok(Ty::Proc(Arc::new(FnSig { params, ret })))
         }
@@ -2044,17 +2135,17 @@ fn resolve(
             let name = tn.name();
             let name = name.as_str();
             let ty = match tn.namespace().path().iter().next() {
-                None => env.aliases.get(name),
+                None => r.env().aliases.get(name),
                 Some(_) => None,
             };
             match ty {
                 Some(ty) => Ok(ty.clone()),
-                None if env.failed_aliases.contains(name) => Err(ResolveError::new(
+                None if r.env().failed_aliases.contains(name) => Err(ResolveError::new(
                     location(node),
                     failed_alias(name),
                     ErrorKind::NamesFailedAlias,
                 )),
-                None if env.declared_aliases.contains(name) => Err(ResolveError::new(
+                None if r.env().declared_aliases.contains(name) => Err(ResolveError::new(
                     location(node),
                     recursive_alias(name),
                     ErrorKind::RecursiveAlias(Rc::from(name)),
@@ -2062,6 +2153,48 @@ fn resolve(
                 None => {
                     let msg = format!("unknown type alias `{name}`");
                     Err((location(node), msg).into())
+                }
+            }
+        }
+        RbsNode::RecordType(rec) => {
+            let mut fields: Vec<(Rc<str>, Ty)> = Vec::new();
+            for (key, field) in rec.all_fields().iter() {
+                let RbsNode::RecordFieldType(field) = field else {
+                    unreachable!("a record field is a field type");
+                };
+                let RbsNode::Symbol(key) = key else {
+                    let msg = "only Symbol record keys are supported".to_string();
+                    return Err((location(node), msg).into());
+                };
+                if !field.required() {
+                    let msg = "optional record fields are not supported yet".to_string();
+                    return Err((location(node), msg).into());
+                }
+                let ty = resolve_in(r, vars, ns, &field.type_())?;
+                // Not generic: one record class has one layout.
+                if ty.has_var() {
+                    let msg = "a type variable in a record field is not supported".to_string();
+                    return Err((location(node), msg).into());
+                }
+                // Not any type: a field is an ivar slot.
+                if ty.slot_repr().is_none() {
+                    let msg = format!("`{}` is not supported in a record", r.env().ruby_name(&ty));
+                    return Err((location(node), msg).into());
+                }
+                fields.push((Rc::from(key.as_str()), ty));
+            }
+            if fields.is_empty() {
+                return Err((
+                    location(node),
+                    "an empty record type is not supported".to_string(),
+                )
+                    .into());
+            }
+            match r.record(fields) {
+                Some(c) => Ok(Ty::Instance(c, Box::new([]))),
+                None => {
+                    let msg = "declare this record type in an RBS signature first";
+                    Err((location(node), msg.to_string()).into())
                 }
             }
         }
@@ -2073,8 +2206,8 @@ fn resolve(
             }
         }
         RbsNode::InterfaceType(t) if t.args().iter().next().is_none() => {
-            let c = env.class_named(&type_name(env, ns, &t.name()));
-            match c.filter(|&c| env.class(c).interface) {
+            let c = r.env().class_named(&type_name(r.env(), ns, &t.name()));
+            match c.filter(|&c| r.env().class(c).interface) {
                 Some(c) => Ok(Ty::Instance(c, Box::new([]))),
                 None => unsupported(),
             }
@@ -2835,6 +2968,58 @@ mod tests {
         assert_eq!(
             diags,
             ["s.rbs:2:3: error: type aliases inside a class or module are not supported yet"]
+        );
+    }
+
+    #[test]
+    fn interns_one_class_per_record_shape() {
+        let (env, diags) = load(
+            "type r = { a: Integer, b: String }\nclass Object\n  def f: ({ a: Integer, b: String }) -> r\n  def g: ({ b: String, a: Integer }) -> void\n  def h: ({ ?a: Integer }) -> void\nend\n",
+        );
+        assert_eq!(
+            diags,
+            ["s.rbs:5:11: error: optional record fields are not supported yet"]
+        );
+        let f = &env.object_methods["f"].sig;
+        assert_eq!(f.params[0], f.ret);
+        let g = &env.object_methods["g"].sig;
+        assert_ne!(g.params[0], f.ret);
+        let Ty::Instance(c, _) = &f.ret else {
+            panic!("a record is an instance")
+        };
+        let class = env.class(*c);
+        assert!(class.hash_record && &*class.name == "{a: Integer, b: String}");
+        assert_eq!(class.ivars.len(), 2);
+    }
+
+    #[test]
+    fn rejects_unsupported_record_fields() {
+        let (_, diags) = load(
+            "class Object\n  def f: [T] ({ value: T }) -> T\n  def g: ({ \"name\" => String }) -> void\nend\n",
+        );
+        assert_eq!(
+            diags,
+            [
+                "s.rbs:2:15: error: a type variable in a record field is not supported",
+                "s.rbs:3:11: error: only Symbol record keys are supported",
+            ]
+        );
+    }
+
+    #[test]
+    fn interns_records_by_shape_not_name() {
+        let (env, diags) = load(
+            "class Object\n  def f: ({ a: Integer, b: String, c: Float }) -> void\n  def g: ({ :\"a: Integer, b\" => String, c: Float }) -> void\nend\n",
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        let (f, g) = (&env.object_methods["f"].sig, &env.object_methods["g"].sig);
+        assert_ne!(f.params[0], g.params[0]);
+        let Ty::Instance(c, _) = &g.params[0] else {
+            panic!("a record is an instance")
+        };
+        assert_eq!(
+            &*env.class(*c).name,
+            "{\"a: Integer, b\": String, c: Float}"
         );
     }
 
