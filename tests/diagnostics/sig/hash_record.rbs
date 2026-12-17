@@ -1,0 +1,6 @@
+class Object
+  private
+
+  def record_splat: (Array[{ title: String, price: Integer }] | { title: String, price: Integer } x) -> Integer
+  def record_title: ({ title: String, price: Integer } item) -> String
+end

@@ -10170,6 +10170,23 @@ impl<'a, 'pr> Lower<'a, 'pr> {
     }
 
     fn hash(&mut self, node: &Node<'pr>, hash: &ruby_prism::HashNode<'pr>) -> Value {
+        if let Some((new, offsets)) = self.table.hash_records.get(&NodeId::of(node)) {
+            let mut vals: SmallVec<[Value; 4]> = SmallVec::new();
+            for e in &hash.elements() {
+                let assoc = e.as_assoc_node().expect("validated hash element");
+                let v = self
+                    .expr(&front::assoc_value(&assoc))
+                    .expect("a value has a value");
+                vals.push(v);
+            }
+            let obj = self.alloc_zeroed(new);
+            for ((offset, ty), val) in offsets.iter().zip(vals) {
+                let offset = *offset;
+                let val = self.slot_word(val, ty);
+                self.push(Inst::IvarSet { obj, offset, val });
+            }
+            return obj;
+        }
         let Ty::Hash(kv) = self.ty(node) else {
             unreachable!("checked Hash literal")
         };
@@ -11784,6 +11801,26 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     args: smallvec![arg],
                 });
                 return x;
+            }
+            MethodId::RECORD_GET => {
+                let offset = table.record_fields[&NodeId::of(node)];
+                let obj = operands[0];
+                return Some(self.slot_value(self.ty(node), |dst| Inst::IvarGet {
+                    dst,
+                    obj,
+                    offset,
+                }));
+            }
+            MethodId::RECORD_SET => {
+                let offset = table.record_fields[&NodeId::of(node)];
+                let (obj, val) = (operands[0], operands[2]);
+                let word = self.slot_word(val, self.ty(node));
+                self.push(Inst::IvarSet {
+                    obj,
+                    offset,
+                    val: word,
+                });
+                return Some(val);
             }
             MethodId::TUPLE_AT => {
                 let at = table.tuple_slots[&NodeId::of(node)] as usize;

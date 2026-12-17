@@ -1,0 +1,9 @@
+tests/diagnostics/hash_record.rb:6:3: error: a key of {title: String, price: Integer} must be one of its Symbol literals
+tests/diagnostics/hash_record.rb:7:13: error: type mismatch: `price` of {title: String, price: Integer} holds Integer, got String
+tests/diagnostics/hash_record.rb:9:3: error: a key of {title: String, price: Integer} must be one of its Symbol literals
+tests/diagnostics/hash_record.rb:11:14: error: type mismatch: expected {title: String, price: Integer}, got a Hash with other keys; write the keys in the declared order
+tests/diagnostics/hash_record.rb:12:24: error: hash values must share one type: String and Integer
+tests/diagnostics/hash_record.rb:13:3: error: undefined method `size` for {title: String, price: Integer}
+tests/diagnostics/hash_record.rb:14:3: error: `p` of {title: String, price: Integer} is not supported yet
+tests/diagnostics/hash_record.rb:15:1: error: undefined method `class` for {title: String, price: Integer}
+tests/diagnostics/hash_record.rb:18:5: error: `*` in an array literal takes an Array or a Range, got Array[{title: String, price: Integer}] | {title: String, price: Integer}
