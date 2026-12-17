@@ -2362,6 +2362,8 @@ pub struct Function {
     pub rescue: bool,
     pub cold: FxHashSet<BlockId>,
     pub nuw: FxHashSet<Value>,
+    // Not a select on the sign: range analysis proved these reads' index nonnegative.
+    pub nonneg_index: FxHashSet<Value>,
     pub plain_rem: FxHashSet<Value>,
     // Not `plain_rem`: the dividend may be negative, but the divisor is positive, so the
     // floor remainder is below it. LLVM cannot derive that from the select and add.
@@ -14764,7 +14766,7 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             MethodId::ARRAY_AT => {
                 let i = operands[1];
                 reported = Some(i);
-                self.wrap_negative_index(i, len)
+                i
             }
             MethodId::ARRAY_FIRST | MethodId::ARRAY_SHIFT => {
                 self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 })
@@ -14788,40 +14790,43 @@ impl<'a, 'pr> Lower<'a, 'pr> {
         // Not labelled as `Array#first` when `missing` is set: CRuby's returns
         // nil, so the error is the caller's.
         let labels = missing.map(|_| std::mem::take(&mut self.at.labels));
-        let v = self.get_or_nil([arr, len, index, reported], elem, opt, take, missing);
+        let from_end = method == MethodId::ARRAY_AT;
+        let v = self.get_or_nil_at(
+            [arr, len, index, reported],
+            elem,
+            opt,
+            take,
+            missing,
+            from_end,
+        );
         if let Some(labels) = labels {
             self.at.labels = labels;
         }
         v
     }
 
-    fn wrap_negative_index(&mut self, i: Value, len: Value) -> Value {
-        let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
-        let neg = self.value(Repr::I8, |dst| Inst::ICmp {
-            dst,
-            op: CmpOp::Lt,
-            a: i,
-            b: zero,
-        });
-        let (t, e) = self.split(neg);
-        let before = self.vars.clone();
-        self.cur = t;
-        let back = self.value(Repr::I64, |dst| Inst::IAddNsw { dst, a: i, b: len });
-        let from_end = self.arm(Some(back), before);
-        self.cur = e;
-        let from_start = self.arm(Some(i), Vec::new());
-        self.join([from_end, from_start], Some(Repr::I64))
-            .expect("both arms are live")
-    }
-
     // Not two signed checks: a negative index is a huge unsigned one.
     fn get_or_nil(
         &mut self,
-        [arr, len, index, reported]: [Value; 4],
+        ops: [Value; 4],
         elem: &Ty,
         opt: &Ty,
         take: Take,
         missing: Option<&(usize, Cow<'static, str>)>,
+    ) -> Option<Value> {
+        self.get_or_nil_at(ops, elem, opt, take, missing, false)
+    }
+
+    // Not a sign test first: an index inside takes one unsigned compare, and
+    // only a miss tries it from the end, on a cold block LLVM keeps as a branch.
+    fn get_or_nil_at(
+        &mut self,
+        [arr, len, mut index, reported]: [Value; 4],
+        elem: &Ty,
+        opt: &Ty,
+        take: Take,
+        missing: Option<&(usize, Cow<'static, str>)>,
+        from_end: bool,
     ) -> Option<Value> {
         let inside = self.value(Repr::I8, |dst| Inst::ICmp {
             dst,
@@ -14829,7 +14834,47 @@ impl<'a, 'pr> Lower<'a, 'pr> {
             a: index,
             b: len,
         });
-        let (t, e) = self.split(inside);
+        let (t, e) = match from_end {
+            false => self.split(inside),
+            true => {
+                let (t, back_b, e) = (self.f.new_block(), self.f.new_block(), self.f.new_block());
+                let at = self.f.new_value(Repr::I64);
+                self.f.push_param(t, at);
+                self.push(Inst::Branch {
+                    cond: inside,
+                    then_: Box::new((t, smallvec![index])),
+                    else_: Box::new((back_b, smallvec![])),
+                });
+                self.forget(self.cur);
+                self.f.cold.insert(back_b);
+                self.cur = back_b;
+                let zero = self.value(Repr::I64, |dst| Inst::ConstInt { dst, val: 0 });
+                let neg = self.value(Repr::I64, |dst| Inst::ISubWrap {
+                    dst,
+                    a: zero,
+                    b: len,
+                });
+                let back = self.value(Repr::I64, |dst| Inst::ISubWrap {
+                    dst,
+                    a: index,
+                    b: neg,
+                });
+                let within = self.value(Repr::I8, |dst| Inst::ICmp {
+                    dst,
+                    op: CmpOp::Ult,
+                    a: back,
+                    b: len,
+                });
+                self.push(Inst::Branch {
+                    cond: within,
+                    then_: Box::new((t, smallvec![back])),
+                    else_: Box::new((e, smallvec![])),
+                });
+                self.forget(self.cur);
+                index = at;
+                (t, e)
+            }
+        };
         let before = self.vars.clone();
         self.cur = t;
         let x = self.value(elem.repr(), |dst| Inst::ArrayGet {
@@ -15582,8 +15627,8 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                     _ => key,
                 };
                 let len = self.value(Repr::I64, |dst| Inst::ArrayLen { dst, arr: recv });
-                let at = self.wrap_negative_index(key, len);
-                let read = self.get_or_nil([recv, len, at, key], elem, read_ty, Take::No, None);
+                let read =
+                    self.get_or_nil_at([recv, len, key, key], elem, read_ty, Take::No, None, true);
                 self.or_write(node, read, (read_ty, slot), &w.value(), |cx, v| {
                     let v = cx.slot_word(v, elem);
                     cx.array_store(recv, key, v, true);

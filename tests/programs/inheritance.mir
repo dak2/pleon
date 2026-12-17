@@ -140,9 +140,8 @@ b11:
   v101 = retag v100 fixnum
   v102 = const 1
   v103 = array.len v30
-  v104 = const 0
-  v105 = icmp.slt v102, v104
-  jump b15
+  v104 = icmp.ult v102, v103
+  br v104, b14(v102), b15
 b12:
   v89 = const s6
   call.runtime hole_error(v84, v89)
@@ -154,29 +153,27 @@ b13:
   v91 = const 1
   v92 = iadd.nsw v84, v91 nuw
   jump b9(v92)
-b14:
-  v106 = iadd.nsw v102, v103
-  jump b16(v106)
+b14(v105: I64):
+  v110 = array.get v30, v105
+  v111 = is.hole v110
+  br v111, b17, b18
 b15:
-  jump b16(v102)
-b16(v107: I64):
-  v108 = icmp.ult v107, v103
-  br v108, b17, b18
+  v106 = const 0
+  v107 = isub.wrap v106, v103
+  v108 = isub.wrap v102, v107
+  v109 = icmp.ult v108, v103
+  br v109, b14(v108), b16
+b16:
+  v113 = const nil
+  jump b19(v113)
 b17:
-  v109 = array.get v30, v107
-  v110 = is.hole v109
-  br v110, b19, b20
-b18:
   v112 = const nil
-  jump b21(v112)
-b19:
-  v111 = const nil
-  jump b21(v111)
-b20:
-  jump b21(v109)
-b21(v113: Ptr):
-  v114 = is.class v113, 67
-  call.runtime puts_bool(v114)
+  jump b19(v112)
+b18:
+  jump b19(v110)
+b19(v114: Ptr):
+  v115 = is.class v114, 67
+  call.runtime puts_bool(v115)
   ret
 s0: tests/programs/inheritance.rb:73 <main>
 s1: tests/programs/inheritance.rb:75 Array#each < tests/programs/inheritance.rb:75 <main>

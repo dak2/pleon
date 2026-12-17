@@ -62,6 +62,19 @@ fn clobbers(inst: &Inst) -> bool {
     }
 }
 
+// Not every Array: a push, slot or grow resizes only its own.
+fn resized(inst: &Inst) -> Option<Value> {
+    match *inst {
+        Inst::ArrayPush { arr, .. } => Some(arr),
+        Inst::CallRuntime {
+            func: RuntimeFn::ArraySlot | RuntimeFn::ArrayGrow,
+            ref args,
+            ..
+        } => args.first().copied(),
+        _ => None,
+    }
+}
+
 struct Cfg {
     preds: Vec<SmallVec<[Edge; 2]>>,
     header: Vec<bool>,
@@ -90,7 +103,10 @@ struct Plan {
 struct Build<'a> {
     f: &'a Function,
     cfg: &'a Cfg,
-    clob: &'a [Vec<u32>],
+    clob: &'a [Vec<(u32, Option<Value>)>],
+    // Not reloaded after another fresh Array grows: two allocations are two
+    // objects, and a store loop over three would carry six header phis.
+    fresh: Option<&'a FxHashSet<Value>>,
     loops_of: &'a [SmallVec<[u32; 4]>],
     head: u32,
     arr: Value,
@@ -109,10 +125,19 @@ impl Build<'_> {
         v
     }
 
+    fn kills(&self, &(_, t): &(u32, Option<Value>)) -> bool {
+        let disjoint = |f: &FxHashSet<Value>| t.is_some_and(|t| t != self.arr && f.contains(&t));
+        !self.fresh.is_some_and(disjoint)
+    }
+
     fn read_at(&mut self, b: u32, j: u32) -> Value {
         let clob = &self.clob[b as usize];
-        match clob[..clob.partition_point(|&c| c < j)].last() {
-            Some(&c) => {
+        let last = clob[..clob.partition_point(|&(c, _)| c < j)]
+            .iter()
+            .rev()
+            .find(|c| self.kills(c));
+        match last.map(|&(c, _)| c) {
+            Some(c) => {
                 if let Some(&v) = self.reloads.get(&(b, c)) {
                     return v;
                 }
@@ -168,7 +193,10 @@ impl Build<'_> {
         let cfg = self.cfg;
         (cfg.preds[b as usize].iter())
             .filter(|p| cfg.live[p.0 as usize] && self.in_region(p.0))
-            .filter(|p| self.clob[p.0 as usize].first().is_none_or(|&c| c >= p.1))
+            .filter(|p| {
+                let first = self.clob[p.0 as usize].iter().find(|c| self.kills(c));
+                first.is_none_or(|&(c, _)| c >= p.1)
+            })
             .map(|p| p.0)
             .filter(|p| !self.entry.contains_key(p))
             .collect()
@@ -531,16 +559,31 @@ impl Function {
         if groups.is_empty() {
             return;
         }
-        let clob: Vec<Vec<u32>> = (self.blocks.iter())
+        // Not for an object this function allocated: it is never nil.
+        let fresh: FxHashSet<Value> = (self.blocks.iter().flat_map(|b| &b.insts))
+            .filter_map(|inst| match inst {
+                Inst::CallRuntime {
+                    dst: Some(dst),
+                    func:
+                        RuntimeFn::ArrayNew
+                        | RuntimeFn::ArrayWithCapacity
+                        | RuntimeFn::HashNew
+                        | RuntimeFn::HashDup,
+                    ..
+                } => Some(*dst),
+                _ => None,
+            })
+            .collect();
+        let clobs: Vec<Vec<(u32, Option<Value>)>> = (self.blocks.iter())
             .map(|b| {
                 (b.insts.iter().enumerate())
                     .filter(|(_, inst)| clobbers(inst))
-                    .map(|(j, _)| j as u32)
+                    .map(|(j, inst)| (j as u32, resized(inst)))
                     .collect()
             })
             .collect();
         // A loop whose frozen bit is cached holds nothing that changes it.
-        let unchanged: Vec<Vec<u32>> = vec![Vec::new(); n];
+        let unchanged: Vec<Vec<(u32, Option<Value>)>> = vec![Vec::new(); n];
         let sealed = self.sealed_values();
         let cfg = Cfg {
             preds,
@@ -586,9 +629,11 @@ impl Function {
                     f: self,
                     cfg: &cfg,
                     clob: match field {
-                        Field::Len | Field::Data if !sealed.contains(&arr) => &clob,
+                        Field::Len | Field::Data if !sealed.contains(&arr) => &clobs,
                         _ => &unchanged,
                     },
+                    // Not a per-array copy of the table: rebuilding it per loop is quadratic.
+                    fresh: fresh.contains(&arr).then_some(&fresh),
                     loops_of: &loops_of,
                     head: h,
                     arr,
@@ -649,21 +694,6 @@ impl Function {
                 _ => {}
             }
         }
-        // Not for an object this function allocated: it is never nil.
-        let fresh: FxHashSet<Value> = (self.blocks.iter().flat_map(|b| &b.insts))
-            .filter_map(|inst| match inst {
-                Inst::CallRuntime {
-                    dst: Some(dst),
-                    func:
-                        RuntimeFn::ArrayNew
-                        | RuntimeFn::ArrayWithCapacity
-                        | RuntimeFn::HashNew
-                        | RuntimeFn::HashDup,
-                    ..
-                } => Some(*dst),
-                _ => None,
-            })
-            .collect();
         let loads = (before.iter().chain(&after)).filter_map(|(_, _, inst)| match *inst {
             Inst::ArrayLen { dst, arr }
             | Inst::ArrayData { dst, arr }

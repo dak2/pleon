@@ -24,33 +24,30 @@ b3:
   v13 = retag v12 fixnum
   v14 = const 0
   v15 = array.len v8
-  v16 = const 0
-  v17 = icmp.slt v14, v16
-  jump b5
-b4:
-  v18 = iadd.nsw v14, v15
-  jump b6(v18)
+  v16 = icmp.ult v14, v15
+  br v16, b4(v14), b5
+b4(v17: I64):
+  v22 = array.get v8, v17 fixnum present
+  v23 = is.hole v22
+  jump b8
 b5:
-  jump b6(v14)
-b6(v19: I64):
-  v20 = icmp.ult v19, v15
-  br v20, b7, b8
+  v18 = const 0
+  v19 = isub.wrap v18, v15
+  v20 = isub.wrap v14, v19
+  v21 = icmp.ult v20, v15
+  br v21, b4(v20), b6
+b6:
+  v25 = const nil
+  jump b9(v25)
 b7:
-  v21 = array.get v8, v19 fixnum present
-  v22 = is.hole v21
-  jump b10
-b8:
   v24 = const nil
-  jump b11(v24)
-b9:
-  v23 = const nil
-  jump b11(v23)
+  jump b9(v24)
+b8:
+  jump b9(v22)
+b9(v26: Tagged):
+  call.runtime puts_tagged(v26)
+  jump b10
 b10:
-  jump b11(v21)
-b11(v25: Tagged):
-  call.runtime puts_tagged(v25)
-  jump b12
-b12:
   ret
 }
 extern fn Exception#initialize(Ptr, Ptr, I64)

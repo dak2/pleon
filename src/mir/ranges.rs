@@ -214,6 +214,7 @@ fn negate(op: CmpOp) -> Option<CmpOp> {
 struct Rewrites {
     proven: Vec<(usize, usize, Inst)>,
     nuw: Vec<Value>,
+    nonneg_index: Vec<Value>,
     plain_rem: Vec<Value>,
     below_div: Vec<Value>,
     fixnums: Vec<Value>,
@@ -1037,6 +1038,12 @@ impl Analysis<'_> {
                         continue;
                     }
                     Inst::IBit { .. } => continue,
+                    Inst::ArrayFetch { dst, index, .. } | Inst::ArrayIndex { dst, index, .. } => {
+                        if at(index).nonneg() {
+                            out.nonneg_index.push(dst);
+                        }
+                        continue;
+                    }
                     Inst::IAddNsw { dst, a, b } => (dst, a, b, None, ADD),
                     Inst::ISubNsw { dst, a, b } => (dst, a, b, None, SUB),
                     Inst::IMulNsw { dst, a, b } => (dst, a, b, None, MUL),
@@ -1470,6 +1477,7 @@ impl Function {
                         ..
                     }
             ) || matches!(i, Inst::Retag { dst, .. } if self.repr(*dst) == Repr::Tagged)
+                || matches!(i, Inst::ArrayFetch { .. } | Inst::ArrayIndex { .. })
         };
         if !self.blocks.iter().flat_map(|b| &b.insts).any(checks) {
             return;
@@ -1782,6 +1790,7 @@ impl Function {
             self.blocks[i].insts[j] = inst;
         }
         self.nuw.extend(rewrites.nuw);
+        self.nonneg_index.extend(rewrites.nonneg_index);
         self.plain_rem.extend(rewrites.plain_rem);
         self.below_div.extend(rewrites.below_div);
         self.fixnums.extend(rewrites.fixnums);

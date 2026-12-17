@@ -1,0 +1,7 @@
+class Object
+  def ir_two: (Integer n) -> Integer
+  def ir_from_end: (Array[Float] a) -> Float
+  def ir_or: (Array[Integer?] a, Integer n) -> Integer
+  def ir_at: (Array[Integer?] a, Integer n) -> Integer
+  def ir_reverse: (Integer n) -> Integer
+end
