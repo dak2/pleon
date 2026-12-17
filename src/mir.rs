@@ -13546,7 +13546,22 @@ impl<'a, 'pr> Lower<'a, 'pr> {
                                 bit(cx, BitOp::Xor, x, flip)
                             }
                             (_, pleon_abi::BIT_AND) => bit(cx, BitOp::And, x, y),
-                            (_, pleon_abi::BIT_OR) => bit(cx, BitOp::Or, x, y),
+                            (_, pleon_abi::BIT_OR) => {
+                                let c = cx.fixnum_consts.get(&b).map(|&c| (x, c));
+                                match c.or_else(|| cx.fixnum_consts.get(&a).map(|&c| (y, c))) {
+                                    // Not the tagged literal: its tag bit is already set
+                                    // in the other word, and LLVM cannot see that through
+                                    // `x == x | 3`, so it tests two bits and keeps a select.
+                                    Some((keep, c)) => {
+                                        let even = cx.value(Repr::I64, |dst| Inst::ConstInt {
+                                            dst,
+                                            val: c << 1,
+                                        });
+                                        bit(cx, BitOp::Or, keep, even)
+                                    }
+                                    None => bit(cx, BitOp::Or, x, y),
+                                }
+                            }
                             // Not `(x ^ y) | 1` with a param or literal operand: the
                             // `or` would sit on the other operand's chain. Not for two
                             // computed operands: the untag would cost an op with nothing

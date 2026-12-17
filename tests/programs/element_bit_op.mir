@@ -99,19 +99,20 @@ b12:
 b13:
   v69 = retag v55
   v70 = retag v59
-  v71 = ior v69, v70
-  v72 = retag v71 fixnum
-  v73 = const true
-  jump b15(v72, v73)
+  v71 = const 2
+  v72 = ior v69, v71
+  v73 = retag v72 fixnum
+  v74 = const true
+  jump b15(v73, v74)
 b14:
-  v74 = const 1
-  v75 = call.runtime int_bits(v55, v59, v74)
-  v76 = const 1
-  v77 = retag v75
-  v78 = iand v77, v76
-  v79 = const 0
-  v80 = icmp.ne v78, v79
-  jump b15(v75, v80)
+  v75 = const 1
+  v76 = call.runtime int_bits(v55, v59, v75)
+  v77 = const 1
+  v78 = retag v76
+  v79 = iand v78, v77
+  v80 = const 0
+  v81 = icmp.ne v79, v80
+  jump b15(v76, v81)
 b15(v67: Tagged, v68: I8):
   call.runtime puts_int_tagged(v67)
   ret
