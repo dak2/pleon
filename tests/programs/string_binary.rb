@@ -41,3 +41,14 @@ p 200.chr.length
 h = { "é" => 1 }
 p h["é".b]
 p h["é"]
+
+big = "\0".b * 100_000
+big.setbyte(99_999, 7)
+p big.bytesize
+p big.getbyte(50_000)
+p big.getbyte(99_999)
+big << "z"
+p big.bytesize
+p big.getbyte(100_000)
+p 255.chr * 3
+p "-" * 7

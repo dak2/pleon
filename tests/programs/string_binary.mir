@@ -356,7 +356,76 @@ b51:
 b52(v265: Tagged):
   v266 = call.runtime inspect_tagged(v265)
   call.runtime puts_str(v266)
+  v267 = const "\0"
+  v269 = const.b "\0"
+  v271 = const 200001
+  v272 = retag v271 fixnum
+  v273 = const 100000
+  v274 = const s9
+  v275 = call.runtime str_mul(v269, v273, v274)
+  v276 = const 199999
+  v277 = retag v276 fixnum
+  v278 = const 15
+  v279 = retag v278 fixnum
+  v280 = const 99999
+  v281 = const 7
+  v282 = const s10
+  call.runtime str_setbyte(v275, v280, v281, v282)
+  v283 = call.runtime str_bytesize(v275)
+  v284 = box.int v283 fixnum
+  call.runtime puts_int_tagged(v284)
+  v285 = const 100001
+  v286 = retag v285 fixnum
+  v287 = const 50000
+  v288 = call.runtime str_getbyte(v275, v287)
+  v289 = call.runtime inspect_tagged(v288)
+  call.runtime puts_str(v289)
+  v290 = const 199999
+  v291 = retag v290 fixnum
+  v292 = const 99999
+  v293 = call.runtime str_getbyte(v275, v292)
+  v294 = call.runtime inspect_tagged(v293)
+  call.runtime puts_str(v294)
+  v295 = const "z"
+  v297 = const s11
+  call.runtime str_append(v275, v295, v297)
+  v298 = call.runtime str_bytesize(v275)
+  v299 = box.int v298 fixnum
+  call.runtime puts_int_tagged(v299)
+  v300 = const 200001
+  v301 = retag v300 fixnum
+  v302 = const 100000
+  v303 = call.runtime str_getbyte(v275, v302)
+  v304 = call.runtime inspect_tagged(v303)
+  call.runtime puts_str(v304)
+  v305 = const 511
+  v306 = retag v305 fixnum
+  v307 = const 255
+  v308 = const 256
+  v309 = icmp.ult v307, v308
+  jump b53
+b53:
+  v311 = call.runtime int_chr(v307)
+  v313 = const 7
+  v314 = retag v313 fixnum
+  v315 = const 3
+  v316 = const s13
+  v317 = call.runtime str_mul(v311, v315, v316)
+  v318 = call.runtime inspect_obj(v317)
+  call.runtime puts_str(v318)
+  v319 = const "-"
+  v321 = const 15
+  v322 = retag v321 fixnum
+  v323 = const 7
+  v324 = const s14
+  v325 = call.runtime str_mul(v319, v323, v324)
+  v326 = call.runtime inspect_obj(v325)
+  call.runtime puts_str(v326)
   ret
+b54:
+  v310 = const s12
+  call.runtime chr_error(v307, v310)
+  unreachable
 s0: tests/programs/string_binary.rb:11 Integer#chr < tests/programs/string_binary.rb:11 <main>
 s1: tests/programs/string_binary.rb:12 Integer#chr < tests/programs/string_binary.rb:12 <main>
 s2: tests/programs/string_binary.rb:22 String#* < tests/programs/string_binary.rb:22 <main>
@@ -366,4 +435,10 @@ s5: tests/programs/string_binary.rb:29 <main>
 s6: tests/programs/string_binary.rb:34 <main>
 s7: tests/programs/string_binary.rb:39 Integer#chr < tests/programs/string_binary.rb:39 <main>
 s8: tests/programs/string_binary.rb:40 Integer#chr < tests/programs/string_binary.rb:40 <main>
+s9: tests/programs/string_binary.rb:45 String#* < tests/programs/string_binary.rb:45 <main>
+s10: tests/programs/string_binary.rb:46 String#setbyte < tests/programs/string_binary.rb:46 <main>
+s11: tests/programs/string_binary.rb:50 <main>
+s12: tests/programs/string_binary.rb:53 Integer#chr < tests/programs/string_binary.rb:53 <main>
+s13: tests/programs/string_binary.rb:53 String#* < tests/programs/string_binary.rb:53 <main>
+s14: tests/programs/string_binary.rb:54 String#* < tests/programs/string_binary.rb:54 <main>
 }

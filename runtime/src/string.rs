@@ -1039,6 +1039,28 @@ fn group_ref(rep: &[u8]) -> GroupRef<'_> {
     GroupRef::None
 }
 
+// Not doubling copies: one byte repeated is a memset, and zero bytes from
+// calloc leave a large buffer's pages untouched until written.
+unsafe fn fill(out: *mut RString, byte: u8, total: usize) {
+    unsafe {
+        if byte == 0 && (*out).cap == 0 {
+            let cap = total.max(MIN_CAP);
+            let buf = libc::calloc(cap, 1).cast::<u8>();
+            if buf.is_null() {
+                capacity_overflow();
+            }
+            gc::account(cap);
+            (*out).ptr = buf;
+            (*out).cap = cap;
+            (*out).header.flags &= !FLAG_SHARED;
+        } else {
+            reserve(out, total);
+            core::ptr::write_bytes((*out).ptr.cast_mut(), byte, total);
+        }
+        (*out).len = total;
+    }
+}
+
 /// # Safety
 /// `s` must be a live String; `site` and `frame` as for `raise_at`.
 #[unsafe(no_mangle)]
@@ -1067,7 +1089,9 @@ pub unsafe extern "C" fn pleon_rt_str_mul(
             return s.cast_mut();
         };
         let out = new_as(&[], &[s.cast()], (*s).header.flags);
-        if total > 0 {
+        if total > 0 && len == 1 {
+            fill(out, *(*s).ptr, total);
+        } else if total > 0 {
             reserve(out, total);
             let (src, dst) = ((*s).ptr, (*out).ptr.cast_mut());
             core::ptr::copy_nonoverlapping(src, dst, len);
